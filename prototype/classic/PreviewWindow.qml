@@ -608,7 +608,7 @@ Rectangle {
                 anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
                 text: fileModel.currentPath === fileModel.homePath
-                    ? "Home · " + fileModel.entryCount + " places · browse under home"
+                    ? "Home · " + preview.sampleFolders.length + " places"
                     : fileModel.entryCount + " shown · cap " + fileModel.maxEntries
                 font.pixelSize: 10
                 color: "#79899b"

@@ -2,7 +2,7 @@ name: Foundation checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, integration/canopy-plasma6-20261127, integration/canopy-classic-20261123]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,5 +17,7 @@ jobs:
           python-version: '3.12'
       - name: Check engineering contract
         run: python tools/check_foundation.py
+      - name: Run deterministic fault-injection regressions
+        run: python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py' -v
       - name: Run regression tests
         run: python -m unittest discover -s tests -v

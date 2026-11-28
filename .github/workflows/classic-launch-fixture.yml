@@ -8,6 +8,10 @@ name: Classic fake-GIO launch fixture (synthetic, not Mint)
 # This workflow never edits classic-qt.yml or the active icon-gate fix.
 on:
   pull_request:
+  push:
+    branches:
+      - integration/canopy-plasma6-20261127
+      - integration/canopy-classic-20261123
   workflow_dispatch:
 
 permissions:

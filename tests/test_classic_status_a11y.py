@@ -34,11 +34,17 @@ STATUS_LABELS = (
 # A11Y-ANNOUNCE block removed) of the current blobs. ND-041 added only
 # tests/test_nd041_native_settings_controls_wiring.py. The PR #732 fix
 # added four fail-closed disclosure strings to disclosureForReason above
-# that boundary; the pin below is a test-only sync to the new bytes and
-# no rendered visual input changed.
+# that boundary; at that time the pin change was test-only and no rendered
+# visual input changed.
+# Agent55 regenerated ONLY the PreviewWindow.qml key from the actual edited
+# file bytes (visual_projection defined below): the Home status label now
+# reports the eight rendered sampleFolders tiles instead of the real
+# directory entry count, freeing enough width for the full recovery hint at
+# 1200x750 and 760x500. Old pin:
+# 741091d6324db4193b2c4300c438a502631ed550604c271405e9d2e56d2eaeec
 BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
-        "741091d6324db4193b2c4300c438a502631ed550604c271405e9d2e56d2eaeec",
+        "74ed814f616a6371245dc5c8ff114a3efc262ca1ccea43ee238af00296b184b5",
     "LauncherOverlay.qml":
         "e5e1f3169fe9abca57744e8a5dc45f2a8d338fa05d0d719ea731f5633c43b6ce",
     "QuickControlsOverlay.qml":

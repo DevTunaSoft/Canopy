@@ -18,7 +18,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 BINARY = Path("C:/Users/X1/AppData/Local/hermes/cache/scratch/"
-              "native_host_wiring_build_20261128/canopy-classic-spike.exe")
+              "canopy_reconcile_20261128/evidence_fix_build/"
+              "canopy-classic-spike.exe")
 
 ARTIFACTS = (
     "canonical_vectors.json",
@@ -78,17 +79,17 @@ def main():
         "artifact": "native_host_wiring_evidence",
         "base_sha": base,
         "head_sha": head,
-        "source_head_sha": "d242fc95a60ec750051c801bd97fecdaa0f57ba4",
+        "source_head_sha": head,
         "source_head_scope": (
-            "Production/compiled source commit; the following dfbe27f commit "
-            "added only evidence artifacts. head_sha is the exact artifact "
-            "head used for the independent review checks."),
+            "The integrated Plasma tip is both the compiled source head and "
+            "the evidence head for this correction: the binary was rebuilt "
+            "from prototype/classic at this exact head and the compiled "
+            "self-test log was regenerated from that real run."),
         "head_scope": (
-            "head_sha is the exact production/artifact head whose compiled "
-            "and Python sources were built and checked (%s at review). "
-            "Evidence-only remediation commits after that head do not alter "
-            "production sources, the binary or the compiled self-test log."
-            % head[:7]),
+            "head_sha is the exact integrated tip whose compiled and Python "
+            "sources were rebuilt and checked (%s). This evidence correction "
+            "changes evidence artifacts and this index only, not production "
+            "source, QML or approved visual assets." % head[:7]),
         "vector_provenance": {
             "classification": "EMBEDDED_SYNTHETIC_GENERATED_FIXTURES",
             "compiled_location": ("prototype/classic/main.cpp :: "
@@ -98,11 +99,12 @@ def main():
                 "scratch/native_host_wiring/canonical_vectors.json",
                 "scratch/native_host_wiring/canonical_vectors_cpp.txt",
             ),
-            "embedded_rows_vs_mirror": "18 steps / 13 cases, zero row differences",
+            "embedded_rows_vs_mirror": "24 steps / 15 cases, zero row differences at the integrated head",
         },
         "ci_checks_observed_at_pin": {
-            "source": "gh pr view 754 --json statusCheckRollup",
-            "observed_head": head,
+            "source": ("historical PR #754 head checks; recorded here as "
+                       "history only, not as evidence for this integrated tip"),
+            "observed_head": "56dbb99b7ed6d62140b17b9abfba79231f9cbe96",
             "classification": "CI_QT_BUILD_SMOKE_NOT_NATIVE_RUNTIME",
             "checks": [
                 {
@@ -162,6 +164,9 @@ def main():
             "classification": "SYNTHETIC_WINDOWS_PE_OFFSCREEN",
         },
         "full_suite": {
+            "classification": (
+                "HISTORICAL_EARLIER_HEAD_NOT_RUN_AT_INTEGRATED_TIP"
+                if terminal else "NOT_RUN"),
             "terminal_summary": terminal,
             "outcome": outcome,
             "rc": (suite_rc.read_text(encoding="utf-8").strip()

@@ -5,14 +5,14 @@
   "mismatches": [],
   "missing_wiring_markers": [],
   "note": "Compiled offscreen self-test and source inspection only. NOT_RUN: real Plasma compositor, real monitor/DPI change, screenshots, screen reader and owner visual acceptance.",
-  "observed_vector_count": 13,
+  "observed_vector_count": 15,
   "self_test_pass_marker": true,
   "sha256": {
-    "canonical_vectors.json": "d3e2bf9cf66586d2bf68fc31fd936f1322d4943f37c92fc2e84c3f8572bd9085",
-    "compiled_self_test.log": "5004664423aea4fc6eb58c7699fee6287041bb17b6d74c9f0811c52c6be2089f",
-    "main.cpp": "1167853b00820ebd74eb9d07f5bfba9f2d731a69b8ea0e1bf62f9205453300f4"
+    "canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
+    "compiled_self_test.log": "28333dd578ba267e5243e2842e1515471ea874236e66eeca2397679947c99a0d",
+    "main.cpp": "c6063e8187ca17b009f8f6f134e0d1ba33420d7ae41b89e867134cd916abb598"
   },
-  "vector_count": 13,
+  "vector_count": 15,
   "vector_provenance": {
     "classification": "EMBEDDED_SYNTHETIC_GENERATED_FIXTURES",
     "compiled_location": "prototype/classic/main.cpp :: kNativeDisplaySteps / kNativeDisplayCases",

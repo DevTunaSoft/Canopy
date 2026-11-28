@@ -7,24 +7,24 @@
     "blocker_vbox_guestprops.txt": "85c29562f6a7cec87282ed0fa0548d488f83f000593b26277d0229bef4074c85",
     "blocker_vbox_runningvms.txt": "8177549763214ce025844b040a1599de06b83c4d15df5a71c0cc923160bf4c69",
     "blocker_vbox_vminfo.txt": "8f5a54294e09cb894157446e7ea1b1a903e31d892d763473f77904ece86f8c4a",
-    "canonical_vectors.json": "d3e2bf9cf66586d2bf68fc31fd936f1322d4943f37c92fc2e84c3f8572bd9085",
-    "canonical_vectors_cpp.txt": "5f1769fe7e03319c118002203e259f5438615777ec384868d5cd36bfdeb57f01",
+    "canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
+    "canonical_vectors_cpp.txt": "27d5f504d9fdbd4a60739edf777dbfa5f2f383320bc2ca774ffec86ec381462d",
     "cmake_configure.log": "71f91cd2ac3e4fa6594b043cfc6f10366eba9706bad96d0484737f59f94ed316",
-    "compiled_self_test.log": "5004664423aea4fc6eb58c7699fee6287041bb17b6d74c9f0811c52c6be2089f",
+    "compiled_self_test.log": "28333dd578ba267e5243e2842e1515471ea874236e66eeca2397679947c99a0d",
     "contract_tests.log": "404e3ede6372af82c4c59ae50e7e0200973613bf5443cee8bc04b33de393cdcc",
     "full_tests.log": "c86b6690797da0848815e3aaad9f29b057e21543a70fd0443dc82a9a918bdae0",
     "full_tests.rc": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
     "git_diff_names.txt": "8d2494eb0d83406a6437f0bbb2c9fcb022945b98287bee949422e51b937eebb6",
     "ninja_build.log": "89b59ce767c5c043e56e9de4b8e2840a2381790fa462421684ee16ffad21f2b3",
-    "parity_report.json": "6e223b129e55602944f725157365a4d8093c1f227fed8061158d61d65e22d372",
+    "parity_report.json": "4ff703785fb4253c8c03a259cac5f0e0775c0a37f69f296e3a79c3b8d992d324",
     "plasma_runtime_blocker.md": "af41f14f1ee88eca92340a8d5bb6a121c2f3da85d9059667a4fc484f2b76bace",
     "targeted_tests.log": "7e04b35ceb6201e53817895ded2474fb676bfce08b21d121c3bb85f96c62e1f4"
   },
   "base_sha": "ec910d7a7275296ecbc8b5e5c459d356205165d1",
   "binary": {
     "classification": "SYNTHETIC_WINDOWS_PE_OFFSCREEN",
-    "path": "C:/Users/X1/AppData/Local/hermes/cache/scratch/native_host_wiring_build_20261128/canopy-classic-spike.exe",
-    "sha256": "209f30012e5058aa5c12d706110df3d5d764ff3479d272afceac8564a760fc24"
+    "path": "C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_reconcile_20261128/evidence_fix_build/canopy-classic-spike.exe",
+    "sha256": "90d22112c9b876de07a5929d417313767dbd6a5eab589df187e287bc5ce3bfbd"
   },
   "ci_checks_observed_at_pin": {
     "checks": [
@@ -50,8 +50,8 @@
     ],
     "classification": "CI_QT_BUILD_SMOKE_NOT_NATIVE_RUNTIME",
     "note": "qt-evidence was IN_PROGRESS during the independent review and was later terminal SUCCESS at this exact pin. These CI checks do not establish a real Plasma runtime result; on a later head they must be re-queried and are not claimed here.",
-    "observed_head": "dfbe27f1776b48a27ca2b9b4d60dafed6c2f8186",
-    "source": "gh pr view 754 --json statusCheckRollup"
+    "observed_head": "56dbb99b7ed6d62140b17b9abfba79231f9cbe96",
+    "source": "historical PR #754 head checks; recorded here as history only, not as evidence for this integrated tip"
   },
   "classification": {
     "compiled_self_test": "SYNTHETIC",
@@ -61,13 +61,14 @@
     "screen_reader": "NOT_RUN"
   },
   "full_suite": {
+    "classification": "HISTORICAL_EARLIER_HEAD_NOT_RUN_AT_INTEGRATED_TIP",
     "outcome": "OK",
     "rc": "0",
     "terminal_summary": "Ran 4671 tests in 680.816s",
     "verdict": "PASS"
   },
-  "head_scope": "head_sha is the exact production/artifact head whose compiled and Python sources were built and checked (dfbe27f at review). Evidence-only remediation commits after that head do not alter production sources, the binary or the compiled self-test log.",
-  "head_sha": "dfbe27f1776b48a27ca2b9b4d60dafed6c2f8186",
+  "head_scope": "head_sha is the exact integrated tip whose compiled and Python sources were rebuilt and checked (4db606c). This evidence correction changes evidence artifacts and this index only, not production source, QML or approved visual assets.",
+  "head_sha": "4db606c161dadb7d77f192d99f3e2c6f29bdafe4",
   "note": "Compiled offscreen self-test and Python parity only. No real Plasma compositor, monitor change, screenshot or screen-reader result is claimed.",
   "remediation": {
     "gaps_closed": [
@@ -80,12 +81,12 @@
     "native_runtime": "NOT_RUN (unchanged)",
     "scope": "evidence index, evidence tooling and documentation only; no production or compiled source changed"
   },
-  "source_head_scope": "Production/compiled source commit; the following dfbe27f commit added only evidence artifacts. head_sha is the exact artifact head used for the independent review checks.",
-  "source_head_sha": "d242fc95a60ec750051c801bd97fecdaa0f57ba4",
+  "source_head_scope": "The integrated Plasma tip is both the compiled source head and the evidence head for this correction: the binary was rebuilt from prototype/classic at this exact head and the compiled self-test log was regenerated from that real run.",
+  "source_head_sha": "4db606c161dadb7d77f192d99f3e2c6f29bdafe4",
   "vector_provenance": {
     "classification": "EMBEDDED_SYNTHETIC_GENERATED_FIXTURES",
     "compiled_location": "prototype/classic/main.cpp :: kNativeDisplaySteps / kNativeDisplayCases",
-    "embedded_rows_vs_mirror": "18 steps / 13 cases, zero row differences",
+    "embedded_rows_vs_mirror": "24 steps / 15 cases, zero row differences at the integrated head",
     "external_mirrors": [
       "scratch/native_host_wiring/canonical_vectors.json",
       "scratch/native_host_wiring/canonical_vectors_cpp.txt"

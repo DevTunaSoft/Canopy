@@ -1,8 +1,11 @@
-# #756 consumed-display successor — scratch-only reconciliation note
+# #767 consumed-display successor — evidence correction at integrated tip
 
-Status: `PREPARED_NOT_PUSHED`. This patch depends on unmerged #756, whose tree
-contains #746's `DisplayEvent.changes` semantics byte-identically. It is a
-scratch patch for review only; no PR, push, merge or approval was performed.
+Status: `MERGED_EVIDENCE_CORRECTION_PREPARED`. The successor (#767) merged at
+`2ad44ad76e3428072b0d61a1d213a9097f6a5fda`; this note now documents the
+evidence correction at the integrated Plasma tip
+`4db606c161dadb7d77f192d99f3e2c6f29bdafe4`. The compiled binary was rebuilt
+from that exact source and the self-test log regenerated from the real run.
+Final visual acceptance and real Plasma runtime remain owner-gated / NOT_RUN.
 
 ## Contract delta proven here
 
@@ -37,9 +40,12 @@ scratch patch for review only; no PR, push, merge or approval was performed.
 
 - `SYNTHETIC`: vector replay, Python tests, static fixture/generator
   consistency and source-boundary checks.
-- `COMPILE_NOT_RUN` / `NOT_RUN`: compiled Qt self-test, real Plasma screen
-  signals, real monitor/DPI changes, screenshots and screen-reader behavior.
-- `SCOPED_OLD_HEAD_HISTORICAL`: #754's `compiled_self_test.log`,
-  `parity_report.json`, `parity_stdout.log` and `SHA256SUMS.txt` were generated
-  at the old head and must be regenerated at the successor head. No stale
-  digest is carried forward as a current claim.
+- `SYNTHETIC_WINDOWS_PE_OFFSCREEN`: compiled Qt self-test, rebuilt at the
+  integrated head and executed with `QT_FORCE_STDERR_LOGGING=1` under the
+  offscreen platform; it emits 15 vector rows and the PASS marker.
+- `NOT_RUN`: real Plasma screen signals, real monitor/DPI changes, screenshots
+  and screen-reader behavior. No runtime claim is made from the offscreen test.
+- `CORRECTED_AT_INTEGRATED_TIP`: `compiled_self_test.log`, `parity_report.json`,
+  `parity_stdout.log`, `evidence.json` and `SHA256SUMS.txt` were regenerated
+  from real bytes at `4db606c1…` after #767 merged. The parity gate is PASS
+  with 15/15 vectors and the manifest verifies with zero failures.

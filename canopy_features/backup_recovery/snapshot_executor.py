@@ -212,6 +212,17 @@ class SnapshotRecord:
 
 def parse_snapshot_document(document: Any) -> SnapshotRecord:
     """Rebuild a snapshot record from untrusted durable bytes, fail closed."""
+    try:
+        return _parse_snapshot_document(document)
+    except (UnicodeError, ValueError, TypeError) as exc:
+        # Identifier validators encode untrusted strings; surrogates and other
+        # malformed scalars must become the package's domain error, never a
+        # raw built-in exception (this path is also used by list()/prune()).
+        raise BackupRecoveryError("invalid snapshot document value") from exc
+
+
+def _parse_snapshot_document(document: Any) -> SnapshotRecord:
+    """Validate a snapshot document after its untrusted values are gated."""
     required = {"schema", "snapshot_id", "deployment_id", "captured_at",
                 "checkpoint_digest", "plan", "provenance", "manifest"}
     if type(document) is not dict or set(document) != required:
@@ -594,7 +605,10 @@ class SnapshotExecutor:
             return SnapshotVerification(
                 REFUSE if not integrity.verified else OK, snapshot_id, record,
                 checkpoint, integrity.mismatches, integrity.reasons)
-        except BackupRecoveryError:
+        except (BackupRecoveryError, UnicodeError, ValueError, TypeError):
+            # Untrusted durable documents and identifiers can raise encode or
+            # decode errors inside the merged contract validators. Those are
+            # never an approval: downgrade to the same bounded REFUSE verdict.
             return SnapshotVerification(REFUSE, snapshot_id, None, None, (),
                                         bound_reasons((MANIFEST_INVALID,)))
 
@@ -608,7 +622,11 @@ class SnapshotExecutor:
             raise BackupRecoveryError("snapshot manifest is missing") from exc
         if not raw or len(raw) > MAX_DOC_BYTES or len(sidecar) > 128:
             raise BackupRecoveryError("snapshot manifest exceeds its bound")
-        expected = sidecar.decode("ascii", "strict").strip()
+        try:
+            expected = sidecar.decode("ascii", "strict").strip()
+        except UnicodeError as exc:
+            raise BackupRecoveryError(
+                "snapshot manifest sidecar is not ASCII") from exc
         if not _is_digest(expected) or digest_bytes(raw) != expected:
             raise BackupRecoveryError("snapshot manifest digest mismatch")
         document = parse_bounded_document(raw)
@@ -716,8 +734,11 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
                                       max_snapshots=args.max_snapshots).prune()
             payload = {"status": pruned.status, "reasons": list(pruned.reasons),
                        "pruned": list(pruned.pruned)}
-    except BackupRecoveryError as exc:
-        print(json.dumps({"status": FAILED, "reasons": [str(exc)]}, sort_keys=True))
+    except (BackupRecoveryError, UnicodeError, ValueError, TypeError):
+        # Never echo an untrusted identifier or a raw decoder exception into
+        # CLI output: the only bounded verdict for a corrupt artifact is REFUSE.
+        print(json.dumps({"status": REFUSE, "reasons": [MANIFEST_INVALID]},
+                         sort_keys=True))
         return 1
     print(json.dumps(payload, sort_keys=True))
     return 0 if payload["status"] == OK else 1

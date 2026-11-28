@@ -5,12 +5,14 @@ real host, deployment, immutable-system or live owner-data path is touched.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -26,6 +28,7 @@ from canopy_features.backup_recovery.contract import (
     SourceSpec,
     build_plan,
     canonical_bytes,
+    digest_bytes,
     parse_bounded_document,
 )
 from canopy_features.backup_recovery.integrity import UNSAFE_PATH
@@ -69,6 +72,23 @@ class SnapshotExecutorTests(unittest.TestCase):
             "daily_set", DEPLOYMENT, "SYNTHETIC", CAPTURED, "synthetic fixture")
         executor = SnapshotExecutor(store, source, max_snapshots=max_snapshots)
         return root, source, store, plan, provenance, executor
+
+    def _refusing_cli(self, store, *arguments):
+        """Run a subcommand and prove the CLI fails closed with bounded JSON."""
+        module = "canopy_features.backup_recovery.snapshot_executor"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+        completed = subprocess.run(
+            [sys.executable, "-m", module, "--store", str(store), *arguments],
+            cwd=str(Path(__file__).resolve().parents[1]), env=env,
+            capture_output=True, text=True, check=False)
+        self.assertNotEqual(0, completed.returncode, completed.stdout)
+        self.assertNotIn("Traceback", completed.stderr)
+        self.assertLessEqual(len(completed.stdout), 4096, completed.stdout)
+        payload = json.loads(completed.stdout)
+        self.assertEqual(REFUSE, payload["status"], payload)
+        self.assertIn(MANIFEST_INVALID, payload["reasons"], payload)
+        return payload
 
     def test_create_verify_and_staged_restore_success(self):
         root, source, store, plan, provenance, executor = self._fixture()
@@ -327,6 +347,79 @@ class SnapshotExecutorTests(unittest.TestCase):
         self.assertEqual(
             b"owner notes, version 1\n",
             (store / "restore" / "stage_one" / "notes.txt").read_bytes())
+
+    def test_non_ascii_sidecar_refuses_verify_restore_and_cli(self):
+        root, source, store, plan, provenance, executor = self._fixture()
+        self.assertTrue(executor.create(
+            "snap001", plan, provenance, DEPLOYMENT).ok)
+        sidecar = store / "snapshots" / "snap001" / MANIFEST_DIGEST_NAME
+        sidecar.write_bytes(b"\xff" * 8)
+
+        checked = executor.verify("snap001")
+        self.assertEqual(REFUSE, checked.status)
+        self.assertEqual((MANIFEST_INVALID,), checked.reasons)
+        self.assertIsNone(checked.record)
+
+        outcome = executor.restore("snap001", "stage_one", DEPLOYMENT)
+        self.assertEqual(REFUSE, outcome.status)
+        self.assertIn(MANIFEST_INVALID, outcome.reasons)
+        self.assertFalse((store / "restore" / "stage_one").exists())
+        self.assertEqual((), executor.list())
+        pruned = executor.prune()
+        self.assertEqual(REFUSE, pruned.status)
+        self.assertEqual((), pruned.pruned)
+
+        for payload in (
+                self._refusing_cli(store, "verify", "--snapshot-id", "snap001"),
+                self._refusing_cli(store, "restore", "--snapshot-id", "snap001",
+                                   "--restore-name", "stage_cli",
+                                   "--deployment", DEPLOYMENT)):
+            self.assertNotIn("Unicode", " ".join(payload["reasons"]))
+
+    def test_surrogate_identifier_refuses_verify_restore_and_cli(self):
+        root, source, store, plan, provenance, executor = self._fixture()
+        self.assertTrue(executor.create(
+            "snap001", plan, provenance, DEPLOYMENT).ok)
+        snapshot_dir = store / "snapshots" / "snap001"
+        document = parse_bounded_document(
+            (snapshot_dir / MANIFEST_NAME).read_bytes())
+        document["snapshot_id"] = "\ud800bad"
+        tampered = canonical_bytes(document)
+        (snapshot_dir / MANIFEST_NAME).write_bytes(tampered)
+        (snapshot_dir / MANIFEST_DIGEST_NAME).write_bytes(
+            (digest_bytes(tampered) + "\n").encode("ascii"))
+
+        checked = executor.verify("snap001")
+        self.assertEqual(REFUSE, checked.status)
+        self.assertEqual((MANIFEST_INVALID,), checked.reasons)
+        self.assertIsNone(checked.record)
+
+        outcome = executor.restore("snap001", "stage_one", DEPLOYMENT)
+        self.assertEqual(REFUSE, outcome.status)
+        self.assertIn(MANIFEST_INVALID, outcome.reasons)
+        self.assertFalse((store / "restore" / "stage_one").exists())
+        self.assertEqual((), executor.list())
+        pruned = executor.prune()
+        self.assertEqual(REFUSE, pruned.status)
+        self.assertEqual((), pruned.pruned)
+
+        for payload in (
+                self._refusing_cli(store, "verify", "--snapshot-id", "snap001"),
+                self._refusing_cli(store, "restore", "--snapshot-id", "snap001",
+                                   "--restore-name", "stage_cli",
+                                   "--deployment", DEPLOYMENT)):
+            self.assertNotIn("ud800", json.dumps(payload).lower())
+
+        # A surrogate caller identifier also fails closed in the in-process CLI.
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = snapshot_executor.main(
+                ["--store", str(store), "verify", "--snapshot-id", "\ud800bad"])
+        self.assertEqual(1, code)
+        self.assertLessEqual(len(buffer.getvalue()), 4096)
+        payload = json.loads(buffer.getvalue())
+        self.assertEqual(REFUSE, payload["status"])
+        self.assertIn(MANIFEST_INVALID, payload["reasons"])
 
 
 if __name__ == "__main__":

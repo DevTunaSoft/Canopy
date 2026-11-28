@@ -317,5 +317,80 @@ class SlotTransactionTests(unittest.TestCase):
         self.assertEqual(blocked["reasons"], [st.UNSAFE_ROOT])
 
 
+    def test_rollback_restart_recovers_and_stages_a_new_transaction(self):
+        first = self.write_source({"app.txt": b"first"})
+        transaction = self.txn()
+        self.assertTrue(transaction.stage(self.source, "slot-a", first).ok)
+        self.assertTrue(transaction.activate().ok)
+
+        for child in self.source.iterdir():
+            child.unlink()
+        second = self.write_source({"app.txt": b"second"})
+        self.assertTrue(transaction.stage(self.source, "slot-b", second).ok)
+        self.assertTrue(transaction.activate().ok)
+        self.assertTrue(transaction.rollback().ok)
+
+        retained = self.pointer()
+        self.assertEqual(retained["slot"], "slot-a")
+        self.assertEqual(retained["manifest_digest"], first)
+        settled = transaction.recover()
+        self.assertTrue(settled.ok)
+        self.assertEqual(settled.state, st.STATE_ROLLED_BACK)
+        self.assertEqual(self.pointer(), retained)
+        self.assertEqual(self.marker()["state"], st.STATE_ROLLED_BACK)
+
+        for child in self.source.iterdir():
+            child.unlink()
+        third = self.write_source({"app.txt": b"third"})
+        staged = transaction.stage(self.source, "slot-c", third)
+        self.assertTrue(staged.ok)
+        self.assertEqual(staged.state, st.STATE_STAGED)
+        self.assertEqual(staged.manifest_digest, third)
+        self.assertEqual(self.pointer(), retained)
+        self.assertEqual(self.marker()["previous_slot"], "slot-a")
+        self.assertEqual(self.marker()["previous_digest"], first)
+        self.assertTrue(transaction.activate().ok)
+        self.assertEqual(self.pointer()["slot"], "slot-c")
+        self.assertTrue(transaction.rollback().ok)
+        restored = self.pointer()
+        self.assertEqual(restored["slot"], "slot-a")
+        self.assertEqual(restored["manifest_digest"], first)
+        self.assertGreater(restored["generation"], retained["generation"])
+
+    def test_failed_second_stage_recovers_and_allows_a_new_stage(self):
+        first = self.write_source({"app.txt": b"first"})
+        transaction = self.txn()
+        self.assertTrue(transaction.stage(self.source, "slot-a", first).ok)
+        self.assertTrue(transaction.activate().ok)
+
+        for child in self.source.iterdir():
+            child.unlink()
+        self.write_source({"app.txt": b"bad second payload"})
+        failed = transaction.stage(self.source, "slot-b", "0" * 64)
+        self.assertFalse(failed.ok)
+        self.assertEqual(failed.reasons, (st.DIGEST_MISMATCH,))
+        retained = self.pointer()
+        self.assertEqual(retained["slot"], "slot-a")
+
+        recovered = transaction.recover()
+        self.assertTrue(recovered.ok)
+        self.assertEqual(recovered.state, st.STATE_ABORTED)
+        self.assertEqual(self.pointer(), retained)
+
+        for child in self.source.iterdir():
+            child.unlink()
+        third = self.write_source({"app.txt": b"third"})
+        staged = transaction.stage(self.source, "slot-c", third)
+        self.assertTrue(staged.ok)
+        self.assertEqual(staged.state, st.STATE_STAGED)
+        self.assertEqual(staged.manifest_digest, third)
+        self.assertEqual(self.pointer(), retained)
+        self.assertEqual(self.marker()["previous_slot"], "slot-a")
+        self.assertEqual(self.marker()["previous_digest"], first)
+        self.assertTrue(transaction.activate().ok)
+        self.assertEqual(self.pointer()["slot"], "slot-c")
+        self.assertEqual(self.pointer()["manifest_digest"], third)
+
+
 if __name__ == "__main__":
     unittest.main()

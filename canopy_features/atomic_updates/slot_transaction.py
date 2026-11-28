@@ -573,6 +573,28 @@ class SlotTransaction:
                 and pointer["manifest_digest"] == manifest_digest
                 and pointer["generation"] <= generation)
 
+    @staticmethod
+    def _retained_previous(marker: dict,
+                           pointer: Optional[dict]) -> Tuple[str, Optional[str], Optional[dict]]:
+        """Validate the active pointer kept across a terminal state.
+
+        A successful rollback to a retained previous slot deliberately leaves a
+        pointer behind, as does an aborted later deployment: it still names the
+        slot that is active. Only a pointer matching the marker's previous slot
+        and digest is trusted; anything else is quarantined by the caller.
+        """
+        previous_slot = marker["previous_slot"]
+        if not previous_slot:
+            if pointer is not None:
+                raise SlotTransactionError(POINTER_MISMATCH)
+            return "", None, None
+        previous_digest = marker["previous_digest"]
+        expected = previous_digest if previous_digest is not None else marker["target_digest"]
+        if not SlotTransaction._pointer_matches(
+                pointer, previous_slot, expected, marker["generation"]):
+            raise SlotTransactionError(POINTER_MISMATCH)
+        return previous_slot, previous_digest, marker["previous_manifest"]
+
     def _staging_path(self, slot: str, target: str) -> Path:
         candidate = _child(self._staging_root, f"{slot}-{target[:12]}")
         return candidate
@@ -610,6 +632,9 @@ class SlotTransaction:
             pointer = self._read_pointer()
             if marker is None and pointer is not None:
                 raise SlotTransactionError(POINTER_MISMATCH)
+            previous_slot = ""
+            previous_digest: Optional[str] = None
+            previous_manifest: Optional[dict] = None
             if marker is not None:
                 if marker["state"] in (STATE_STAGING, STATE_STAGED, STATE_NEEDS_REVIEW):
                     raise SlotTransactionError(STATE_MISMATCH)
@@ -618,20 +643,19 @@ class SlotTransaction:
                             pointer, marker["target_slot"], marker["target_digest"],
                             marker["generation"]):
                         raise SlotTransactionError(POINTER_MISMATCH)
-                elif pointer is not None:
-                    raise SlotTransactionError(POINTER_MISMATCH)
+                    previous_slot = marker["target_slot"]
+                    previous_digest = marker["target_digest"]
+                    previous_manifest = marker["manifest"]
+                else:
+                    # ROLLED_BACK and ABORTED are terminal but restartable. A
+                    # retained pointer must match the marker's previous slot;
+                    # it is never overwritten by this new transaction here.
+                    (previous_slot, previous_digest, previous_manifest) = \
+                        self._retained_previous(marker, pointer)
                 if marker["generation"] >= MAX_GENERATION:
                     raise SlotTransactionError(UNTRUSTED_STATE)
             elif pointer is not None:
                 raise SlotTransactionError(POINTER_MISMATCH)
-
-            previous_slot = ""
-            previous_digest: Optional[str] = None
-            previous_manifest: Optional[dict] = None
-            if marker is not None and marker["state"] == STATE_ACTIVE:
-                previous_slot = marker["target_slot"]
-                previous_digest = marker["target_digest"]
-                previous_manifest = marker["manifest"]
 
             self._ensure_layout()
             target_path = self._deployment_path(slot)
@@ -936,7 +960,11 @@ class SlotTransaction:
                 return self._outcome(marker, STATE_ACTIVE, OK, (ACTIVE_CONFIRMED,), digest)
             if state == STATE_ROLLED_BACK:
                 pointer = self._read_pointer()
-                if pointer is not None:
+                try:
+                    self._retained_previous(marker, pointer)
+                except SlotTransactionError:
+                    # A rolled-back marker with a retained previous slot must
+                    # still agree with the pointer; a real mismatch quarantines.
                     gen = marker["generation"] + 1
                     self._new_marker(
                         STATE_NEEDS_REVIEW, gen, marker["target_slot"],

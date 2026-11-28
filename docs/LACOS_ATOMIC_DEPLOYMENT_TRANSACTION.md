@@ -58,6 +58,11 @@ Fail-closed rules:
 - **Bounds**: at most 64 files, 1 MiB per file, 8 MiB total, 8 retained slots,
   1024 generations, 256-byte relative paths, 1 MiB marker documents. Writes
   are chunked at 64 KiB; oversize input fails before activation.
+- **Terminal restart**: `ROLLED_BACK` and `ABORTED` are stable terminal states,
+  not dead ends. `recover()` validates a retained pointer against the marker's
+  previous slot, digest and generation, and quarantines a genuine mismatch as
+  `NEEDS_REVIEW`; a consistent terminal marker lets a new `stage()` begin the
+  next transaction without touching the retained active pointer.
 - **Activation failure**: if the pointer write fails after the directory
   rename, the rename is undone, the staged copy is retained and the marker is
   `ABORTED` (or `NEEDS_REVIEW` if even the undo fails).
@@ -97,13 +102,15 @@ Every CLI result is one JSON line; `status=BLOCKED` exits 2. `stage` without
 `--source`, `--slot` and `--digest` is an argparse error. Nothing outside
 `--root` is written in any action.
 
-## Verification actually run at the exact base
+## Verification actually run at the exact branch head (branch-time pin)
 
-- `python3 -m unittest tests.test_lacos_slot_transaction -v` — **14 tests, OK**
-  (success path, corrupt digest, staged-byte corruption, interrupted staging,
-  rollback with and without a previous slot, concurrent owner, tampered
-  marker, pointer mismatch, pointer-write failure, unsafe source/root/slot,
-  file-count bound, duplicate stage, full CLI lifecycle).
+- `python3 -m unittest tests.test_lacos_slot_transaction -v` — **16 tests, OK**
+  (the original 14 plus post-rollback restart and failed-stage restart
+  regressions; 1.467–1.954 s across two synthetic local runs).
+  The original 14 cover success path, corrupt digest, staged-byte corruption,
+  interrupted staging, rollback with and without a previous slot, concurrent
+  owner, tampered marker, pointer mismatch, pointer-write failure, unsafe
+  source/root/slot, file-count bound, duplicate stage and full CLI lifecycle.
 - `python3 -m unittest discover -s canopy_features/atomic_updates/tests -v` —
   **32 tests, OK** (merged read-only contract unchanged).
 - `python3 -m unittest tests.test_c100_reliability_checkpoint_path_type_guard -v`
@@ -117,8 +124,9 @@ added. Real host and guest paths were never named as write targets.
 
 ## Resource impact and evidence labels
 
-- `SYNTHETIC`: 14 in-process tests staged at most a few KiB in Windows
-  `TemporaryDirectory` roots; 1.637 s total for the targeted module. Bounds
+- `SYNTHETIC`: 16 in-process tests staged at most a few KiB in Windows
+  `TemporaryDirectory` roots; 1.467–1.954 s across two runs of the targeted
+  module. Bounds
   are structural (64 files / 1 MiB per file / 8 MiB total); no RSS, CPU,
   wakeup, boot or guest timing was measured.
 - `NOT_RUN`: real Kinoite guest update, rpm-ostree/OSTree operation, reboot

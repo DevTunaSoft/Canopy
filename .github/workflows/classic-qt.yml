@@ -7,7 +7,7 @@ name: Classic Qt build and runtime evidence
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, integration/canopy-plasma6-20261127, integration/canopy-classic-20261123]
   workflow_dispatch:
 
 permissions:

@@ -3,12 +3,17 @@
 **Status: FOUNDATION CONTRACT ONLY. NOT AN UPDATER. Real guest: `BLOCKED/NOT_RUN`.**
 
 This document specifies a bounded transaction contract for an immutable,
-rpm-ostree/Kinoite-compatible update flow. The code in
-[`canopy_features/atomic_updates/`](../canopy_features/atomic_updates/) is pure
-in-process policy: it validates synthetic observations and produces immutable
-*descriptions* for a future trusted host adapter. It never executes an update,
-a rollback, a reboot, a package operation, a process, a D-Bus call, or any
-filesystem/network I/O. No core file is read from or written to a real host.
+rpm-ostree/Kinoite-compatible update flow. The read-only modules in
+[`canopy_features/atomic_updates/`](../canopy_features/atomic_updates/)
+(`contract.py` and `fixture.py`) are pure in-process policy: they validate
+synthetic observations and produce immutable *descriptions* for a future
+trusted host adapter. They never execute an update, a rollback, a reboot, a
+package operation, a process, a D-Bus call, or any filesystem/network I/O.
+The functional sibling
+[`slot_transaction.py`](../canopy_features/atomic_updates/slot_transaction.py)
+does perform real, bounded filesystem writes, but **only inside a caller-supplied
+root**; see the [deployment-slot transaction](LACOS_ATOMIC_DEPLOYMENT_TRANSACTION.md).
+No core file is read from or written to a real host by either path.
 
 ## Authority and boundaries
 

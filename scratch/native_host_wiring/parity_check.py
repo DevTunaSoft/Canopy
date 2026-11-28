@@ -44,11 +44,17 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def changes_text(changes):
+    pairs = sorted(tuple(pair) for pair in (changes or ()))
+    return ";".join("%s:%s" % (kind, connector)
+                    for kind, connector in pairs) or "none"
+
+
 def parse_log(text: str):
     rows = {}
     for line in text.splitlines():
         match = re.match(
-            r"^CANOPY_NATIVE_DISPLAY_VECTOR\s+(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\S+)\s*$",
+            r"^CANOPY_NATIVE_DISPLAY_VECTOR\s+(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\S+)(?:\s+(\S+))?\s*$",
             line.strip())
         if match:
             rows[match.group(1)] = {
@@ -56,6 +62,7 @@ def parse_log(text: str):
                 "width": int(match.group(3)),
                 "height": int(match.group(4)),
                 "reason": match.group(5),
+                "changes": match.group(6) or "none",
             }
     return rows, "CANOPY_NATIVE_DISPLAY_SELF_TEST_PASS" in text
 
@@ -76,6 +83,7 @@ def main() -> int:
     for case in payload["cases"]:
         expected = {key: case["expected"][key]
                     for key in ("kind", "width", "height", "reason")}
+        expected["changes"] = changes_text(case["expected"].get("changes", ()))
         actual = rows.get(case["id"])
         if actual != expected:
             mismatches.append({"id": case["id"], "expected": expected,

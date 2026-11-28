@@ -18,6 +18,10 @@ from canopy_features.quick_controls.native_display_contract import (
 )
 
 HERE = Path(__file__).resolve().parent
+import sys  # noqa: E402
+if str(HERE.parent) not in sys.path:
+    sys.path.insert(0, str(HERE.parent))
+import generate_vectors  # noqa: E402
 
 
 class ScreenObservationTests(unittest.TestCase):
@@ -61,6 +65,32 @@ class ProducerTests(unittest.TestCase):
         self.assertEqual((gone["kind"], gone["reason"]),
                          (KIND_SUSPEND, "no_display"))
         self.assertEqual((gone["width"], gone["height"]), (1200, 750))
+
+    def test_secondary_add_remove_at_756_contract(self):
+        # #746 (inside #756) gives DisplayEvent.changes a topology signature;
+        # a secondary add/remove must not collapse to no_op/unchanged.
+        producer = NativeDisplayProducer()
+        changes_seen = []
+        original = producer._response.handle
+
+        def recording(event):
+            changes_seen.append(tuple(sorted(event.changes or ())) if event else ())
+            return original(event)
+
+        producer._response.handle = recording
+        steps = generate_vectors.CASES[1][1] + generate_vectors.CASES[2][1]
+        plans = []
+        for step in steps:
+            plans.append(producer.apply_recovery({
+                "connectors": step["connectors"], "primary": step["primary"],
+                "width": step["width"], "height": step["height"],
+                "source": "qt.screen",
+            }))
+        self.assertEqual((plans[1]["kind"], plans[1]["reason"]),
+                         (KIND_RELAYOUT, "connect"))
+        self.assertEqual((plans[3]["kind"], plans[3]["reason"]),
+                         (KIND_RELAYOUT, "disconnect"))
+        self.assertIn(("disconnect", "DP-1"), changes_seen[3])
 
     def test_logical_dpi_150_trap_and_duplicate(self):
         producer = NativeDisplayProducer()
@@ -119,12 +149,19 @@ class WireTests(unittest.TestCase):
     def test_canonical_vectors_match_generator(self):
         data = json.loads((HERE.parent / "canonical_vectors.json").read_text(
             encoding="utf-8"))
-        self.assertEqual(len(data["cases"]), 13)
+        self.assertEqual(len(data["cases"]), 15)
         for case in data["cases"]:
             with self.subTest(case=case["id"]):
-                self.assertIn(case["expected"]["reason"], (
-                    "connect", "resolution_changed", "primary_changed",
-                    "no_display", "logical_dpi_changed",
+                plan, changes = generate_vectors.evaluate_case(case["steps"])
+                want = case["expected"]
+                for key in ("kind", "reason", "width", "height"):
+                    self.assertEqual(plan[key], want[key])
+                self.assertEqual(
+                    generate_vectors.changes_text(changes),
+                    generate_vectors.changes_text(want["changes"]))
+                self.assertIn(want["reason"], (
+                    "connect", "disconnect", "resolution_changed",
+                    "primary_changed", "no_display", "logical_dpi_changed",
                     "logical_size_unchanged", "below_minimum", "unchanged",
                     "invalid_event"))
 

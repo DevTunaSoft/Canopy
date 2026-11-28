@@ -1623,9 +1623,10 @@ struct NativeDisplayFixtureStep {
 struct NativeDisplayFixtureCase {
     const char *id; int start; int count;
     const char *kind; const char *reason; int width; int height;
+    const char *changes;
 };
-extern const NativeDisplayFixtureStep kNativeDisplaySteps[18];
-extern const NativeDisplayFixtureCase kNativeDisplayCases[13];
+extern const NativeDisplayFixtureStep kNativeDisplaySteps[24];
+extern const NativeDisplayFixtureCase kNativeDisplayCases[15];
 
 // ---------------------------------------------------------------------------
 // Native display host bridge (M2/M3/M4 wired boundary).
@@ -1670,6 +1671,7 @@ public:
         out.insert(QStringLiteral("width"), m_last.width);
         out.insert(QStringLiteral("height"), m_last.height);
         out.insert(QStringLiteral("reason"), m_last.reason);
+        out.insert(QStringLiteral("changes"), m_changes);
         out.insert(QStringLiteral("source"), m_last.source);
         out.insert(QStringLiteral("last_safe_width"), m_lastWidth);
         out.insert(QStringLiteral("last_safe_height"), m_lastHeight);
@@ -1706,14 +1708,19 @@ public:
                 commit(invalid, QString(), false);
                 return false;
             }
+            // Mirror HandleRecoveryResult: the last monitor disappearing is
+            // one bounded disconnect change, even though the plan suspends.
+            const QString gone = changesToken(disconnectPairs(m_connectors));
             m_connectors.clear();
             m_primary.clear();
             m_width = 0;
             m_height = 0;
             m_hasTopology = true;
+            m_changes = gone;
             commit(decision(QStringLiteral("suspend"), m_lastWidth, m_lastHeight,
                             QStringLiteral("no_display"), source),
-                   signature(QStringLiteral("disconnect"), QString(), 0, 0, 1.0),
+                   signature(QStringLiteral("disconnect"), QString(), 0, 0,
+                             1.0, gone),
                    true);
             return true;
         }
@@ -1725,28 +1732,52 @@ public:
         const QPair<int, int> safe = clampResolution(width, height);
         QStringList sorted = connectors;
         sorted.sort();
+        QStringList pairs;
         bool resolutionChanged = false;
         bool primaryChanged = false;
-        bool connect = true;
-        if (m_hasTopology) {
-            primaryChanged = (m_primary != primary);
-            resolutionChanged = (m_width != safe.first || m_height != safe.second);
-            connect = false;
+        bool disconnected = false;
+        if (!m_hasTopology) {
+            for (const QString &name : sorted)
+                pairs.append(QStringLiteral("connect:") + name);
+        } else {
+            for (const QString &name : m_connectors) {
+                if (!sorted.contains(name)) {
+                    pairs.append(QStringLiteral("disconnect:") + name);
+                    disconnected = true;
+                }
+            }
             for (const QString &name : sorted) {
-                if (!m_connectors.contains(name))
-                    connect = true;
+                if (!m_connectors.contains(name)) {
+                    pairs.append(QStringLiteral("connect:") + name);
+                    continue;
+                }
+                const bool wasPrimary = (name == m_primary);
+                const bool isPrimary = (name == primary);
+                if (wasPrimary != isPrimary) {
+                    pairs.append(QStringLiteral("primary_changed:") + name);
+                    primaryChanged = true;
+                }
+                if (isPrimary && (m_width != safe.first
+                                  || m_height != safe.second)) {
+                    pairs.append(QStringLiteral("resolution_changed:") + name);
+                    resolutionChanged = true;
+                }
             }
         }
+        const QString changes = changesToken(pairs);
+        m_changes = changes;
         m_connectors = sorted;
         m_primary = primary;
         m_width = safe.first;
         m_height = safe.second;
         m_hasTopology = true;
-        // The Python recovery seam prioritises resolution, then primary, then
-        // connect; a disconnect with a surviving primary is still a connect
-        // signature at this base contract.
+        // Mirror DisplayChangeResponse.handle_recovery_result at the #756
+        // contract: resolution, then primary, then a surviving-primary
+        // disconnect, then connect. Previously a removed secondary was
+        // mislabelled "connect" and deduplicated as no_op.
         const QString kind = resolutionChanged ? QStringLiteral("resolution_changed")
             : primaryChanged ? QStringLiteral("primary_changed")
+            : disconnected ? QStringLiteral("disconnect")
             : QStringLiteral("connect");
         const int layoutWidth = qMin(1200, safe.first);
         const int layoutHeight = qMin(750, safe.second);
@@ -1758,7 +1789,11 @@ public:
                        QStringLiteral("unsafe_geometry"), source)
             : decision(QStringLiteral("relayout"), layoutWidth, layoutHeight,
                        kind, source);
-        commit(plan, signature(kind, primary, safe.first, safe.second, 1.0), true);
+        // DisplayEvent.changes participates in the dedupe signature, so a
+        // secondary add/remove is a distinct event even when the primary
+        // geometry is identical.
+        commit(plan, signature(kind, primary, safe.first, safe.second,
+                               1.0, changes), true);
         return true;
     }
 
@@ -1835,12 +1870,14 @@ public:
             const QString reason = out.value(QStringLiteral("reason")).toString();
             const int width = out.value(QStringLiteral("width")).toInt();
             const int height = out.value(QStringLiteral("height")).toInt();
+            const QString changes = out.value(QStringLiteral("changes")).toString();
             const bool ok = kind == QString::fromUtf8(fixture.kind)
                 && reason == QString::fromUtf8(fixture.reason)
-                && width == fixture.width && height == fixture.height;
+                && width == fixture.width && height == fixture.height
+                && changes == QString::fromUtf8(fixture.changes);
             qInfo().noquote() << "CANOPY_NATIVE_DISPLAY_VECTOR"
                               << QString::fromUtf8(fixture.id) << kind
-                              << width << height << reason;
+                              << width << height << reason << changes;
             if (!ok) {
                 qCritical() << "CANOPY_NATIVE_DISPLAY_VECTOR_FAIL"
                             << QString::fromUtf8(fixture.id);
@@ -1960,10 +1997,29 @@ private:
         return best;
     }
 
+    static QStringList disconnectPairs(const QStringList &connectors) {
+        QStringList names = connectors;
+        names.sort();
+        QStringList pairs;
+        for (const QString &name : names)
+            pairs.append(QStringLiteral("disconnect:") + name);
+        return pairs;
+    }
+
+    static QString changesToken(const QStringList &pairs) {
+        QStringList sorted = pairs;
+        sorted.sort();
+        return sorted.isEmpty() ? QStringLiteral("none") : sorted.join(QLatin1Char(';'));
+    }
+
     static QString signature(const QString &kind, const QString &connector,
-                             int width, int height, qreal scale) {
-        return QStringLiteral("%1|%2|%3|%4|%5").arg(kind, connector)
+                             int width, int height, qreal scale,
+                             const QString &changes = QString()) {
+        QString sig = QStringLiteral("%1|%2|%3|%4|%5").arg(kind, connector)
             .arg(width).arg(height).arg(scale, 0, 'f', 3);
+        if (!changes.isEmpty())
+            sig += QLatin1Char('|') + changes;
+        return sig;
     }
 
     Decision decision(const QString &kind, int width, int height,
@@ -2060,6 +2116,7 @@ private:
     int m_lastWidth = 1200;
     int m_lastHeight = 750;
     QString m_primary;
+    QString m_changes = QStringLiteral("none");
     QString m_signature;
     QStringList m_connectors;
     QVector<Decision> m_history;
@@ -2075,10 +2132,16 @@ const NativeDisplayFixtureStep kNativeDisplaySteps[] = {
     {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "HDMI-1,DP-1", "HDMI-1", 1920, 1080, 1.000, ""},
+    {"recovery", "HDMI-1,DP-1", "HDMI-1", 1920, 1080, 1.000, ""},
+    {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "HDMI-1", "HDMI-1", 1280, 720, 1.000, ""},
     {"recovery", "HDMI-1,DP-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "HDMI-1,DP-1", "DP-1", 1920, 1080, 1.000, ""},
+    {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
+    {"recovery", "HDMI-1,DP-1", "HDMI-1", 1920, 1080, 1.000, ""},
+    {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
+    {"recovery", "HDMI-1,DP-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "HDMI-1", "HDMI-1", 1600, 1000, 1.000, ""},
     {"recovery", "HDMI-1", "HDMI-1", 1920, 1080, 1.000, ""},
     {"recovery", "", "", 0, 0, 1.000, ""},
@@ -2092,19 +2155,21 @@ const NativeDisplayFixtureStep kNativeDisplaySteps[] = {
     {"dpi", "", "", 1920, 1080, 1.500, "bad|connector"},
 };
 const NativeDisplayFixtureCase kNativeDisplayCases[] = {
-    {"recovery_initial", 0, 1, "relayout", "connect", 1200, 750},
-    {"recovery_secondary_connect", 1, 2, "no_op", "unchanged", 1200, 750},
-    {"recovery_resolution_changed", 3, 2, "relayout", "resolution_changed", 1200, 720},
-    {"recovery_primary_changed", 5, 2, "relayout", "primary_changed", 1200, 750},
-    {"recovery_unsupported_clamped", 7, 1, "relayout", "connect", 1200, 750},
-    {"recovery_last_monitor_removed", 8, 2, "suspend", "no_display", 1200, 750},
-    {"dpi_150_percent", 10, 1, "relayout", "logical_dpi_changed", 1200, 720},
-    {"dpi_200_percent", 11, 1, "relayout", "logical_dpi_changed", 960, 540},
-    {"dpi_logical_unchanged", 12, 1, "no_op", "logical_size_unchanged", 1200, 750},
-    {"dpi_below_minimum", 13, 1, "hold", "below_minimum", 1200, 750},
-    {"dpi_duplicate_signal", 14, 2, "no_op", "unchanged", 1200, 720},
-    {"dpi_hostile_scale", 16, 1, "hold", "invalid_event", 1200, 750},
-    {"dpi_hostile_connector", 17, 1, "hold", "invalid_event", 1200, 750},
+    {"recovery_initial", 0, 1, "relayout", "connect", 1200, 750, "connect:HDMI-1"},
+    {"recovery_secondary_connect", 1, 2, "relayout", "connect", 1200, 750, "connect:DP-1"},
+    {"recovery_secondary_disconnect", 3, 2, "relayout", "disconnect", 1200, 750, "disconnect:DP-1"},
+    {"recovery_resolution_changed", 5, 2, "relayout", "resolution_changed", 1200, 720, "resolution_changed:HDMI-1"},
+    {"recovery_primary_changed", 7, 2, "relayout", "primary_changed", 1200, 750, "primary_changed:DP-1;primary_changed:HDMI-1"},
+    {"recovery_secondary_toggle", 9, 4, "relayout", "connect", 1200, 750, "connect:DP-1"},
+    {"recovery_unsupported_clamped", 13, 1, "relayout", "connect", 1200, 750, "connect:HDMI-1"},
+    {"recovery_last_monitor_removed", 14, 2, "suspend", "no_display", 1200, 750, "disconnect:HDMI-1"},
+    {"dpi_150_percent", 16, 1, "relayout", "logical_dpi_changed", 1200, 720, "none"},
+    {"dpi_200_percent", 17, 1, "relayout", "logical_dpi_changed", 960, 540, "none"},
+    {"dpi_logical_unchanged", 18, 1, "no_op", "logical_size_unchanged", 1200, 750, "none"},
+    {"dpi_below_minimum", 19, 1, "hold", "below_minimum", 1200, 750, "none"},
+    {"dpi_duplicate_signal", 20, 2, "no_op", "unchanged", 1200, 720, "none"},
+    {"dpi_hostile_scale", 22, 1, "hold", "invalid_event", 1200, 750, "none"},
+    {"dpi_hostile_connector", 23, 1, "hold", "invalid_event", 1200, 750, "none"},
 };
 
 int main(int argc, char *argv[]) {

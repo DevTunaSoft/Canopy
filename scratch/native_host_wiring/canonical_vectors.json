@@ -2,6 +2,12 @@
   "cases": [
     {
       "expected": {
+        "changes": [
+          [
+            "connect",
+            "HDMI-1"
+          ]
+        ],
         "height": 750,
         "kind": "relayout",
         "reason": "connect",
@@ -25,9 +31,15 @@
     },
     {
       "expected": {
+        "changes": [
+          [
+            "connect",
+            "DP-1"
+          ]
+        ],
         "height": 750,
-        "kind": "no_op",
-        "reason": "unchanged",
+        "kind": "relayout",
+        "reason": "connect",
         "sequence": 2,
         "source": "qt.screen",
         "version": 1,
@@ -58,6 +70,51 @@
     },
     {
       "expected": {
+        "changes": [
+          [
+            "disconnect",
+            "DP-1"
+          ]
+        ],
+        "height": 750,
+        "kind": "relayout",
+        "reason": "disconnect",
+        "sequence": 2,
+        "source": "qt.screen",
+        "version": 1,
+        "width": 1200
+      },
+      "id": "recovery_secondary_disconnect",
+      "steps": [
+        {
+          "call": "recovery",
+          "connectors": [
+            "HDMI-1",
+            "DP-1"
+          ],
+          "height": 1080,
+          "primary": "HDMI-1",
+          "width": 1920
+        },
+        {
+          "call": "recovery",
+          "connectors": [
+            "HDMI-1"
+          ],
+          "height": 1080,
+          "primary": "HDMI-1",
+          "width": 1920
+        }
+      ]
+    },
+    {
+      "expected": {
+        "changes": [
+          [
+            "resolution_changed",
+            "HDMI-1"
+          ]
+        ],
         "height": 720,
         "kind": "relayout",
         "reason": "resolution_changed",
@@ -90,6 +147,16 @@
     },
     {
       "expected": {
+        "changes": [
+          [
+            "primary_changed",
+            "DP-1"
+          ],
+          [
+            "primary_changed",
+            "HDMI-1"
+          ]
+        ],
         "height": 750,
         "kind": "relayout",
         "reason": "primary_changed",
@@ -124,6 +191,70 @@
     },
     {
       "expected": {
+        "changes": [
+          [
+            "connect",
+            "DP-1"
+          ]
+        ],
+        "height": 750,
+        "kind": "relayout",
+        "reason": "connect",
+        "sequence": 4,
+        "source": "qt.screen",
+        "version": 1,
+        "width": 1200
+      },
+      "id": "recovery_secondary_toggle",
+      "steps": [
+        {
+          "call": "recovery",
+          "connectors": [
+            "HDMI-1"
+          ],
+          "height": 1080,
+          "primary": "HDMI-1",
+          "width": 1920
+        },
+        {
+          "call": "recovery",
+          "connectors": [
+            "HDMI-1",
+            "DP-1"
+          ],
+          "height": 1080,
+          "primary": "HDMI-1",
+          "width": 1920
+        },
+        {
+          "call": "recovery",
+          "connectors": [
+            "HDMI-1"
+          ],
+          "height": 1080,
+          "primary": "HDMI-1",
+          "width": 1920
+        },
+        {
+          "call": "recovery",
+          "connectors": [
+            "HDMI-1",
+            "DP-1"
+          ],
+          "height": 1080,
+          "primary": "HDMI-1",
+          "width": 1920
+        }
+      ]
+    },
+    {
+      "expected": {
+        "changes": [
+          [
+            "connect",
+            "HDMI-1"
+          ]
+        ],
         "height": 750,
         "kind": "relayout",
         "reason": "connect",
@@ -147,6 +278,12 @@
     },
     {
       "expected": {
+        "changes": [
+          [
+            "disconnect",
+            "HDMI-1"
+          ]
+        ],
         "height": 750,
         "kind": "suspend",
         "reason": "no_display",
@@ -177,6 +314,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 720,
         "kind": "relayout",
         "reason": "logical_dpi_changed",
@@ -198,6 +336,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 540,
         "kind": "relayout",
         "reason": "logical_dpi_changed",
@@ -219,6 +358,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 750,
         "kind": "no_op",
         "reason": "logical_size_unchanged",
@@ -240,6 +380,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 750,
         "kind": "hold",
         "reason": "below_minimum",
@@ -261,6 +402,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 720,
         "kind": "no_op",
         "reason": "unchanged",
@@ -289,6 +431,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 750,
         "kind": "hold",
         "reason": "invalid_event",
@@ -310,6 +453,7 @@
     },
     {
       "expected": {
+        "changes": [],
         "height": 750,
         "kind": "hold",
         "reason": "invalid_event",

@@ -1,0 +1,15 @@
+UTC=2026-11-29T03:27:16Z
+PID=151263 WINDOW=54525966
+SCREEN= dimensions: 1920x1080 pixels (505x284 millimeters)
+METHOD=xdotool windowsize --sync + scrot -u (1920x1080 uses _NET_WM_STATE_FULLSCREEN so window can occupy entire screen); xrandr --fb NOT USED
+SPEC=1920x1080 GEOM=WINDOW=54525966 X=0 Y=0 WIDTH=1920 HEIGHT=1080 SCREEN=0  STATE=_NET_WM_STATE(ATOM) = _NET_WM_STATE_FULLSCREEN, _NET_WM_STATE_FOCUSED 
+evidence/screenshot_1920x1080.png: PNG image data, 1920 x 1080, 8-bit/color RGB, non-interlaced
+21f324682a46e3496050d1f091e0196775a693d04595b68f4a8bdc772d65764e  evidence/screenshot_1920x1080.png
+SPEC=1200x750 GEOM=WINDOW=54525966 X=0 Y=28 WIDTH=1200 HEIGHT=750 SCREEN=0  STATE=_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED 
+evidence/screenshot_1200x750.png: PNG image data, 1200 x 750, 8-bit/color RGB, non-interlaced
+fb947f60acb483881b990054681689bd90e6e4a53d1eefb74fe366598a9b884e  evidence/screenshot_1200x750.png
+SPEC=760x500 GEOM=WINDOW=54525966 X=0 Y=28 WIDTH=760 HEIGHT=500 SCREEN=0  STATE=_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED 
+evidence/screenshot_760x500.png: PNG image data, 760 x 500, 8-bit/color RGB, non-interlaced
+99885a198f316e941cc1292952a746a1bd8253c2e079d8451d5ceb3305128cf6  evidence/screenshot_760x500.png
+PROC_FINAL= 151263 Ssl  235252 /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+CAPTURES_COMPLETE

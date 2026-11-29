@@ -1,0 +1,47 @@
+=== CONTRACT_HASHES_GUEST 2026-11-29T03:42:03+00:00
+6d4b31b7e268f375f3f8548e02be863c2afa728fce6458628077c1a8c8e1b895  pkg/canopy_core/host_events.py
+4dba15f5cc8336d0385168746cdb9b9d7b87fcd7fc9b7ce25f33dd84a86dc51d  pkg/canopy_features/reliability/native_host_event_ceilings.py
+=== BRIDGE_RERUN 2026-11-29T03:42:03+00:00
+BRIDGE_RC=0
+{"callback_seen": 24, "epoch_events": 24, "epoch_producer_calls": 24, "epoch_reconciliations": 0, "epoch_rejections": 0, "kind": "CONTRACT_SUMMARY", "last_epoch_report": {"added": 0, "entries": 8, "outcome": "refreshed", "producer_calls": 1, "reason": null, "removed": 0, "sequence": 48}, "last_outcome": "catalog-refresh-pending", "limiter": {"accepted": 48, "bucket_capacity": 16, "dispatch_count": 48, "fingerprint_count": 4, "fingerprint_max": 4, "outcome_count": 16, "outcome_max": 16, "refill_ms": 1000, "refresh_pending": true, "refresh_requests": 8, "rejected": 0, "tokens": 0}, "real_dbus_records": 24, "status": "PASS_REAL_EVENTS_THROUGH_CONTRACT"}
+=== REAL_X11_EVENT_CAPTURE 2026-11-29T03:42:03+00:00
+WID=58720257 XPID=152569
+X Error of failed request:  BadWindow (invalid Window parameter)
+  Major opcode of failed request:  25 (X_SendEvent)
+  Resource id in failed request:  0x3800001
+  Serial number of failed request:  20
+  Current serial number in output stream:  20
+X Error of failed request:  BadWindow (invalid Window parameter)
+  Major opcode of failed request:  3 (X_GetWindowAttributes)
+  Resource id in failed request:  0x3800001
+  Serial number of failed request:  19
+  Current serial number in output stream:  20
+X Error of failed request:  BadWindow (invalid Window parameter)
+  Major opcode of failed request:  3 (X_GetWindowAttributes)
+  Resource id in failed request:  0x3800001
+  Serial number of failed request:  19
+  Current serial number in output stream:  20
+X Error of failed request:  BadWindow (invalid Window parameter)
+  Major opcode of failed request:  12 (X_ConfigureWindow)
+  Resource id in failed request:  0x3800001
+  Serial number of failed request:  18
+  Current serial number in output stream:  20
+X11_PROBE_RC=0
+XLOG=logs/x11_events_152569.log
+X11_READY ts=1795923723.851259 pid=152569 display=:0 window=58720257
+XEVENT ts=1795923723.897039 pid=152569 type=ConfigureNotify window=58720257 x=320 y=240 total=1
+XEVENT ts=1795923723.897081 pid=152569 type=Other window=58720257 x=0 y=0 total=2
+XEVENT ts=1795923724.181778 pid=152569 type=MapNotify window=58720257 x=0 y=0 total=3
+XEVENT ts=1795923725.693368 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=18
+XEVENT ts=1795923725.713868 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=19
+XEVENT ts=1795923725.777208 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=20
+X11_RESULT ts=1795923725.777281 pid=152569 events=20 status=PASS_REAL_X11_DELIVERY
+=== KWIN_DBUS_SIGNAL_CAPTURE 2026-11-29T03:42:06+00:00
+pgrep: pattern that searches for process name longer than 15 characters will result in zero matches
+Try `pgrep -f' option to match against the complete command line.
+CANOPY_PID= CANOPY_WID=
+KWIN_MONITOR_RC=124
+KWIN_MONITOR_LINES=2
+Monitoring signals from all objects owned by org.kde.KWin
+The name org.kde.KWin is owned by :1.341
+XRANDR_RESTORED=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm

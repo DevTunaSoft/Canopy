@@ -1,0 +1,40 @@
+CANOPY NATIVE BUILD / INTERACTIVE STARTUP PROVENANCE
+created_utc=2026-11-29T03:28:23Z
+guest=canopy-plasma6 user=canopy os=Ubuntu 26.04 LTS
+directive_sha256=532c65af560eaf83c2d61a1ca2387de36821c3c90c8d88c7fde57b3db8d35373
+lease=agent121-runtime-build vm=Canopy-Test-Plasma6 uuid=3aecd840-4dd6-4481-913f-64a289da406d
+SOURCE_PIN
+  requested_tip=1505f0e73c3f341972e355d8ea95b056d5a28751
+  live_integration_tip_used=3980d279bc8225fb310b28c18b8a50dbb6acfbe0
+  live_tip_subject=Merge pull request #774 from DevTunaSoft/feature/native-display-response-kscreen-20261128-agent105
+  requested_tip_is_ancestor_of_live_tip=YES (git merge-base --is-ancestor rc=0)
+  source_archive_sha256=369d3adeba05b176904b03184e4687d49392ba38612c64e61fc41d0d722763b1
+  source_cmake_sha256=a8d251bde4dfeed2e06003908866ff12d27fa9d870b56b4df0d90db2f0281b43
+  source_main_sha256=c6063e8187ca17b009f8f6f134e0d1ba33420d7ae41b89e867134cd916abb598
+BUILD
+  configure=cmake -S src/prototype/classic -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -Wno-dev (rc=0)
+  compile=cmake --build build --parallel 2 (rc=0, 53/53 ninja steps)
+  cmake=cmake version 4.2.3
+  ninja=1.13.2
+  gpp=g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+  Qt6Quick=6.10.2
+  gio_unix_2.0=2.88.0 -> CANOPY_HAVE_GIO compile path enabled
+  configure_warnings=Qt static QML plugin link-target warnings only; no configure error
+  binary_sha256=ca9f6ac4aa8f98e6021fd0573d6aa2f1155165396a9ca7b709ff3b376b778e8a
+  binary_file=ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=ab3d0afd303a266a5f8a7bbe51b04518f58eb4ab, for GNU/Linux 3.2.0, not stripped
+STARTUP
+  launch_cwd=/home/canopy/canopy_runtime_3980d27/src
+  launch_cmd=DISPLAY=:0 QT_QPA_PLATFORM=xcb setsid <build>/canopy-classic-spike
+  pid=151263 ppid=1 state=S
+  window_id=0x0340000e window_dec=54525966
+  window_title=Canopy Classic — Technology Spike — Canopy Classic Spike
+  observed_strings=CANOPY_CLASSIC_WINDOW_READY; CANOPY_QUICK_CONTROLS_REGISTERED; CANOPY_FILES_DOCK_NATIVE_LAUNCH_CONNECTED
+  first_attempt_with_wrong_cwd=saved as evidence/runtime_attempt1_cwd_root.log (wallpaper relative path unresolved, replaced by correct cwd relaunch)
+SCREENSHOTS
+  screen=1920x1080 held constant via xdpyinfo; xrandr --fb NOT USED
+  method=xdotool windowsize --sync + scrot -u; 1920x1080 used _NET_WM_STATE_FULLSCREEN so window occupied full screen
+  screenshot_1920x1080_sha256=21f324682a46e3496050d1f091e0196775a693d04595b68f4a8bdc772d65764e
+  screenshot_1200x750_sha256=fb947f60acb483881b990054681689bd90e6e4a53d1eefb74fe366598a9b884e
+  screenshot_760x500_sha256=99885a198f316e941cc1292952a746a1bd8253c2e079d8451d5ceb3305128cf6
+SCOPE
+  visual_acceptance=NOT_CLAIMED owner_gate=EMPTY no_repo_or_asset_edits

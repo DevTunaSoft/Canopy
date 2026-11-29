@@ -4,7 +4,7 @@
   "generated_for": {
     "repository": "https://github.com/DevTunaSoft/Canopy",
     "base_branch": "integration/canopy-plasma6-20261127",
-    "base_commit": "f1186683a0bc35d12870fcf87555841ec031e96b",
+    "base_commit": "4be9d2157a366440e7a6abe647bf52a538cb591e",
     "scope": "source-tree license/NOTICE/attribution evidence only; no rebuild of an existing archive"
   },
   "conventions": {

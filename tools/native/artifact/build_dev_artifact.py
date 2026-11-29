@@ -41,6 +41,14 @@ WORKTREE_DEFAULT = HERE.parents[2]
 SCHEMA_SOURCE_ID = "canopy.native.source_id/1"
 SCHEMA_ARTIFACT_ID = "canopy.native.dev_artifact/1"
 SCHEMA_EVIDENCE = "canopy.native.dev_artifact_evidence/1"
+# FOSS delivery documents, byte-pinned from the builder worktree at the exact
+# committed tip. The older pinned source snapshot predates these files.
+LEGAL_FILES = {
+    "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+    "LICENSE.GPL-3.0": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "NOTICE": "8561c8f0316bf54d4f5dc038bd82304bc9ee1005e2a5fb1d8fcf3d2842b24816",
+    "SBOM.json": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52",
+}
 
 BRANCH = "integration/native-dev-artifact-20261128"
 OWNER_DIRECTIVE_SHA_PREFIX = "1fba4b1e"
@@ -80,6 +88,40 @@ def utc_now() -> str:
 def canonical_json(payload: object) -> bytes:
     """Byte-stable JSON: sorted keys, LF line endings, trailing newline."""
     return (json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8")
+
+
+def collect_legal_docs(worktree: Path) -> dict[str, bytes]:
+    """Read all four FOSS documents from the builder worktree, fail closed."""
+    worktree = Path(worktree).resolve()
+    collected: dict[str, bytes] = {}
+    for name, pin in sorted(LEGAL_FILES.items()):
+        candidate = worktree / name
+        if not candidate.is_file() or candidate.is_symlink():
+            raise ArtifactError("missing or linked FOSS document: %s" % name)
+        data = candidate.read_bytes()
+        if bc.canonical_sha256(bc.sha256_bytes(data)) != bc.canonical_sha256(pin):
+            raise ArtifactError("FOSS document byte drift: %s %s != %s"
+                                % (name, bc.sha256_bytes(data), pin))
+        collected[name] = data
+    return collected
+
+
+def check_legal_docs(root: Path, inner_sums: dict[str, str]) -> dict[str, str]:
+    """Verify staged FOSS bytes against both the pins and inner SHA256SUMS."""
+    root = Path(root)
+    checked: dict[str, str] = {}
+    for name, pin in sorted(LEGAL_FILES.items()):
+        candidate = root / name
+        if not candidate.is_file() or candidate.is_symlink():
+            raise ArtifactError("bundled FOSS document is missing: %s" % name)
+        digest = bc.sha256_file(candidate)
+        if bc.canonical_sha256(digest) != bc.canonical_sha256(pin):
+            raise ArtifactError("bundled FOSS document byte drift: %s %s != %s"
+                                % (name, digest, pin))
+        if inner_sums.get(name) != digest:
+            raise ArtifactError("FOSS document not covered by inner SHA256SUMS: %s" % name)
+        checked[name] = digest
+    return checked
 
 
 def git_run(worktree: Path, args: list[str], *, binary: bool = False,
@@ -227,7 +269,8 @@ def verify_binary(data: bytes, manifest_data: bytes) -> tuple[str, str]:
 
 def stage_bundle(stage: Path, doc_bytes: bytes, source_id: dict,
                  selected: dict[str, bytes], included_paths: list[str],
-                 binary_data: bytes, manifest: dict) -> dict:
+                 binary_data: bytes, manifest: dict,
+                 legal_docs: dict[str, bytes]) -> dict:
     """Materialise the deterministic bundle root and return its identity record."""
     if stage.exists():
         import shutil
@@ -246,6 +289,10 @@ def stage_bundle(stage: Path, doc_bytes: bytes, source_id: dict,
     put("README.md", doc_bytes)
     put("SOURCE_ID.json", canonical_json(source_id))
     put(BINARY_STAGE_REL, binary_data)
+    if set(legal_docs) != set(LEGAL_FILES):
+        raise ArtifactError("stage_bundle requires exactly four FOSS documents")
+    for name, data in sorted(legal_docs.items()):
+        put(name, data)
     for relative in included_paths:
         put("source/" + relative, selected[relative])
 
@@ -272,6 +319,13 @@ def stage_bundle(stage: Path, doc_bytes: bytes, source_id: dict,
             "package_version": PACKAGE_VERSION,
             "built_from_commit": BASELINE_COMMIT,
             "built_from_tree": BASELINE_TREE,
+        },
+        "legal_docs": {
+            "source": "builder_worktree",
+            "files": {name: bc.sha256_bytes(data)
+                      for name, data in sorted(legal_docs.items())},
+            "note": ("FOSS delivery documents are byte-pinned from the builder "
+                     "worktree; the older pinned source snapshot predates them."),
         },
         "known_good_rollback": {
             "package_archive": BINARY_STAGE_REL,
@@ -309,11 +363,12 @@ def build(worktree: Path, out: Path, source_commit: str, doc_path: Path) -> dict
     doc_bytes = doc_path.read_bytes()
     if b"NO RELEASE" not in doc_bytes:
         raise ArtifactError("delivery document lacks the explicit no-release boundary")
+    legal_docs = collect_legal_docs(worktree)
 
     out.mkdir(parents=True, exist_ok=True)
     stage = out / "stage" / STAGE_NAME
     artifact_id = stage_bundle(stage, doc_bytes, source_id, selected, included_paths,
-                               binary_data, manifest)
+                               binary_data, manifest, legal_docs)
 
     archive = out / ARCHIVE_NAME
     first = bc.write_deterministic_tarball(stage, archive)
@@ -358,12 +413,17 @@ def build(worktree: Path, out: Path, source_commit: str, doc_path: Path) -> dict
         },
         "inner_members": len(sums),
         "embedded_source_files": len(included_paths),
+        "legal_docs": {
+            "source": "builder_worktree",
+            "files": LEGAL_FILES,
+        },
         "gates": [
             ["source_commit_pinned", "PASS", commit],
             ["source_tree_pinned", "PASS", tree],
             ["source_id_full_tree", "PASS", "%d files" % source_id["file_count"]],
             ["binary_sha256_matches_manifest", "PASS", binary_sha],
             ["inner_sha256sums_exact", "PASS", "%d members" % len(sums)],
+            ["legal_docs_four_exact", "PASS", "%d files" % len(LEGAL_FILES)],
             ["archive_rebuild_byte_identical", "PASS", first],
             ["no_release_no_merge_boundary", "PASS", SCOPE],
         ],
@@ -420,6 +480,7 @@ def verify_only(out: Path, expected_sha: str | None = None) -> dict:
             target = root / relative
             if not target.is_file() or bc.sha256_file(target) != digest:
                 raise ArtifactError("inner SHA256SUMS failure: %s" % relative)
+        legal = check_legal_docs(root, inner)
         identity = json.loads((root / "ARTIFACT_ID.json").read_text(encoding="utf-8"))
         if identity.get("schema") != SCHEMA_ARTIFACT_ID or identity.get("verdict") != "PASS":
             raise ArtifactError("ARTIFACT_ID.json schema/verdict is not the expected pin")
@@ -429,8 +490,11 @@ def verify_only(out: Path, expected_sha: str | None = None) -> dict:
             raise ArtifactError("embedded binary archive SHA-256 mismatch")
         if not identity["scope"].startswith("DEVELOPMENT_ARTIFACT_ONLY"):
             raise ArtifactError("artifact scope is not development-only")
+        if identity.get("legal_docs", {}).get("files") != LEGAL_FILES:
+            raise ArtifactError("ARTIFACT_ID.json FOSS pins mismatch")
     result = {"verdict": "PASS", "sha256": actual, "bytes": archive.stat().st_size,
-              "inner_members": len(inner), "embedded_binary_sha256": BINARY_SHA256}
+              "inner_members": len(inner), "embedded_binary_sha256": BINARY_SHA256,
+              "legal_docs": legal}
     print("VERIFY_PASS: sha256=%s inner_members=%d" % (actual, len(inner)))
     return result
 

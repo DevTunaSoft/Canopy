@@ -50,6 +50,15 @@ TOOL_FILES = ("baseline_common.py", "build_baseline.py", "smoke_test.py",
               "guest_smoke.sh", "__init__.py")
 TEMPLATES = ("metadata.json.template", "main.qml", "install.sh",
              "uninstall.sh", "verify.sh")
+# FOSS delivery documents are pinned to the exact bytes at the builder tip.
+# They are taken from the tool's own worktree: the older pinned source snapshot
+# predates these files. SHA-256 values are content identities, not approvals.
+LEGAL_FILES = {
+    "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+    "LICENSE.GPL-3.0": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "NOTICE": "8561c8f0316bf54d4f5dc038bd82304bc9ee1005e2a5fb1d8fcf3d2842b24816",
+    "SBOM.json": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52",
+}
 
 
 class BuildError(RuntimeError):
@@ -173,6 +182,30 @@ def _verify_assets(source: Path) -> tuple[dict, list]:
             "wallpaper_sha256": wallpaper_sha}, gates
 
 
+def verify_legal_docs(source: Path) -> dict[str, str]:
+    """Return pinned digests only if all four FOSS documents are byte-exact."""
+    source = Path(source).resolve()
+    checked: dict[str, str] = {}
+    for name, pin in sorted(LEGAL_FILES.items()):
+        candidate = source / name
+        if not candidate.is_file() or candidate.is_symlink():
+            raise BuildError("missing or linked FOSS document: %s" % name)
+        digest = sha256_file(candidate)
+        if canonical_sha256(digest) != canonical_sha256(pin):
+            raise BuildError("FOSS document byte drift: %s %s != %s"
+                             % (name, digest, pin))
+        checked[name] = digest
+    return checked
+
+
+def stage_legal_docs(source: Path, root: Path) -> dict[str, str]:
+    """Copy the four pinned FOSS documents into the package root, fail closed."""
+    checked = verify_legal_docs(source)
+    for name in sorted(checked):
+        shutil.copyfile(Path(source).resolve() / name, Path(root) / name)
+    return checked
+
+
 def _stage(source: Path, tools: Path, out: Path, binary: Path,
            binary_sha: str, assets: dict, logs: list) -> Path:
     stage = out / "stage"
@@ -210,6 +243,7 @@ def _stage(source: Path, tools: Path, out: Path, binary: Path,
         target = root / script
         shutil.copyfile(tools / "templates" / script, target)
         os.chmod(target, 0o755)
+    stage_legal_docs(Path(__file__).resolve().parents[2], root)
     (root / "SHA256SUMS").write_text(make_sha256sums(root), encoding="utf-8")
     logs.append({"step": "stage", "files": len(collect_files(root))})
     return root
@@ -287,6 +321,8 @@ def main(argv=None) -> int:
         gates.append(("compiled_binary_present", "PASS", binary_sha))
 
         root = _stage(source, tools, out, binary, binary_sha, assets, logs)
+        legal = verify_legal_docs(root)
+        gates.append(("legal_docs_four_exact", "PASS", "%d files" % len(legal)))
         dist = out / "dist"
         if dist.exists():
             shutil.rmtree(dist)
@@ -329,6 +365,13 @@ def main(argv=None) -> int:
                               "sha256": assets["wallpaper_sha256"]},
                 "icons": assets["icon_pins"],
             },
+            "legal_docs": {
+                "source": "builder_worktree",
+                "files": legal,
+                "note": ("FOSS delivery documents are byte-pinned from the "
+                         "builder worktree; the older pinned source snapshot "
+                         "predates them. Identity only, not an approval."),
+            },
             "binary": {"path": "contents/bin/canopy-classic-spike",
                        "sha256": binary_sha},
             "package": {
@@ -363,7 +406,8 @@ def main(argv=None) -> int:
         (out / "SHA256SUMS").write_text("\n".join(out_sums) + "\n", encoding="utf-8")
         result = {"verdict": "PASS", "manifest": path_string(out / "MANIFEST.json"),
                   "archive_sha256": archive_sha, "binary_sha256": binary_sha,
-                  "wallpaper_sha256": assets["wallpaper_sha256"], "gates": gates}
+                  "wallpaper_sha256": assets["wallpaper_sha256"],
+                  "legal_files": len(legal), "gates": gates}
         (out / "BUILD_RESULT.json").write_text(
             json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         for gate in gates:

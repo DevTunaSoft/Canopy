@@ -29,7 +29,7 @@ bytes in this directory; `SHA256SUMS` itself is excluded).
 - `build/BUILD_RESULT.json` — guest build gate output.
 - `build/configure.log`, `build/compile.log` — real CMake/Ninja output.
 - `build/SHA256SUMS` — SHA-256 manifest of the build output.
-- `build/org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz` — the exact
+- `build/dist/org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz` — the exact
   deterministic KPackage archive that was installed in the guest.
 - `smoke/checks.txt`, `smoke/commands.log` — guest-side checks and command log.
 - `smoke/package_hash_check.log` — in-guest `sha256sum -c SHA256SUMS`.

@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import argparse
 import copy
+import gzip
+import io
 import json
 import os
 import platform
@@ -45,6 +47,15 @@ WORKTREE_DEFAULT = HERE.parents[2]
 ARCHIVE_NAME = "%s-%s.tar.gz" % (bc.PACKAGE_ID, bc.PACKAGE_VERSION)
 BUILD_DIR_DEFAULT = WORKTREE_DEFAULT / "scratch" / "native_build_baseline" / "build"
 LEGACY_BINARY_SHA256 = "4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32"
+# The pre-rebuild shipped archive has exactly four executable regular-file
+# members. Their tar modes, not the host filesystem's chmod semantics, are the
+# identity that this repack must preserve.
+EXECUTABLE_MEMBERS = frozenset({
+    "contents/bin/canopy-classic-spike",
+    "install.sh",
+    "uninstall.sh",
+    "verify.sh",
+})
 
 
 class RepackError(RuntimeError):
@@ -86,6 +97,74 @@ def _executable_map(archive: Path) -> dict[str, bool]:
     with tarfile.open(archive, "r:gz") as bundle:
         return {item.name.rstrip("/"): bool(item.mode & 0o111)
                 for item in bundle.getmembers() if item.isfile()}
+
+
+def _source_executables(archive: Path) -> set[str]:
+    """Fail closed unless the source archive has exactly the pinned exec set."""
+    executables = {name for name, flagged in _executable_map(archive).items()
+                   if flagged}
+    if executables != set(EXECUTABLE_MEMBERS):
+        raise RepackError("unexpected source executable member set: %s"
+                          % sorted(executables))
+    return executables
+
+
+def write_tarball_with_modes(root: Path, destination: Path,
+                             executables: set[str]) -> str:
+    """Deterministic GNU tar.gz with explicit tar member modes.
+
+    ``os.chmod`` cannot set POSIX execute bits on a Win32 host, so deriving
+    modes from the staged filesystem would silently turn 0755 members into
+    0644. The source archive's member map is authoritative instead.
+    """
+    root = Path(root)
+    entries = bc.collect_files(root)
+    seen_dirs: set[str] = set()
+    for relative, _ in entries:
+        parts = relative.split("/")
+        for depth in range(1, len(parts)):
+            seen_dirs.add("/".join(parts[:depth]))
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as archive:
+        for directory in sorted(seen_dirs):
+            archive.addfile(bc._dir_info(directory))
+        for relative, source in entries:
+            data = source.read_bytes()
+            archive.addfile(
+                bc._tar_info(relative, data, relative in executables),
+                io.BytesIO(data),
+            )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with open(destination, "wb") as stream:
+        with gzip.GzipFile(filename="", mode="wb", compresslevel=9,
+                           mtime=0, fileobj=stream) as zipped:
+            zipped.write(raw.getvalue())
+    return bc.sha256_file(destination)
+
+
+def _check_archive_modes(archive: Path) -> dict[str, str]:
+    """Verify every tar member's mode/metadata against the shipped baseline."""
+    files: dict[str, str] = {}
+    with tarfile.open(archive, "r:gz") as bundle:
+        for item in bundle.getmembers():
+            name = item.name.rstrip("/")
+            if item.isdir():
+                expected = 0o755
+            elif item.isfile():
+                expected = 0o755 if name in EXECUTABLE_MEMBERS else 0o644
+                files[name] = "%04o" % (item.mode & 0o7777)
+            else:
+                raise RepackError("unexpected tar member type: %s" % name)
+            if item.mode & 0o7777 != expected:
+                raise RepackError("tar member mode regression: %s is %04o, expected %04o"
+                                  % (name, item.mode & 0o7777, expected))
+            if (item.mtime, item.uid, item.gid, item.uname, item.gname) != (0, 0, 0, "", ""):
+                raise RepackError("tar member metadata drift: %s" % name)
+    executables = {name for name, mode in files.items() if mode != "0644"}
+    if executables != set(EXECUTABLE_MEMBERS):
+        raise RepackError("archive executable member set mismatch: %s"
+                          % sorted(executables))
+    return files
 
 
 def _check_inner(root: Path) -> dict[str, str]:
@@ -156,7 +235,8 @@ def stage_from_archive(archive: Path, stage: Path, worktree: Path) -> Path:
 
 def _manifest_from(base_manifest: dict, stage: Path, sums: dict[str, str],
                    archive_sha: str, archive_bytes: int, rebuild_sha: str,
-                   legal: dict[str, str], source_archive_sha: str) -> dict:
+                   legal: dict[str, str], source_archive_sha: str,
+                   member_modes: dict[str, str]) -> dict:
     manifest = copy.deepcopy(base_manifest)
     manifest["generated_utc"] = utc_now()
     manifest["host"] = platform.platform()
@@ -178,11 +258,20 @@ def _manifest_from(base_manifest: dict, stage: Path, sums: dict[str, str],
     gates = [gate[:2] + [archive_sha] if gate[0] == "package_rebuild_byte_identical"
              else gate for gate in gates]
     gates.append(["legal_docs_four_exact", "PASS", "%d files" % len(legal)])
+    gates.append(["member_modes_preserved", "PASS",
+                  "%d executable files" % len(EXECUTABLE_MEMBERS)])
     manifest["gates"] = gates
     manifest["repack"] = {
         "source_archive_sha256": source_archive_sha,
         "compiled_binary_sha256": LEGACY_BINARY_SHA256,
         "compile": "NOT_RUN_ON_THIS_HOST",
+        "member_modes": {
+            "verdict": "PASS",
+            "executable_files": sorted(EXECUTABLE_MEMBERS),
+            "mode_map": member_modes,
+            "note": ("Tar member modes come from the pinned source archive and "
+                     "are written explicitly; Win32 chmod cannot set exec bits."),
+        },
         "note": ("No recompile: the pinned Linux ELF and approved assets are "
                  "preserved byte-for-byte from the shipped archive. Only the "
                  "#800 FOSS staging, SHA256SUMS and manifest were regenerated."),
@@ -197,6 +286,7 @@ def repack(worktree: Path, source_archive: Path, out: Path) -> dict:
     base_manifest_path = worktree / BUILD_DIR_DEFAULT.relative_to(WORKTREE_DEFAULT) / "MANIFEST.json"
     base_manifest = json.loads(base_manifest_path.read_text(encoding="utf-8"))
     source_sha = bc.sha256_file(source_archive)
+    executables = _source_executables(source_archive)
     stage = out / "stage" / bc.PACKAGE_ID
     stage_from_archive(source_archive, stage, worktree)
     verified = bb.verify_legal_docs(stage)
@@ -205,15 +295,16 @@ def repack(worktree: Path, source_archive: Path, out: Path) -> dict:
 
     dist = out / "dist"
     archive = dist / ARCHIVE_NAME
-    first = bc.write_deterministic_tarball(stage, archive)
+    first = write_tarball_with_modes(stage, archive, executables)
     second_path = out / "rebuild-check" / ARCHIVE_NAME
-    second = bc.write_deterministic_tarball(stage, second_path)
+    second = write_tarball_with_modes(stage, second_path, executables)
     if first != second:
         raise RepackError("package is not byte-identical on rebuild: %s != %s" % (first, second))
+    member_modes = _check_archive_modes(archive)
     _write_text(out / "rebuild-check" / "sha256", second)
 
     manifest = _manifest_from(base_manifest, stage, sums, first, archive.stat().st_size,
-                              second, verified, source_sha)
+                              second, verified, source_sha, member_modes)
     (out / "MANIFEST.json").parent.mkdir(parents=True, exist_ok=True)
     (out / "MANIFEST.json").write_bytes(
         (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8"))
@@ -249,6 +340,7 @@ def verify_only(archive: Path, expected_sha: str | None = None) -> dict:
     if expected_sha and actual != expected_sha:
         raise RepackError("package SHA-256 differs from the claimed pin: %s != %s"
                           % (actual, expected_sha))
+    member_modes = _check_archive_modes(archive)
     with tempfile.TemporaryDirectory() as temporary:
         root = _extract(archive, Path(temporary))
         sums = _check_inner(root)
@@ -262,9 +354,11 @@ def verify_only(archive: Path, expected_sha: str | None = None) -> dict:
         _check_identity(root, sums)
     result = {"verdict": "PASS", "sha256": actual, "bytes": archive.stat().st_size,
               "inner_members": len(sums), "legal_docs": legal,
-              "binary_sha256": LEGACY_BINARY_SHA256}
-    print("VERIFY_PASS: sha256=%s inner_members=%d legal_docs=%d"
-          % (actual, len(sums), len(legal)))
+              "binary_sha256": LEGACY_BINARY_SHA256,
+              "executable_members": sorted(EXECUTABLE_MEMBERS),
+              "member_modes": member_modes}
+    print("VERIFY_PASS: sha256=%s inner_members=%d legal_docs=%d modes=%d"
+          % (actual, len(sums), len(legal), len(member_modes)))
     return result
 
 

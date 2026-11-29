@@ -66,15 +66,20 @@
     [
       "package_rebuild_byte_identical",
       "PASS",
-      "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00"
+      "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17"
     ],
     [
       "legal_docs_four_exact",
       "PASS",
       "4 files"
+    ],
+    [
+      "member_modes_preserved",
+      "PASS",
+      "4 executable files"
     ]
   ],
-  "generated_utc": "2026-11-29T20:04:56Z",
+  "generated_utc": "2026-11-29T21:11:47Z",
   "host": "Windows-11-10.0.26300-SP0",
   "legal_docs": {
     "files": {
@@ -89,8 +94,8 @@
   "note": "SHA-256 values are content identities; SOURCE commit/tree are git SHA-1 identities.",
   "package": {
     "archive": "org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz",
-    "archive_bytes": 5524957,
-    "archive_sha256": "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00",
+    "archive_bytes": 5523602,
+    "archive_sha256": "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17",
     "determinism": {
       "gzip_filename": "empty",
       "gzip_mtime": 0,
@@ -210,13 +215,47 @@
       }
     ],
     "plasma_api_minimum": "6.0",
-    "rebuild_sha256": "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00",
+    "rebuild_sha256": "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17",
     "structure": "Plasma/Applet",
     "version": "0.1.0-dev-baseline"
   },
   "repack": {
     "compile": "NOT_RUN_ON_THIS_HOST",
     "compiled_binary_sha256": "4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32",
+    "member_modes": {
+      "executable_files": [
+        "contents/bin/canopy-classic-spike",
+        "install.sh",
+        "uninstall.sh",
+        "verify.sh"
+      ],
+      "mode_map": {
+        "LICENSE": "0644",
+        "LICENSE.GPL-3.0": "0644",
+        "NOTICE": "0644",
+        "SBOM.json": "0644",
+        "SHA256SUMS": "0644",
+        "contents/approved/icons/Browser_Option_3.png": "0644",
+        "contents/approved/icons/Calendar_Option_3.png": "0644",
+        "contents/approved/icons/Files_Option_2.png": "0644",
+        "contents/approved/icons/Mail_Option_5.png": "0644",
+        "contents/approved/icons/Music_Option_3.png": "0644",
+        "contents/approved/icons/Photos_Option_2.png": "0644",
+        "contents/approved/icons/Settings_Option_8.png": "0644",
+        "contents/approved/icons/Terminal_Option_4.png": "0644",
+        "contents/approved/manifest.json": "0644",
+        "contents/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png": "0644",
+        "contents/approved/wallpaper/canopy-wave-preview.png": "0644",
+        "contents/bin/canopy-classic-spike": "0755",
+        "contents/ui/main.qml": "0644",
+        "install.sh": "0755",
+        "metadata.json": "0644",
+        "uninstall.sh": "0755",
+        "verify.sh": "0755"
+      },
+      "note": "Tar member modes come from the pinned source archive and are written explicitly; Win32 chmod cannot set exec bits.",
+      "verdict": "PASS"
+    },
     "note": "No recompile: the pinned Linux ELF and approved assets are preserved byte-for-byte from the shipped archive. Only the #800 FOSS staging, SHA256SUMS and manifest were regenerated.",
     "source_archive_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35"
   },

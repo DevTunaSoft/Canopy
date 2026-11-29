@@ -5,6 +5,8 @@ VM, CI, approval, merge, release or visual claim is made here.
 """
 from __future__ import annotations
 
+import gzip
+import io
 import json
 import shutil
 import tarfile
@@ -28,10 +30,28 @@ BUILD = ROOT / "scratch" / "native_build_baseline" / "build"
 SHIPPED = BUILD / "dist" / ra.ARCHIVE_NAME
 SOURCE_SNAPSHOT = ROOT / "scratch" / "native_build_baseline" / "source_baseline.tar.gz"
 DEV_OUT = ROOT / "scratch" / "native_dev_artifact"
+KPKG_SHA256 = "4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17"
+EXECUTABLE_MEMBERS = frozenset({
+    "contents/bin/canopy-classic-spike",
+    "install.sh",
+    "uninstall.sh",
+    "verify.sh",
+})
+
+
+def _member_modes(archive: Path) -> dict[str, int]:
+    with tarfile.open(archive, "r:gz") as bundle:
+        return {item.name: item.mode & 0o7777
+                for item in bundle.getmembers() if item.isfile()}
 
 
 def _old_shaped_copy(shipped: Path, destination: Path) -> Path:
     """Simulate the pre-#800 shipped package by removing the four documents."""
+    return _old_shaped_copy_with_modes(shipped, destination)
+
+
+def _old_shaped_copy_with_modes(shipped: Path, destination: Path) -> Path:
+    """Old-shaped fixture whose tar members still carry the shipped exec bits."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         stage = Path(temporary) / "root"
@@ -42,7 +62,24 @@ def _old_shaped_copy(shipped: Path, destination: Path) -> Path:
             (stage / name).unlink(missing_ok=True)
         (stage / "SHA256SUMS").write_bytes(
             bc.make_sha256sums(stage, frozenset({"SHA256SUMS"})).encode("utf-8"))
-        bc.write_deterministic_tarball(stage, destination)
+        entries = bc.collect_files(stage)
+        seen_dirs = set()
+        for relative, _ in entries:
+            parts = relative.split("/")
+            for depth in range(1, len(parts)):
+                seen_dirs.add("/".join(parts[:depth]))
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as archive:
+            for directory in sorted(seen_dirs):
+                archive.addfile(bc._dir_info(directory))
+            for relative, source in entries:
+                data = source.read_bytes()
+                info = bc._tar_info(relative, data, relative in EXECUTABLE_MEMBERS)
+                archive.addfile(info, io.BytesIO(data))
+        with open(destination, "wb") as stream:
+            with gzip.GzipFile(filename="", mode="wb", compresslevel=9,
+                               mtime=0, fileobj=stream) as zipped:
+                zipped.write(raw.getvalue())
     return destination
 
 
@@ -80,6 +117,15 @@ class ShippedArchiveTests(unittest.TestCase):
             self.assertEqual(evidence["manifest"]["legal_docs"]["files"], LEGAL_PINS)
             self.assertIn(["legal_docs_four_exact", "PASS", "4 files"],
                           evidence["manifest"]["gates"])
+            modes = _member_modes(out / "dist" / ra.ARCHIVE_NAME)
+            self.assertEqual(
+                {name for name, mode in modes.items() if mode & 0o111},
+                set(EXECUTABLE_MEMBERS),
+            )
+            for name in sorted(EXECUTABLE_MEMBERS):
+                self.assertEqual(modes.get(name), 0o755, name)
+            for name in ("LICENSE", "SBOM.json", "SHA256SUMS"):
+                self.assertEqual(modes.get(name), 0o644, name)
             for name, data in _members(out / "dist" / ra.ARCHIVE_NAME).items():
                 self.assertEqual(bc.sha256_bytes(data), LEGAL_PINS[name], name)
 
@@ -120,9 +166,19 @@ class ShippedArchiveTests(unittest.TestCase):
     def test_shipped_archives_pass_verify_only_and_carry_legal_docs(self):
         kpackage_sha = bc.parse_sha256sums(
             (BUILD / "SHA256SUMS").read_text(encoding="utf-8"))["dist/" + ra.ARCHIVE_NAME]
+        self.assertEqual(kpackage_sha, KPKG_SHA256)
+        self.assertEqual(bc.sha256_file(SHIPPED), KPKG_SHA256)
         verified = ra.verify_only(SHIPPED, kpackage_sha)
         self.assertEqual(verified["legal_docs"], LEGAL_PINS)
         self.assertEqual(verified["inner_members"], 21)
+        self.assertEqual(verified["executable_members"], sorted(EXECUTABLE_MEMBERS))
+        shipped_modes = _member_modes(SHIPPED)
+        self.assertEqual(
+            {name for name, mode in shipped_modes.items() if mode & 0o111},
+            set(EXECUTABLE_MEMBERS),
+        )
+        for name in sorted(EXECUTABLE_MEMBERS):
+            self.assertEqual(shipped_modes.get(name), 0o755, name)
         for name, data in _members(SHIPPED).items():
             self.assertEqual(bc.sha256_bytes(data), LEGAL_PINS[name], name)
         dev_sha = bc.parse_sha256sums(

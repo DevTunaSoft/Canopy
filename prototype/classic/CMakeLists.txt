@@ -27,6 +27,13 @@ qt_add_resources(canopy-classic-spike "canopy-original-art"
           assets/icons/photos.svg assets/icons/settings.svg
           assets/icons/terminal.svg assets/icons/trash.svg
 )
+# Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
+# signals. It is wired only by --native-host-events; no QML/asset input changes.
+target_sources(canopy-classic-spike PRIVATE
+    NativeHostEventSource.cpp
+    NativeHostEventSource.h
+    NativeHostEventContract.h
+)
 if(TARGET PkgConfig::GIO_UNIX)
     target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_GIO=1)
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2 PkgConfig::GIO_UNIX)

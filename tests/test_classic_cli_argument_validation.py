@@ -8,6 +8,7 @@ optionally smoke-test a compiled binary named by ``CANOPY_CLASSIC_BINARY``.
 
 No artwork, QML, wallpaper, dock geometry or visual constant is touched.
 """
+import json
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -73,6 +75,117 @@ def _compiler():
     return None
 
 
+COMPILE_BLOCKED_MARKER = "HARNESS_COMPILE_BLOCKED"
+COMPILE_ATTEMPT_LIMIT = 2
+COMPILE_TIMEOUT_SECONDS = 90
+DIAGNOSTICS_ENV = "CANOPY_CLI_COMPILE_DIAGNOSTICS_DIR"
+UCRT64_BIN = "C:/msys64/ucrt64/bin"
+DIAGNOSTICS_FILENAME = "compile_diagnostics.json"
+
+
+def _compile_environment():
+    """Child environment with the real UCRT64 tool directory first on PATH.
+
+    The default terminal PATH on this host can resolve ``g++`` through a stub
+    whose ``cc1plus.exe`` cannot find ``libisl-23.dll``.  Put the UCRT64 bin
+    directory first exactly once, preserving every other PATH entry.
+    """
+    env = dict(os.environ)
+    if Path(UCRT64_BIN).is_dir():
+        normalized = os.path.normcase(os.path.normpath(UCRT64_BIN))
+        entries = [entry for entry in env.get("PATH", "").split(os.pathsep)
+                   if entry and os.path.normcase(os.path.normpath(entry)) != normalized]
+        env["PATH"] = os.pathsep.join([UCRT64_BIN] + entries)
+    return env
+
+
+def _diagnostics_directory(workspace):
+    """Durable diagnostics root, or the private workspace when unset."""
+    configured = os.environ.get(DIAGNOSTICS_ENV, "")
+    return Path(configured) if configured else Path(workspace)
+
+
+def _attempt_record(number, command, completed, workdir, env):
+    """One self-contained compile record for the persisted diagnostics."""
+    return {
+        "attempt": number,
+        "command": list(command),
+        "stdout": completed.stdout,
+        "stderr": completed.stderr,
+        "path": env.get("PATH", ""),
+        "workdir": str(workdir),
+        "returncode": completed.returncode,
+    }
+
+
+def _write_diagnostics(directory, compiler, attempts, blocked=False):
+    """Persist all compile attempts atomically; emit the blocked marker."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "compiler": compiler,
+        "attempt_limit": COMPILE_ATTEMPT_LIMIT,
+        "attempts": attempts,
+        "blocked": blocked,
+        "blocked_marker": COMPILE_BLOCKED_MARKER if blocked else None,
+        "header": str(HEADER),
+    }
+    target = directory / DIAGNOSTICS_FILENAME
+    temporary = target.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        encoding="utf-8")
+    temporary.replace(target)
+    if blocked:
+        last = attempts[-1] if attempts else {}
+        (directory / (COMPILE_BLOCKED_MARKER + ".txt")).write_text(
+            COMPILE_BLOCKED_MARKER + "\n"
+            + "compiler=" + str(compiler) + "\n"
+            + "attempts=" + str(len(attempts)) + "\n"
+            + "returncode=" + str(last.get("returncode")) + "\n"
+            + "workdir=" + str(last.get("workdir")) + "\n"
+            + "stderr=" + str(last.get("stderr", "")).strip() + "\n",
+            encoding="utf-8")
+    return target
+
+
+def _compile_harness(workspace, compiler, env, runner=subprocess.run,
+                     diagnostics_dir=None):
+    """Compile once, then retry once in a fresh bounded private directory.
+
+    Returns ``(binary, attempts, diagnostics_path)``.  Diagnostics are
+    rewritten after every attempt so a timeout still leaves a useful record.
+    """
+    workspace = Path(workspace)
+    diagnostics_root = (Path(diagnostics_dir) if diagnostics_dir is not None
+                        else _diagnostics_directory(workspace))
+    target_name = "harness.exe" if os.name == "nt" else "harness"
+    attempts = []
+    binary = None
+    diagnostics = None
+    for number in range(1, COMPILE_ATTEMPT_LIMIT + 1):
+        workdir = (workspace if number == 1
+                   else workspace / ("retry-private-%02d" % number))
+        workdir.mkdir(parents=True, exist_ok=True)
+        source = workdir / "harness.cpp"
+        source.write_text(HARNESS, encoding="utf-8")
+        target = workdir / target_name
+        command = [compiler, "-std=c++17", "-I" + str(CLASSIC),
+                   str(source), "-o", str(target)]
+        completed = runner(command, cwd=str(workdir), env=env,
+                           capture_output=True, text=True,
+                           timeout=COMPILE_TIMEOUT_SECONDS)
+        attempts.append(_attempt_record(number, command, completed, workdir, env))
+        diagnostics = _write_diagnostics(diagnostics_root, compiler, attempts)
+        if completed.returncode == 0 and target.is_file():
+            binary = target
+            break
+    if binary is None:
+        diagnostics = _write_diagnostics(diagnostics_root, compiler, attempts,
+                                         blocked=True)
+    return binary, attempts, diagnostics
+
+
 class CliValidatorSourceTests(unittest.TestCase):
     """Source wiring guards: these run on every host, with no compiler."""
 
@@ -118,17 +231,19 @@ class CliValidatorRuntimeTests(unittest.TestCase):
         if not HEADER.is_file():
             raise unittest.SkipTest(
                 "validator header absent; see test_validator_header_exists")
+        compiler = _compiler()
+        env = _compile_environment()
         cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-cli-validation-")
         cls.dir = Path(cls.tmp.name)
-        source = cls.dir / "harness.cpp"
-        source.write_text(HARNESS, encoding="utf-8")
-        binary = cls.dir / ("harness.exe" if os.name == "nt" else "harness")
-        command = [_compiler(), "-std=c++17", "-I" + str(CLASSIC),
-                   str(source), "-o", str(binary)]
-        compiled = subprocess.run(command, capture_output=True, text=True)
-        if compiled.returncode != 0:
-            raise AssertionError("C++ CLI validator harness failed to compile: "
-                                 + compiled.stderr.strip())
+        binary, attempts, diagnostics = _compile_harness(cls.dir, compiler, env)
+        cls.compile_diagnostics = str(diagnostics)
+        cls.compile_attempts = attempts
+        if binary is None:
+            raise AssertionError(
+                COMPILE_BLOCKED_MARKER
+                + ": C++ CLI validator harness failed to compile after "
+                + str(len(attempts)) + " bounded private-dir attempts; "
+                + "diagnostics=" + str(diagnostics))
         cls.binary = str(binary)
 
     @classmethod
@@ -219,6 +334,99 @@ class CliValidatorRuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0,
                          "a legitimate Classic option was rejected: "
                          + self._summary(result)["error"])
+
+
+class CompileHarnessDiagnosticTests(unittest.TestCase):
+    """Deterministic probes for the compile diagnostics contract.
+
+    These use an injected runner, so they need neither a compiler nor the
+    compiled Classic binary and run on every host.
+    """
+
+    def test_compile_environment_prepends_ucrt64_once(self):
+        probe_path = "/probe/second" + os.pathsep + UCRT64_BIN
+        with mock.patch.dict(os.environ, {"PATH": probe_path}):
+            env = _compile_environment()
+        entries = env["PATH"].split(os.pathsep)
+        if Path(UCRT64_BIN).is_dir():
+            self.assertEqual(entries[0], UCRT64_BIN)
+            self.assertEqual(entries.count(UCRT64_BIN), 1)
+            self.assertIn("/probe/second", entries)
+        else:
+            self.assertEqual(entries, ["/probe/second", UCRT64_BIN])
+        self.assertIsNot(env, os.environ)
+
+    def test_diagnostics_persist_command_output_path_cwd_and_returncode(self):
+        completed = subprocess.CompletedProcess(["g++"], 7, "out text", "err text")
+        record = _attempt_record(1, ["g++", "-c"], completed,
+                                 Path("/probe/workdir"), {"PATH": "/probe/bin"})
+        with tempfile.TemporaryDirectory(prefix="canopy-cli-diag-probe-") as tmp:
+            path = Path(_write_diagnostics(tmp, "/probe/g++", [record]))
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertFalse((Path(tmp) / (COMPILE_BLOCKED_MARKER + ".txt")).exists())
+        attempt = payload["attempts"][0]
+        self.assertEqual(attempt["command"], ["g++", "-c"])
+        self.assertEqual(attempt["stdout"], "out text")
+        self.assertEqual(attempt["stderr"], "err text")
+        self.assertEqual(attempt["path"], "/probe/bin")
+        self.assertEqual(attempt["workdir"], str(Path("/probe/workdir")))
+        self.assertEqual(attempt["returncode"], 7)
+        self.assertFalse(payload["blocked"])
+
+    def test_bounded_private_dir_retry_persists_blocked_marker(self):
+        calls = []
+
+        def failing_runner(command, **kwargs):
+            calls.append(kwargs["cwd"])
+            self.assertIn("-std=c++17", command)
+            self.assertIn("-I" + str(CLASSIC), command)
+            return subprocess.CompletedProcess(command, 3, "",
+                                               "libisl-23.dll was not found")
+
+        with tempfile.TemporaryDirectory(prefix="canopy-cli-retry-probe-") as tmp:
+            workspace = Path(tmp)
+            binary, attempts, diagnostics = _compile_harness(
+                workspace, "/probe/g++", {"PATH": "/probe/bin"},
+                runner=failing_runner, diagnostics_dir=workspace)
+            payload = json.loads(Path(diagnostics).read_text(encoding="utf-8"))
+            marker = workspace / (COMPILE_BLOCKED_MARKER + ".txt")
+            self.assertIsNone(binary)
+            self.assertEqual(len(attempts), COMPILE_ATTEMPT_LIMIT)
+            self.assertEqual(len(set(calls)), COMPILE_ATTEMPT_LIMIT)
+            self.assertTrue(all(Path(cwd).is_dir() for cwd in calls))
+            self.assertTrue(any("retry-private" in Path(cwd).name for cwd in calls))
+            self.assertTrue(payload["blocked"])
+            self.assertEqual(payload["blocked_marker"], COMPILE_BLOCKED_MARKER)
+            self.assertTrue(marker.is_file())
+            marker_text = marker.read_text(encoding="utf-8")
+            self.assertIn(COMPILE_BLOCKED_MARKER, marker_text)
+            self.assertIn("returncode=3", marker_text)
+            for attempt in payload["attempts"]:
+                self.assertEqual(attempt["path"], "/probe/bin")
+                self.assertEqual(attempt["returncode"], 3)
+
+    def test_successful_compile_does_not_mark_blocked(self):
+        calls = []
+
+        def retry_runner(command, **kwargs):
+            calls.append(kwargs["cwd"])
+            target = Path(command[command.index("-o") + 1])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("stub", encoding="utf-8")
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(command, 1, "", "stale header")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with tempfile.TemporaryDirectory(prefix="canopy-cli-success-probe-") as tmp:
+            workspace = Path(tmp)
+            binary, attempts, diagnostics = _compile_harness(
+                workspace, "/probe/g++", {"PATH": "/probe/bin"},
+                runner=retry_runner, diagnostics_dir=workspace)
+            payload = json.loads(Path(diagnostics).read_text(encoding="utf-8"))
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(binary.name, "harness.exe" if os.name == "nt" else "harness")
+            self.assertFalse(payload["blocked"])
+            self.assertFalse((workspace / (COMPILE_BLOCKED_MARKER + ".txt")).exists())
 
 
 class CompiledBinaryCliTests(unittest.TestCase):

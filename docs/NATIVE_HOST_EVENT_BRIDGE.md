@@ -56,13 +56,22 @@ loop or unbounded queue anywhere on this path.
 
 ## Verification
 
-- RED at exact base tip `f1186683a0bc35d12870fcf87555841ec031e96b`: the new
-  regressions fail (`12 failures, 2 errors`) because the adapter, compiled
-  gate and CLI controls do not exist there.
-- Targeted: `python -m unittest tests.test_native_host_event_wire
-  tests.test_native_host_event_compiled_contract` — 13 tests, OK. The C++
-  harness compiles and executes the same source-failure, replay/duplicate and
-  accepted-control cases.
+- RED at historical audit base `f1186683a0bc35d12870fcf87555841ec031e96b`
+  (Merge PR #782), `SUPERSEDED_POINT_IN_TIME` (retracted=false, erased=false):
+  the new regressions fail (`12 failures, 2 errors`) because the adapter,
+  compiled gate and CLI controls do not exist there. PR #794's exact base was
+  `1658f59396934e33ee2c95ed4e32d1d9789ae6d7` and it merged at
+  `868d4e81237ac000d5de50746eeec95559c240b9`; the verified integration tip at
+  this audit is `e5cfe366bbcaffb48b88f9c1c2d3ae4c7ac9cc79`.
+- Targeted at verified base `e5cfe366...`:
+  `PYTHONPATH=. python -m unittest tests.test_native_host_event_wire
+  tests.test_native_host_event_compiled_contract` — `Ran 14 tests`, `OK`, rc=0.
+  The original feature commit `94d683f` reported `13 tests, OK`; a follow-up
+  fix in the same PR chain (`7feafb4`) added the fourteenth regression before
+  merge. Both the PR head `66c3f988...` and this verified base carry 14 test
+  definitions; the historical `13` count is retained as scoped, not erased.
+  The C++ harness compiles and executes the same source-failure,
+  replay/duplicate and accepted-control cases.
 - Compiled self-test: `canopy-classic-spike --self-test-native-host-events`
   exercises the C++ gate only; it deliberately makes no real-delivery claim.
 - One-shot adapter command: `--native-host-event-json` takes one direct Qt

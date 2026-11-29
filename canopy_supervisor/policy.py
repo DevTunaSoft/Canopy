@@ -14,6 +14,11 @@ TASK_ID = re.compile(r"^[a-z0-9][a-z0-9-]{2,48}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_SHA = re.compile(r"^[0-9a-f]{7,40}$")
 BRANCH = re.compile(r"^(feat|feature|fix|docs|qa|test)/[a-z0-9][a-z0-9._/-]{2,70}$")
+# Authorized Canopy integration bases only: the plasma6 and classic families
+# with a YYYYMMDD date suffix. Deliberately narrower than BRANCH so other
+# integration refs stay invalid as task bases.
+INTEGRATION_BASE = re.compile(
+    r"^integration/canopy-(?:plasma6|classic)-[0-9]{8}$")
 RESULT = ("PASS", "FAIL", "BLOCKED", "NOT RUN")
 
 # Paths whose visual/engineering approval is owned by the human owner.
@@ -117,7 +122,8 @@ def validate_task(task: object, protected: object = None) -> dict:
                                          for d in deps):
         raise PolicyError("depends_on must be a list of valid task ids")
     base = task.get("base", "main")
-    if base != "main" and not BRANCH.fullmatch(base):
+    if (base != "main" and not BRANCH.fullmatch(base)
+            and not INTEGRATION_BASE.fullmatch(base)):
         raise PolicyError("invalid base ref")
     branch = task.get("branch", f"feat/canopy-supervisor-{task_id}")
     if not BRANCH.fullmatch(branch):

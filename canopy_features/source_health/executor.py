@@ -429,8 +429,60 @@ def _exclusive(root: Path, owner_nonce: Optional[str] = None) -> Iterator[None]:
                 rotated.unlink()
 
 
+# Win32 PROCESS_QUERY_LIMITED_INFORMATION / STILL_ACTIVE / ERROR_INVALID_PARAMETER
+_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259
+_NO_SUCH_PROCESS = 87
+
+
+def _pid_is_live(pid: int) -> bool:
+    """Read-only process liveness; never signals or terminates the owner.
+
+    ``os.kill(pid, 0)`` is destructive on Windows: it terminates the process
+    with exit code 0 instead of merely probing it.  Query the kernel handle and
+    exit code instead.  A failed query other than "no such process" is unknown,
+    and unknown is reported live so a lock is never rotated out from under an
+    owner we cannot prove is gone.
+    """
+    if os.name == "nt":
+        # ctypes silently masks oversized integers into the DWORD PID argument;
+        # reject them before a wrapped value can be mistaken for a dead owner.
+        if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
+            return True
+        import ctypes
+        from ctypes import wintypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (
+            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        # A Win32 HANDLE is pointer-sized; a c_int restype truncates it on
+        # 64-bit hosts and falsely reports live owners as dead.
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (
+            wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel.CloseHandle.restype = wintypes.BOOL
+        process = kernel.OpenProcess(_QUERY_LIMITED_INFORMATION, False, pid)
+        if not process:
+            return ctypes.get_last_error() != _NO_SUCH_PROCESS
+        try:
+            code = wintypes.DWORD()
+            ok = kernel.GetExitCodeProcess(process, ctypes.byref(code))
+        finally:
+            kernel.CloseHandle(process)
+        return bool(ok) and code.value == _STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def _lock_pid_is_dead(root: Path) -> bool:
-    """True only for a lock whose recorded writer PID is known to be gone."""
+    """True only for a lock whose recorded writer is proven gone by a probe."""
     lock = _child(root, LOCK_NAME)
     try:
         raw = lock.read_bytes()
@@ -445,14 +497,9 @@ def _lock_pid_is_dead(root: Path) -> bool:
     if pid <= 0:
         return False
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    except PermissionError:
+        return not _pid_is_live(pid)
+    except (OSError, ValueError, TypeError, OverflowError):
         return False
-    except OSError:
-        return True
-    return False
 
 
 def _safe_rmtree(path: Path, parent: Path) -> None:

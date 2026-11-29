@@ -1,7 +1,11 @@
 # LacOS unified Software Center — bounded presentation wiring
 
-Status: **declaration-only presentation**, DRAFT — no merge, no approval, no
-promotion. Base `ec910d7a7275296ecbc8b5e5c459d356205165d1`. Controlling goal:
+Status: **declaration-only presentation**. This document was authored as a
+DRAFT ("no merge, no approval, no promotion" — retained as
+`SUPERSEDED_POINT_IN_TIME`) and was subsequently merged through PR #760 at
+`4db606c161dadb7d77f192d99f3e2c6f29bdafe4` (final head
+`2514836ad16b1174ca6cad9743b1a0c2134bd95e`, merged
+2026-11-28T21:08:56Z). Base `ec910d7a7275296ecbc8b5e5c459d356205165d1`. Controlling goal:
 Rev3 `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a`.
 
 This change wires a single, read-only Software Center presentation over the
@@ -14,14 +18,18 @@ or Software Center runtime was executed: all runtime work is
 
 ## Read-only source consumption
 
-PR #753 (`https://github.com/DevTunaSoft/Canopy/pull/753`) is OPEN and unmerged.
-Its source files were fetched into a separate detached worktree and evaluated
-there; nothing in that PR was edited, staged, committed or duplicated into this
-branch's production code.
+PR #753 (`https://github.com/DevTunaSoft/Canopy/pull/753`) is MERGED: merge
+commit `fd5aa06f0e19a53e1a46f24ced3e54ecae74c87d` at
+2026-11-28T20:35:30Z, final head `2e08f19c6e49e320c3d5a6c264572087f953ea5c`.
+The "OPEN and unmerged" status was true only at authoring
+(`SUPERSEDED_POINT_IN_TIME`). Its source files were fetched at the older
+snapshot below into a separate detached worktree and evaluated there; nothing
+in that PR was edited, staged, committed or duplicated into this branch's
+production code.
 
 | Item | Value |
 | --- | --- |
-| Consumed PR | #753, head `616ce171a7b71f69f19060122f53c97ada346662` |
+| Consumed PR | #753, `CONSUMED_HEAD_AT_SNAPSHOT` `616ce171a7b71f69f19060122f53c97ada346662`; final PR head `2e08f19c6e49e320c3d5a6c264572087f953ea5c` |
 | Consumed base | `ec910d7a7275296ecbc8b5e5c459d356205165d1` |
 | Consumption | `read-only` (detached worktree, clean before and after) |
 | `capability_manifest.py` SHA-256 | `91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983` |
@@ -78,8 +86,10 @@ card is produced.
 ## Files owned
 
 - `canopy_features/software_center/__init__.py`, `center.py` — pure, immutable,
-  read-only adapter. No file I/O, process, network, socket, service or import of
-  the unmerged PR.
+  read-only adapter. No file I/O, process, network, socket, service or runtime
+  import of PR #753's paths; that PR is merged at
+  `fd5aa06f0e19a53e1a46f24ced3e54ecae74c87d`, and the no-import fact remains
+  scoped to the consumed snapshot recorded above.
 - `tools/lacos_software_center/check_center.py` — `view`, `verify`,
   `verify-write`, `pin --yes` CLI. This is an explicit bounded gate; no file
   was added under `tests/` because that path is outside this task's ownership,
@@ -149,7 +159,11 @@ made; no visual path is touched.
    before any operational capability grant.
 2. Actual Software Center search/install/update/launch/remove/permissions UI and
    rollback remain future work. This PR is wiring/presentation only.
-3. PR #753 is unmerged; this branch does not import it at runtime and does not
-   depend on its paths existing at the integration tip.
+3. PR #753 is merged at `fd5aa06f0e19a53e1a46f24ced3e54ecae74c87d` (final head
+   `2e08f19c6e49e320c3d5a6c264572087f953ea5c`); this branch does not import its
+   paths at runtime. The original "unmerged / no dependency on its paths
+   existing at the integration tip" statement is `SUPERSEDED_POINT_IN_TIME` and
+   is retained only as the authoring-time consumption boundary, pinned to the
+   snapshot above.
 4. Integration/main remain owner-gated; a distinct human approving review is
    required. This DRAFT PR was not self-approved and must not be merged here.

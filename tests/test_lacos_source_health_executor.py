@@ -7,6 +7,7 @@ used.  The merged software_sources evaluators are exercised unchanged.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import io
 import json
@@ -16,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -53,6 +55,25 @@ def _tree_digest(root):
             result[path.relative_to(root).as_posix()] = hashlib.sha256(
                 path.read_bytes()).hexdigest()
     return result
+
+
+def _win_kernel_stub(*, exit_ok, exit_code=259):
+    """Deterministic kernel32 stand-in for read-only liveness tests (SYNTHETIC).
+
+    ``exit_ok=False`` simulates GetExitCodeProcess failing after OpenProcess
+    succeeded; no exit code is known in that case.  ``exit_code`` is written
+    through the caller's byref pointer exactly as the real kernel would.
+    """
+    kernel = mock.Mock()
+    kernel.OpenProcess.return_value = 0x1234
+    kernel.CloseHandle.return_value = True
+
+    def get_exit_code(_handle, out):
+        ctypes.cast(out, ctypes.POINTER(ctypes.c_ulong)).contents.value = exit_code
+        return exit_ok
+
+    kernel.GetExitCodeProcess.side_effect = get_exit_code
+    return kernel
 
 
 def _observations_inventory(root, ecosystem):
@@ -838,6 +859,133 @@ class SourceHealthExecutorTests(unittest.TestCase):
         prepared = self._fresh().prepare()
         self.assertEqual("BLOCKED", prepared.status)
         self.assertIn("concurrent-source-health-owner", prepared.reasons)
+
+    def test_26_liveness_probe_never_signals_the_recorded_writer(self):
+        """On Windows os.kill(pid, 0) terminates the writer; a probe must not."""
+        if os.name != "nt":
+            self.skipTest("Windows-only destructive os.kill(pid, 0) probe")
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.readline()"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: child.kill() if child.poll() is None else None)
+        try:
+            (self.root / LOCK).write_bytes(str(child.pid).encode("ascii"))
+            with mock.patch.object(
+                    executor.os, "kill",
+                    side_effect=AssertionError("destructive liveness probe")):
+                self.assertFalse(executor._lock_pid_is_dead(self.root))
+            deadline = time.monotonic() + 3.0
+            while child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertIsNone(child.poll(),
+                              "liveness probe terminated a live lock owner")
+        finally:
+            if child.poll() is None:
+                child.stdin.write(b"\n")
+                child.stdin.flush()
+            child.communicate(timeout=15)
+
+    def test_27_stale_lock_rotation_uses_read_only_liveness_probe(self):
+        """A dead writer rotates; a live writer blocks, without any signal."""
+        dead_pid, live_pid = 4100000000, 4100000001
+        probed = []
+
+        def fake_probe(pid):
+            probed.append(pid)
+            return pid == live_pid
+
+        with mock.patch.object(executor, "_pid_is_live", fake_probe), \
+                mock.patch.object(executor.os, "kill",
+                                  side_effect=AssertionError("destructive probe")):
+            live_bytes = str(live_pid).encode("ascii")
+            (self.root / LOCK).write_bytes(live_bytes)
+            before = _tree_digest(self.root)
+            live = self._fresh().recover("nonce-" + "ef" * 16)
+            self.assertEqual("BLOCKED", live.status, live.reasons)
+            self.assertIn("concurrent-source-health-owner", live.reasons)
+            self.assertEqual(live_bytes, (self.root / LOCK).read_bytes())
+            self.assertEqual(before, _tree_digest(self.root))
+
+            (self.root / LOCK).write_bytes(str(dead_pid).encode("ascii"))
+            stale = self._fresh().recover("nonce-" + "ab" * 16)
+            self.assertEqual("OK", stale.status, stale.reasons)
+            self.assertIn("no-transaction", stale.reasons)
+            self.assertFalse((self.root / LOCK).exists())
+            self.assertFalse((self.root / JOURNAL).exists())
+            self.assertTrue(self._fresh().prepare().ok)
+            self.assertEqual([live_pid, dead_pid], probed)
+
+    def test_28_unprobeable_pid_lock_is_never_rotated(self):
+        """Malformed or out-of-range PIDs are unknown, never proven dead."""
+        for raw in (b"crashed", b"0", b"-1", b"9" * 32):
+            (self.root / LOCK).write_bytes(raw)
+            self.assertFalse(executor._lock_pid_is_dead(self.root))
+            before = _tree_digest(self.root)
+            blocked = self._fresh().recover("nonce-" + "12" * 16)
+            self.assertEqual("BLOCKED", blocked.status, blocked.reasons)
+            self.assertIn("concurrent-source-health-owner", blocked.reasons)
+            self.assertEqual(before, _tree_digest(self.root))
+            (self.root / LOCK).unlink()
+
+    def test_29_failed_exit_code_query_is_live_and_never_rotates(self):
+        """A failed GetExitCodeProcess proves nothing: fail closed, no rotation."""
+        kernel = _win_kernel_stub(exit_ok=False, exit_code=0)
+        lock_bytes = b"424242"
+        (self.root / LOCK).write_bytes(lock_bytes)
+        before = _tree_digest(self.root)
+        host_os_name = os.name
+        host_path_type = type(self.root)
+        with mock.patch.object(executor, "_is_win32", return_value=True), \
+                mock.patch.object(executor, "_win32_kernel",
+                                  return_value=kernel), \
+                mock.patch.object(executor, "_win32_last_error", return_value=5), \
+                mock.patch.object(executor.os, "kill",
+                                  side_effect=AssertionError("destructive probe")):
+            self.assertEqual(host_os_name, os.name,
+                             "host platform must not be mutated")
+            self.assertIs(host_path_type, type(self.root),
+                          "pathlib flavour must not be mutated")
+            self.assertTrue(executor._pid_is_live(424242))
+            self.assertFalse(executor._lock_pid_is_dead(self.root))
+            recovered = self._fresh().recover("nonce-" + "34" * 16)
+            self.assertEqual("BLOCKED", recovered.status, recovered.reasons)
+            self.assertIn("concurrent-source-health-owner", recovered.reasons)
+            self.assertEqual(lock_bytes, (self.root / LOCK).read_bytes())
+            self.assertEqual(before, _tree_digest(self.root))
+            self.assertFalse(list(self.root.glob(LOCK + ".rotated-*")))
+        self.assertGreaterEqual(kernel.OpenProcess.call_count, 1)
+        kernel.OpenProcess.assert_any_call(
+            executor._QUERY_LIMITED_INFORMATION, False, 424242)
+        self.assertGreaterEqual(kernel.GetExitCodeProcess.call_count, 1)
+        self.assertGreaterEqual(kernel.CloseHandle.call_count, 1)
+        kernel.CloseHandle.assert_any_call(0x1234)
+
+    def test_30_proven_dead_exit_code_still_rotates(self):
+        """A successful query returning a real exit code remains rotatable."""
+        kernel = _win_kernel_stub(exit_ok=True, exit_code=0)
+        (self.root / LOCK).write_bytes(b"424243")
+        host_os_name = os.name
+        host_path_type = type(self.root)
+        with mock.patch.object(executor, "_is_win32", return_value=True), \
+                mock.patch.object(executor, "_win32_kernel",
+                                  return_value=kernel), \
+                mock.patch.object(executor, "_win32_last_error", return_value=5), \
+                mock.patch.object(executor.os, "kill",
+                                  side_effect=AssertionError("destructive probe")):
+            self.assertEqual(host_os_name, os.name,
+                             "host platform must not be mutated")
+            self.assertIs(host_path_type, type(self.root),
+                          "pathlib flavour must not be mutated")
+            self.assertFalse(executor._pid_is_live(424243))
+            self.assertTrue(executor._lock_pid_is_dead(self.root))
+            recovered = self._fresh().recover("nonce-" + "56" * 16)
+            self.assertEqual("OK", recovered.status, recovered.reasons)
+            self.assertIn("no-transaction", recovered.reasons)
+            self.assertFalse((self.root / LOCK).exists())
+            self.assertTrue(self._fresh().prepare().ok)
+        self.assertGreaterEqual(kernel.GetExitCodeProcess.call_count, 1)
+        self.assertGreaterEqual(kernel.CloseHandle.call_count, 1)
+        kernel.CloseHandle.assert_any_call(0x1234)
 
     def test_22_rollback_pointer_digest_continuity_controls(self):
         first = self._prepared()

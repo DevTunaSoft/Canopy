@@ -2,7 +2,7 @@
 
 ## Scope and decision
 
-Base: `f1186683a0bc35d12870fcf87555841ec031e96b` (`integration/canopy-plasma6-20261127` at audit time). Only CI/tooling metadata is in scope: the five workflow files and this manifest. No application source, visual asset, VM, release or branch-protection state was changed.
+Base: `f1186683a0bc35d12870fcf87555841ec031e96b` (`integration/canopy-plasma6-20261127` at historical audit time), `SUPERSEDED_POINT_IN_TIME` (retracted=false, erased=false). PR #790's exact base was `17b8c16d6e8abeb3ed7a32896d5668135d18b5ee` from head `2a50cad21130f22e4bc69107be32bc49e3f25921`; it merged at `e5cfe366bbcaffb48b88f9c1c2d3ae4c7ac9cc79` (2026-11-29T13:43:49Z), the verified integration tip at this audit. Only CI/tooling metadata is in scope: the five workflow files and this manifest. No application source, visual asset, VM, release or branch-protection state was changed.
 
 - **PINNED — immutable action SHAs**: every `actions/checkout`, `actions/setup-python` and `actions/upload-artifact` reference is now a 40-character commit SHA resolved from the upstream major tag at capture time, with the tag kept as a trailing comment.
 - **NOT PINNED — exact apt versions are documented, not applied**: the Ubuntu 24.04 candidates observed on a live GitHub-hosted runner are recorded below. Applying `pkg=<version>` would freeze the workflow to a mutable Ubuntu mirror snapshot and would fail once the candidate is superseded; the historical Qt/CMake/g++ pins from local evidence are not available as apt candidates at all.
@@ -62,6 +62,16 @@ Why these are not applied as `pkg=version` pins:
 
 ## Verification and resource/evidence note
 
-- Local, exact base `f1186683`: `git diff --check` and workflow text/action-reference checks were run before commit; structural YAML validation and all required CI checks are re-queried at the published head (see final report).
+- Local, historical audit base `f1186683`: `git diff --check` and workflow
+  text/action-reference checks were run before commit (scoped historical pin,
+  `SUPERSEDED_POINT_IN_TIME`). At PR #790 head
+  `2a50cad21130f22e4bc69107be32bc49e3f25921`, the three branch-protection
+  **required** contexts — `foundation`, `qt-evidence`,
+  `fake-gio-launch-fixture` — were terminal `success`. The additional
+  `desktop-menu` check at that head is **pull_request-only**
+  (`.github/workflows/classic-user-menu.yml` triggers `pull_request` and
+  `workflow_dispatch`, not `push`) and is not a required context; it must not
+  be counted as one. Structural YAML validation was run locally; exact-head
+  check-run evidence was re-queried at this audit (see final report).
 - `SYNTHETIC` / `NOT_RUN`: no application runtime, VM, Mint guest or visual test was run by this change; the apt probe was `CI_SCOPED` on an ephemeral `ubuntu-24.04` runner, not a release or acceptance result. Screen reader: `NOT_APPLICABLE` (no accessibility or announcement code is modified).
 - Resource impact: this change edits CI metadata and documentation only; it removes no code, adds no runtime service, allocation, wakeup or rendering path, and does not trade stability, security, accessibility or approved visuals for a gain. No host PSS/CPU benchmark is claimed; real-runtime resource measurement is `NOT_RUN` and is not needed for a YAML/doc-only change.

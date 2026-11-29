@@ -1,10 +1,15 @@
 # LacOS Software Center — read-only published-pointer consumer
 
-Status: **DRAFT, declaration-only**, no merge, no approval, no promotion.
-Base: `f1186683a0bc35d12870fcf87555841ec031e96b`
-(`integration/canopy-plasma6-20261127`). Owner visual acceptance remains
-external; this change adds no UI, QML, artwork, wallpaper, dock, config or
-installer-state mutation.
+Status: **MERGED into `integration/canopy-plasma6-20261127`**, declaration-only.
+PR #795 merged head `942ce5896b51c53b8366a13953dc57c60a989874` at merge commit
+`17b8c16d6e8abeb3ed7a32896d5668135d18b5ee` (2026-11-29T13:34:20Z) from exact PR
+base `868d4e81237ac000d5de50746eeec95559c240b9`. Verified integration tip at
+this audit: `e5cfe366bbcaffb48b88f9c1c2d3ae4c7ac9cc79`. The former
+`f1186683a0bc35d12870fcf87555841ec031e96b` "Base" pin is
+`SUPERSEDED_POINT_IN_TIME` (retracted=false, erased=false). No approval,
+promotion, `main` merge, release or final visual acceptance is claimed here;
+owner visual acceptance remains external. This change adds no UI, QML, artwork,
+wallpaper, dock, config or installer-state mutation.
 
 This change connects the existing Software Center presentation family to the
 **published pointer pair** produced by merged PR #779
@@ -146,5 +151,7 @@ approved-visual tradeoff is made for a resource gain.
    acceptance and operational install grants remain `BLOCKED`/`NOT_RUN`.
 2. No runtime Software Center search/install/update/launch/remove UI is added;
    this is a declaration-only pointer consumer.
-3. Integration/main merges, release and final visual acceptance are
-   owner-gated. This DRAFT PR was not self-approved and must not be merged here.
+3. `main` merges, release and final visual acceptance remain owner-gated and
+   are `NOT_RUN` here. PR #795 was merged into the integration branch
+   (`17b8c16d6e8abeb3ed7a32896d5668135d18b5ee`) without self-approval; that
+   integration merge is not a `main` merge, release or visual acceptance.

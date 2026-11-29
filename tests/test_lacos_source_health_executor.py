@@ -1,0 +1,659 @@
+"""Bounded CI tests for the caller-rooted software-source health executor.
+
+All evidence is SYNTHETIC: small canonical files in TemporaryDirectory roots.
+No guest, package manager, network, socket, process or real signature check is
+used.  The merged software_sources evaluators are exercised unchanged.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from canopy_features.backup_recovery.contract import canonical_bytes, digest_bytes
+from canopy_features.software_sources import capability_manifest, source_probe
+from canopy_features.source_health import executor
+
+
+ECOSYSTEMS = capability_manifest.ECOSYSTEM_IDS
+JOURNAL = "source_health.json"
+POINTER = "active_health.json"
+LOCK = ".source_health.lock"
+
+
+def _write_raw(path, raw):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+
+
+def _write_doc(path, document):
+    _write_raw(path, canonical_bytes(document))
+
+
+def _read_doc(path):
+    return json.loads(path.read_bytes().decode("utf-8"))
+
+
+def _tree_digest(root):
+    """Byte-stable snapshot of every regular file under root, excluding dirs."""
+    result = {}
+    for current, dirs, files in os.walk(str(root)):
+        dirs.sort()
+        for name in sorted(files):
+            path = Path(current) / name
+            result[path.relative_to(root).as_posix()] = hashlib.sha256(
+                path.read_bytes()).hexdigest()
+    return result
+
+
+def _observations_inventory(root, ecosystem):
+    base = root / ecosystem / "observations"
+    entries = []
+    for path in sorted(base.iterdir(), key=lambda item: item.name):
+        raw = path.read_bytes()
+        entries.append([f"{ecosystem}/observations/{path.name}", len(raw),
+                        hashlib.sha256(raw).hexdigest()])
+    return digest_bytes(canonical_bytes({"schema": 1, "entries": entries}))
+
+
+def _default_source(name):
+    capabilities = sorted(capability_manifest.CAPABILITIES_BY_ECOSYSTEM[name])
+    provenance = sorted(capability_manifest.ECOSYSTEMS[name]["provenance"])[0]
+    signature = sorted(capability_manifest.ECOSYSTEMS[name]["signatures"])[0]
+    return {
+        "schema": 1,
+        "ecosystem": name,
+        "declaration": {
+            "enabled": True,
+            "on_demand": True,
+            "runtime_installed_by_default": False,
+            "capabilities": capabilities,
+            "sources": [{
+                "id": name.replace("_", "-") + "-src",
+                "provenance": provenance,
+                "signature": signature,
+                "verified": True,
+                "scope": "guest-only",
+            }],
+        },
+    }
+
+
+def _default_attestation(name, root, *, facts=None, observer="synthetic"):
+    provenance = sorted(capability_manifest.ECOSYSTEMS[name]["provenance"])[0]
+    signature = sorted(capability_manifest.ECOSYSTEMS[name]["signatures"])[0]
+    values = {key: True for key in source_probe.REQUIRED_FACT_KEYS}
+    if facts:
+        values.update(facts)
+    return {
+        "schema": 1,
+        "observer": observer,
+        "evidence_class": "synthetic" if observer == "synthetic" else "guest-readonly",
+        "provenance": provenance,
+        "signature": signature,
+        "observations_digest": _observations_inventory(root, name),
+        "facts": values,
+    }
+
+
+def build_catalog(path, *, source_mutator=None, attestation_mutator=None,
+                  observation_count=2, observation_bytes=None, source_bytes=None,
+                  observer="synthetic"):
+    """Write a complete, canonical five-ecosystem catalog; return index digest."""
+    root = Path(path)
+    root.mkdir(parents=True, exist_ok=True)
+    for name in ECOSYSTEMS:
+        folder = root / name
+        folder.mkdir(parents=True, exist_ok=True)
+        obs = folder / "observations"
+        obs.mkdir(parents=True, exist_ok=True)
+        for index in range(observation_count):
+            payload = (b"observation-%d-%d\n" % (ECOSYSTEMS.index(name), index))
+            if observation_bytes is not None:
+                payload = payload + b"x" * max(0, observation_bytes - len(payload))
+            _write_raw(obs / ("obs-%d.txt" % (index + 1)), payload)
+    entries = []
+    for name in ECOSYSTEMS:
+        attestation = _default_attestation(name, root, observer=observer)
+        if attestation_mutator is not None:
+            attestation_mutator(name, attestation)
+        _write_doc(root / name / "attestation.json", attestation)
+        source = _default_source(name)
+        if source_mutator is not None:
+            source_mutator(name, source)
+        raw_source = canonical_bytes(source)
+        if source_bytes is not None:
+            raw_source = raw_source + b" " * max(0, source_bytes - len(raw_source))
+        _write_raw(root / name / "source.json", raw_source)
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.name != "catalog_index.json":
+            relative = path.relative_to(root).as_posix()
+            raw = path.read_bytes()
+            entries.append([relative, len(raw), hashlib.sha256(raw).hexdigest()])
+    entries.sort()
+    index = {"schema": 1, "ecosystems": list(ECOSYSTEMS), "entries": entries}
+    raw_index = canonical_bytes(index)
+    _write_raw(root / "catalog_index.json", raw_index)
+    return hashlib.sha256(raw_index).hexdigest()
+
+
+def _replace_journal(root, document):
+    _write_doc(root / JOURNAL, document)
+
+
+def _state(root):
+    return _read_doc(root / JOURNAL)["state"]
+
+
+def _pointer(root):
+    path = root / POINTER
+    return _read_doc(path) if path.exists() else None
+
+
+class SourceHealthExecutorTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.root = self.base / "root"
+        self.root.mkdir()
+        self.catalog = self.base / "catalog"
+        self.digest = build_catalog(self.catalog)
+        self.ex = executor.SourceHealthExecutor(
+            self.root, self.catalog, expected_index_digest=self.digest)
+
+    def _prepared(self, ex=None):
+        ex = ex or self.ex
+        result = ex.prepare()
+        self.assertTrue(result.ok, result.reasons)
+        return result
+
+    def _published(self, ex=None):
+        ex = ex or self.ex
+        first = self._prepared(ex)
+        result = ex.evaluate(first.token)
+        self.assertTrue(result.ok, result.reasons)
+        return first, result
+
+    def _grant_map(self, result):
+        return {name: tuple(grants) for name, grants in result.grants.items()}
+
+    # 1 (star) -- success
+    def test_01_success_healthy_publication(self):
+        first, result = self._published()
+        self.assertEqual("HEALTHY", result.state)
+        self.assertEqual("NOT_RUN", result.guest_acceptance)
+        self.assertEqual(
+            {name: tuple(sorted(capability_manifest.CAPABILITIES_BY_ECOSYSTEM[name]))
+             for name in ECOSYSTEMS},
+            self._grant_map(result))
+        pointer = _pointer(self.root)
+        self.assertEqual("HEALTHY", result.state)
+        self.assertEqual("NOT_RUN", pointer["guest_acceptance"])
+        self.assertTrue(all(item["status"] == "HEALTHY"
+                            for item in pointer["ecosystems"].values()))
+        self.assertGreater(pointer["generation"], first.generation)
+        self.assertEqual("HEALTHY", _state(self.root))
+        retained = list((self.root / "health").iterdir())
+        self.assertEqual(1, len(retained))
+        before = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in retained[0].rglob("*") if p.is_file()}
+        rolled = self.ex.rollback(first.token)
+        self.assertTrue(rolled.ok, rolled.reasons)
+        cleaned = self.ex.cleanup(first.token)
+        self.assertTrue(cleaned.ok, cleaned.reasons)
+        self.assertEqual("CLEAN", _state(self.root))
+        after = {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in retained[0].rglob("*") if p.is_file()}
+        self.assertEqual(before, after)
+
+    # 2 (star) -- corruption, three subcases, no publication
+    def test_02_corruption_three_ways(self):
+        good_digest = self.digest
+        source = self.catalog / "pacman" / "source.json"
+        attestation = self.catalog / "apt_deb" / "attestation.json"
+        observation = self.catalog / "dnf_rpm" / "observations" / "obs-1.txt"
+        good_source = source.read_bytes()
+        good_attestation = attestation.read_bytes()
+        good_observation = observation.read_bytes()
+        cases = (
+            (source, b'{"schema":1,"schema":1}', "invalid-catalog-index"),
+            (attestation, b'{"schema": 1, "observer": "synthetic"}',
+             "invalid-catalog-index"),
+            (observation, good_observation + b"mutated", "catalog-digest-mismatch"),
+        )
+        for path, raw, reason in cases:
+            with self.subTest(reason=reason):
+                _write_raw(path, raw)
+                result = self.ex.prepare()
+                self.assertEqual("BLOCKED", result.status)
+                self.assertIn(reason, result.reasons)
+                self.assertFalse((self.root / POINTER).exists())
+                self.assertEqual([], list((self.root / "staging").iterdir())
+                                 if (self.root / "staging").is_dir() else [])
+                _write_raw(path, good_source if path == source else
+                           good_attestation if path == attestation else good_observation)
+                self.assertEqual(good_digest, build_catalog(self.catalog))
+
+    # 3 (star) -- interruption recovery
+    def test_03_interrupt_recovery(self):
+        first = self._prepared()
+        journal = _read_doc(self.root / JOURNAL)
+        journal["state"] = "COLLECTING"
+        _replace_journal(self.root, journal)
+        (self.root / LOCK).write_bytes(b"crashed")
+        recovered = self.ex.recover(first.owner_nonce)
+        self.assertEqual("ABORTED", recovered.state)
+        self.assertTrue(recovered.ok, recovered.reasons)
+        self.assertEqual([], list((self.root / "staging").iterdir())
+                         if (self.root / "staging").is_dir() else [])
+        self.assertFalse((self.root / POINTER).exists())
+        self.assertFalse((self.root / LOCK).exists())
+
+        first2, published = self._published()
+        pointer_before = (self.root / POINTER).read_bytes()
+        committed = _read_doc(self.root / JOURNAL)
+        committed["state"] = "EVALUATING"
+        _replace_journal(self.root, committed)
+        (self.root / LOCK).write_bytes(b"crashed")
+        recovered2 = self.ex.recover(first2.owner_nonce)
+        self.assertEqual("HEALTHY", recovered2.state)
+        self.assertTrue(recovered2.ok, recovered2.reasons)
+        self.assertEqual(pointer_before, (self.root / POINTER).read_bytes())
+        self.assertEqual("HEALTHY", _state(self.root))
+
+    # 4 (star) -- rollback restores a prior pointer with a bumped generation
+    def test_04_rollback_degraded_and_first_publication(self):
+        def degrade(name, document):
+            if name == "pacman":
+                document["facts"]["signature_verified"] = False
+        catalog2 = self.base / "catalog-degraded"
+        digest2 = build_catalog(catalog2, attestation_mutator=degrade)
+        ex2 = executor.SourceHealthExecutor(self.root, catalog2,
+                                            expected_index_digest=digest2)
+        # First transaction on this root publishes HEALTHY with the good catalog.
+        first_good, healthy = self._published()
+        healthy_pointer = _pointer(self.root)
+        finished = _read_doc(self.root / JOURNAL)
+        finished["state"] = "CLEAN"
+        _replace_journal(self.root, finished)
+        shutil.rmtree(self.root / "staging")
+        (self.root / "staging").mkdir()
+        second = ex2.prepare()
+        self.assertTrue(second.ok, second.reasons)
+        degraded = ex2.evaluate(second.token)
+        self.assertEqual("DEGRADED", degraded.state)
+        pointer = _pointer(self.root)
+        self.assertEqual("QUARANTINED", pointer["ecosystems"]["pacman"]["status"])
+        self.assertEqual([], pointer["ecosystems"]["pacman"]["grants"])
+        self.assertTrue(all(pointer["ecosystems"][name]["status"] == "HEALTHY"
+                            for name in ECOSYSTEMS if name != "pacman"))
+        retained = [p for p in (self.root / "health").iterdir()]
+        rolled = ex2.rollback(second.token)
+        self.assertEqual("ROLLED_BACK", rolled.state)
+        self.assertTrue(rolled.ok, rolled.reasons)
+        self.assertEqual("ROLLED_BACK", _state(self.root))
+        restored = _pointer(self.root)
+        self.assertEqual(healthy_pointer["ecosystems"], restored["ecosystems"])
+        self.assertGreater(restored["generation"], pointer["generation"])
+        self.assertEqual(len(retained), len(list((self.root / "health").iterdir())))
+
+        # A fresh root has no prior pointer: rollback removes it instead.
+        fresh_root = self.base / "root-first"
+        fresh_root.mkdir()
+        ex3 = executor.SourceHealthExecutor(fresh_root, self.catalog,
+                                            expected_index_digest=self.digest)
+        first = ex3.prepare()
+        self.assertTrue(first.ok, first.reasons)
+        published = ex3.evaluate(first.token)
+        self.assertTrue(published.ok, published.reasons)
+        self.assertIsNone(_read_doc(fresh_root / JOURNAL)["previous_pointer_digest"])
+        rolled3 = ex3.rollback(first.token)
+        self.assertTrue(rolled3.ok, rolled3.reasons)
+        self.assertFalse((fresh_root / POINTER).exists())
+        self.assertTrue((fresh_root / "health").is_dir())
+
+    # 5 (star) -- owner gate, nonce and read-only CLI
+    def test_05_owner_gate(self):
+        (self.root / LOCK).write_bytes(b"other-writer")
+        before = _tree_digest(self.root)
+        for result in (self.ex.prepare(), self.ex.evaluate("health-1-1"),
+                       self.ex.quarantine("health-1-1", ("pacman",)),
+                       self.ex.rollback("health-1-1"),
+                       self.ex.cleanup("health-1-1")):
+            self.assertEqual("BLOCKED", result.status)
+            self.assertIn("concurrent-source-health-owner", result.reasons)
+        self.assertEqual(before, _tree_digest(self.root))
+        (self.root / LOCK).unlink()
+        first = self._prepared()
+        self.assertIn("stale-owner-nonce", self.ex.recover("nonce-wrong").reasons)
+        before = _tree_digest(self.root)
+        self.assertEqual(before, _tree_digest(self.root))
+        # Recovery is the only operation allowed to rotate a stale lock.
+        (self.root / LOCK).write_bytes(b"crashed")
+        rotated = self.ex.recover(first.owner_nonce)
+        self.assertTrue(rotated.ok, rotated.reasons)
+        self.assertFalse((self.root / LOCK).exists())
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                executor.main(["--root", str(self.root), "prepare"])
+        source = __import__("inspect").getsource(executor.main)
+        self.assertNotIn("prepare", source)
+        self.assertNotIn("quarantine", source)
+        self.assertNotIn("rollback", source)
+
+    # 6 -- forged guest claim
+    def test_06_forged_guest_claim(self):
+        def forge(name, document):
+            document["guest_executed"] = True
+        catalog2 = self.base / "catalog-forged"
+        digest2 = build_catalog(catalog2, attestation_mutator=forge)
+        ex2 = executor.SourceHealthExecutor(self.root, catalog2,
+                                            expected_index_digest=digest2)
+        first = ex2.prepare()
+        self.assertTrue(first.ok, first.reasons)
+        result = ex2.evaluate(first.token)
+        self.assertEqual("BLOCKED", result.status)
+        self.assertIn("guest-execution-claimed", result.reasons)
+        self.assertFalse((self.root / POINTER).exists())
+        # The merged evaluator still reports NOT_RUN for a forged guest claim.
+        facts = {"schema_version": 1, "context": "guest", "guest_executed": True,
+                 "evidence_class": "guest-readonly", "ecosystems": {}}
+        report = source_probe.evaluate_probe(
+            capability_manifest.evaluate_manifest(self._manifest()), facts)
+        self.assertEqual("NOT_RUN", report.guest_acceptance)
+        self.assertFalse((self.root / POINTER).exists())
+
+        def mismatch(name, document):
+            document["observer"] = "synthetic"
+            document["evidence_class"] = "guest-readonly"
+        catalog3 = self.base / "catalog-mismatch"
+        digest3 = build_catalog(catalog3, attestation_mutator=mismatch)
+        ex3 = executor.SourceHealthExecutor(self.root, catalog3,
+                                            expected_index_digest=digest3)
+        first3 = ex3.prepare()
+        self.assertTrue(first3.ok, first3.reasons)
+        blocked = ex3.evaluate(first3.token)
+        self.assertIn("invalid-attestation", blocked.reasons)
+
+    def _manifest(self):
+        document = {
+            "schema_version": 1, "target": "lacos-guest",
+            "no_core_mutation": True, "foreign_host_repo_mixing": False,
+            "paid_tiers": False, "telemetry": False,
+            "duplicate_always_on_services": False, "ecosystems": {},
+        }
+        for name in ECOSYSTEMS:
+            document["ecosystems"][name] = _default_source(name)["declaration"]
+        return document
+
+    # 7 -- invalid manifest, three subcases
+    def test_07_invalid_manifest(self):
+        cases = (
+            (lambda n, d: d["declaration"]["capabilities"].append("privileged"),
+             "invalid-source-manifest"),
+            (lambda n, d: d.update(ecosystem="unknown-ecosystem"),
+             "invalid-source-manifest"),
+            (lambda n, d: d["declaration"].update(enabled="yes"),
+             "invalid-source-manifest"),
+        )
+        for index, (mutator, reason) in enumerate(cases):
+            with self.subTest(index=index):
+                root = self.base / ("root-manifest-%d" % index)
+                root.mkdir()
+                catalog = self.base / ("catalog-manifest-%d" % index)
+                digest = build_catalog(catalog, source_mutator=mutator)
+                ex = executor.SourceHealthExecutor(root, catalog,
+                                                   expected_index_digest=digest)
+                first = ex.prepare()
+                self.assertTrue(first.ok, first.reasons)
+                result = ex.evaluate(first.token)
+                self.assertEqual("BLOCKED", result.status)
+                self.assertIn(reason, result.reasons)
+                self.assertFalse((root / POINTER).exists())
+
+    # 8 -- unknown provenance and signature scheme
+    def test_08_unknown_provenance_signature(self):
+        cases = (
+            (lambda n, d: d.update(provenance="unknown-upstream"),
+             "provenance-unknown"),
+            (lambda n, d: d.update(signature="magic-signature"),
+             "signature-scheme-unknown"),
+        )
+        for index, (mutator, reason) in enumerate(cases):
+            with self.subTest(reason=reason):
+                root = self.base / ("root-att-%d" % index)
+                root.mkdir()
+                catalog = self.base / ("catalog-att-%d" % index)
+                digest = build_catalog(catalog, attestation_mutator=mutator)
+                ex = executor.SourceHealthExecutor(root, catalog,
+                                                   expected_index_digest=digest)
+                first = ex.prepare()
+                self.assertTrue(first.ok, first.reasons)
+                result = ex.evaluate(first.token)
+                self.assertEqual("BLOCKED", result.status)
+                self.assertIn(reason, result.reasons)
+                self.assertFalse((root / POINTER).exists())
+
+    # 9 -- merged policy import identity
+    def test_09_merged_policy_identity(self):
+        self.assertIs(capability_manifest.evaluate_manifest,
+                      executor.evaluate_manifest)
+        self.assertIs(source_probe.evaluate_probe, executor.evaluate_probe)
+        self.assertIs(capability_manifest.ECOSYSTEMS, executor.ECOSYSTEMS)
+        self.assertEqual(capability_manifest.ECOSYSTEM_IDS, executor.ECOSYSTEM_IDS)
+        self.assertIs(source_probe.REQUIRED_FACT_KEYS, executor.REQUIRED_FACT_KEYS)
+        self.assertIs(source_probe.FACT_RULES, executor.FACT_RULES)
+
+    # 10 -- unsafe paths
+    def test_10_unsafe_paths(self):
+        for bad in ("..", "", None, 17, b"root", "bad\x00root"):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(executor.SourceHealthError) as caught:
+                    executor.SourceHealthExecutor(
+                        bad, self.catalog, expected_index_digest=self.digest)
+                self.assertIn(caught.exception.reason,
+                              ("unsafe-root", "unsafe-catalog"))
+        for bad in ("..", "", None, 17, b"catalog", "bad\x00catalog"):
+            with self.subTest(catalog=repr(bad)):
+                with self.assertRaises(executor.SourceHealthError) as caught:
+                    executor.SourceHealthExecutor(
+                        self.root, bad, expected_index_digest=self.digest)
+                self.assertIn(caught.exception.reason,
+                              ("unsafe-root", "unsafe-catalog"))
+        outside = self.base / "outside.txt"
+        outside.write_bytes(b"secret")
+        link = self.catalog / "apt_deb" / "observations" / "escape.txt"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are unavailable on this host")
+        with self.assertRaises(executor.SourceHealthError) as caught:
+            executor.digest_catalog(self.catalog)
+        self.assertEqual("unsafe-catalog", caught.exception.reason)
+
+    # 11 -- untrusted durable bytes are never trusted or overwritten
+    def test_11_untrusted_durable_state(self):
+        _, published = self._published()
+        journal_path = self.root / JOURNAL
+        pointer_path = self.root / POINTER
+        good_journal = journal_path.read_bytes()
+        good_pointer = pointer_path.read_bytes()
+        cases = (
+            (journal_path, b'{"schema":1,"schema":1}', "untrusted-durable-state"),
+            (pointer_path, canonical_bytes({"schema": 999}),
+             "untrusted-durable-state"),
+            (journal_path, b'{"schema":1,' + b" " * (1024 * 1024 + 1),
+             "untrusted-durable-state"),
+        )
+        for path, raw, reason in cases:
+            with self.subTest(path=path.name):
+                current_journal = journal_path.read_bytes()
+                current_pointer = pointer_path.read_bytes()
+                _write_raw(path, raw)
+                snapshot = _tree_digest(self.root)
+                blocked = self.ex.prepare()
+                self.assertEqual("BLOCKED", blocked.status)
+                self.assertIn(reason, blocked.reasons)
+                self.assertEqual("UNKNOWN", self.ex.inspect().state)
+                self.assertEqual(snapshot, _tree_digest(self.root))
+                _write_raw(journal_path, current_journal)
+                _write_raw(pointer_path, current_pointer)
+        self.assertEqual(good_journal, journal_path.read_bytes())
+        self.assertEqual(good_pointer, pointer_path.read_bytes())
+
+    # 12 -- pointer/journal disagreement freezes
+    def test_12_pointer_journal_disagreement(self):
+        first, published = self._published()
+        pointer = _pointer(self.root)
+        pointer["run_id"] = "run-" + "1" * 28
+        _write_doc(self.root / POINTER, pointer)
+        before = _tree_digest(self.root)
+        snap = self.ex.inspect()
+        self.assertEqual("BLOCKED", snap.status)
+        self.assertIn("pointer-mismatch", snap.reasons)
+        for result in (self.ex.prepare(), self.ex.evaluate(first.token),
+                       self.ex.quarantine(first.token, ("pacman",)),
+                       self.ex.rollback(first.token),
+                       self.ex.cleanup(first.token)):
+            self.assertEqual("BLOCKED", result.status)
+        self.assertEqual(before, _tree_digest(self.root))
+
+    # 13 -- staged byte mutation
+    def test_13_staged_byte_mutation(self):
+        first = self._prepared()
+        staged = list((self.root / "staging").iterdir())[0]
+        target = staged / "pacman" / "observations" / "obs-1.txt"
+        target.write_bytes(target.read_bytes() + b"mutated")
+        result = self.ex.evaluate(first.token)
+        self.assertEqual("BLOCKED", result.status)
+        self.assertIn("catalog-digest-mismatch", result.reasons)
+        self.assertFalse((self.root / POINTER).exists())
+        self.assertEqual("ABORTED", _state(self.root))
+
+    # 14 -- pointer publish failure after promote is undone
+    def test_14_publish_failure_undo(self):
+        first = self._prepared()
+        with mock.patch.object(executor, "_pointer_publish_gate",
+                               side_effect=OSError("injected")):
+            result = self.ex.evaluate(first.token)
+        self.assertEqual("BLOCKED", result.status)
+        self.assertIn("pointer-publish-failed", result.reasons)
+        self.assertEqual("ABORTED", _state(self.root))
+        self.assertFalse((self.root / POINTER).exists())
+        self.assertEqual({"staging", "health"},
+                         {p.name for p in self.root.iterdir() if p.is_dir()})
+        self.assertEqual([], list((self.root / "health").iterdir()))
+
+    # 15 -- restore failure freezes into NEEDS_REVIEW
+    def test_15_restore_failure_needs_review(self):
+        first, result = self._published()
+        original = (self.root / POINTER).read_bytes()
+        journal = _read_doc(self.root / JOURNAL)
+        journal["state"] = "HEALTHY"
+        journal["token"] = first.token
+        _replace_journal(self.root, journal)
+        with mock.patch.object(executor, "_pointer_publish_gate",
+                               side_effect=OSError("injected")):
+            rolled = self.ex.rollback(first.token)
+        self.assertEqual("BLOCKED", rolled.status)
+        self.assertIn("restore-failed", rolled.reasons)
+        self.assertEqual("NEEDS_REVIEW", _state(self.root))
+        self.assertEqual(original, (self.root / POINTER).read_bytes())
+        for blocked in (self.ex.prepare(), self.ex.evaluate(first.token),
+                        self.ex.rollback(first.token),
+                        self.ex.quarantine(first.token, ("pacman",)),
+                        self.ex.cleanup(first.token)):
+            self.assertEqual("BLOCKED", blocked.status)
+            self.assertIn("untrusted-durable-state", blocked.reasons)
+
+    # 16 -- bounds
+    def test_16_bounds(self):
+        cases = (
+            (dict(observation_count=5), "catalog-bound-exceeded"),
+            (dict(observation_bytes=executor.MAX_OBSERVATION_BYTES + 1),
+             "catalog-bound-exceeded"),
+            (dict(source_bytes=executor.MAX_DOC_BYTES + 1),
+             "catalog-bound-exceeded"),
+        )
+        for index, (options, reason) in enumerate(cases):
+            with self.subTest(index=index):
+                root = self.base / ("root-bound-%d" % index)
+                root.mkdir()
+                catalog = self.base / ("catalog-bound-%d" % index)
+                digest = build_catalog(catalog, **options)
+                ex = executor.SourceHealthExecutor(root, catalog,
+                                                   expected_index_digest=digest)
+                result = ex.prepare()
+                self.assertEqual("BLOCKED", result.status)
+                self.assertIn(reason, result.reasons)
+                self.assertFalse((root / POINTER).exists())
+        # Generation cap
+        first = self._prepared()
+        journal = _read_doc(self.root / JOURNAL)
+        journal["generation"] = executor.MAX_GENERATION
+        journal["state"] = "CLEAN"
+        _replace_journal(self.root, journal)
+        shutil.rmtree(self.root / "staging")
+        (self.root / "staging").mkdir()
+        blocked = self.ex.prepare()
+        self.assertEqual("BLOCKED", blocked.status)
+        self.assertIn("generation-limit-exceeded", blocked.reasons)
+        # Retained snapshot cap
+        root = self.base / "root-retained"
+        root.mkdir()
+        (root / "health").mkdir()
+        for index in range(executor.MAX_RETAINED):
+            (root / "health" / ("run-%d" % index)).mkdir()
+        ex = executor.SourceHealthExecutor(root, self.catalog,
+                                           expected_index_digest=self.digest)
+        self.assertIn("retained-limit-exceeded", ex.prepare().reasons)
+
+    # 17 -- stale, wrong and spent tokens and nonces
+    def test_17_tokens_and_nonces(self):
+        first = self._prepared()
+        self.assertIn("stale-token", self.ex.evaluate("health-1-2").reasons)
+        self.assertIn("stale-token", self.ex.evaluate("").reasons)
+        result = self.ex.evaluate(first.token)
+        self.assertTrue(result.ok, result.reasons)
+        self.assertIn("stale-token", self.ex.evaluate(first.token).reasons)
+        self.assertTrue(self.ex.rollback(first.token).ok)
+        self.assertTrue(self.ex.cleanup(first.token).ok)
+        self.assertIn("stale-token", self.ex.evaluate(first.token).reasons)
+        self.assertIn("stale-token", self.ex.quarantine(first.token, ("pacman",)).reasons)
+        self.assertIn("stale-owner-nonce", self.ex.recover("nonce-" + "0" * 32).reasons)
+
+    # 18 -- restart after a terminal state; CLI
+    def test_18_restart_after_terminal_cli(self):
+        first, _ = self._published()
+        rolled = self.ex.rollback(first.token)
+        self.assertTrue(rolled.ok, rolled.reasons)
+        next_run = self.ex.prepare()
+        self.assertTrue(next_run.ok, next_run.reasons)
+        self.assertEqual("COLLECTED", next_run.state)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = executor.main(["--root", str(self.root), "inspect"])
+        self.assertEqual(0, rc)
+        lines = [line for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual(1, len(lines))
+        document = json.loads(lines[0])
+        self.assertEqual("NOT_RUN", document["guest_acceptance"])
+        before = _tree_digest(self.root)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc2 = executor.main(["--root", str(self.root), "recover",
+                                 "--owner-nonce", "nonce-" + "0" * 32])
+        self.assertEqual(2, rc2)
+        self.assertEqual(before, _tree_digest(self.root))
+        self.assertEqual("COLLECTED", _state(self.root))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -435,6 +435,51 @@ _STILL_ACTIVE = 259
 _NO_SUCH_PROCESS = 87
 
 
+def _is_win32() -> bool:
+    """Executor-local platform predicate.
+
+    Tests patch this rather than ``os.name``: replacing ``os.name`` process-wide
+    also changes pathlib's ``Path`` flavour, so ``safe_path`` starts
+    instantiating ``WindowsPath`` and fails on Linux.  Keeping the predicate
+    here confines the Windows branch to this module.
+    """
+    return os.name == "nt"
+
+
+def _win32_kernel():
+    """Return a configured kernel32 binding; the Win32 injection seam.
+
+    Synthetic tests replace this function with a kernel stub, so no global
+    ``ctypes.WinDLL`` patch and no host-platform mutation are needed.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (
+        wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    # A Win32 HANDLE is pointer-sized; a c_int restype truncates it on
+    # 64-bit hosts and falsely reports live owners as dead.
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.GetExitCodeProcess.argtypes = (
+        wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    return kernel
+
+
+def _win32_last_error() -> int:
+    """Read the calling thread's Win32 last-error value.
+
+    Separate seam because ``ctypes.get_last_error`` is absent on POSIX hosts;
+    tests supply a deterministic value without touching ``os.name``.
+    """
+    import ctypes
+
+    return ctypes.get_last_error()
+
+
 def _pid_is_live(pid: int) -> bool:
     """Read-only process liveness; never signals or terminates the owner.
 
@@ -444,7 +489,7 @@ def _pid_is_live(pid: int) -> bool:
     and unknown is reported live so a lock is never rotated out from under an
     owner we cannot prove is gone.
     """
-    if os.name == "nt":
+    if _is_win32():
         # ctypes silently masks oversized integers into the DWORD PID argument;
         # reject them before a wrapped value can be mistaken for a dead owner.
         if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
@@ -452,20 +497,10 @@ def _pid_is_live(pid: int) -> bool:
         import ctypes
         from ctypes import wintypes
 
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.argtypes = (
-            wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-        # A Win32 HANDLE is pointer-sized; a c_int restype truncates it on
-        # 64-bit hosts and falsely reports live owners as dead.
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.GetExitCodeProcess.argtypes = (
-            wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
-        kernel.GetExitCodeProcess.restype = wintypes.BOOL
-        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-        kernel.CloseHandle.restype = wintypes.BOOL
+        kernel = _win32_kernel()
         process = kernel.OpenProcess(_QUERY_LIMITED_INFORMATION, False, pid)
         if not process:
-            return ctypes.get_last_error() != _NO_SUCH_PROCESS
+            return _win32_last_error() != _NO_SUCH_PROCESS
         try:
             code = wintypes.DWORD()
             ok = kernel.GetExitCodeProcess(process, ctypes.byref(code))

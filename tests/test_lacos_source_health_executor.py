@@ -933,11 +933,18 @@ class SourceHealthExecutorTests(unittest.TestCase):
         lock_bytes = b"424242"
         (self.root / LOCK).write_bytes(lock_bytes)
         before = _tree_digest(self.root)
-        with mock.patch.object(executor.os, "name", "nt"), \
-                mock.patch.object(ctypes, "WinDLL", create=True,
+        host_os_name = os.name
+        host_path_type = type(self.root)
+        with mock.patch.object(executor, "_is_win32", return_value=True), \
+                mock.patch.object(executor, "_win32_kernel",
                                   return_value=kernel), \
+                mock.patch.object(executor, "_win32_last_error", return_value=5), \
                 mock.patch.object(executor.os, "kill",
                                   side_effect=AssertionError("destructive probe")):
+            self.assertEqual(host_os_name, os.name,
+                             "host platform must not be mutated")
+            self.assertIs(host_path_type, type(self.root),
+                          "pathlib flavour must not be mutated")
             self.assertTrue(executor._pid_is_live(424242))
             self.assertFalse(executor._lock_pid_is_dead(self.root))
             recovered = self._fresh().recover("nonce-" + "34" * 16)
@@ -946,19 +953,29 @@ class SourceHealthExecutorTests(unittest.TestCase):
             self.assertEqual(lock_bytes, (self.root / LOCK).read_bytes())
             self.assertEqual(before, _tree_digest(self.root))
             self.assertFalse(list(self.root.glob(LOCK + ".rotated-*")))
-        kernel.OpenProcess.assert_called()
-        kernel.GetExitCodeProcess.assert_called()
-        kernel.CloseHandle.assert_called_with(0x1234)
+        self.assertGreaterEqual(kernel.OpenProcess.call_count, 1)
+        kernel.OpenProcess.assert_any_call(
+            executor._QUERY_LIMITED_INFORMATION, False, 424242)
+        self.assertGreaterEqual(kernel.GetExitCodeProcess.call_count, 1)
+        self.assertGreaterEqual(kernel.CloseHandle.call_count, 1)
+        kernel.CloseHandle.assert_any_call(0x1234)
 
     def test_30_proven_dead_exit_code_still_rotates(self):
         """A successful query returning a real exit code remains rotatable."""
         kernel = _win_kernel_stub(exit_ok=True, exit_code=0)
         (self.root / LOCK).write_bytes(b"424243")
-        with mock.patch.object(executor.os, "name", "nt"), \
-                mock.patch.object(ctypes, "WinDLL", create=True,
+        host_os_name = os.name
+        host_path_type = type(self.root)
+        with mock.patch.object(executor, "_is_win32", return_value=True), \
+                mock.patch.object(executor, "_win32_kernel",
                                   return_value=kernel), \
+                mock.patch.object(executor, "_win32_last_error", return_value=5), \
                 mock.patch.object(executor.os, "kill",
                                   side_effect=AssertionError("destructive probe")):
+            self.assertEqual(host_os_name, os.name,
+                             "host platform must not be mutated")
+            self.assertIs(host_path_type, type(self.root),
+                          "pathlib flavour must not be mutated")
             self.assertFalse(executor._pid_is_live(424243))
             self.assertTrue(executor._lock_pid_is_dead(self.root))
             recovered = self._fresh().recover("nonce-" + "56" * 16)
@@ -966,8 +983,9 @@ class SourceHealthExecutorTests(unittest.TestCase):
             self.assertIn("no-transaction", recovered.reasons)
             self.assertFalse((self.root / LOCK).exists())
             self.assertTrue(self._fresh().prepare().ok)
-        kernel.GetExitCodeProcess.assert_called()
-        kernel.CloseHandle.assert_called_with(0x1234)
+        self.assertGreaterEqual(kernel.GetExitCodeProcess.call_count, 1)
+        self.assertGreaterEqual(kernel.CloseHandle.call_count, 1)
+        kernel.CloseHandle.assert_any_call(0x1234)
 
     def test_22_rollback_pointer_digest_continuity_controls(self):
         first = self._prepared()

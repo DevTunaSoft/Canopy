@@ -1,4 +1,5 @@
 {
+  "base": "1505f0e73c3f341972e355d8ea95b056d5a28751",
   "contract": "merged DisplayEvent.changes via additive NativeDisplayResponse",
   "counts": {
     "failed_steps": 0,
@@ -29,6 +30,7 @@
   },
   "headless": true,
   "label": "SYNTHETIC",
+  "merged_contract_pin": "1505f0e73c3f341972e355d8ea95b056d5a28751",
   "native_runtime": "BLOCKED_NOT_RUN",
   "scenarios": [
     {
@@ -951,7 +953,8 @@
     },
     "no_polling_or_duplicate_service": true
   },
-  "successor_head": "REPLACED_AT_COMMIT",
+  "successor_head": "c5c855dd3dd3810c1ff33daccbc3e38649e30274",
+  "successor_head_scope": "IMPLEMENTATION_HEAD; the evidence-sealing commit follows it",
   "theme": {
     "path": "prototype/classic/Theme.qml",
     "sha256": "f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866"

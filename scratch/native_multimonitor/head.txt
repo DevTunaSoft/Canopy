@@ -1,1 +1,3 @@
-HEAD_PLACEHOLDER
+IMPLEMENTATION_HEAD=c5c855dd3dd3810c1ff33daccbc3e38649e30274
+BASE=1505f0e73c3f341972e355d8ea95b056d5a28751
+FINAL_HEAD=see PR head ledger; the sealing commit follows this implementation commit

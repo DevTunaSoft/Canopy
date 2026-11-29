@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScreen>
+#include <QWindow>
 
 #include <algorithm>
 #include <string>
@@ -235,7 +236,7 @@ void NativeHostEventSource::onAppInfoChanged(GAppInfoMonitor *, gpointer user_da
 
 void NativeHostEventSource::onNameOwnerChanged(
         GDBusConnection *, const gchar *, const gchar *, const gchar *,
-        const gchar *, const gchar *, GVariant *parameters, gpointer user_data) {
+        const gchar *, GVariant *parameters, gpointer user_data) {
     auto *self = static_cast<NativeHostEventSource *>(user_data);
     if (self == nullptr || !self->isConnected() || parameters == nullptr) return;
     const gchar *name = nullptr;

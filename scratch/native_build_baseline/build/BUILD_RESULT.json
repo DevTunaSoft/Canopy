@@ -1,6 +1,8 @@
 {
-  "archive_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35",
+  "archive_bytes": 5524957,
+  "archive_sha256": "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00",
   "binary_sha256": "4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32",
+  "build_result": "PASS",
   "gates": [
     [
       "source_commit_pinned",
@@ -40,10 +42,17 @@
     [
       "package_rebuild_byte_identical",
       "PASS",
-      "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35"
+      "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00"
+    ],
+    [
+      "legal_docs_four_exact",
+      "PASS",
+      "4 files"
     ]
   ],
-  "manifest": "/home/canopy/native_build_baseline/out/MANIFEST.json",
-  "verdict": "PASS",
-  "wallpaper_sha256": "8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381"
+  "inner_members": 21,
+  "legal_files": 4,
+  "manifest": "C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_fleet_20261129/wt/archive/scratch/native_build_baseline/build/MANIFEST.json",
+  "rebuild_sha256": "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00",
+  "verdict": "PASS"
 }

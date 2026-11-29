@@ -2,102 +2,36 @@
 
 **The Familiar Feel. The Freedom of Linux.**
 
-Canopy is a planned lightweight Linux desktop shell with a macOS-inspired Classic experience and a future Windows-inspired Modern experience. Project specification and engineering foundation will be proposed through a draft pull request.
+Canopy is a free and open-source Linux desktop project designed to make Linux approachable, familiar and efficient without sacrificing its flexibility.
 
-Status: a compilable Classic Qt prototype exists in the draft PR stack (see #151), but no release candidate has passed owner visual acceptance and Linux Mint guest acceptance; see release blocker #132. Modern is planned.
+## One foundation, multiple desktop experiences
 
-## LacOS and expandable Canopy Shell Packs — future goals
+- **Canopy Classic:** a macOS-familiar desktop experience with original artwork, a rounded dock and a streamlined menu bar.
+- **Canopy Modern:** a planned Windows-familiar experience.
+- **Shell Packs:** an extensible presentation architecture intended to support additional layouts on a shared core without duplicating background services or compositors.
 
-Canopy Classic is our first macOS-familiar experience; Canopy Modern will be
-a Windows-familiar option. The design must support **additional Shell Packs**
-without rebuilding the operating system, duplicating the compositor or
-starting separate desktop background-service stacks.
+## Engineering direction
 
-The long-term [LacOS vision](docs/LACOS_VISION.md) is a separately validated
-Linux Mint-based distribution, **not an available OS release**. See the
-[versioned Shell Pack architecture](docs/SHELL_PACK_ARCHITECTURE.md) and
-[developer starter](examples/shell-pack-starter/README.md).
+Active development targets native KDE Plasma 6, KWin, Qt 6 and KDE Frameworks 6. Canopy prioritizes responsive interaction, low incremental memory and idle CPU consumption, accessibility, modular code and reliable recovery. Familiar interaction patterns are inspiration, not a license to copy proprietary artwork or code.
 
-A safe metadata validator and non-executable starter are present. No Shell
-Host runtime loader, community package installer, live-switch implementation
-or Linux Mint session acceptance is claimed:
+## LacOS
 
-```sh
-python3 tools/check_shell_pack.py examples/shell-pack-starter
-python3 -m unittest tests.test_shell_pack -v
-```
+LacOS is the longer-term vision for a free Linux distribution built around Canopy. Its planned architecture emphasizes immutable system components, verified updates, rollback and flexible application ecosystems. The final distribution base and deployment mechanisms remain subject to engineering validation.
 
-### Try the metadata-only Shell Pack registry
+## Development status
 
-The new `canopy_core` discovery API and CLI find and validate up to 64
-local Shell Pack directories without loading or executing their QML code:
+Canopy is under active development and is not a production release. Compiled Classic prototype execution has been demonstrated in Linux; final visual, native integration, accessibility, performance and distribution acceptance remain outstanding. Modern and a complete installable LacOS distribution are future milestones.
 
-```sh
-python3 -m canopy_core examples --json
-python3 -m unittest tests.test_shell_pack_registry -v
-```
+Follow [active integration development](https://github.com/DevTunaSoft/Canopy/tree/integration/canopy-plasma6-20261127) and [pull requests](https://github.com/DevTunaSoft/Canopy/pulls). Prototype and synthetic test evidence must not be mistaken for release readiness.
 
-**Important:** metadata discovery does not install, approve or launch packs.
-The actual Shell Host/runtime, permissions and session switching remain future
-engineering milestones.
+## Project principles
 
-### Shared presentation lifecycle prototype
+Free and open-source first-party features; no paid feature tiers, advertising or mandatory accounts or telemetry. Prefer upstream Linux components, original branding, reproducible testing, documented provenance and resource-efficient engineering.
 
-`canopy_core.shell_host.ShellHost` also has a tested **in-memory,
-host-registered** adapter lifecycle: prepare → deactivate old → activate
-new → dispose old, with rollback and visible recovery failures. It is a
-non-Qt simulation of the host-side transition logic, not an end-user
-shell switcher or permission to run community QML.
+## Developer resources
 
-```sh
-python3 -m unittest tests.test_shell_host -v
-```
+- [Shell Pack architecture](docs/SHELL_PACK_ARCHITECTURE.md)
+- [Shell Pack starter](examples/shell-pack-starter/README.md)
+- [Classic preview registration](docs/CLASSIC_USER_MENU_PREVIEW.md)
 
-### Create a new local Shell Pack starter
-
-Developers can now generate a third (or later) original presentation without
-touching Canopy's shared-core code or existing Classic artwork:
-
-```sh
-mkdir -p /tmp/canopy-packs
-python3 -m canopy_core.scaffold /tmp/canopy-packs \
-  --id com.example.focus --name "Focus Desktop" \
-  --capability app-launcher
-python3 -m canopy_core /tmp/canopy-packs --json
-python3 -m unittest tests.test_shell_scaffold -v
-```
-
-This only creates a locally validated `manifest.json`, QML placeholder and
-README. It refuses unsafe or existing directories, invalid IDs and
-capabilities, and invalid catalogs. **It does not install or run** a desktop
-presentation; runtime loading and same-session switching are still future work.
-
-### Classic dock artwork optical QA
-
-The standalone [icon optical audit](docs/ICON_OPTICAL_REVIEW.md) helps
-reviewers quantify why centered image rectangles can still contain
-off-center artwork. It reads **externally supplied, SHA-verified** original
-PNG masters and generates a non-mutating heuristic report. No source
-icons are included, uploaded, transformed or approved by this tool.
-
-### Try Classic without replacing your desktop
-
-A limited, user-level [Classic preview menu registration](docs/CLASSIC_USER_MENU_PREVIEW.md)
-lets you add or remove the **compiled Qt preview** as an application inside
-your existing Linux desktop. It uses no root access, login manager changes,
-compositor changes, network service or background daemon. It verifies
-ownership before removing its exact desktop entry; modified user files
-are preserved.
-
-The registration script does **not** install a real desktop session, bundle
-a Qt binary, or prove Linux Mint GUI acceptance. Run its tests with
-python3 -m unittest tests.test_classic_preview_menu -v.
-
-### Real Linux Mint Qt smoke evidence (when guest is available)
-
-After the [read-only Mint preflight](docs/MINT_GUEST_PREFLIGHT.md), the
-[guest-only Qt smoke runner](docs/MINT_CLASSIC_QT_SMOKE.md) can execute
-the compiled Qt Classic prototype at three sizes and save screenshot
-SHA-256 evidence without modifying Cinnamon or installing packages.
-It is **not yet proven on a real Mint guest**. Its local synthetic test
-harness is not a substitute for in-guest functional acceptance.
+Development previews are not supported desktop-session installers. Do not replace a working desktop with an unvalidated development build.

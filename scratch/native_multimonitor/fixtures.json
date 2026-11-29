@@ -1,0 +1,906 @@
+{
+  "approved_dock_geometry": [
+    32,
+    96,
+    14,
+    7
+  ],
+  "changes_semantics": "expect.changes is the sorted (kind, connector) signature used in the merged DisplayEvent; empty means a pure DPI event or a refused payload.",
+  "label": "SYNTHETIC",
+  "purpose": "Bounded headless SYNTHETIC fixtures for the #758 additive KWin/KScreen push seam over the merged DisplayEvent.changes contract. No real monitor, compositor or runtime claim.",
+  "scenarios": [
+    {
+      "description": "First KScreen snapshot and exact duplicate suppression.",
+      "id": "baseline_kscreen",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "no_op",
+            "reason": "unchanged",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Secondary monitor attach, duplicate snapshot, then detach with surviving primary.",
+      "id": "secondary_attach_detach",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "connect",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "HDMI-1",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "no_op",
+            "reason": "unchanged",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "HDMI-1",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "disconnect",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "disconnect",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Primary disconnect reanchors to survivor; final disconnect suspends.",
+      "id": "primary_detach_survivor",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "HDMI-1"
+              ],
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "HDMI-1",
+                "height": 1440,
+                "primary": false,
+                "scale": 1.0,
+                "width": 2560
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "disconnect",
+                "eDP-1"
+              ],
+              [
+                "primary_changed",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "disconnect",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "HDMI-1",
+                "height": 1440,
+                "primary": true,
+                "scale": 1.0,
+                "width": 2560
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "disconnect",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "suspend",
+            "reason": "no_display",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "1920x1080 physical pixels at 150 percent produce a bounded 1280x720 logical layout.",
+      "id": "hidpi_150_signal",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "relayout",
+            "reason": "logical_dpi_changed",
+            "size": [
+              1200,
+              720
+            ]
+          },
+          "payload": {
+            "connector": "eDP-1",
+            "height": 1080,
+            "scale": 1.5,
+            "source": "qt.logicalDpiChanged",
+            "width": 1920
+          }
+        },
+        {
+          "expect": {
+            "changes": [],
+            "kind": "no_op",
+            "reason": "unchanged",
+            "size": [
+              1200,
+              720
+            ]
+          },
+          "payload": {
+            "connector": "eDP-1",
+            "height": 1080,
+            "scale": 1.5,
+            "source": "qt.logicalDpiChanged",
+            "width": 1920
+          }
+        }
+      ]
+    },
+    {
+      "description": "2560x1440 physical pixels at 200 percent never substitute physical for logical geometry.",
+      "id": "hidpi_200_signal",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "relayout",
+            "reason": "logical_dpi_changed",
+            "size": [
+              1200,
+              720
+            ]
+          },
+          "payload": {
+            "connector": "DP-2",
+            "height": 1440,
+            "scale": 2.0,
+            "source": "qt.logicalDpiChanged",
+            "width": 2560
+          }
+        }
+      ]
+    },
+    {
+      "description": "KScreen scale change with unchanged logical size is a no-op, not a relayout cycle.",
+      "id": "kscreen_scale_same_logical",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [],
+            "kind": "no_op",
+            "reason": "logical_size_unchanged",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 2160,
+                "primary": true,
+                "scale": 2.0,
+                "width": 3840
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "KScreen scale change that changes the logical layout gets one bounded relayout.",
+      "id": "kscreen_scale_new_logical",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        },
+        {
+          "expect": {
+            "changes": [],
+            "kind": "relayout",
+            "reason": "logical_dpi_changed",
+            "size": [
+              1200,
+              720
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.5,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "KWin screen list attach and detach with logical primary geometry.",
+      "id": "kwin_screens_changed",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "height": 1080,
+            "primary": "eDP-1",
+            "scale": 1.0,
+            "screens": [
+              "eDP-1"
+            ],
+            "source": "kwin.screensChanged",
+            "width": 1920
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "connect",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "height": 1080,
+            "primary": "eDP-1",
+            "scale": 1.0,
+            "screens": [
+              "eDP-1",
+              "HDMI-1"
+            ],
+            "source": "kwin.screensChanged",
+            "width": 1920
+          }
+        },
+        {
+          "expect": {
+            "changes": [
+              [
+                "disconnect",
+                "HDMI-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "disconnect",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "height": 1080,
+            "primary": "eDP-1",
+            "scale": 1.0,
+            "screens": [
+              "eDP-1"
+            ],
+            "source": "kwin.screensChanged",
+            "width": 1920
+          }
+        }
+      ]
+    },
+    {
+      "description": "Malformed connector fails closed as an invalid-event hold.",
+      "id": "hostile_connector",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "hold",
+            "reason": "invalid_event",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "../eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "Out-of-range device scale fails closed as an invalid-event hold.",
+      "id": "hostile_scale",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "hold",
+            "reason": "invalid_event",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "connector": "eDP-1",
+            "height": 1080,
+            "scale": 5.0,
+            "source": "qt.logicalDpiChanged",
+            "width": 1920
+          }
+        }
+      ]
+    },
+    {
+      "description": "Seventeen outputs exceed the bounded KScreen topology cap.",
+      "id": "oversized_topology",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "hold",
+            "reason": "invalid_event",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "DP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-2",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-3",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-4",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-5",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-6",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-7",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-8",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-9",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-10",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-11",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-12",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-13",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-14",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-15",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-16",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "DP-17",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "An unapproved polling-style source token is refused.",
+      "id": "unknown_source",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "hold",
+            "reason": "invalid_event",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [],
+            "source": "xrandr.poll"
+          }
+        }
+      ]
+    },
+    {
+      "description": "A logical size below the frozen Classic minimum holds the last safe layout.",
+      "id": "below_minimum",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "hold",
+            "reason": "below_minimum",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "height": 480,
+            "primary": "eDP-1",
+            "scale": 1.0,
+            "screens": [
+              "eDP-1"
+            ],
+            "source": "kwin.screensChanged",
+            "width": 640
+          }
+        }
+      ]
+    },
+    {
+      "description": "A duplicated connector in one KScreen snapshot fails closed.",
+      "id": "duplicate_connectors",
+      "steps": [
+        {
+          "expect": {
+            "changes": [],
+            "kind": "hold",
+            "reason": "invalid_event",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "outputs": [
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": true,
+                "scale": 1.0,
+                "width": 1920
+              },
+              {
+                "connector": "eDP-1",
+                "height": 1080,
+                "primary": false,
+                "scale": 1.0,
+                "width": 1920
+              }
+            ],
+            "source": "kscreen.configChanged"
+          }
+        }
+      ]
+    },
+    {
+      "description": "KWin device-scale change with unchanged logical size must not relayout twice.",
+      "id": "kwin_scale_same_logical",
+      "steps": [
+        {
+          "expect": {
+            "changes": [
+              [
+                "connect",
+                "eDP-1"
+              ]
+            ],
+            "kind": "relayout",
+            "reason": "resolution_changed",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "height": 1080,
+            "primary": "eDP-1",
+            "scale": 1.0,
+            "screens": [
+              "eDP-1"
+            ],
+            "source": "kwin.screensChanged",
+            "width": 1920
+          }
+        },
+        {
+          "expect": {
+            "changes": [],
+            "kind": "no_op",
+            "reason": "logical_size_unchanged",
+            "size": [
+              1200,
+              750
+            ]
+          },
+          "payload": {
+            "height": 1080,
+            "primary": "eDP-1",
+            "scale": 2.0,
+            "screens": [
+              "eDP-1"
+            ],
+            "source": "kwin.screensChanged",
+            "width": 1920
+          }
+        }
+      ]
+    }
+  ],
+  "schema": 1
+}

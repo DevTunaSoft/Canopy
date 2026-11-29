@@ -66,16 +66,31 @@
     [
       "package_rebuild_byte_identical",
       "PASS",
-      "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35"
+      "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00"
+    ],
+    [
+      "legal_docs_four_exact",
+      "PASS",
+      "4 files"
     ]
   ],
-  "generated_utc": "2026-11-28T05:03:30Z",
-  "host": "Linux-7.0.0-14-generic-x86_64-with-glibc2.43",
+  "generated_utc": "2026-11-29T20:04:56Z",
+  "host": "Windows-11-10.0.26300-SP0",
+  "legal_docs": {
+    "files": {
+      "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+      "LICENSE.GPL-3.0": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "NOTICE": "8561c8f0316bf54d4f5dc038bd82304bc9ee1005e2a5fb1d8fcf3d2842b24816",
+      "SBOM.json": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52"
+    },
+    "note": "FOSS delivery documents are byte-pinned from the builder worktree by the merged #800 builders; identity only, not an approval.",
+    "source": "builder_worktree"
+  },
   "note": "SHA-256 values are content identities; SOURCE commit/tree are git SHA-1 identities.",
   "package": {
     "archive": "org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz",
-    "archive_bytes": 5503210,
-    "archive_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35",
+    "archive_bytes": 5524957,
+    "archive_sha256": "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00",
     "determinism": {
       "gzip_filename": "empty",
       "gzip_mtime": 0,
@@ -88,6 +103,26 @@
     },
     "id": "org.kde.plasma.canopyclassic",
     "members": [
+      {
+        "bytes": 17984,
+        "path": "LICENSE",
+        "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6"
+      },
+      {
+        "bytes": 35149,
+        "path": "LICENSE.GPL-3.0",
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+      },
+      {
+        "bytes": 6821,
+        "path": "NOTICE",
+        "sha256": "8561c8f0316bf54d4f5dc038bd82304bc9ee1005e2a5fb1d8fcf3d2842b24816"
+      },
+      {
+        "bytes": 10539,
+        "path": "SBOM.json",
+        "sha256": "9e0b0bcd6a4d47c2f9382787028f16ce13755d83aa4410ab2d7daea78f791d52"
+      },
       {
         "bytes": 220810,
         "path": "contents/approved/icons/Browser_Option_3.png",
@@ -175,9 +210,15 @@
       }
     ],
     "plasma_api_minimum": "6.0",
-    "rebuild_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35",
+    "rebuild_sha256": "95f0c0d48d8a13eba512e160a56325876115da1696e540103850bcee88e0ef00",
     "structure": "Plasma/Applet",
     "version": "0.1.0-dev-baseline"
+  },
+  "repack": {
+    "compile": "NOT_RUN_ON_THIS_HOST",
+    "compiled_binary_sha256": "4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32",
+    "note": "No recompile: the pinned Linux ELF and approved assets are preserved byte-for-byte from the shipped archive. Only the #800 FOSS staging, SHA256SUMS and manifest were regenerated.",
+    "source_archive_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35"
   },
   "schema": "canopy.native.build_manifest/1",
   "scope": "DEVELOPMENT_BASELINE_ONLY;NO_RELEASE;NO_VISUAL_APPROVAL;NO_MERGE",

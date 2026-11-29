@@ -1,1 +1,1 @@
-b1de4894f5cd8ac4c4e7e939146f822e139550bff8338be0be41c4a96f835c51  canopy-native-dev-artifact-20261128.tar.gz
+40a2675bae9df8cf29971eb78a33b8516636f9ad2bf63a6dd4feb91f98dbaed9  canopy-native-dev-artifact-20261128.tar.gz

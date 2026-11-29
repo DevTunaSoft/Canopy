@@ -1,24 +1,31 @@
-# LacOS backup/recovery contract (P1, planning only)
+# LacOS backup/recovery contract and bounded filesystem executor (P1)
 
-**Status: CONTRACT DEFINED / SYNTHETIC VERIFICATION ONLY. NOT A RELEASED FEATURE.**
-No real Linux Mint/Kinoite guest, atomic deployment, package database, mount or
+**Status: CONTRACT DEFINED + BOUNDED FILESYSTEM EXECUTOR / SYNTHETIC
+VERIFICATION ONLY. NOT A RELEASED FEATURE.** The base package below remains a
+read-only-first contract. The separate executor in
+`canopy_features/backup_recovery/snapshot_executor.py` now performs real,
+bounded file copies, digest verification and staged restore inside a
+caller-supplied store root; see `LACOS_FILESYSTEM_SNAPSHOT.md`. No real
+Linux Mint/Kinoite guest, atomic deployment, package database, mount or
 live owner-data path was contacted. Real-guest backup and restore are
 `BLOCKED` / `NOT_RUN`. This document defines a bounded, read-only-first
-contract that a reviewed host adapter may later implement; it does not claim
-that a working restore has been performed.
+contract; the linked executor document covers synthetic staged restore only.
+Neither claims that a real-guest restore has been performed.
 
 ## Scope and ownership
 
 This change owns only:
 
 - `canopy_features/backup_recovery/**`
+- `tests/test_lacos_filesystem_snapshot.py`
 - `docs/LACOS_BACKUP_RECOVERY.md`
+- `docs/LACOS_FILESYSTEM_SNAPSHOT.md`
 - `scratch/lacos_backup_recovery/**`
 - `tools/lacos_backup_recovery/**`
 
 Nothing in `canopy_core`, the compiled shell, QML, approved artwork, CI
-workflows, `tests/`, or any other feature module is modified. There is no
-merge or approval in this change.
+workflows, `canopy_features/atomic_updates`, or any other feature module is
+modified. There is no merge or approval in this change.
 
 ## Why immutable Kinoite changes the problem
 
@@ -155,10 +162,15 @@ behavior. Run with:
 PYTHONPATH=<worktree-root> python -m unittest discover -s tools/lacos_backup_recovery -p 'test_*.py'
 ```
 
-The tests are intentionally inside the owned tooling directory because
-`tests/` is outside this change's ownership. Mirroring them under `tests/`
-for Foundation CI is a follow-up for an agent that owns that path; until
-then CI coverage of this module is `NOT_RUN` (host-local runs only).
+The base contract tests are intentionally inside the owned tooling directory
+because `tests/` was outside that original change's ownership. The new
+filesystem executor adds `tests/test_lacos_filesystem_snapshot.py`, which is
+visible to Foundation CI; run both with:
+
+```
+PYTHONPATH=<worktree-root> python -m unittest discover -s tools/lacos_backup_recovery -p 'test_*.py'
+PYTHONPATH=<worktree-root> python -m unittest -v tests.test_lacos_filesystem_snapshot
+```
 
 ## Resource / evidence note
 
@@ -176,9 +188,11 @@ then CI coverage of this module is `NOT_RUN` (host-local runs only).
 
 ## Limitations
 
-This is a contract and synthetic harness, not an implemented backup tool.
-There is no guest probe, no real deployment inspection, no encryption, no
-deduplication, no cross-process locking (single owner only), no threads and
-no Qt/host wiring. Any claim that backup or restore works on a real system
-requires a separately reviewed host adapter and real-guest acceptance, both
-of which are out of scope here.
+The base package is still a contract and synthetic harness, not an implemented
+guest backup tool. The added executor performs real bounded filesystem work
+only inside a caller-supplied store and only stages restores; it is documented
+in `LACOS_FILESYSTEM_SNAPSHOT.md`. There is no guest probe, no real deployment
+inspection, no encryption, no deduplication, no cross-process locking (single
+owner only), no threads and no Qt/host wiring. Any claim that backup or
+restore works on a real system requires a separately reviewed host adapter and
+real-guest acceptance, both of which are out of scope here.

@@ -76,6 +76,17 @@ from .restore import (  # noqa: F401
     rollback_gate,
     valid_restore_root,
 )
+from .snapshot_executor import (  # noqa: F401
+    DEFAULT_MAX_SNAPSHOTS,
+    MAX_SNAPSHOTS,
+    SnapshotExecutor,
+    SnapshotRecord,
+    SnapshotResult,
+    SnapshotVerification,
+    RestoreOutcome,
+    main as snapshot_cli,
+    parse_snapshot_document,
+)
 
 __all__ = [
     "ALLOW_STAGED", "BACKUP_SCOPE", "BLOCKED", "DEPLOYMENT_CHANGED", "FAILED",
@@ -94,5 +105,8 @@ __all__ = [
     "hash_file", "parse_manifest_document", "verify_manifest", "CHECKPOINT_NAME",
     "CheckpointDecision", "CheckpointJournal", "DENIED_ROOT_SEGMENTS",
     "RollbackCheckpointView", "evaluate_restore", "rollback_gate",
-    "valid_restore_root",
+    "valid_restore_root", "DEFAULT_MAX_SNAPSHOTS", "MAX_SNAPSHOTS",
+    "SnapshotExecutor", "SnapshotRecord", "SnapshotResult",
+    "SnapshotVerification", "RestoreOutcome", "snapshot_cli",
+    "parse_snapshot_document",
 ]

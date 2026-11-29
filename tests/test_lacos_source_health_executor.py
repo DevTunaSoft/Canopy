@@ -7,6 +7,7 @@ used.  The merged software_sources evaluators are exercised unchanged.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import hashlib
 import io
 import json
@@ -54,6 +55,25 @@ def _tree_digest(root):
             result[path.relative_to(root).as_posix()] = hashlib.sha256(
                 path.read_bytes()).hexdigest()
     return result
+
+
+def _win_kernel_stub(*, exit_ok, exit_code=259):
+    """Deterministic kernel32 stand-in for read-only liveness tests (SYNTHETIC).
+
+    ``exit_ok=False`` simulates GetExitCodeProcess failing after OpenProcess
+    succeeded; no exit code is known in that case.  ``exit_code`` is written
+    through the caller's byref pointer exactly as the real kernel would.
+    """
+    kernel = mock.Mock()
+    kernel.OpenProcess.return_value = 0x1234
+    kernel.CloseHandle.return_value = True
+
+    def get_exit_code(_handle, out):
+        ctypes.cast(out, ctypes.POINTER(ctypes.c_ulong)).contents.value = exit_code
+        return exit_ok
+
+    kernel.GetExitCodeProcess.side_effect = get_exit_code
+    return kernel
 
 
 def _observations_inventory(root, ecosystem):
@@ -906,6 +926,48 @@ class SourceHealthExecutorTests(unittest.TestCase):
             self.assertIn("concurrent-source-health-owner", blocked.reasons)
             self.assertEqual(before, _tree_digest(self.root))
             (self.root / LOCK).unlink()
+
+    def test_29_failed_exit_code_query_is_live_and_never_rotates(self):
+        """A failed GetExitCodeProcess proves nothing: fail closed, no rotation."""
+        kernel = _win_kernel_stub(exit_ok=False, exit_code=0)
+        lock_bytes = b"424242"
+        (self.root / LOCK).write_bytes(lock_bytes)
+        before = _tree_digest(self.root)
+        with mock.patch.object(executor.os, "name", "nt"), \
+                mock.patch.object(ctypes, "WinDLL", create=True,
+                                  return_value=kernel), \
+                mock.patch.object(executor.os, "kill",
+                                  side_effect=AssertionError("destructive probe")):
+            self.assertTrue(executor._pid_is_live(424242))
+            self.assertFalse(executor._lock_pid_is_dead(self.root))
+            recovered = self._fresh().recover("nonce-" + "34" * 16)
+            self.assertEqual("BLOCKED", recovered.status, recovered.reasons)
+            self.assertIn("concurrent-source-health-owner", recovered.reasons)
+            self.assertEqual(lock_bytes, (self.root / LOCK).read_bytes())
+            self.assertEqual(before, _tree_digest(self.root))
+            self.assertFalse(list(self.root.glob(LOCK + ".rotated-*")))
+        kernel.OpenProcess.assert_called()
+        kernel.GetExitCodeProcess.assert_called()
+        kernel.CloseHandle.assert_called_with(0x1234)
+
+    def test_30_proven_dead_exit_code_still_rotates(self):
+        """A successful query returning a real exit code remains rotatable."""
+        kernel = _win_kernel_stub(exit_ok=True, exit_code=0)
+        (self.root / LOCK).write_bytes(b"424243")
+        with mock.patch.object(executor.os, "name", "nt"), \
+                mock.patch.object(ctypes, "WinDLL", create=True,
+                                  return_value=kernel), \
+                mock.patch.object(executor.os, "kill",
+                                  side_effect=AssertionError("destructive probe")):
+            self.assertFalse(executor._pid_is_live(424243))
+            self.assertTrue(executor._lock_pid_is_dead(self.root))
+            recovered = self._fresh().recover("nonce-" + "56" * 16)
+            self.assertEqual("OK", recovered.status, recovered.reasons)
+            self.assertIn("no-transaction", recovered.reasons)
+            self.assertFalse((self.root / LOCK).exists())
+            self.assertTrue(self._fresh().prepare().ok)
+        kernel.GetExitCodeProcess.assert_called()
+        kernel.CloseHandle.assert_called_with(0x1234)
 
     def test_22_rollback_pointer_digest_continuity_controls(self):
         first = self._prepared()

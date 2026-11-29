@@ -1,0 +1,91 @@
+Canopy FOSS notice and attribution - draft evidence (2026-11-29)
+
+Scope: exact integration tip f1186683a0bc35d12870fcf87555841ec031e96b on
+integration/canopy-plasma6-20261127. This is source-tree evidence for review
+only: NOT a release, NOT approval, NOT owner visual acceptance, and NOT a
+rebuild of any previously shipped archive.
+
+1. First-party license declaration (verified metadata, not inferred)
+---------------------------------------------------------------------
+* KPackage org.kde.plasma.canopyclassic, version 0.1.0-dev-baseline, declares
+  KPlugin.License = "GPL-2.0-or-later" in
+  tools/native/templates/metadata.json.template:9. That template is rendered
+  verbatim into the staged package root metadata.json by
+  tools/native/build_baseline.py:187-198; X-Plasma-API-Minimum-Version is "6.0"
+  (metadata.json.template:18).
+* The separate repository package org.kde.plasma.canopyclassic.nativetasks,
+  version 0.1.0, declares the same identifier at
+  scratch/native_tasks_model/package/metadata.json:9. It is repository
+  evidence only; it is NOT a member of the shipped 0.1.0-dev-baseline KPackage
+  described in docs/NATIVE_DEV_ARTIFACT.md:30-42.
+* Canopy-authored files added by this draft carry the first-party SPDX
+  identifier GPL-2.0-or-later in their source headers
+  (tools/check_foss_evidence.py, tests/test_foss_evidence.py). No pre-existing
+  source, QML, C++, PNG, wallpaper or dock file was edited here; a repository
+  wide SPDX header sweep is NOT_RUN and is not claimed.
+* Verbatim GNU license texts are included for both alternatives named by
+  "GPL-2.0-or-later":
+  - LICENSE            GPL-2.0 text, SHA-256
+    edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6,
+    verbatim from https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+  - LICENSE.GPL-3.0    GPL-3.0 text, SHA-256
+    3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986,
+    verbatim from https://www.gnu.org/licenses/gpl-3.0.txt
+  Supplying both texts is evidence of the declared "or later" option; it is
+  NOT a claim that the owner selected GPL-3.0. Copyright ownership of the
+  owner-supplied artwork is NOT STATED / UNKNOWN; do not infer it from the
+  presence of files in the tree.
+
+2. Shipped development artifact identity (verified at this tip)
+---------------------------------------------------------------
+* Installable KPackage: org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz,
+  SHA-256 ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35.
+* Compiled binary contents/bin/canopy-classic-spike, SHA-256
+  4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32.
+* Approved wallpaper, SHA-256
+  8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381.
+* Source commit ec910d7a7275296ecbc8b5e5c459d356205165d1 and tree
+  3c6110a77e9e34be367a4d11b29c3d6a13138bab (docs/NATIVE_DEV_ARTIFACT.md:17-24,
+  docs/NATIVE_BUILD_BASELINE.md:12-21).
+* KNOWN GAP, NOT CLOSED BY REBUILD: that 2026-11-28 archive predates these
+  files and still contains no LICENSE, NOTICE or SBOM. This draft adds the
+  evidence to the repository only. Embedding these files in any future KPackage
+  is a packaging follow-up; no binary, VM, QML, PNG, wallpaper or dock file was
+  changed, and no existing archive hash is represented as changed.
+
+3. Third-party dependency and package evidence
+----------------------------------------------
+Every UNKNOWN below is an explicit marker: no verified license or version
+evidence exists at this tip for that field. It is NOT an assertion that a
+license is absent, public domain, proprietary, or any particular identifier.
+No upstream license has been guessed from a package name.
+
+| Component / package | Exact version or identifier | License status | Evidence at this tip |
+| --- | --- | --- | --- |
+| Qt (qmake6, pkg-config Qt6Core, Qt6Quick) | 6.10.2 | UNKNOWN | scratch/native_perf/raw/env_probe.txt:52,54-55; docs/NATIVE_PERF_BASELINE.md:80 |
+| qt6-base-dev | 6.10.2+dfsg-7 (amd64) | UNKNOWN | scratch/native_perf/raw/env_probe.txt:49; docs/NATIVE_PERF_BASELINE.md:80 |
+| plasma-workspace | 4:6.6.7-0ubuntu0.1 | UNKNOWN | scratch/native_perf/raw/env_probe.txt:48; docs/NATIVE_PERF_BASELINE.md:79 |
+| kwin-x11 | 4:6.6.4-0ubuntu1 | UNKNOWN | scratch/native_perf/raw/env_probe.txt:47; docs/NATIVE_PERF_BASELINE.md:79 |
+| KF6 / KDE Frameworks 6 | VERSION UNKNOWN (no exact package version recorded at this tip) | UNKNOWN | docs/ARCHITECTURE.md:19 and docs/PLASMA6_PIVOT.md:6 name KF6; metadata.json.template:18 pins only Plasma API minimum 6.0 |
+| CMake Qt requirement | find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2) | NOT A LICENSE CLAIM (build requirement, not a shipped component) | prototype/classic/CMakeLists.txt:6 |
+| CMake (guest build tool) | 4.2.3 | UNKNOWN | docs/NATIVE_BUILD_BASELINE.md:41 |
+| Ninja (guest build tool) | 1.13.2 | UNKNOWN | docs/NATIVE_BUILD_BASELINE.md:41 |
+| Classic Qt CI apt packages | qt6-base-dev, qt6-declarative-dev, qt6-declarative-dev-tools, libqt6svg6, libglib2.0-dev, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-templates, qml6-module-qtqml, qml6-module-qtqml-workerscript: VERSION UNKNOWN (unpinned apt names on ubuntu-24.04) | UNKNOWN | .github/workflows/classic-qt.yml:22,29-40 |
+| Other CI apt packages | build-essential, cmake, ninja-build, xvfb: VERSION UNKNOWN | UNKNOWN | .github/workflows/classic-qt.yml:34-35 |
+| Foundation CI runtime | Python 3.12 | UNKNOWN | .github/workflows/foundation.yml:15-18 |
+| GitHub Actions | actions/checkout@v4, actions/setup-python@v5 | UNKNOWN (runner-provided service, not redistributed by this repo) | .github/workflows/foundation.yml:14-17; .github/workflows/classic-qt.yml:25 |
+| Owner-supplied icon masters | ZIP SHA-256 d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d; eight masters individually SHA-256 pinned | UNKNOWN (redistribution terms not established in this tree) | tools/protected_asset_guard.py:39-51 |
+
+4. Boundaries and residual gaps
+-------------------------------
+* Third-party license texts are NOT bundled. The two GNU texts above do not
+  substitute for each dependency's own copyright/license files. Verify those
+  from installed distribution package metadata before any redistribution.
+* No first-party SPDX sweep over pre-existing sources: NOT_RUN, because it
+  would touch frozen source blobs and is outside this draft's scope.
+* No shipped-archive reconstruction, VM action, visual edit, release, merge,
+  approval or public outreach: NOT_RUN / NO_RELEASE.
+* Resource impact: no runtime code path is added. Real-runtime PSS/CPU and
+  screen-reader behavior are NOT_RUN; no microbenchmark was run, so no
+  SYNTHETIC measurement is claimed.
+* Machine-readable inventory: SBOM.json at the repository root.

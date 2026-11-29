@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright 2026 Canopy contributors
+"""Deterministic regressions for the draft FOSS evidence foundation check.
+
+SYNTHETIC: only in-memory and temporary-directory copies of repository bytes;
+no build, VM, network, runtime resource or visual claim is made here.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools import check_foss_evidence as fos
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class FossEvidenceTests(unittest.TestCase):
+    def test_repository_evidence_passes_the_foundation_check(self):
+        self.assertEqual(fos.validate(ROOT), [])
+
+    def test_all_required_files_are_present_and_nonempty(self):
+        for relative in fos.REQUIRED_FILES:
+            with self.subTest(path=relative):
+                path = ROOT / relative
+                self.assertTrue(path.is_file(), relative)
+                self.assertTrue(path.read_bytes().strip(), relative)
+
+    def test_missing_files_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            issues = fos.validate(Path(temp))
+        for relative in fos.REQUIRED_FILES:
+            self.assertTrue(
+                any(relative in issue for issue in issues), relative
+            )
+
+    def test_substituted_license_text_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in fos.REQUIRED_FILES:
+                shutil.copyfile(ROOT / relative, root / relative)
+            (root / "LICENSE").write_bytes(b"not the GNU GPL-2.0 text\n")
+            issues = fos.validate(root)
+        self.assertTrue(any("SHA-256 mismatch for LICENSE" in i for i in issues), issues)
+
+    def test_unverified_license_cannot_be_asserted_as_fact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in fos.REQUIRED_FILES:
+                shutil.copyfile(ROOT / relative, root / relative)
+            sbom = json.loads((root / "SBOM.json").read_text(encoding="utf-8"))
+            for component in sbom["components"]:
+                if component["name"] == "Qt (qmake6, Qt6Core, Qt6Quick)":
+                    component["license"]["id"] = "LGPL-3.0-only"
+                    component["license"]["status"] = "ASSUMED"
+            (root / "SBOM.json").write_text(
+                json.dumps(sbom, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            issues = fos.validate(root)
+        self.assertTrue(
+            any("unverified license asserted as fact: Qt" in i for i in issues), issues
+        )
+
+    def test_stale_base_pin_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in fos.REQUIRED_FILES:
+                shutil.copyfile(ROOT / relative, root / relative)
+            sbom = json.loads((root / "SBOM.json").read_text(encoding="utf-8"))
+            sbom["generated_for"]["base_commit"] = "0" * 40
+            (root / "SBOM.json").write_text(
+                json.dumps(sbom, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            issues = fos.validate(root)
+        self.assertTrue(any("pinned to the reviewed base commit" in i for i in issues), issues)
+
+    def test_cli_is_dependency_free(self):
+        source = (ROOT / "tools" / "check_foss_evidence.py").read_text(encoding="utf-8")
+        self.assertIn("import hashlib", source)
+        self.assertNotIn("subprocess", source)
+        self.assertNotIn("requests", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,261 @@
+{
+  "schema": "canopy.foss-sbom/1",
+  "status": "DRAFT_EVIDENCE_NOT_RELEASE",
+  "generated_for": {
+    "repository": "https://github.com/DevTunaSoft/Canopy",
+    "base_branch": "integration/canopy-plasma6-20261127",
+    "base_commit": "f1186683a0bc35d12870fcf87555841ec031e96b",
+    "scope": "source-tree license/NOTICE/attribution evidence only; no rebuild of an existing archive"
+  },
+  "conventions": {
+    "UNKNOWN": "No verified license or version evidence exists at this tip for this field. It is not an assertion of absence, of a particular license, or of redistribution rights.",
+    "license_id": "SPDX identifier only where directly present in verified first-party metadata; otherwise the literal UNKNOWN.",
+    "version": "Literal UNKNOWN where no exact version is recorded at this tip; build requirements are not runtime versions."
+  },
+  "requirements": [
+    {
+      "document": "docs/MASTER_OWNER_DIRECTIVE.md",
+      "lines": "37-38",
+      "requirement": "Maintain public source/asset provenance and license inventory, attribution, SBOM and dependency review."
+    },
+    {
+      "document": "docs/QUALITY.md",
+      "lines": "41",
+      "requirement": "Maintain public source/license provenance, SBOM and dependency compatibility checks."
+    }
+  ],
+  "license_texts": [
+    {
+      "path": "LICENSE",
+      "spdx_id": "GPL-2.0-only",
+      "sha256": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+      "source": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt",
+      "note": "Verbatim canonical text; paired with LICENSE.GPL-3.0 because the declared identifier is GPL-2.0-or-later."
+    },
+    {
+      "path": "LICENSE.GPL-3.0",
+      "spdx_id": "GPL-3.0-only",
+      "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+      "source": "https://www.gnu.org/licenses/gpl-3.0.txt",
+      "note": "Verbatim canonical text for the 'or later' option; not an owner license election."
+    }
+  ],
+  "components": [
+    {
+      "name": "org.kde.plasma.canopyclassic",
+      "version": "0.1.0-dev-baseline",
+      "type": "application",
+      "role": "shipped KPackage in the 2026-11-28 development artifact",
+      "license": {
+        "id": "GPL-2.0-or-later",
+        "status": "DECLARED_IN_SHIPPED_METADATA",
+        "evidence": "tools/native/templates/metadata.json.template:9; rendered into package metadata.json by tools/native/build_baseline.py:187-198"
+      },
+      "hashes": {
+        "kpackage_sha256": "ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35",
+        "binary_sha256": "4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32"
+      },
+      "evidence": "docs/NATIVE_DEV_ARTIFACT.md:17-24,30-42,157-166; docs/NATIVE_BUILD_BASELINE.md:12-21"
+    },
+    {
+      "name": "org.kde.plasma.canopyclassic.nativetasks",
+      "version": "0.1.0",
+      "type": "application",
+      "role": "repository package only; NOT a member of the shipped 0.1.0-dev-baseline KPackage",
+      "license": {
+        "id": "GPL-2.0-or-later",
+        "status": "DECLARED_IN_REPOSITORY_METADATA_NOT_SHIPPED",
+        "evidence": "scratch/native_tasks_model/package/metadata.json:9"
+      },
+      "evidence": "scratch/native_tasks_model/package/metadata.json:3-9"
+    },
+    {
+      "name": "Qt (qmake6, Qt6Core, Qt6Quick)",
+      "version": "6.10.2",
+      "type": "framework",
+      "role": "guest build/runtime dependency observed on the reference guest",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "No package copyright/license file is present in this tree or in the shipped metadata; no upstream license is inferred."
+      },
+      "evidence": "scratch/native_perf/raw/env_probe.txt:52,54-55; docs/NATIVE_PERF_BASELINE.md:80"
+    },
+    {
+      "name": "qt6-base-dev",
+      "version": "6.10.2+dfsg-7",
+      "type": "package",
+      "role": "guest build dependency (amd64)",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "dpkg-query output records package/version/architecture only, not license."
+      },
+      "evidence": "scratch/native_perf/raw/env_probe.txt:49; docs/NATIVE_PERF_BASELINE.md:80"
+    },
+    {
+      "name": "plasma-workspace",
+      "version": "4:6.6.7-0ubuntu0.1",
+      "type": "package",
+      "role": "reference guest desktop package",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "dpkg-query output records package/version/architecture only, not license."
+      },
+      "evidence": "scratch/native_perf/raw/env_probe.txt:48; docs/NATIVE_PERF_BASELINE.md:79"
+    },
+    {
+      "name": "kwin-x11",
+      "version": "4:6.6.4-0ubuntu1",
+      "type": "package",
+      "role": "reference guest compositor package",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "dpkg-query output records package/version/architecture only, not license."
+      },
+      "evidence": "scratch/native_perf/raw/env_probe.txt:47; docs/NATIVE_PERF_BASELINE.md:79"
+    },
+    {
+      "name": "KF6 (KDE Frameworks 6)",
+      "version": "UNKNOWN",
+      "type": "framework",
+      "role": "architecture dependency; no exact package version recorded at this tip",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "Only the Plasma API minimum 6.0 is pinned in shipped metadata; no KF6 package version or license evidence exists at this tip."
+      },
+      "evidence": "docs/ARCHITECTURE.md:19; docs/PLASMA6_PIVOT.md:6; tools/native/templates/metadata.json.template:18"
+    },
+    {
+      "name": "CMake",
+      "version": "4.2.3",
+      "type": "build-tool",
+      "role": "guest build tool, not shipped in KPackage",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "Version appears in a build-evidence document; no license evidence at this tip."
+      },
+      "evidence": "docs/NATIVE_BUILD_BASELINE.md:41"
+    },
+    {
+      "name": "Ninja",
+      "version": "1.13.2",
+      "type": "build-tool",
+      "role": "guest build tool, not shipped in KPackage",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "Version appears in a build-evidence document; no license evidence at this tip."
+      },
+      "evidence": "docs/NATIVE_BUILD_BASELINE.md:41"
+    },
+    {
+      "name": "Qt CMake build requirement",
+      "version": "find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2)",
+      "type": "build-requirement",
+      "role": "minimum declared in CMake; not the version actually built or shipped",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "A CMake minimum version is not license evidence; no license is asserted."
+      },
+      "evidence": "prototype/classic/CMakeLists.txt:6"
+    },
+    {
+      "name": "Classic Qt CI apt package set",
+      "version": "UNKNOWN",
+      "type": "ci-dependency-set",
+      "role": "unpinned apt names on ubuntu-24.04",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "CI installs named packages without version pins and records no package license metadata."
+      },
+      "packages": [
+        "build-essential",
+        "cmake",
+        "ninja-build",
+        "xvfb",
+        "qt6-base-dev",
+        "qt6-declarative-dev",
+        "qt6-declarative-dev-tools",
+        "libqt6svg6",
+        "libglib2.0-dev",
+        "qml6-module-qtquick",
+        "qml6-module-qtquick-controls",
+        "qml6-module-qtquick-layouts",
+        "qml6-module-qtquick-window",
+        "qml6-module-qtquick-templates",
+        "qml6-module-qtqml",
+        "qml6-module-qtqml-workerscript"
+      ],
+      "evidence": ".github/workflows/classic-qt.yml:22,29-40"
+    },
+    {
+      "name": "Foundation CI Python",
+      "version": "3.12",
+      "type": "ci-runtime",
+      "role": "runner-provided Python for foundation checks",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "Workflow pins the interpreter version but records no license metadata."
+      },
+      "evidence": ".github/workflows/foundation.yml:15-18"
+    },
+    {
+      "name": "GitHub Actions (actions/checkout@v4, actions/setup-python@v5)",
+      "version": "UNKNOWN",
+      "type": "ci-service",
+      "role": "runner-provided actions, not redistributed by this repository",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "Workflow records action tags only."
+      },
+      "evidence": ".github/workflows/foundation.yml:14-17; .github/workflows/classic-qt.yml:25"
+    },
+    {
+      "name": "Owner-supplied Classic icon masters and approved wallpaper",
+      "version": "UNKNOWN",
+      "type": "asset",
+      "role": "eight icon masters plus approved alpine-lake wallpaper; SHA-256 pinned, byte-frozen",
+      "license": {
+        "id": "UNKNOWN",
+        "status": "UNKNOWN",
+        "evidence": "Source ZIP hash is recorded; redistribution terms and copyright ownership are not established in this tree."
+      },
+      "hashes": {
+        "source_zip_sha256": "d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d",
+        "wallpaper_sha256": "8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381"
+      },
+      "evidence": "tools/protected_asset_guard.py:39-51; docs/NATIVE_DEV_ARTIFACT.md:23"
+    }
+  ],
+  "gaps": [
+    {
+      "id": "SHIPPED_ARCHIVE_HAS_NO_LICENSE_NOTICE_SBOM",
+      "status": "OPEN_NOT_REBUILT",
+      "detail": "The 2026-11-28 KPackage ec9e44cf...ece35 declares GPL-2.0-or-later in metadata.json but carries no license text, NOTICE or SBOM. This draft adds repository evidence only; embedding it in a future archive is a packaging follow-up."
+    },
+    {
+      "id": "THIRD_PARTY_LICENSES_UNVERIFIED",
+      "status": "UNKNOWN",
+      "detail": "Qt, Plasma, KWin, KF6, CMake, Ninja, CI packages and owner-supplied assets have no verified license evidence at this tip; their license identifiers are UNKNOWN and must not be asserted."
+    },
+    {
+      "id": "PREEXISTING_SPDX_HEADER_SWEEP",
+      "status": "NOT_RUN",
+      "detail": "No pre-existing source file was edited; only newly added Python evidence files carry first-party SPDX headers."
+    },
+    {
+      "id": "RUNTIME_RESOURCE_AND_SCREEN_READER",
+      "status": "NOT_RUN",
+      "detail": "No runtime path was changed; no PSS/CPU or screen-reader measurement is claimed and no SYNTHETIC microbenchmark was run."
+    }
+  ]
+}

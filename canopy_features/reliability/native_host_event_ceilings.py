@@ -20,7 +20,9 @@ from types import MappingProxyType
 from canopy_core.host_events import (
     PROTOCOL_VERSION,
     HostEvent,
+    HostEventError,
     TOPICS as HOST_EVENT_TOPICS,
+    _encode_fields,
 )
 
 __all__ = [
@@ -120,6 +122,31 @@ def _immutable_state(state):
     return state
 
 
+def _valid_fields(fields):
+    """Re-check the bus payload bound on a caller-supplied HostEvent.
+
+    ``HostEvents.emit`` validates payloads before delivering them, but
+    ``HostEvent`` is a public frozen record: a caller can construct one with
+    credential-bearing, nested, unbounded or duplicate fields. The controller
+    is a second trust boundary; an unverified envelope must never drive a
+    producer call or an authoritative catalog state change.
+    """
+    if type(fields) is not tuple:
+        return False
+    payload = {}
+    for field in fields:
+        if (type(field) is not tuple or len(field) != 2
+                or type(field[0]) is not str or field[0] in payload):
+            return False
+        payload[field[0]] = field[1]
+    try:
+        # The bus stores one canonical, sorted tuple. Equality rejects both
+        # malformed values and non-canonical field ordering.
+        return _encode_fields(payload) == fields
+    except HostEventError:
+        return False
+
+
 class RefreshEpochController:
     """Apply protocol-v2 catalog events with an epoch, not lifetime, ceiling."""
 
@@ -149,7 +176,8 @@ class RefreshEpochController:
             return self._reject("CLOSED")
         if (type(event) is not HostEvent or event.version != PROTOCOL_VERSION
                 or event.topic != REFRESH_TOPIC
-                or type(event.sequence) is not int or event.sequence < 1):
+                or type(event.sequence) is not int or event.sequence < 1
+                or not _valid_fields(event.fields)):
             return self._reject("BAD_EVENT")
         if event.sequence <= self._last_sequence:
             return self._reject("REPLAYED_SEQUENCE")

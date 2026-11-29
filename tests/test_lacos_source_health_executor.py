@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -838,6 +839,73 @@ class SourceHealthExecutorTests(unittest.TestCase):
         prepared = self._fresh().prepare()
         self.assertEqual("BLOCKED", prepared.status)
         self.assertIn("concurrent-source-health-owner", prepared.reasons)
+
+    def test_26_liveness_probe_never_signals_the_recorded_writer(self):
+        """On Windows os.kill(pid, 0) terminates the writer; a probe must not."""
+        if os.name != "nt":
+            self.skipTest("Windows-only destructive os.kill(pid, 0) probe")
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.readline()"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: child.kill() if child.poll() is None else None)
+        try:
+            (self.root / LOCK).write_bytes(str(child.pid).encode("ascii"))
+            with mock.patch.object(
+                    executor.os, "kill",
+                    side_effect=AssertionError("destructive liveness probe")):
+                self.assertFalse(executor._lock_pid_is_dead(self.root))
+            deadline = time.monotonic() + 3.0
+            while child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertIsNone(child.poll(),
+                              "liveness probe terminated a live lock owner")
+        finally:
+            if child.poll() is None:
+                child.stdin.write(b"\n")
+                child.stdin.flush()
+            child.communicate(timeout=15)
+
+    def test_27_stale_lock_rotation_uses_read_only_liveness_probe(self):
+        """A dead writer rotates; a live writer blocks, without any signal."""
+        dead_pid, live_pid = 4100000000, 4100000001
+        probed = []
+
+        def fake_probe(pid):
+            probed.append(pid)
+            return pid == live_pid
+
+        with mock.patch.object(executor, "_pid_is_live", fake_probe), \
+                mock.patch.object(executor.os, "kill",
+                                  side_effect=AssertionError("destructive probe")):
+            live_bytes = str(live_pid).encode("ascii")
+            (self.root / LOCK).write_bytes(live_bytes)
+            before = _tree_digest(self.root)
+            live = self._fresh().recover("nonce-" + "ef" * 16)
+            self.assertEqual("BLOCKED", live.status, live.reasons)
+            self.assertIn("concurrent-source-health-owner", live.reasons)
+            self.assertEqual(live_bytes, (self.root / LOCK).read_bytes())
+            self.assertEqual(before, _tree_digest(self.root))
+
+            (self.root / LOCK).write_bytes(str(dead_pid).encode("ascii"))
+            stale = self._fresh().recover("nonce-" + "ab" * 16)
+            self.assertEqual("OK", stale.status, stale.reasons)
+            self.assertIn("no-transaction", stale.reasons)
+            self.assertFalse((self.root / LOCK).exists())
+            self.assertFalse((self.root / JOURNAL).exists())
+            self.assertTrue(self._fresh().prepare().ok)
+            self.assertEqual([live_pid, dead_pid], probed)
+
+    def test_28_unprobeable_pid_lock_is_never_rotated(self):
+        """Malformed or out-of-range PIDs are unknown, never proven dead."""
+        for raw in (b"crashed", b"0", b"-1", b"9" * 32):
+            (self.root / LOCK).write_bytes(raw)
+            self.assertFalse(executor._lock_pid_is_dead(self.root))
+            before = _tree_digest(self.root)
+            blocked = self._fresh().recover("nonce-" + "12" * 16)
+            self.assertEqual("BLOCKED", blocked.status, blocked.reasons)
+            self.assertIn("concurrent-source-health-owner", blocked.reasons)
+            self.assertEqual(before, _tree_digest(self.root))
+            (self.root / LOCK).unlink()
 
     def test_22_rollback_pointer_digest_continuity_controls(self):
         first = self._prepared()

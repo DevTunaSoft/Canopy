@@ -167,6 +167,14 @@ class CompiledBoundaryWiringTests(unittest.TestCase):
                             "missing CLI allowlist entry: " + option)
         self.assertNotIn("QProcess", SOURCE.read_text(encoding="utf-8"))
 
+    def test_gio_include_scopes_qt_signals_macro(self):
+        header = HEADER.read_text(encoding="utf-8")
+        for marker in ('#pragma push_macro("signals")', '#undef signals',
+                       '#pragma pop_macro("signals")'):
+            with self.subTest(marker=marker):
+                self.assertTrue(marker in header,
+                                "missing GIO/Qt macro guard: " + marker)
+
     def test_gate_header_has_no_timer_thread_poll_or_queue(self):
         text = HEADER.read_text(encoding="utf-8")
         for token in ("QTimer", "std::thread", "sleep", "while (true)",

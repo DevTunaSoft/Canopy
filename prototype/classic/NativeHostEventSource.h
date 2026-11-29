@@ -18,7 +18,13 @@ class QGuiApplication;
 class QWindow;
 
 #if defined(CANOPY_HAVE_GIO) && !defined(Q_OS_WIN)
+// Qt defines `signals` as `public`; GLib's GDBus introspection headers have a
+// real member named `signals`. Scope the macro out only for that include so
+// both Q_OBJECT sections and GIO declarations compile in either include order.
+#pragma push_macro("signals")
+#undef signals
 #include <gio/gio.h>
+#pragma pop_macro("signals")
 #endif
 
 class NativeHostEventSource final : public QObject {

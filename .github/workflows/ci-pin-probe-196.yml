@@ -1,0 +1,33 @@
+name: Agent196 temporary CI toolchain probe (to be removed before review)
+
+# Temporary read-only probe on this isolated branch. It records the exact
+# apt candidate versions visible to the ubuntu-24.04 GitHub-hosted runner.
+on:
+  push:
+    branches: [ci/pin-verified-action-shas-196]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apt-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Probe apt candidate versions and preinstalled tools
+        run: |
+          set -euo pipefail
+          sudo sed -i 's@http://us-east-2.ec2.archive.ubuntu.com/ubuntu@http://archive.ubuntu.com/ubuntu@g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
+          for pkg in build-essential cmake ninja-build xvfb qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libqt6svg6 libglib2.0-dev qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtqml qml6-module-qtqml-workerscript desktop-file-utils; do
+            echo "===APT_PROBE $pkg==="
+            apt-cache policy "$pkg" | sed -n '1,12p'
+          done
+          echo "===HOST_TOOLS==="
+          cmake --version | sed -n '1p'
+          ninja --version
+          g++ --version | sed -n '1p'
+          python3 --version
+          echo "===APT_PROBE_DONE==="

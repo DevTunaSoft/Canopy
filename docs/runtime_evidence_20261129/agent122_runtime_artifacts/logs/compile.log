@@ -1,0 +1,28 @@
+=== COMPILE_GDBUS 2026-11-29T03:40:04+00:00
+dbus_gdbus_probe.c: In function ‘on_signal’:
+dbus_gdbus_probe.c:29:36: warning: unused parameter ‘iface’ [-Wunused-parameter]
+   29 |                       const gchar *iface, const gchar *member, GVariant *params,
+      |                       ~~~~~~~~~~~~~^~~~~
+dbus_gdbus_probe.c:29:56: warning: unused parameter ‘member’ [-Wunused-parameter]
+   29 |                       const gchar *iface, const gchar *member, GVariant *params,
+      |                                           ~~~~~~~~~~~~~^~~~~~
+GDBUS_CC_RC=0
+=== COMPILE_X11 2026-11-29T03:40:06+00:00
+X11_CC_RC=0
+=== PYCOMPILE 2026-11-29T03:40:07+00:00
+PY_RC=0
+=== HASHES 2026-11-29T03:40:07+00:00
+0b117d2de7eacd145b31f2a5b8e8a0c23f834ae207e4926fb2c323e573c3dfd2  dbus_gdbus_probe.c
+53e51c98f4bc6c1da31fcb69090aa639bee383286d33c82b23239d8f0f5a0b23  x11_event_probe.c
+7b0e2e171cd3dbcb325b76ad7ab4f5d8b6bba122ee93fc9766124d76f5ea2e7d  host_event_bridge.py
+e42ee236e25b7e8996db3c3a38086f0d684d2f991e7832be7b2f655c85ae76aa  sample_proc.py
+386f7cd5f4c9b62c29ec37d1ec29fb1c99a8c5dd96e9815ec98dbe13a907992a  summarize.py
+312f2319db7cf36d47cf7b6ed3d3b1d4e76bc718a56e88cb24d0261a24fe3d7d  dbus_gdbus_probe
+55ddf18b3a4aabd6d2c0482663e17bf0fe209e1b16da9f25c5e61e266da2d9b2  x11_event_probe
+2515da1ba93c7bf2218637fa4aa10261dcb4feb55d7e62bad41c2f37dcb576f4  pkg/canopy_core/host_events.py
+9a83191028dad99632383e19ccadbf58330a39365ad8fc958bebd1b591145b72  pkg/canopy_features/reliability/native_host_event_ceilings.py
+ca9f6ac4aa8f98e6021fd0573d6aa2f1155165396a9ca7b709ff3b376b778e8a  /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+=== BINARY_FORMAT
+dbus_gdbus_probe:                                               ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=6438c6dbfc4ff0621ff056438efed0ae0c621ffa, for GNU/Linux 3.2.0, not stripped
+x11_event_probe:                                                ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=ba1fddfe7aac5a0f348c7a4c935174ff1528b5db, for GNU/Linux 3.2.0, not stripped
+/home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike: ELF 64-bit LSB pie executable, x86-64, version 1 (GNU/Linux), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=ab3d0afd303a266a5f8a7bbe51b04518f58eb4ab, for GNU/Linux 3.2.0, not stripped

@@ -15,14 +15,28 @@ byte-for-byte and checked by SHA-256 before and after use.
 | Package | `org.kde.plasma.canopyclassic`, `Plasma/Applet`, `0.1.0-dev-baseline`, Plasma API minimum `6.0` |
 | Approved wallpaper (SHA-256) | `8c6cab50a0977fc129c0d2a20523d9361646f36da66f2f3f2b2436a0d9001381` |
 | Built binary (SHA-256) | `4950fd793d067aa722a64ea8b09f0c1c65a55263b7f96c8fd418bf579e9f4a32` |
-| Deterministic archive (SHA-256) | `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` |
-| Archive size | 5,502,696 bytes |
+| Current shipped KPackage after PR #806 (SHA-256) | `4ff33d0172a3dba30da2af12224e3d4692033b9e45d082fed0123d61deb27e17` |
+| Current shipped KPackage size | 5,523,602 bytes |
+| Executed-run archive (SHA-256), historical 2026-11-28 | `ec9e44cfaa3ba3059aef492b429a6e6c6b94da32a230d4acb6cb28a1ef3ece35` |
+| Executed-run archive size, historical | 5,503,210 bytes |
 | Source archive (SHA-256) | `70539d8e89d1cdcc8c6ca825ce2199bc43872c0dc5f1e439625d85545ef36a8c` |
 | Executed run | `2026-11-28T05:00:30Z` – `2026-11-28T05:03:52Z`, verdict `PASS` |
 
+The `4ff33d01…ece17` pin is the current shipped KPackage after PR #806:
+5,523,602 bytes, 28 tar members (22 regular files plus 6 directories) with 21
+entries in the inner `SHA256SUMS`. The `ec9e44cf…ece35` pin is the historical
+archive produced by the executed 2026-11-28 run below (5,503,210 bytes, 24 tar
+members, 17 inner `SHA256SUMS` entries); the guest smoke evidence in this
+document is scoped to that earlier artifact and is not evidence for the current
+shipped bytes. Both identities were recomputed from the exact git blobs; the
+pinned ELF, approved assets and four byte-exact FOSS documents were preserved
+by the #806 rebuild.
+
 The complete evidence set, its own `SHA256SUMS` and the build manifest are in
 `scratch/native_build_baseline/`. Key evidence SHAs: `build/MANIFEST.json`
-`4436a80aa8c3b3f16ad4764adbb5017da277b4ba3333e401f401ea91c764395b`;
+`4436a80aa8c3b3f16ad4764adbb5017da277b4ba3333e401f401ea91c764395b`
+(historical executed-run manifest; the current post-#806 manifest is
+`670c5f2b42c36e2465eea7441dfc46d7b2fd560017ca8e795906c5cd0e082304`);
 `SMOKE_RESULT.json`
 `699aeba440834d396a005dc42c930c8d51de0b4023f15d8db824d2715b8ea20a`;
 real desktop capture `815bd39e3c68736cee974bfc8ad196d27ea5cc45bde9b0a9dd6cb2c97ff730a6`
@@ -42,8 +56,11 @@ real desktop capture `815bd39e3c68736cee974bfc8ad196d27ea5cc45bde9b0a9dd6cb2c97f
 3. The tool staged the KPackage (metadata, minimal KF6 applet QML, compiled
    binary, approved manifest/icons/wallpapers, install/verify/uninstall
    scripts, `SHA256SUMS`) and packaged it twice. Both packagings produced the
-   byte-identical archive SHA above (sorted POSIX members, mtime 0, uid/gid 0,
-   empty uname/gname, GNU tar, gzip filename empty and mtime 0).
+   byte-identical historical archive `ec9e44cf…ece35` for that executed run
+   (sorted POSIX members, mtime 0, uid/gid 0, empty uname/gname, GNU tar, gzip
+   filename empty and mtime 0). The current shipped KPackage after PR #806 is
+   `4ff33d01…ece17`, rebuilt with four byte-exact FOSS documents and the same
+   pinned ELF and approved assets; no recompile was performed.
 4. Guest `tools/native/guest_smoke.sh` verified a real, active Plasma X11 user
    session (session 65, `Type=x11`, `Class=user`, `Active=yes`), exactly one
    `kwin_x11`, at least one `plasmashell`, no second compositor, then installed
@@ -117,7 +134,7 @@ paths are user-scoped; no user files or settings are deleted.
 | Approved eight icons, approved wallpaper and legacy wave asset hashes | PASS |
 | Real CMake/Ninja compile of the Classic C++ target | PASS |
 | Deterministic package (two byte-identical packagings) | PASS |
-| Archive SHA-256 copy-back from guest | PASS |
+| Archive SHA-256 copy-back from guest (historical `ec9e44cf…ece35`) | PASS |
 | VM available over existing SSH key; shared VM left untouched | PASS |
 | Real Plasma X11 user session, one KWin, one shell, no second compositor | PASS |
 | KPackage install, installed metadata, approved wallpaper config | PASS |

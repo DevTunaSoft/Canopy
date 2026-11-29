@@ -471,7 +471,12 @@ def _pid_is_live(pid: int) -> bool:
             ok = kernel.GetExitCodeProcess(process, ctypes.byref(code))
         finally:
             kernel.CloseHandle(process)
-        return bool(ok) and code.value == _STILL_ACTIVE
+        # A failed query yields no trustworthy exit code.  The owner is then
+        # unknown, which is never proof of death: fail closed and forbid the
+        # supervisor from rotating this lock out from under it.
+        if not ok:
+            return True
+        return code.value == _STILL_ACTIVE
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

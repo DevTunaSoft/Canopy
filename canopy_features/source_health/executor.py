@@ -429,6 +429,32 @@ def _exclusive(root: Path, owner_nonce: Optional[str] = None) -> Iterator[None]:
                 rotated.unlink()
 
 
+def _lock_pid_is_dead(root: Path) -> bool:
+    """True only for a lock whose recorded writer PID is known to be gone."""
+    lock = _child(root, LOCK_NAME)
+    try:
+        raw = lock.read_bytes()
+    except OSError:
+        return False
+    if not raw or len(raw) > 32:
+        return False
+    try:
+        pid = int(raw.decode("ascii").strip())
+    except (UnicodeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def _safe_rmtree(path: Path, parent: Path) -> None:
     if not contained(path, parent) or path.is_symlink():
         raise SourceHealthError(R_UNSAFE_ROOT)
@@ -1002,6 +1028,50 @@ class SourceHealthExecutor:
             return False
         return True
 
+    def _committed_pointer_matches(self, pointer: Optional[dict],
+                                   journal: dict) -> bool:
+        """Validate a pointer published by this run before the final journal write.
+
+        A real interruption after the pointer replace leaves a pointer generation
+        ahead of the journal. Generation ordering is therefore not a validity
+        signal here: identity, digests, retained bytes and decision gates are.
+        """
+        if pointer is None or pointer["run_id"] != journal["run_id"]:
+            return False
+        if (pointer["index_digest"] != journal["index_digest"]
+                or pointer["probe_digest"] != journal["probe_digest"]):
+            return False
+        if pointer["guest_acceptance"] != NOT_RUN:
+            return False
+        try:
+            self._verify_retained(journal, pointer["snapshot_digest"])
+        except SourceHealthError:
+            return False
+        for name in ECOSYSTEM_IDS:
+            item = pointer["ecosystems"][name]
+            if item["status"] == "HEALTHY":
+                if item["decision_digest"] != _decision_digest(
+                        journal["run_id"], name, "HEALTHY", item["grants"], (),
+                        journal["manifest_digest"], journal["probe_digest"]):
+                    return False
+            elif item["status"] == "QUARANTINED":
+                if item["grants"]:
+                    return False
+            else:
+                return False
+        if journal["state"] == STATE_QUARANTINING and not set(
+                journal["quarantined"]).issubset({
+                    name for name in ECOSYSTEM_IDS
+                    if pointer["ecosystems"][name]["status"] == "QUARANTINED"}):
+            return False
+        return True
+
+    def _recovery_generation(self, journal: dict, pointer: Optional[dict]) -> int:
+        """The reconstructed journal must never trail a committed pointer."""
+        if pointer is not None and pointer["generation"] >= journal["generation"]:
+            return self._next(pointer, 1)
+        return self._next(journal, 1)
+
     # -- public transitions -------------------------------------------------
 
     def prepare(self) -> HealthResult:
@@ -1362,7 +1432,15 @@ class SourceHealthExecutor:
                 probe_digest=journal["probe_digest"],
                 previous=journal["previous_pointer_digest"],
                 quarantined=opening["quarantined"])
-            self._write_journal(final)
+            try:
+                self._write_journal(final)
+            except SourceHealthError as exc:
+                # The pointer is already durable; recover() rebuilds the journal
+                # with a generation above it and no grants are returned here.
+                return self._result(STATE_QUARANTINING, BLOCKED, (exc.reason,),
+                                    opening["generation"], token,
+                                    journal["owner_nonce"],
+                                    pointer["snapshot_digest"])
             grants = {name: values[1] for name, values in decisions.items()}
             return self._result(STATE_QUARANTINED, OK, (), final["generation"],
                                 token, journal["owner_nonce"],
@@ -1466,6 +1544,21 @@ class SourceHealthExecutor:
     def _recover(self, owner_nonce: str) -> HealthResult:
         journal = _read_journal(self._journal_path)
         if journal is None:
+            pointer = _read_pointer(self._pointer_path)
+            if pointer is not None:
+                return self._result(STATE_NONE, BLOCKED, (R_POINTER_MISMATCH,))
+            if (type(owner_nonce) is not str
+                    or _NONCE_RE.fullmatch(owner_nonce) is None):
+                return self._result(STATE_NONE, BLOCKED, (R_STALE_NONCE,))
+            # A crash between lock creation and the first journal write leaves a
+            # lock with no persisted nonce. Supervisor rotation is the only way
+            # back to a writable root; no journal or pointer byte is changed.
+            lock_path = _child(self._root, LOCK_NAME)
+            if lock_path.exists():
+                if not _lock_pid_is_dead(self._root):
+                    return self._result(STATE_NONE, BLOCKED, (R_CONCURRENT,))
+                with _exclusive(self._root, owner_nonce=owner_nonce):
+                    pass
             return self._result(STATE_NONE, OK, (R_NO_TRANSACTION,))
         if type(owner_nonce) is not str or owner_nonce != journal["owner_nonce"]:
             return self._result(journal["state"], BLOCKED, (R_STALE_NONCE,),
@@ -1487,8 +1580,8 @@ class SourceHealthExecutor:
                         token=journal["token"])
                     return self._result(STATE_ABORTED, OK, (R_STAGING_ABORTED,),
                                         aborted.generation)
-                if state == STATE_EVALUATING and self._pointer_matches_journal(
-                        pointer, journal, pointer["snapshot_digest"]):
+                if state == STATE_EVALUATING and self._committed_pointer_matches(
+                        pointer, journal):
                     try:
                         self._verify_retained(journal, pointer["snapshot_digest"])
                     except SourceHealthError as exc:
@@ -1498,7 +1591,7 @@ class SourceHealthExecutor:
                         name for name in ECOSYSTEM_IDS
                         if pointer["ecosystems"][name]["status"] == "QUARANTINED")
                     final_state = STATE_DEGRADED if quarantined else STATE_HEALTHY
-                    generation = self._next(journal, 1)
+                    generation = self._recovery_generation(journal, pointer)
                     recovered = self._fields(
                         journal, generation, final_state,
                         nonce=owner_nonce, token=journal["token"],
@@ -1517,7 +1610,13 @@ class SourceHealthExecutor:
                 return self._result(STATE_NEEDS_REVIEW, BLOCKED,
                                     (R_POINTER_MISMATCH,), journal["generation"])
             if state == STATE_ROLLING_BACK:
-                snapshot = pointer["snapshot_digest"] if pointer else ZERO
+                # The retained snapshot for this run is identified by the
+                # journal's previous-pointer digest, not by the pointer's own
+                # snapshot digest: after the restore write the pointer already
+                # belongs to the *prior* snapshot.
+                snapshot = (journal["previous_pointer_digest"]
+                            if journal["previous_pointer_digest"] is not None
+                            else digest_bytes(_canonical(_neutral_pointer())))
                 try:
                     retained = self._verify_retained(journal, snapshot)
                     prior_doc = _read_optional_canonical(
@@ -1540,7 +1639,7 @@ class SourceHealthExecutor:
                 if not matches:
                     return self._result(STATE_NEEDS_REVIEW, BLOCKED,
                                         (R_POINTER_MISMATCH,), journal["generation"])
-                generation = self._next(journal, 1)
+                generation = self._recovery_generation(journal, pointer)
                 self._write_journal(self._fields(
                     journal, generation, STATE_ROLLED_BACK,
                     nonce=owner_nonce, token=journal["token"],
@@ -1555,13 +1654,10 @@ class SourceHealthExecutor:
                                     journal["token"] or "", owner_nonce)
             if state == STATE_QUARANTINING:
                 if (pointer is None
-                        or not self._pointer_matches_journal(pointer, journal)
-                        or not set(journal["quarantined"]).issubset(
-                            {name for name in ECOSYSTEM_IDS
-                             if pointer["ecosystems"][name]["status"] == "QUARANTINED"})):
+                        or not self._committed_pointer_matches(pointer, journal)):
                     return self._result(STATE_NEEDS_REVIEW, BLOCKED,
                                         (R_POINTER_MISMATCH,), journal["generation"])
-                generation = self._next(journal, 1)
+                generation = self._recovery_generation(journal, pointer)
                 self._write_journal(self._fields(
                     journal, generation, STATE_QUARANTINED,
                     nonce=owner_nonce, token=journal["token"],

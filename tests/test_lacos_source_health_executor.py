@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -157,6 +159,75 @@ def _pointer(root):
     return _read_doc(path) if path.exists() else None
 
 
+CRASH_ENV = "CANOPY_SOURCE_HEALTH_CRASH_MODE"
+CRASH_RC = 97
+_CRASH_STATES = {
+    "evaluate_final": ("HEALTHY", "DEGRADED"),
+    "quarantine_final": ("QUARANTINED",),
+    "rollback_final": ("ROLLED_BACK",),
+}
+
+
+def _crash_child(mode, root, catalog, digest):
+    """Real process exit at one pinned durable write; the lock is not cleaned."""
+    ex = executor.SourceHealthExecutor(Path(root), Path(catalog), digest)
+    original = executor._atomic_write
+
+    if mode == "lock_only":
+        def hooked(path, raw):
+            os._exit(CRASH_RC)
+    else:
+        target = _CRASH_STATES[mode]
+
+        def hooked(path, raw):
+            if path.name == JOURNAL:
+                try:
+                    document = json.loads(raw.decode("utf-8"))
+                except (ValueError, UnicodeError):
+                    document = {}
+                if document.get("state") in target:
+                    os._exit(CRASH_RC)
+            return original(path, raw)
+
+    if mode == "rollback_final":
+        # Leave an ABORTED journal with a retained prior pointer: that is the
+        # only public path to a later rollback over a prior pointer.
+        injected = {"done": False}
+
+        def fail_pointer(path, raw):
+            if path.name == POINTER and not injected["done"]:
+                injected["done"] = True
+                raise OSError("injected quarantine publish failure")
+            return original(path, raw)
+
+        first = ex.prepare()
+        ex.evaluate(first.token)
+        with mock.patch.object(executor, "_atomic_write", fail_pointer):
+            ex.quarantine(first.token, ("pacman",))
+
+    with mock.patch.object(executor, "_atomic_write", hooked):
+        if mode == "lock_only":
+            ex.prepare()
+        elif mode == "evaluate_final":
+            first = ex.prepare()
+            ex.evaluate(first.token)
+        elif mode == "quarantine_final":
+            first = ex.prepare()
+            ex.evaluate(first.token)
+            ex.quarantine(first.token, ("pacman",))
+        elif mode == "rollback_final":
+            second_catalog = Path(catalog).with_name("catalog-2")
+            second_digest = build_catalog(second_catalog, observation_count=3)
+            second_ex = executor.SourceHealthExecutor(
+                Path(root), second_catalog, second_digest)
+            second = second_ex.prepare()
+            second_ex.evaluate(second.token)
+            second_ex.rollback(second.token)
+        else:
+            raise ValueError(mode)
+    return 0
+
+
 class SourceHealthExecutorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -242,7 +313,8 @@ class SourceHealthExecutorTests(unittest.TestCase):
                            good_attestation if path == attestation else good_observation)
                 self.assertEqual(good_digest, build_catalog(self.catalog))
 
-    # 3 (star) -- interruption recovery
+    # 3 (star) -- interruption recovery. This synthetic journal rewrite plants
+    # the *final* generation; the genuine post-commit window is test_19/20.
     def test_03_interrupt_recovery(self):
         first = self._prepared()
         journal = _read_doc(self.root / JOURNAL)
@@ -655,5 +727,245 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self.assertEqual("COLLECTED", _state(self.root))
 
 
+    # 19-23 -- genuine process-exit interruption windows (D1/D2) and controls
+
+    def _crash(self, mode):
+        script = str(Path(__file__).resolve())
+        environment = dict(os.environ)
+        environment[CRASH_ENV] = mode
+        root_parent = str(Path(__file__).resolve().parents[1])
+        environment["PYTHONPATH"] = root_parent + os.pathsep + environment.get(
+            "PYTHONPATH", "")
+        completed = subprocess.run(
+            [sys.executable, script, mode, str(self.root), str(self.catalog),
+             self.digest],
+            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=120, check=False)
+        self.assertEqual(
+            CRASH_RC, completed.returncode,
+            completed.stderr.decode("utf-8", "replace")[-2000:])
+        return completed
+
+    def _fresh(self):
+        return executor.SourceHealthExecutor(
+            self.root, self.catalog, expected_index_digest=self.digest)
+
+    def test_19_evaluate_post_commit_crash_recovers(self):
+        self._crash("evaluate_final")
+        interrupted = _read_doc(self.root / JOURNAL)
+        pointer = _pointer(self.root)
+        self.assertIsNotNone(pointer)
+        self.assertEqual("EVALUATING", interrupted["state"])
+        self.assertGreater(pointer["generation"], interrupted["generation"])
+        self.assertTrue((self.root / LOCK).exists())
+        pointer_bytes = (self.root / POINTER).read_bytes()
+        retained_before = _tree_digest(self.root / "health")
+
+        recovered = self._fresh().recover(interrupted["owner_nonce"])
+        self.assertTrue(recovered.ok, recovered.reasons)
+        self.assertIn(recovered.state, ("HEALTHY", "DEGRADED"))
+        final = _read_doc(self.root / JOURNAL)
+        self.assertGreaterEqual(final["generation"], pointer["generation"])
+        self.assertEqual(pointer_bytes, (self.root / POINTER).read_bytes())
+        self.assertEqual(retained_before, _tree_digest(self.root / "health"))
+        self.assertFalse((self.root / LOCK).exists())
+        snapshot = self._fresh().inspect()
+        self.assertEqual("OK", snapshot.status, snapshot.reasons)
+        self.assertEqual(final["state"], snapshot.state)
+        rolled = self._fresh().rollback(final["token"])
+        self.assertTrue(rolled.ok, rolled.reasons)
+        follow_up = self._fresh().prepare()
+        self.assertTrue(follow_up.ok, follow_up.reasons)
+
+    def test_20_quarantine_post_commit_crash_recovers(self):
+        self._crash("quarantine_final")
+        interrupted = _read_doc(self.root / JOURNAL)
+        pointer = _pointer(self.root)
+        self.assertIsNotNone(pointer)
+        self.assertEqual("QUARANTINING", interrupted["state"])
+        self.assertGreater(pointer["generation"], interrupted["generation"])
+        self.assertEqual(
+            "QUARANTINED", pointer["ecosystems"]["pacman"]["status"])
+        self.assertEqual([], pointer["ecosystems"]["pacman"]["grants"])
+        self.assertTrue((self.root / LOCK).exists())
+        retained_before = _tree_digest(self.root / "health")
+
+        recovered = self._fresh().recover(interrupted["owner_nonce"])
+        self.assertTrue(recovered.ok, recovered.reasons)
+        self.assertEqual("QUARANTINED", recovered.state)
+        final = _read_doc(self.root / JOURNAL)
+        self.assertGreaterEqual(final["generation"], pointer["generation"])
+        self.assertEqual(retained_before, _tree_digest(self.root / "health"))
+        self.assertFalse((self.root / LOCK).exists())
+        snapshot = self._fresh().inspect()
+        self.assertEqual("OK", snapshot.status, snapshot.reasons)
+        self.assertEqual("QUARANTINED", snapshot.state)
+        rolled = self._fresh().rollback(final["token"])
+        self.assertTrue(rolled.ok, rolled.reasons)
+        follow_up = self._fresh().prepare()
+        self.assertTrue(follow_up.ok, follow_up.reasons)
+
+    def test_21_lock_only_crash_is_rotatable_by_supervisor(self):
+        self._crash("lock_only")
+        self.assertFalse((self.root / JOURNAL).exists())
+        self.assertFalse((self.root / POINTER).exists())
+        self.assertTrue((self.root / LOCK).exists())
+        lock_bytes = (self.root / LOCK).read_bytes()
+
+        refused = self._fresh().recover("not-a-nonce")
+        self.assertEqual("BLOCKED", refused.status)
+        self.assertIn("stale-owner-nonce", refused.reasons)
+        self.assertEqual(lock_bytes, (self.root / LOCK).read_bytes())
+
+        recovered = self._fresh().recover("nonce-" + "ab" * 16)
+        self.assertEqual("OK", recovered.status, recovered.reasons)
+        self.assertEqual("NONE", recovered.state)
+        self.assertIn("no-transaction", recovered.reasons)
+        self.assertFalse((self.root / LOCK).exists())
+        self.assertFalse((self.root / JOURNAL).exists())
+        follow_up = self._fresh().prepare()
+        self.assertTrue(follow_up.ok, follow_up.reasons)
+        self.assertTrue((self.root / JOURNAL).exists())
+
+    def test_25_live_owner_lock_is_never_rotated(self):
+        (self.root / LOCK).write_bytes(str(os.getpid()).encode("ascii"))
+        nonce = "nonce-" + "cd" * 16
+        before = _tree_digest(self.root)
+        recovered = self._fresh().recover(nonce)
+        self.assertEqual("BLOCKED", recovered.status)
+        self.assertIn("concurrent-source-health-owner", recovered.reasons)
+        self.assertEqual(before, _tree_digest(self.root))
+        prepared = self._fresh().prepare()
+        self.assertEqual("BLOCKED", prepared.status)
+        self.assertIn("concurrent-source-health-owner", prepared.reasons)
+
+    def test_22_rollback_pointer_digest_continuity_controls(self):
+        first = self._prepared()
+        first_publish = self.ex.evaluate(first.token)
+        self.assertTrue(first_publish.ok, first_publish.reasons)
+
+        # An injected pointer-publish failure in quarantine restores the prior
+        # pointer with a bumped generation and leaves an ABORTED journal: the
+        # public precondition for a later rollback over a prior pointer.
+        original = executor._atomic_write
+
+        injected = {"done": False}
+
+        def fail_pointer(path, raw):
+            if path.name == POINTER and not injected["done"]:
+                injected["done"] = True
+                raise OSError("injected quarantine publish failure")
+            return original(path, raw)
+
+        with mock.patch.object(executor, "_atomic_write", fail_pointer):
+            failed = self.ex.quarantine(first.token, ("pacman",))
+        self.assertIn("quarantine-failed", failed.reasons)
+        pointer_before = _pointer(self.root)
+        self.assertIsNotNone(pointer_before)
+        # source_health pointers carry a snapshot digest, not a second pointer
+        # digest; rollback continuity is judged from the retained bytes and run.
+        self.assertNotIn("previous_pointer_digest", pointer_before)
+        retained_before = _tree_digest(self.root / "health")
+
+        catalog2 = self.base / "catalog-2"
+        digest2 = build_catalog(catalog2, observation_count=3)
+        ex2 = executor.SourceHealthExecutor(
+            self.root, catalog2, expected_index_digest=digest2)
+        second = ex2.prepare()
+        self.assertTrue(second.ok, second.reasons)
+        second_publish = ex2.evaluate(second.token)
+        self.assertTrue(second_publish.ok, second_publish.reasons)
+        rolled = ex2.rollback(second.token)
+        self.assertTrue(rolled.ok, rolled.reasons)
+        self.assertEqual("ROLLED_BACK", rolled.state)
+
+        restored = _pointer(self.root)
+        self.assertNotIn("previous_pointer_digest", restored)
+        self.assertEqual(
+            {key: value for key, value in pointer_before.items()
+             if key != "generation"},
+            {key: value for key, value in restored.items()
+             if key != "generation"})
+        self.assertGreater(restored["generation"], pointer_before["generation"])
+        journal = _read_doc(self.root / JOURNAL)
+        self.assertLessEqual(restored["generation"], journal["generation"])
+        retained_after = _tree_digest(self.root / "health")
+        for name, digest in retained_before.items():
+            self.assertEqual(digest, retained_after[name])
+        snapshot = ex2.inspect()
+        self.assertEqual("OK", snapshot.status, snapshot.reasons)
+        recovered = ex2.recover(journal["owner_nonce"])
+        self.assertTrue(recovered.ok, recovered.reasons)
+        follow_up = ex2.prepare()
+        self.assertTrue(follow_up.ok, follow_up.reasons)
+
+    def test_23_rollback_post_commit_crash_recovers_writable_root(self):
+        self._crash("rollback_final")
+        interrupted = _read_doc(self.root / JOURNAL)
+        pointer = _pointer(self.root)
+        self.assertEqual("ROLLING_BACK", interrupted["state"])
+        self.assertIsNotNone(pointer)
+        self.assertGreater(pointer["generation"], interrupted["generation"])
+        recovered = self._fresh().recover(interrupted["owner_nonce"])
+        self.assertTrue(recovered.ok, recovered.reasons)
+        self.assertEqual("ROLLED_BACK", recovered.state)
+        final = _read_doc(self.root / JOURNAL)
+        self.assertGreaterEqual(final["generation"], pointer["generation"])
+        self.assertEqual("OK", self._fresh().inspect().status)
+        follow_up = self._fresh().prepare()
+        self.assertTrue(follow_up.ok, follow_up.reasons)
+
+    def test_24_forged_commit_pointer_stays_frozen(self):
+        for mutate in ("run_id", "decision_digest"):
+            with self.subTest(mutate=mutate):
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                saved_root, saved_catalog = self.root, self.catalog
+                try:
+                    self.root = Path(tmp.name) / "root"
+                    self.root.mkdir()
+                    self.catalog = Path(tmp.name) / "catalog"
+                    build_catalog(self.catalog)
+                    self.ex = executor.SourceHealthExecutor(
+                        self.root, self.catalog, expected_index_digest=self.digest)
+                    self._crash("evaluate_final")
+                    interrupted = _read_doc(self.root / JOURNAL)
+                    forged = _pointer(self.root)
+                    if mutate == "run_id":
+                        forged["run_id"] = "run-" + "b" * 28
+                    else:
+                        name = sorted(forged["ecosystems"])[0]
+                        forged["ecosystems"][name]["decision_digest"] = "0" * 64
+                    _write_doc(self.root / POINTER, forged)
+                    durable_paths = (
+                        self.root / JOURNAL, self.root / POINTER,
+                        self.root / "health")
+                    before = _tree_digest(self.root)
+                    recovered = self._fresh().recover(interrupted["owner_nonce"])
+                    self.assertEqual("BLOCKED", recovered.status)
+                    self.assertIn("pointer-mismatch", recovered.reasons)
+                    after = _tree_digest(self.root)
+                    for path in durable_paths:
+                        if path.is_dir():
+                            self.assertEqual(
+                                {name: value for name, value in before.items()
+                                 if name.startswith("health/")},
+                                {name: value for name, value in after.items()
+                                 if name.startswith("health/")})
+                        else:
+                            key = path.relative_to(self.root).as_posix()
+                            self.assertEqual(before[key], after[key])
+                finally:
+                    self.root, self.catalog, self.ex = (
+                        saved_root, saved_catalog,
+                        executor.SourceHealthExecutor(
+                            saved_root, saved_catalog,
+                            expected_index_digest=self.digest))
+
+
 if __name__ == "__main__":
+    if CRASH_ENV in os.environ:
+        mode = os.environ[CRASH_ENV]
+        _crash_child(mode, sys.argv[2], sys.argv[3], sys.argv[4])
+        sys.exit(0)
     unittest.main()

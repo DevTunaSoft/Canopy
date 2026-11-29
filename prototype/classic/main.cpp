@@ -3,6 +3,11 @@
 #include "WindowActivationState.h"
 #include "LauncherModel.h"
 #include "ReducedMotionPolicy.h"
+#include "cli_argument_validation.h"
+
+#include <iostream>
+#include <string>
+#include <vector>
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -2174,8 +2179,26 @@ const NativeDisplayFixtureCase kNativeDisplayCases[] = {
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("Canopy Classic Spike"));
+    // Validate Qt-filtered arguments before any window, QML load or event
+    // loop. Unknown/malformed options used to be ignored and the app hung in
+    // app.exec(); now they exit promptly with a stable stderr diagnostic.
     const QStringList args = QCoreApplication::arguments();
+    std::vector<std::string> cliArgs;
+    cliArgs.reserve(args.size());
+    // QCoreApplication::arguments() keeps argv[0] on every platform.
+    for (int i = 1; i < args.size(); ++i)
+        cliArgs.push_back(args.at(i).toStdString());
+    const canopy_classic_cli::ValidationResult cli =
+        canopy_classic_cli::validateArguments(cliArgs);
+    if (cli.help) {
+        std::cout << canopy_classic_cli::usage();
+        return 0;
+    }
+    if (!cli.ok) {
+        std::cerr << "CANOPY_CLI_INVALID_OPTIONS: " << cli.error << std::endl;
+        return 2;
+    }
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Canopy Classic Spike"));
     // The native display bridge is opt-in: no signal connection, window
     // geometry change or new context property in any default/fixture run.
     const bool enableNativeDisplayHost = args.contains(

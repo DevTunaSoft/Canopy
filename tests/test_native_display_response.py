@@ -33,7 +33,9 @@ MERGED_SHA256 = {
     "canopy_features/quick_controls/native_display_contract.py":
         "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
     "prototype/classic/main.cpp":
-        "c6063e8187ca17b009f8f6f134e0d1ba33420d7ae41b89e867134cd916abb598",
+        # CLI validation guard added in a disjoint nonvisual change; no
+        # display-response, QML or approved-art behavior changed.
+        "f1df625f0d550497e82c987643a6ba262fb100bd715e1087916f11341da16c47",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

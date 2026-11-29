@@ -168,7 +168,7 @@ class CompiledBoundaryWiringTests(unittest.TestCase):
         self.assertNotIn("QProcess", SOURCE.read_text(encoding="utf-8"))
 
     def test_gio_include_scopes_qt_signals_macro(self):
-        header = HEADER.read_text(encoding="utf-8")
+        header = (CLASSIC / "NativeHostEventSource.h").read_text(encoding="utf-8")
         for marker in ('#pragma push_macro("signals")', '#undef signals',
                        '#pragma pop_macro("signals")'):
             with self.subTest(marker=marker):

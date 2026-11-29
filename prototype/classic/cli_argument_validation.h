@@ -32,7 +32,10 @@ inline constexpr std::array<std::string_view, 10> kValueOptions = {
     "--self-test-launcher-screenshot",
 };
 
-inline constexpr std::array<std::string_view, 36> kFlagOptions = {
+inline constexpr std::array<std::string_view, 39> kFlagOptions = {
+    "--native-host-events",
+    "--native-host-event-json",
+    "--self-test-native-host-events",
     "--native-display-host",
     "--self-test-native-display-host",
     "--native-display-json",

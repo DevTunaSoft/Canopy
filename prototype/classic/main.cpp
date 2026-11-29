@@ -4,6 +4,7 @@
 #include "LauncherModel.h"
 #include "ReducedMotionPolicy.h"
 #include "cli_argument_validation.h"
+#include "NativeHostEventSource.h"
 
 #include <iostream>
 #include <string>
@@ -2198,6 +2199,8 @@ int main(int argc, char *argv[]) {
         std::cerr << "CANOPY_CLI_INVALID_OPTIONS: " << cli.error << std::endl;
         return 2;
     }
+    if (args.contains(QStringLiteral("--self-test-native-host-events")))
+        return NativeHostEventSource::selfTest();
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Canopy Classic Spike"));
     // The native display bridge is opt-in: no signal connection, window
     // geometry change or new context property in any default/fixture run.
@@ -2211,6 +2214,16 @@ int main(int argc, char *argv[]) {
         NativeDisplayHostBridge adapter;
         adapter.refreshFromScreens();
         qInfo().noquote() << "CANOPY_NATIVE_DISPLAY_ADAPTER_JSON"
+                          << adapter.json();
+        return 0;
+    }
+    if (args.contains(QStringLiteral("--native-host-event-json"))) {
+        // One-shot direct observation of the real Qt platform state. No
+        // loop, subscription, synthetic row or host change; the process
+        // exits after one bounded protocol-v2 snapshot.
+        NativeHostEventSource adapter;
+        adapter.refreshFromSignals();
+        qInfo().noquote() << "CANOPY_NATIVE_HOST_EVENT_ADAPTER_JSON"
                           << adapter.json();
         return 0;
     }
@@ -2242,6 +2255,9 @@ int main(int argc, char *argv[]) {
     // outlives the engine, the context property and every QML object using it.
     QuickControlsHostStateController hostStateController;
     NativeDisplayHostBridge nativeDisplay;
+    // Opt-in native host-event observer. Declared before the engine so every
+    // context property and signal connection outlives the QML objects.
+    NativeHostEventSource nativeHostEvents;
     // Opt-in desktop-entry catalogue: inactive unless --launcher-catalog is
     // given with a valid, bounded snapshot. Both objects outlive the engine.
     LauncherCatalogModel launcherCatalog;
@@ -2684,6 +2700,24 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyHostState"), &hostStateController);
     qInfo() << "CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only";
+    // Opt-in native host source: only real Qt platform/GIO/GDBus signals are
+    // observed. No QML change, no new event topic, no timer/thread/poll loop.
+    if (args.contains(QStringLiteral("--native-host-events"))) {
+        if (nativeHostEvents.install(&app)) {
+            QObject::connect(
+                &nativeHostEvents, &NativeHostEventSource::eventReady, &app,
+                [&hostStateController](const QString &topic,
+                                       const QVariantMap &payload) {
+                    if (!hostStateController.applyHostEvent(topic, payload))
+                        qWarning() << "CANOPY_NATIVE_HOST_EVENT_CONTROL_REFUSED_FAIL_CLOSED";
+                });
+            engine.rootContext()->setContextProperty(
+                QStringLiteral("canopyNativeHostEvents"), &nativeHostEvents);
+            qInfo() << "CANOPY_NATIVE_HOST_EVENTS_INJECTED: os signals only";
+        } else {
+            qWarning() << "CANOPY_NATIVE_HOST_EVENTS_UNAVAILABLE_FAIL_CLOSED";
+        }
+    }
     // Non-visual: one guarded announcement bridge for the five status labels.
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyStatusAnnouncer"), &statusAnnouncer);

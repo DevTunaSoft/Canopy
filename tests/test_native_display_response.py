@@ -35,7 +35,10 @@ MERGED_SHA256 = {
     "prototype/classic/main.cpp":
         # CLI validation guard added in a disjoint nonvisual change; no
         # display-response, QML or approved-art behavior changed.
-        "f1df625f0d550497e82c987643a6ba262fb100bd715e1087916f11341da16c47",
+        # Test-only pin sync for the disjoint native host-event wiring: main.cpp
+        # gains an opt-in include/object/flags; no display, QML or art bytes
+        # changed in this PR.
+        "15102edd259a8799f6a86a013cc6c3b80e3eff7c1a4c56f91c4a3cc95cd3fe9e",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

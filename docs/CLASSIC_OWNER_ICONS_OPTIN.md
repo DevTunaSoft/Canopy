@@ -74,30 +74,40 @@ Run: the actual `canopy-classic-spike.exe` with
 `QT_FORCE_STDERR_LOGGING=1`, plus
 `--approved-art-dir prototype/classic/assets/approved --self-test-approved --owner-icons-preview prototype/classic/assets/owner_icons_20261126 --self-test-size WxH --self-test-screenshot PATH`.
 
-Screenshot paths and SHA-256 values are recorded below from the real captured
-PNGs; each is validated with `tools/check_screenshot.py <path> W H`.
-No scratch HTML preview is cited as visual evidence.
+Screenshot paths and SHA-256 values below reference the committed capture
+evidence published in PR #781 (`docs/owner_icons_corrected_20261129/`); the
+former scratch `.../canopy_owner_icons_evidence/final/owner-icons-WxH.png`
+links and digests are superseded and are not replayable on this host. Every
+SHA-256 below was recomputed from the committed blob bytes, and every PNG was
+validated with `tools/check_screenshot.py <path> W H`. No scratch HTML preview
+is cited as visual evidence.
 
 ### Captured from the compiled binary (not scratch HTML)
 
-Binary: `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_owner_icons_build/canopy-classic-spike.exe`
+Historical offscreen binary: `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_owner_icons_build/canopy-classic-spike.exe`
 SHA-256 `085a9ea0bfb795993b8e589701940c81bac745332c44870ea60ccbbceed95f28`.
+The committed captures below are the corrected-derivative build's published
+captures described in `docs/owner_icons_corrected_20261129/README.md`; they are
+not outputs of that historical binary.
 
-| Size | Screenshot (scratch artifact) | SHA-256 | `check_screenshot.py` |
-| --- | --- | --- | --- |
-| 1920x1080 | `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_owner_icons_evidence/final/owner-icons-1920x1080.png` | `2837b41d18e6dfc83f5965bbe6faaebae5e3ba272fdc2f3424a34c601352fd63` | PASS |
-| 1200x750 | `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_owner_icons_evidence/final/owner-icons-1200x750.png` | `f404ef3ff52cef7d31a344672a27ea503f481ef45343b2b4299b14c197b3b8c3` | PASS |
-| 760x500 | `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_owner_icons_evidence/final/owner-icons-760x500.png` | `2afbb80123d4070362e8401afda20aad4304f57be111a57a526f6aef2c1c8ba6` | PASS |
+| Size | Committed screenshot | SHA-256 | Committed dock crop | SHA-256 | `check_screenshot.py` |
+| --- | --- | --- | --- | --- | --- |
+| 1920x1080 | `docs/owner_icons_corrected_20261129/screenshots/canopy_owner_icons_1920x1080.png` | `c34114dc2501a4a900331767c99f10d1b71db1c30d494cf52422b696ff8e0a04` | `docs/owner_icons_corrected_20261129/dock_crops/dock_zoom_1920x1080.png` | `0b17cff9dbc02269f38047f1d9889459cb2388ce26d5363a488b193a901e04ca` | PASS |
+| 1200x750 | `docs/owner_icons_corrected_20261129/screenshots/canopy_owner_icons_1200x750.png` | `a3d4f83386f2ede5325c68325f5c8c58127c59094b8b63576d9c0a58574166e4` | `docs/owner_icons_corrected_20261129/dock_crops/dock_zoom_1200x750.png` | `4f1fdf5123b3e86cafce724e7ce92b2cb8502972847582926983f6f57d38d789` | PASS |
+| 760x500 | `docs/owner_icons_corrected_20261129/screenshots/canopy_owner_icons_760x500.png` | `8eda6b6e4389873c406b160afbf2a25e3c5f96b6b16de5ecbc8425aff6b4012c` | `docs/owner_icons_corrected_20261129/dock_crops/dock_zoom_760x500.png` | `ff784b094a1c6108ea6498c07fdf525bc59290531bd1706791eeb1d8e3351646` | PASS |
 
-Every run exited 0 and logged `CANOPY_OWNER_ICONS_VERIFIED`,
-`CANOPY_OWNER_DOCK_FROST_ACTIVE`, and
+For the historical offscreen binary, every run exited 0 and logged
+`CANOPY_OWNER_ICONS_VERIFIED`, `CANOPY_OWNER_DOCK_FROST_ACTIVE`, and
 `SELF_TEST_PASS: owner exact-PNG icons and dark frosted dock at frozen 54px slots`.
-A default (no opt-in) run of the same binary exited 0 with no owner markers,
-confirming the approved runtime is unchanged. The final re-run logs are
+A default (no opt-in) run of that binary exited 0 with no owner markers,
+confirming the approved runtime is unchanged. Its final re-run logs are
+historical scratch artifacts at
 `.../canopy_owner_icons_evidence/final/owner-icons-WxH.log`; each has
 `SELF_TEST_FAIL` count exactly 0, one `CANOPY_OWNER_ICONS_VERIFIED` and one
 `SELF_TEST_PASS: owner exact-PNG icons and dark frosted dock at frozen 54px slots`.
-Screenshot bytes are live offscreen Qt captures; they are **not** owner visual approval.
+The committed screenshot and crop bytes are compiled-runtime capture evidence,
+not owner visual approval; final acceptance remains owner-gated
+(`AWAITING_OWNER_FINAL_VISUAL_ACCEPTANCE`).
 
 ## Resource / evidence note
 

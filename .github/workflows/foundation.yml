@@ -17,6 +17,10 @@ jobs:
           python-version: '3.12'
       - name: Check engineering contract
         run: python tools/check_foundation.py
+      - name: Verify FOSS license, NOTICE and SBOM evidence
+        run: |
+          python tools/check_foss_evidence.py
+          python -m unittest discover -s tests -p 'test_foss_evidence.py' -v
       - name: Verify protected asset SHA-256 pins (with negative controls)
         run: |
           python tools/protected_asset_guard.py verify --root .

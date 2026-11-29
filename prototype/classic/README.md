@@ -93,11 +93,11 @@ ChatGPT Library → Canopy, extract to an `approved-art` directory, then run:
 The program rejects the entire set before rendering if any of the eight
 PNG images or blue-wave background differs from the canonical SHA-256.
 The new approved mode does **not** switch to the hand-painted SVG demo
-icons on missing files. The PNGs are *not yet present in this GitHub branch*
-because the connector's text-file operations cannot transfer binary art;
-they are preserved in the user's Canopy Library ZIP. Full exact-image Qt
-screenshot acceptance is blocked until the package is supplied to the
-runner. See [canonical artwork](../../docs/CLASSIC_CANONICAL_ARTWORK.md).
+icons on missing files. The eight SHA-locked masters are tracked in
+`assets/owner_icons_20261126/icons/`; the source ZIP is owner-supplied and
+its SHA-256 is pinned in [restored visual provenance](../../docs/VISUAL_REFERENCE_PROVENANCE.md).
+Full exact-image Qt screenshot acceptance still needs the compiled runner and
+explicit human review. See the [SHA-locked master manifest](assets/owner_icons_20261126/manifest.json).
 
 
 
@@ -139,12 +139,14 @@ candidate branch with six original source-controlled SVG candidates. The new
 family's readiness is checked at runtime and its source safety is checked with
 `tools/check_icon_set.py`, but it still requires human aesthetic review. The
 previous generic Home/Mail/Calendar lineup is no longer used. The brandboard-aligned concepts now include Canopy, Files, Browser, Photos, Settings, Terminal and Trash, plus a separate penguin launcher. These icons are still *visual candidates*, not approved production masters. This is not
-an accepted redesign. See
-[`docs/CLASSIC_VISUAL_REBUILD.md`](../../docs/CLASSIC_VISUAL_REBUILD.md)
+an accepted redesign. See [restored visual provenance](../../docs/VISUAL_REFERENCE_PROVENANCE.md)
+and [artwork register](assets/ARTWORK_REGISTER.md)
 for references, provenance, rollout criteria, and remaining work.
 
 ## Visual quality gate
-See [`docs/VISUAL_ACCEPTANCE.md`](../../docs/VISUAL_ACCEPTANCE.md) for visual-review and performance criteria. Successful headless screenshots verify capture, not visual polish.
+See [ICON_OPTICAL_REVIEW.md](../../docs/ICON_OPTICAL_REVIEW.md) and
+[five-dock production acceptance](../../docs/CLASSIC_FIVE_DOCK_PRODUCTION_ACCEPTANCE.md)
+for visual-review and performance criteria. Successful headless screenshots verify capture, not visual polish.
 
 
 ## Exact icons + current alpine wallpaper integration

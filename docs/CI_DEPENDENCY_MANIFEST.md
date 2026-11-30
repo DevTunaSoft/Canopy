@@ -73,5 +73,5 @@ Why these are not applied as `pkg=version` pins:
   `workflow_dispatch`, not `push`) and is not a required context; it must not
   be counted as one. Structural YAML validation was run locally; exact-head
   check-run evidence was re-queried at this audit (see final report).
-- `SYNTHETIC` / `NOT_RUN`: no application runtime, VM, Mint guest or visual test was run by this change; the apt probe was `CI_SCOPED` on an ephemeral `ubuntu-24.04` runner, not a release or acceptance result. Screen reader: `NOT_APPLICABLE` (no accessibility or announcement code is modified).
+- `SYNTHETIC` / `NOT_RUN`: no application runtime, VM, the superseded desktop environment guest or visual test was run by this change; the apt probe was `CI_SCOPED` on an ephemeral `ubuntu-24.04` runner, not a release or acceptance result. Screen reader: `NOT_APPLICABLE` (no accessibility or announcement code is modified).
 - Resource impact: this change edits CI metadata and documentation only; it removes no code, adds no runtime service, allocation, wakeup or rendering path, and does not trade stability, security, accessibility or approved visuals for a gain. No host PSS/CPU benchmark is claimed; real-runtime resource measurement is `NOT_RUN` and is not needed for a YAML/doc-only change.

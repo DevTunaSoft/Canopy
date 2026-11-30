@@ -12,7 +12,7 @@ Follow [MASTER_OWNER_DIRECTIVE.md](MASTER_OWNER_DIRECTIVE.md). Aspirational incr
 - Test cold/warm launch and memory growth after repeated app opening, theme switching, and monitor changes.
 
 ## Required matrix
-- Native Plasma 6 reference guest and selected supported base, Wayland and X11 where applicable; Linux Mint remains the legacy comparison baseline.
+- Native Plasma 6 reference guest and selected supported base, Wayland and X11 where applicable; Linux Plasma 6 remains the legacy comparison baseline.
 - Low-end integrated graphics and a representative modern system.
 - 1080p and HiDPI, single and multi-monitor, light and dark.
 - Keyboard-only navigation, screen reader where supported, high contrast, reduced motion.
@@ -56,7 +56,7 @@ See [Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md).
 ## Multi-angle reliability review (initial 99 gates)
 
 Use the [99-angle reliability matrix](RELIABILITY_99_GATE_AUDIT.md) for
-cross-functional acceptance. It identifies real Linux Mint/compositor work,
+cross-functional acceptance. It identifies real Linux Plasma 6/compositor work,
 power-failure recovery, QML trust boundaries, app lifecycle management,
 optical visual signoff, accessibility, 5-minute resources, and packaging
 as separate test gates. The matrix is intentionally not a percent-complete

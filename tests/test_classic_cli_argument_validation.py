@@ -207,8 +207,8 @@ class CliValidatorSourceTests(unittest.TestCase):
         self.assertLess(call, text.index("QQmlApplicationEngine engine;"))
 
     def test_all_declared_options_are_in_the_validator_allowlist(self):
-        if not HEADER.is_file():
-            self.skipTest("validator header absent; see test_validator_header_exists")
+        self.assertTrue(HEADER.is_file(),
+                        "missing prototype/classic/cli_argument_validation.h")
         main_text = MAIN.read_text(encoding="utf-8")
         header_text = HEADER.read_text(encoding="utf-8")
         declared = set(re.findall(r'"(--[A-Za-z0-9][A-Za-z0-9_-]*)"', main_text))
@@ -229,8 +229,9 @@ class CliValidatorRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not HEADER.is_file():
-            raise unittest.SkipTest(
-                "validator header absent; see test_validator_header_exists")
+            raise AssertionError(
+                "missing prototype/classic/cli_argument_validation.h; "
+                "see test_validator_header_exists")
         compiler = _compiler()
         env = _compile_environment()
         cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-cli-validation-")

@@ -306,9 +306,10 @@ class LauncherSearchCompiledTests(unittest.TestCase):
                 built = compile_once()
             if built.returncode != 0:
                 message = built.stdout.decode("utf-8", "replace")[-4000:]
-                if not message.strip():
-                    self.skipTest("Qt compiler produced no diagnostics under suite load")
-                self.fail("Qt probe compile failed:\n" + message)
+                # The toolchain gate above already passed, so a failed compile
+                # is a real failure, never an environment skip.
+                self.fail("Qt probe compile failed (rc=%d):\n%s"
+                          % (built.returncode, message or "<no compiler output>"))
             env = os.environ.copy()
             env["QT_QPA_PLATFORM"] = "offscreen"
             env["QT_FORCE_STDERR_LOGGING"] = "1"

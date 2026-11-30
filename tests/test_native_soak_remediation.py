@@ -157,8 +157,9 @@ class RawBytesUnchanged(unittest.TestCase):
     def test_committed_raw_manifest_still_verifies(self):
         raw_dir = REPO / "scratch" / "native_stability" / "raw"
         manifest = raw_dir / "SHA256SUMS.txt"
-        if not manifest.is_file():
-            self.skipTest("no raw manifest in this checkout")
+        self.assertTrue(manifest.is_file(),
+                        "scratch/native_stability/raw/SHA256SUMS.txt is tracked; "
+                        "checkout is incomplete")
         for line in manifest.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue

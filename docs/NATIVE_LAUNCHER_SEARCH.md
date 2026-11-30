@@ -130,5 +130,5 @@ harnesses and reports. Key digests:
   `37a79a17f598cf38e61668d03c529238c27d22b6777809b01ed0bc238cab7382`
 
 Boundary: this is a pure search/ranking contract plus scoped real-guest
-launch evidence. It does not claim a compiled Canopy Qt launcher, Mint/CI
+launch evidence. It does not claim a compiled Canopy Qt launcher, the superseded desktop environment/CI
 acceptance, release readiness or owner visual sign-off.

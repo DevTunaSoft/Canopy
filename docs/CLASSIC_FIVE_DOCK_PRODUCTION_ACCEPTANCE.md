@@ -2,7 +2,7 @@
 
 **Owner's explicit immutable scope:** **Calendar, Photos and Music are frozen.** Do not move, redraw, re-crop, relabel, replace, sharpen, or optically center them. The only dock icons authorized for correction are **Browser, Mail, Files, Terminal and Settings**.
 
-Renderer provenance is not new artwork and is not owner visual approval. Owner visual approval and Linux Mint acceptance remain `NOT_RUN`.
+Renderer provenance is not new artwork and is not owner visual approval. Owner visual approval and the superseded desktop environment acceptance remain `NOT_RUN`.
 
 ## Exact v3 production pack
 
@@ -61,8 +61,8 @@ locally computed or re-normalized digest. Run `45603283480` completed successful
 runs `45589523882` and `45599332103` completed with failure, and their artifacts remain
 evidence of those runs only. Artifact retention is 14 days. These labels do not change
 any source/master SHA check, pixel bound, identity pin, verdict or workflow gate, and
-they do not grant owner visual approval or Linux Mint acceptance.
+they do not grant owner visual approval or the superseded desktop environment acceptance.
 
 ## Sign-off
 
-A green run proves the v3 pack was staged with exact source/master/renderer and per-file SHA checks, that both exports share the pinned rounded pixel identity under bounded noise, and that the verified pack was loaded by the compiled binary; frozen artwork is protected within the bounded compositing exception. It does **not** prove byte-identical exported PNGs across runners, aesthetic perfection, Mint acceptance or owner visual approval. Keep Classic Qt integration draft until real Mint acceptance and owner visual approval are complete.
+A green run proves the v3 pack was staged with exact source/master/renderer and per-file SHA checks, that both exports share the pinned rounded pixel identity under bounded noise, and that the verified pack was loaded by the compiled binary; frozen artwork is protected within the bounded compositing exception. It does **not** prove byte-identical exported PNGs across runners, aesthetic perfection, the superseded desktop environment acceptance or owner visual approval. Keep Classic Qt integration draft until real the superseded desktop environment acceptance and owner visual approval are complete.

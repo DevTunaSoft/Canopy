@@ -137,7 +137,8 @@ class CompiledBoundaryWiringTests(unittest.TestCase):
                       "LauncherModel.cpp LauncherModel.h WindowActivationState.cpp "
                       "WindowActivationState.h "
                       "RoundedDockIconProvider.cpp RoundedDockIconProvider.h "
-                      "SystemAppLauncher.cpp SystemAppLauncher.h)", cmake)
+                      "SystemAppLauncher.cpp SystemAppLauncher.h "
+                      "SafeUriOpen.cpp SafeUriOpen.h)", cmake)
         self.assertIn("NativeHostEventSource.cpp", cmake)
         self.assertIn("NativeHostEventContract.h", cmake)
         self.assertNotIn("QML_FILES NativeHostEvent", cmake)

@@ -69,7 +69,7 @@ this change, so screen-reader announcement behavior is `NOT_RUN`.
 objects through the real bus. One bounded test starts a synthetic Python child
 that exits by itself with code 7 under a five-second timeout; no signal, kill
 or host process is involved. That observation is `SYNTHETIC`, not a desktop
-runtime measurement. Real the superseded desktop environment/Qt crash behavior, actual process supervision,
+runtime measurement. Real KDE Plasma 6/KWin Qt crash behavior, actual process supervision,
 PSS/CPU and screen-reader output are `NOT_RUN`; acceptance stays
 `NOT_ESTABLISHED`. A passing source test is not proof that a hard process
 crash is caught on a live desktop.

@@ -151,7 +151,7 @@ proxy, not wakeup counts.
 - `NOT_RUN`: **24 h stability** (only 3659 s observed), true low-end hardware
   (this is a modest 2 vCPU / 4 GiB virtual guest, not a low-end device),
   wakeup counters (kernel export absent), clean Canopy-free serialized A/B,
-  the superseded desktop environment guest, hardware GPU path, automatic CI-on-guest, owner visual
+  KDE Plasma 6/KWin guest, hardware GPU path, automatic CI-on-guest, owner visual
   acceptance, merge/release. `SYNTHETIC`: none.
 - Machine verdict in the legacy `scratch/native_stability/raw/soak.json`:
   `SOAK_WARN_CRASH_OR_ERROR_EVENT+SAMPLING_GAP+SERVICE_COUNT_DRIFT`. The

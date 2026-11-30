@@ -65,5 +65,5 @@ python -c "from tools.qa.integrator_lock import lock_state; print(lock_state(r'C
 ## Evidence note
 
 All tests are synthetic/local Windows Python 3.14.9 unit tests using temporary
-lock files and short-lived detached child processes. No Qt, the superseded desktop environment, visual
+lock files and short-lived detached child processes. No Qt, KDE Plasma 6/KWin, visual
 asset, or release claim is made here.

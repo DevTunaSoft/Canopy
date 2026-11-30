@@ -108,7 +108,7 @@ integration test modules that were absent at the stale branch point.
 - Measured: **SYNTHETIC** — bounded pure-Python unittest counts and log bytes
   on the Windows host. The source list is finite and bounded; per-call work is
   O(sources) with no retained state.
-- Not measured: **NOT_RUN** — full suite (left to CI), compiled Qt, the superseded desktop environment guest,
+- Not measured: **NOT_RUN** — full suite (left to CI), compiled Qt, KDE Plasma 6/KWin guest,
   real desktop and screen reader.
 - Screen reader: **NOT_RUN** — this module touches no accessibility,
   announcement or visual path.
@@ -117,4 +117,4 @@ integration test modules that were absent at the stale branch point.
   visual trade-off is made for a gain.
 
 Boundary: pure source-contract code and tests only. No compiled-host consumer,
-the superseded desktop environment acceptance or visual approval is claimed.
+KDE Plasma 6/KWin acceptance or visual approval is claimed.

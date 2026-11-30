@@ -1,7 +1,7 @@
 # LacOS P1 application-isolation foundation (contract only)
 
 **Status: CONTRACT DEFINED / SYNTHETIC VERIFICATION ONLY. NOT A RELEASED
-FEATURE.** No real the superseded desktop environment/Kinoite guest, Flatpak installation, bubblewrap
+FEATURE.** No real KDE Plasma 6/KWin/Kinoite guest, Flatpak installation, bubblewrap
 namespace, xdg portal, systemd unit, compositor or application launch was
 contacted. Real-guest isolation is `BLOCKED` / `NOT_RUN`. The only successful
 outcome in this package is an inert description with a `REVIEW_REQUIRED` final

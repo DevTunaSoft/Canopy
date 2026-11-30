@@ -6,7 +6,7 @@ read-only-first contract. The separate executor in
 `canopy_features/backup_recovery/snapshot_executor.py` now performs real,
 bounded file copies, digest verification and staged restore inside a
 caller-supplied store root; see `LACOS_FILESYSTEM_SNAPSHOT.md`. No real
-the superseded desktop environment/Kinoite guest, atomic deployment, package database, mount or
+KDE Plasma 6/KWin/Kinoite guest, atomic deployment, package database, mount or
 live owner-data path was contacted. Real-guest backup and restore are
 `BLOCKED` / `NOT_RUN`. This document defines a bounded, read-only-first
 contract; the linked executor document covers synthetic staged restore only.
@@ -178,7 +178,7 @@ PYTHONPATH=<worktree-root> python -m unittest -v tests.test_lacos_filesystem_sna
   (≈3.2 s on this Windows host) and 22 synthetic checks; bounded allocations
   only (≤8 MiB streamed per file, ≤1 MiB documents). No real runtime RSS or
   CPU profile was taken.
-- **Not measured (`NOT_RUN`):** real Kinoite/the superseded desktop environment guest install, rpm-ostree
+- **Not measured (`NOT_RUN`):** real Kinoite/KDE Plasma 6/KWin guest install, rpm-ostree
   transaction behavior, live owner-data throughput, real device I/O, and
   screen-reader announcements (this change has no UI and emits no
   announcements).

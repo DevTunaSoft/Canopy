@@ -12,7 +12,7 @@ unchanged: this module emits bytes; it renders nothing.
 
 `produce_catalog_bytes(applications_dir)` is the read-only host-side producer
 for the existing guarded compiled bridge described in
-[archive/DO_NOT_USE_HISTORICAL_ONLY/archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md](archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md).
+[archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md](archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md).
 The caller supplies one explicit, absolute `XDG_DATA_HOME/applications`
 directory; the module never guesses a home, expands `~`, scans a real host
 path, globs, walks recursively, launches a process or opens a socket.
@@ -120,7 +120,7 @@ and `9d11aad5913c34f2d0bb0f446c09638186d1702640acec4be991d2353971ec01`.
 - `SYNTHETIC` — unittest evidence from synthetic temp directories only,
   including byte-for-byte TSV assertions, bounds at their edges, symlink
   refusal, hostile-name/content negative controls and no-write snapshots.
-- `NOT_RUN` — real the superseded desktop environment desktop session, real host desktop-entry discovery,
+- `NOT_RUN` — real KDE Plasma 6/KWin desktop session, real host desktop-entry discovery,
   compiled Qt bridge wiring at this head, real PSS/CPU profile, screen-reader
   session and owner visual acceptance. No acceptance verdict is claimed for
   any of them.

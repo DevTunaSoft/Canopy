@@ -97,8 +97,8 @@ draft PR body):
   no fake toggles, no new service/daemon, no privileged host change.
 - **BLOCKED:** product integration needs owner edits to `CMakeLists.txt` and
   `Main.qml`; not performed here.
-- **NOT RUN:** real the superseded desktop environment NetworkManager/PulseAudio/UPower/logind queries;
-  real Settings launch inside the superseded desktop environment; live compositor/window-manager session
+- **NOT RUN:** real KDE Plasma 6/KWin NetworkManager/PulseAudio/UPower/logind queries;
+  real Settings launch inside KDE Plasma 6/KWin; live compositor/window-manager session
   actions; 1920x1080/1200x750/760x500 screenshots of this overlay; owner visual
   acceptance; end-to-end keyboard/screen-reader session test; CI job for this
   branch if not triggered.
@@ -106,4 +106,4 @@ draft PR body):
   qmllint/compile/qmltestrunner results are real but were produced in a scratch
   build, not in the registered product binary.
 
-No performance, compatibility, the superseded desktop environment, release or visual-approval claim is made.
+No performance, compatibility, KDE Plasma 6/KWin, release or visual-approval claim is made.

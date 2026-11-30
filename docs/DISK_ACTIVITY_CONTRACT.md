@@ -72,7 +72,7 @@ SHA-256 stayed byte-identical.
 - `SYNTHETIC`: all unittest and mutation results above, on Python 3.14.10 on
   this Windows host.
 - `NOT_RUN`: real disk write counting or disk stress, five-minute shell-owned
-  PSS/CPU, scheduler wakeups, the superseded desktop environment guest acceptance, compiled Qt runtime
+  PSS/CPU, scheduler wakeups, KDE Plasma 6/KWin guest acceptance, compiled Qt runtime
   and visual/accessibility review. No runtime write reduction is claimed; the
   contract only bounds and coalesces pending write requests.
 - `screen-reader`: not applicable to this payload-free, non-visual module and

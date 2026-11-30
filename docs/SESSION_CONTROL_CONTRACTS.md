@@ -98,7 +98,7 @@ self-test or full-suite comparison is claimed here.
 
 - `SYNTHETIC` — 25 pure-Python tests using only in-memory objects; one scratch
   source mutant; no network, VM, real session, process spawn or host probe.
-- `NOT_RUN` — real the superseded desktop environment logout/shutdown, D-Bus/logind handoff, VM session
+- `NOT_RUN` — real KDE Plasma 6/KWin logout/shutdown, D-Bus/logind handoff, VM session
   proof, Qt wiring, compiled runtime, screen-reader behavior, real PSS/CPU
   profile and owner visual acceptance. No acceptance verdict is claimed for
   any of them. No VM credentials were needed or used.

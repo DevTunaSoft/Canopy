@@ -75,7 +75,7 @@ equal view bytes.
 ## Evidence — SYNTHETIC / NOT_RUN
 
 Environment: Windows 11, Python 3.14.10, pure-Python targeted tests. No Qt
-build, the superseded desktop environment guest, live desktop, real shell restart or window manager was
+build, KDE Plasma 6/KWin guest, live desktop, real shell restart or window manager was
 used. Full suite was **not** run; only the targeted and adjacent patterns
 below were executed.
 
@@ -96,7 +96,7 @@ under the main repository (untracked scratch evidence, not part of the patch).
 
 - Measured: `SYNTHETIC` Python unit checks only. No sustained idle PSS/CPU
   sampling and no timing claim is made.
-- `NOT_RUN`: real-the superseded desktop environment idle PSS/CPU, compositor wakeups, live shell restart,
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups, live shell restart,
   real window-manager focus changes and any guest acceptance run.
 - Screen-reader behavior is unchanged: the module creates no UI, announcement
   or accessibility metadata; it only exposes enumerated tokens to callers.
@@ -111,4 +111,4 @@ under the main repository (untracked scratch evidence, not part of the patch).
   its existing fail-closed behavior; a trusted host must separately deliver
   the three event facts. No event is probed or emitted here.
 - No real session, VM, credential, protected-file edit, visual/asset edit,
-  the superseded desktop environment acceptance, owner visual approval or merge authorization is claimed.
+  KDE Plasma 6/KWin acceptance, owner visual approval or merge authorization is claimed.

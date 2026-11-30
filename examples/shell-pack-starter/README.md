@@ -15,7 +15,7 @@ python3 tools/check_shell_pack.py examples/shell-pack-starter
 python3 -m unittest tests.test_shell_pack -v
 ```
 
-A passing manifest check does not verify code safety, visuals, the superseded desktop environment
+A passing manifest check does not verify code safety, visuals, KDE Plasma 6/KWin
 compatibility or runtime switchability. Do not load untrusted QML based on
 metadata alone; eventual community packs require signed packages,
 capability isolation, review and rollback.

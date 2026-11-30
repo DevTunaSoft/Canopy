@@ -6,7 +6,7 @@ Scope: PE-022. Pure host-side source contract only. Owned files are
 `canopy_features/settings/persisted_preferences.py`, its corrupt-config
 recovery blobs and all three settings test files are unchanged. No QML,
 Qt/C++ source, approved art, manifest, workflow or protected path is edited.
-Nothing here compiles Qt, starts a desktop session or claims the superseded desktop environment
+Nothing here compiles Qt, starts a desktop session or claims KDE Plasma 6/KWin
 acceptance.
 
 ## Document versions
@@ -79,7 +79,7 @@ force.
 
 Runner: uv isolated pytest on CPython 3.14.9 / Windows 11 with the worktree on
 `PYTHONPATH`. These are host-side `SYNTHETIC` gates, not compiled-runtime or
-the superseded desktop environment evidence.
+KDE Plasma 6/KWin evidence.
 
 * Base settings triplet, untouched detached worktree:
   `56 passed, 1 skipped, 77 subtests passed in 5.25s`, rc 0. Log SHA-256
@@ -109,7 +109,7 @@ the superseded desktop environment evidence.
 Measured here: exact test counts, durations, exit codes and log SHA-256s from
 bounded in-memory Python gates on the named host. Label: **SYNTHETIC**.
 Deliberately not measured: shell-owned PSS/CPU/GPU/wakeups, compiled Qt
-behavior, real the superseded desktop environment session behavior and screen-reader behavior — all
+behavior, real KDE Plasma 6/KWin session behavior and screen-reader behavior — all
 **NOT_RUN**. This module makes a bounded, read-only decision; it adds no
 service, polling loop, background wakeup or allocation path proportional to
 untrusted input. It trades no stability, security, accessibility or approved

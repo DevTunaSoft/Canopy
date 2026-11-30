@@ -81,7 +81,7 @@ unmodified and remain green.
   `scratch/native_host_events/`. Note PR #728's cited 4758 count was on its
   own larger head with 31 added test modules; this branch starts from the
   `ec910d7a` native baseline and adds 15 host-event tests.
-- `NOT_RUN`: compiled Qt self-test, the superseded desktop environment guest, real Plasma session, screen
+- `NOT_RUN`: compiled Qt self-test, KDE Plasma 6/KWin guest, real Plasma session, screen
   reader, real transport, visual/geometry acceptance and any release gate.
 
 ## Resource impact

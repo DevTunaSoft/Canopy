@@ -11,7 +11,7 @@ desktop process cannot be silently included or excluded.
 The compiled-Qt preview's `tools/measure_qt.py` in Classic draft #100
 produces schema 1, `kind=short-headless-baseline-not-desktop-acceptance`
 with approximately five seconds of Ubuntu/Xvfb process measurements.
-It does not report reference hardware, actual the superseded desktop environment, sustained idle
+It does not report reference hardware, actual KDE Plasma 6/KWin, sustained idle
 CPU samples or reproducible guest provenance. **Do not turn its green
 informational report into a 5-minute acceptance claim.**
 
@@ -22,7 +22,7 @@ python3 -m tools.qa.perf_evidence_gate /absolute/path/to/qt-resource-baseline.js
 
 ## Future full-length evidence schema (schema 2)
 
-An independently developed the superseded desktop environment guest sampler can emit:
+An independently developed KDE Plasma 6/KWin guest sampler can emit:
 
 ```json
 {
@@ -60,8 +60,8 @@ that the process stayed idle, or that the sampler wasn't manipulated.
 
 Exit code: 0 for numeric-only PASS, 1 for FAIL/invalid, 2 for
 INSUFFICIENT_EVIDENCE. No agent should merge a user-facing desktop or claim
-the superseded desktop environment compatibility on this output alone. For production resource acceptance,
-pair with independently collected the superseded desktop environment VM details, source/binary hashes,
+KDE Plasma 6/KWin compatibility on this output alone. For production resource acceptance,
+pair with independently collected KDE Plasma 6/KWin VM details, source/binary hashes,
 captured command, sampling log, compositor exclusions, memory growth tests
 and a human review of the complete five-minute benchmark protocol.
 

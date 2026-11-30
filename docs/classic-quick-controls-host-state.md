@@ -133,7 +133,7 @@ suites); they are real runs with exact exit code 0, not synthesized counts.
 
 - Measured: `SYNTHETIC` Python unit tests and a `SYNTHETIC` QML harness under
   offscreen software rendering; no sustained idle PSS/CPU sampling was done.
-- `NOT_RUN`: real-the superseded desktop environment idle PSS/CPU, compositor wakeups and screen-reader
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups and screen-reader
   output. Screen-reader behavior is unchanged from the existing overlay: the
   same `Accessible.name` and `Accessible.description` bindings are retained on
   the same controls, and no new announcement is introduced.
@@ -150,10 +150,10 @@ suites); they are real runs with exact exit code 0, not synthesized counts.
   `prototype/classic/main.cpp` (which Hermes owns); this change deliberately
   does not touch it. Until that injection exists, the product binary shows the
   fail-closed disclosure, which is truthful, not a live host reading.
-- No the superseded desktop environment NetworkManager/PulseAudio/UPower/logind query was performed.
+- No KDE Plasma 6/KWin NetworkManager/PulseAudio/UPower/logind query was performed.
   This work consumes bounded observations from already-defined contracts; it
   does not discover hardware or perform a privileged host change.
-- No owner visual approval, real the superseded desktop environment acceptance, screen-reader session test or
+- No owner visual approval, real KDE Plasma 6/KWin acceptance, screen-reader session test or
   merge authorization is claimed.
 
 ---
@@ -257,7 +257,7 @@ panel state. These are scoped offscreen render checks, not owner visual approval
 
 - Measured: `SYNTHETIC` Python contract tests and a `SYNTHETIC` compiled
   offscreen self-test; no sustained idle PSS/CPU sampling was done.
-- `NOT_RUN`: real-the superseded desktop environment idle PSS/CPU, compositor wakeups and screen-reader
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups and screen-reader
   output. Screen-reader bindings are unchanged: the same
   `Accessible.name`/`Accessible.description` on the same rows, no new
   announcement.
@@ -272,6 +272,6 @@ panel state. These are scoped offscreen render checks, not owner visual approval
   observations delivered in-process through the same API a trusted host uses;
   they are **not** real NetworkManager/PulseAudio/UPower/logind readings, which
   would require forbidden transports or privileged access.
-- No the superseded desktop environment acceptance, owner visual approval, screen-reader session test
+- No KDE Plasma 6/KWin acceptance, owner visual approval, screen-reader session test
   or merge authorization is claimed. CMake is intentionally unchanged: the
   controller is defined in `main.cpp`, which the existing target already builds.

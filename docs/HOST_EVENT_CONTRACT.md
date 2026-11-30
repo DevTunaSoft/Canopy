@@ -40,7 +40,7 @@ or `None`), no nested objects/lists/executable values, no sensitive or
 prototype-pollution field names. Publishers emit only fixed tokens and fixed
 negative claims; no raw caller value is echoed. The report is the read-only,
 eight-record composition exposed by `ShellHost.capability_report`; this event
-does not approve a release, the superseded desktop environment acceptance, visual approval, process launch,
+does not approve a release, KDE Plasma 6/KWin acceptance, visual approval, process launch,
 I/O or capability activation.
 
 Protocol v1 remains the historical contract for the original three topics.
@@ -89,4 +89,4 @@ execution authorization.
 nonhost callbacks, unsafe payloads, bounded subscription limits, immutable
 data, deterministic order, callback failures, reentrancy, cleanup and cross-
 thread denial. Tests use inert functions and should not be represented as
-the superseded desktop environment guest or compositor acceptance.
+KDE Plasma 6/KWin guest or compositor acceptance.

@@ -30,5 +30,5 @@ redistributable icon set**. Retain the engineering implementation but make no
 claim of image identity or final quality.
 
 Release gate: establish licensing, source provenance, screenshot acceptance,
-keyboard and high-DPI behavior and the superseded desktop environment installation results before any
+keyboard and high-DPI behavior and KDE Plasma 6/KWin installation results before any
 candidate may be treated as production artwork.

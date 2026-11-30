@@ -91,4 +91,4 @@ PYTHONPATH=<repo-root> python -m unittest discover -s tests -p 'test_stale_base_
 Resource impact: the gate allocates at most two bounded dicts per sibling and
 one 131072-byte read buffer (`SYNTHETIC` micro-workload; no real-desktop RSS
 measurement). Screen-reader behavior: `NOT_RUN` — no UI surface is touched.
-Real the superseded desktop environment runtime, compiled Qt and CI-on-guest behavior: `NOT_RUN`.
+Real KDE Plasma 6/KWin runtime, compiled Qt and CI-on-guest behavior: `NOT_RUN`.

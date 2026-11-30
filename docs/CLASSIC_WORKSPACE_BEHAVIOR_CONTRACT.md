@@ -49,6 +49,6 @@ The adapter never starts a window manager, activates a window, polls a
 compositor, sleeps, launches a process, reads the environment or observes a
 desktop. `wm_requests` is 0, `polling` is false, `acceptance` is
 `NOT_ESTABLISHED` and `observation` is `NOT_PERFORMED` on every record.
-Real X11/Wayland/the superseded desktop environment behavior, compiled Qt wiring, screen-reader announcements
+Real X11/Wayland/KDE Plasma 6/KWin behavior, compiled Qt wiring, screen-reader announcements
 and visual acceptance are **NOT_RUN** here. This is a policy boundary for a
 later reviewed host adapter, not evidence that workspace switching works.

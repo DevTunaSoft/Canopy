@@ -40,5 +40,5 @@ pins the NC-05 regression and `tests/test_pe076_native_catalog_refresh.py`
 covers NC-01/02/03/04/07/08/09 plus bounds and no-text diagnostics.
 
 `SYNTHETIC`: targeted unittest runs use finite temp directories and no host
-probe. `NOT_RUN`: full suite, compiled Qt, the superseded desktop environment guest, real desktop, screen
+probe. `NOT_RUN`: full suite, compiled Qt, KDE Plasma 6/KWin guest, real desktop, screen
 reader and visual acceptance.

@@ -127,7 +127,7 @@ All 40 tests are **SYNTHETIC** contract tests: they use real in-process
 `HostEvent` deliveries for positive cases and synthetic record dictionaries
 for validator controls; they never fabricate a `HostEvent`. The targeted
 suite and any offscreen/compiled fixture are **SYNTHETIC** or **CI-SCOPED**
-evidence only. Real live notification delivery, the superseded desktop environment acceptance,
+evidence only. Real live notification delivery, KDE Plasma 6/KWin acceptance,
 screen-reader behavior and owner visual approval are **NOT_RUN**. No maturity
 level above the existing L3 UI / L2 contract is claimed here; the compiled
 producer-to-adapter path is `AWAITING_WIRING`.

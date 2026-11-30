@@ -139,7 +139,7 @@ python -m unittest tests.test_c100_notification_daemon_interop \
 - **REAL_PLASMA_SCOPED:** single-owner guard on the running Plasma guest; host
   and guest commands plus raw output are on disk with SHA-256 in `SHA256SUMS.txt`.
 - **NOT_RUN:** fresh upstream delivery round trip and fresh tray/center
-  interaction, with the exact timeouts recorded above. No the superseded desktop environment acceptance,
+  interaction, with the exact timeouts recorded above. No KDE Plasma 6/KWin acceptance,
   compiled Qt bridge, CI-on-guest, screen-reader behaviour or owner visual
   approval is claimed.
 - **screen-reader:** NOT_RUN — no UI, announcement or accessibility surface is

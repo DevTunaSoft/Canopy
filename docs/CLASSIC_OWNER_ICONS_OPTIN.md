@@ -108,8 +108,8 @@ Screenshot bytes are live offscreen Qt captures; they are **not** owner visual a
   2x3 PNG; the byte-level manifest checks are static. They prove the gate's
   predicates, not runtime cost.
 - **SYNTHETIC**: offscreen Qt software-rendered screenshots are deterministic
-  captures of a live compiled window, not a the superseded desktop environment desktop session.
-- **NOT_RUN**: real the superseded desktop environment compositor acceptance, long-duration idle CPU/PSS and
+  captures of a live compiled window, not a KDE Plasma 6/KWin desktop session.
+- **NOT_RUN**: real KDE Plasma 6/KWin compositor acceptance, long-duration idle CPU/PSS and
   owner visual approval were not measured or granted.
 - **screen-reader**: dock tile `Accessible.name`/`description` are unchanged;
   no screen-reader run was performed. This opt-in changes no announcement text.

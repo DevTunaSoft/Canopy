@@ -85,7 +85,7 @@ evidence document was edited afterwards.
 
 - `SYNTHETIC`: the launch timings above are short host microbenchmarks on a
   contended Windows host, not a real Qt runtime measurement.
-- `NOT_RUN`: compiled Qt offscreen self-test at this exact head, the superseded desktop environment
+- `NOT_RUN`: compiled Qt offscreen self-test at this exact head, KDE Plasma 6/KWin
   acceptance, and any screen-reader behaviour. The gate records
   `screen_reader = NOT_RUN` and never infers an announcement from key steps.
 - No new services, threads beyond the bounded lock, background processes or

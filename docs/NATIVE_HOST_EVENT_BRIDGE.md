@@ -76,7 +76,7 @@ loop or unbounded queue anywhere on this path.
   exercises the C++ gate only; it deliberately makes no real-delivery claim.
 - One-shot adapter command: `--native-host-event-json` takes one direct Qt
   platform snapshot, prints a bounded JSON record set and exits. No loop.
-- `NOT_RUN`: real Mint guest session, live compositor signal injection,
+- `NOT_RUN`: real the superseded desktop environment guest session, live compositor signal injection,
   screen-reader announcement, compiled visual acceptance, release gate.
 
 ## Resource impact

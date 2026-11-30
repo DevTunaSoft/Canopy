@@ -64,7 +64,7 @@ The adapter never starts a window manager, activates/minimizes/restores a real
 window, polls a compositor, sleeps, launches a process, reads the environment
 or observes a desktop. `wm_requests` is 0, `polling` is false, `acceptance` is
 `NOT_ESTABLISHED`, `observation` is `NOT_PERFORMED`, screen-reader behavior is
-`NOT_RUN`, `mint_acceptance_proven` and `owner_visual_approval` are false on
+`NOT_RUN`; owner visual approval is false on
 every record.
 
 Real X11/Wayland/the superseded desktop environment behavior, compiled Qt wiring, screen-reader announcements

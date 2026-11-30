@@ -23,6 +23,3 @@ This file is a concise roadmap, not an execution queue. The single operational q
 - Keep all first-party functionality free and open source. Do not claim unimplemented features or release readiness.
 - No automatic merge, mass PR closure, branch deletion or release. Follow the approval and PR rules in the execution handoff.
 
-## Historical record
-
-Canopy's earliest prototype work began on Linux Mint. That is historical origin only; it does not define the current target or future engineering requirements.

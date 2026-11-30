@@ -55,6 +55,6 @@ approval for final visual acceptance, substantial identity changes, high-risk
 security decisions and final acceptance into `main`. Named holds on #279, #151
 and #278 are never overridden by general authorization. The 12-subagent ceiling
 under the 2026-11-26 directive is `SUPERSEDED_POINT_IN_TIME`; Rev3 (`1fba4b1e`)
-sets a project-scoped cap 8+Hermes with A0.1 finish-current-work protection.
+sets a project-scoped cap 9+Hermes with A0.1 finish-current-work protection.
 See [workforce policy](../docs/AGENTS_WORKFORCE.md). No global Hermes settings
 or other projects are changed; this PR is DRAFT with no merge or self-approval.

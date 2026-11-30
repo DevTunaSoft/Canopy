@@ -1,5 +1,8 @@
 # Canopy roadmap
 
+> **Authority notice:** [`../CANOPY_HERMES_AUTHORITY.md`](../CANOPY_HERMES_AUTHORITY.md) is the consolidated Canopy/LacOS product and execution directive proposed for owner acceptance. Once accepted, it controls priorities and operating policy where this historical roadmap conflicts. Preserve historical milestones and evidence as point-in-time records.
+
+
 Status legend: PLANNED / IN PROGRESS / VERIFIED / BLOCKED.
 
 ## ACTIVE GOAL — Rev3 controlling directive (2026-11-28)

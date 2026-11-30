@@ -1,5 +1,8 @@
 # Agent workforce and integration policy
 
+> **Authority notice:** [`../CANOPY_HERMES_AUTHORITY.md`](../CANOPY_HERMES_AUTHORITY.md) consolidates the Canopy/LacOS workforce, integration and execution rules for owner acceptance. Once accepted, it controls conflicts with this historical policy. Do not treat superseded caps, approval blockers, branch names or draft-only language below as active policy.
+
+
 ## ACTIVE GOAL — Rev3 controlling directive (2026-11-28)
 
 Sole controlling Canopy/LacOS goal: `C:/Users/X1/Downloads/Canopy_LacOS_Master_Execution_Directive_2026-11-28_Rev3.md`, SHA-256 `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a` (short `1fba4b1e`). The external supplemental directive and the 2026-11-26/2026-11-27 cap directives described below are `SUPERSEDED_POINT_IN_TIME` for caps, draft-only rules, workforce scheduling and integration authority; retained as history, not retracted or erased. No wallpaper/icon hash protection, named PR hold (#151/#278/#279), security gate or release gate is weakened.

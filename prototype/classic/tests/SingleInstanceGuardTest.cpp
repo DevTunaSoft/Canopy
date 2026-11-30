@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdio>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -149,6 +150,90 @@ void releaseGuardFile(int fd) {
 }
 #endif
 
+// Sets an environment variable for the lifetime of the object and restores the
+// caller's value, or its absence, on destruction, so a failed QVERIFY cannot
+// leak state into later tests. std::nullopt unsets the variable.
+class ScopedEnv {
+public:
+    ScopedEnv(const char *name, std::optional<QByteArray> value)
+        : m_name(name), m_hadValue(qEnvironmentVariableIsSet(name)), m_saved(qgetenv(name)) {
+        if (value)
+            qputenv(name, *value);
+        else
+            qunsetenv(name);
+    }
+    ~ScopedEnv() {
+        if (m_hadValue)
+            qputenv(m_name, m_saved);
+        else
+            qunsetenv(m_name);
+    }
+    ScopedEnv(const ScopedEnv &) = delete;
+    ScopedEnv &operator=(const ScopedEnv &) = delete;
+
+private:
+    const char *m_name;
+    bool m_hadValue;
+    QByteArray m_saved;
+};
+
+#if defined(Q_OS_WIN)
+// True when the path itself is a reparse point (directory junction or symlink).
+bool isReparsePath(const QString &path) {
+    const DWORD attrs = GetFileAttributesW(path.toStdWString().c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+// Creates a directory junction with cmd /c mklink /J. No admin rights needed.
+bool makeJunction(const QString &link, const QString &target) {
+    QProcess mklink;
+    mklink.start(QStringLiteral("cmd"),
+                 {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                  QDir::toNativeSeparators(link), QDir::toNativeSeparators(target)});
+    if (!mklink.waitForStarted(10000) || !mklink.waitForFinished(20000))
+        return false;
+    return mklink.exitCode() == 0 && isReparsePath(link);
+}
+
+// Creates a file symlink with cmd /c mklink. Needs Developer Mode or the symlink
+// privilege; the caller skips the test when this returns false.
+bool makeFileSymlink(const QString &link, const QString &target) {
+    QProcess mklink;
+    mklink.start(QStringLiteral("cmd"),
+                 {QStringLiteral("/c"), QStringLiteral("mklink"),
+                  QDir::toNativeSeparators(link), QDir::toNativeSeparators(target)});
+    if (!mklink.waitForStarted(10000) || !mklink.waitForFinished(20000))
+        return false;
+    return mklink.exitCode() == 0 && isReparsePath(link);
+}
+
+// Removes a reparse-point entry only: a junction via RemoveDirectoryW, a file
+// symlink via DeleteFileW. Neither call recurses, so a junction's target is
+// never touched. Plain files and real directories are left alone.
+void removeLinkIfPresent(const QString &path) {
+    const std::wstring wide = path.toStdWString();
+    const DWORD attrs = GetFileAttributesW(wide.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+        return;
+    if (attrs & FILE_ATTRIBUTE_DIRECTORY)
+        RemoveDirectoryW(wide.c_str());
+    else
+        DeleteFileW(wide.c_str());
+}
+
+// Removes a link at scope exit, so a failed QVERIFY cannot leave it behind.
+class LinkRemover {
+public:
+    explicit LinkRemover(QString path) : m_path(std::move(path)) {}
+    ~LinkRemover() { removeLinkIfPresent(m_path); }
+    LinkRemover(const LinkRemover &) = delete;
+    LinkRemover &operator=(const LinkRemover &) = delete;
+
+private:
+    QString m_path;
+};
+#endif
+
 }  // namespace
 
 class SingleInstanceGuardTest : public QObject {
@@ -205,6 +290,10 @@ private slots:
     }
 
     void init() {
+#if defined(Q_OS_WIN)
+        removeLinkIfPresent(lockPath());
+        removeLinkIfPresent(lockPath() + QStringLiteral(".guard"));
+#endif
         QFile::remove(lockPath());
         QFile::remove(lockPath() + QStringLiteral(".guard"));
     }
@@ -357,18 +446,58 @@ private slots:
         QVERIFY(!pidIsAlive(-5));
     }
 
+    // Review G3: this test pins its own environment. XDG_RUNTIME_DIR points at a
+    // runtime directory the test creates, and ScopedEnv restores the caller's
+    // values afterwards even when a check fails. The directory sits under the
+    // home directory because the guard refuses runtime dirs inside the temp dir.
     void defaultLockPathHonoursEnvironmentOverride() {
-        qputenv("CANOPY_SINGLE_INSTANCE_LOCK", lockPath().toLocal8Bit());
-        QCOMPARE(defaultLockPath(), lockPath());
-        qunsetenv("CANOPY_SINGLE_INSTANCE_LOCK");
-        QVERIFY(defaultLockPath().endsWith(QStringLiteral("canopy-classic-spike.lock")));
+        QTemporaryDir runtime(QDir::homePath() + QStringLiteral("/.canopy-guard-runtime-XXXXXX"));
+        QVERIFY(runtime.isValid());
+        const QString runtimeDir = QDir(runtime.path()).canonicalPath();
+        const QString temp =
+            QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).canonicalPath();
+        if (!temp.isEmpty()
+            && (runtimeDir == temp || runtimeDir.startsWith(temp + QLatin1Char('/'))))
+            QSKIP("home directory is inside the temp dir: no usable runtime dir for this test");
+
+        ScopedEnv runtimeEnv("XDG_RUNTIME_DIR", runtime.path().toLocal8Bit());
+        {
+            ScopedEnv overrideEnv("CANOPY_SINGLE_INSTANCE_LOCK", lockPath().toLocal8Bit());
+            QCOMPARE(defaultLockPath(), lockPath());
+        }
+        ScopedEnv noOverride("CANOPY_SINGLE_INSTANCE_LOCK", std::nullopt);
+        const QString fallback = defaultLockPath();
+        QVERIFY2(fallback.endsWith(QStringLiteral("canopy-classic-spike.lock")),
+                 qPrintable(fallback));
+#if !defined(Q_OS_WIN)
+        QCOMPARE(QFileInfo(fallback).absoluteDir().canonicalPath(), runtimeDir);
+#endif
+    }
+
+    // Review G3 (Linux): with XDG_RUNTIME_DIR unset, Qt's fallback runtime dir
+    // lies under the temp dir, which the guard refuses. The default path is then
+    // empty and acquire() fails closed.
+    void defaultLockPathEmptyWithoutRuntimeDir() {
+#if defined(Q_OS_WIN)
+        QSKIP("POSIX runtime-dir rule: Windows uses the profile directory");
+#elif !defined(Q_OS_LINUX)
+        QSKIP("Linux-specific XDG_RUNTIME_DIR fallback rule");
+#else
+        ScopedEnv noOverride("CANOPY_SINGLE_INSTANCE_LOCK", std::nullopt);
+        ScopedEnv noRuntime("XDG_RUNTIME_DIR", std::nullopt);
+        const QString path = defaultLockPath();
+        QVERIFY2(path.isEmpty(), qPrintable(path));
+        SingleInstanceGuard guard{path};
+        QCOMPARE(QString::fromLatin1(guard.acquire(7410, QStringLiteral("x")).name()),
+                 QStringLiteral("NO_SECURE_LOCK_DIR"));
+#endif
     }
 
     // Finding 9: no shared temp-dir fallback. With no runtime dir the default
     // path is empty (fail closed); it must never resolve inside the temp dir.
     void lockPathNeverFallsBackToTempDir() {
-        qunsetenv("CANOPY_SINGLE_INSTANCE_LOCK");
-        qunsetenv("XDG_RUNTIME_DIR");
+        ScopedEnv noOverride("CANOPY_SINGLE_INSTANCE_LOCK", std::nullopt);
+        ScopedEnv noRuntime("XDG_RUNTIME_DIR", std::nullopt);
         const QString path = defaultLockPath();
         if (path.isEmpty())
             return;  // fail closed: acceptable
@@ -424,6 +553,47 @@ private slots:
 #endif
     }
 
+    // Review G4: the denied-open classification, tested directly. ERROR_ACCESS_DENIED
+    // means the process exists but this user cannot open it, so it counts as alive.
+    void pidAliveAfterOpenErrorAccessDeniedIsAlive() {
+#if defined(Q_OS_WIN)
+        QVERIFY(pidAliveAfterOpenError(ERROR_ACCESS_DENIED));
+#else
+        QSKIP("Windows-only: OpenProcess error classification");
+#endif
+    }
+
+    // Review G4: any other open failure is not evidence of a live owner.
+    void pidAliveAfterOpenErrorInvalidParameterIsNotAlive() {
+#if defined(Q_OS_WIN)
+        QVERIFY(!pidAliveAfterOpenError(ERROR_INVALID_PARAMETER));
+#else
+        QSKIP("Windows-only: OpenProcess error classification");
+#endif
+    }
+
+    // Review G4: pidIsAlive(4) through the real OS call. OpenProcess is called
+    // directly first, so the test records which branch the OS took: a handle
+    // (then STILL_ACTIVE) or ERROR_ACCESS_DENIED. pidIsAlive(4) must be true
+    // either way.
+    void systemProcessIsAliveThroughRealOpenProcess() {
+#if defined(Q_OS_WIN)
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 4);
+        if (handle != nullptr) {
+            DWORD exitCode = 0;
+            const BOOL queried = GetExitCodeProcess(handle, &exitCode);
+            CloseHandle(handle);
+            QVERIFY(queried != FALSE);
+            QCOMPARE(exitCode, static_cast<DWORD>(STILL_ACTIVE));
+        } else {
+            QCOMPARE(GetLastError(), static_cast<DWORD>(ERROR_ACCESS_DENIED));
+        }
+        QVERIFY(pidIsAlive(4));
+#else
+        QSKIP("Windows-only: System process (PID 4)");
+#endif
+    }
+
     // Finding 14: another holder of the guard mutex must not block acquire()
     // for minutes. The child has to return INVALID_LOCK within the 5 s budget.
     void guardMutexWaitIsBoundedAndFailsClosed() {
@@ -451,6 +621,21 @@ private slots:
 #endif
     }
 
+    // Review G6 (POSIX): a FIFO at "<lock>.guard" must not block the guard open.
+    // The open uses O_NONBLOCK, and the S_ISREG check then refuses the FIFO.
+    void guardFileFifoRejectedWithoutBlocking() {
+#if defined(Q_OS_WIN)
+        QSKIP("FIFO guard paths are POSIX-only");
+#else
+        const QString guardFile = lockPath() + QStringLiteral(".guard");
+        QVERIFY(::mkfifo(guardFile.toLocal8Bit().constData(), 0600) == 0);
+        const ProbeResult result = runProbeChild(lockPath());
+        QVERIFY2(result.finished, "acquire() blocked opening a FIFO guard path");
+        QCOMPARE(QString::fromStdString(result.name), QStringLiteral("INVALID_LOCK"));
+        QVERIFY2(result.ms >= 0 && result.ms < 5000, "FIFO guard rejection exceeded the 5 s budget");
+#endif
+    }
+
     // Finding 16 (POSIX): the guard file must not be created through a symlink.
     // The victim path must stay absent after a refused acquire.
     void guardFileSymlinkIsNotFollowed() {
@@ -465,6 +650,76 @@ private slots:
         QVERIFY(!decision.granted());
         QVERIFY2(!QFile::exists(victim), "guard open followed a symlink and created its target");
         QVERIFY(!QFile::exists(lockPath()));
+#endif
+    }
+
+    // Review G5 (Windows): a directory junction at the lock path is refused. The
+    // read path refuses a reparse point, and the OS will not open a directory as
+    // a lock file. The junction target must stay empty.
+    void lockPathJunctionIsRefused() {
+#if defined(Q_OS_WIN)
+        LinkRemover cleanup(lockPath());
+        const QString target = m_dir.filePath(QStringLiteral("lock-junction-target"));
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY2(makeJunction(lockPath(), target), "cmd /c mklink /J did not create the junction");
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        const Decision decision = guard.acquire(7810, QStringLiteral("x"));
+        QVERIFY(!decision.granted());
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("INVALID_LOCK"));
+        QVERIFY2(QDir(target).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden
+                                        | QDir::System).isEmpty(),
+                 "guard wrote into the junction target");
+#else
+        QSKIP("Windows directory junctions only");
+#endif
+    }
+
+    // Review G5 (Windows): a directory junction at "<lock>.guard" is refused before
+    // the guard file is opened. The junction target must stay empty.
+    void guardFileJunctionIsRefused() {
+#if defined(Q_OS_WIN)
+        const QString guardFile = lockPath() + QStringLiteral(".guard");
+        LinkRemover cleanup(guardFile);
+        const QString target = m_dir.filePath(QStringLiteral("guard-junction-target"));
+        QVERIFY(QDir().mkpath(target));
+        QVERIFY2(makeJunction(guardFile, target), "cmd /c mklink /J did not create the junction");
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        const Decision decision = guard.acquire(7820, QStringLiteral("x"));
+        QVERIFY(!decision.granted());
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("INVALID_LOCK"));
+        QVERIFY2(QDir(target).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden
+                                        | QDir::System).isEmpty(),
+                 "guard wrote into the junction target");
+#else
+        QSKIP("Windows directory junctions only");
+#endif
+    }
+
+    // Review G5 (Windows): a file symlink at "<lock>.guard" that points at an existing
+    // victim file is refused, and the victim stays unlocked and unchanged. The path
+    // check refuses it first; the post-open handle check is the second layer.
+    void guardFileSymlinkIsRefusedOnWindows() {
+#if defined(Q_OS_WIN)
+        const QString guardFile = lockPath() + QStringLiteral(".guard");
+        const QString victim = m_dir.filePath(QStringLiteral("symlink-victim.txt"));
+        {
+            QFile file(victim);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("victim");
+        }
+        LinkRemover cleanup(guardFile);
+        if (!makeFileSymlink(guardFile, victim))
+            QSKIP("file symlinks need Developer Mode or SeCreateSymbolicLinkPrivilege");
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        const Decision decision = guard.acquire(7830, QStringLiteral("x"));
+        QVERIFY(!decision.granted());
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("INVALID_LOCK"));
+        QVERIFY(!QFile::exists(lockPath()));
+        QFile check(victim);
+        QVERIFY(check.open(QIODevice::ReadOnly));
+        QCOMPARE(check.readAll(), QByteArray("victim"));
+#else
+        QSKIP("Windows file symlinks: POSIX symlink coverage is guardFileSymlinkIsNotFollowed");
 #endif
     }
 

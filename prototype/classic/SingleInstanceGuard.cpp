@@ -60,6 +60,33 @@ bool grantedStatus(Status status) {
            || status == Status::LiveTakenOver || status == Status::AlreadyOwned;
 }
 
+#if defined(Q_OS_WIN)
+// Opens the guard file read/write, creating it if absent, and refuses it when
+// the handle itself is a reparse point (review G5). FILE_FLAG_OPEN_REPARSE_POINT
+// opens a symlink or junction at the final path component instead of following
+// it, so the handle check can see it. A reparse point in an intermediate
+// directory is still followed by the OS; the header lists that limit.
+// Returns a CRT descriptor, or -1.
+int openGuardFileNoFollow(const std::wstring &wide) {
+    const HANDLE handle = CreateFileW(wide.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+                                      nullptr);
+    if (handle == INVALID_HANDLE_VALUE)
+        return -1;
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info)
+        || (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        CloseHandle(handle);
+        return -1;
+    }
+    const int fd = _open_osfhandle(reinterpret_cast<std::intptr_t>(handle), _O_BINARY);
+    if (fd < 0)
+        CloseHandle(handle);
+    return fd;
+}
+#endif
+
 // Exclusive advisory lock on "<lock>.guard" so that two processes cannot
 // interleave their read-decide-write sequences. The kernel releases it if the
 // holder dies, so there is no stale mutex to recover.
@@ -72,13 +99,12 @@ public:
     explicit GuardFileLock(const QString &path) {
 #if defined(Q_OS_WIN)
         const std::wstring wide = path.toStdWString();
-        // No O_NOFOLLOW on msvcrt: refuse reparse points (symlinks/junctions) up front.
+        // No O_NOFOLLOW on msvcrt. Refuse a reparse point at the path first; the
+        // handle check in openGuardFileNoFollow covers a swap after this check.
         const DWORD attrs = GetFileAttributesW(wide.c_str());
         if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
             return;
-        if (_wsopen_s(&m_fd, wide.c_str(), _O_RDWR | _O_CREAT, _SH_DENYNO,
-                      _S_IREAD | _S_IWRITE) != 0)
-            m_fd = -1;
+        m_fd = openGuardFileNoFollow(wide);
         if (m_fd < 0)
             return;
         struct _stat64 st{};
@@ -95,8 +121,10 @@ public:
                 m_locked = true;
         }
 #else
+        // O_NONBLOCK: a FIFO at the guard path cannot block the open; the S_ISREG
+        // check below refuses it (review G6). Not verified on POSIX in this review.
         m_fd = ::open(path.toLocal8Bit().constData(),
-                      O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+                      O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
         if (m_fd < 0)
             return;
         struct stat st{};

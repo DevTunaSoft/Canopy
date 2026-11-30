@@ -22,6 +22,9 @@
 // privileged operation. The lock file and "<lock>.guard" mutex file are the
 // only state. Cross-implementation races (the Python guard does not take
 // "<lock>.guard") are NOT covered here.
+// Windows: a reparse point at the guard file is refused before and after its
+// open; a reparse point at the lock path is refused before it is read. A
+// junction in a parent directory is not detected (the OS follows it).
 
 #include <QString>
 
@@ -67,12 +70,20 @@ bool pidIsAlive(qint64 pid);
 // Windows: classifies a failed OpenProcess. ERROR_ACCESS_DENIED means the
 // process exists but this user cannot open it (elevation mismatch, protected
 // process), so it is alive and must not be taken over.
+// Accepted (review G1): a stale lock whose PID was reused by such a process
+// refuses launch (reported as another instance running); it is not taken over.
+// Recovery: delete the lock file, or point CANOPY_SINGLE_INSTANCE_LOCK at
+// another path.
 bool pidAliveAfterOpenError(unsigned long lastError);
 #endif
 
 // Lock path used by main(): $CANOPY_SINGLE_INSTANCE_LOCK when set and
 // non-empty, else <per-user runtime dir>/canopy-classic-spike.lock. Returns an
 // empty string when no per-user runtime dir exists; the temp dir is never used.
+// Accepted (review G2): an empty result refuses launch (NO_SECURE_LOCK_DIR).
+// Recovery: set XDG_RUNTIME_DIR for the session, or set
+// CANOPY_SINGLE_INSTANCE_LOCK to a per-user path. A per-user home-directory
+// fallback would change the trust model: an owner decision, not made here.
 QString defaultLockPath();
 
 class SingleInstanceGuard {

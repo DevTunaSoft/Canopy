@@ -14,7 +14,16 @@
 //   * Mutations (pin / unpin / move) persist atomically (temp file + rename)
 //     and roll back the in-memory order when the write fails.
 //   * Duplicate pins and missing unpins are no-ops; move clamps the target.
-//   * Bounded: at most kMaxPins entries; pins beyond the cap are no-ops.
+//   * Bounded: at most kMaxPins entries, each id at most kMaxIdLength UTF-16
+//     code units, and the encoded state at most kMaxStateBytes. A pin that
+//     would exceed any of these returns Outcome::Unchanged (no write).
+//
+// Effective capacity: 64 ids of up to 60 plain-ASCII characters each. 64
+// such ids encode to 4055 bytes (measured from the serializer in
+// DockPinPersistenceTest), under the 4096-byte cap. Ids with characters that
+// JSON escapes (quotes, backslashes, control characters) or with multi-byte
+// UTF-8 take more bytes, so fewer than 64 may fit. The cap is enforced before
+// any write, so reaching it never reports WriteFailed.
 //
 // Not wired into main.cpp or QML. The owner chooses the wiring point.
 
@@ -25,7 +34,7 @@ namespace canopy_dock_pins {
 
 inline constexpr int kFormatVersion = 1;
 inline constexpr int kMaxPins = 64;
-inline constexpr int kMaxIdLength = 128;
+inline constexpr int kMaxIdLength = 60;
 inline constexpr long long kMaxStateBytes = 4096;
 
 enum class LoadStatus {

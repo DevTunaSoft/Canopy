@@ -21,6 +21,17 @@ QByteArray readAll(const QString &path)
     return file.readAll();
 }
 
+QString outcomeName(Outcome outcome)
+{
+    switch (outcome) {
+    case Outcome::Changed: return QStringLiteral("Changed");
+    case Outcome::Unchanged: return QStringLiteral("Unchanged");
+    case Outcome::InvalidInput: return QStringLiteral("InvalidInput");
+    case Outcome::WriteFailed: return QStringLiteral("WriteFailed");
+    }
+    return QStringLiteral("unknown");
+}
+
 } // namespace
 
 class DockPinPersistenceTest : public QObject
@@ -42,6 +53,9 @@ private slots:
     void invalidUserAndRootAreRefused_data();
     void invalidUserAndRootAreRefused();
     void boundedEntryCountRefusesOverCapPins();
+    void maxLengthIdsFillToCapAndSurviveRestart();
+    void idOneOverLengthBoundIsRejected();
+    void escapedIdsHitByteCapWithoutWriteFailure();
     void moveClampsAndPersists();
     void canonicalBytesAreDeterministic();
     void noTemporaryFilesRemain();
@@ -238,6 +252,95 @@ void DockPinPersistenceTest::boundedEntryCountRefusesOverCapPins()
     QCOMPARE(store.size(), kMaxPins);
     QVERIFY(!store.contains("overflow"));
     QCOMPARE(DockPinStore(m_root.path(), "alice").size(), kMaxPins);
+}
+
+namespace {
+
+// Distinct id of exactly `length` characters: "pNN" + 'x' filler.
+QString paddedId(int index, int length)
+{
+    return QStringLiteral("p%1").arg(index, 2, 10, QLatin1Char('0'))
+        + QString(length - 3, QLatin1Char('x'));
+}
+
+} // namespace
+
+void DockPinPersistenceTest::maxLengthIdsFillToCapAndSurviveRestart()
+{
+    DockPinStore store(m_root.path(), "alice");
+    QStringList expected;
+    for (int i = 0; i < kMaxPins; ++i) {
+        const QString appId = paddedId(i, kMaxIdLength);
+        QCOMPARE(appId.length(), kMaxIdLength);
+        const Outcome outcome = store.pin(appId);
+        QVERIFY2(outcome == Outcome::Changed,
+                 qPrintable(QStringLiteral("pin %1 returned %2 (lastError: %3)")
+                                .arg(i + 1).arg(outcomeName(outcome))
+                                .arg(store.lastError())));
+        expected.append(appId);
+    }
+    QCOMPARE(store.size(), kMaxPins);
+    QCOMPARE(store.snapshot(), expected);
+    // Measured from the real serializer: 64 ids of kMaxIdLength (60) ASCII chars.
+    QCOMPARE(QFileInfo(statePath()).size(), qint64{4055});
+    QVERIFY(QFileInfo(statePath()).size() <= kMaxStateBytes);
+
+    DockPinStore restarted(m_root.path(), "alice");
+    QCOMPARE(restarted.status(), LoadStatus::Ok);
+    QCOMPARE(restarted.snapshot(), expected);
+
+    const QByteArray before = readAll(statePath());
+    const Outcome overflow = restarted.pin(paddedId(kMaxPins, kMaxIdLength));
+    QVERIFY2(overflow == Outcome::Unchanged,
+             qPrintable(QStringLiteral("65th pin returned %1").arg(outcomeName(overflow))));
+    QCOMPARE(restarted.size(), kMaxPins);
+    QCOMPARE(readAll(statePath()), before);
+    QCOMPARE(DockPinStore(m_root.path(), "alice").snapshot(), expected);
+}
+
+void DockPinPersistenceTest::idOneOverLengthBoundIsRejected()
+{
+    QCOMPARE(kMaxIdLength, 60);
+    DockPinStore store(m_root.path(), "alice");
+    const QString atBound = QString(kMaxIdLength, QLatin1Char('a'));
+    const QString overBound = QString(kMaxIdLength + 1, QLatin1Char('a'));
+    QVERIFY(DockPinStore::isValidId(atBound));
+    QVERIFY(!DockPinStore::isValidId(overBound));
+    QCOMPARE(store.pin(overBound), Outcome::InvalidInput);
+    QCOMPARE(store.unpin(overBound), Outcome::InvalidInput);
+    QCOMPARE(store.move(overBound, 0), Outcome::InvalidInput);
+    QCOMPARE(store.pin(atBound), Outcome::Changed);
+    QCOMPARE(DockPinStore(m_root.path(), "alice").snapshot(), QStringList{atBound});
+}
+
+void DockPinPersistenceTest::escapedIdsHitByteCapWithoutWriteFailure()
+{
+    // Each quote costs two bytes in JSON, so these ids reach kMaxStateBytes
+    // before kMaxPins. The store must refuse with Unchanged, never WriteFailed.
+    QCOMPARE(kMaxIdLength, 60);
+    DockPinStore store(m_root.path(), "alice");
+    // Per pin: 2 quotes + 3 plain + 57 escaped quotes (2 bytes each) + comma = 120.
+    // 24 + 33 * 119 + 32 = 3983 <= 4096; a 34th pin would be 4103 > 4096.
+    const int pinsBeforeCap = 33;
+    for (int i = 0; i < pinsBeforeCap; ++i) {
+        const QString appId = QStringLiteral("q%1").arg(i, 2, 10, QLatin1Char('0'))
+            + QString(kMaxIdLength - 3, QLatin1Char('"'));
+        const Outcome outcome = store.pin(appId);
+        QVERIFY2(outcome == Outcome::Changed,
+                 qPrintable(QStringLiteral("escaped pin %1 returned %2")
+                                .arg(i + 1).arg(outcomeName(outcome))));
+    }
+    QCOMPARE(QFileInfo(statePath()).size(), qint64{3983});
+    const QByteArray before = readAll(statePath());
+    const QString next = QStringLiteral("q99") + QString(kMaxIdLength - 3, QLatin1Char('"'));
+    const Outcome outcome = store.pin(next);
+    QVERIFY2(outcome == Outcome::Unchanged,
+             qPrintable(QStringLiteral("34th escaped pin returned %1 (lastError: %2)")
+                            .arg(outcomeName(outcome), store.lastError())));
+    QVERIFY(store.lastError().isEmpty());
+    QCOMPARE(readAll(statePath()), before);
+    QVERIFY(QFileInfo(statePath()).size() <= kMaxStateBytes);
+    QCOMPARE(DockPinStore(m_root.path(), "alice").size(), pinsBeforeCap);
 }
 
 void DockPinPersistenceTest::moveClampsAndPersists()

@@ -165,9 +165,10 @@ bool decodeState(const QByteArray &raw, QStringList *items, QString *reason)
     return true;
 }
 
-// Writes canonical bytes via QSaveFile (temp file in the same directory,
-// flush, then rename over the target). The temp file is discarded on failure.
-bool writeState(const QString &path, const QStringList &items, QString *reason)
+// Canonical bytes for an ordered pin list. Compact output with sorted keys:
+// {"items":[...],"version":1}. Used by writeState and by pin() to size a
+// candidate state before any write.
+QByteArray encodeState(const QStringList &items)
 {
     QJsonArray array;
     for (const QString &appId : items)
@@ -175,8 +176,14 @@ bool writeState(const QString &path, const QStringList &items, QString *reason)
     QJsonObject object;
     object.insert(QStringLiteral("version"), kFormatVersion);
     object.insert(QStringLiteral("items"), array);
-    // Compact output with sorted keys: {"items":[...],"version":1}
-    const QByteArray payload = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+// Writes canonical bytes via QSaveFile (temp file in the same directory,
+// flush, then rename over the target). The temp file is discarded on failure.
+bool writeState(const QString &path, const QStringList &items, QString *reason)
+{
+    const QByteArray payload = encodeState(items);
     if (payload.size() > kMaxStateBytes) {
         *reason = QStringLiteral("dock pin state exceeds byte cap");
         return false;
@@ -323,6 +330,9 @@ Outcome DockPinStore::pin(const QString &appId)
         return Outcome::Unchanged;
     QStringList updated = items_;
     updated.append(appId);
+    // Capacity is a no-op, not a write failure: refuse before touching disk.
+    if (encodeState(updated).size() > kMaxStateBytes)
+        return Outcome::Unchanged;
     return commit(updated);
 }
 

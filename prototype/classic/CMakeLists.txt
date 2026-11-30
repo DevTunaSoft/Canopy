@@ -83,3 +83,22 @@ if(Qt6Test_FOUND)
 else()
     message(STATUS "Qt6 Test component absent: canopy-safe-uri-open-test not built")
 endif()
+
+# Offline QTest for the durable dock pin order store (DockPinPersistence).
+# Test-only target: DockPinPersistence is NOT linked into canopy-classic-spike
+# yet; the host wiring point is owned separately. Run with QT_QPA_PLATFORM=offscreen.
+find_package(Qt6 QUIET COMPONENTS Test)
+if(Qt6Test_FOUND)
+    add_executable(canopy-dock-pin-persistence-test
+        tests/DockPinPersistenceTest.cpp
+        DockPinPersistence.cpp
+        DockPinPersistence.h
+    )
+    target_include_directories(canopy-dock-pin-persistence-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(canopy-dock-pin-persistence-test PRIVATE Qt6::Core Qt6::Test)
+    enable_testing()
+    add_test(NAME canopy-dock-pin-persistence-test COMMAND canopy-dock-pin-persistence-test)
+    set_tests_properties(canopy-dock-pin-persistence-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+else()
+    message(STATUS "Qt6 Test component absent: canopy-dock-pin-persistence-test not built")
+endif()

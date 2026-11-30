@@ -2,7 +2,7 @@
 
 ---
 
-> **Scope notice (2026-11-27):** The [master owner directive](MASTER_OWNER_DIRECTIVE.md) controls current work. Preserve approved design, original assets and visual acceptance requirements below; historical runtime evidence and old integration directions are legacy-scoped. Native Plasma implementation must produce its own actual screenshot, runtime and resource evidence. Named holds remain binding.
+> **Scope notice (2026-11-27):** The [master owner directive](../../MASTER_OWNER_DIRECTIVE.md) controls current work. Preserve approved design, original assets and visual acceptance requirements below; historical runtime evidence and old integration directions are legacy-scoped. Native Plasma implementation must produce its own actual screenshot, runtime and resource evidence. Named holds remain binding.
 
 ## FINAL VERIFIED EVIDENCE PIN — suite run at `20fb694f2b4a0ea44e2f3032f316ac8c7e65a23a`
 

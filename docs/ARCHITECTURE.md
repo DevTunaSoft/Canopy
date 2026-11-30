@@ -1,6 +1,6 @@
 # Canopy architecture — native Plasma 6 direction
 
-**Status: implemented Qt/QML prototype and growing shared module foundation; Classic product integration in progress. This is not a completed desktop session.** See `docs/PRODUCT_COMPLETION_MATRIX.md` for verified runtime maturity.
+**Status: implemented Qt/QML prototype and growing shared module foundation; Classic product integration in progress. This is not a completed desktop session.** See [the execution handoff](EXECUTION_HANDOFF_AND_TASK_QUEUE.md) for current priorities and verified runtime status.
 
 ## Engineering governance
 Follow [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md), [AGENTS.md](../AGENTS.md) and [QUALITY.md](QUALITY.md) for the current KDE Plasma 6/KWin direction, workforce limits, integration policy and release gates. Finish existing assignments before reassigning agents. This document describes architecture, not acceptance evidence.

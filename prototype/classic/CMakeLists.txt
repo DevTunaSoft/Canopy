@@ -9,7 +9,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
 endif()
 qt_standard_project_setup()
-qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h)
+qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h SafeUriOpen.cpp SafeUriOpen.h)
 qt_add_qml_module(canopy-classic-spike
     URI Canopy.Classic
     VERSION 1.0
@@ -42,3 +42,22 @@ else()
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2)
 endif()
 install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
+
+# Offscreen unit test for the SafeUriOpen gate. Separate target: it links only
+# SafeUriOpen and SystemAppLauncher, so it does not need the QML module or the
+# main.cpp entry point. Run with QT_QPA_PLATFORM=offscreen.
+find_package(Qt6 QUIET COMPONENTS Test)
+if(Qt6Test_FOUND)
+    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h)
+    target_link_libraries(canopy-safe-uri-open-test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(canopy-safe-uri-open-test PROPERTIES WIN32_EXECUTABLE OFF)
+    if(TARGET PkgConfig::GIO_UNIX)
+        target_compile_definitions(canopy-safe-uri-open-test PRIVATE CANOPY_HAVE_GIO=1)
+        target_link_libraries(canopy-safe-uri-open-test PRIVATE PkgConfig::GIO_UNIX)
+    endif()
+    enable_testing()
+    add_test(NAME canopy-safe-uri-open-test COMMAND canopy-safe-uri-open-test)
+    set_tests_properties(canopy-safe-uri-open-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+else()
+    message(STATUS "Qt6 Test component absent: canopy-safe-uri-open-test not built")
+endif()

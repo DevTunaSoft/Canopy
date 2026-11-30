@@ -97,4 +97,4 @@ No resource claim is made beyond bounded, immutable Python data (at most 64
 installed names and a 32-bit sequence). No PSS, CPU or timing number is
 reported; none was measured.
 
-Related contract: [Classic launcher runtime catalog](CLASSIC_LAUNCHER_RUNTIME_CATALOG.md).
+Related contract: [Classic launcher runtime catalog](archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md).

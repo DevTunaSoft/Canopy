@@ -88,7 +88,7 @@ window, redraw the dock, change a QML binding or approve a visual state.
 
 ## Wiring status
 
-`NOT_RUN`: compiled Qt build, QScreen signal connection, Linux Mint guest,
+`NOT_RUN`: compiled Qt build, QScreen signal connection, the superseded desktop environment guest,
 real monitor changes and screenshot capture were not performed under this
 task's targeted-tests-only constraint. The intended host seam is to connect
 `QGuiApplication::screenAdded`, `screenRemoved`, `primaryScreenChanged` and
@@ -103,7 +103,7 @@ remains a separate, reviewable change.
 Measured (`SYNTHETIC`): targeted Python test counts, durations and artifact
 SHA-256 values on the Windows 11 host. Deliberately not measured (`NOT_RUN`):
 full-suite counts, shell-owned PSS, CPU, GPU, wakeups, compiled Qt frames,
-real Mint session behavior and screen-reader behavior. The change adds one
+real the superseded desktop environment session behavior and screen-reader behavior. The change adds one
 bounded deque and at most 16 subscriber references; there is no new service,
 polling loop, asset, animation or accessibility announcement, so no stability,
 security, accessibility or approved-visual tradeoff is made. PE-075 adds one

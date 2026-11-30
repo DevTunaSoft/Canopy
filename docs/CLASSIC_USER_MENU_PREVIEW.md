@@ -1,8 +1,8 @@
 # Canopy Classic — reversible user-level application menu (prototype)
 
-**Scope:** A Linux Mint or other freedesktop-compatible desktop session can
+**Scope:** A the superseded desktop environment or other freedesktop-compatible desktop session can
 show Canopy Classic as an **application** in its existing application menu.
-This does **not** install a new desktop session, replace Cinnamon, change the
+This does **not** install a new desktop session, replace the superseded desktop shell, change the
 display manager, switch compositors, start services or run as root.
 
 The source lives in tools/register_classic_preview.py. It uses Python's
@@ -15,7 +15,7 @@ The tool refuses to overwrite another entry, refuses symlinks at managed
 locations, and refuses to uninstall if either the marker or desktop entry was
 modified. It deliberately retains folders and any unrelated user files.
 
-## Example on an existing Linux Mint desktop
+## Example on an existing the superseded desktop environment desktop
 
 Build or obtain the **separately verified Qt6 Classic prototype** from draft
 PR #100 (or its eventual accepted successor); record its exact build SHA.
@@ -33,7 +33,7 @@ Optional approved artwork (paths must be absolute and safe):
 The optional --enable-system-apps flag, available on the separately tested
 native launcher draft (#102), requests real installed apps through GIO.
 It is off by default and has not been verified with real Nemo/Firefox inside
-Linux Mint. Do not pass it to a binary that does not support it.
+the superseded desktop environment. Do not pass it to a binary that does not support it.
 
 Uninstall:
 
@@ -52,7 +52,7 @@ uses desktop-file-validate against a real registered desktop entry in a
 deliberately changes a desktop entry and verifies uninstall refuses to
 delete that modified user file. No real application is launched.
 
-**NOT VERIFIED:** Real Linux Mint panel/menu refresh, keyboard accessibility,
+**NOT VERIFIED:** Real the superseded desktop environment panel/menu refresh, keyboard accessibility,
 the desktop environment's launch behavior, a real Canopy Qt installation,
 update rollback after a crash, rootless packaging beyond a menu entry,
 actual desktop-session selection, or any new UI visual acceptance. These

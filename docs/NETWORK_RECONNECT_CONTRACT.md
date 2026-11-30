@@ -60,7 +60,7 @@ No live host fact is probed or invented.
 ## Evidence — SYNTHETIC / NOT_RUN
 
 Environment: Windows 11, Python 3.14.9, pure-Python targeted tests. No Qt
-build, Mint guest, live desktop or network interface was used. Full suite was
+build, the superseded desktop environment guest, live desktop or network interface was used. Full suite was
 not run; only the targeted and related patterns below were executed.
 
 | Check | Command | Result | Log SHA-256 |
@@ -75,7 +75,7 @@ not run; only the targeted and related patterns below were executed.
 
 - Measured: `SYNTHETIC` Python unit checks only. No sustained idle PSS/CPU
   sampling and no timing claim is made.
-- `NOT_RUN`: real-Mint idle PSS/CPU, compositor wakeups, NetworkManager
+- `NOT_RUN`: real-the superseded desktop environment idle PSS/CPU, compositor wakeups, NetworkManager
   behavior, live disconnect/reconnect events and screen-reader output.
 - Screen-reader behavior is unchanged: the module creates no UI, announcement
   or accessibility metadata; only enumerated tokens are exposed to callers.
@@ -90,4 +90,4 @@ not run; only the targeted and related patterns below were executed.
   uses its existing fail-closed behavior. A trusted host must separately
   supply observations; none are probed here.
 - No real network change, credential, protected-file edit, visual/asset edit,
-  Mint acceptance, owner visual approval or merge authorization is claimed.
+  the superseded desktop environment acceptance, owner visual approval or merge authorization is claimed.

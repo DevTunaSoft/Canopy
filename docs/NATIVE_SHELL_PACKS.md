@@ -108,7 +108,7 @@ adapter, capability report and scaffold ran in this worktree at the same head:
 - `SYNTHETIC` — pure in-process Python with inert presenters.
 - `STATIC_PYTHON_HARNESS` — exercises the existing lifecycle state machine,
   not a desktop.
-- `NOT_MINT_RUNTIME`, `NO_VISUAL_CHANGE` — no guest session, QML or artwork.
+- `NO_GUEST_RUNTIME`, `NO_VISUAL_CHANGE` — no guest session, QML or artwork.
 - `NOT_RUN` — native round trip, compiled Qt switcher, pack QML execution,
   screen reader, real-hardware resources and process/socket activity.
 

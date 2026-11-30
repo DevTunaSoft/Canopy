@@ -3,7 +3,7 @@
 PE-063 adds one bounded, fail-closed availability contract for Classic's
 catalog, dock and launcher source records. It is a pure Python contract: no
 process launch, shell, filesystem access, polling, timer, network, Qt or visual
-change. It does not constitute compiled Qt, Linux Mint or screen-reader
+change. It does not constitute compiled Qt, the superseded desktop environment or screen-reader
 acceptance.
 
 ## Fixed decision record

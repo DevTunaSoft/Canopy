@@ -2,7 +2,7 @@
 
 ---
 
-> **Scope notice (2026-11-27):** The [master owner directive](../../MASTER_OWNER_DIRECTIVE.md) controls current work. This matrix records legacy Classic/Cinnamon evidence and historical gates; do not treat its pinned SHA or old task priorities as native Plasma acceptance or present-day merge/workforce authority. Preserve evidence and map applicable gates to native Plasma before claiming completion. Named holds remain binding.
+> **Scope notice (2026-11-27):** The [master owner directive](MASTER_OWNER_DIRECTIVE.md) controls current work. This matrix records legacy Classic/Cinnamon evidence and historical gates; do not treat its pinned SHA or old task priorities as native Plasma acceptance or present-day merge/workforce authority. Preserve evidence and map applicable gates to native Plasma before claiming completion. Named holds remain binding.
 
 ## FINAL VERIFIED EVIDENCE PIN — suite run at `20fb694f2b4a0ea44e2f3032f316ac8c7e65a23a`
 

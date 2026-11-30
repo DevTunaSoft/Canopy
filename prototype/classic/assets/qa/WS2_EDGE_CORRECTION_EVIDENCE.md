@@ -1,6 +1,6 @@
 # Workstream 2 — bounded Mail / Terminal / Settings Qt edge correction: evidence
 
-**Status: compiled-Qt evidence only. Owner visual approval NOT granted. KDE Plasma 6/KWin acceptance: NOT_RUN.**
+**Status: compiled-Qt evidence only. Owner visual approval NOT granted. Linux Mint acceptance: NOT_RUN.**
 
 ## Authoritative inputs (unchanged)
 
@@ -87,5 +87,5 @@ Targeted icon/pack/manifest contracts: 22 tests OK.
 Resource impact: no new timer, thread, shader, effect or per-frame work; the same
 one-time cached renderer draws the same 192/384/576 rasters. Real-runtime PSS/CPU:
 `NOT_RUN`. Screen-reader behavior: unchanged (no accessibility metadata edited).
-Evidence class: `COMPILED_QT_OFFSCREEN` scoped to the Windows UCRT64 host; KDE Plasma 6/KWin
+Evidence class: `COMPILED_QT_OFFSCREEN` scoped to the Windows UCRT64 host; Mint
 acceptance and owner visual approval remain `NOT_RUN` / not granted.

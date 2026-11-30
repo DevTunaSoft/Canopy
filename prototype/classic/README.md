@@ -199,7 +199,7 @@ the QML clock's date property, verifies the displayed text reacts and fits
 inside the top bar, then restores the original time before screenshot capture.
 This is a real Qt binding test, **not** a full KDE Plasma 6/KWin accessibility or
 suspend/resume acceptance test. Source-only invariants are in
-`tests/test_classic_clock.py`.
+`tests/test_classic_clock_accessibility_no_visual_change.py`.
 
 This does not change any approved icon PNG, background, dock tile, source art
 hash or wallpaper selection. Visual signoff on the full desktop is still
@@ -221,7 +221,7 @@ other entries clearly disclose that real launching is not connected.
 
 The default closed overlay does not change the user's wallpaper, dock tile
 placement, application list or desktop composition. Synthetic source-contract
-tests run in `tests/test_classic_launcher.py`. Compiled Qt smoke tests
+tests run in `tests/test_classic_launcher_search.py`. Compiled Qt smoke tests
 actually open the overlay, exercise the case-insensitive QML search binding,
 verify zero and restored matches, close it, then capture the original
 resting desktop at three resolutions. In addition, the real Qt build is run

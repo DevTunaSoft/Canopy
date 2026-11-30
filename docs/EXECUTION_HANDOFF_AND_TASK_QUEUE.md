@@ -179,3 +179,24 @@ A task is done only when:
 8. a concise handoff report names commit SHA, PR/branch, changed paths, test commands/results, evidence locations, remaining risks, and next action.
 
 **Current immediate instruction:** finish the P0 open-PR/branch inventory and report the ranked tasks ready for the separate coding agent. The documentation audit is complete on #824. Do not create more draft or progress-only PRs.
+---
+
+## 8. Live status ledger (Hermes, 2026-11-30 evening)
+
+Owner of PR #824 cleanup: Hermes (sole editor; no other commits since 19:51Z).
+
+| Task | Status | Evidence |
+|---|---|---|
+| PR inventory (251 open) | COMPLETE (classified) | scratch/handoff/pr_dispositions.{md,csv} |
+| Markdown mechanical repair (#824) | COMPLETE for active docs; archive/ untouched | commit 84153378; 70 files |
+| Closure validation: superseded (42) | COMPLETE: 41 SAFE, 1 NEEDS_REVIEW | scratch/handoff/closure_batch_superseded.md |
+| Closure validation: obsolete (71) | COMPLETE: 64 SAFE, 7 NEEDS_REVIEW | scratch/handoff/closure_batch_obsolete.md |
+| Consolidation survivors (32) | COMPLETE: 29 zero-unique; #278, #752, #755 hold unique files | scratch/handoff/consolidation_survivors.md |
+| Closure execution | AWAITING OWNER AUTHORIZATION | none closed |
+| Single-instance guard, Classic host | ACTIVE: branch feat/rt-single-instance-guard @ cc6c4f0d, no PR; GUI/QML untouched; Linux/KWin NOT_RUN | scratch/rt_single_instance_EVIDENCE.md |
+| Safe URI open, Classic host | ACTIVE: branch feat/rt-safe-uri-open @ be3d7bf4, no PR; GIO branch NOT_RUN | scratch/rt_safe_uri_evidence/COMMANDS.md |
+| Combined RT branches | BLOCKED-ON-MERGE: both edit prototype/classic/CMakeLists.txt; combine and rebuild before any PR | — |
+| Remaining 8 integrations from integration matrix | QUEUED | scratch/handoff/integration_matrix.md |
+| Delegation packets for owner's separate agent | QUEUED | see section 5 |
+
+Known risks recorded: Python guard has the same Windows OpenProcess liveness weakness fixed in C++ (needs Python parity fix); POSIX flock path not compiled; real KWin session not run.

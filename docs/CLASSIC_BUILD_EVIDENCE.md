@@ -2,7 +2,7 @@
 
 Workstream 5 (build/release engineering). This document records the exact
 executed run at the live integration tip `9cf39ebeaf0bc5f6a25279ec81d12b29cdeda3c2`.
-It is **not** a claim of visual approval, Mint acceptance, installer readiness
+It is **not** a claim of visual approval, the superseded desktop environment acceptance, installer readiness
 or a `main` merge. All build output is scratch-only under
 `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy-classic-release-9cf39eb/`.
 
@@ -198,7 +198,7 @@ rejection, plus the gate's 13-case RED/GREEN mutation control
   above), five Qt self-test invocations and three offscreen screenshot captures.
   The binary size, per-pass hashes and all log/manifest hashes are on disk in
   the scratch bundle; gate fixture cases are `SYNTHETIC`.
-- `NOT_RUN`: five-minute idle CPU/PSS, real desktop/Mint session, installer
+- `NOT_RUN`: five-minute idle CPU/PSS, real desktop/the superseded desktop environment session, installer
   behaviour and screen-reader/announcement behavior. This change touches only
   Python tooling, docs and tests; no UI, QML or announcement code changed, so
   no screen-reader behaviour was measured or altered.
@@ -211,7 +211,7 @@ rejection, plus the gate's 13-case RED/GREEN mutation control
   `CANOPY_GIO_DISABLED` and native app launching compiles as an opt-in
   disabled fallback. The Linux GIO fixture tests in `.github/workflows/classic-qt.yml`
   are NOT run by this entry point.
-- `offscreen` + software Quick backend is a render harness, not a Mint/X11
+- `offscreen` + software Quick backend is a render harness, not a the superseded desktop environment/X11
   session, compositor, installer or real desktop integration test.
 - Screenshots contain a live clock. Their per-run SHA-256 values are recorded
   and verified against this bundle's manifest, but are deliberately not pinned
@@ -219,7 +219,7 @@ rejection, plus the gate's 13-case RED/GREEN mutation control
   self-test markers instead.
 - Visual approval remains exclusively owner/ChatGPT-owned. These captures are
   build-evidence artifacts only, not approved visual sign-off.
-- Five-minute idle CPU/PSS, installer behaviour and Mint acceptance are
+- Five-minute idle CPU/PSS, installer behaviour and the superseded desktop environment acceptance are
   separate gates and were not run here.
 - Removing `SOURCE_DATE_EPOCH=0` or skipping the `qmldir` mtime pin makes the
   binary byte-unstable; the gate fails with `REPRO_HASHES` when the two clean

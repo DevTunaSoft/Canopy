@@ -92,7 +92,7 @@ windows were visible in the between-window `env_probe.txt` capture (PIDs
 30924, 33163; the earlier PIDs 21747/24585 in `CLAIM.md` are an earlier
 host-side observation). They are excluded from both process sets, but per-run
 window identity is `EVIDENCE_GAP` as noted in §1. `NOT_RUN`: clean-desktop
-boot without any Canopy window, Mint guest (this VM is Ubuntu 26.04), real
+boot without any Canopy window, the superseded desktop environment guest (this VM is Ubuntu 26.04), real
 AMD/NVIDIA GPU path (virtual VGA), screen-reader/assistive-technology
 behavior, automatic CI-on-guest acceptance, owner visual acceptance, and a
 live `/proc/<pid>/exe` hash probe.
@@ -151,7 +151,7 @@ CPU is ticks/`CLK_TCK`/elapsed; PSS is the mean of per-sample
 
 - `NATIVE RUNTIME` / `SCOPED_ON_GUEST_RUNTIME`: all PSS/RSS/CPU/wakeup figures
   above, on a real X11 Plasma 6 desktop in the existing VM; **not** a Linux
-  Mint acceptance run and not a release gate.
+  the superseded desktop environment acceptance run and not a release gate.
 - Confound recorded, not hidden: a sibling agent's build was writing
   `/home/canopy/native_build_baseline/out/build/canopy-classic-spike` with
   mtime `2026-11-28T04:46:31Z` — **after** the stock window ended
@@ -166,7 +166,7 @@ CPU is ticks/`CLK_TCK`/elapsed; PSS is the mean of per-sample
   its incremental figures are usable with this caveat. A clean serialized
   re-run is `NOT_RUN` and remains the next bounded step.
 - `NOT_RUN`: real frame timestamps, clean Canopy-free desktop baseline,
-  Linux Mint guest, hardware GPU path, screen-reader/assistive-technology
+  the superseded desktop environment guest, hardware GPU path, screen-reader/assistive-technology
   behavior, automatic CI-on-guest, owner visual acceptance, merge/release,
   a live `/proc/<pid>/exe` hash probe, host-side `VBoxManage` VM-config
   capture, per-window window/harness relaunch inventory, and a clean

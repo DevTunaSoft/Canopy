@@ -49,6 +49,7 @@ private slots:
     void corruptStateIsDiscardedWithoutMutatingTheFile_data();
     void corruptStateIsDiscardedWithoutMutatingTheFile();
     void failedWriteRollsBackMemoryAndKeepsFileAbsent();
+    void failedWriteWhenTargetIsLockedRollsBack();
     void hostileInputsNeverWrite();
     void invalidUserAndRootAreRefused_data();
     void invalidUserAndRootAreRefused();
@@ -200,6 +201,36 @@ void DockPinPersistenceTest::failedWriteRollsBackMemoryAndKeepsFileAbsent()
     QVERIFY(!store.lastError().isEmpty());
     QVERIFY(QFileInfo(statePath()).isDir());
     QCOMPARE(QDir(userDir()).entryList(QDir::Files | QDir::Hidden).size(), 0);
+}
+
+void DockPinPersistenceTest::failedWriteWhenTargetIsLockedRollsBack()
+{
+#ifdef Q_OS_WIN
+    DockPinStore store(m_root.path(), "alice");
+    QCOMPARE(store.pin("nemo"), Outcome::Changed);
+    const QByteArray before = readAll(statePath());
+    QVERIFY(!before.isEmpty());
+
+    // Qt opens the target without FILE_SHARE_DELETE, so the replace-by-rename
+    // in QSaveFile::commit() must fail while this handle stays open.
+    QFile lock(statePath());
+    QVERIFY(lock.open(QIODevice::ReadOnly));
+
+    QCOMPARE(store.pin("browser"), Outcome::WriteFailed);
+    QVERIFY(!store.lastError().isEmpty());
+    QCOMPARE(store.snapshot(), QStringList{"nemo"});
+    QCOMPARE(readAll(statePath()), before);
+    QCOMPARE(QDir(userDir()).entryList(QDir::Files | QDir::Hidden),
+             QStringList{"dock_pins.json"});
+
+    // The same mutation succeeds once the lock is released: the lock was the cause.
+    lock.close();
+    QCOMPARE(store.pin("browser"), Outcome::Changed);
+    QCOMPARE(DockPinStore(m_root.path(), "alice").snapshot(),
+             (QStringList{"nemo", "browser"}));
+#else
+    QSKIP("Windows share-mode semantics: rename-over of an open target");
+#endif
 }
 
 void DockPinPersistenceTest::hostileInputsNeverWrite()

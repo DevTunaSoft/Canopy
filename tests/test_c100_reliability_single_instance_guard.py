@@ -21,6 +21,7 @@ from canopy_features.reliability.single_instance_guard import (
     LockRecord,
     SingleInstanceGuard,
     TakeoverPolicy,
+    _win32_pid_is_alive,
     pid_is_alive,
 )
 
@@ -184,6 +185,55 @@ class SingleInstanceGuardTests(unittest.TestCase):
         self.assertTrue(pid_is_alive(current))
         self.assertFalse(pid_is_alive(0))
         self.assertFalse(pid_is_alive(-5))
+
+    # Windows liveness parity (fake kernel32; runs on any host) ------------
+
+    def test_win32_dead_process_with_lingering_handle_is_not_alive(self):
+        # OpenProcess succeeds, but the process already exited: exit code 1.
+        fake = FakeKernel32(open_ok=True, exit_code=1)
+        self.assertFalse(_win32_pid_is_alive(9911, fake))
+        self.assertEqual(fake.closed, [FakeKernel32.HANDLE])
+
+    def test_win32_running_process_is_alive(self):
+        fake = FakeKernel32(open_ok=True, exit_code=259)  # STILL_ACTIVE
+        self.assertTrue(_win32_pid_is_alive(9912, fake))
+        self.assertEqual(fake.closed, [FakeKernel32.HANDLE])
+
+    def test_win32_open_failure_is_not_alive(self):
+        fake = FakeKernel32(open_ok=False)
+        self.assertFalse(_win32_pid_is_alive(9913, fake))
+        self.assertEqual(fake.closed, [])
+
+    def test_win32_unqueryable_exit_code_is_alive_like_cpp(self):
+        fake = FakeKernel32(open_ok=True, query_ok=False)
+        self.assertTrue(_win32_pid_is_alive(9914, fake))
+        self.assertEqual(fake.closed, [FakeKernel32.HANDLE])
+
+
+class FakeKernel32:
+    """Minimal kernel32 stand-in: a handle that lingers after process exit."""
+
+    HANDLE = 0xBEEF
+
+    def __init__(self, open_ok=True, exit_code=0, query_ok=True):
+        self.open_ok = open_ok
+        self.exit_code = exit_code
+        self.query_ok = query_ok
+        self.closed = []
+
+    def OpenProcess(self, access, inherit, pid):
+        self.last_access = access
+        return self.HANDLE if self.open_ok else None
+
+    def GetExitCodeProcess(self, handle, out_ptr):
+        self.last_handle = handle
+        if self.query_ok:
+            out_ptr.contents.value = self.exit_code
+        return 1 if self.query_ok else 0
+
+    def CloseHandle(self, handle):
+        self.closed.append(handle)
+        return 1
 
 
 if __name__ == "__main__":

@@ -112,11 +112,37 @@ class LockDecision:
         return self.status in _GRANTED
 
 
-def pid_is_alive(pid: int) -> bool:
-    """Default liveness probe: True only if a process with this PID exists.
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259  # STATUS_PENDING; GetExitCodeProcess value of a running process
 
-    A caller injects its own probe in tests. On POSIX, ``PermissionError``
-    means the process exists but is not signalable, so it counts as alive.
+
+def _win32_pid_is_alive(pid: int, kernel32) -> bool:
+    """Windows liveness: OpenProcess succeeds AND the exit code is STILL_ACTIVE.
+
+    OpenProcess can keep succeeding for an exited process while any handle to
+    it survives, so success alone is a false-alive. Mirrors the C++ port
+    (prototype/classic/SingleInstanceGuard.cpp ``pidIsAlive``): if the exit
+    code cannot be queried, the process is treated as alive.
+    """
+    handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return False
+    try:
+        import ctypes
+        exit_code = ctypes.c_ulong(0)
+        queried = bool(kernel32.GetExitCodeProcess(handle, ctypes.pointer(exit_code)))
+        return (not queried) or exit_code.value == _STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def pid_is_alive(pid: int) -> bool:
+    """Default liveness probe: True only if a process with this PID is running.
+
+    A caller injects its own probe in tests. On Windows an open handle alone
+    is not enough; the exit code must be STILL_ACTIVE. On POSIX,
+    ``PermissionError`` means the process exists but is not signalable, so it
+    counts as alive.
     """
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
@@ -125,13 +151,9 @@ def pid_is_alive(pid: int) -> bool:
             import ctypes
         except ImportError:  # pragma: no cover - Windows always has ctypes
             return False
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-        if not handle:
-            return False
-        try:
-            return True
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
+        kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        return _win32_pid_is_alive(pid, kernel32)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

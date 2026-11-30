@@ -69,7 +69,7 @@ python tools/qa/stale_base_gate.py --snapshot /absolute/path/snapshot.json
 
 Exit `0` = PASS, `1` = findings (FAIL), `2` = malformed snapshot or usage error.
 On exit `2` the report is not emitted and a fixed `MALFORMED_SNAPSHOT` token is
-written to stderr. The report hardcodes `merge`, `release`, `visual` and `mint`
+written to stderr. The report hardcodes `merge`, `release`, `visual` and `legacy_target`
 approvals to `false`: a PASS is a narrow source-fact check, never merge or
 release authorization.
 

@@ -28,7 +28,7 @@ LacOS is a planned immutable OS with verified atomic updates and rollback, a rea
   consumption on a real desktop before claiming attainment; no target may be
   reported as a measured result.
 - **SYNTHETIC**: the Windows 11 `offscreen` Qt host samples in
-  [the ce408f4 runtime evidence](docs/perf-windows-runtime-evidence-ce408f4.md)
+  [the ce408f4 runtime evidence](docs/archive/DO_NOT_USE_HISTORICAL_ONLY/perf-windows-runtime-evidence-ce408f4.md)
   (working set, CPU activity proxy, startup timings). They are not real-desktop or release evidence.
 - **CI-SCOPED**: Ubuntu Actions/Xvfb captures compiled by
   [the Classic Qt workflow](.github/workflows/classic-qt.yml). A green run is
@@ -124,7 +124,7 @@ icons are included, uploaded, transformed or approved by this tool.
 
 ### Try Classic without replacing your desktop
 
-A limited, user-level [Classic preview menu registration](docs/CLASSIC_USER_MENU_PREVIEW.md)
+A limited, user-level [Classic preview menu registration](docs/archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_USER_MENU_PREVIEW.md)
 lets you add or remove the **compiled Qt preview** as an application inside
 your existing Linux desktop. It uses no root access, login manager changes,
 compositor changes, network service or background daemon. It verifies

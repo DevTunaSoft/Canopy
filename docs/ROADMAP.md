@@ -33,7 +33,7 @@ Work is selected from `docs/PRODUCT_COMPLETION_MATRIX.md` by dependency and prod
 Standalone security and reliability defects remain eligible, but increasingly granular synthetic validators do not displace core integration work.
 
 ## Integration discipline (issue #132)
-Draft PRs are temporary working states. Promote verified PRs to ready-for-review only after their exact SHA passes all required checks and dependencies/conflicts are cleared. Green CI alone never authorizes a merge. Integrate eligible nonvisual work incrementally through the integration branch with regression tests; keep Classic Qt final integration draft until real Mint acceptance and owner visual approval are complete. `SUPERSEDED_POINT_IN_TIME`: maintain at most eight project-scoped Canopy/LacOS subagents plus Hermes under Rev3 cap 8+Hermes; under A0.1 let current assignments finish on their authorized branches and do not reassign merely to fill a slot. Verify the five-minute watchdog is operational.
+Draft PRs are temporary working states. Promote verified PRs to ready-for-review only after their exact SHA passes all required checks and dependencies/conflicts are cleared. Green CI alone never authorizes a merge. Integrate eligible nonvisual work incrementally through the integration branch with regression tests; keep Classic Qt final integration draft until native Plasma 6 acceptance and owner visual approval are complete. `SUPERSEDED_POINT_IN_TIME`: maintain at most eight project-scoped Canopy/LacOS subagents plus Hermes under Rev3 cap 8+Hermes; under A0.1 let current assignments finish on their authorized branches and do not reassign merely to fill a slot. Verify the five-minute watchdog is operational.
 
 ## Expandable desktop experiences — FOUNDATION
 
@@ -46,7 +46,7 @@ Draft PRs are temporary working states. Promote verified PRs to ready-for-review
   prove app-preserving switching or clearly warn when logout is required.
 - **PLANNED:** support a **third entirely different presentation** without
   changing the core; test accessibility, modes, rollback and memory cleanup.
-- **LATER:** validated separate LacOS Linux Mint-derived distribution with
+- **LATER:** validated separate LacOS immutable Linux distribution with
   measurable optimization, security/update and VM/hardware evidence.
 
 See [Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md) and

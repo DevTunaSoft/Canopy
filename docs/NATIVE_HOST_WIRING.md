@@ -42,8 +42,11 @@ but are deliberately **not edited**: the QML rendered halves are byte-pinned
 by `tests/test_nd041_native_settings_controls_wiring.py` and
 `tests/test_classic_status_a11y.py`, and no visual change is needed for a host
 entry point. `canopy_features/dock/display_change_response.py` is likewise
-unchanged; open PR #746 owns that file and this wiring consumes the contract at
-its current base without duplicating that PR.
+unchanged; PR #746 was open at authoring and owned that file, but it is now
+CLOSED UNMERGED (`state=closed`, `merged=false`, `merged_at=null`, head
+`050853173419c7224ab8875233f5ef1d7aea622c`), so no open PR owns that file.
+This wiring consumes the contract at its current base without duplicating that
+PR.
 
 ## Upstream service reuse and single-owner boundaries
 

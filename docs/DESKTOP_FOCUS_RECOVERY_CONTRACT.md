@@ -21,7 +21,7 @@ non-empty window set *in that order*? If so the view offers
 `offer_restore`; otherwise it stays `no_restore`. An offer is **not** focus
 actuation, shell startup, desktop observation or release acceptance. The view
 hardcodes `focus_actuated`, `window_focused`, `shell_running`,
-`desktop_session_started`, `mint_acceptance_proven`, `owner_visual_approval`
+`desktop_session_started`, `owner_visual_approval`
 and `measurement_performed` to `False`.
 
 No I/O, clock, randomness, timer, polling, thread, socket, process, D-Bus, Qt,

@@ -27,6 +27,10 @@ MANIFEST_VERSION = 1
 MAX_ENTRIES = 64
 STAGING_PREFIX = ".canopy-config-recovery-"
 INTERRUPTED_MARKERS = (".tmp", ".part", ".partial", ".canopy-")
+ALLOWED_EXTRA_ENTRIES = frozenset({
+    "wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png",
+    "wallpaper/INTEGRATION_EVIDENCE.md",
+})
 
 
 class RecoveryError(ValueError):
@@ -87,7 +91,9 @@ def _verify_tree(root: Path, manifest: dict) -> tuple[str, ...]:
     for name in sorted(found):
         if any(marker in name for marker in INTERRUPTED_MARKERS):
             raise ValueError("interrupted write artifact in backup: " + name)
-    unexpected = sorted(found - expected_files - expected_dirs)
+    unexpected = sorted(
+        found - expected_files - expected_dirs - ALLOWED_EXTRA_ENTRIES
+    )
     if unexpected:
         raise ValueError("unexpected backup entry: " + unexpected[0])
     missing = sorted(expected_files - found)

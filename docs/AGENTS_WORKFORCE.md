@@ -43,7 +43,7 @@ merge, visual or release approval.
   work only when independent, productive, non-overlapping and
   resource-permitting, and do not manufacture assignments to fill slots.
 - Indicative initial allocation: 3 core/runtime integration, 2 GUI/usability, 2
-  Mint/session/installation, 1 performance/clean code, 1 independent QA,
+  Plasma session/installation, 1 performance/clean code, 1 independent QA,
   1 GitHub/release (10 initially allocated within the 12-agent ceiling);
   redistribute by actual need.
 - Isolated worktrees, exact backticked file ownership, disjoint branches and
@@ -66,7 +66,7 @@ merge, visual or release approval.
   gate requiring post-merge results before the merge that produces them.
 - Final visual acceptance, substantial identity changes, high-risk security
   decisions, final release acceptance and any merge to `main` are owner-gated.
-  Classic Qt final integration stays draft until real Linux Mint acceptance and
+  Classic Qt legacy evidence remains historical; current integration requires native Plasma 6/KWin acceptance and
   owner visual approval are recorded. Pending visual acceptance never blocks
   unrelated engineering.
 - Named owner holds on **#279**, **#151** and **#278** are preserved. This

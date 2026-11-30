@@ -64,7 +64,7 @@ Observed stdout: `VERDICT PASS`, exit code `0`.
 - `compiled_qt_offscreen.status`: `PASS`
 - `execution`: `compiled-binary-self-test`, `invocations`: `2`,
   `steps_verified`: `11`
-- `screen_reader`, `mint_acceptance`, `visual_owner_approval`: `NOT_RUN`
+- `screen_reader`, target-runtime acceptance, `visual_owner_approval`: `NOT_RUN`
 - Scope recorded by the gate: `compiled Qt offscreen self-test markers mapped to pinned keyboard steps; focus/name/width details from frozen source contracts`
 
 ### Step-to-marker mapping observed in this run

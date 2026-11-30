@@ -47,4 +47,4 @@ touched by this contract.
 The negative controls are source-level only: they import a fresh module
 against crafted topic data and check that no `Path.write_bytes`, `mkdir`,
 `os.replace` or `os.chmod` call occurs. They do not compile Qt, launch a
-desktop session or claim Mint acceptance.
+desktop session or claim the superseded desktop environment acceptance.

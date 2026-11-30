@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document preserves a point-in-time research or measurement record containing obsolete target assumptions or schemas. It is retained for historical traceability only. Do not use it as current implementation, architecture, test, packaging, compatibility, acceptance, deployment, or agent-assignment guidance. The active desktop target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Linux resource measurement (read-only probe)
 
 `tools/qa/linux_resource_probe.py` is a dependency-free, read-only collector for

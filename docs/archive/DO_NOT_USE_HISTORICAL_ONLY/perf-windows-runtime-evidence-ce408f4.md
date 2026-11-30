@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document preserves a point-in-time research or measurement record containing obsolete target assumptions or schemas. It is retained for historical traceability only. Do not use it as current implementation, architecture, test, packaging, compatibility, acceptance, deployment, or agent-assignment guidance. The active desktop target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Classic Qt compiled preview — Windows-runtime performance evidence
 
 **Classification: SYNTHETIC / WINDOWS-RUNTIME. NOT MINT VERIFIED.**

@@ -21,7 +21,7 @@ Dependencies on other PRs:
 - [ ] Native KDE Plasma 6/KWin VM or hardware acceptance completed, or clearly marked NOT RUN/BLOCKED
 - [ ] Documentation/AGENTS.md and independent reviewer comments addressed
 - [ ] A0.1: current assignments finish on their authorized branches; no interrupt/reassign merely to apply a directive
-- [ ] Project-scoped cap 8+Hermes observed; no change to global Hermes settings or other projects (no-global-change)
+- [ ] Project-scoped cap 9+Hermes observed; no change to global Hermes settings or other projects (no-global-change)
 - [ ] Exclusive guest lease (owner/heartbeat/recovery checkpoint) used for VM/session work; heavy work serialized; timeouts are NOT passes
 - [ ] Distinct human approving review obtained when branch protection requires it (never self-approval); if unavailable, PR stays DRAFT/PENDING and the required owner action is recorded
 

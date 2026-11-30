@@ -13,7 +13,7 @@ Sole controlling Canopy/LacOS goal: `C:/Users/X1/Downloads/Canopy_LacOS_Master_E
 
 ## Governing product-completion priority
 
-The governing objective is one coherent, functional, secure, stable, resource-efficient and premium Canopy Classic desktop product. Workstreams are: 1 product integration/functional engineering; 2 premium GUI/artwork engineering; 3 Linux Mint/session/deployment; 4 independent QA/performance/release evidence. Prioritize security/stability/data integrity, explicit owner decisions and approved visual identity, actual product functionality, clean architecture, continuous autonomous execution, and evidence-backed acceptance. Do not optimize for commit, PR, module or test counts. Use `docs/PRODUCT_COMPLETION_MATRIX.md` and `docs/GUI_ENGINEERING_DOSSIER.md` to select dependency-aware work and record verified maturity. Do not continue generating increasingly granular standalone validators while core desktop integration remains incomplete. The 2026-11-25 master product-completion/GUI-takeover directive supersedes earlier lower-priority queues and the prior ChatGPT-exclusive visual ownership rule, but does not weaken security, quality, accessibility, resource, release-gate or final-owner-acceptance requirements.
+The governing objective is one coherent, functional, secure, stable, resource-efficient and premium Canopy Classic desktop product. Workstreams are: 1 product integration/functional engineering; 2 premium GUI/artwork engineering; 3 native Plasma 6/KWin session and deployment; 4 independent QA/performance/release evidence. Prioritize security/stability/data integrity, explicit owner decisions and approved visual identity, actual product functionality, clean architecture, continuous autonomous execution, and evidence-backed acceptance. Do not optimize for commit, PR, module or test counts. Use `docs/PRODUCT_COMPLETION_MATRIX.md` and `docs/GUI_ENGINEERING_DOSSIER.md` to select dependency-aware work and record verified maturity. Do not continue generating increasingly granular standalone validators while core desktop integration remains incomplete. The 2026-11-25 master product-completion/GUI-takeover directive supersedes earlier lower-priority queues and the prior ChatGPT-exclusive visual ownership rule, but does not weaken security, quality, accessibility, resource, release-gate or final-owner-acceptance requirements.
 
 ## Authority and continuous execution
 
@@ -79,7 +79,7 @@ runtime isolation and capability enforcement.
 Prioritize finish/verify Classic, then Modern, then test switching/recovery
 and a third unrelated presentation, then consider LacOS distribution work.
 Preserve immutable user-selected artwork, original/licensed assets, measured
-performance, reversible Mint integration and human visual acceptance. Green
+performance, reversible Plasma 6/KWin integration and human visual acceptance. Green
 CI never means visually rejected work is merge-ready. Welcome code review without limiting participation to a particular group.
 Do not publish unsolicited reviewer invitations or recruitment issues.
 
@@ -93,7 +93,7 @@ actual environment, reproducible command, logs and screenshots when relevant.
 P0 gaps require explicit resolution or a clearly documented blocked state.
 
 "CI-SCOPED" means tested only in the stated source/Ubuntu Actions context;
-it is not a whole-product success or proof of Mint, compositor, usability,
+it is not a whole-product success or proof of native Plasma session, compositor, usability,
 security or visual correctness. Keep tests honest (all-skipped is not green),
 use negative controls and fail-closed cleanup in every shell lifecycle.
 

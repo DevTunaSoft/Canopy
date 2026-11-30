@@ -14,7 +14,7 @@
 
 - Canopy is a Linux desktop shell, not a new operating system. Product goal: **“The Familiar Feel. The Freedom of Linux.”**
 - Build the initial Canopy Classic experience first. Keep architecture capable of supporting Canopy Modern later, without duplicate core services.
-- **KDE Plasma 6 / KWin is the target.** Do not build, test, package, document, or accept work against Linux Mint or Cinnamon. Historical origin may be mentioned briefly as history only; historical procedures belong in a clearly marked archive and must never be treated as instructions.
+- **KDE Plasma 6 / KWin is the target.** Do not build, test, package, document, or accept work against superseded desktop environments. Historical origin may be mentioned briefly as history only; historical procedures belong in a clearly marked archive and must never be treated as instructions.
 - LacOS is the prospective immutable/read-only base layer, but its production base is **not selected**. Do not silently choose one. Preserve the requirement to evaluate app delivery options including apt, pacman, Flatpak, and Podman, and retain a practical update experience.
 - Shared core, switchable shell packs, low resource use, security, accessibility, reliability, and actual runtime integration matter more than producing additional offline contract modules.
 - Five performance profiles, Auto Mode, and per-feature overrides remain desired. Avoid duplicate background services, polling, unnecessary timers, and idle resource overhead.
@@ -26,7 +26,7 @@
 1. **Finish the current assigned task first.** Do not abandon work, silently switch tasks, or start parallel work that competes for the same files.
 2. Canopy-only Hermes workforce: maximum **9 Canopy subagents**. Use fewer when possible; avoid resource saturation. Each agent gets one bounded task, explicit file ownership, acceptance criteria, and a reporting deadline.
 3. Read `AGENTS.md`, relevant project docs, and existing task/evidence records before editing. Check for an existing PR, branch, issue, or implementation before starting duplicate work.
-4. Work from the current Plasma 6 integration line unless a task explicitly names another base. Do not revive Classic/Mint-era branches as current targets.
+4. Work from the current Plasma 6 integration line unless a task explicitly names another base. Do not revive superseded desktop branches as current targets.
 5. Make the smallest coherent change. Run the focused tests, relevant foundation/quality checks, and the actual runtime test required by the claim. Report exact commands, exit codes, test counts, commit SHA, and what was **not** tested.
 6. Do not describe offline Python contract tests as desktop integration. A module is not complete merely because it has tests: identify the real host/runtime consumer and prove it is connected, or mark it as not integrated.
 7. Preserve evidence and existing work. Do not overwrite another agent's files, force-push, or change branch history without explicit authorization.
@@ -56,7 +56,7 @@ Before any new PR is proposed:
 
 ### Existing draft backlog
 
-The GitHub open-draft search returned **100 entries on its first page**. This is a lower bound, not a total count. The list spans multiple historical branches and includes Mint/Cinnamon-era work, recovered c100 modules, QA utilities, visual candidates, and Classic/Qt work. It is not safe to close all drafts indiscriminately.
+The GitHub open-draft search returned **100 entries on its first page**. This is a lower bound, not a total count. The list spans multiple historical branches and includes superseded-target work, recovered c100 modules, QA utilities, visual candidates, and Classic/Qt work. It is not safe to close all drafts indiscriminately.
 
 Required triage for every open draft:
 - **KEEP / REVIEW:** unique, current-target work with a valid base and evidence;
@@ -95,8 +95,8 @@ Do these in order. Do not start a lower-priority item if it would undermine or d
 ### P0 — Finish the Plasma 6 documentation cleanup (current #824 branch)
 
 - [ ] Scan every tracked `.md` file on the intended integration branch and the #824 branch; include nested folders and archived docs.
-- [ ] Remove Mint/Cinnamon as active target, dependency, test environment, packaging path, acceptance gate, or roadmap item.
-- [ ] Keep only concise historical-origin context where useful. Move genuinely Mint-only procedures into `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/` and mark them prominently historical-only.
+- [ ] Remove superseded desktop assumptions as active targets, dependencies, test environments, packaging paths, acceptance gates, or roadmap items.
+- [ ] Keep only concise historical-origin context where useful. Move procedures specific to superseded desktop environments into `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/` and mark them prominently historical-only.
 - [ ] Find and repair links to moved files; validate all relative Markdown links after moves.
 - [ ] Review broad edits for accuracy (especially `AGENTS.md`, architecture, roadmap, and Plasma pivot).
 - [ ] Run documentation/foundation checks and record exact results. Update #824's body with completed scan counts and remaining exceptions. Do not claim clean until the entire scan is complete.
@@ -138,7 +138,7 @@ Hermes must report which of these are ready to delegate, with evidence and exact
 
 | Candidate | Safe scope for separate agent | Must not overlap / acceptance |
 |---|---|---|
-| A. Markdown audit and link validation | Read-only full tracked-`.md` scan, report all Mint/Cinnamon matches, classify active vs historical, identify broken relative links. | No edits to #824 files while Hermes owns the cleanup. Deliver path + line + proposed action report. |
+| A. Markdown audit and link validation | Read-only full tracked-`.md` scan, report all references to superseded desktop environments, classify active vs historical, identify broken relative links. | No edits to #824 files while Hermes owns the cleanup. Deliver path + line + proposed action report. |
 | B. PR backlog inventory | Read-only paginated PR/branch/CI/changed-file inventory and duplicate/successor graph. | No closing, merging, rebasing, branch deletion, or PR creation. Deliver CSV/Markdown inventory and disposition proposal. |
 | C. Plasma 6 runtime test harness | Independent test plan and reproducible scripts for launching/testing the current build on KDE Plasma 6/KWin. | Do not alter product QML, artwork, shell behavior, or integration branch. Deliver runnable harness and exact environment assumptions. |
 | D. Stress/fault-injection suite | Independent tests for lifecycle, suspend/resume, display changes, event loss/overflow, crash/restart and recovery. | Own separate test paths only; coordinate interfaces before any production change. Deliver reproducible failing-before/passing-after tests. |

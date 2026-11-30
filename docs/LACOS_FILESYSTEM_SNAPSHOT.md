@@ -4,7 +4,7 @@
 only. NOT A RELEASED GUEST FEATURE.** This module executes snapshot creation,
 content verification, retention and staged restore inside a caller-supplied
 store root. It never writes a live owner-data path, an immutable system path,
-an atomic deployment or any path outside that root. Real Kinoite/Mint guest
+an atomic deployment or any path outside that root. Real Kinoite/the superseded desktop environment guest
 application and promotion remain `BLOCKED` / `NOT_RUN`.
 
 ## What was audited and why this is a distinct capability
@@ -164,7 +164,7 @@ Result on this host at the PR head: 14/14 `OK`; foundation check `PASS`.
   with temporary directories and two small text fixtures. Bounded work only: 64 KiB copy
   chunks, 8 MiB per file, 64 sources, 1 MiB documents, at most 16 retained
   snapshots. No guest, deployment, package database or mount was contacted.
-- **NOT_RUN:** real Kinoite/Mint guest backup/restore, live owner-data
+- **NOT_RUN:** real Kinoite/the superseded desktop environment guest backup/restore, live owner-data
   throughput, real device I/O, real runtime RSS/CPU profile, and screen-reader
   announcements (this change has no UI and emits no announcements).
 - No stability, security, accessibility or approved visual behavior is traded

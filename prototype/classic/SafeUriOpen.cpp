@@ -14,10 +14,24 @@ const QStringList kScriptSchemes = {QStringLiteral("javascript"),
 const QRegularExpression kSchemePattern(QStringLiteral("\\A[A-Za-z][A-Za-z0-9+.-]*\\z"));
 const QRegularExpression kBadPercent(QStringLiteral("%(?![0-9A-Fa-f]{2})"));
 const QRegularExpression kDelimiter(QStringLiteral("[?#]"));
-// A scheme token followed by ':' and a non-space character, at a value boundary.
+// Schemes refused as a nested value inside a mailto request: script and data
+// schemes, local-file and remote-resource schemes, and Windows shell handlers.
+// Ordinary words followed by ':' ("Re:", "Agenda:", "Time:") are not listed, so
+// they stay allowed.
+const QStringList kNestedDeniedSchemes = {
+    QStringLiteral("javascript"), QStringLiteral("vbscript"),  QStringLiteral("livescript"),
+    QStringLiteral("data"),       QStringLiteral("blob"),      QStringLiteral("mhtml"),
+    QStringLiteral("jar"),        QStringLiteral("file"),      QStringLiteral("filesystem"),
+    QStringLiteral("shell"),      QStringLiteral("search-ms"), QStringLiteral("ms-msdt"),
+    QStringLiteral("ftp"),        QStringLiteral("ftps"),      QStringLiteral("sftp"),
+    QStringLiteral("smb"),        QStringLiteral("ssh"),       QStringLiteral("telnet"),
+    QStringLiteral("tftp"),       QStringLiteral("gopher"),    QStringLiteral("ldap"),
+    QStringLiteral("ldaps"),      QStringLiteral("nfs")};
+// A scheme token followed by ':' and a non-space character, at a value boundary:
+// the start of the value, or one of = & ; , < ( " ' / ? # or whitespace.
 // "Re: meeting" does not match because the colon is followed by a space.
 const QRegularExpression kNestedScheme(
-    QStringLiteral("(?:\\A|[\\s=&;,<(\"'])([A-Za-z][A-Za-z0-9+.-]*):(?=\\S)"));
+    QStringLiteral("(?:\\A|[\\s=&;,<(\"'/?#])([A-Za-z][A-Za-z0-9+.-]*):(?=\\S)"));
 
 SafeUriOpen::Decision deny(const QString &scheme, const char *reason) {
     SafeUriOpen::Decision d;
@@ -53,11 +67,13 @@ bool hasControlCharacter(const QString &s) {
     return false;
 }
 
-// Zero-width and bidi format characters: U+200B-U+200F, U+202A-U+202E, U+2066-U+2069.
+// Zero-width and bidi format characters that hide or reorder text: U+200B,
+// U+200E-U+200F, U+202A-U+202E, U+2066-U+2069. ZWNJ U+200C and ZWJ U+200D are
+// not listed: emoji sequences and Persian or Indic text need them.
 bool hasBidiControl(const QString &s) {
     for (const QChar ch : s) {
         const ushort u = ch.unicode();
-        if ((u >= 0x200B && u <= 0x200F) || (u >= 0x202A && u <= 0x202E) ||
+        if (u == 0x200B || (u >= 0x200E && u <= 0x200F) || (u >= 0x202A && u <= 0x202E) ||
             (u >= 0x2066 && u <= 0x2069))
             return true;
     }
@@ -88,14 +104,22 @@ bool hasDecodedControl(const QString &s) {
     return false;
 }
 
-// A scheme other than http, https or mailto at a value boundary, after decoding.
-bool hasNestedNonWebScheme(const QString &s) {
+// The same bidi and zero-width set, after one or two rounds of percent decoding.
+bool hasDecodedBidiControl(const QString &s) {
+    for (const QString &round : decodedRounds(s)) {
+        if (hasBidiControl(round))
+            return true;
+    }
+    return false;
+}
+
+// A denied scheme from kNestedDeniedSchemes at a value boundary, after decoding.
+bool hasNestedDeniedScheme(const QString &s) {
     for (const QString &round : decodedRounds(s)) {
         QRegularExpressionMatchIterator it = kNestedScheme.globalMatch(round);
         while (it.hasNext()) {
             const QString scheme = it.next().captured(1).toLower();
-            if (scheme != QStringLiteral("http") && scheme != QStringLiteral("https") &&
-                scheme != QStringLiteral("mailto"))
+            if (kNestedDeniedSchemes.contains(scheme))
                 return true;
         }
     }
@@ -125,14 +149,15 @@ bool hasTraversal(const QString &path) {
            segmentsContainParent(rounds.at(1));
 }
 
-// Registered-name host: ASCII letters, digits, '-' and '.' only. Non-ASCII
-// labels are refused, so no IDN homograph reaches the handler.
+// Registered-name host: ASCII letters, digits, '-', '_' and '.' only. Non-ASCII
+// labels are refused, so no IDN homograph reaches the handler. '_' is accepted
+// because browsers accept it in host labels (for example my_service.local).
 bool validHostName(const QString &h) {
     for (const QChar ch : h) {
         const ushort u = ch.unicode();
         const bool alnum = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
                            (u >= '0' && u <= '9');
-        if (!alnum && u != '-' && u != '.')
+        if (!alnum && u != '-' && u != '.' && u != '_')
             return false;
     }
     return true;
@@ -198,6 +223,8 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
         return deny(QString(), "invalid_percent_encoding");
     if (hasDecodedControl(uri))
         return deny(QString(), "decoded_control_character");
+    if (hasDecodedBidiControl(uri))
+        return deny(QString(), "bidi_control");
 
     const qsizetype colon = uri.indexOf(u':');
     if (colon < 0)
@@ -231,8 +258,8 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
         return deny(scheme, "credentials");
 
     // mailto has no host. Its address, query and fragment must not carry a URI
-    // of another scheme (for example attachment=file:///...).
-    if (scheme == QStringLiteral("mailto") && hasNestedNonWebScheme(rest))
+    // of a denied scheme (for example attachment=file:///...).
+    if (scheme == QStringLiteral("mailto") && hasNestedDeniedScheme(rest))
         return deny(scheme, "nested_scheme");
 
     // Host and port. Bracketed IPv6 literals keep their colons inside brackets.

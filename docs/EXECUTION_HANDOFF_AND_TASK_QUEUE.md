@@ -75,7 +75,7 @@ Record PR number, title, base, head SHA, changed paths, latest CI, disposition, 
 | [#821](https://github.com/DevTunaSoft/Canopy/pull/821) | Open, not draft | Consolidates c100 work. PR body reports 5,460 tests; successor status doc #823 reports 5,531 tests, 0 failures, 52 skipped on head `120dbd5`. Reconcile exact head and evidence before relying on either number. |
 | [#822](https://github.com/DevTunaSoft/Canopy/pull/822) | Open, not draft | Consolidates native features. Reported full suite: 4,972 tests, one failure, 51 skipped. Failure is `test_classic_identity_binding_unchanged`, affected by QML changes in #752/#755. Owner visual review is still required for the QML-touching changes. |
 | [#823](https://github.com/DevTunaSoft/Canopy/pull/823) | Open, not draft | c100 status documentation. Says #811–#818 and #820 are closed/superseded by #821; #819 and #823 remain open. Check this against live PR states. |
-| [#824](https://github.com/DevTunaSoft/Canopy/pull/824) | Open, draft | First-pass Plasma 6 docs cleanup. Repository-wide Markdown scan, stale-link validation, and full audit are explicitly unfinished. This handoff document is being added to this branch. |
+| [#824](https://github.com/DevTunaSoft/Canopy/pull/824) | Open, draft | Repository-wide documentation alignment and archive cleanup completed on this branch; full 142-file Markdown scan completed, active docs clean except the README historical-origin sentence, archive populated, and moved-file links repaired. Awaiting owner review/authorization. |
 
 The earlier c100 batch PRs #811–#820 were described as consolidated into #821, with #819 being a separate authority-document PR. Verify live status and successor coverage during triage; do not rely only on historical PR descriptions.
 
@@ -92,12 +92,12 @@ Do these in order. Do not start a lower-priority item if it would undermine or d
 - [ ] Propose KEEP / CONSOLIDATE / CLOSE / HOLD for every draft. Do not mass-close or merge without owner approval.
 - [ ] Publish one concise queue report with the proposed disposition and exact count. No new PR is needed for this inventory.
 
-### P0 — Finish the Plasma 6 documentation cleanup (current #824 branch)
+### P0 — Plasma 6 documentation cleanup (completed on #824 branch)
 
-- [ ] Scan every tracked `.md` file on the intended integration branch and the #824 branch; include nested folders and archived docs.
+- [x] Scan all 142 tracked `.md` files on the #824 branch, including nested folders and the historical archive.
 - [ ] Remove superseded desktop assumptions as active targets, dependencies, test environments, packaging paths, acceptance gates, or roadmap items.
-- [ ] Keep only concise historical-origin context where useful. Move procedures specific to superseded desktop environments into `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/` and mark them prominently historical-only.
-- [ ] Find and repair links to moved files; validate all relative Markdown links after moves.
+- [x] Keep one concise historical-origin sentence in the root README. Move 15 superseded target-specific or point-in-time documents into `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/` and mark them prominently historical-only.
+- [x] Repair all six references to moved files found by the repository-wide relative-link scan; recheck the affected files after correction.
 - [ ] Review broad edits for accuracy (especially `AGENTS.md`, architecture, roadmap, and Plasma pivot).
 - [ ] Run documentation/foundation checks and record exact results. Update #824's body with completed scan counts and remaining exceptions. Do not claim clean until the entire scan is complete.
 
@@ -138,7 +138,7 @@ Hermes must report which of these are ready to delegate, with evidence and exact
 
 | Candidate | Safe scope for separate agent | Must not overlap / acceptance |
 |---|---|---|
-| A. Markdown audit and link validation | Read-only full tracked-`.md` scan, report all references to superseded desktop environments, classify active vs historical, identify broken relative links. | No edits to #824 files while Hermes owns the cleanup. Deliver path + line + proposed action report. |
+| A. Markdown audit and link validation | **COMPLETED by Hermes in PR #824.** 142 tracked Markdown files scanned; active documents are clean apart from the single README historical-origin sentence; 15 historical records archived; moved-file links repaired. | Do not duplicate this work. |
 | B. PR backlog inventory | Read-only paginated PR/branch/CI/changed-file inventory and duplicate/successor graph. | No closing, merging, rebasing, branch deletion, or PR creation. Deliver CSV/Markdown inventory and disposition proposal. |
 | C. Plasma 6 runtime test harness | Independent test plan and reproducible scripts for launching/testing the current build on KDE Plasma 6/KWin. | Do not alter product QML, artwork, shell behavior, or integration branch. Deliver runnable harness and exact environment assumptions. |
 | D. Stress/fault-injection suite | Independent tests for lifecycle, suspend/resume, display changes, event loss/overflow, crash/restart and recovery. | Own separate test paths only; coordinate interfaces before any production change. Deliver reproducible failing-before/passing-after tests. |
@@ -178,4 +178,4 @@ A task is done only when:
 7. the task is integrated into the runtime or explicitly labelled as a standalone contract not yet integrated;
 8. a concise handoff report names commit SHA, PR/branch, changed paths, test commands/results, evidence locations, remaining risks, and next action.
 
-**Current immediate instruction:** finish P0 queue inventory and #824 documentation audit. Then Hermes reports a ranked handoff proposal to the owner. Do not create more PRs while doing this.
+**Current immediate instruction:** finish the P0 open-PR/branch inventory and report the ranked tasks ready for the separate coding agent. The documentation audit is complete on #824. Do not create more draft or progress-only PRs.

@@ -113,13 +113,21 @@ bool hasDecodedBidiControl(const QString &s) {
     return false;
 }
 
-// A denied scheme from kNestedDeniedSchemes at a value boundary, after decoding.
+// At a value boundary, after decoding: a scheme from kNestedDeniedSchemes, or a
+// non-web scheme in URI form ("scheme://..."). Web schemes and plain "word:"
+// text ("Re:", "Agenda:", "Time:") are not refused.
 bool hasNestedDeniedScheme(const QString &s) {
     for (const QString &round : decodedRounds(s)) {
         QRegularExpressionMatchIterator it = kNestedScheme.globalMatch(round);
         while (it.hasNext()) {
-            const QString scheme = it.next().captured(1).toLower();
+            const QRegularExpressionMatch m = it.next();
+            const QString scheme = m.captured(1).toLower();
             if (kNestedDeniedSchemes.contains(scheme))
+                return true;
+            const bool web = scheme == QStringLiteral("http") ||
+                             scheme == QStringLiteral("https") ||
+                             scheme == QStringLiteral("mailto");
+            if (!web && round.mid(m.capturedEnd(0), 2) == QStringLiteral("//"))
                 return true;
         }
     }

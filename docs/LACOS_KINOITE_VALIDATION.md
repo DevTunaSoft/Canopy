@@ -135,7 +135,7 @@ Kinoite) and exposes a session selection control. KDE's Autostart documentation
 confirms `$HOME/.config/autostart` user entries and user overrides of distribution
 autostart files.
 
-The Canopy Phase 1 design in `docs/MINT_SESSION_ARCHITECTURE.md` is deliberately an
+The Canopy Phase 1 design in `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/MINT_SESSION_ARCHITECTURE.md` is deliberately an
 **application entry**, not a session replacement: it never replaces the display
 manager, compositor or window manager. Therefore the stock Plasma session remains
 in the base image and the documented fallback is to log out and choose the stock

@@ -4,6 +4,7 @@ project(canopy_classic_spike VERSION 0.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2)
+find_package(Qt6 6.4 QUIET COMPONENTS Test)
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
@@ -40,6 +41,27 @@ if(TARGET PkgConfig::GIO_UNIX)
 else()
     message(STATUS "gio-unix-2.0 dev package absent: native app launching compiles as a disabled fallback")
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::Quick Qt6::QuickControls2)
+endif()
+# Single-instance guard (pure Qt Core; no display needed). Compiled into the
+# host and into a separate offline QTest binary that runs two real processes.
+target_sources(canopy-classic-spike PRIVATE
+    SingleInstanceGuard.cpp
+    SingleInstanceGuard.h
+)
+if(Qt6Test_FOUND)
+    enable_testing()
+    add_executable(canopy-single-instance-test
+        tests/SingleInstanceGuardTest.cpp
+        SingleInstanceGuard.cpp
+        SingleInstanceGuard.h
+    )
+    target_include_directories(canopy-single-instance-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(canopy-single-instance-test PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME canopy_single_instance_guard COMMAND canopy-single-instance-test)
+    set_tests_properties(canopy_single_instance_guard PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+else()
+    message(STATUS "Qt6 Test absent: single-instance guard unit test not built")
 endif()
 install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
 

@@ -9,7 +9,7 @@ Owner directive SHA `79e30d79` (cap 8), supplemental directive file SHA-256
 This change owns only `docs/LACOS_KINOITE_VALIDATION.md`, `scratch/kinoite_validation/**`,
 `tools/kinoite/**`. No visual assets, shell code, CI config or protected files are touched.
 
-`docs/LACOS_VISION.md` still describes a future Mint-derived distribution and remains
+`docs/LACOS_VISION.md` still describes a future the superseded desktop environment-derived distribution and remains
 unchanged. This document supplies Kinoite evidence to that decision; it does **not**
 permanently select the production foundation, does not build or maintain a custom image,
 and does not alter native Plasma/Classic work.
@@ -30,7 +30,7 @@ Executed by `tools/kinoite/validate_evidence.py`:
 - `shutil.which` for `rpm-ostree`, `ostree`, `flatpak`, `podman`, `docker`, `toolbox`:
   all absent.
 - `wsl.exe -l -v`: "Windows Subsystem for Linux has no installed distributions."
-- `VBoxManage.exe list vms`: `Canopy-Test-Mint`, `Canopy-Test-Plasma6` (an
+- `VBoxManage.exe list vms`: `Canopy-Test-the superseded desktop environment`, `Canopy-Test-Plasma6` (an
   **Ubuntu (64-bit)** VM, running and shared with other agents), and one inaccessible
   entry. No Kinoite VM, no disposable Atomic guest.
 

@@ -5,7 +5,7 @@
 **Repository:** `DevTunaSoft/Canopy`  
 **Current engineering target:** KDE Plasma 6 / KWin, Qt 6 / KF6.  
 **Current integration line:** `integration/canopy-plasma6-20261127`  
-**Current docs cleanup branch:** `docs/plasma6-remove-mint-assumptions-20261130`  
+**Current docs cleanup:** PR #824  
 **Status checked:** 2026-11-30. Recheck live GitHub state before acting.
 
 ---

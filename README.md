@@ -9,8 +9,7 @@ this is **not** a production release.
 
 Status: extensive nonvisual modules are integrated and tested on the
 integration branch, and a compilable Classic Qt prototype exists in the draft
-stack (see #151). No release candidate has passed owner visual acceptance and
-Linux Mint guest acceptance; see release blocker #132. Modern is planned.
+stack (see #151). No release candidate has passed owner visual acceptance or native Plasma 6 guest acceptance. Modern is planned.
 
 ## Free and open source
 All first-party Canopy and LacOS features, Shell Packs and layouts are free and open source. No paid tiers, subscriptions, activation, ads or mandatory telemetry/accounts. See the [master owner directive](docs/MASTER_OWNER_DIRECTIVE.md). Initial planned experiences: Classic, Modern, Heritage, Flow, Lite, Studio, Cloud and Touch, with unlimited future packs. Zorin's full layout catalog is a research reference, not copied artwork.
@@ -30,23 +29,22 @@ LacOS is a planned immutable OS with verified atomic updates and rollback, a rea
   reported as a measured result.
 - **SYNTHETIC**: the Windows 11 `offscreen` Qt host samples in
   [the ce408f4 runtime evidence](docs/perf-windows-runtime-evidence-ce408f4.md)
-  (working set, CPU activity proxy, startup timings). They are not Mint, not
-  real-desktop and not release evidence.
+  (working set, CPU activity proxy, startup timings). They are not real-desktop or release evidence.
 - **CI-SCOPED**: Ubuntu Actions/Xvfb captures compiled by
   [the Classic Qt workflow](.github/workflows/classic-qt.yml). A green run is
-  source/Ubuntu-runtime evidence only; it is not visual or Mint acceptance.
+  source/Ubuntu-runtime evidence only; it is not visual or native Plasma 6 acceptance.
 - **NOT_RUN**: real five-minute shell-owned PSS on a real desktop, GPU/compositor
   cost, true scheduler wakeups, screen-reader behavior and automatic CI-on-guest
   acceptance. No proxy, static gate or host-orchestrated report may be relabeled
   as one of these.
 - **R066 is BLOCKED** until those real measurements exist; release readiness
-  stays false. See [the Mint evidence gate](docs/MINT_ACCEPTANCE_REPORT_GATE.md).
+  stays false. See [the performance evidence gate](docs/QT_PERFORMANCE_EVIDENCE_GATE.md).
   These labels are editing/evidence rules, not a weakening of any acceptance
   gate.
 
 ## Continuous engineering contract
 
-Hermes operates within the owner-authorized ceiling of eight concurrent engineering subagents plus Hermes, not a quota. Current legacy assignments finish before reassignment; no new Cinnamon-specific assignments. Review and integrate verified work into the respective integration branches during migration. After the native Plasma baseline gates pass, protected `main` becomes the development trunk under the owner-approved independent-review and CI policy. Draft PRs are temporary; post-merge regression runs after merging. Final public releases and protected visual changes remain owner-gated. Named holds #279, #151 and #278 remain binding. See [workforce policy](docs/AGENTS_WORKFORCE.md),
+Hermes operates within the owner-authorized ceiling of eight concurrent engineering subagents plus Hermes, not a quota. Current legacy assignments finish before reassignment; no new legacy Cinnamon-specific assignments. Review and integrate verified work into the respective integration branches during migration. After the native Plasma baseline gates pass, protected `main` becomes the development trunk under the owner-approved independent-review and CI policy. Draft PRs are temporary; post-merge regression runs after merging. Final public releases and protected visual changes remain owner-gated. Named holds #279, #151 and #278 remain binding. See [workforce policy](docs/AGENTS_WORKFORCE.md),
 [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and
 [quality gates](docs/QUALITY.md).
 
@@ -64,7 +62,7 @@ immutable Linux distribution with an evidence-gated base, **not an available OS 
 
 A safe metadata validator and non-executable starter are present. No Shell
 Host runtime loader, community package installer, live-switch implementation
-or Linux Mint session acceptance is claimed:
+or native Plasma session acceptance is claimed:
 
 ```sh
 python3 tools/check_shell_pack.py examples/shell-pack-starter
@@ -133,15 +131,10 @@ compositor changes, network service or background daemon. It verifies
 ownership before removing its exact desktop entry; modified user files
 are preserved.
 
-The registration script does **not** install a real desktop session, bundle
-a Qt binary, or prove Linux Mint GUI acceptance. Run its tests with
+The registration script does **not** install a native Plasma desktop session, bundle
+a Qt binary, or prove Plasma GUI acceptance. Run its tests with
 python3 -m unittest tests.test_classic_preview_menu -v.
 
-### Real Linux Mint Qt smoke evidence (when guest is available)
+## Historical project origin
 
-After the [read-only Mint preflight](docs/MINT_GUEST_PREFLIGHT.md), the
-[guest-only Qt smoke runner](docs/MINT_CLASSIC_QT_SMOKE.md) can execute
-the compiled Qt Classic prototype at three sizes and save screenshot
-SHA-256 evidence without modifying Cinnamon or installing packages.
-It is **not yet proven on a real Mint guest**. Its local synthetic test
-harness is not a substitute for in-guest functional acceptance.
+Canopy's earliest prototype work began on Linux Mint. That is historical context only. The active desktop target is KDE Plasma 6/KWin; Mint and Cinnamon are not supported targets, dependencies, test environments, acceptance gates or future development directions.

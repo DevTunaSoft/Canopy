@@ -109,7 +109,7 @@ mkdir -p ~/canopy-baseline-state
 tar -xzf org.kde.plasma.canopyclassic-0.1.0-dev-baseline.tar.gz -C ~/canopy-baseline
 
 cd ~/canopy-baseline
-sha256sum -c SHA256SUMS                       # 17 files, including the wallpaper
+sha256sum -c SHA256SUMS                       # 21 files, including the wallpaper
 ./install.sh <path-to-archive.tar.gz> ~/canopy-baseline-state
 ./verify.sh ~/canopy-baseline-state
 kpackagetool6 --type Plasma/Applet --list | grep org.kde.plasma.canopyclassic

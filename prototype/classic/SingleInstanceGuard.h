@@ -12,9 +12,16 @@
 //   dead owner, STALE_ONLY/ALWAYS   -> STALE_TAKEN_OVER (recovered)
 //   dead owner, NEVER               -> STALE_LOCK_BLOCKED (refused)
 //   malformed/oversized/unreadable  -> INVALID_LOCK (refused; ALWAYS replaces)
+//   non-regular file (FIFO, device) -> INVALID_LOCK (never opened blocking)
+//   no per-user runtime directory   -> NO_SECURE_LOCK_DIR (refused, no fallback)
 //
-// Limits: PID-only identity, advisory, no daemon, no polling, no privileged
-// operation. The lock file and "<lock>.guard" mutex file are the only state.
+// PIDs must be >= 2 and within the platform range (pid_t / DWORD). A forged
+// pid 0, 1 or out-of-range value is malformed, not a live owner.
+//
+// Limits: PID-only identity, advisory, no daemon, no unbounded wait, no
+// privileged operation. The lock file and "<lock>.guard" mutex file are the
+// only state. Cross-implementation races (the Python guard does not take
+// "<lock>.guard") are NOT covered here.
 
 #include <QString>
 
@@ -31,6 +38,7 @@ enum class Status {
     CompetingInstance,
     StaleLockBlocked,
     InvalidLock,
+    NoSecureDir,  // no per-user runtime dir; never falls back to a shared temp dir
 };
 
 enum class Policy {
@@ -50,11 +58,21 @@ struct Decision {
 };
 
 // Default liveness probe: true only if a process with this PID exists.
-// POSIX: kill(pid, 0) (EPERM counts as alive). Windows: OpenProcess.
+// POSIX: kill(pid, 0) (EPERM counts as alive). Windows: OpenProcess; a
+// denied open (ERROR_ACCESS_DENIED) counts as alive. Pids < 2 or outside the
+// platform range return false without any system call.
 bool pidIsAlive(qint64 pid);
 
+#if defined(Q_OS_WIN)
+// Windows: classifies a failed OpenProcess. ERROR_ACCESS_DENIED means the
+// process exists but this user cannot open it (elevation mismatch, protected
+// process), so it is alive and must not be taken over.
+bool pidAliveAfterOpenError(unsigned long lastError);
+#endif
+
 // Lock path used by main(): $CANOPY_SINGLE_INSTANCE_LOCK when set and
-// non-empty, else <runtime-or-temp dir>/canopy-classic-spike.lock.
+// non-empty, else <per-user runtime dir>/canopy-classic-spike.lock. Returns an
+// empty string when no per-user runtime dir exists; the temp dir is never used.
 QString defaultLockPath();
 
 class SingleInstanceGuard {

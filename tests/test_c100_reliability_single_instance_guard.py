@@ -6,6 +6,8 @@ real default probe against this test process on the current host only.
 """
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -199,10 +201,51 @@ class SingleInstanceGuardTests(unittest.TestCase):
         self.assertTrue(_win32_pid_is_alive(9912, fake))
         self.assertEqual(fake.closed, [FakeKernel32.HANDLE])
 
-    def test_win32_open_failure_is_not_alive(self):
-        fake = FakeKernel32(open_ok=False)
-        self.assertFalse(_win32_pid_is_alive(9913, fake))
+    def test_win32_open_not_found_is_not_alive(self):
+        # (b) OpenProcess NULL with ERROR_INVALID_PARAMETER (87): no such PID.
+        fake = FakeKernel32(open_ok=False, open_error=87)
+        self.assertFalse(_probe_fake(fake, 9913))
         self.assertEqual(fake.closed, [])
+
+    def test_win32_open_access_denied_is_alive(self):
+        # (a) OpenProcess NULL with ERROR_ACCESS_DENIED (5): live but not
+        # openable (elevated, protected or other-user process).
+        fake = FakeKernel32(open_ok=False, open_error=5)
+        self.assertTrue(_probe_fake(fake, 9915))
+        self.assertEqual(fake.closed, [])
+
+    def test_win32_open_other_error_fails_closed_as_alive(self):
+        # Unknown failure codes never authorise a takeover.
+        fake = FakeKernel32(open_ok=False, open_error=6)  # ERROR_INVALID_HANDLE
+        self.assertTrue(_probe_fake(fake, 9916))
+        self.assertEqual(fake.closed, [])
+
+    def test_win32_default_probe_does_not_mutate_shared_windll(self):
+        if os.name != "nt":
+            self.skipTest("Windows only")
+        import ctypes
+        shared = ctypes.windll.kernel32
+        saved = shared.OpenProcess.restype
+        shared.OpenProcess.restype = ctypes.c_int  # sentinel
+        try:
+            pid_is_alive(os.getpid())
+            self.assertIs(ctypes.windll.kernel32, shared)
+            self.assertIs(shared.OpenProcess.restype, ctypes.c_int)
+        finally:
+            shared.OpenProcess.restype = saved
+
+    def test_win32_typed_signatures_are_set(self):
+        if os.name != "nt":
+            self.skipTest("Windows only")
+        import ctypes
+        from canopy_features.reliability.single_instance_guard import (
+            _win32_kernel32_api,
+        )
+        lib = _win32_kernel32_api()
+        self.assertEqual(len(lib.OpenProcess.argtypes), 3)
+        self.assertIs(lib.OpenProcess.restype, ctypes.c_void_p)
+        self.assertEqual(len(lib.GetExitCodeProcess.argtypes), 2)
+        self.assertEqual(lib.CloseHandle.argtypes, [ctypes.c_void_p])
 
     def test_win32_unqueryable_exit_code_is_alive_like_cpp(self):
         fake = FakeKernel32(open_ok=True, query_ok=False)
@@ -210,20 +253,110 @@ class SingleInstanceGuardTests(unittest.TestCase):
         self.assertEqual(fake.closed, [FakeKernel32.HANDLE])
 
 
+def _probe_fake(fake, pid):
+    """Run the Win32 probe against a fake, supplying its GetLastError value."""
+    return _win32_pid_is_alive(pid, fake, last_error=lambda: fake.error)
+
+
+def _raw_open(pid):
+    """Open a process with a private, typed kernel32; return (handle, error)."""
+    import ctypes
+    lib = ctypes.WinDLL("kernel32", use_last_error=True)
+    lib.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    lib.OpenProcess.restype = ctypes.c_void_p
+    handle = lib.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    return handle, ctypes.get_last_error()
+
+
+def _raw_close(handle):
+    import ctypes
+    lib = ctypes.WinDLL("kernel32", use_last_error=True)
+    lib.CloseHandle.argtypes = [ctypes.c_void_p]
+    lib.CloseHandle.restype = ctypes.c_int
+    lib.CloseHandle(handle)
+
+
+def _protected_pids():
+    """PIDs of well-known protected processes on this host (may be empty)."""
+    import csv
+    import subprocess
+    pids = [4]  # System
+    for image in ("lsass.exe", "csrss.exe", "dwm.exe"):
+        try:
+            out = subprocess.run(
+                ["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=20,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for row in csv.reader(out.splitlines()):
+            if len(row) >= 2 and row[1].isdigit():
+                pids.append(int(row[1]))
+    return pids
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows process handles only")
+class Win32RealProcessTests(unittest.TestCase):
+    def test_real_child_killed_with_open_handle_is_not_alive(self):
+        # (c) A real child is killed and reaped while this test keeps a handle
+        # open. OpenProcess still succeeds on the exited process, so the exit
+        # code check is the only thing that can return False here.
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(120)"])
+        handle = None
+        try:
+            handle, err = _raw_open(child.pid)
+            self.assertIsNotNone(handle, f"could not open child (error {err})")
+            self.assertTrue(pid_is_alive(child.pid))
+            child.kill()
+            child.wait(timeout=30)
+            again, err = _raw_open(child.pid)
+            self.assertIsNotNone(
+                again, f"precondition: handle must linger (error {err})")
+            _raw_close(again)
+            self.assertFalse(pid_is_alive(child.pid))
+        finally:
+            if handle:
+                _raw_close(handle)
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+    def test_access_denied_protected_process_is_alive(self):
+        # (d) A live protected process this user cannot open must be alive.
+        denied = None
+        for pid in _protected_pids():
+            handle, err = _raw_open(pid)
+            if handle:
+                _raw_close(handle)
+                continue
+            if err == 5:  # ERROR_ACCESS_DENIED
+                denied = pid
+                break
+        if denied is None:
+            self.skipTest("no access-denied protected PID available on this host")
+        self.assertTrue(pid_is_alive(denied))
+
+
 class FakeKernel32:
     """Minimal kernel32 stand-in: a handle that lingers after process exit."""
 
     HANDLE = 0xBEEF
 
-    def __init__(self, open_ok=True, exit_code=0, query_ok=True):
+    def __init__(self, open_ok=True, exit_code=0, query_ok=True, open_error=0):
         self.open_ok = open_ok
         self.exit_code = exit_code
         self.query_ok = query_ok
+        self.open_error = open_error
+        self.error = 0
         self.closed = []
 
     def OpenProcess(self, access, inherit, pid):
         self.last_access = access
-        return self.HANDLE if self.open_ok else None
+        if not self.open_ok:
+            self.error = self.open_error
+            return None
+        return self.HANDLE
 
     def GetExitCodeProcess(self, handle, out_ptr):
         self.last_handle = handle

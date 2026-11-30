@@ -114,21 +114,55 @@ class LockDecision:
 
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _STILL_ACTIVE = 259  # STATUS_PENDING; GetExitCodeProcess value of a running process
+_ERROR_INVALID_PARAMETER = 87  # OpenProcess: no process with this PID
+_ERROR_ACCESS_DENIED = 5  # OpenProcess: process exists but cannot be opened
+
+_win32_kernel32_cache = None
 
 
-def _win32_pid_is_alive(pid: int, kernel32) -> bool:
+def _win32_kernel32_api():
+    """Return a private kernel32 handle with typed signatures.
+
+    A dedicated ``WinDLL`` instance keeps argtypes/restype off the
+    process-wide ``ctypes.windll.kernel32`` object. Handles are declared as
+    ``c_void_p`` so 64-bit values are not truncated. ``use_last_error=True``
+    makes ``ctypes.get_last_error()`` reflect the failing call.
+    """
+    global _win32_kernel32_cache
+    if _win32_kernel32_cache is None:
+        import ctypes
+        lib = ctypes.WinDLL("kernel32", use_last_error=True)
+        lib.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        lib.OpenProcess.restype = ctypes.c_void_p
+        lib.GetExitCodeProcess.argtypes = [
+            ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        lib.GetExitCodeProcess.restype = ctypes.c_int
+        lib.CloseHandle.argtypes = [ctypes.c_void_p]
+        lib.CloseHandle.restype = ctypes.c_int
+        _win32_kernel32_cache = lib
+    return _win32_kernel32_cache
+
+
+def _win32_pid_is_alive(pid: int, kernel32, last_error=None) -> bool:
     """Windows liveness: OpenProcess succeeds AND the exit code is STILL_ACTIVE.
 
     OpenProcess can keep succeeding for an exited process while any handle to
     it survives, so success alone is a false-alive. Mirrors the C++ port
     (prototype/classic/SingleInstanceGuard.cpp ``pidIsAlive``): if the exit
     code cannot be queried, the process is treated as alive.
+
+    When OpenProcess fails, only ERROR_INVALID_PARAMETER means "no such PID".
+    ERROR_ACCESS_DENIED means the process is live but not openable, so it is
+    alive. Any other error is also treated as alive (fail closed: never take
+    over a lock on an unknown result).
     """
+    import ctypes
+    if last_error is None:
+        last_error = ctypes.get_last_error
     handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
-        return False
+        return last_error() != _ERROR_INVALID_PARAMETER
     try:
-        import ctypes
         exit_code = ctypes.c_ulong(0)
         queried = bool(kernel32.GetExitCodeProcess(handle, ctypes.pointer(exit_code)))
         return (not queried) or exit_code.value == _STILL_ACTIVE
@@ -140,7 +174,8 @@ def pid_is_alive(pid: int) -> bool:
     """Default liveness probe: True only if a process with this PID is running.
 
     A caller injects its own probe in tests. On Windows an open handle alone
-    is not enough; the exit code must be STILL_ACTIVE. On POSIX,
+    is not enough; the exit code must be STILL_ACTIVE, and an access-denied
+    OpenProcess counts as alive (see :func:`_win32_pid_is_alive`). On POSIX,
     ``PermissionError`` means the process exists but is not signalable, so it
     counts as alive.
     """
@@ -148,12 +183,10 @@ def pid_is_alive(pid: int) -> bool:
         return False
     if os.name == "nt":
         try:
-            import ctypes
+            import ctypes  # noqa: F401
         except ImportError:  # pragma: no cover - Windows always has ctypes
             return False
-        kernel32 = ctypes.windll.kernel32
-        kernel32.OpenProcess.restype = ctypes.c_void_p
-        return _win32_pid_is_alive(pid, kernel32)
+        return _win32_pid_is_alive(pid, _win32_kernel32_api())
     try:
         os.kill(pid, 0)
     except ProcessLookupError:

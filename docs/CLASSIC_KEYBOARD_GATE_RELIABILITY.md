@@ -73,7 +73,7 @@ sleeping driver with `MIN_TIMEOUT` still FAIL; `OSError`, nonzero exit and
 malformed step lines are single-attempt; timeout bounds unchanged; concurrent
 in-process launches serialised; reordered step reports still rejected with
 `step contract`; report still `platform=offscreen`, `input_mode=keyboard-only`,
-and `screen_reader`/`mint_acceptance`/`visual_approval` = `NOT_RUN`.
+and `screen_reader`/`legacy_desktop_acceptance`/`visual_approval` = `NOT_RUN`.
 
 ## Full suite
 
@@ -85,7 +85,7 @@ evidence document was edited afterwards.
 
 - `SYNTHETIC`: the launch timings above are short host microbenchmarks on a
   contended Windows host, not a real Qt runtime measurement.
-- `NOT_RUN`: compiled Qt offscreen self-test at this exact head, Linux Mint
+- `NOT_RUN`: compiled Qt offscreen self-test at this exact head, the superseded desktop environment
   acceptance, and any screen-reader behaviour. The gate records
   `screen_reader = NOT_RUN` and never infers an announcement from key steps.
 - No new services, threads beyond the bounded lock, background processes or

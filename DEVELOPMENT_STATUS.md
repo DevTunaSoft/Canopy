@@ -4,12 +4,14 @@
 
 - `integration/canopy-plasma6-20261127`: plasma6 integration base for c100 completion.
 - `docs/c100-completion-status-20261129`: docs-only status update (this change).
-- All 100 c100 tasks are implemented.
-- 9 new PRs are open against plasma6: #811-#820.
-- PR #821 (`integrate: consolidate all 100 c100 tasks into plasma6`) is also open.
+- All 100 c100 tasks are implemented on consolidated branch `feat/c100-consolidated-integration-20261129` (head `120dbd5`).
+- PRs #811-#818 and #820 are closed, superseded by PR #821 (`integrate: consolidate all 100 c100 tasks into plasma6`, open).
+- PR #819 (authority docs) and this PR #823 remain open.
 - No merge to `main`; protected holds and owner gates remain in force.
 
-## Open PRs (#811-#820)
+## c100 batch PRs (#811-#820) — status
+
+All of #811-#818 and #820 are CLOSED and superseded by #821. #819 is the only open PR in this range (docs).
 
 - #811 feat(security): implement 4 missing c100 security tasks on plasma6
 - #812 feat(c100): implement 9 perf/a11y tasks (batch)
@@ -25,12 +27,13 @@
 ## Verified results
 
 - c100 task coverage: 100/100 implemented.
-- plasma6 full suite: 4961+ tests PASS.
+- Full suite on `feat/c100-consolidated-integration-20261129` @ `120dbd5`: 5531 tests run, 0 failures, 52 skipped.
 - This change is docs-only: no source, QML, artwork, asset, or test paths are touched.
 
 ## Blocked / not run
 
+- Owner visual approval: not granted (blocks final visual acceptance).
+- Linux Mint is no longer a target; the Mint items below are NOT RUN but are not blockers for current work.
 - Linux Mint guest acceptance: NOT RUN.
-- Owner visual approval: not granted.
-- Real installed-application launch and window focus in Mint: not tested.
-- Five-minute idle measurement on reference Linux Mint hardware: NOT RUN.
+- Real installed-application launch and window focus on Mint: not tested.
+- Five-minute idle measurement on Mint hardware: NOT RUN.

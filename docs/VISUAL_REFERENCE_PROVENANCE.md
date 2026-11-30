@@ -99,8 +99,8 @@ approval or authorization to substitute artwork.
 ## 6. Hard gates and verification
 
 Never claim "exact icons you sent" from the moodboard alone; never infer
-licensing, screenshot acceptance, high-DPI behavior, Linux Mint acceptance, or
-owner approval from CI. Real compiled-Qt review, Mint validation and explicit
+licensing, screenshot acceptance, high-DPI behavior, the superseded desktop environment acceptance, or
+owner approval from CI. Real compiled-Qt review, the superseded desktop environment validation and explicit
 human acceptance remain outstanding.
 
 Run the permanent link/hash gate from the repository root:

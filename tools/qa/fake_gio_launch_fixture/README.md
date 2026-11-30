@@ -47,11 +47,11 @@ return false from both `canLaunch` and `launch`.
 
 - `SYNTHETIC`: real Qt6 Core objects and the real production C++ are compiled,
   but GIO is a logging shim; no process is launched.
-- `NOT_MINT`: no Linux Mint guest, real desktop session, real GIO desktop
+- `NOT_MINT`: no the superseded desktop environment guest, real desktop session, real GIO desktop
   database or application launch is exercised here.
-- `NOT_RUN`: real-GIO launch, Mint acceptance, visual approval and
+- `NOT_RUN`: real-GIO launch, the superseded desktop environment acceptance, visual approval and
   screen-reader behaviour. See `classic-qt.yml` for the separate real-GIO
-  XDG fixtures; neither gate substitutes for Mint acceptance.
+  XDG fixtures; neither gate substitutes for the superseded desktop environment acceptance.
 
 ## Local invocation (off-host)
 

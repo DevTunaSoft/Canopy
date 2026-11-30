@@ -55,7 +55,7 @@ for a trusted host to place at an explicit path; that host-side step needs
 ## Evidence — SYNTHETIC / NOT_RUN
 
 Environment: Windows 11, Python 3.14.9; pure-Python contract tests only.
-No Qt compilation, compiled fixture, live desktop or Mint guest was used.
+No Qt compilation, compiled fixture, live desktop or the superseded desktop environment guest was used.
 
 | Check | Command | Result | Log SHA-256 |
 |---|---|---|---|
@@ -70,7 +70,7 @@ No Qt compilation, compiled fixture, live desktop or Mint guest was used.
 
 All numbers above are `SYNTHETIC` pure-Python evidence. `NOT_RUN`: real host
 NetworkManager/PulseAudio/UPower readings, real status-file injection into the
-compiled shell, Linux Mint acceptance, idle PSS/CPU sampling, screen-reader
+compiled shell, the superseded desktop environment acceptance, idle PSS/CPU sampling, screen-reader
 output and owner visual sign-off. No full-suite claim is made here; only the
 targeted, related and foundation commands above were executed.
 
@@ -85,7 +85,7 @@ Artifact SHA-256:
 
 - Measured: `SYNTHETIC` Python unit checks. No sustained idle PSS/CPU sampling
   was done; timing is not claimed as a performance win.
-- `NOT_RUN`: real-Mint idle PSS/CPU, compositor wakeups and screen-reader
+- `NOT_RUN`: real-the superseded desktop environment idle PSS/CPU, compositor wakeups and screen-reader
   output. Screen-reader behavior is unchanged: this module emits no UI,
   announcement or accessibility metadata.
 - Bounded by construction: one immutable record with at most three scalar
@@ -102,5 +102,5 @@ Artifact SHA-256:
   must read them. Neither is part of this change.
 - No live host value was probed or invented. Test values are synthetic
   fixtures supplied explicitly through the producer contract.
-- No Linux Mint acceptance, screen-reader session, owner visual approval or
+- No the superseded desktop environment acceptance, screen-reader session, owner visual approval or
   merge authorization is claimed.

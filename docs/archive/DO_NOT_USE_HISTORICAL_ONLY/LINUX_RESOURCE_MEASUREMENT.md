@@ -25,10 +25,10 @@ set as a substitute for PSS.
   CI-on-guest acceptance. The report emits these as explicit `NOT_RUN` values;
   an unlisted item must never be read as measured.
 - **Targets, not achievements** — the 200 MiB shell-owned PSS ceiling and the
-  1% of one core average idle CPU from [quality gates](QUALITY.md) are
+  1% of one core average idle CPU from [quality gates](../../QUALITY.md) are
   engineering targets. The report's `targets.status` is always
   `TARGETS_NOT_ACHIEVEMENTS`; a low synthetic number is not attainment.
-  See also the [Qt evidence gate](QT_PERFORMANCE_EVIDENCE_GATE.md).
+  See also the [Qt evidence gate](../../QT_PERFORMANCE_EVIDENCE_GATE.md).
 
 ## What is collected
 

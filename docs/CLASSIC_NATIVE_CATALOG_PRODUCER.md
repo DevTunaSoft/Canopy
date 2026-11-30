@@ -12,7 +12,7 @@ unchanged: this module emits bytes; it renders nothing.
 
 `produce_catalog_bytes(applications_dir)` is the read-only host-side producer
 for the existing guarded compiled bridge described in
-[CLASSIC_LAUNCHER_RUNTIME_CATALOG.md](CLASSIC_LAUNCHER_RUNTIME_CATALOG.md).
+[archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md](CLASSIC_LAUNCHER_RUNTIME_CATALOG.md).
 The caller supplies one explicit, absolute `XDG_DATA_HOME/applications`
 directory; the module never guesses a home, expands `~`, scans a real host
 path, globs, walks recursively, launches a process or opens a socket.

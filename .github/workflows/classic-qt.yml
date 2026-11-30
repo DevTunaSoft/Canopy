@@ -46,6 +46,40 @@ jobs:
         timeout-minutes: 6
         run: cmake --build build/classic --parallel 2
 
+      - name: Run native QTest binaries (offscreen)
+        # Runs every native test target built above. All three run even if one
+        # fails, so each Totals line is logged; the step then fails on any
+        # nonzero exit. A missing binary fails closed (no build = no pass).
+        timeout-minutes: 5
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          mkdir -p test-artifacts/qtest
+          fail=0
+          for t in canopy-single-instance-test canopy-safe-uri-open-test canopy-dock-pin-persistence-test; do
+            set +e
+            "./build/classic/$t" -o "test-artifacts/qtest/$t.txt,txt"
+            rc=$?
+            set -e
+            echo "== $t exit=$rc"
+            if [ -f "test-artifacts/qtest/$t.txt" ]; then
+              grep -E '^(Totals|SKIP|FAIL)' "test-artifacts/qtest/$t.txt" || true
+            else
+              echo "$t: no report written"
+            fi
+            if [ "$rc" -ne 0 ]; then fail=1; fi
+          done
+          exit "$fail"
+
+      - name: Upload native QTest reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canopy-native-qtest-reports
+          path: test-artifacts/qtest/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Stage exact SHA-verified v3 five-icon production pack
         # The compiled binary reads ./production-icons beside itself. Without
         # a staged pack it reports FIVE_PRODUCTION_PACK_FALLBACK, which is not

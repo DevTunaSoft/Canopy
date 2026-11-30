@@ -87,7 +87,7 @@ done
 
 - **No release and no protected-branch merge.** This branch is an integration candidate only;
   the missing distinct human approval is not manufactured or bypassed here.
-- Native Plasma/Mint guest runtime acceptance is **NOT_RUN** in this candidate. Runtime
+- Native Plasma/the superseded desktop environment guest runtime acceptance is **NOT_RUN** in this candidate. Runtime
   evidence carried in the PR heads is static/CI-scoped evidence from those PRs, not a
   fresh runtime verdict for the combined tree.
 - CI checks for the pushed candidate branch are not claimed green; no CI result was used

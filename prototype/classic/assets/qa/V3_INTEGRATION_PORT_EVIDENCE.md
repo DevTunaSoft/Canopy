@@ -1,6 +1,6 @@
 # Integration-targeted v3 five-icon port — QA evidence
 
-**Status: compiled-Qt evidence only. Owner visual acceptance NOT granted. Linux Mint acceptance: NOT_RUN. NO MERGE.**
+**Status: compiled-Qt evidence only. Owner visual acceptance NOT granted. the superseded desktop environment acceptance: NOT_RUN. NO MERGE.**
 
 ## Port provenance
 
@@ -64,4 +64,4 @@ Targeted `tests.test_five_production_pack_version_gate`: 5 tests OK. Direct vali
 
 ## Resource / evidence note
 
-Measured: compile-time Qt work and bounded Python validation only. Real-runtime idle PSS/CPU: `NOT_RUN` (no runtime code path added). Timing microbenchmark: `NOT_RUN` (no performance claim). Screen-reader behavior unchanged (no accessibility metadata, QML or announcement code edited). No new timer, thread, shader, effect or per-frame work; the same cached renderer draws the same 192/384/576 rasters. The change cannot trade stability, security, accessibility or approved visuals for a gain: only bounded in-memory source crops and an exact-string provenance gate changed. Evidence class `COMPILED_QT_OFFSCREEN`, scoped to the Windows UCRT64 host; Linux Mint acceptance is `NOT_RUN` and owner visual acceptance is pending. Draft PR only; no merge.
+Measured: compile-time Qt work and bounded Python validation only. Real-runtime idle PSS/CPU: `NOT_RUN` (no runtime code path added). Timing microbenchmark: `NOT_RUN` (no performance claim). Screen-reader behavior unchanged (no accessibility metadata, QML or announcement code edited). No new timer, thread, shader, effect or per-frame work; the same cached renderer draws the same 192/384/576 rasters. The change cannot trade stability, security, accessibility or approved visuals for a gain: only bounded in-memory source crops and an exact-string provenance gate changed. Evidence class `COMPILED_QT_OFFSCREEN`, scoped to the Windows UCRT64 host; the superseded desktop environment acceptance is `NOT_RUN` and owner visual acceptance is pending. Draft PR only; no merge.

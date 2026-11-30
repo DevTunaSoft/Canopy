@@ -3,7 +3,7 @@
 **Status: CONTRACT + SYNTHETIC HARNESS ONLY.** This document reports an
 in-process, pure-Python verification of the eight built-in pack identities and
 the transactional switch boundary. It is **not** a compiled Qt, compositor or
-Linux Mint desktop result. Final visual acceptance and any release decision
+the superseded desktop environment desktop result. Final visual acceptance and any release decision
 remain owner-gated.
 
 Owner directive: SHA `79e30d79`, cap 8. Base: `ec910d7a` on
@@ -119,8 +119,8 @@ Python prototype `canopy_core.shell_host.ShellHost` with inert presenters; no
 compiled Qt/host entry point calls `ShellHost.switch`. The only non-test
 constructor is `canopy_core/capability_cli.py:93` with an empty catalog.
 `docs/SHELL_PACK_ARCHITECTURE.md:178-198` explicitly says it is not connected
-to Qt, compositor/window state, Mint sessions or live desktop switching. A
-Mint VM therefore has no native switcher to exercise. `Canopy-Test-Plasma6`
+to Qt, compositor/window state, the superseded desktop environment sessions or live desktop switching. A
+the superseded desktop environment VM therefore has no native switcher to exercise. `Canopy-Test-Plasma6`
 is registered and running on this host but was **not** used; no guest switch
 session was performed (`guest_switch_session = NOT_RUN`). Native acceptance
 requires a compiled host adapter plus real window/focus/memory tests and
@@ -131,7 +131,7 @@ owner visual approval.
 - Measured: `SYNTHETIC` — bounded allocations only (200 switch records,
   201 inert presenters, selection history capped at 16 entries, no retained
   presenter after `stop()`). No RSS, CPU or PSS measurement was performed.
-- `NOT_RUN`: real Mint runtime, compiled Qt, screen-reader announcements,
+- `NOT_RUN`: real the superseded desktop environment runtime, compiled Qt, screen-reader announcements,
   HiDPI/layout screenshots, process launch, socket and compositor activity.
 - The contract adds no service, timer or long-lived object; it cannot trade
   stability, security, accessibility or approved visuals for a minor gain.

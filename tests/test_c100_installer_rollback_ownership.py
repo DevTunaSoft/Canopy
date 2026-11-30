@@ -184,6 +184,7 @@ class RollbackOwnershipTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), self.manifest_bytes)
         self.assertFalse(self.desktop.exists())
 
+    @unittest.skipIf(os.name == "nt", "POSIX XDG/unprivileged registration path; Windows privilege check refuses it")
     def test_reuses_real_installer_ownership_and_interrupt(self):
         home = self.base / "xdg data with spaces"
         home.mkdir()

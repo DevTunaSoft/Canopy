@@ -63,6 +63,25 @@ if(Qt6Test_FOUND)
 else()
     message(STATUS "Qt6 Test absent: single-instance guard unit test not built")
 endif()
+# End-to-end duplicate-launch / stale-lock test driving the REAL host exe.
+# Needs CANOPY_CLASSIC_SPIKE_EXE at runtime: set via the cache var
+# CANOPY_E2E_SPIKE_EXE, or defaults to the canopy-classic-spike target in this build.
+if(Qt6Test_FOUND)
+    set(CANOPY_E2E_SPIKE_EXE "" CACHE FILEPATH "Built canopy-classic-spike executable for the E2E test")
+    add_executable(canopy-single-instance-e2e-test tests/SingleInstanceE2ETest.cpp)
+    target_link_libraries(canopy-single-instance-e2e-test PRIVATE Qt6::Core Qt6::Test)
+    if(CANOPY_E2E_SPIKE_EXE)
+        set(_canopy_e2e_exe "${CANOPY_E2E_SPIKE_EXE}")
+    else()
+        add_dependencies(canopy-single-instance-e2e-test canopy-classic-spike)
+        set(_canopy_e2e_exe "$<TARGET_FILE:canopy-classic-spike>")
+    endif()
+    enable_testing()
+    add_test(NAME canopy_single_instance_e2e
+             COMMAND canopy-single-instance-e2e-test -o "${CMAKE_CURRENT_BINARY_DIR}/canopy-single-instance-e2e.txt,txt")
+    set_tests_properties(canopy_single_instance_e2e PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;CANOPY_CLASSIC_SPIKE_EXE=${_canopy_e2e_exe}")
+endif()
 install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
 
 # Offscreen unit test for the SafeUriOpen gate. Separate target: it links only

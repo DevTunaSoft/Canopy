@@ -5,7 +5,7 @@ Scope: host-side source contract only. The owned files are
 `tests/test_c100_settings_persistence_isolation.py` and this document.
 No QML, artwork, icon, wallpaper, dock geometry, typography, colour or theme
 file is changed. Nothing here compiles Qt, starts a desktop session or claims
-Linux Mint acceptance.
+the superseded desktop environment acceptance.
 
 ## What changed
 
@@ -226,7 +226,7 @@ exact-head full suite and the re-run CI checks are recorded in the PR body.
 Resource / evidence note: measured here are exact test counts, durations and
 log SHA-256s from local CPython 3.14.9 gates on Windows 11 (`SYNTHETIC`,
 not a compiled-runtime profile). Deliberately not measured: shell-owned PSS,
-CPU, GPU, wakeups, compiled Qt render, real Mint session behavior and
+CPU, GPU, wakeups, compiled Qt render, real the superseded desktop environment session behavior and
 screen-reader behavior — all `NOT_RUN`. This is a pure decision gate with no
 new allocation path, no service, no visual or accessibility change, so no
 stability, security, accessibility or approved-visual tradeoff is made.
@@ -275,7 +275,7 @@ Probe log SHA-256
 Resource / evidence note: measured here are targeted test counts, durations
 and log SHA-256s from local CPython/uv gates on Windows 11 (`SYNTHETIC`, not a
 compiled-runtime profile). Deliberately not measured: full-suite counts,
-shell-owned PSS, CPU, GPU, wakeups, compiled Qt render, real Mint session
+shell-owned PSS, CPU, GPU, wakeups, compiled Qt render, real the superseded desktop environment session
 behavior and screen-reader behavior — all `NOT_RUN`. The change adds one
 bounded read and at most three 4096-byte snapshots on a corrupt-state write
 path; no service, polling loop, visual or accessibility behavior is added, so
@@ -286,4 +286,4 @@ no stability, security, accessibility or approved-visual tradeoff is made.
 These are source-contract tests. They do not prove that the compiled Qt
 settings panel is wired to this module, do not change the approved visual
 identity, and do not establish production readiness, security approval or
-Linux Mint acceptance.
+the superseded desktop environment acceptance.

@@ -7,7 +7,7 @@ icon, wallpaper, dock geometry, typography, colour, theme, launcher,
 `main.cpp`, `CMakeLists.txt`, workflow or existing Workspace test is changed.
 
 This change does **not** compile Qt, connect to a window manager, inject a
-record into the running Classic host, or claim Linux Mint / owner visual
+record into the running Classic host, or claim the superseded desktop environment / owner visual
 acceptance. Host injection is a later serialized step that requires ownership
 of `prototype/classic/main.cpp` and is explicitly deferred here.
 
@@ -88,7 +88,7 @@ is no partial result.
   wall-clock timing or real-hardware measurement is claimed.
 * `NOT_RUN`: compiled Qt build and `--self-test-window-activation-fixture`,
   real window-manager/backend negotiation, X11/Wayland focus actuation,
-  Linux Mint guest acceptance, screen-reader announcement and owner visual
+  the superseded desktop environment guest acceptance, screen-reader announcement and owner visual
   approval. None of these are implied by this pure module.
 * `NOT_RUN`: host injection of the produced record into `main.cpp`; that file
   is owned by another workstream and is untouched here.

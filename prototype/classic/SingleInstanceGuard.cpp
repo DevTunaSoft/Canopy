@@ -10,8 +10,10 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
+#include <thread>
 
 #if defined(Q_OS_WIN)
 #  ifndef NOMINMAX
@@ -28,6 +30,7 @@
 #  include <fcntl.h>
 #  include <signal.h>
 #  include <sys/file.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 
@@ -37,6 +40,21 @@ namespace {
 constexpr int kLockVersion = 1;
 constexpr qint64 kMaxLockBytes = 4096;
 
+// Guard-mutex acquisition: one immediate attempt, then kGuardWaitAttempts
+// retries kGuardRetryMs apart. Worst case is about 2 s, well under the 5 s
+// budget. The blocking msvcrt/flock forms are never used: they can stall for
+// minutes when another process holds the guard.
+constexpr int kGuardWaitAttempts = 20;
+constexpr int kGuardRetryMs = 100;
+
+// Largest pid that narrows losslessly to the platform type. Anything above is
+// malformed; narrowing would alias it onto an unrelated process.
+#if defined(Q_OS_WIN)
+constexpr qint64 kMaxPid = 4294967295LL;  // DWORD
+#else
+constexpr qint64 kMaxPid = 2147483647LL;  // pid_t (int32 on Linux and macOS)
+#endif
+
 bool grantedStatus(Status status) {
     return status == Status::Acquired || status == Status::StaleTakenOver
            || status == Status::LiveTakenOver || status == Status::AlreadyOwned;
@@ -45,26 +63,56 @@ bool grantedStatus(Status status) {
 // Exclusive advisory lock on "<lock>.guard" so that two processes cannot
 // interleave their read-decide-write sequences. The kernel releases it if the
 // holder dies, so there is no stale mutex to recover.
+//
+// The guard file is opened without following symlinks and must be a regular
+// file. O_EXCL cannot be used: the file persists across runs by design, so
+// create-if-absent with O_NOFOLLOW is the applicable form.
 class GuardFileLock {
 public:
     explicit GuardFileLock(const QString &path) {
 #if defined(Q_OS_WIN)
         const std::wstring wide = path.toStdWString();
+        // No O_NOFOLLOW on msvcrt: refuse reparse points (symlinks/junctions) up front.
+        const DWORD attrs = GetFileAttributesW(wide.c_str());
+        if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
+            return;
         if (_wsopen_s(&m_fd, wide.c_str(), _O_RDWR | _O_CREAT, _SH_DENYNO,
                       _S_IREAD | _S_IWRITE) != 0)
             m_fd = -1;
-        if (m_fd >= 0) {
-            // Bounded retry, no sleep loop: msvcrt cannot block indefinitely.
-            for (int attempt = 0; attempt < 50 && !m_locked; ++attempt) {
-                _lseek(m_fd, 0, SEEK_SET);
-                if (_locking(m_fd, _LK_LOCK, 1) == 0)
-                    m_locked = true;
-            }
+        if (m_fd < 0)
+            return;
+        struct _stat64 st{};
+        if (_fstat64(m_fd, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG) {
+            _close(m_fd);
+            m_fd = -1;
+            return;
+        }
+        for (int attempt = 0; attempt <= kGuardWaitAttempts && !m_locked; ++attempt) {
+            if (attempt > 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(kGuardRetryMs));
+            _lseek(m_fd, 0, SEEK_SET);
+            if (_locking(m_fd, _LK_NBLCK, 1) == 0)
+                m_locked = true;
         }
 #else
-        m_fd = ::open(path.toLocal8Bit().constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-        if (m_fd >= 0 && ::flock(m_fd, LOCK_EX) == 0)
-            m_locked = true;
+        m_fd = ::open(path.toLocal8Bit().constData(),
+                      O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (m_fd < 0)
+            return;
+        struct stat st{};
+        if (::fstat(m_fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+            ::close(m_fd);
+            m_fd = -1;
+            return;
+        }
+        for (int attempt = 0; attempt <= kGuardWaitAttempts && !m_locked; ++attempt) {
+            if (attempt > 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(kGuardRetryMs));
+            if (::flock(m_fd, LOCK_EX | LOCK_NB) == 0)
+                m_locked = true;
+            else if (errno != EWOULDBLOCK && errno != EINTR)
+                break;
+        }
 #endif
     }
 
@@ -94,6 +142,77 @@ private:
     bool m_locked = false;
 };
 
+enum class Fetch { Absent, Ok, Failed };
+
+// Reads at most kMaxLockBytes + 1 bytes. Never blocks: POSIX opens with
+// O_NONBLOCK, O_NOFOLLOW and checks S_ISREG before any read, so a FIFO, device,
+// directory or symlink is rejected without hanging the instance.
+Fetch fetchLockBytes(const QString &path, QByteArray &out) {
+#if defined(Q_OS_WIN)
+    const std::wstring wide = path.toStdWString();
+    const DWORD attrs = GetFileAttributesW(wide.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        const DWORD err = GetLastError();
+        return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? Fetch::Absent
+                                                                           : Fetch::Failed;
+    }
+    if (attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))
+        return Fetch::Failed;
+    int fd = -1;
+    if (_wsopen_s(&fd, wide.c_str(), _O_RDONLY | _O_BINARY, _SH_DENYNO, 0) != 0)
+        return Fetch::Failed;
+    struct _stat64 st{};
+    if (_fstat64(fd, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG) {
+        _close(fd);
+        return Fetch::Failed;
+    }
+    out.resize(kMaxLockBytes + 1);
+    qsizetype total = 0;
+    while (total < out.size()) {
+        const int n = _read(fd, out.data() + total,
+                            static_cast<unsigned int>(out.size() - total));
+        if (n < 0) {
+            _close(fd);
+            return Fetch::Failed;
+        }
+        if (n == 0)
+            break;
+        total += n;
+    }
+    _close(fd);
+    out.truncate(total);
+    return Fetch::Ok;
+#else
+    const int fd = ::open(path.toLocal8Bit().constData(),
+                          O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return errno == ENOENT ? Fetch::Absent : Fetch::Failed;
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return Fetch::Failed;
+    }
+    out.resize(kMaxLockBytes + 1);
+    qsizetype total = 0;
+    while (total < out.size()) {
+        const ssize_t n = ::read(fd, out.data() + total,
+                                 static_cast<size_t>(out.size() - total));
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            ::close(fd);
+            return Fetch::Failed;
+        }
+        if (n == 0)
+            break;
+        total += n;
+    }
+    ::close(fd);
+    out.truncate(total);
+    return Fetch::Ok;
+#endif
+}
+
 QString lockText(qint64 pid, const QString &owner) {
     QJsonObject object;
     object.insert(QStringLiteral("version"), kLockVersion);
@@ -102,6 +221,20 @@ QString lockText(qint64 pid, const QString &owner) {
     // QJsonObject keeps keys sorted, matching the Python sort_keys=True output.
     return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact))
            + QLatin1Char('\n');
+}
+
+// True only for an existing directory that is not the shared temp dir or
+// inside it. The temp dir is never a valid home for the lock: its name is
+// predictable and, on sticky /tmp, another user can pre-create the file.
+bool isUsableRuntimeDir(const QString &runtime) {
+    if (runtime.isEmpty() || !QFileInfo(runtime).isDir())
+        return false;
+    const QString temp = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    if (temp.isEmpty())
+        return true;
+    const QString dir = QDir(runtime).canonicalPath();
+    const QString tmp = QDir(temp).canonicalPath();
+    return !(dir == tmp || dir.startsWith(tmp + QLatin1Char('/')));
 }
 
 }  // namespace
@@ -119,18 +252,27 @@ const char *Decision::name() const {
     case Status::CompetingInstance: return "COMPETING_INSTANCE";
     case Status::StaleLockBlocked: return "STALE_LOCK_BLOCKED";
     case Status::InvalidLock: return "INVALID_LOCK";
+    case Status::NoSecureDir: return "NO_SECURE_LOCK_DIR";
     }
     return "UNKNOWN";
 }
 
+#if defined(Q_OS_WIN)
+bool pidAliveAfterOpenError(unsigned long lastError) {
+    return lastError == ERROR_ACCESS_DENIED;
+}
+#endif
+
 bool pidIsAlive(qint64 pid) {
-    if (pid <= 0)
+    // Pids 0 and 1 are never a valid owner record, and values above the
+    // platform range would alias onto another process when narrowed.
+    if (pid < 2 || pid > kMaxPid)
         return false;
 #if defined(Q_OS_WIN)
     HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
                                 static_cast<DWORD>(pid));
     if (handle == nullptr)
-        return false;
+        return pidAliveAfterOpenError(GetLastError());
     // OpenProcess can still succeed for a terminated process while any handle
     // to it survives (e.g. a QProcess that has not been destroyed). Only
     // STILL_ACTIVE means the owner is running; the Python probe lacks this.
@@ -150,9 +292,10 @@ QString defaultLockPath() {
     const QString override = qEnvironmentVariable("CANOPY_SINGLE_INSTANCE_LOCK");
     if (!override.isEmpty())
         return override;
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
-    if (dir.isEmpty())
-        dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    // No TempLocation fallback. An empty result makes acquire() fail closed.
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!isUsableRuntimeDir(dir))
+        return QString();
     return QDir(dir).filePath(QStringLiteral("canopy-classic-spike.lock"));
 }
 
@@ -165,12 +308,12 @@ QString SingleInstanceGuard::guardPath() const {
 }
 
 SingleInstanceGuard::ReadState SingleInstanceGuard::read(Record &out) const {
-    if (!QFileInfo::exists(m_lockPath))
-        return ReadState::Absent;
-    QFile file(m_lockPath);
-    if (!file.open(QIODevice::ReadOnly))
-        return ReadState::Invalid;
-    const QByteArray data = file.read(kMaxLockBytes + 1);
+    QByteArray data;
+    switch (fetchLockBytes(m_lockPath, data)) {
+    case Fetch::Absent: return ReadState::Absent;
+    case Fetch::Failed: return ReadState::Invalid;
+    case Fetch::Ok: break;
+    }
     if (data.size() > kMaxLockBytes)
         return ReadState::Invalid;
 
@@ -188,8 +331,8 @@ SingleInstanceGuard::ReadState SingleInstanceGuard::read(Record &out) const {
     if (!pidValue.isDouble())
         return ReadState::Invalid;
     const double pidDouble = pidValue.toDouble();
-    if (!(pidDouble >= 1.0) || pidDouble != std::floor(pidDouble)
-        || pidDouble > 9.0e15)
+    if (!(pidDouble >= 2.0) || pidDouble != std::floor(pidDouble)
+        || pidDouble > static_cast<double>(kMaxPid))
         return ReadState::Invalid;
 
     const QJsonValue ownerValue = object.value(QStringLiteral("owner"));
@@ -220,6 +363,10 @@ Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy p
     if (owner.isEmpty())
         throw std::invalid_argument("owner must be a non-empty string");
 
+    if (m_lockPath.isEmpty())
+        return Decision{Status::NoSecureDir, pid, -1,
+                        QStringLiteral("no per-user runtime directory; refusing to use a shared temp location")};
+
     const Record mine{pid, owner};
     GuardFileLock guardLock(guardPath());
     if (!guardLock.locked())
@@ -245,7 +392,7 @@ Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy p
                             QStringLiteral("malformed lock replaced by explicit policy")};
         }
         return Decision{Status::InvalidLock, pid, -1,
-                        QStringLiteral("lock file is unreadable or malformed")};
+                        QStringLiteral("lock file is unreadable, malformed or not a regular file")};
     }
 
     if (existing.pid == pid)
@@ -279,6 +426,8 @@ bool SingleInstanceGuard::release(qint64 pid) {
         pid = QCoreApplication::applicationPid();
     if (pid <= 0)
         throw std::invalid_argument("pid must be positive");
+    if (m_lockPath.isEmpty())
+        return false;
 
     GuardFileLock guardLock(guardPath());
     if (!guardLock.locked())

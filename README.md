@@ -44,7 +44,7 @@ LacOS is a planned immutable OS with verified atomic updates and rollback, a rea
 
 ## Continuous engineering contract
 
-Hermes operates within the owner-authorized ceiling of nine concurrent Canopy engineering subagents plus Hermes, not a quota. Current legacy assignments finish before reassignment; no new assignments for superseded desktop environments. Review and integrate verified work into the respective integration branches during migration. After the native Plasma baseline gates pass, protected `main` becomes the development trunk under the owner-approved independent-review and CI policy. Draft PRs are temporary; post-merge regression runs after merging. Final public releases and protected visual changes remain owner-gated. Named holds #279, #151 and #278 remain binding. See [workforce policy](docs/AGENTS_WORKFORCE.md),
+Hermes operates within the owner-authorized ceiling of nine concurrent Canopy engineering subagents plus Hermes, not a quota. Finish any already-running preservation task before reassignment; all new engineering targets KDE Plasma 6/KWin. After the native Plasma baseline gates pass, protected `main` becomes the development trunk under the owner-approved independent-review and CI policy. Do not create draft or progress-only PRs; keep the persistent task queue current and propose a coherent reviewable PR only when authorized. Run regression checks after authorized integration. Final public releases and protected visual changes remain owner-gated. Named holds #279, #151 and #278 remain binding. See [workforce policy](docs/AGENTS_WORKFORCE.md),
 [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and
 [quality gates](docs/QUALITY.md).
 

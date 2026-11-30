@@ -67,7 +67,7 @@ or observes a desktop. `wm_requests` is 0, `polling` is false, `acceptance` is
 `NOT_RUN`, `mint_acceptance_proven` and `owner_visual_approval` are false on
 every record.
 
-Real X11/Wayland/Mint behavior, compiled Qt wiring, screen-reader announcements
+Real X11/Wayland/the superseded desktop environment behavior, compiled Qt wiring, screen-reader announcements
 and owner visual approval are all **NOT_RUN** here. This is a policy boundary
 for a later reviewed host adapter, not evidence that activation works.
 
@@ -75,5 +75,5 @@ for a later reviewed host adapter, not evidence that activation works.
 existing-bus integration, capability offers and fallbacks, contradiction
 guards, hostile inputs, queue/history bounds, stale-sequence rejection,
 lifecycle cleanup and the fixed negative claims. Tests use inert in-process
-records and must not be represented as Mint guest, compositor or visual
+records and must not be represented as the superseded desktop environment guest, compositor or visual
 acceptance.

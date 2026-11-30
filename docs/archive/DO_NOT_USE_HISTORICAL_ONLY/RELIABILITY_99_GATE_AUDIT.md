@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document records a superseded desktop target, old acceptance criteria, and/or point-in-time evidence. It is retained for historical traceability only. Do not use it for implementation, architecture, testing, packaging, compatibility, acceptance, deployment, or agent assignments. The active target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Canopy / LacOS — 99-angle functional reliability gates
 
 **Review state:** 2026-11-21 — initial source/CI reconnaissance against public `DevTunaSoft/Canopy` main and draft Classic PRs #100 / #102. **This is an acceptance matrix, not 99 completed tests.** No claim of zero bugs, full Mint VM acceptance or an approved final icon appearance.

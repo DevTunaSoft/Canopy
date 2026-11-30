@@ -85,7 +85,7 @@ SHA-256 and scope are recorded under
   deque. Bounds are enforced by construction and pinned by counting-proxy
   tests; no allocation grows with the input iterator length.
 - `NOT_RUN`: real-desktop incremental PSS, average CPU/GPU cost and scheduler
-  wakeups (no Linux Mint guest or compiled Qt run in this change).
+  wakeups (no the superseded desktop environment guest or compiled Qt run in this change).
 - `screen-reader`: `NOT_RUN`. The module emits no UI output, announcements or
   visual change; it only returns decision records to its caller.
 - No new thread, timer, daemon, socket or poll loop. No stability, security,
@@ -94,7 +94,7 @@ SHA-256 and scope are recorded under
 
 ## Non-claims
 
-`NOT_RUN`: real suspend/resume, real lock/unlock, Mint guest acceptance,
+`NOT_RUN`: real suspend/resume, real lock/unlock, the superseded desktop environment guest acceptance,
 compiled Qt behavior, screen-reader announcements, visual approval and release
 readiness. "Available" means a presentation may *offer* the operation; it is
 not permission to perform it and is not evidence of a working desktop.

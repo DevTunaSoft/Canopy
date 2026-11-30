@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QChar>
 #include <QRegularExpression>
+#include <QRegularExpressionMatchIterator>
 #include <QStringList>
 
 namespace {
@@ -12,6 +13,11 @@ const QStringList kScriptSchemes = {QStringLiteral("javascript"),
                                     QStringLiteral("data")};
 const QRegularExpression kSchemePattern(QStringLiteral("\\A[A-Za-z][A-Za-z0-9+.-]*\\z"));
 const QRegularExpression kBadPercent(QStringLiteral("%(?![0-9A-Fa-f]{2})"));
+const QRegularExpression kDelimiter(QStringLiteral("[?#]"));
+// A scheme token followed by ':' and a non-space character, at a value boundary.
+// "Re: meeting" does not match because the colon is followed by a space.
+const QRegularExpression kNestedScheme(
+    QStringLiteral("(?:\\A|[\\s=&;,<(\"'])([A-Za-z][A-Za-z0-9+.-]*):(?=\\S)"));
 
 SafeUriOpen::Decision deny(const QString &scheme, const char *reason) {
     SafeUriOpen::Decision d;
@@ -37,10 +43,22 @@ bool hasLoneSurrogate(const QString &s) {
     return false;
 }
 
+// C0 controls, DEL and C1 controls U+0080-U+009F.
 bool hasControlCharacter(const QString &s) {
     for (const QChar ch : s) {
         const ushort u = ch.unicode();
-        if (u < 0x20 || u == 0x7F)
+        if (u < 0x20 || (u >= 0x7F && u <= 0x9F))
+            return true;
+    }
+    return false;
+}
+
+// Zero-width and bidi format characters: U+200B-U+200F, U+202A-U+202E, U+2066-U+2069.
+bool hasBidiControl(const QString &s) {
+    for (const QChar ch : s) {
+        const ushort u = ch.unicode();
+        if ((u >= 0x200B && u <= 0x200F) || (u >= 0x202A && u <= 0x202E) ||
+            (u >= 0x2066 && u <= 0x2069))
             return true;
     }
     return false;
@@ -50,6 +68,36 @@ bool hasWhitespace(const QString &s) {
     for (const QChar ch : s) {
         if (ch.isSpace())
             return true;
+    }
+    return false;
+}
+
+// The string after one and after two rounds of percent decoding.
+QStringList decodedRounds(const QString &s) {
+    const QString once = QString::fromUtf8(QByteArray::fromPercentEncoding(s.toUtf8()));
+    const QString twice = QString::fromUtf8(QByteArray::fromPercentEncoding(once.toUtf8()));
+    return {once, twice};
+}
+
+// Decoded CR/LF/NUL/other controls anywhere in the URI, after one or two rounds.
+bool hasDecodedControl(const QString &s) {
+    for (const QString &round : decodedRounds(s)) {
+        if (hasControlCharacter(round))
+            return true;
+    }
+    return false;
+}
+
+// A scheme other than http, https or mailto at a value boundary, after decoding.
+bool hasNestedNonWebScheme(const QString &s) {
+    for (const QString &round : decodedRounds(s)) {
+        QRegularExpressionMatchIterator it = kNestedScheme.globalMatch(round);
+        while (it.hasNext()) {
+            const QString scheme = it.next().captured(1).toLower();
+            if (scheme != QStringLiteral("http") && scheme != QStringLiteral("https") &&
+                scheme != QStringLiteral("mailto"))
+                return true;
+        }
     }
     return false;
 }
@@ -72,10 +120,34 @@ bool segmentsContainParent(const QString &candidate) {
 
 // Parent segments are refused after 0, 1 and 2 rounds of percent decoding.
 bool hasTraversal(const QString &path) {
-    const QString once = QString::fromUtf8(QByteArray::fromPercentEncoding(path.toUtf8()));
-    const QString twice = QString::fromUtf8(QByteArray::fromPercentEncoding(once.toUtf8()));
-    return segmentsContainParent(path) || segmentsContainParent(once) ||
-           segmentsContainParent(twice);
+    const QStringList rounds = decodedRounds(path);
+    return segmentsContainParent(path) || segmentsContainParent(rounds.at(0)) ||
+           segmentsContainParent(rounds.at(1));
+}
+
+// Registered-name host: ASCII letters, digits, '-' and '.' only. Non-ASCII
+// labels are refused, so no IDN homograph reaches the handler.
+bool validHostName(const QString &h) {
+    for (const QChar ch : h) {
+        const ushort u = ch.unicode();
+        const bool alnum = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') ||
+                           (u >= '0' && u <= '9');
+        if (!alnum && u != '-' && u != '.')
+            return false;
+    }
+    return true;
+}
+
+// Bracketed IPv6 literal content: hex digits, ':' and '.' (IPv4-mapped form).
+bool validIpLiteral(const QString &h) {
+    for (const QChar ch : h) {
+        const ushort u = ch.unicode();
+        const bool hex = (u >= 'a' && u <= 'f') || (u >= 'A' && u <= 'F') ||
+                         (u >= '0' && u <= '9');
+        if (!hex && u != ':' && u != '.')
+            return false;
+    }
+    return true;
 }
 
 // Mirrors Python's port check: empty is allowed, otherwise digits in 0..65535.
@@ -116,12 +188,16 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
         return deny(QString(), "too_long");
     if (hasControlCharacter(uri))
         return deny(QString(), "control_character");
+    if (hasBidiControl(uri))
+        return deny(QString(), "bidi_control");
     if (hasWhitespace(uri))
         return deny(QString(), "whitespace");
     if (uri.contains(u'\\'))
         return deny(QString(), "backslash");
     if (uri.contains(kBadPercent))
         return deny(QString(), "invalid_percent_encoding");
+    if (hasDecodedControl(uri))
+        return deny(QString(), "decoded_control_character");
 
     const qsizetype colon = uri.indexOf(u':');
     if (colon < 0)
@@ -147,17 +223,24 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
     } else {
         path = afterSlashes;
     }
-    const qsizetype queryStart = path.indexOf(QRegularExpression(QStringLiteral("[?#]")));
+    const qsizetype queryStart = path.indexOf(kDelimiter);
     if (queryStart >= 0)
         path = path.left(queryStart);
 
     if (authority.contains(u'@'))
         return deny(scheme, "credentials");
 
+    // mailto has no host. Its address, query and fragment must not carry a URI
+    // of another scheme (for example attachment=file:///...).
+    if (scheme == QStringLiteral("mailto") && hasNestedNonWebScheme(rest))
+        return deny(scheme, "nested_scheme");
+
     // Host and port. Bracketed IPv6 literals keep their colons inside brackets.
     QString host = authority;
     QString portText;
+    bool bracketed = false;
     if (host.startsWith(u'[')) {
+        bracketed = true;
         const qsizetype close = host.indexOf(u']');
         if (close < 0)
             return deny(scheme, "malformed");
@@ -169,7 +252,11 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
             portText = tail.mid(1);
         }
     } else {
-        const qsizetype c = host.lastIndexOf(u':');
+        // Two or more colons are ambiguous ("a:b:80"): refuse rather than guess
+        // where the port starts.
+        if (host.count(u':') > 1)
+            return deny(scheme, "invalid_host");
+        const qsizetype c = host.indexOf(u':');
         if (c >= 0) {
             portText = host.mid(c + 1);
             host = host.left(c);
@@ -179,6 +266,8 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
     if ((scheme == QStringLiteral("http") || scheme == QStringLiteral("https")) &&
         (authority.isEmpty() || host.isEmpty()))
         return deny(scheme, "invalid_authority");
+    if (!host.isEmpty() && !(bracketed ? validIpLiteral(host) : validHostName(host)))
+        return deny(scheme, "invalid_host");
     if (!validPort(portText))
         return deny(scheme, "invalid_port");
     if (hasTraversal(path))

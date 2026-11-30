@@ -23,7 +23,7 @@ Four baselines were taken **before any edit**:
 Limits, stated plainly:
 
 - **No application runtime profile was run.** There is no Linux desktop shell,
-  Qt runtime or Mint VM here. All numbers are CPython-level import timings,
+  Qt runtime or the superseded desktop environment VM here. All numbers are CPython-level import timings,
   synthetic bounded-operation microbenchmarks and unit-test timings — not RSS,
   heap, frame-time, GPU or wakeup measurements of a running Classic session.
 - The host is **very noisy**: identical untouched operations varied by up to

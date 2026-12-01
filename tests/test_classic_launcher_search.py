@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 QML = ROOT / "prototype" / "classic" / "LauncherOverlay.qml"
@@ -273,6 +274,29 @@ class LauncherSearchSourceTests(unittest.TestCase):
         ):
             self.assertIn(needle, header, needle)
 
+    def test_silent_repeated_compile_failure_is_not_skipped(self):
+        failed_compile = subprocess.CompletedProcess(
+            args=["fake-compiler"], returncode=1, stdout=b"")
+        with mock.patch(__name__ + "._toolchain", return_value=(
+                "fake-compiler", "/fake/includes", "/fake/libs")), \
+             mock.patch(__name__ + ".subprocess.run",
+                        side_effect=[failed_compile, failed_compile]) as run, \
+             mock.patch(__name__ + ".time.sleep") as sleep:
+            compiled = LauncherSearchCompiledTests("runTest")
+            try:
+                compiled._run("int main() {}", [])
+            except Exception as exc:
+                outcome = exc
+            else:
+                outcome = None
+
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(sleep.call_count, 1)
+            self.assertIsInstance(
+                outcome, AssertionError,
+                f"expected a compile failure, not {type(outcome).__name__}: {outcome}")
+            self.assertRegex(str(outcome), "Qt probe compile failed:")
+
 
 @unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")
 class LauncherSearchCompiledTests(unittest.TestCase):
@@ -307,7 +331,8 @@ class LauncherSearchCompiledTests(unittest.TestCase):
             if built.returncode != 0:
                 message = built.stdout.decode("utf-8", "replace")[-4000:]
                 if not message.strip():
-                    self.skipTest("Qt compiler produced no diagnostics under suite load")
+                    self.fail(
+                        "Qt probe compile failed: compiler exited nonzero with no diagnostics after retry")
                 self.fail("Qt probe compile failed:\n" + message)
             env = os.environ.copy()
             env["QT_QPA_PLATFORM"] = "offscreen"

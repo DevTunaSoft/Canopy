@@ -79,6 +79,15 @@ cmake --build <out>/build --parallel 2
 python tools/qa/classic_build_gate.py verify --evidence <out>/evidence --source-sha 9cf39ebeaf0bc5f6a25279ec81d12b29cdeda3c2
 ```
 
+`-Wno-author` only silences CMake's author-category diagnostic. In this build
+the single diagnostic it covers is Qt's `Qt policy QTP0001 is not set` warning
+from `qt_add_qml_module`. Checked on this host (configure only, CMake 4.5.1,
+Qt 6.12.0, tree `6e0396dc`): without the flag the configure prints one
+`CMake Warning (author)`; with it, none; apart from that warning block the
+output is identical. The flag does not set the policy. QTP0001 is deliberately
+left unset: `qt_policy(SET QTP0001 NEW)` changes the QML resource prefix to
+`:/qt/qml/`, which this build does not do.
+
 The script performs two full clean builds (build directory deleted between
 passes), copies the second binary into the bundle, captures all self-test
 stdout/stderr, writes `evidence.json` + `toolchain.txt` + `commands.txt`, then

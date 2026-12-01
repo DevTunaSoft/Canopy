@@ -386,8 +386,10 @@ bool SingleInstanceGuard::write(const Record &record) const {
 Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy policy) {
     if (pid < 0)
         pid = QCoreApplication::applicationPid();
-    if (pid <= 0)
-        throw std::invalid_argument("pid must be positive");
+    // Finding 19: read() rejects pids below 2 as malformed, so a lock written
+    // with one could never be removed. Refuse them before any file is touched.
+    if (pid < 2)
+        throw std::invalid_argument("pid must be at least 2");
     if (owner.isEmpty())
         throw std::invalid_argument("owner must be a non-empty string");
 

@@ -440,6 +440,37 @@ private slots:
         QVERIFY_EXCEPTION_THROWN(guard.release(0), std::invalid_argument);
     }
 
+    // Finding 19: acquire() must refuse pids 0 and 1 before any file is written.
+    // read() treats a lock recording pid 1 as malformed, so a pid-1 lock would
+    // never be removed by release() and would block every later start.
+    void acquireRefusesPidBelowTwoWithoutWritingLock() {
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        QVERIFY_EXCEPTION_THROWN(guard.acquire(0), std::invalid_argument);
+        QVERIFY(!QFile::exists(lockPath()));
+        QVERIFY(!QFile::exists(lockPath() + QStringLiteral(".guard")));
+        QVERIFY_EXCEPTION_THROWN(guard.acquire(1), std::invalid_argument);
+        QVERIFY(!QFile::exists(lockPath()));
+        QVERIFY(!QFile::exists(lockPath() + QStringLiteral(".guard")));
+    }
+
+    // Finding 19: a pid-1 attempt must not leave a lock that blocks the next real
+    // start. Whether the attempt throws is pinned by the test above, so it is not
+    // asserted here; this test checks the outcome the next start sees. release()
+    // removes the lock file only; "<lock>.guard" persists by design and is not
+    // checked.
+    void pidOneLeavesNoStickyLock() {
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        try {
+            guard.acquire(1);
+        } catch (const std::invalid_argument &) {
+            // Refused, as required.
+        }
+        const Decision later = guard.acquire(2000000, QStringLiteral("canopy-classic"));
+        QCOMPARE(QString::fromLatin1(later.name()), QStringLiteral("ACQUIRED"));
+        QVERIFY(guard.release(2000000));
+        QVERIFY(!QFile::exists(lockPath()));
+    }
+
     void defaultProbeSeesCurrentProcessOnly() {
         QVERIFY(pidIsAlive(QCoreApplication::applicationPid()));
         QVERIFY(!pidIsAlive(0));

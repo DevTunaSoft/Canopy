@@ -325,12 +325,14 @@ class ForkPointFailsClosedTests(unittest.TestCase):
             clone = Path(temp) / "clone"
             source.mkdir()
             ident = ("-c", "user.name=fork-point-test",
-                     "-c", "user.email=fork-point-test@example.invalid")
-            _git(source, "init", "-q")
+                     "-c", "user.email=fork-point-test@example.invalid",
+                     "-c", "commit.gpgsign=false")
+            self.assertEqual(_git(source, "init", "-q").returncode, 0)
             for text in ("one\n", "two\n"):
                 (source / "f.txt").write_text(text, encoding="utf-8")
-                _git(source, "add", "f.txt")
-                _git(source, *ident, "commit", "-q", "-m", text.strip())
+                self.assertEqual(_git(source, "add", "f.txt").returncode, 0)
+                commit = _git(source, *ident, "commit", "-q", "-m", text.strip())
+                self.assertEqual(commit.returncode, 0, commit.stderr)
             made = subprocess.run(
                 ["git", "clone", "-q", "--depth", "1", "--no-local",
                  str(source), str(clone)],

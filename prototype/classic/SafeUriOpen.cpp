@@ -118,6 +118,118 @@ bool nfkcCreatesDelimiter(const QString &authority) {
     return false;
 }
 
+// Bracketed host check: the reference's _check_bracketed_host() rules. The text between "[" and "]"
+// must be an IPv6 address (ipaddress rules: at most eight hextets, one "::", optional strict IPv4
+// tail, optional non-empty "%zone" with no second "%") or an IPvFuture literal "v<hex>.<rest>".
+// Lowercase "v" only, as in the reference.
+bool isAsciiHex(QChar ch) {
+    const ushort u = ch.unicode();
+    return (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
+}
+
+bool validHextet(const QString &group) {
+    if (group.isEmpty() || group.size() > 4)
+        return false;
+    for (const QChar ch : group) {
+        if (!isAsciiHex(ch))
+            return false;
+    }
+    return true;
+}
+
+// ipaddress.IPv4Address (strict): four decimal octets 0..255, no leading zeros.
+bool validIpv4(const QString &text) {
+    const QStringList octets = text.split(u'.');
+    if (octets.size() != 4)
+        return false;
+    for (const QString &octet : octets) {
+        if (octet.isEmpty() || octet.size() > 3 || (octet.size() > 1 && octet.at(0) == u'0'))
+            return false;
+        for (const QChar ch : octet) {
+            if (ch.unicode() < u'0' || ch.unicode() > u'9')
+                return false;
+        }
+        if (octet.toInt() > 255)
+            return false;
+    }
+    return true;
+}
+
+bool validIpv6Address(const QString &addr) {
+    if (addr.isEmpty() || addr.size() > 45)
+        return false;
+    QStringList parts = addr.split(u':');
+    if (parts.size() < 3)
+        return false;
+    if (parts.last().contains(u'.')) {
+        if (!validIpv4(parts.last()))
+            return false;
+        parts.removeLast();
+        parts << QStringLiteral("0") << QStringLiteral("0");
+    }
+    if (parts.size() > 9)
+        return false;
+    qsizetype skip = -1;
+    for (qsizetype i = 1; i + 1 < parts.size(); ++i) {
+        if (parts.at(i).isEmpty()) {
+            if (skip >= 0)
+                return false;
+            skip = i;
+        }
+    }
+    qsizetype head = parts.size();
+    qsizetype tail = 0;
+    if (skip >= 0) {
+        head = skip;
+        tail = parts.size() - skip - 1;
+        if (parts.first().isEmpty() && --head != 0)
+            return false;
+        if (parts.last().isEmpty() && --tail != 0)
+            return false;
+        if (8 - (head + tail) < 1)
+            return false;
+    } else if (parts.size() != 8 || parts.first().isEmpty() || parts.last().isEmpty()) {
+        return false;
+    }
+    for (qsizetype i = 0; i < head; ++i) {
+        if (!validHextet(parts.at(i)))
+            return false;
+    }
+    for (qsizetype i = parts.size() - tail; i < parts.size(); ++i) {
+        if (!validHextet(parts.at(i)))
+            return false;
+    }
+    return true;
+}
+
+bool validBracketedHost(const QString &inside) {
+    if (inside.startsWith(u'v')) {
+        const qsizetype dot = inside.indexOf(u'.');
+        if (dot < 2 || dot + 1 >= inside.size())
+            return false;
+        for (qsizetype i = 1; i < dot; ++i) {
+            if (!isAsciiHex(inside.at(i)))
+                return false;
+        }
+        return true;
+    }
+    const qsizetype pct = inside.indexOf(u'%');
+    if (pct < 0)
+        return validIpv6Address(inside);
+    const QString zone = inside.mid(pct + 1);
+    return validIpv6Address(inside.left(pct)) && !zone.isEmpty() && !zone.contains(u'%');
+}
+
+// Code points as Python's len(str) counts them: a valid surrogate pair is one, a lone surrogate is one.
+qsizetype codePointCount(const QString &s) {
+    qsizetype n = 0;
+    for (qsizetype i = 0; i < s.size(); ++i, ++n) {
+        if (s.at(i).isHighSurrogate() && i + 1 < s.size() && s.at(i + 1).isLowSurrogate())
+            ++i;
+    }
+    return n;
+}
+
 }  // namespace
 
 QSet<QString> SafeUriOpen::defaultAllowedSchemes() {
@@ -137,6 +249,9 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
 
     if (uri.isEmpty())
         return deny(QString(), "empty");
+    // Reference order: len(uri) in code points, then strict UTF-8 encoding, then encoded length.
+    if (codePointCount(uri) > kMaxUriBytes)
+        return deny(QString(), "too_long");
     if (hasLoneSurrogate(uri))
         return deny(QString(), "invalid_encoding");
     if (uri.toUtf8().size() > kMaxUriBytes)
@@ -193,6 +308,8 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
             return deny(scheme, "malformed");
         const QString tail = host.mid(close + 1);
         host = host.mid(1, close - 1);
+        if (!validBracketedHost(host))
+            return deny(scheme, "malformed");
         if (!tail.isEmpty()) {
             if (!tail.startsWith(u':'))
                 return deny(scheme, "malformed");

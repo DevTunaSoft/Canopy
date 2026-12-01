@@ -24,7 +24,7 @@ Documented C++ difference: an invalid policy is refused with reason
 "invalid_policy" instead of raising (SafeUriOpen.h:8-10).
 
 Known production divergences are listed in DEFECT_ROWS. D* rows are fixed and asserted as
-normal tests; M* rows are expectedFailure tests, so the suite stays green. unittest reports
+normal tests; every row is a normal test; none is expectedFailure. unittest reports
 an unexpected success once a defect is fixed: remove that decorator then.
 Divergence M4 (scheme field when urlsplit rejects the URI, e.g. "https://[::1]x/")
 is not a defect: SafeUriOpen.h:15 documents the parsed scheme, so the C++ value is
@@ -586,7 +586,7 @@ REFUSED = [
 ]
 
 # Known production divergences from the reference. D* rows are fixed and asserted as
-# normal tests; M* rows are expectedFailure tests.
+# normal tests.
 # Fields: id, severity, policy, uri, reference reason, production location.
 # severity "security": the gate allows a URI the reference refuses (fail-open).
 # severity "minor": both refuse; only the reason code differs from the reference.
@@ -615,6 +615,20 @@ DEFECT_ROWS = (
      "SafeUriOpen.cpp:160-163,179-181"),
     ("M3", "minor", DEFAULT, "https://example.com/" + "a" * 4100 + "\ud800", "too_long",
      "SafeUriOpen.cpp:113-116"),
+    ("D5a", "security", FILE_POLICY, "file://[]/x", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
+    ("D5b", "security", DEFAULT, "mailto://[]/", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
+    ("D5c", "security", DEFAULT, "https://[::1\uff3d]/x", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
+    ("D5d", "security", DEFAULT, "https://[%41443]/a/b", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
+    ("D5e", "security", DEFAULT, "mailto://[]#f", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
+    ("D5f", "security", FILE_POLICY, "file://[]/\uff1f/", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
+    ("D5g", "security", DEFAULT, "mailto://[1:-:]", "malformed",
+     "SafeUriOpen.cpp validBracketedHost"),
 )
 
 
@@ -802,10 +816,10 @@ class SafeUriOpenGateMatrixTests(unittest.TestCase):
 
 
 class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
-    """One test per production divergence from the reference (D*: fixed; M*: expectedFailure).
+    """One test per production divergence from the reference (all fixed; asserted as normal tests).
 
     Minimal repro for every method: SafeUriOpen::validate(QString(uri)).allowed == true
-    (or, for M1 and M3, a refusal whose reason differs from the reference).
+    (M1 and M3 compare the reason code).
     setUp proves the harness works, so a harness failure is an ERROR, never a
     masked expected failure.
     """
@@ -852,11 +866,30 @@ class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
     def test_D4c_nfkc_letterlike_symbol_expands_to_slash_in_host(self):
         self._assert_refused_as_reference("D4c")
 
-    @unittest.expectedFailure
+    def test_D5a_empty_brackets_file_authority(self):
+        self._assert_refused_as_reference("D5a")
+
+    def test_D5b_empty_brackets_mailto_path(self):
+        self._assert_refused_as_reference("D5b")
+
+    def test_D5c_fullwidth_right_bracket_inside_ipv6(self):
+        self._assert_refused_as_reference("D5c")
+
+    def test_D5d_percent_digits_in_brackets(self):
+        self._assert_refused_as_reference("D5d")
+
+    def test_D5e_empty_brackets_mailto_fragment(self):
+        self._assert_refused_as_reference("D5e")
+
+    def test_D5f_empty_brackets_file_fullwidth_path(self):
+        self._assert_refused_as_reference("D5f")
+
+    def test_D5g_empty_hextet_in_brackets(self):
+        self._assert_refused_as_reference("D5g")
+
     def test_M1_empty_ipv6_brackets_reason_code(self):
         self._assert_refused_as_reference("M1")
 
-    @unittest.expectedFailure
     def test_M3_length_check_order_with_lone_surrogate(self):
         self._assert_refused_as_reference("M3")
 

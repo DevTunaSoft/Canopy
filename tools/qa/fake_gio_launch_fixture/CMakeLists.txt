@@ -26,10 +26,14 @@ add_library(gio_fake STATIC "${FIXTURE_DIR}/fake_gio/gio_shim.c")
 target_include_directories(gio_fake PUBLIC "${FIXTURE_DIR}/fake_gio/include")
 
 # Binary 1: six dock mappings, fallback order and four GIO refusal paths.
+# SafeUriOpen.{h,cpp} are compiled and linked (launchUri path) but the harness
+# does not execute launchUri; the fake GIO launch_uris stub exists for linking.
 qt_add_executable(gio_fixture
   "${FIXTURE_DIR}/harness/system_app_launcher_fixture.cpp"
   "${LAUNCHER_SRC_DIR}/SystemAppLauncher.cpp"
-  "${LAUNCHER_SRC_DIR}/SystemAppLauncher.h")
+  "${LAUNCHER_SRC_DIR}/SystemAppLauncher.h"
+  "${LAUNCHER_SRC_DIR}/SafeUriOpen.cpp"
+  "${LAUNCHER_SRC_DIR}/SafeUriOpen.h")
 target_compile_definitions(gio_fixture PRIVATE CANOPY_HAVE_GIO=1)
 target_include_directories(gio_fixture PRIVATE
   "${LAUNCHER_SRC_DIR}" "${FIXTURE_DIR}/fake_gio/include")
@@ -39,7 +43,9 @@ target_link_libraries(gio_fixture PRIVATE Qt6::Core gio_fake)
 qt_add_executable(gio_fixture_fallback
   "${FIXTURE_DIR}/harness/system_app_launcher_fixture.cpp"
   "${LAUNCHER_SRC_DIR}/SystemAppLauncher.cpp"
-  "${LAUNCHER_SRC_DIR}/SystemAppLauncher.h")
+  "${LAUNCHER_SRC_DIR}/SystemAppLauncher.h"
+  "${LAUNCHER_SRC_DIR}/SafeUriOpen.cpp"
+  "${LAUNCHER_SRC_DIR}/SafeUriOpen.h")
 target_compile_definitions(gio_fixture_fallback PRIVATE NO_GIO_BUILD=1)
 target_include_directories(gio_fixture_fallback PRIVATE "${LAUNCHER_SRC_DIR}")
 target_link_libraries(gio_fixture_fallback PRIVATE Qt6::Core gio_fake)

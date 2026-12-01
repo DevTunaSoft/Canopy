@@ -50,7 +50,8 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
             "LauncherModel.cpp LauncherModel.h WindowActivationState.cpp "
             "WindowActivationState.h "
             "RoundedDockIconProvider.cpp RoundedDockIconProvider.h "
-            "SystemAppLauncher.cpp SystemAppLauncher.h)", self.cmake)
+            "SystemAppLauncher.cpp SystemAppLauncher.h "
+            "SafeUriOpen.cpp SafeUriOpen.h)", self.cmake)
         self.assertIn("ShellMenuPopupSet.qml WindowActivationIndicators.qml",
                       self.cmake)
         self.assertIn('qrc:/Canopy/Classic/WindowActivationIndicators.qml',

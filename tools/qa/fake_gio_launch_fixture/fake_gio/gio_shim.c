@@ -104,3 +104,56 @@ void g_object_unref(void *object) {
 void g_error_free(GError *error) {
     free(error);
 }
+
+GList *g_list_append(GList *list, void *data) {
+    GList *node = (GList *)calloc(1, sizeof *node);
+    if (!node)
+        return list;
+    node->data = data;
+    if (!list)
+        return node;
+    GList *tail = list;
+    while (tail->next)
+        tail = tail->next;
+    tail->next = node;
+    node->prev = tail;
+    return list;
+}
+
+void g_list_free_full(GList *list, void (*free_func)(void *)) {
+    while (list) {
+        GList *next = list->next;
+        if (free_func)
+            free_func(list->data);
+        free(list);
+        list = next;
+    }
+}
+
+char *g_strdup(const char *str) {
+    if (!str)
+        return NULL;
+    size_t length = strlen(str) + 1;
+    char *copy = (char *)malloc(length);
+    if (copy)
+        memcpy(copy, str, length);
+    return copy;
+}
+
+void g_free(void *mem) {
+    free(mem);
+}
+
+gboolean g_app_info_launch_uris(GAppInfo *appinfo, GList *uris,
+                                void *launch_context, GError **error) {
+    const char *id = appinfo ? appinfo->id : "";
+    (void)uris;
+    (void)launch_context;
+    record("launch_uris", id);
+    if (csv_contains(failing_csv, id)) {
+        if (error)
+            *error = (GError *)calloc(1, sizeof(GError));
+        return FALSE;
+    }
+    return TRUE;
+}

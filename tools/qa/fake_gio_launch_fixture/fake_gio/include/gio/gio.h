@@ -29,6 +29,19 @@ gboolean g_app_info_launch(GAppInfo *appinfo, void *files,
 void g_object_unref(void *object);
 void g_error_free(GError *error);
 
+typedef struct _GList GList;
+struct _GList {
+    void *data;
+    GList *next;
+    GList *prev;
+};
+GList *g_list_append(GList *list, void *data);
+void g_list_free_full(GList *list, void (*free_func)(void *));
+char *g_strdup(const char *str);
+void g_free(void *mem);
+gboolean g_app_info_launch_uris(GAppInfo *appinfo, GList *uris,
+                                void *launch_context, GError **error);
+
 #ifdef __cplusplus
 }
 #endif

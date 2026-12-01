@@ -16,7 +16,7 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | --- | --- |
 | `CMakeLists.txt` | Qt6::Core + AUTOMOC build of two binaries from an exported source dir |
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
-| `expected-source-sha256.txt` | Pinned unmodified production source hashes |
+| `expected-source-sha256.txt` | Pinned unmodified production source hashes (SystemAppLauncher, SafeUriOpen) |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
 | `harness/system_app_launcher_fixture.cpp` | 11 mapping/refusal cases + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
@@ -42,6 +42,14 @@ and refusals: opt-in disabled (zero GIO calls), unknown free-form action
 failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no fallback) and a
 second binary compiled without `CANOPY_HAVE_GIO` where all seven probed labels
 return false from both `canLaunch` and `launch`.
+
+## Linked-only surface (not executed)
+
+`SafeUriOpen` and `SystemAppLauncher::launchUri` are compiled and linked into
+both binaries, but the harness never calls `launchUri`. The `launch_uris`
+path in `fake_gio/gio_shim.c` (`g_list_append`, `g_list_free_full`, `g_strdup`,
+`g_free`, `g_app_info_launch_uris`) exists only so the link succeeds. The URI
+open path is therefore NOT exercised by this fixture.
 
 ## Evidence labels
 

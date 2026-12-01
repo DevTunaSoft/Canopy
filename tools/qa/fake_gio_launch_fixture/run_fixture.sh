@@ -30,7 +30,10 @@ echo "STAGE 1: export exact production sources from $TIP (git objects, read-only
 git -C "$REPO" rev-parse --verify "$TIP^{commit}" >/dev/null
 git -C "$REPO" show "$TIP:prototype/classic/SystemAppLauncher.cpp" > "$SRC/SystemAppLauncher.cpp"
 git -C "$REPO" show "$TIP:prototype/classic/SystemAppLauncher.h" > "$SRC/SystemAppLauncher.h"
-(cd "$SRC" && sha256sum SystemAppLauncher.cpp SystemAppLauncher.h) \
+# SafeUriOpen is referenced by SystemAppLauncher::launchUri (linked, not executed by the harness).
+git -C "$REPO" show "$TIP:prototype/classic/SafeUriOpen.h" > "$SRC/SafeUriOpen.h"
+git -C "$REPO" show "$TIP:prototype/classic/SafeUriOpen.cpp" > "$SRC/SafeUriOpen.cpp"
+(cd "$SRC" && sha256sum SystemAppLauncher.cpp SystemAppLauncher.h SafeUriOpen.cpp SafeUriOpen.h) \
   | tee "$OUTPUT_DIR/source-sha256-check.txt"
 (cd "$SRC" && sha256sum -c "$FIXTURE_DIR/expected-source-sha256.txt") \
   | tee "$OUTPUT_DIR/source-sha256-verify.txt"

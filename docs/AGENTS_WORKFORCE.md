@@ -2,9 +2,11 @@
 
 **Scope:** Canopy/LacOS only. This policy does not change Hermes or agent settings for other projects.
 
+**Controlling directive:** Rev3 `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a` (short `1fba4b1e`), with the 2026-11-28 correction `32ed075e`. **Named owner holds #279, #151 and #278 remain binding;** general integration authorization does not waive them.
+
 ## Concurrency and ownership
 
-- Maximum **9 active Canopy subagents plus Hermes**. This is a ceiling, not a quota. Use fewer when host resources, VM contention or available independent work require it.
+- Maximum **8 active Canopy/LacOS subagents plus Hermes**. This is a ceiling, not a quota. Use fewer when host resources, VM contention or available independent work require it.
 - Count active Canopy workers only. Do not start replacements above the cap. Let valid in-flight tasks finish; do not interrupt them merely to reshuffle assignments.
 - Hermes must keep one persistent, prioritized queue and work autonomously. When a task finishes, start the next eligible task without waiting for the owner to say “continue.” Recover the queue after restarts using durable GitHub records and verified checkpoints.
 - Assign one bounded task and explicit file ownership to each agent. Check existing branches, PRs, issues and code before assigning work. No duplicate assignments or overlapping edits.

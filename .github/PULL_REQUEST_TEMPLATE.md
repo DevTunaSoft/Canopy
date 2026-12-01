@@ -21,7 +21,7 @@ Dependencies on other PRs:
 - [ ] Native KDE Plasma 6/KWin VM or hardware acceptance completed, or clearly marked NOT RUN/BLOCKED
 - [ ] Documentation/AGENTS.md and independent reviewer comments addressed
 - [ ] A0.1: current assignments finish on their authorized branches; no interrupt/reassign merely to apply a directive
-- [ ] Project-scoped cap 9+Hermes observed; no change to global Hermes settings or other projects (no-global-change)
+- [ ] Project-scoped cap 8+Hermes observed; no change to global Hermes settings or other projects (no-global-change)
 - [ ] Exclusive guest lease (owner/heartbeat/recovery checkpoint) used for VM/session work; heavy work serialized; timeouts are NOT passes
 - [ ] Distinct human approving review obtained when branch protection requires it (never self-approval); if unavailable, PR stays DRAFT/PENDING and the required owner action is recorded
 
@@ -55,6 +55,6 @@ approval for final visual acceptance, substantial identity changes, high-risk
 security decisions and final acceptance into `main`. Named holds on #279, #151
 and #278 are never overridden by general authorization. The 12-subagent ceiling
 under the 2026-11-26 directive is `SUPERSEDED_POINT_IN_TIME`; Rev3 (`1fba4b1e`)
-sets a project-scoped cap 9+Hermes with A0.1 finish-current-work protection.
+sets a project-scoped cap 8+Hermes with A0.1 finish-current-work protection.
 See [workforce policy](../docs/AGENTS_WORKFORCE.md). No global Hermes settings
 or other projects are changed; this PR is DRAFT with no merge or self-approval.

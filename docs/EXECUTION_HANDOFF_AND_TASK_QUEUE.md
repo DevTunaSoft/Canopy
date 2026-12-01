@@ -24,7 +24,7 @@
 ## 2. Operating rules — Hermes and all agents
 
 1. **Finish the current assigned task first.** Do not abandon work, silently switch tasks, or start parallel work that competes for the same files.
-2. Canopy-only Hermes workforce: maximum **9 Canopy subagents**. Use fewer when possible; avoid resource saturation. Each agent gets one bounded task, explicit file ownership, acceptance criteria, and a reporting deadline.
+2. Canopy/LacOS-only Hermes workforce: maximum **8 Canopy/LacOS subagents**. Use fewer when possible; avoid resource saturation. Each agent gets one bounded task, explicit file ownership, acceptance criteria, and a reporting deadline.
 3. Read `AGENTS.md`, relevant project docs, and existing task/evidence records before editing. Check for an existing PR, branch, issue, or implementation before starting duplicate work.
 4. Work from the current Plasma 6 integration line unless a task explicitly names another base. Do not revive superseded desktop branches as current targets.
 5. Make the smallest coherent change. Run the focused tests, relevant foundation/quality checks, and the actual runtime test required by the claim. Report exact commands, exit codes, test counts, commit SHA, and what was **not** tested.

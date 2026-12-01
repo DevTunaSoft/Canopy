@@ -23,9 +23,9 @@ on origin/feat/canopy-supervisor-c100-apps-safe-uri-open), checked case by case.
 Documented C++ difference: an invalid policy is refused with reason
 "invalid_policy" instead of raising (SafeUriOpen.h:8-10).
 
-Known production divergences are expectedFailure tests (see DEFECT_ROWS). They are
-reported FAIL with file:line; the suite stays green. unittest reports an
-unexpected success once a defect is fixed: remove that decorator then.
+Known production divergences are listed in DEFECT_ROWS. D* rows are fixed and asserted as
+normal tests; M* rows are expectedFailure tests, so the suite stays green. unittest reports
+an unexpected success once a defect is fixed: remove that decorator then.
 Divergence M4 (scheme field when urlsplit rejects the URI, e.g. "https://[::1]x/")
 is not a defect: SafeUriOpen.h:15 documents the parsed scheme, so the C++ value is
 pinned in REFUSED. The reference returns "" there. Decision and reason agree.
@@ -570,9 +570,23 @@ REFUSED = [
      ""),
     ("invalid-policy", "seventeen-entries",
      ",".join(["s%d" % i for i in range(17)]), "https://example.com", "invalid_policy", ""),
+    # Same families as D1-D4, found by the differential probe and closed by the same checks:
+    # one [...] literal must start the authority, and NFKC must not create ':', '?' or '#'.
+    ("authority", "bracket-pair-with-inner-open", DEFAULT, "https://[a[b]/", "malformed", "https"),
+    ("authority", "bracket-pair-with-inner-open-file", FILE_POLICY, "file://[a[b]/x",
+     "malformed", "file"),
+    ("authority", "balanced-brackets-not-leading", DEFAULT, "https://ex[a]mple.com/",
+     "malformed", "https"),
+    ("authority", "nfkc-fullwidth-colon-in-host", DEFAULT, "https://ex\uff1ample.com/",
+     "malformed", "https"),
+    ("authority", "nfkc-fullwidth-question-in-host", DEFAULT, "https://ex\uff1fmple.com/",
+     "malformed", "https"),
+    ("authority", "nfkc-fullwidth-hash-in-host", DEFAULT, "https://ex\uff03mple.com/",
+     "malformed", "https"),
 ]
 
-# Known production divergences from the reference. Each is an expectedFailure test.
+# Known production divergences from the reference. D* rows are fixed and asserted as
+# normal tests; M* rows are expectedFailure tests.
 # Fields: id, severity, policy, uri, reference reason, production location.
 # severity "security": the gate allows a URI the reference refuses (fail-open).
 # severity "minor": both refuse; only the reason code differs from the reference.
@@ -788,7 +802,7 @@ class SafeUriOpenGateMatrixTests(unittest.TestCase):
 
 
 class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
-    """Each expectedFailure is one production divergence from the reference.
+    """One test per production divergence from the reference (D*: fixed; M*: expectedFailure).
 
     Minimal repro for every method: SafeUriOpen::validate(QString(uri)).allowed == true
     (or, for M1 and M3, a refusal whose reason differs from the reference).
@@ -808,43 +822,33 @@ class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
         self.assertEqual(got.reason, ref_reason, "%s (%s): reason code differs"
                          % (defect_id, location))
 
-    @unittest.expectedFailure
     def test_D1a_second_colon_in_host_with_valid_port(self):
         self._assert_refused_as_reference("D1a")
 
-    @unittest.expectedFailure
     def test_D1b_empty_port_after_second_colon(self):
         self._assert_refused_as_reference("D1b")
 
-    @unittest.expectedFailure
     def test_D1c_several_colons_in_host(self):
         self._assert_refused_as_reference("D1c")
 
-    @unittest.expectedFailure
     def test_D1d_several_colons_in_file_authority(self):
         self._assert_refused_as_reference("D1d")
 
-    @unittest.expectedFailure
     def test_D2_unbracketed_ipv6_literal(self):
         self._assert_refused_as_reference("D2")
 
-    @unittest.expectedFailure
     def test_D3a_stray_open_bracket_in_host(self):
         self._assert_refused_as_reference("D3a")
 
-    @unittest.expectedFailure
     def test_D3b_stray_close_bracket_in_host(self):
         self._assert_refused_as_reference("D3b")
 
-    @unittest.expectedFailure
     def test_D4a_nfkc_fullwidth_commercial_at_in_host(self):
         self._assert_refused_as_reference("D4a")
 
-    @unittest.expectedFailure
     def test_D4b_nfkc_fullwidth_solidus_in_host(self):
         self._assert_refused_as_reference("D4b")
 
-    @unittest.expectedFailure
     def test_D4c_nfkc_letterlike_symbol_expands_to_slash_in_host(self):
         self._assert_refused_as_reference("D4c")
 

@@ -91,6 +91,33 @@ bool validPort(const QString &text) {
     return ok && port >= 0 && port <= 65535;
 }
 
+// The reference (urllib.parse.urlsplit) allows brackets only as one "[...]" literal at the
+// start of the authority. Any other '[' or ']' is malformed.
+bool hasStrayBracket(const QString &authority) {
+    if (!authority.startsWith(u'['))
+        return authority.contains(u'[') || authority.contains(u']');
+    const qsizetype close = authority.indexOf(u']');
+    return close < 0 || authority.mid(1, close - 1).contains(u'[');
+}
+
+// urlsplit refuses a netloc whose NFKC form gains one of "/?#@:" once the ASCII "@:#?" are
+// ignored, e.g. fullwidth U+FF20 or U+2100 in a host. Refuse the same set.
+bool nfkcCreatesDelimiter(const QString &authority) {
+    QString stripped;
+    for (const QChar ch : authority) {
+        if (ch != u'@' && ch != u':' && ch != u'#' && ch != u'?')
+            stripped.append(ch);
+    }
+    const QString folded = stripped.normalized(QString::NormalizationForm_KC);
+    if (folded == stripped)
+        return false;
+    for (const QChar ch : folded) {
+        if (ch == u'/' || ch == u'?' || ch == u'#' || ch == u'@' || ch == u':')
+            return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 QSet<QString> SafeUriOpen::defaultAllowedSchemes() {
@@ -151,6 +178,9 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
     if (queryStart >= 0)
         path = path.left(queryStart);
 
+    // Checked before userinfo, as the reference's urlsplit() does.
+    if (hasStrayBracket(authority) || nfkcCreatesDelimiter(authority))
+        return deny(scheme, "malformed");
     if (authority.contains(u'@'))
         return deny(scheme, "credentials");
 
@@ -169,7 +199,9 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
             portText = tail.mid(1);
         }
     } else {
-        const qsizetype c = host.lastIndexOf(u':');
+        // The port starts at the first colon. A second colon leaves port text that validPort
+        // refuses, as the reference's urlsplit().port does.
+        const qsizetype c = host.indexOf(u':');
         if (c >= 0) {
             portText = host.mid(c + 1);
             host = host.left(c);

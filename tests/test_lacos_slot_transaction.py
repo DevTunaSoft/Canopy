@@ -6,8 +6,10 @@ digest, interrupted staging, rollback, concurrency and tamper/unsafe inputs.
 """
 from __future__ import annotations
 
+import errno
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -15,6 +17,40 @@ from pathlib import Path
 from unittest import mock
 
 from canopy_features.atomic_updates import slot_transaction as st
+
+
+class _FailingWriter:
+    """File proxy that injects one OS error at the real write call."""
+
+    def __init__(self, handle, error):
+        self._handle = handle
+        self._error = error
+
+    def __enter__(self):
+        self._handle.__enter__()
+        return self
+
+    def __exit__(self, *args):
+        return self._handle.__exit__(*args)
+
+    def write(self, payload):
+        raise self._error
+
+    def __getattr__(self, name):
+        return getattr(self._handle, name)
+
+
+def _fault_world(base, payload):
+    root = Path(base) / "root"
+    root.mkdir()
+    source = Path(base) / "source"
+    source.mkdir()
+    (source / "app.txt").write_bytes(payload)
+    digest = st.digest_source(source)
+    transaction = st.SlotTransaction(root)
+    if not transaction.stage(source, "slot-a", digest).ok:
+        raise AssertionError("fault world could not stage its fixture")
+    return root, source, digest, transaction
 
 
 class SlotTransactionTests(unittest.TestCase):
@@ -278,6 +314,151 @@ class SlotTransactionTests(unittest.TestCase):
             transaction.stage(self.source, "slot-b", digest)
         self.assertEqual(caught.exception.reason, st.STATE_MISMATCH)
         self.assertEqual((self.root / st.MARKER_NAME).read_bytes(), before)
+
+    def test_write_and_replace_failures_preserve_complete_old_document(self):
+        target = self.root / "durable.json"
+        target.write_bytes(b"old-document")
+        for error_number in (errno.ENOSPC, errno.EIO):
+            for boundary in ("file_fsync", "replace"):
+                with self.subTest(error=error_number, boundary=boundary):
+                    error = OSError(error_number, os.strerror(error_number))
+                    if boundary == "file_fsync":
+                        patcher = mock.patch.object(st.os, "fsync", side_effect=error)
+                    else:
+                        patcher = mock.patch.object(st.os, "replace", side_effect=error)
+                    with patcher, self.assertRaises(OSError):
+                        st._atomic_write(target, b"new-document")
+                    self.assertEqual(target.read_bytes(), b"old-document")
+                    self.assertEqual(sorted(path.name for path in self.root.iterdir()),
+                                     ["durable.json"])
+
+    def test_atomic_temp_write_enospc_and_eio_preserves_old_document(self):
+        target = self.root / "durable.json"
+        target.write_bytes(b"old-document")
+        original_fdopen = st.os.fdopen
+        for error_number in (errno.ENOSPC, errno.EIO):
+            with self.subTest(error=error_number):
+                error = OSError(error_number, os.strerror(error_number))
+
+                def injected_fdopen(descriptor, mode):
+                    return _FailingWriter(original_fdopen(descriptor, mode), error)
+
+                with mock.patch.object(st.os, "fdopen", injected_fdopen):
+                    with self.assertRaises(OSError):
+                        st._atomic_write(target, b"new-document")
+                self.assertEqual(target.read_bytes(), b"old-document")
+                self.assertEqual(sorted(path.name for path in self.root.iterdir()),
+                                 ["durable.json"])
+
+    def test_staging_write_enospc_and_eio_aborts_without_pointer(self):
+        original_open = Path.open
+        for error_number in (errno.ENOSPC, errno.EIO):
+            with self.subTest(error=error_number):
+                digest = self.write_source({"app.txt": b"cannot persist"})
+                error = OSError(error_number, os.strerror(error_number))
+
+                def injected_open(path, *args, **kwargs):
+                    handle = original_open(path, *args, **kwargs)
+                    if path.is_relative_to(self.root / st.STAGING_DIR) and args and args[0] == "wb":
+                        return _FailingWriter(handle, error)
+                    return handle
+
+                with mock.patch.object(Path, "open", injected_open):
+                    result = self.txn().stage(self.source, "slot-a", digest)
+                self.assertFalse(result.ok)
+                self.assertEqual(result.state, st.STATE_ABORTED)
+                self.assertEqual(result.reasons, (st.UNSAFE_FILE,))
+                self.assertIsNone(self.pointer())
+                self.assertEqual(list((self.root / st.STAGING_DIR).iterdir()), [])
+                self.assertEqual(self.marker()["state"], st.STATE_ABORTED)
+                for child in self.source.iterdir():
+                    child.unlink()
+
+    def test_staging_fsync_enospc_and_eio_aborts_without_pointer(self):
+        original_open = Path.open
+        original_fsync = st.os.fsync
+        for error_number in (errno.ENOSPC, errno.EIO):
+            with self.subTest(error=error_number):
+                digest = self.write_source({"app.txt": b"cannot sync"})
+                error = OSError(error_number, os.strerror(error_number))
+                staged_fd = None
+
+                def injected_open(path, *args, **kwargs):
+                    nonlocal staged_fd
+                    handle = original_open(path, *args, **kwargs)
+                    if path.is_relative_to(self.root / st.STAGING_DIR) and args and args[0] == "wb":
+                        staged_fd = handle.fileno()
+                    return handle
+
+                def injected_fsync(descriptor):
+                    if descriptor == staged_fd:
+                        raise error
+                    return original_fsync(descriptor)
+
+                with mock.patch.object(Path, "open", injected_open), \
+                        mock.patch.object(st.os, "fsync", injected_fsync):
+                    result = self.txn().stage(self.source, "slot-a", digest)
+                self.assertFalse(result.ok)
+                self.assertEqual(result.state, st.STATE_ABORTED)
+                self.assertEqual(result.reasons, (st.UNSAFE_FILE,))
+                self.assertIsNone(self.pointer())
+                self.assertEqual(list((self.root / st.STAGING_DIR).iterdir()), [])
+                self.assertEqual(self.marker()["state"], st.STATE_ABORTED)
+                for child in self.source.iterdir():
+                    child.unlink()
+
+    def test_activation_rename_enospc_and_eio_keeps_staged_slot(self):
+        for error_number in (errno.ENOSPC, errno.EIO):
+            with self.subTest(error=error_number):
+                with tempfile.TemporaryDirectory() as base:
+                    root, _source, digest, transaction = _fault_world(
+                        base, b"rename boundary")
+                    staged = root / st.STAGING_DIR / f"slot-a-{digest[:12]}"
+                    target = root / st.DEPLOYMENTS_DIR / "slot-a"
+                    original_replace = st.os.replace
+
+                    def injected_replace(source, destination):
+                        if Path(source) == staged and Path(destination) == target:
+                            raise OSError(error_number, os.strerror(error_number))
+                        return original_replace(source, destination)
+
+                    with mock.patch.object(st.os, "replace", injected_replace):
+                        with self.assertRaises(st.SlotTransactionError) as caught:
+                            transaction.activate()
+                    self.assertEqual(caught.exception.reason, st.UNSAFE_ROOT)
+                    self.assertEqual((staged / "app.txt").read_bytes(), b"rename boundary")
+                    self.assertFalse(target.exists())
+                    self.assertFalse((root / st.POINTER_NAME).exists())
+                    self.assertEqual(
+                        json.loads((root / st.MARKER_NAME).read_bytes())["state"],
+                        st.STATE_STAGED)
+
+    def test_pointer_replace_enospc_and_eio_reverts_directory_rename(self):
+        for error_number in (errno.ENOSPC, errno.EIO):
+            with self.subTest(error=error_number):
+                with tempfile.TemporaryDirectory() as base:
+                    root, _source, digest, transaction = _fault_world(
+                        base, b"pointer boundary")
+                    staged = root / st.STAGING_DIR / f"slot-a-{digest[:12]}"
+                    target = root / st.DEPLOYMENTS_DIR / "slot-a"
+                    original_replace = st.os.replace
+
+                    def injected_replace(source, destination):
+                        if Path(destination) == root / st.POINTER_NAME:
+                            raise OSError(error_number, os.strerror(error_number))
+                        return original_replace(source, destination)
+
+                    with mock.patch.object(st.os, "replace", injected_replace):
+                        result = transaction.activate()
+                    self.assertFalse(result.ok)
+                    self.assertEqual(result.state, st.STATE_ABORTED)
+                    self.assertEqual(result.reasons, (st.ACTIVATION_FAILED,))
+                    self.assertFalse((root / st.POINTER_NAME).exists())
+                    self.assertFalse(target.exists())
+                    self.assertEqual((staged / "app.txt").read_bytes(), b"pointer boundary")
+                    self.assertEqual(
+                        json.loads((root / st.MARKER_NAME).read_bytes())["state"],
+                        st.STATE_ABORTED)
 
     def test_cli_runs_full_lifecycle_and_reports_blocked_inputs(self):
         digest = self.write_source({"app.txt": b"cli payload"})

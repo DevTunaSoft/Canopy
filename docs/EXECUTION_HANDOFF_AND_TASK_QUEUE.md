@@ -79,6 +79,8 @@ Record PR number, title, base, head SHA, changed paths, latest CI, disposition, 
 
 The earlier c100 batch PRs #811–#820 were described as consolidated into #821, with #819 being a separate authority-document PR. Verify live status and successor coverage during triage; do not rely only on historical PR descriptions.
 
+**Named PR holds #151, #278 and #279 are preserved.** Do not merge #151 or #278 into main or override their specific holds (see AGENTS.md). Live state at write time: #151 draft, open, merge state DIRTY, head `aa953af8`; #278 draft, open, merge state DIRTY, head `dea0c4af`; #279 draft, open, merge state BEHIND, head `17bb473e`.
+
 ## 4. Priority execution queue
 
 Do these in order. Do not start a lower-priority item if it would undermine or duplicate a higher-priority one.

@@ -651,10 +651,26 @@ private slots:
 #endif
     }
 
-    // Review G4: any other open failure is not evidence of a live owner.
-    void pidAliveAfterOpenErrorInvalidParameterIsNotAlive() {
+    // OpenProcess documents ERROR_INVALID_PARAMETER for PID 0, and the native
+    // process-open contract identifies an invalid client ID separately from
+    // resource failures. PID 0 is rejected before OpenProcess here; an invalid
+    // parameter result for this call therefore means the recorded PID is invalid.
+    void pidAliveAfterOpenErrorInvalidParameterMeansDead() {
 #if defined(Q_OS_WIN)
         QVERIFY(!pidAliveAfterOpenError(ERROR_INVALID_PARAMETER));
+        QCOMPARE(pidLiveness(1), PidLiveness::Dead);  // rejected before OpenProcess
+#else
+        QSKIP("Windows-only: OpenProcess error classification");
+#endif
+    }
+
+    // Resource and transient failures do not prove that the recorded PID exited.
+    void pidAliveAfterOpenErrorResourceAndTransientAreUnverified() {
+#if defined(Q_OS_WIN)
+        const DWORD indeterminateErrors[] = {ERROR_NOT_ENOUGH_MEMORY, ERROR_BUSY,
+                                             ERROR_TOO_MANY_OPEN_FILES};
+        for (const DWORD error : indeterminateErrors)
+            QVERIFY2(pidAliveAfterOpenError(error), "indeterminate OpenProcess error was dead");
 #else
         QSKIP("Windows-only: OpenProcess error classification");
 #endif
@@ -737,7 +753,8 @@ private slots:
         const QString &reason = decision.reason;
         QVERIFY2(reason.contains(QStringLiteral("holder PID 4 could not be verified")),
                  qPrintable(reason));
-        QVERIFY2(reason.contains(QStringLiteral("access denied")), qPrintable(reason));
+        QVERIFY2(reason.contains(QStringLiteral("process open failed for an indeterminate reason")),
+                 qPrintable(reason));
         QVERIFY2(reason.contains(lockPath()), qPrintable(reason));
         QVERIFY2(reason.contains(QStringLiteral("delete the lock file")), qPrintable(reason));
         QVERIFY2(reason.contains(QStringLiteral("CANOPY_SINGLE_INSTANCE_LOCK")), qPrintable(reason));

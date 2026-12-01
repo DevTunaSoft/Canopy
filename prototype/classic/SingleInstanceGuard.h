@@ -63,14 +63,13 @@ struct Decision {
     const char *name() const;
 };
 
-// Liveness of the process a lock record names. Alive: the OS confirmed the
-// process is running. AliveUnverified: the process exists but this user cannot
-// query it (Windows ERROR_ACCESS_DENIED, POSIX EPERM), so it is treated as a
-// live owner and the refusal says the holder could not be verified (review G1).
-// Dead: no such process, or it has exited. Windows reads the process handle's
-// signalled state, not its exit code, because 259 (STILL_ACTIVE) is also a valid
-// exit code. Pids < 2 or outside the platform range are Dead without any system
-// call.
+// PID-liveness results. Windows classifies all OpenProcess errors as
+// AliveUnverified unless the PID was rejected by the guard's range check before
+// OpenProcess; the documented ERROR_INVALID_PARAMETER case is PID 0, which is
+// invalid here. POSIX uses AliveUnverified for EPERM. Dead means the PID is
+// outside the accepted range, POSIX found no such process, or Windows opened a
+// signalled process handle. Windows uses the handle's signalled state rather
+// than its exit code because STILL_ACTIVE (259) is also a valid exit code.
 enum class PidLiveness { Dead, Alive, AliveUnverified };
 PidLiveness pidLiveness(qint64 pid);
 
@@ -78,14 +77,13 @@ PidLiveness pidLiveness(qint64 pid);
 bool pidIsAlive(qint64 pid);
 
 #if defined(Q_OS_WIN)
-// Windows: classifies a failed OpenProcess. ERROR_ACCESS_DENIED means the
-// process exists but this user cannot open it (elevation mismatch, protected
-// process), so it is alive and must not be taken over. Any other error means
-// no live process.
-// Accepted (review G1): a stale lock whose PID was reused by such a process
-// refuses launch. The refusal says the holder PID could not be verified (access
-// denied), names the lock file and gives both recovery steps: delete the lock
-// file, or point CANOPY_SINGLE_INSTANCE_LOCK at another path.
+// Windows: a failed OpenProcess is alive/unverified except when it returns
+// ERROR_INVALID_PARAMETER for the validated PID/access arguments, which denotes
+// an invalid process ID. The API explicitly documents that code for PID 0, but
+// PIDs below 2 are rejected before the call. Resource/transient errors are not
+// proof of absence and must not permit lock takeover.
+// This helper reports whether a failed open may still represent a live owner.
+// Pids < 2 or outside the platform range are Dead without any system call.
 bool pidAliveAfterOpenError(unsigned long lastError);
 #endif
 

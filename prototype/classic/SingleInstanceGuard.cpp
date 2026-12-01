@@ -303,7 +303,12 @@ const char *Decision::name() const {
 
 #if defined(Q_OS_WIN)
 bool pidAliveAfterOpenError(unsigned long lastError) {
-    return lastError == ERROR_ACCESS_DENIED;
+    // pidLiveness calls OpenProcess only after validating the PID range and uses
+    // a fixed, documented access mask. ERROR_INVALID_PARAMETER is therefore the
+    // invalid-process-ID result (the API explicitly documents it for PID 0,
+    // already rejected above); every other failure is indeterminate and must
+    // fail closed as AliveUnverified.
+    return lastError != ERROR_INVALID_PARAMETER;
 }
 #endif
 
@@ -486,8 +491,9 @@ Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy p
         }
         if (holder == PidLiveness::AliveUnverified)
             return Decision{Status::CompetingInstance, pid, existing.pid,
-                            QStringLiteral("holder PID %1 could not be verified: access denied. "
-                                           "To recover, delete the lock file %2, or set "
+                            QStringLiteral("holder PID %1 could not be verified: the process open "
+                                           "failed for an indeterminate reason. To recover, delete "
+                                           "the lock file %2, or set "
                                            "CANOPY_SINGLE_INSTANCE_LOCK to another path.")
                                 .arg(existing.pid)
                                 .arg(m_lockPath)};

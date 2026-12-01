@@ -5,6 +5,7 @@ one-host shared-core ownership and the synthetic switch ledger are checked
 without loading QML or touching a desktop session.
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,27 @@ from tools.check_shell_pack import (
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "tools" / "shell_packs"
-BASE = "ec910d7a"
+# Classic identity fork point, computed at runtime (see fork_point). No commit
+# SHA is hard-coded. PR 822 targets FORK_BASE_BRANCH.
+#
+# Why the merge-base with the PR's base branch:
+# * The previous fixed base, ec910d7a, has 169 integration commits after it, 14
+#   of which change the classic paths. Diffing from it reported integration's
+#   changes as this branch's, so a full clone failed. A depth-1 CI checkout did
+#   not have ec910d7a, so the check skipped its history part and passed.
+# * merge-base is the last point where the branch and its base agreed, so the
+#   diff covers only this branch's own changes to the classic paths.
+# * "Parent of the first commit" is ambiguous once the branch has merge commits,
+#   and it still needs the base ref.
+#
+# Scope: the history check runs for local runs, PRs into FORK_BASE_BRANCH and
+# pushes to it. Other runs (for example PRs into the classic integration branch,
+# where classic changes are expected) skip that part with an explicit reason.
+# In scope, missing history fails with a message that names it. A shallow
+# checkout always fails, because merge-base can return a truncated boundary
+# commit there.
+FORK_BASE_BRANCH = "integration/canopy-plasma6-20261127"
+FORK_BASE_REF = "origin/" + FORK_BASE_BRANCH
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
     "http://", "https://", "dbus", "daemon",
@@ -45,6 +66,48 @@ def definition(**overrides):
     }
     values.update(overrides)
     return m.PackDefinition(**values)
+
+
+def _git(repo, *args):
+    return subprocess.run(
+        ["git", *args], cwd=str(repo), capture_output=True, text=True, timeout=60,
+    )
+
+
+def scope_problem():
+    """Return None when this run must check the fork point, else why it need not."""
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if not event:  # local run, or a CI system without GitHub variables
+        return None
+    if event == "pull_request":
+        target = os.environ.get("GITHUB_BASE_REF", "")
+    else:
+        target = os.environ.get("GITHUB_REF_NAME", "")
+    if target == FORK_BASE_BRANCH:
+        return None
+    return ("out of scope: the classic history check runs for PRs into and pushes to "
+            + FORK_BASE_BRANCH + " (event=" + event
+            + ", target=" + (target or "none") + ")")
+
+
+class MissingHistory(Exception):
+    """The fork point cannot be verified from this checkout's history."""
+
+
+def fork_point(repo=ROOT):
+    """Return the fork-point SHA, or raise MissingHistory naming what is absent."""
+    shallow = _git(repo, "rev-parse", "--is-shallow-repository")
+    if shallow.returncode != 0:
+        raise MissingHistory("not a readable git checkout (" + shallow.stderr.strip() + ")")
+    if shallow.stdout.strip() == "true":
+        raise MissingHistory("this checkout is shallow, so " + FORK_BASE_REF
+                             + " history is incomplete")
+    if _git(repo, "rev-parse", "--verify", "--quiet", FORK_BASE_REF + "^{commit}").returncode:
+        raise MissingHistory(FORK_BASE_REF + " is not present in this checkout")
+    base = _git(repo, "merge-base", "HEAD", FORK_BASE_REF)
+    if base.returncode or not base.stdout.strip():
+        raise MissingHistory("no merge-base between HEAD and " + FORK_BASE_REF)
+    return base.stdout.strip()
 
 
 class InitialShellPackCatalogTests(unittest.TestCase):
@@ -224,21 +287,60 @@ class InitialShellPackCatalogTests(unittest.TestCase):
                 for token in ("alpine", "wallpaper", "tux",
                               "prototype/classic", "persisted_preferences"):
                     self.assertNotIn(token, text, (name, rel, token))
-        # Historical diff is supporting evidence only: shallow CI checkouts
-        # may not carry the base commit, so absence degrades to source checks.
-        probe = subprocess.run(
-            ["git", "cat-file", "-e", BASE + "^{commit}"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-        )
-        if probe.returncode == 0:
-            changed = subprocess.run(
-                ["git", "diff", "--name-only", BASE, "HEAD", "--",
-                 "prototype/classic", "docs/CLASSIC*",
-                 "canopy_features/settings/persisted_preferences.py"],
-                cwd=str(ROOT), capture_output=True, text=True, timeout=60,
+        # Historical diff: the classic surfaces must not change between this
+        # branch's fork point and HEAD. Out of scope skips with a reason; in
+        # scope, missing history fails. Nothing passes or skips silently.
+        out_of_scope = scope_problem()
+        if out_of_scope is not None:
+            self.skipTest(out_of_scope)
+        try:
+            fork = fork_point()
+        except MissingHistory as exc:
+            self.fail(
+                "missing git history for the classic identity check: " + str(exc)
+                + ". Fetch full history (CI: actions/checkout with fetch-depth: 0;"
+                " locally: git fetch --unshallow, then git fetch origin +refs/heads/"
+                + FORK_BASE_BRANCH + ":refs/remotes/origin/" + FORK_BASE_BRANCH
+                + ") and re-run."
             )
-            self.assertEqual(changed.returncode, 0, changed.stderr)
-            self.assertEqual(changed.stdout.strip(), "")
+        changed = _git(
+            ROOT, "diff", "--name-only", fork, "HEAD", "--",
+            "prototype/classic", "docs/CLASSIC*",
+            "canopy_features/settings/persisted_preferences.py",
+        )
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        self.assertEqual(
+            changed.stdout.strip(), "",
+            "classic identity changed since fork point " + fork[:12]
+            + ":\n" + changed.stdout,
+        )
+
+
+class ForkPointFailsClosedTests(unittest.TestCase):
+    """A shallow checkout must fail with a named reason, never pass silently."""
+
+    def test_shallow_checkout_reports_missing_history(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            source = Path(temp) / "source"
+            clone = Path(temp) / "clone"
+            source.mkdir()
+            ident = ("-c", "user.name=fork-point-test",
+                     "-c", "user.email=fork-point-test@example.invalid")
+            _git(source, "init", "-q")
+            for text in ("one\n", "two\n"):
+                (source / "f.txt").write_text(text, encoding="utf-8")
+                _git(source, "add", "f.txt")
+                _git(source, *ident, "commit", "-q", "-m", text.strip())
+            made = subprocess.run(
+                ["git", "clone", "-q", "--depth", "1", "--no-local",
+                 str(source), str(clone)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(made.returncode, 0, made.stderr)
+            with self.assertRaises(MissingHistory) as raised:
+                fork_point(clone)
+            self.assertIn("shallow", str(raised.exception))
+            self.assertIn(FORK_BASE_REF, str(raised.exception))
 
 
 if __name__ == "__main__":

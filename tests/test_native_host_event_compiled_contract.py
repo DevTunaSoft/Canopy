@@ -12,6 +12,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.cmake_target_membership import (
+    REQUIRED_CLASSIC_SOURCES, classic_target_membership)
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 HEADER = CLASSIC / "NativeHostEventContract.h"
@@ -132,14 +135,11 @@ class CompiledBoundaryWiringTests(unittest.TestCase):
     def test_compiled_source_is_added_without_editing_qml_or_assets(self):
         self.assertTrue(HEADER.is_file())
         self.assertTrue(SOURCE.is_file())
+        members, commands = classic_target_membership()
+        self.assertIn("target_sources", commands)
+        self.assertEqual(sorted(set(REQUIRED_CLASSIC_SOURCES) - members), [],
+                         "not members of canopy-classic-spike")
         cmake = CMAKE.read_text(encoding="utf-8")
-        self.assertIn("qt_add_executable(canopy-classic-spike main.cpp "
-                      "LauncherModel.cpp LauncherModel.h WindowActivationState.cpp "
-                      "WindowActivationState.h "
-                      "RoundedDockIconProvider.cpp RoundedDockIconProvider.h "
-                      "SystemAppLauncher.cpp SystemAppLauncher.h)", cmake)
-        self.assertIn("NativeHostEventSource.cpp", cmake)
-        self.assertIn("NativeHostEventContract.h", cmake)
         self.assertNotIn("QML_FILES NativeHostEvent", cmake)
 
     def test_main_wires_the_opt_in_source_and_one_shot_adapter(self):

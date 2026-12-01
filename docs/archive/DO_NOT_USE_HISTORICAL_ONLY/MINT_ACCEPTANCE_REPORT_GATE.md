@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document records a superseded desktop target (Linux Mint/Cinnamon), old acceptance criteria, and/or point-in-time evidence. It is retained for historical traceability only. Do not use it for implementation, architecture, testing, packaging, compatibility, acceptance, deployment, or agent assignments. The active target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Read-only Linux Mint Classic Qt evidence gate
 
 This independent, dependency-free Python tool checks existing screenshot

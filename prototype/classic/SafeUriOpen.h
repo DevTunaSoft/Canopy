@@ -8,6 +8,9 @@
 // Reason codes match the Python module. Deliberate difference: an invalid policy
 // set is refused with reason "invalid_policy" instead of raising, because C++
 // callers have no exception boundary at this call site.
+// Host rule for the URI's own authority: bracketed IPv6 literals contain only hex
+// digits, ':' and '.'. RFC 6874 zone IDs and IPvFuture literals are refused as
+// invalid_host (S6 decision, fail closed); plain bracketed IPv6 stays allowed.
 class SafeUriOpen final {
 public:
     struct Decision {

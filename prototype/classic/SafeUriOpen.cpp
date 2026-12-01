@@ -172,6 +172,14 @@ bool validHostName(const QString &h) {
 }
 
 // Bracketed IPv6 literal content: hex digits, ':' and '.' (IPv4-mapped form).
+// S6 accepted decision, fail closed. Applies to the URI's own authority only.
+// An RFC 6874 zone ID ("%25eth0") and an RFC 3986 IPvFuture literal ("v1.x")
+// contain a character outside this set, so both are refused as invalid_host.
+// A zone ID selects a local interface, which an untrusted URI has no reason to
+// choose, and the WHATWG URL standard omits zone-ID support. IPvFuture is
+// reserved syntax that browsers do not resolve. Plain bracketed IPv6 stays
+// allowed. This is a character-set check, not an RFC 4291 address parse.
+// Do not widen the set without a new review; SafeUriOpenTest pins both sides.
 bool validIpLiteral(const QString &h) {
     for (const QChar ch : h) {
         const ushort u = ch.unicode();

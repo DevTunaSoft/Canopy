@@ -11,12 +11,22 @@ Every path is resolved with the package's ``safe_path`` (symlinks in *any*
 existing component are refused) and every durable document is re-parsed and
 re-hashed before use. A missing, changed or untrusted artifact downgrades the
 result to REFUSE; no partial snapshot is ever published.
+
+Mutating APIs (``create``, ``restore``, ``prune``, ``abort_interrupted``) and
+mutating CLI commands (``create``, ``restore``, ``prune``) hold one O_EXCL lock
+file, ``.snapshot_executor.lock``, at the store root. While it is held they
+return BLOCKED without writing a byte. Read-only entry points (``list``,
+``verify``, ``in_progress``) ignore the lock. Only ``recover_lock`` clears a
+stale lock, and only when it is given the exact owner nonce recorded in that
+lock file.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
+import secrets
 import shutil
 import stat
 import sys
@@ -27,6 +37,7 @@ from typing import Any, Dict, Iterable, Optional, Tuple
 
 from .checkpoint import CheckpointJournal
 from .contract import (
+    BLOCKED,
     DEPLOYMENT_CHANGED,
     INTEGRITY_FAILED,
     MAX_DOC_BYTES,
@@ -77,6 +88,9 @@ FILES_DIR = "files"
 MANIFEST_NAME = "snapshot.json"
 MANIFEST_DIGEST_NAME = "snapshot.json.sha256"
 IN_PROGRESS_PREFIX = ".in_progress-"
+LOCK_NAME = ".snapshot_executor.lock"
+LOCK_OWNER = "snapshot-executor"
+LOCK_KEYS = frozenset({"schema", "owner", "nonce"})
 
 DEFAULT_MAX_SNAPSHOTS = 4
 MAX_SNAPSHOTS = 16
@@ -89,9 +103,13 @@ MANIFEST_INVALID = "MANIFEST_INVALID"
 COPY_FAILED = "COPY_FAILED"
 WRITE_FAILED = "WRITE_FAILED"
 RETENTION_BLOCKED = "RETENTION_BLOCKED"
+CONCURRENT_OWNER = "concurrent-snapshot-owner"
+STALE_NONCE = "stale-owner-nonce"
+LOCK_UNAVAILABLE = "snapshot-lock-unavailable"
 
 _CHUNK = 64 * 1024
 _HEX = frozenset("0123456789abcdef")
+_NONCE_RE = re.compile(r"nonce-[0-9a-f]{32}\Z")
 
 
 def _is_digest(value: Any) -> bool:
@@ -180,6 +198,53 @@ def _copy_file_into(source: Path, destination: Path, entry_sha: str,
     copied = hash_file(destination, max_bytes=max_bytes)
     if copied.status != OK or copied.sha256 != entry_sha:
         raise BackupRecoveryError("copied bytes do not match the manifest digest")
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Best-effort directory fsync so a created or removed lock name is durable."""
+    try:
+        descriptor = os.open(
+            str(directory), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
+def _lock_nonce(raw: bytes) -> Optional[str]:
+    """Return the nonce of one canonical snapshot-lock document, else None."""
+    try:
+        document = parse_bounded_document(raw)
+        if (type(document) is not dict or set(document) != LOCK_KEYS
+                or canonical_bytes(document) != raw
+                or type(document["schema"]) is not int
+                or document["schema"] != SCHEMA
+                or document["owner"] != LOCK_OWNER
+                or type(document["nonce"]) is not str
+                or _NONCE_RE.fullmatch(document["nonce"]) is None):
+            return None
+    except (BackupRecoveryError, RecursionError, UnicodeError, ValueError,
+            TypeError):
+        return None
+    return document["nonce"]
+
+
+def _read_lock_nonce(path: Path) -> Optional[str]:
+    """Read at most one bounded lock document; never follow a symlink."""
+    if path.is_symlink():
+        return None
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(MAX_DOC_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > MAX_DOC_BYTES:
+        return None
+    return _lock_nonce(raw)
 
 
 @dataclass(frozen=True)
@@ -301,6 +366,7 @@ class SnapshotExecutor:
     def __init__(self, store_root: Any, source_root: Any = None, *,
                  max_snapshots: int = DEFAULT_MAX_SNAPSHOTS):
         self._store = _require_directory(store_root, "snapshot store root")
+        self._lock = self._store / LOCK_NAME
         self._source = (None if source_root is None else
                         _require_directory(source_root, "snapshot source root"))
         self._limit = _valid_limit(max_snapshots)
@@ -332,6 +398,21 @@ class SnapshotExecutor:
             raise BackupRecoveryError("rollback view must be a RollbackCheckpointView")
         if self._source is None:
             raise BackupRecoveryError("snapshot store has no source root")
+        owner, refusal = self._acquire_writer()
+        if owner is None:
+            return SnapshotResult(BLOCKED, snapshot_id, bound_reasons((refusal,)))
+        try:
+            return self._create_locked(snapshot_id, plan, provenance,
+                                       current_deployment_id, rollback_view,
+                                       max_bytes)
+        finally:
+            self._release_writer(owner)
+
+    def _create_locked(self, snapshot_id: str, plan: BackupPlan,
+                       provenance: ProvenanceRecord, current_deployment_id: str,
+                       rollback_view: Optional[RollbackCheckpointView],
+                       max_bytes: int) -> SnapshotResult:
+        """Body of create(); the caller must already hold the store lock."""
         if (plan.deployment_id != current_deployment_id
                 or provenance.deployment_id != current_deployment_id):
             return SnapshotResult(REFUSE, snapshot_id,
@@ -389,7 +470,7 @@ class SnapshotExecutor:
             return SnapshotResult(FAILED, snapshot_id,
                                   bound_reasons((code,)))
 
-        pruned = self.prune()
+        pruned = self._prune_locked(self._limit)
         reasons = () if pruned.ok else pruned.reasons
         return SnapshotResult(OK if not reasons else pruned.status,
                               snapshot_id, reasons, pruned.pruned)
@@ -426,6 +507,24 @@ class SnapshotExecutor:
                 rollback_view, RollbackCheckpointView):
             raise BackupRecoveryError("rollback view must be a RollbackCheckpointView")
 
+        owner, refusal = self._acquire_writer()
+        if owner is None:
+            return RestoreOutcome(BLOCKED, snapshot_id, None, (), (),
+                                  bound_reasons((refusal,)))
+        try:
+            return self._restore_locked(snapshot_id, target_root,
+                                        current_deployment_id, existing_targets,
+                                        acked_targets, rollback_view, max_bytes)
+        finally:
+            self._release_writer(owner)
+
+    def _restore_locked(self, snapshot_id: str, target_root: str,
+                        current_deployment_id: str,
+                        existing_targets: Iterable[str],
+                        acked_targets: Iterable[str],
+                        rollback_view: Optional[RollbackCheckpointView],
+                        max_bytes: int) -> RestoreOutcome:
+        """Body of restore(); the caller must already hold the store lock."""
         checked = self.verify(snapshot_id, max_bytes=max_bytes)
         if not checked.verified:
             reasons = tuple(dict.fromkeys(checked.reasons + (INTEGRITY_FAILED,)))
@@ -504,6 +603,16 @@ class SnapshotExecutor:
     def prune(self, max_snapshots: Optional[int] = None) -> SnapshotResult:
         """Delete oldest verified snapshots beyond the retention bound."""
         limit = self._limit if max_snapshots is None else _valid_limit(max_snapshots)
+        owner, refusal = self._acquire_writer()
+        if owner is None:
+            return SnapshotResult(BLOCKED, None, bound_reasons((refusal,)))
+        try:
+            return self._prune_locked(limit)
+        finally:
+            self._release_writer(owner)
+
+    def _prune_locked(self, limit: int) -> SnapshotResult:
+        """Body of prune(); the caller must already hold the store lock."""
         candidates: list = []
         for child in self._bounded_snapshots():
             if not valid_label(child.name):
@@ -537,12 +646,76 @@ class SnapshotExecutor:
         """Discard one incomplete snapshot directory; never touch a sealed one."""
         if not valid_label(snapshot_id):
             raise BackupRecoveryError("invalid snapshot id")
-        staged = self._in_progress_path(snapshot_id)
-        if not staged.is_dir() or staged.is_symlink():
-            return SnapshotResult(REFUSE, snapshot_id,
-                                  bound_reasons((SNAPSHOT_MISSING,)))
-        self._abort(snapshot_id)
-        return SnapshotResult(OK, snapshot_id, ())
+        owner, refusal = self._acquire_writer()
+        if owner is None:
+            return SnapshotResult(BLOCKED, snapshot_id, bound_reasons((refusal,)))
+        try:
+            staged = self._in_progress_path(snapshot_id)
+            if not staged.is_dir() or staged.is_symlink():
+                return SnapshotResult(REFUSE, snapshot_id,
+                                      bound_reasons((SNAPSHOT_MISSING,)))
+            self._abort(snapshot_id)
+            return SnapshotResult(OK, snapshot_id, ())
+        finally:
+            self._release_writer(owner)
+
+    def _acquire_writer(self) -> Tuple[Optional[str], str]:
+        """Create the per-store lock with O_EXCL; never adopt an existing file."""
+        nonce = "nonce-" + secrets.token_hex(16)
+        document = {"schema": SCHEMA, "owner": LOCK_OWNER, "nonce": nonce}
+        payload = canonical_bytes(document)
+        descriptor: Optional[int] = None
+        try:
+            descriptor = os.open(
+                str(self._lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                descriptor = None
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            _fsync_directory(self._store)
+            return nonce, ""
+        except FileExistsError:
+            return None, CONCURRENT_OWNER
+        except OSError:
+            return None, LOCK_UNAVAILABLE
+        finally:
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+
+    def _release_writer(self, owner_nonce: str) -> None:
+        """Release only our own lock; never delete a lock another owner replaced."""
+        if _read_lock_nonce(self._lock) != owner_nonce:
+            return
+        try:
+            self._lock.unlink()
+        except OSError:
+            return
+        _fsync_directory(self._store)
+
+    def recover_lock(self, owner_nonce: Any) -> SnapshotResult:
+        """Supervisor-only: remove a stale store lock using its exact owner nonce.
+
+        This is the only path that clears a lock without owning its writer nonce.
+        It never guesses at liveness: the caller must present the nonce recorded in
+        the lock file. A missing lock is already clear, so that case returns OK.
+        """
+        if type(owner_nonce) is not str or _NONCE_RE.fullmatch(owner_nonce) is None:
+            return SnapshotResult(BLOCKED, None, bound_reasons((STALE_NONCE,)))
+        if not self._lock.exists() and not self._lock.is_symlink():
+            return SnapshotResult(OK, None, ())
+        if _read_lock_nonce(self._lock) != owner_nonce:
+            return SnapshotResult(BLOCKED, None, bound_reasons((STALE_NONCE,)))
+        try:
+            self._lock.unlink()
+        except OSError:
+            return SnapshotResult(BLOCKED, None,
+                                  bound_reasons((LOCK_UNAVAILABLE,)))
+        _fsync_directory(self._store)
+        return SnapshotResult(OK, None, ())
 
     # -- internals ----------------------------------------------------
     def _snapshot_dir(self, snapshot_id: str) -> Path:
@@ -674,7 +847,7 @@ def _load_document(value: Any) -> Any:
 
 
 def main(argv: Optional[Iterable[str]] = None) -> int:
-    """CLI for create/verify/restore/list/prune; all roots are caller-supplied."""
+    """CLI for snapshot operations and explicit stale-lock recovery."""
     parser = argparse.ArgumentParser(prog="lacos-snapshot")
     parser.add_argument("--store", required=True, help="caller-supplied store root")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -700,6 +873,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
     prune = commands.add_parser("prune")
     prune.add_argument("--max-snapshots", type=int, default=DEFAULT_MAX_SNAPSHOTS)
+
+    recover_lock = commands.add_parser("recover-lock")
+    recover_lock.add_argument("--owner-nonce", required=True)
 
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
@@ -729,6 +905,10 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
                        "reasons": list(outcome.reasons)}
         elif args.command == "list":
             payload = {"status": OK, "snapshots": list(SnapshotExecutor(args.store).list())}
+        elif args.command == "recover-lock":
+            recovered = SnapshotExecutor(args.store).recover_lock(args.owner_nonce)
+            payload = {"status": recovered.status,
+                       "reasons": list(recovered.reasons)}
         else:
             pruned = SnapshotExecutor(args.store,
                                       max_snapshots=args.max_snapshots).prune()

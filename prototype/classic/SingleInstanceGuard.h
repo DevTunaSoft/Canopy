@@ -22,9 +22,12 @@
 // privileged operation. The lock file and "<lock>.guard" mutex file are the
 // only state. Cross-implementation races (the Python guard does not take
 // "<lock>.guard") are NOT covered here.
-// Windows: a reparse point at the guard file is refused before and after its
-// open; a reparse point at the lock path is refused before it is read. A
-// junction in a parent directory is not detected (the OS follows it).
+// Windows: a reparse point at the guard file or at the lock path is refused
+// from the opened handle as well as before the open, so a junction or symlink
+// swapped in between is refused. A junction in a parent directory is not
+// detected (the OS follows it). Checking the resolved path against the lexical
+// one would refuse legitimate short-name, subst and redirected-profile setups,
+// so this stays a documented residual (review G5).
 
 #include <QString>
 
@@ -60,37 +63,59 @@ struct Decision {
     const char *name() const;
 };
 
-// Default liveness probe: true only if a process with this PID exists.
-// POSIX: kill(pid, 0) (EPERM counts as alive). Windows: OpenProcess; a
-// denied open (ERROR_ACCESS_DENIED) counts as alive. Pids < 2 or outside the
-// platform range return false without any system call.
+// Liveness of the process a lock record names. Alive: the OS confirmed the
+// process is running. AliveUnverified: the process exists but this user cannot
+// query it (Windows ERROR_ACCESS_DENIED, POSIX EPERM), so it is treated as a
+// live owner and the refusal says the holder could not be verified (review G1).
+// Dead: no such process, or it has exited. Windows reads the process handle's
+// signalled state, not its exit code, because 259 (STILL_ACTIVE) is also a valid
+// exit code. Pids < 2 or outside the platform range are Dead without any system
+// call.
+enum class PidLiveness { Dead, Alive, AliveUnverified };
+PidLiveness pidLiveness(qint64 pid);
+
+// True unless pidLiveness(pid) is Dead.
 bool pidIsAlive(qint64 pid);
 
 #if defined(Q_OS_WIN)
 // Windows: classifies a failed OpenProcess. ERROR_ACCESS_DENIED means the
 // process exists but this user cannot open it (elevation mismatch, protected
-// process), so it is alive and must not be taken over.
+// process), so it is alive and must not be taken over. Any other error means
+// no live process.
 // Accepted (review G1): a stale lock whose PID was reused by such a process
-// refuses launch (reported as another instance running); it is not taken over.
-// Recovery: delete the lock file, or point CANOPY_SINGLE_INSTANCE_LOCK at
-// another path.
+// refuses launch. The refusal says the holder PID could not be verified (access
+// denied), names the lock file and gives both recovery steps: delete the lock
+// file, or point CANOPY_SINGLE_INSTANCE_LOCK at another path.
 bool pidAliveAfterOpenError(unsigned long lastError);
 #endif
 
 // Lock path used by main(): $CANOPY_SINGLE_INSTANCE_LOCK when set and
 // non-empty, else <per-user runtime dir>/canopy-classic-spike.lock. Returns an
 // empty string when no per-user runtime dir exists; the temp dir is never used.
-// Accepted (review G2): an empty result refuses launch (NO_SECURE_LOCK_DIR).
+// Accepted (review G2): an empty result refuses launch (NO_SECURE_LOCK_DIR),
+// and the refusal names XDG_RUNTIME_DIR. With XDG_RUNTIME_DIR unset, Qt's POSIX
+// fallback lies under the temp dir, which is refused by design.
 // Recovery: set XDG_RUNTIME_DIR for the session, or set
 // CANOPY_SINGLE_INSTANCE_LOCK to a per-user path. A per-user home-directory
 // fallback would change the trust model: an owner decision, not made here.
 QString defaultLockPath();
 
+#if defined(Q_OS_WIN)
+// Test seam for review G5 (Windows only). The guard calls the hook with each
+// guard path it is about to open, after its reparse-point check and before the
+// open: the window in which a junction or symlink can be swapped in. Tests use
+// it to swap a file at that exact point. The guard never installs a hook; the
+// default empty hook does nothing.
+using PreOpenHook = std::function<void(const QString &path)>;
+void setPreOpenHookForTesting(PreOpenHook hook);
+#endif
+
 class SingleInstanceGuard {
 public:
     using Probe = std::function<bool(qint64)>;
 
-    // Empty probe selects pidIsAlive().
+    // Empty probe selects pidLiveness(), the OS check. An injected probe answers
+    // alive or dead only, so it never produces the unverified-holder refusal.
     explicit SingleInstanceGuard(QString lockPath, Probe probe = Probe());
 
     // Throws std::invalid_argument for pid <= 0 or an empty owner.
@@ -111,6 +136,7 @@ private:
         QString owner;
     };
 
+    PidLiveness holderLiveness(qint64 pid) const;
     ReadState read(Record &out) const;
     bool write(const Record &record) const;
     QString guardPath() const;

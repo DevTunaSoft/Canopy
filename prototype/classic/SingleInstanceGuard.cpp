@@ -61,6 +61,14 @@ bool grantedStatus(Status status) {
 }
 
 #if defined(Q_OS_WIN)
+// Test seam for review G5, see SingleInstanceGuard.h. Empty unless a test sets it.
+PreOpenHook g_preOpenHook;
+
+void runPreOpenHook(const QString &path) {
+    if (g_preOpenHook)
+        g_preOpenHook(path);
+}
+
 // Opens the guard file read/write, creating it if absent, and refuses it when
 // the handle itself is a reparse point (review G5). FILE_FLAG_OPEN_REPARSE_POINT
 // opens a symlink or junction at the final path component instead of following
@@ -104,6 +112,7 @@ public:
         const DWORD attrs = GetFileAttributesW(wide.c_str());
         if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
             return;
+        runPreOpenHook(path);
         m_fd = openGuardFileNoFollow(wide);
         if (m_fd < 0)
             return;
@@ -178,36 +187,43 @@ enum class Fetch { Absent, Ok, Failed };
 Fetch fetchLockBytes(const QString &path, QByteArray &out) {
 #if defined(Q_OS_WIN)
     const std::wstring wide = path.toStdWString();
-    const DWORD attrs = GetFileAttributesW(wide.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES) {
+    runPreOpenHook(path);
+    // One no-follow open, then every check on the handle. FILE_FLAG_OPEN_REPARSE_POINT
+    // opens a symlink or junction at the final path component instead of following
+    // it, so GetFileInformationByHandle sees the link itself. The earlier code checked
+    // GetFileAttributesW and then opened with _wsopen_s, which follows links, so a
+    // symlink swapped in between was read as the lock (review G5).
+    const HANDLE handle = CreateFileW(wide.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
         const DWORD err = GetLastError();
         return (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) ? Fetch::Absent
                                                                            : Fetch::Failed;
     }
-    if (attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))
-        return Fetch::Failed;
-    int fd = -1;
-    if (_wsopen_s(&fd, wide.c_str(), _O_RDONLY | _O_BINARY, _SH_DENYNO, 0) != 0)
-        return Fetch::Failed;
-    struct _stat64 st{};
-    if (_fstat64(fd, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG) {
-        _close(fd);
+    BY_HANDLE_FILE_INFORMATION info{};
+    const bool regular = GetFileType(handle) == FILE_TYPE_DISK
+                         && GetFileInformationByHandle(handle, &info)
+                         && !(info.dwFileAttributes
+                              & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY));
+    if (!regular) {
+        CloseHandle(handle);
         return Fetch::Failed;
     }
     out.resize(kMaxLockBytes + 1);
     qsizetype total = 0;
     while (total < out.size()) {
-        const int n = _read(fd, out.data() + total,
-                            static_cast<unsigned int>(out.size() - total));
-        if (n < 0) {
-            _close(fd);
+        DWORD got = 0;
+        if (!ReadFile(handle, out.data() + total, static_cast<DWORD>(out.size() - total), &got,
+                      nullptr)) {
+            CloseHandle(handle);
             return Fetch::Failed;
         }
-        if (n == 0)
+        if (got == 0)
             break;
-        total += n;
+        total += static_cast<qsizetype>(got);
     }
-    _close(fd);
+    CloseHandle(handle);
     out.truncate(total);
     return Fetch::Ok;
 #else
@@ -291,29 +307,39 @@ bool pidAliveAfterOpenError(unsigned long lastError) {
 }
 #endif
 
-bool pidIsAlive(qint64 pid) {
+PidLiveness pidLiveness(qint64 pid) {
     // Pids 0 and 1 are never a valid owner record, and values above the
     // platform range would alias onto another process when narrowed.
     if (pid < 2 || pid > kMaxPid)
-        return false;
+        return PidLiveness::Dead;
 #if defined(Q_OS_WIN)
-    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+    // SYNCHRONIZE is required by WaitForSingleObject below.
+    HANDLE handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
                                 static_cast<DWORD>(pid));
     if (handle == nullptr)
-        return pidAliveAfterOpenError(GetLastError());
-    // OpenProcess can still succeed for a terminated process while any handle
-    // to it survives (e.g. a QProcess that has not been destroyed). Only
-    // STILL_ACTIVE means the owner is running; the Python probe lacks this.
-    DWORD exitCode = 0;
-    const bool queried = GetExitCodeProcess(handle, &exitCode) != FALSE;
+        return pidAliveAfterOpenError(GetLastError()) ? PidLiveness::AliveUnverified
+                                                      : PidLiveness::Dead;
+    // The handle is signalled once the process has exited, whatever its exit code.
+    // GetExitCodeProcess cannot make that call: STILL_ACTIVE (259) is also a valid
+    // exit code, so an exited process would read as running. OpenProcess can still
+    // succeed after exit while a handle to the process object survives (e.g. a
+    // QProcess handle that has not been destroyed), which is why the signalled
+    // state is the test. WAIT_TIMEOUT means still running. Any other result is not
+    // proof of exit, so the owner stays alive (fail closed).
+    const DWORD waitResult = WaitForSingleObject(handle, 0);
     CloseHandle(handle);
-    return !queried || exitCode == STILL_ACTIVE;
+    return waitResult == WAIT_OBJECT_0 ? PidLiveness::Dead : PidLiveness::Alive;
 #else
     if (::kill(static_cast<pid_t>(pid), 0) == 0)
-        return true;
-    // EPERM: the process exists but is not signalable, so it is alive.
-    return errno == EPERM;
+        return PidLiveness::Alive;
+    // EPERM: the process exists but this user cannot signal it (another user,
+    // elevated or protected), so it could not be verified (review G1).
+    return errno == EPERM ? PidLiveness::AliveUnverified : PidLiveness::Dead;
 #endif
+}
+
+bool pidIsAlive(qint64 pid) {
+    return pidLiveness(pid) != PidLiveness::Dead;
 }
 
 QString defaultLockPath() {
@@ -327,9 +353,20 @@ QString defaultLockPath() {
     return QDir(dir).filePath(QStringLiteral("canopy-classic-spike.lock"));
 }
 
+#if defined(Q_OS_WIN)
+void setPreOpenHookForTesting(PreOpenHook hook) {
+    g_preOpenHook = std::move(hook);
+}
+#endif
+
 SingleInstanceGuard::SingleInstanceGuard(QString lockPath, Probe probe)
-    : m_lockPath(std::move(lockPath)),
-      m_probe(probe ? std::move(probe) : Probe(&pidIsAlive)) {}
+    : m_lockPath(std::move(lockPath)), m_probe(std::move(probe)) {}
+
+PidLiveness SingleInstanceGuard::holderLiveness(qint64 pid) const {
+    if (!m_probe)
+        return pidLiveness(pid);
+    return m_probe(pid) ? PidLiveness::Alive : PidLiveness::Dead;
+}
 
 QString SingleInstanceGuard::guardPath() const {
     return m_lockPath + QStringLiteral(".guard");
@@ -394,8 +431,17 @@ Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy p
         throw std::invalid_argument("owner must be a non-empty string");
 
     if (m_lockPath.isEmpty())
+#if defined(Q_OS_WIN)
         return Decision{Status::NoSecureDir, pid, -1,
-                        QStringLiteral("no per-user runtime directory; refusing to use a shared temp location")};
+                        QStringLiteral("no usable per-user lock directory; set "
+                                       "CANOPY_SINGLE_INSTANCE_LOCK to a per-user path")};
+#else
+        return Decision{Status::NoSecureDir, pid, -1,
+                        QStringLiteral("no per-user runtime directory: XDG_RUNTIME_DIR is unset "
+                                       "or unusable, so the lock is not placed in a shared temp "
+                                       "location. Set XDG_RUNTIME_DIR, or set "
+                                       "CANOPY_SINGLE_INSTANCE_LOCK to a per-user path")};
+#endif
 
     const Record mine{pid, owner};
     GuardFileLock guardLock(guardPath());
@@ -429,7 +475,8 @@ Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy p
         return Decision{Status::AlreadyOwned, pid, existing.pid,
                         QStringLiteral("lock already records this PID")};
 
-    if (m_probe(existing.pid)) {
+    const PidLiveness holder = holderLiveness(existing.pid);
+    if (holder != PidLiveness::Dead) {
         if (policy == Policy::Always) {
             if (!write(mine))
                 return Decision{Status::InvalidLock, pid, existing.pid,
@@ -437,6 +484,13 @@ Decision SingleInstanceGuard::acquire(qint64 pid, const QString &owner, Policy p
             return Decision{Status::LiveTakenOver, pid, existing.pid,
                             QStringLiteral("live owner replaced by explicit policy")};
         }
+        if (holder == PidLiveness::AliveUnverified)
+            return Decision{Status::CompetingInstance, pid, existing.pid,
+                            QStringLiteral("holder PID %1 could not be verified: access denied. "
+                                           "To recover, delete the lock file %2, or set "
+                                           "CANOPY_SINGLE_INSTANCE_LOCK to another path.")
+                                .arg(existing.pid)
+                                .arg(m_lockPath)};
         return Decision{Status::CompetingInstance, pid, existing.pid,
                         QStringLiteral("another live process owns the lock")};
     }

@@ -232,6 +232,38 @@ public:
 private:
     QString m_path;
 };
+
+// Whole-file read, used to check a victim file is untouched. Empty when unreadable.
+QByteArray readWholeFile(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return QByteArray();
+    return file.readAll();
+}
+
+// True when this user can open PID 4 (System) for limited query information.
+// The access-denied tests need the denied branch, so they skip when it is open.
+bool pidFourOpenable() {
+    HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 4);
+    if (handle == nullptr)
+        return false;
+    CloseHandle(handle);
+    return true;
+}
+
+// Installs a pre-open hook for one scope and clears it on exit, so a failed
+// QVERIFY cannot leave a swap hook set for later tests.
+class ScopedPreOpenHook {
+public:
+    explicit ScopedPreOpenHook(PreOpenHook hook) {
+        setPreOpenHookForTesting(std::move(hook));
+    }
+    ~ScopedPreOpenHook() {
+        setPreOpenHookForTesting(PreOpenHook());
+    }
+    ScopedPreOpenHook(const ScopedPreOpenHook &) = delete;
+    ScopedPreOpenHook &operator=(const ScopedPreOpenHook &) = delete;
+};
 #endif
 
 }  // namespace
@@ -503,6 +535,19 @@ private slots:
 #if !defined(Q_OS_WIN)
         QCOMPARE(QFileInfo(fallback).absoluteDir().canonicalPath(), runtimeDir);
 #endif
+        // Review G3: with no runtime dir the default path is empty and acquire()
+        // refuses, which is what a headless CI runner gets. XDG_RUNTIME_DIR is
+        // unset only in this nested scope.
+#if !defined(Q_OS_WIN)
+        {
+            ScopedEnv noRuntime("XDG_RUNTIME_DIR", std::nullopt);
+            const QString empty = defaultLockPath();
+            QVERIFY2(empty.isEmpty(), qPrintable(empty));
+            SingleInstanceGuard guard{empty};
+            QCOMPARE(QString::fromLatin1(guard.acquire(7430, QStringLiteral("x")).name()),
+                     QStringLiteral("NO_SECURE_LOCK_DIR"));
+        }
+#endif
     }
 
     // Review G3 (Linux): with XDG_RUNTIME_DIR unset, Qt's fallback runtime dir
@@ -573,12 +618,24 @@ private slots:
                  QStringLiteral("COMPETING_INSTANCE"));
     }
 
-    // Finding 12 (Windows): ERROR_ACCESS_DENIED on OpenProcess means the process
-    // exists but is not openable by this user. PID 4 (System) is such a process
-    // for a non-elevated user, so it must count as alive, not be taken over.
+    // Finding 12 (Windows) and review G4: ERROR_ACCESS_DENIED on OpenProcess means
+    // the process exists but is not openable by this user. PID 4 (System) is such
+    // a process for a non-elevated user. The denied branch must classify it as
+    // alive but unverified. The direct classification checks are the
+    // pidAliveAfterOpenError* tests below. Where PID 4 can be opened, the denied
+    // branch is not reached, so the test skips.
     void systemProcessIsAliveWhenOpenIsDenied() {
 #if defined(Q_OS_WIN)
+        HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 4);
+        if (handle != nullptr) {
+            CloseHandle(handle);
+            QSKIP("PID 4 is openable by this user: the access-denied branch is not reached");
+        }
+        QVERIFY2(GetLastError() == static_cast<DWORD>(ERROR_ACCESS_DENIED),
+                 "unexpected OpenProcess error for PID 4");
         QVERIFY(pidIsAlive(4));
+        QVERIFY2(pidLiveness(4) == PidLiveness::AliveUnverified,
+                 "PID 4 is access-denied but not classified as AliveUnverified");
 #else
         QSKIP("Windows-only: ERROR_ACCESS_DENIED classification");
 #endif
@@ -622,6 +679,90 @@ private slots:
         QVERIFY(pidIsAlive(4));
 #else
         QSKIP("Windows-only: System process (PID 4)");
+#endif
+    }
+
+    // Review defect (Windows): GetExitCodeProcess reports STILL_ACTIVE (259) for a
+    // process that exited with that code, so the old check read an exited owner as
+    // alive and its stale lock was never reclaimed. The child is this test binary in
+    // --exit-259 mode, which returns 259. The test keeps the child's handle open, so
+    // OpenProcess by PID still succeeds for the exited process: the case the old
+    // check got wrong.
+    void exitedProcessWithStillActiveCodeIsDead() {
+#if defined(Q_OS_WIN)
+        std::wstring exe(32768, L'\0');
+        const DWORD len = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+        QVERIFY(len > 0 && len < exe.size());
+        exe.resize(len);
+        std::wstring commandLine = L"\"" + exe + L"\" --exit-259";
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION child{};
+        QVERIFY2(CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, FALSE, 0,
+                                nullptr, nullptr, &startup, &child),
+                 "could not start the --exit-259 child");
+        CloseHandle(child.hThread);
+        QCOMPARE(WaitForSingleObject(child.hProcess, 30000), WAIT_OBJECT_0);
+        DWORD code = 0;
+        QVERIFY(GetExitCodeProcess(child.hProcess, &code));
+        QCOMPARE(code, DWORD(259));
+        const qint64 pid = static_cast<qint64>(child.dwProcessId);
+        const PidLiveness liveness = pidLiveness(pid);
+        const bool alive = pidIsAlive(pid);
+        CloseHandle(child.hProcess);
+        QVERIFY2(liveness == PidLiveness::Dead,
+                 "an exited process whose exit code is 259 (STILL_ACTIVE) was read as live");
+        QVERIFY(!alive);
+#else
+        QSKIP("Windows-only: exit-code liveness check");
+#endif
+    }
+
+    // Review G1 (Windows): a crash-left lock whose PID was reused by a process this
+    // user cannot open is refused, not taken over. PID 4 (System) stands in for an
+    // elevated or SYSTEM process. The refusal must say the holder could not be
+    // verified, name the lock file and give both recovery steps. The lock is kept.
+    void unverifiedHolderRefusalNamesLockAndRecovery() {
+#if defined(Q_OS_WIN)
+        if (pidFourOpenable())
+            QSKIP("PID 4 is openable by this user: the access-denied refusal is not reached");
+        seed("{\"owner\":\"old\",\"pid\":4,\"version\":1}\n");
+        const QByteArray before = rawLock();
+        SingleInstanceGuard guard(lockPath());
+        const Decision decision = guard.acquire(7910, QStringLiteral("x"));
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("COMPETING_INSTANCE"));
+        QVERIFY(!decision.granted());
+        QCOMPARE(decision.previousPid, qint64(4));
+        QCOMPARE(rawLock(), before);  // fail closed: the lock is not touched
+        const QString &reason = decision.reason;
+        QVERIFY2(reason.contains(QStringLiteral("holder PID 4 could not be verified")),
+                 qPrintable(reason));
+        QVERIFY2(reason.contains(QStringLiteral("access denied")), qPrintable(reason));
+        QVERIFY2(reason.contains(lockPath()), qPrintable(reason));
+        QVERIFY2(reason.contains(QStringLiteral("delete the lock file")), qPrintable(reason));
+        QVERIFY2(reason.contains(QStringLiteral("CANOPY_SINGLE_INSTANCE_LOCK")), qPrintable(reason));
+#else
+        QSKIP("Windows-only: OpenProcess access-denied classification");
+#endif
+    }
+
+    // Review G2 (POSIX): with no usable XDG_RUNTIME_DIR the default lock path is
+    // empty and acquire() refuses with NO_SECURE_LOCK_DIR. The reason must name
+    // XDG_RUNTIME_DIR, the variable the user has to set. Windows never reads it.
+    void noRuntimeDirRefusalNamesXdgRuntimeDir() {
+#if defined(Q_OS_WIN)
+        QSKIP("POSIX-only: Windows does not read XDG_RUNTIME_DIR");
+#else
+        ScopedEnv noOverride("CANOPY_SINGLE_INSTANCE_LOCK", std::nullopt);
+        ScopedEnv noRuntime("XDG_RUNTIME_DIR", std::nullopt);
+        const QString path = defaultLockPath();
+        QVERIFY2(path.isEmpty(), qPrintable(path));
+        SingleInstanceGuard guard{path};
+        const Decision decision = guard.acquire(7420, QStringLiteral("x"));
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("NO_SECURE_LOCK_DIR"));
+        QVERIFY(!decision.granted());
+        QVERIFY2(decision.reason.contains(QStringLiteral("XDG_RUNTIME_DIR")),
+                 qPrintable(decision.reason));
 #endif
     }
 
@@ -754,6 +895,112 @@ private slots:
 #endif
     }
 
+    // Review G5 (Windows): a symlink swapped in at the lock path after the path
+    // check and before the read is refused from the opened handle. The victim holds
+    // a valid record for an unrelated PID, so a read that followed the link would
+    // take the lock over. The victim must stay unchanged.
+    void lockFileSwappedToSymlinkInOpenWindowIsRefused() {
+#if defined(Q_OS_WIN)
+        const QString victim = m_dir.filePath(QStringLiteral("lock-swap-victim.json"));
+        const QByteArray victimText = "{\"owner\":\"victim\",\"pid\":4242,\"version\":1}\n";
+        {
+            QFile file(victim);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(victimText);
+        }
+        // A regular file passes the path check, so the swap happens after it.
+        seed("{\"owner\":\"old\",\"pid\":4000,\"version\":1}\n");
+        LinkRemover cleanup(lockPath());
+        bool swapped = false;
+        bool linked = false;
+        ScopedPreOpenHook hook([&](const QString &path) {
+            if (swapped || path != lockPath())
+                return;
+            swapped = true;
+            QFile::remove(path);  // no handle is open on the plain file here
+            linked = makeFileSymlink(path, victim);
+        });
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        const Decision decision = guard.acquire(7840, QStringLiteral("x"));
+        QVERIFY2(swapped, "the pre-open hook never ran for the lock path");
+        if (!linked)
+            QSKIP("file symlinks need Developer Mode or SeCreateSymbolicLinkPrivilege");
+        QVERIFY2(!decision.granted(),
+                 "a lock read through a symlink swapped in before the open was granted");
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("INVALID_LOCK"));
+        QCOMPARE(readWholeFile(victim), victimText);
+#else
+        QSKIP("Windows-only: reparse-point swap between the path check and the open");
+#endif
+    }
+
+    // Review G5 (Windows): a directory junction swapped in at the lock path in the
+    // same window is refused, and nothing is written into its target.
+    void lockPathJunctionSwappedInOpenWindowIsRefused() {
+#if defined(Q_OS_WIN)
+        seed("{\"owner\":\"old\",\"pid\":4000,\"version\":1}\n");
+        LinkRemover cleanup(lockPath());
+        const QString target = m_dir.filePath(QStringLiteral("lock-swap-junction-target"));
+        QVERIFY(QDir().mkpath(target));
+        bool swapped = false;
+        bool linked = false;
+        ScopedPreOpenHook hook([&](const QString &path) {
+            if (swapped || path != lockPath())
+                return;
+            swapped = true;
+            QFile::remove(path);  // plain file: no handle is open on it here
+            linked = makeJunction(path, target);
+        });
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        const Decision decision = guard.acquire(7860, QStringLiteral("x"));
+        QVERIFY2(swapped, "the pre-open hook never ran for the lock path");
+        if (!linked)
+            QSKIP("cmd /c mklink /J did not create the junction");
+        QVERIFY(!decision.granted());
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("INVALID_LOCK"));
+        QVERIFY2(QDir(target).entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden
+                                        | QDir::System).isEmpty(),
+                 "guard wrote into the junction target");
+#else
+        QSKIP("Windows directory junctions only");
+#endif
+    }
+
+    // Review G5 (Windows): a symlink swapped in at the guard file after its path
+    // check and before the open is opened as the link itself and refused from the
+    // handle. The victim is never locked or written.
+    void guardFileSwappedToSymlinkInOpenWindowIsRefused() {
+#if defined(Q_OS_WIN)
+        const QString guardFile = lockPath() + QStringLiteral(".guard");
+        const QString victim = m_dir.filePath(QStringLiteral("guard-swap-victim.txt"));
+        {
+            QFile file(victim);
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write("victim");
+        }
+        LinkRemover cleanup(guardFile);
+        bool swapped = false;
+        bool linked = false;
+        ScopedPreOpenHook hook([&](const QString &path) {
+            if (swapped || path != guardFile)
+                return;
+            swapped = true;
+            linked = makeFileSymlink(path, victim);
+        });
+        SingleInstanceGuard guard(lockPath(), [](qint64) { return false; });
+        const Decision decision = guard.acquire(7850, QStringLiteral("x"));
+        QVERIFY2(swapped, "the pre-open hook never ran for the guard file");
+        if (!linked)
+            QSKIP("file symlinks need Developer Mode or SeCreateSymbolicLinkPrivilege");
+        QVERIFY(!decision.granted());
+        QCOMPARE(QString::fromLatin1(decision.name()), QStringLiteral("INVALID_LOCK"));
+        QVERIFY2(!QFile::exists(lockPath()), "a lock was written after the guard file was refused");
+        QCOMPARE(readWholeFile(victim), QByteArray("victim"));
+#else
+        QSKIP("Windows-only: reparse-point swap at the guard file");
+#endif
+    }
+
 private:
     QTemporaryDir m_dir;
 };
@@ -765,6 +1012,8 @@ int main(int argc, char *argv[]) {
         return runHolder(args.at(2));
     if (args.size() == 3 && args.at(1) == QStringLiteral("--probe"))
         return runProbe(args.at(2));
+    if (args.size() == 2 && args.at(1) == QStringLiteral("--exit-259"))
+        return 259;  // exit code STILL_ACTIVE, for exitedProcessWithStillActiveCodeIsDead
     SingleInstanceGuardTest test;
     return QTest::qExec(&test, argc, argv);
 }

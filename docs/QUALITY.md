@@ -55,7 +55,7 @@ See [Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md).
 
 ## Multi-angle reliability review (initial 99 gates)
 
-Use the [99-angle reliability matrix](archive/DO_NOT_USE_HISTORICAL_ONLY/RELIABILITY_99_GATE_AUDIT.md) for
+Use the [99-angle reliability matrix](RELIABILITY_99_GATE_AUDIT.md) for
 cross-functional acceptance. It identifies real Linux Plasma 6/compositor work,
 power-failure recovery, QML trust boundaries, app lifecycle management,
 optical visual signoff, accessibility, 5-minute resources, and packaging

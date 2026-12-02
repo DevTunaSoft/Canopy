@@ -12,6 +12,7 @@ const QStringList kScriptSchemes = {QStringLiteral("javascript"),
                                     QStringLiteral("data")};
 const QRegularExpression kSchemePattern(QStringLiteral("\\A[A-Za-z][A-Za-z0-9+.-]*\\z"));
 const QRegularExpression kBadPercent(QStringLiteral("%(?![0-9A-Fa-f]{2})"));
+const QRegularExpression kQueryOrFragment(QStringLiteral("[?#]"));
 
 SafeUriOpen::Decision deny(const QString &scheme, const char *reason) {
     SafeUriOpen::Decision d;
@@ -289,7 +290,7 @@ SafeUriOpen::Decision SafeUriOpen::validate(const QString &uri,
     } else {
         path = afterSlashes;
     }
-    const qsizetype queryStart = path.indexOf(QRegularExpression(QStringLiteral("[?#]")));
+    const qsizetype queryStart = path.indexOf(kQueryOrFragment);
     if (queryStart >= 0)
         path = path.left(queryStart);
 

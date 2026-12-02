@@ -330,6 +330,33 @@ class LinuxResourceProbeTests(unittest.TestCase):
         self.assertEqual(report["evidence_class"], "SYNTHETIC")
         self.assertEqual(report["startup"]["total_ready_ms"], 250.0)
 
+    def test_cli_interval_survives_coarse_monotonic_clock(self):
+        # Regression: CPython 3.12 on Windows backs time.monotonic with
+        # GetTickCount64 (15.6 ms ticks). Two reads around a 10 ms --interval can
+        # land in one tick and measure 0 s, so the probe must not time intervals
+        # with time.monotonic. Pinning that clock to one value reproduces it.
+        from unittest import mock
+
+        self._add_measurement_pid(11, pss=100, rss=200, ticks=10)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        scope = work.name + "/scope.json"
+        output = work.name + "/report.json"
+        Path(scope).write_text(
+            '{"included_processes":[{"pid":11,"label":"shell","reason":"owned"}],'
+            '"excluded_processes":[]}\n', encoding="utf-8"
+        )
+        with mock.patch("time.monotonic", return_value=1000.0):
+            code = main([
+                "--pid", "11", "--proc-root", str(self.proc), "--source", "fixture",
+                "--session", "fixture", "--interval", "0.01",
+                "--clock-ticks-per-second", "100", "--scope", scope,
+                "--output", output,
+            ])
+        self.assertEqual(code, 0)
+        report = json.loads(Path(output).read_text(encoding="utf-8"))
+        self.assertEqual(report["evidence_class"], "SYNTHETIC")
+
     def test_cli_rejects_duplicate_scope_json_keys(self):
         scope = self.temp.name + "/dup-scope.json"
         Path(scope).write_text(

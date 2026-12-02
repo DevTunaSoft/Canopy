@@ -473,7 +473,9 @@ def measure(pids, *, proc_root=Path("/proc"), source="fixture", session="fixture
     if clock_ticks_per_second is None:
         clock_ticks_per_second = _default_clock_ticks()
     _finite_number(clock_ticks_per_second, "clock ticks per second")
-    tick = clock if clock is not None else time.monotonic
+    # perf_counter, not monotonic: on CPython 3.12/Windows time.monotonic ticks
+    # every 15.6 ms, so a 10 ms --interval can measure as 0 s and fail closed.
+    tick = clock if clock is not None else time.perf_counter
     nap = sleep if sleep is not None else time.sleep
 
     start_clock = _finite_number(tick(), "start clock reading")

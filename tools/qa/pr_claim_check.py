@@ -194,18 +194,30 @@ def _extract_test_counts(body):
 
 
 def _extract_aggregate_green(body, own_number):
-    claims = []
+    # "all checks pass" is one fact about the head, so a body that says it
+    # three ways still makes one claim.
     for match in AGGREGATE_GREEN.finditer(body):
+        if _in_inline_code(body, match.start(), match.end()):
+            continue
         unit = _unit_around(body, match.start(), match.end())
         if _names_other_pr(unit, own_number):
             continue
-        claims.append(_claim(KIND_CHECK_GREEN, match.group(0),
-                             name=None, aggregate=True))
-    return claims
+        if THIRD_PARTY.search(unit):
+            continue
+        return [_claim(KIND_CHECK_GREEN, match.group(0),
+                       name=None, aggregate=True)]
+    return []
 
 
 COMMAND_CONTEXT = re.compile(
     r"\bpython(?:3)?\s|\bunittest\b|\bgh\s|\.py\b|\btools/|\btests/|\bdocs/",
+    re.IGNORECASE)
+
+# A body that describes what another body or another author said is not
+# making that statement about itself.
+THIRD_PARTY = re.compile(
+    r"\bbodies\b|\bthe author\b|\bauthors\b|"
+    r"\b(?:said|stated|described|reported)\b",
     re.IGNORECASE)
 
 
@@ -236,8 +248,8 @@ def _extract_named_checks(body, check_names):
             window = body[max(0, match.start() - 100):match.end() + 100]
             if not GREEN_NEAR.search(window):
                 continue
-            if COMMAND_CONTEXT.search(
-                    _line_block(body, match.start(), match.end())):
+            block = _line_block(body, match.start(), match.end())
+            if COMMAND_CONTEXT.search(block) or THIRD_PARTY.search(block):
                 continue
             claims.append(_claim(KIND_CHECK_GREEN, name, name=name,
                                  aggregate=False))
@@ -258,8 +270,14 @@ def _extract_sha(body):
 def _extract_guest(body):
     # A body that says it ran on the guest three times still makes one
     # statement of that class; report it once instead of three times.
-    match = GUEST_RUN.search(body)
-    return [_claim(KIND_GUEST_RUN, match.group(0))] if match else []
+    for match in GUEST_RUN.finditer(body):
+        if _in_inline_code(body, match.start(), match.end()):
+            continue
+        unit = _unit_around(body, match.start(), match.end())
+        if THIRD_PARTY.search(unit):
+            continue
+        return [_claim(KIND_GUEST_RUN, match.group(0))]
+    return []
 
 
 def _extract_merge(body, own_number):
@@ -272,8 +290,25 @@ def _extract_merge(body, own_number):
             continue
         if _names_other_pr(unit, own_number):
             continue
+        if THIRD_PARTY.search(unit):
+            continue
         claims.append(_claim(KIND_MERGE, match.group(0)))
     return claims
+
+
+def _in_inline_code(body, start, end):
+    """True when a match sits inside a single-backtick code span.
+
+    A body that writes `` `all checks pass` `` is quoting the vocabulary, not
+    asserting it; a body that writes ``All checks pass.`` is asserting it.
+    """
+    line_start = body.rfind("\n", 0, start) + 1
+    line_end = body.find("\n", end)
+    line = body[line_start:line_end if line_end != -1 else len(body)]
+    offset = start - line_start
+    if line.count("`") < 2:
+        return False
+    return line[:offset].count("`") % 2 == 1
 
 
 def _unit_around(body, start, end):

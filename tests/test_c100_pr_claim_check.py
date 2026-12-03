@@ -139,6 +139,23 @@ class NamedCheckTests(unittest.TestCase):
                         "written.", good_checks())
         self.assertEqual(claims_of(out, pcc.KIND_CHECK_GREEN), [])
 
+    def test_green_phrase_in_inline_code_is_quoting_not_claiming(self):
+        out, _ = report("The class covers `all checks pass` and `CI green`.",
+                        good_checks())
+        self.assertEqual(claims_of(out, pcc.KIND_CHECK_GREEN), [])
+
+    def test_sentence_about_another_body_is_not_a_claim(self):
+        body = ("One said every check was green while qt-evidence was still "
+                "pending, and another described a guest run.")
+        out, _ = report(body, good_checks())
+        self.assertEqual(claims_of(out, pcc.KIND_CHECK_GREEN), [])
+        self.assertEqual(claims_of(out, pcc.KIND_GUEST_RUN), [])
+
+    def test_repeated_green_phrases_collapse_to_one_claim(self):
+        body = "All checks pass. Every check passed. CI green."
+        out, _ = report(body, good_checks())
+        self.assertEqual(len(claims_of(out, pcc.KIND_CHECK_GREEN)), 1)
+
     def test_check_recorded_at_another_sha_is_unverifiable(self):
         checks = [run("foundation", sha=OTHER)]
         out, _ = report("foundation passed", checks)

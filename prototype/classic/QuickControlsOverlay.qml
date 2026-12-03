@@ -29,6 +29,106 @@ FocusScope {
     readonly property var domains: ["network", "audio", "power", "session"]
     readonly property int domainCount: domains.length
 
+    // ---- Explicit control state -----------------------------------------
+    // Every row resolves to exactly one of three states. They are not
+    // cosmetic: AVAILABLE requires a host grant *and* a host observation,
+    // PENDING means a status interface is registered but has not answered yet
+    // (so the control cannot be judged), and UNAVAILABLE keeps the bounded
+    // reason the host model supplied. A missing backend never becomes
+    // AVAILABLE and never enables a button.
+    readonly property string stateAvailable: "available"
+    readonly property string statePending: "pending"
+    readonly property string stateUnavailable: "unavailable"
+
+    // Total reason -> state table. It mirrors the reason codes of
+    // canopy_features/system/quick_controls_state.py; an unlisted reason
+    // degrades to UNAVAILABLE, never to AVAILABLE.
+    readonly property var stateByReason: ({
+        "ok": "available",
+        "no-host-observation": "unavailable",
+        "no-host-interface": "unavailable",
+        "capability-absent": "unavailable",
+        "capability-denied": "unavailable",
+        "no-capability-probe": "unavailable",
+        "no-bounded-change": "unavailable",
+        "bridge-disabled": "unavailable",
+        "privileged-host-change": "unavailable",
+        "invalid-domain": "unavailable",
+        "invalid-action": "unavailable",
+        "invalid-grant": "unavailable"
+    })
+
+    // Pure mapping: (observed status, bounded control reason, observation
+    // interface registered) -> control state. No host, no guess.
+    function controlState(observed, reason, hasAdapter) {
+        if (reason === "ok")
+            return observed === true ? stateAvailable : statePending
+        if (hasAdapter && observed !== true && reason === "no-host-observation")
+            return statePending
+        var mapped = stateByReason[reason]
+        return mapped === undefined ? stateUnavailable : mapped
+    }
+
+    function stateLabel(state) {
+        switch (state) {
+        case stateAvailable: return "AVAILABLE"
+        case statePending: return "PENDING"
+        case stateUnavailable: return "UNAVAILABLE"
+        default: return "UNAVAILABLE"
+        }
+    }
+
+    function stateColor(state) {
+        switch (state) {
+        case stateAvailable: return "#2f6b47"
+        case statePending: return "#8a5a00"
+        default: return "#8a3b3b"
+        }
+    }
+
+    function stateFor(domain) {
+        var view = viewFor(domain)
+        return controlState(view.observed === true,
+                            view.control ? view.control.reason : "",
+                            adapterPresentFor(domain))
+    }
+
+    function stateDetailFor(domain) {
+        var state = stateFor(domain)
+        if (state === stateAvailable)
+            return "Available — the host reports a status and allows this control"
+        if (state === statePending)
+            return "Pending — waiting for the host to report a status"
+        var view = viewFor(domain)
+        var reason = view.control && typeof view.control.reason === "string"
+                ? view.control.reason : "no-host-interface"
+        return "Unavailable — reason " + reason
+    }
+
+    // Panel-level summary of the same mapping: one sentence that explains
+    // what the whole panel currently means instead of leaving four identical
+    // "unknown" rows to look broken.
+    function stateSummary() {
+        var available = 0
+        var pending = 0
+        for (var i = 0; i < domains.length; ++i) {
+            var state = stateFor(domains[i])
+            if (state === stateAvailable)
+                ++available
+            else if (state === statePending)
+                ++pending
+        }
+        if (available === domainCount)
+            return "All controls are available from the host"
+        if (pending > 0)
+            return "Waiting for the host · " + pending + " pending · "
+                    + available + " available"
+        if (!adapterPresentFor(domains[0]) && !adapterPresentFor(domains[1])
+                && !adapterPresentFor(domains[2]) && !adapterPresentFor(domains[3]))
+            return "Status comes from the host; unavailable controls stay disabled"
+        return "No host control backend · every control is unavailable"
+    }
+
     signal controlRequested(string domain, string action)
     signal settingsLaunchFailed(string domain)
 
@@ -212,6 +312,17 @@ FocusScope {
         return fallbackView(domain)
     }
 
+    // Same bounded view gate, used only to tell "nothing is registered" apart
+    // from "registered but has not answered yet". Injection order is
+    // unchanged: the explicit host state wins, then the registered context
+    // object, then the older fail-closed controller.
+    function adapterPresentFor(domain) {
+        return trustedView(domain, hostState) !== null
+                || (typeof canopyHostState !== "undefined"
+                    && trustedView(domain, canopyHostState) !== null)
+                || trustedView(domain, controller) !== null
+    }
+
     function titleFor(domain) {
         switch (domain) {
         case "network": return "Network"
@@ -316,12 +427,31 @@ FocusScope {
     Keys.onEscapePressed: quickControls.closeControls()
 
     Rectangle {
+        objectName: "canopyQuickControlsScrim"
         anchors.fill: parent
-        color: "#690d1a2b"
+        // A real scrim, not a tint: the panel has to read as a modal surface
+        // over the live desktop and the bright wallpaper behind it. 70% is
+        // strong enough to separate the card without hiding the desktop.
+        color: "#b30b1626"
         MouseArea {
             anchors.fill: parent
             onClicked: quickControls.closeControls()
         }
+    }
+
+    // Soft edge under the card so it stays legible where the desktop behind it
+    // is still bright. Two concentric translucent rects: no shader, no blur.
+    Rectangle {
+        anchors.fill: panel
+        anchors.margins: -6
+        radius: panel.radius + 6
+        color: "#1f000000"
+    }
+    Rectangle {
+        anchors.fill: panel
+        anchors.margins: -11
+        radius: panel.radius + 11
+        color: "#10000000"
     }
 
     Rectangle {
@@ -352,7 +482,7 @@ FocusScope {
             anchors.top: heading.bottom
             anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Status comes from the host; unavailable controls stay disabled"
+            text: quickControls.stateSummary()
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -391,11 +521,26 @@ FocusScope {
                         spacing: 3
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 7
                             Label {
                                 text: quickControls.titleFor(modelData)
                                 color: "#273345"
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
+                            }
+                            Label {
+                                objectName: "canopyQuickState"
+                                text: quickControls.stateLabel(
+                                          quickControls.stateFor(modelData))
+                                color: quickControls.stateColor(
+                                           quickControls.stateFor(modelData))
+                                font.pixelSize: 9
+                                font.weight: Font.DemiBold
+                                font.letterSpacing: 0.8
+                                Accessible.name: text + " — "
+                                        + quickControls.titleFor(modelData)
+                                Accessible.description:
+                                    quickControls.stateDetailFor(modelData)
                             }
                             Item { Layout.fillWidth: true }
                             Label {

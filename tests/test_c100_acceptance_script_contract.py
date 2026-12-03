@@ -33,6 +33,8 @@ REQUIRED = (
 )
 EXPECTED_STATES = 8
 HARNESS_VERSION = "canopy.classic.acceptance.capture/2"
+HELPER_OPEN = 'cat > "$1" <<\'GUEST_HELPER\'\n'
+HELPER_CLOSE = "\nGUEST_HELPER\n"
 
 
 def _script_text():
@@ -45,6 +47,28 @@ def _states():
         raise AssertionError("STATES array not found")
     return re.findall(
         r'^"([0-9]{2}-[a-z0-9-]+)\|([^"|]+)"$', block.group(1), re.M)
+
+
+def _function_body(name):
+    text = _script_text()
+    start = text.index(f"{name}() {{")
+    start = text.index("\n", start) + 1
+    end = text.index("\n}\n", start)
+    return text[start:end]
+
+
+def _guest_helper_text():
+    """The helper exactly as the script uploads it (no dispatcher, no guest)."""
+    text = _script_text()
+    if HELPER_OPEN not in text:
+        raise AssertionError("embedded guest helper not found")
+    start = text.index(HELPER_OPEN) + len(HELPER_OPEN)
+    end = text.index(HELPER_CLOSE, start)
+    return text[start:end] + "\n"
+
+
+def _helper_cmd_names():
+    return re.findall(r"^cmd_([a-z_]+)\(\)", _guest_helper_text(), re.M)
 
 
 def _png(width, height, rgb=(40, 80, 120)):
@@ -97,6 +121,18 @@ case "$cmd" in
     *wait-window*) printf 'WIN=123 X=10 Y=20 WIDTH=800 HEIGHT=600\n'; exit 0 ;;
     *windows) printf '0x03 0 0 800 600 Canopy Classic\n'; exit 0 ;;
     *alive*) printf 'ALIVE=4242\n'; exit 0 ;;
+    # The two menu states click a measured rectangle, so the stub window has a
+    # top bar whose buttons lie inside X=10 Y=20 800x600 and its top quarter.
+    *measure-menu*)
+        printf 'MENU_BUTTON name=File x=46 y=30 w=31 h=21\n'
+        printf 'MENU_BUTTON name=Edit x=95 y=30 w=36 h=21\n'
+        exit 0 ;;
+    *click-at*) printf 'CLICKED=61,40 source=measured\n'; exit 0 ;;
+    # Verbs that only acknowledge an action must still print something: the
+    # host rejects a successful verb with no output.
+    *activate*) printf 'ACTIVATED=123\n'; exit 0 ;;
+    *" key "*) printf 'KEY=sent\n'; exit 0 ;;
+    *" move "*) printf 'MOVED=0,0\n'; exit 0 ;;
     *read-log*) printf 'stub run log\n'; exit 0 ;;
     *kill*) printf 'KILLED=4242\n'; exit 0 ;;
     *"rm -f "*) exit 0 ;;
@@ -451,6 +487,14 @@ class StubCaptureTests(unittest.TestCase):
         self.assertEqual(self.manifest["capture_script_sha256"],
                          hashlib.sha256(SCRIPT.read_bytes()).hexdigest())
 
+    def test_stub_capture_records_measured_menu_click(self):
+        entry = self.manifest["states"][1]
+        self.assertEqual(entry["name"], "02-menu-first")
+        self.assertEqual(entry["click_button"], "File")
+        self.assertEqual(entry["click_source"], "atspi")
+        # Centre of the stub rect x=46 y=30 w=31 h=21.
+        self.assertEqual((entry["click_x"], entry["click_y"]), (61, 40))
+
     def test_verify_passes_on_the_script_own_capture(self):
         log = Path(self.env["STUB_CALL_LOG"])
         if log.exists():
@@ -559,6 +603,240 @@ class StubCaptureTests(unittest.TestCase):
         self.assertNotIn("--ssh-host", result.stderr)
         self.assertFalse(log.exists(),
                          "--verify reached ssh or VBoxManage")
+
+
+class GuestDispatchTests(unittest.TestCase):
+    """Runs the embedded guest helper exactly as the script uploads it."""
+
+    @classmethod
+    def setUpClass(cls):
+        if BASH is None:
+            raise unittest.SkipTest("bash is not available")
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.helper = Path(cls._tmp.name) / "helper.sh"
+        cls.helper.write_text(_guest_helper_text(), encoding="utf-8",
+                              newline="\n")
+        cls.env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("CANOPY_")}
+        cls.env["DISPLAY"] = ":0"
+        cls.env["XDG_RUNTIME_DIR"] = cls._tmp.name
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _run(self, *args, extra_env=None):
+        env = dict(self.env)
+        env.update(extra_env or {})
+        return subprocess.run(
+            [BASH, self.helper.as_posix(), *args],
+            capture_output=True, text=True, timeout=30, env=env)
+
+    def test_helper_defines_and_calls_a_dispatcher(self):
+        text = _guest_helper_text()
+        self.assertIn("dispatch() {", text)
+        self.assertIn('dispatch "$@"', text)
+        self.assertNotRegex(text.rstrip().splitlines()[-1], r"^cmd_",
+                            "helper must end by dispatching, not by defining only")
+
+    def test_dispatch_table_covers_every_cmd_function(self):
+        result = self._run("--verbs")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        listed = set(result.stdout.split())
+        expected = {name.replace("_", "-") for name in _helper_cmd_names()}
+        self.assertTrue(expected, "no cmd_* functions found in the helper")
+        self.assertEqual(sorted(expected - listed), [],
+                         "cmd_* functions missing from the dispatch table")
+
+    def test_unknown_verb_exits_non_zero(self):
+        result = self._run("no-such-verb")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotEqual(result.returncode, 99)
+
+    def test_unknown_verb_error_names_the_verb(self):
+        result = self._run("no-such-verb")
+        self.assertIn("unknown verb: no-such-verb", result.stderr)
+
+    def test_unknown_verb_lists_the_known_verbs(self):
+        result = self._run("no-such-verb")
+        self.assertIn("known verbs:", result.stderr)
+        self.assertIn("inspect", result.stderr)
+
+    def test_verb_that_exits_zero_without_output_is_a_failure(self):
+        result = self._run("selftest-empty",
+                           extra_env={"CANOPY_HELPER_SELFTEST": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("returned success with empty output", result.stderr)
+
+    def test_known_verb_still_succeeds_and_prints(self):
+        result = self._run("selftest-ok",
+                           extra_env={"CANOPY_HELPER_SELFTEST": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "SELFTEST_OK")
+
+    def test_selftest_verbs_are_gated_out_of_production(self):
+        result = self._run("selftest-ok")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown verb: selftest-ok", result.stderr)
+
+    def test_dispatch_forwards_arguments_to_the_named_command(self):
+        missing = Path(self._tmp.name) / "definitely-not-a-checkout"
+        result = self._run("inspect", missing.as_posix(), "build/app")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("working directory not found", result.stderr)
+
+    def test_empty_verb_prints_usage_and_fails(self):
+        result = self._run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("usage:", result.stderr)
+
+    def test_measurement_reads_the_window_accessibility_tree(self):
+        text = _guest_helper_text()
+        self.assertIn("MENU_BUTTON name=", text)
+        self.assertIn("Atspi", text)
+        self.assertIn("no_atspi_client", text)
+        self.assertIn("atspi_unavailable", text)
+        self.assertIn("cmd_measure_menu", text)
+
+
+class MeasurementAndSelfCheckTests(unittest.TestCase):
+    """No VM: the stub window is a synthetic MENU_BUTTON table."""
+
+    @classmethod
+    def setUpClass(cls):
+        if BASH is None:
+            raise unittest.SkipTest("bash is not available")
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("CANOPY_")}
+        cls.env["HOME"] = cls._tmp.name
+        cls.result = subprocess.run(
+            [BASH, SCRIPT.as_posix(), "--self-check"],
+            capture_output=True, text=True, timeout=120, env=cls.env)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def test_self_check_exits_zero(self):
+        self.assertEqual(self.result.returncode, 0,
+                         self.result.stdout + self.result.stderr)
+
+    def test_self_check_is_documented_in_usage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("CANOPY_")}
+            env["HOME"] = tmp
+            result = subprocess.run(
+                [BASH, SCRIPT.as_posix(), "--help"],
+                capture_output=True, text=True, timeout=30, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--self-check", result.stdout)
+        self.assertIn("stub window", result.stdout)
+
+    def test_self_check_reports_all_nine_checks(self):
+        self.assertEqual(self.result.stdout.count("self-check: PASS"), 9,
+                         self.result.stdout)
+
+    def test_self_check_proves_unknown_verb_fails(self):
+        self.assertIn("PASS unknown_verb_fails", self.result.stdout)
+
+    def test_self_check_proves_empty_output_fails(self):
+        self.assertIn("PASS empty_output_fails", self.result.stdout)
+
+    def test_self_check_proves_the_dispatch_table_is_complete(self):
+        self.assertIn("PASS dispatch_covers_every_verb", self.result.stdout)
+
+    def test_self_check_derives_button_centres_from_the_stub_window(self):
+        self.assertIn("PASS derive_centre_file=287,116", self.result.stdout)
+        self.assertIn("PASS derive_centre_edit=339,116", self.result.stdout)
+
+    def test_self_check_fails_a_missing_button_by_name(self):
+        self.assertIn("PASS missing_button_fails reason=button_unmeasured",
+                      self.result.stdout)
+
+    def test_self_check_fails_the_state_with_exit_two_when_unmeasured(self):
+        self.assertIn("PASS state_fails_by_name rc=2 reason=button_unmeasured",
+                      self.result.stdout)
+
+    def test_self_check_rejects_a_rectangle_outside_the_menu_bar(self):
+        self.assertIn("PASS offbar_button_fails reason=button_outside_menu_bar",
+                      self.result.stdout)
+
+    def test_self_check_needs_no_external_tool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = Path(tmp) / "bin"
+            sandbox.mkdir()
+            marker = Path(tmp) / "external-tool-called"
+            for tool in ("ssh", "VBoxManage"):
+                _write_tool(sandbox / tool,
+                            "#!/bin/sh\nprintf '%s\\n' \"$0\" >> '"
+                            + marker.as_posix() + "'\nexit 99\n")
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("CANOPY_")}
+            env["HOME"] = tmp
+            env["PATH"] = str(sandbox) + os.pathsep + os.environ.get("PATH", "")
+            result = subprocess.run(
+                [BASH, SCRIPT.as_posix(), "--self-check"],
+                capture_output=True, text=True, timeout=120, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(marker.exists(),
+                             "self-check called ssh or VBoxManage")
+
+
+class MenuGeometryTests(unittest.TestCase):
+    """The menu states must measure, never carry a pixel offset."""
+
+    def test_menu_states_measure_before_clicking(self):
+        first = _function_body("setup_02_menu_first")
+        second = _function_body("setup_03_menu_second")
+        self.assertIn("measure_menu_required 02-menu-first File", first)
+        self.assertIn("measure_menu_required 03-menu-second Edit", second)
+        for body in (first, second):
+            self.assertIn('guest click-at "$CLICK_X" "$CLICK_Y"', body)
+
+    def test_no_hardcoded_menu_offsets_remain(self):
+        text = _script_text()
+        self.assertNotIn("46 12", text)
+        self.assertNotIn("120 12", text)
+        self.assertNotRegex(text, r'guest click "\$WINDOW" \d')
+
+    def test_trigger_text_does_not_claim_a_pixel_offset(self):
+        for name, trigger in _states():
+            if name.startswith(("02-", "03-")):
+                with self.subTest(state=name):
+                    self.assertNotRegex(trigger, r"\+?\d+\s*,\s*\+?\d+")
+                    self.assertIn("measured", trigger)
+
+    def test_a_missing_button_fails_the_state_by_name(self):
+        text = _script_text()
+        self.assertIn("reason=button_unmeasured", text)
+        self.assertIn('die "state $state failed: $DERIVE_REASON"', text)
+
+    def test_measurement_is_required_before_any_click_at(self):
+        measure = _function_body("measure_menu_required")
+        self.assertIn("derive_button_target", measure)
+        self.assertIn("reason=measure_unavailable", measure)
+        first = _function_body("setup_02_menu_first")
+        self.assertLess(first.index("measure_menu_required"),
+                        first.index("guest click-at"))
+
+    def test_geometry_derivation_validates_the_measured_rectangle(self):
+        derive = _function_body("derive_button_target")
+        for reason in ("button_ambiguous", "button_geometry_implausible",
+                       "button_outside_window", "button_outside_menu_bar"):
+            with self.subTest(reason=reason):
+                self.assertIn(reason, derive)
+
+    def test_manifest_records_the_measured_click_evidence(self):
+        text = _script_text()
+        for key in ('"click_button"', '"click_x"', '"click_y"',
+                    '"click_source"'):
+            with self.subTest(key=key):
+                self.assertIn(key, text)
+
+    def test_host_guest_wrapper_rejects_empty_output(self):
+        self.assertIn("exited 0 with empty output", _script_text())
 
 
 def _missing_test(flag):

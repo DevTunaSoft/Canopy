@@ -740,7 +740,12 @@ class MergeTrain:
                 "pr_uptodate", pr=tracked.number, head=before, trunk_sha=self._trunk_sha,
             )
             return
-        tracked.head = outcome.head
+        # The merge API answers with the merge commit before the branch index
+        # reflects it, so adopt the head the pull request actually reports now
+        # rather than the head the sync call named. Otherwise the merge phase
+        # compares against a head GitHub never published and refuses a branch
+        # nobody touched.
+        tracked.head = self._adopt_head(tracked.number, outcome.head)
         tracked.synced_trunk = self._trunk_sha
         tracked.syncs += 1
         tracked.phase = "EVALUATE"
@@ -817,6 +822,19 @@ class MergeTrain:
             self._halt("AMBIGUOUS_STATE", trunk=self._trunk)
             return ""
         return sha
+
+    def _adopt_head(self, number: int, reported: str) -> str:
+        """Read the branch head the pull request reports, bounded."""
+        for _ in range(6):
+            pull = self._read(number)
+            if pull is None:
+                return reported
+            if pull.head and pull.head != reported:
+                return pull.head
+            if pull.head == reported:
+                return reported
+            self._sleep(1.0)
+        return reported
 
     def _await_merge(self, number: int, head: str) -> PullRequest | None:
         """Poll until the merge is visible.

@@ -1,11 +1,11 @@
 # Canopy Rust lane
 
 This is the first Rust lane in Canopy, and it is meant to set the shape of the
-next ones: a Cargo workspace with one dependency-free crate, a pinned toolchain,
+next ones: a Cargo workspace with dependency-free crates, a pinned toolchain,
 pure functions, explicit error enums, and a CI job that fails closed.
 
-Nothing here builds the desktop product. `canopy-core` is a bottom layer: it
-ports contracts that already exist and are test-pinned in Python, so that later
+Nothing here builds the desktop product. The crates are bottom layers: they
+port contracts that already exist and are test-pinned in Python, so that later
 Rust work has somewhere trusted to stand.
 
 ## Layout
@@ -16,17 +16,30 @@ rust/
 ├── rust-toolchain.toml       # pinned channel: 1.100.1 (+ rustfmt, clippy)
 ├── Cargo.lock                # committed; CI runs with --locked
 ├── .gitignore
-└── canopy-core/
+├── canopy-core/
+│   ├── Cargo.toml            # empty [dependencies]: std only
+│   ├── src/
+│   │   ├── lib.rs            # forbid(unsafe_code), deny(missing_docs)
+│   │   ├── uri_gate.rs       # port of canopy_features/apps/safe_uri_open.py
+│   │   └── path_jail.rs      # lexical half of path_jail_checks / xdg_user_paths
+│   └── tests/
+│       ├── uri_gate_matrix.rs          # the Classic Qt matrix, Python answers
+│       ├── uri_gate_reference_notes.rs # deliberate differences, pinned
+│       ├── path_jail_contract.rs
+│       └── no_panic_corpus.rs          # generator-driven hostile input
+└── canopy-shellpack/
     ├── Cargo.toml            # empty [dependencies]: std only
     ├── src/
-    │   ├── lib.rs            # forbid(unsafe_code), deny(missing_docs)
-    │   ├── uri_gate.rs       # port of canopy_features/apps/safe_uri_open.py
-    │   └── path_jail.rs      # lexical half of path_jail_checks / xdg_user_paths
+    │   ├── lib.rs            # vocabulary, bounds, Refusal
+    │   ├── json.rs           # strict duplicate-refusing JSON reader
+    │   ├── manifest.rs       # schema-exact manifest parsing
+    │   ├── phase.rs           # prepare / apply / verify / rollback
+    │   └── differential.rs   # Python vector replay (test only)
     └── tests/
-        ├── uri_gate_matrix.rs          # the Classic Qt matrix, Python answers
-        ├── uri_gate_reference_notes.rs # deliberate differences, pinned
-        ├── path_jail_contract.rs
-        └── no_panic_corpus.rs          # generator-driven hostile input
+        ├── vectors/                   # 42 contract + 92 edge vectors
+        ├── tools/generate_vectors.py  # regenerates vectors from Python
+        ├── no_panic_corpus.rs         # 2,048 manifest mutants
+        └── known_divergences.rs       # named, pinned differences
 ```
 
 ## What `canopy-core` is
@@ -46,6 +59,26 @@ Two pure decision kernels:
 
 Both are `&str`-in, no I/O, no globals, no `unsafe`, no panics. Each public
 function documents what it deliberately does *not* do.
+
+## What `canopy-shellpack` is
+
+The pure policy half of the Shell Pack installer, ported from
+`canopy_features/shellpack/loader.py`:
+
+* schema-exact manifest parsing with the same field set, the same order of
+  checks and all 36 `RefusalReason` codes as stable strings;
+* `prepare` / `apply` / `verify` / `rollback` as pure functions returning
+  operation data — no file is opened, hashed, chmodded or removed;
+* the trust policy: executable QML only for a declared first-party pack,
+  `api_minimum` above the host maximum refused, path escapes refused, mode bits
+  validated;
+* revalidation at every phase, so a caller-forged `PreparedPack` cannot bypass
+  the policy.
+
+Its differential fixtures replay 42 vectors from
+`tests/test_c100_shellpack_loader.py` plus 92 generated edge cases, with
+134/134 parity on `ok`, refusal code and operation list. The crate README lists
+the six deliberate divergences.
 
 ## Running it
 
@@ -68,6 +101,10 @@ The Python modules are the source of truth, not the C++ implementation:
   (`tests/test_safe_uri_open_gate_matrix.py`) with the answer the *Python*
   reference gives, including policies that must be rejected. 191 rows, plus the
   9 rows that need lone UTF-16 surrogates and therefore cannot exist as `&str`.
+* `rust/canopy-shellpack/src/differential.rs` replays 42 vectors from
+  `tests/test_c100_shellpack_loader.py` (the generator also cross-checks each
+  verdict against the refusal named in the test source) plus 92 generated edge
+  vectors; 134/134 verdicts and operation lists match the Python loader.
 * At authoring time the port was also diffed against the live Python modules:
   76,240 generated URIs across five policies, 20,000 bracket/IPv6 literals and
   20,000 lexical containment pairs, with zero mismatches. That harness used
@@ -120,6 +157,11 @@ One difference that is *not* observable: Python's `str.isspace()` also accepts
 U+001C..U+001F, which Rust's `char::is_whitespace()` does not. Both code points
 are C0 controls, and both implementations check controls first, so the reason
 code (`control_character`) and the decision agree.
+
+`canopy-shellpack` has its own named divergence list in
+`rust/canopy-shellpack/README.md` (lone surrogates, depth bound, Unicode
+format-category roots, unrepresentable ill-typed inputs, message quoting and
+input container types).
 
 ## Adding to this lane
 

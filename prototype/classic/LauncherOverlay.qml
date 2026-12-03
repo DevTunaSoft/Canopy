@@ -17,6 +17,40 @@ FocusScope {
     // launcher choices and the Files footer compose their text through this
     // same QML boundary. No colour, icon, geometry or dock behaviour changes.
     readonly property string retryHint: "Check availability, then try again"
+    // Fixed launcher grid arithmetic. Pure function: item count, available
+    // width and tile size in; rows, columns and the last-row offset out. It
+    // reads no live object, so the same inputs always produce the same layout
+    // and a test can pin every branch. The column count stays the frozen
+    // responsive contract (3 under 470 px, otherwise 4); every tile keeps one
+    // size, rows span the full width and a short last row is centred under
+    // them instead of being left-aligned.
+    readonly property int launcherTileWidth: 193
+    function gridMetrics(itemCount, containerWidth, tileWidth) {
+        var count = Math.floor(itemCount)
+        if (!isFinite(count) || count < 0)
+            count = 0
+        var width = Math.floor(containerWidth)
+        if (!isFinite(width) || width < 0)
+            width = 0
+        var tile = Math.floor(tileWidth)
+        if (!isFinite(tile) || tile < 1)
+            tile = 1
+        var columns = width < 470 ? 3 : 4
+        // Tiles never grow past the approved size; they only shrink to fit.
+        var cellWidth = Math.min(tile, width / columns)
+        var rows = count === 0 ? 0 : Math.ceil(count / columns)
+        var lastRowCount = count === 0 ? 0 : count - (rows - 1) * columns
+        var lastRowOffset = count === 0 ? 0
+                : (columns - lastRowCount) * cellWidth / 2
+        return {
+            columns: columns,
+            rows: rows,
+            lastRowCount: lastRowCount,
+            lastRowOffset: lastRowOffset,
+            cellWidth: cellWidth
+        }
+    }
+
     function feedback(message) {
         if (typeof message !== "string" || message.length === 0)
             return ""
@@ -132,6 +166,9 @@ FocusScope {
         searchField.text = ""
         selectionMessage = ""
         opened = true
+        // Opening always starts on the first result, matching the keyboard
+        // path; an empty catalogue keeps no selection.
+        resetSelection()
         searchField.forceActiveFocus()
     }
     function closeLauncher() {
@@ -225,7 +262,10 @@ FocusScope {
                     launcher.choose(name)
             }
         }
-        GridView {
+        // Real grid: one fixed column count from the available width, one tile
+        // size, and an explicitly offset last row. The surface is centred
+        // vertically so the previous empty band above the hints is gone.
+        Item {
             id: grid
             objectName: "canopyLauncherGrid"
             anchors.top: searchField.bottom
@@ -237,76 +277,128 @@ FocusScope {
             anchors.rightMargin: 21
             anchors.bottomMargin: 6
             clip: true
-            model: launcher.filteredApps
-            readonly property int columns: width < 470 ? 3 : 4
-            cellWidth: width / columns
-            cellHeight: panel.height < 410 ? 98 : 116
-            keyNavigationWraps: true
             activeFocusOnTab: true
             Accessible.name: "Application results"
             Accessible.description: launcher.resultCountText
+            readonly property var metrics: launcher.gridMetrics(
+                launcher.filteredCount, width, launcher.launcherTileWidth)
+            readonly property int columns: metrics.columns
+            readonly property int cellWidth: metrics.cellWidth
+            readonly property int cellHeight: panel.height < 410 ? 98 : 116
+            readonly property int count: launcher.filteredCount
+            // Same keyboard contract the previous view exposed: arrows stop
+            // at the ends unless wrapping is on.
+            readonly property bool keyNavigationWraps: true
+            property int currentIndex: -1
             onCurrentIndexChanged: launcher.selectIndex(currentIndex)
-            delegate: Button {
-                id: appButton
-                objectName: "canopyLauncherAppButton"
-                required property var modelData
-                required property int index
-                width: grid.cellWidth
-                height: grid.cellHeight
-                padding: 0
-                hoverEnabled: true
-                Accessible.name: "Select " + modelData.title
-                Accessible.description: launcher.isInstalled(modelData.title)
-                        ? "Launches with the system application bridge"
-                        : "Not installed on this system"
-                ToolTip.visible: hovered
-                ToolTip.text: modelData.title
-                onClicked: launcher.choose(modelData.title)
-                background: Rectangle {
-                    anchors.margins: 4
-                    radius: 15
-                    // Hover previews; keyboard focus and grid selection share
-                    // the already-approved focus accent so the active tile is
-                    // unmistakable without introducing a new colour.
-                    color: appButton.hovered || appButton.activeFocus ||
-                           (grid.activeFocus && grid.currentIndex === appButton.index)
-                           ? "#dceaf5" : "transparent"
-                    border.width: appButton.activeFocus ||
-                                  (grid.activeFocus && grid.currentIndex === appButton.index)
-                                  ? 2 : 0
-                    border.color: "#5687b3"
-                }
-                contentItem: Column {
-                    anchors.centerIn: parent
-                    spacing: 7
-                    Image {
-                        objectName: "canopyLauncherIcon"
-                        readonly property bool imageReady: status === Image.Ready
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 54
-                        height: 54
-                        source: launcher.approvedMode
-                                ? (launcher.framingReviewMode
-                                   ? "image://canopy-launcher-review/"
-                                   : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
-                                : "qrc:/Canopy/Classic/assets/icons/"
-                                  + appButton.modelData.title.toLowerCase() + ".svg"
-                        sourceSize: Qt.size(192, 192)
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: false
-                        smooth: true
-                        cache: true
+            // A model change clamps the selection exactly like the previous
+            // view did: no selection when empty, otherwise the first result.
+            onCountChanged: {
+                if (count === 0)
+                    currentIndex = -1
+                else if (currentIndex < 0 || currentIndex >= count)
+                    currentIndex = 0
+            }
+            Item {
+                id: gridSurface
+                objectName: "canopyLauncherGridSurface"
+                width: grid.columns * grid.cellWidth
+                height: grid.metrics.rows * grid.cellHeight
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.max(0, (grid.height - height) / 2)
+                Repeater {
+                    model: launcher.filteredApps
+                    delegate: Button {
+                        id: appButton
+                        objectName: "canopyLauncherAppButton"
+                        required property var modelData
+                        required property int index
+                        readonly property int column: index % grid.columns
+                        readonly property int row: Math.floor(index / grid.columns)
+                        width: grid.cellWidth
+                        height: grid.cellHeight
+                        // The last row is shifted by exactly half of its empty
+                        // trailing columns, so a short row is centred under
+                        // the full rows instead of hanging from the left.
+                        x: column * grid.cellWidth + (row === grid.metrics.rows - 1
+                                                      ? grid.metrics.lastRowOffset : 0)
+                        y: row * grid.cellHeight
+                        padding: 0
+                        hoverEnabled: true
+                        Accessible.name: "Select " + modelData.title
+                        Accessible.description: launcher.isInstalled(modelData.title)
+                                ? "Launches with the system application bridge"
+                                : "Not installed on this system"
+                        ToolTip.visible: hovered
+                        ToolTip.text: modelData.title
+                        onClicked: launcher.choose(modelData.title)
+                        background: Rectangle {
+                            anchors.margins: 4
+                            radius: 15
+                            // Hover previews; keyboard focus and grid selection share
+                            // the already-approved focus accent so the active tile is
+                            // unmistakable without introducing a new colour.
+                            color: appButton.hovered || appButton.activeFocus ||
+                                   (grid.activeFocus && grid.currentIndex === appButton.index)
+                                   ? "#dceaf5" : "transparent"
+                            border.width: appButton.activeFocus ||
+                                          (grid.activeFocus && grid.currentIndex === appButton.index)
+                                          ? 2 : 0
+                            border.color: "#5687b3"
+                        }
+                        contentItem: Column {
+                            anchors.centerIn: parent
+                            spacing: 7
+                            Image {
+                                objectName: "canopyLauncherIcon"
+                                readonly property bool imageReady: status === Image.Ready
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 54
+                                height: 54
+                                source: launcher.approvedMode
+                                        ? (launcher.framingReviewMode
+                                           ? "image://canopy-launcher-review/"
+                                           : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
+                                        : "qrc:/Canopy/Classic/assets/icons/"
+                                          + appButton.modelData.title.toLowerCase() + ".svg"
+                                sourceSize: Qt.size(192, 192)
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: false
+                                smooth: true
+                                cache: true
+                            }
+                            Label {
+                                width: appButton.width - 8
+                                text: appButton.modelData.title
+                                color: "#2c4055"
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
-                    Label {
-                        width: appButton.width - 8
-                        text: appButton.modelData.title
-                        color: "#2c4055"
-                        font.pixelSize: 13
-                        font.weight: Font.Medium
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                    }
                 }
+            }
+            Keys.onLeftPressed: {
+                if (currentIndex > 0)
+                    currentIndex = currentIndex - 1
+                else if (keyNavigationWraps && count > 0)
+                    currentIndex = count - 1
+            }
+            Keys.onRightPressed: {
+                if (currentIndex >= 0 && currentIndex < count - 1)
+                    currentIndex = currentIndex + 1
+                else if (keyNavigationWraps && count > 0)
+                    currentIndex = 0
+            }
+            Keys.onDownPressed: {
+                if (count === 0)
+                    return
+                var below = currentIndex + columns
+                currentIndex = currentIndex < 0 ? 0
+                        : below < count ? below
+                        : keyNavigationWraps ? 0 : count - 1
             }
             Keys.onEscapePressed: launcher.closeLauncher()
             Keys.onReturnPressed: {
@@ -319,6 +411,8 @@ FocusScope {
             Keys.onUpPressed: {
                 if (currentIndex < grid.columns)
                     searchField.forceActiveFocus()
+                else
+                    currentIndex = Math.max(0, currentIndex - grid.columns)
             }
             Keys.onBacktabPressed: searchField.forceActiveFocus()
         }
@@ -359,7 +453,7 @@ FocusScope {
             // A11Y-ANNOUNCE-BEGIN
             property bool a11yAnnounceReady: false
             Component.onCompleted: a11yAnnounceReady = true
-            onTextChanged: {
+            onTextChanged: function(text) {
                 if (text === "" || !a11yAnnounceReady)
                     return;
                 if (canopyStatusAnnouncer.nativeAnnounceAvailable)

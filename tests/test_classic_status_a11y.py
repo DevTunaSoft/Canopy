@@ -49,13 +49,16 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        "e5e1f3169fe9abca57744e8a5dc45f2a8d338fa05d0d719ea731f5633c43b6ce",
+        "a0eabe33bebac506b4fb36a76680ef34391564733fa35667fbc7c69230660eb1",
     "QuickControlsOverlay.qml":
         "7754bd824a6dda993609b264be16dfc8b884cc211f68f9bdb4cc262ff4d92cef",
     "SettingsPanel.qml":
         "1cf64ea493b1a291a8d2049bc7575c3938922ac9a13727dc7728ec433617c2d7",
+    # Refreshed with the launcher grid fix: the launcher now positions tiles
+    # from one fixed column count and the notification caption yields to the
+    # single disclosure line. No colour, font, asset or dock input changed.
     "NotificationCenter.qml":
-        "d686ed2654ea0a7a1139253da533976a7264451c26f2da9bd9b6f8bc650b1189",
+        "0e0fc582e0aa7b38016ae903c40f897011c3d7f32b254f4052e9f67a664b173d",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

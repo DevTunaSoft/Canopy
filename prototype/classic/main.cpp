@@ -5,6 +5,7 @@
 #include "ReducedMotionPolicy.h"
 #include "cli_argument_validation.h"
 #include "NativeHostEventSource.h"
+#include "SingleInstanceGuard.h"
 
 #include <iostream>
 #include <string>
@@ -2541,6 +2542,23 @@ int main(int argc, char *argv[]) {
                    "at 192/384/576 pixels; Calendar/Photos/Music excluded";
         return 0;
     }
+    // Single-instance guard: a second live host is refused before the QML
+    // engine or any window exists. Declared before the engine so the lock is
+    // released only after the window is gone; the RAII object also covers
+    // every early return below.
+    const QString singleInstanceLockPath = canopy_single_instance::defaultLockPath();
+    canopy_single_instance::SingleInstanceGuard singleInstance(singleInstanceLockPath);
+    const canopy_single_instance::Decision instanceDecision = singleInstance.acquire(
+        QCoreApplication::applicationPid(), QStringLiteral("canopy-classic-spike"));
+    if (!instanceDecision.granted()) {
+        std::cerr << "CANOPY_SINGLE_INSTANCE_REJECTED: another Canopy Classic instance holds the lock"
+                  << " (pid " << instanceDecision.previousPid << ", lock "
+                  << singleInstanceLockPath.toStdString() << "; "
+                  << instanceDecision.reason.toStdString() << ")" << std::endl;
+        return 3;
+    }
+    canopy_single_instance::ScopedInstanceLock singleInstanceLock(
+        singleInstance, QCoreApplication::applicationPid());
     QQmlApplicationEngine engine;
     if (approvedMode) {
         if (ownerIconsMode) {

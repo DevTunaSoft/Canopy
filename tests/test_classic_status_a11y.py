@@ -52,8 +52,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "adf96da2edd821ac168f20b81563be000a51ef048651dd0dd85b4b28d2740cbe",
     "QuickControlsOverlay.qml":
         "1727f39919d038ac74088dd0fa0c6453b2cee2542bdfd28f33596bae05cb4a9c",
+    # C-100: behavioural wiring above `visible: opened`; the rendered half
+    # below that boundary is byte-identical and pinned by ND-041.
     "SettingsPanel.qml":
-        "1cf64ea493b1a291a8d2049bc7575c3938922ac9a13727dc7728ec433617c2d7",
+        "a88ea0a507e641165dc7b9dbc3225c737e4ba00e485c35a8eaca145d0d0f2bd1",
     # Refreshed with the launcher grid fix: the launcher now positions tiles
     # from one fixed column count and the notification caption yields to the
     # single disclosure line. No colour, font, asset or dock input changed.

@@ -229,15 +229,18 @@ FocusScope {
     }
 
     function openPanel() {
+        if (opened)
+            return
         selectionMessage = ""
         refreshStore()
-        settingsPanel.forceActiveFocus()
         settingsPanel.claimOverlayFocus()
     }
     function closePanel() {
         return settingsPanel.closeTopmostOverlay()
     }
     function dismissPanel() {
+        if (!opened)
+            return
         opened = false
         selectionMessage = ""
         settingsPanel.releaseOverlayFocus()
@@ -247,14 +250,20 @@ FocusScope {
         else openPanel()
     }
 
-    // ---- Explicit overlay focus stack ------------------------------------
+    // ---- One overlay order, one focus owner ------------------------------
     // Escape precedence, topmost first: menu, launcher, quick controls,
-    // settings, notifications. One owner is held by one shared stack
-    // object, so focus is decided by this state, never by z-order.
+    // settings, notifications. The order is declared exactly once, in
+    // main.cpp (classicOverlayOrder()); this file derives its rank from the
+    // number the host injects as overlayPriority and never declares a z value
+    // or a second rank of its own. 1000 is the fail-closed sentinel: an
+    // overlay the host did not register in the order can never be topmost.
     readonly property string overlayId: "settings"
-    readonly property int escapePrecedence: 4
+    property int overlayPriority: 1000
+    readonly property int escapePrecedence: overlayPriority
     property Item previousFocusItem: null
-    property bool siblingWatchConnected: false
+
+    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
+    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -331,23 +340,33 @@ FocusScope {
         return closed
     }
 
-    function closeUnownedOverlays() {
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick !== settingsPanel && quick.opened === true
-                && typeof quick.closeControls === "function")
-            quick.closeControls()
-        closeShellMenus()
+    function overlayItem(id) {
+        if (id === "launcher")
+            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
+        if (id === "quick_controls")
+            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (id === "settings")
+            return findOverlayItem(overlayHost(), "canopySettingsPanel")
+        if (id === "notifications")
+            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
+        return null
     }
 
-    function watchSiblingOverlays() {
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (!quick || siblingWatchConnected)
-            return
-        siblingWatchConnected = true
-        quick.openedChanged.connect(function() {
-            if (quick.opened && settingsPanel.opened)
-                settingsPanel.dismissPanel()
-        })
+    // A peer's rank is read from the number the host injected into it, so no
+    // second numeric rank lives in this file to drift out of the order.
+    function priorityOf(id) {
+        if (id === overlayId)
+            return escapePrecedence
+        var item = overlayItem(id)
+        if (item && typeof item.escapePrecedence === "number")
+            return item.escapePrecedence
+        return 1000
+    }
+
+    function closeUnownedOverlays() {
+        // Registered panels close through the shared handlers; only the shell
+        // menu popup does not register itself.
+        closeShellMenus()
     }
 
     function collectFocusTargets(item, out) {
@@ -415,10 +434,13 @@ FocusScope {
             stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
+        // Capture the opener before this panel takes focus: after
+        // forceActiveFocus() the "previous" item would be this FocusScope and
+        // the handoff would have nowhere to go.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
-        watchSiblingOverlays()
+        overlayStackEvent("open", overlayId, "")
     }
 
     function releaseOverlayFocus() {
@@ -428,12 +450,37 @@ FocusScope {
             delete stack.meta[overlayId]
             if (stack.owner === overlayId) {
                 stack.owner = ""
-                stack.priority = 99
+                stack.priority = 1000
+            }
+        }
+        // Documented chain, one observable event per step: the overlay
+        // beneath, then the dock tile, then nothing.
+        var beneath = topmostOverlay()
+        if (beneath !== "") {
+            var item = overlayItem(beneath)
+            if (item) {
+                item.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, beneath)
+                previousFocusItem = null
+                return
             }
         }
         if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true)
+                && previousFocusItem.enabled === true) {
             previousFocusItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+            previousFocusItem = null
+            return
+        }
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        if (dock) {
+            dock.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+        } else {
+            if (Window.window)
+                Window.window.contentItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "none")
+        }
         previousFocusItem = null
     }
 
@@ -450,35 +497,47 @@ FocusScope {
                 }
             }
         }
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick.opened === true && 3 < bestPriority) {
-            best = "quick_controls"
-            bestPriority = 3
-        }
         return best
     }
 
     function closeTopmostOverlay() {
-        if (closeShellMenus())
-            return true
-        var top = topmostOverlay()
-        if (top === overlayId) {
-            settingsPanel.dismissPanel()
+        // A shell menu is the topmost popup: it consumes Escape first.
+        if (closeShellMenus()) {
+            overlayStackEvent("close", "menu", "")
             return true
         }
-        if (top === "quick_controls") {
-            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-            if (quick && typeof quick.closeControls === "function") {
-                quick.closeControls()
+        var top = topmostOverlay()
+        if (top === "") {
+            // Nothing open: the first Escape returns focus to the dock, the
+            // next one clears it. Escape never closes the window.
+            var dock = findOverlayItem(overlayHost(), "canopyDock")
+            if (dock && Window.window
+                    && Window.window.activeFocusItem !== dock) {
+                dock.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, "dock")
                 return true
             }
+            if (dock && Window.window) {
+                Window.window.contentItem.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, "none")
+                return true
+            }
+            return false
+        }
+        if (top === overlayId) {
+            overlayStackEvent("close", overlayId, "")
+            settingsPanel.dismissPanel()
+            return true
         }
         var stack = overlayStack()
         if (stack && typeof stack.handlers[top] === "function") {
             stack.handlers[top]()
             return true
         }
+        // Last resort when the shared handler is missing: close this overlay
+        // rather than strand the focus stack.
         if (settingsPanel.opened) {
+            overlayStackEvent("close", overlayId, "")
             settingsPanel.dismissPanel()
             return true
         }

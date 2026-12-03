@@ -1,43 +1,130 @@
 # Canopy roadmap
 
-Canopy is a desktop shell on KDE Plasma 6 and KWin. This roadmap orders the next five milestones by what closes [issue #107](https://github.com/DevTunaSoft/Canopy/issues/107): a standalone window is not a shell. What exists today is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Canopy is a desktop shell prototype on KDE Plasma 6 and KWin. This roadmap
+orders five milestones by what closes [issue #107](https://github.com/DevTunaSoft/Canopy/issues/107):
+a standalone window is not a shell. The current state is in
+[README.md](../README.md); the layer contract is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Rust lane.** Rust is the direction for new core code. The first step is a crate, not a rewrite. Until milestone 5 lands that crate and proves parity, new core logic stays in Python and the Python modules remain the reference.
+**Rust lane.** Rust is the direction for new core code. The first crate exists
+(`rust/canopy-core`, #853), but the Python modules remain the reference until a
+port passes the same behavioural cases. Until then, new core logic stays in
+Python.
 
 ## 1. Put Classic inside the Plasma session
-Issue #107: session, compositor and window ownership. Today the Classic Qt application is a standalone `ApplicationWindow`, and the Plasma applet has an empty representation.
 
-Work: host the Classic presentation in a real Plasma containment (panel or dock) in a Plasma 6 session, with one plasmashell and one KWin, launching and focusing real applications from that surface.
+Issue #107: session, compositor and window ownership.
 
-Done when: at an exact SHA on the documented Kubuntu LTS Plasma 6 guest, the installed package shows the dock or panel in the running session, launches and focuses real applications, opens no standalone desktop window, and uninstalls to the prior layout.
+Done so far:
+- `tools/native/build_baseline.py` builds a user-scope KPackage,
+  `org.kde.plasma.canopyclassic`, with the compiled binary, approved assets,
+  FOSS documents and a SHA-256 manifest. It does not install or launch.
+- #855 recorded the installed applet in the guest: id 26 loads, paints nothing,
+  and plasmashell refuses the package as a containment because its root is not
+  a `ContainmentItem`.
+- #864, in review, makes the applet a panel launcher: an 18 px Canopy mark and
+  a label, one fixed path token with no arguments, one launch in flight, and a
+  tooltip on failure. The PR reports a guest run on Plasma 6.6.7 where a click
+  starts the packaged binary as a child of plasmashell.
+
+Next single step: land #864 after review, then decide whether the panel item
+should host the dock surface instead of starting a window. That containment
+question is the milestone, and it is still open.
+
+Done when: at an exact SHA on the documented Kubuntu LTS Plasma 6 guest, the
+installed package shows the dock or panel in the running session, launches and
+focuses real applications, opens no standalone desktop window, and uninstalls
+to the prior layout.
 
 ## 2. Give the host one owner per service
-Issue #107: host-owned app, window, task, notification, power, accessibility, settings and input state.
 
-Work: connect those services to host adapters over `canopy_core`, and remove parallel producers where Plasma already owns the service.
+Issue #107: host-owned app, window, task, notification, power, accessibility,
+settings and input state.
 
-Done when: each service has one owner, the pure modules feed adapters instead of a second state store, and a session restart restores window, application and notification state without a second daemon.
+Done so far:
+- #857 shows read-only network, volume and battery state in quick controls;
+  `canopy_features/quick_controls/host_status_producer.py` (#850) is the pure
+  producer behind it and reuses the existing `capabilities.report` topic.
+- #856 gives each overlay one focus owner and explicit Escape precedence.
+- #840 makes the notification centre disclose one unavailable state instead of
+  inventing rows.
+- #848 makes every menu entry act or disclose why it cannot.
+- `canopy_features/notifications/daemon_interop.py`, `host_snapshot_producer.py`
+  and `delivery_lifecycle.py` are pure contracts and producers over one trusted
+  source. They are not a D-Bus client.
+- `canopy_core/window_focus_adapter.py` mints the single host authority for
+  focus decisions.
+
+Next single step: give notifications the first real host owner. Feed the centre
+from the daemon interop contract and delete the preview's local row store, so
+notification state has one producer.
+
+Done when: each service has one owner, the pure modules feed adapters instead
+of a second state store, and a session restart restores window, application and
+notification state without a second daemon.
 
 ## 3. Make install and recovery reversible on a guest
+
 Issue #107: reversible non-root installation and real guest evidence.
 
-Work: non-root user-scope install, ownership-aware uninstall, backup and restore of the Plasma layout, failed-start and crash recovery, and no login-manager replacement.
+Done so far:
+- `tools/native/templates/install.sh`, `uninstall.sh` and `verify.sh` install at
+  user scope, verify archive hashes, back up
+  `plasma-org.kde.plasma.desktop-appletsrc`, and preserve user-modified files.
+- `tools/native/build_baseline.py` checks a pinned `SOURCE_ID.json` and two
+  byte-identical packagings before an archive is shipped.
+- #855 and #864 include guest install, upgrade and uninstall runs for the
+  applet.
 
-Done when: install, verify, uninstall and rollback are demonstrated at an exact SHA on the guest; a user-modified Plasma configuration survives uninstall; and a failed start returns to the stock session.
+Next single step: run install, verify, uninstall and rollback at one exact SHA
+on the documented guest, and record that a user-modified Plasma configuration
+survives.
+
+Done when: install, verify, uninstall and rollback are demonstrated at an exact
+SHA on the guest; a user-modified Plasma configuration survives uninstall; and
+a failed start returns to the stock session.
 
 ## 4. Run and switch one second Shell Pack
+
 Issue #107: Shell Pack trust boundaries and in-session mode switching.
 
-Work: a trusted loader for built-in packs with prepare, apply, verify and rollback; monitor-aware layout; third-party executable QML and JavaScript refused; bounded memory across repeated switches.
+Done so far:
+- #861 adds `canopy_features/shellpack/loader.py`, a pure trusted loader with
+  prepare, apply, verify and rollback over caller-supplied values.
+- `canopy_core/registry.py` and `canopy_core/scaffold.py` discover and create
+  metadata-only packs; neither loads or executes QML.
+- `canopy_core/shell_host.py` switches in-process `Presentation` adapters with a
+  bounded audit record.
 
-Done when: Classic and one second built-in pack switch in-session with applications open, no data loss, no second compositor or shell, and shell-owned memory shows no unbounded growth after repeated switches; third-party code stays refused.
+Next single step: bind the loader to two real presentation adapters in-process,
+Classic and one second built-in pack, and keep third-party QML refused at the
+boundary.
+
+Done when: Classic and one second built-in pack switch in-session with
+applications open, no data loss, no second compositor or shell, and shell-owned
+memory shows no unbounded growth after repeated switches; third-party code
+stays refused.
 
 ## 5. Start the Rust core crate
-The first concrete step of the Rust lane.
 
-Work: add a Cargo workspace and the first core crate for new code, with the same value and decision contract as the Python modules. Port one module first, for example focus intents or dock autohide, behind parity tests.
+The first concrete step of the Rust lane, now started.
 
-Done when: `cargo test` runs in CI, the crate builds on the reference toolchain, and the ported module satisfies the same behavioural cases as its Python counterpart while the Python module remains authoritative.
+Done so far:
+- #853 adds the `rust/` workspace and `canopy-core`, a std-only crate with
+  `uri_gate` and `path_jail`, a pinned toolchain (1.100.1), and `rust.yml`
+  running `cargo test`, `fmt` and `clippy` with `--locked`.
+- Parity is pinned by a 191-row URI matrix, a path-jail contract and a no-panic
+  corpus; deliberate divergences are named in `rust/README.md`.
+
+Next single step: port one module with runtime state, such as dock autohide or
+focus intents, behind the same behavioural corpus, and leave the Python module
+authoritative until parity is shown.
+
+Done when: `cargo test` runs in CI, the crate builds on the reference toolchain,
+and the ported module satisfies the same behavioural cases as its Python
+counterpart while the Python module remains authoritative.
 
 ## Out of scope for these five
-Public release, ISO, LacOS base selection and owner visual acceptance keep their own gates. A milestone is complete only with exact-SHA guest evidence and independent review.
+
+Public release, ISO, LacOS base selection and owner visual acceptance keep their
+own gates. A milestone is complete only with exact-SHA guest evidence and
+independent review.

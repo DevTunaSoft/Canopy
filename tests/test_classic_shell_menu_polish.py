@@ -103,7 +103,7 @@ class ClassicShellMenuPolishContracts(unittest.TestCase):
         self.assertEqual(POPUP.count("PremiumMenuItem {"), 15)
         self.assertEqual(POPUP.count("component PremiumMenu: Menu {"), 1)
         self.assertEqual(POPUP.count("PremiumMenu {"), 6)
-        self.assertEqual(POPUP.count("MenuSeparator {}"), 4)
+        self.assertEqual(POPUP.count("MenuRule {}"), 4)
         self.assertNotIn("PremiumSeparator", POPUP)
 
     def test_hover_pressed_focus_states_are_distinct_and_token_backed(self):

@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document records a superseded desktop target, old acceptance criteria, and/or point-in-time evidence. It is retained for historical traceability only. Do not use it for implementation, architecture, testing, packaging, compatibility, acceptance, deployment, or agent assignments. The active target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Classic user-level install, uninstall and recovery (offline planner)
 
 **Status:** read-only planner and exact-state verifier. It writes nothing,

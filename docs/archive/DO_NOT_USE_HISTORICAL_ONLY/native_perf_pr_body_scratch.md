@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This scratch PR body records a point-in-time performance evidence claim and superseded target assumptions. It is retained for traceability only and is not current implementation, testing, acceptance or release guidance. The active desktop target is KDE Plasma 6/KWin with Qt 6/KF6.
+
+---
+
 ## M5 native performance/resource baseline (evidence-provenance correction)
 
 Branch from exact `ec910d7a7275296ecbc8b5e5c459d356205165d1`; no shared prototype, visual, QML, asset or compiled-input file changed. Owned paths only: `tools/perf/**`, `docs/NATIVE_PERF_BASELINE.md`, `scratch/native_perf/**`. Draft only — no merge or self-approval.

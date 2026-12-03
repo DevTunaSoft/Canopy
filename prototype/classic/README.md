@@ -22,7 +22,7 @@ This is **not** visual acceptance: compile and screenshot the actual Qt
 application with the original ZIP plus a cleared alpine wallpaper. Run
 `--approved-art-dir DIR --landscape-wallpaper FILE --self-test-approved`
 at 760×500, 1200×750 and 1920×1080. Review at native resolution. Linux
-Mint VM tests and real desktop integration remain separate release gates.
+KDE Plasma 6/KWin VM tests and real desktop integration remain separate release gates.
 
 ## Dock alignment QA update
 
@@ -59,7 +59,7 @@ loaded *only* for Terminal, after verifying all eight original master hashes:
 The candidate must be a local, square 256–2048px PNG with transparent outer
 corners, no symlinks, at most 5 MB. It is *not* the new master icon and is
 never loaded by default; the other seven original icons are never touched.
-This is a bounded visual comparison, not visual approval or Mint acceptance.
+This is a bounded visual comparison, not visual approval or KDE Plasma 6/KWin acceptance.
 Treat a mismatched, overglossy or off-center Terminal rendering as rejected.
 
 # Classic Qt Quick technology spike
@@ -118,7 +118,7 @@ Use a throwaway build directory; do not replace your normal desktop session. The
 ## Acceptance and measurement
 Record distro, Qt version, CPU, GPU, session type, and driver. Run cold and warm starts; sample process proportional set size (PSS) via /proc/PID/smaps_rollup, CPU utilization over five minutes idle, and interaction responsiveness. Capture screenshots for 1080p, HiDPI, keyboard focus, and dark mode. Compare to a minimal GTK alternative before selecting a production toolkit.
 
-GitHub Actions on Ubuntu 24.04 compiles the Qt application and runs a five-second Xvfb smoke test that requires the QML root to create a visible window. This is automated headless startup verification, **not** a screenshot review, visual-quality certification, Linux Mint acceptance, desktop-session test, or performance measurement. See `.github/workflows/classic-qt.yml` and `docs/MINT_VM_ACCEPTANCE.md` for the remaining acceptance work.
+GitHub Actions on Ubuntu 24.04 compiles the Qt application and runs a five-second Xvfb smoke test that requires the QML root to create a visible window. This is automated headless startup verification, **not** a screenshot review, visual-quality certification, KDE Plasma 6/KWin acceptance, desktop-session test, or performance measurement. See `.github/workflows/classic-qt.yml` and `docs/PLASMA6_PIVOT.md` for the remaining acceptance work.
 
 ## Wallpaper asset candidate
 
@@ -181,7 +181,7 @@ static and cached with bounded HiDPI dimensions; no background service or
 continuous animation is added.
 
 CI uses a synthetic test PNG only to prove actual Qt decoding and screenshot
-behavior, **not** to establish aesthetic approval. The Linux Mint VM and
+behavior, **not** to establish aesthetic approval. The KDE Plasma 6/KWin VM and
 real-icon/real-landscape screenshots remain mandatory release gates.
 
 ## Live top-bar date/time (isolated functional improvement)
@@ -197,7 +197,7 @@ location request or network call. The value has an accessible text label.
 For this bounded prototype, the compiled Qt screenshot self-test changes
 the QML clock's date property, verifies the displayed text reacts and fits
 inside the top bar, then restores the original time before screenshot capture.
-This is a real Qt binding test, **not** a full Linux Mint accessibility or
+This is a real Qt binding test, **not** a full KDE Plasma 6/KWin accessibility or
 suspend/resume acceptance test. Source-only invariants are in
 `tests/test_classic_clock.py`.
 
@@ -235,5 +235,5 @@ prototype art, **not the user's private approved icon/wallpaper bundle**.
 This is an adaptation of the earlier draft launcher prototype (PR #60)
 to the reviewed current Classic Qt branch, **not an endorsement of that
 earlier prototype's rejected artwork**. Real OS app launch integration is
-a different unmerged draft (PR #102); visuals and Mint acceptance are not
+a different unmerged draft (PR #102); visuals and KDE Plasma 6/KWin acceptance are not
 approved by this integration.

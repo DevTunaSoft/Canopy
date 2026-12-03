@@ -130,7 +130,7 @@ No mode switcher is implemented yet.
    responsive interface that consumes the shared host APIs once available.
 4. Run `python3 tools/check_shell_pack.py path/to/new-pack`.
 5. Run `python3 -m unittest tests.test_shell_pack -v`, source lint,
-   actual Qt screenshot and performance checks, and Mint VM acceptance.
+   actual Qt screenshot and performance checks, and native Plasma 6 guest acceptance.
 6. Publish as a versioned, audited, properly licensed package when secure
    install/discovery and signing are actually built.
 
@@ -150,7 +150,7 @@ separation avoids misleading users about existing functionality.
   A→B→A stress tests, crash injection and rollback evidence.
 - Explicit version compatibility, safe upgrades, no privileges by default,
   signed package verification *before* any community-code execution.
-- Linux Mint and (future) LacOS end-to-end tests, clear PASS/FAIL/BLOCKED
+- native Plasma 6 and future LacOS end-to-end tests, clear PASS/FAIL/BLOCKED
   reporting, human visual approval, and no changes to previously approved
   Classic artwork without fresh authorization.
 
@@ -194,7 +194,7 @@ state rather than pretending a seamless switch worked; failure to dispose
 an old presenter is surfaced as a cleanup failure, not a false green result.
 
 **Limits:** this is a pure-Python prototype with inert test presenters. It is
-not connected to the compiled Qt application or Mint session; it does not
+not connected to the compiled Qt application or Plasma session; it does not
 own real compositor windows or preserve app state, sandbox plugins, verify
 signed packages, execute QML or deliver end-user live switching. The future
 Qt host will need an equivalent verified lifecycle/API implementation with

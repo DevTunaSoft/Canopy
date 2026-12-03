@@ -1,6 +1,6 @@
 # LacOS — immutable, multi-package desktop distribution
 
-**Status: PLANNED / NOT IMPLEMENTED.** LacOS is a working product name, not a released operating system. Canopy remains the separately usable Linux desktop shell. LacOS becomes a distinct immutable distribution project after native Plasma 6 Canopy is technically reliable, visually approved, benchmarked and accepted in real sessions. Kubuntu 26.04 LTS is the reference development guest, not the final distribution decision. Preserve Mint as a comparison baseline.
+**Status: PLANNED / NOT IMPLEMENTED.** LacOS is a working product name, not a released operating system. Canopy remains the separately usable Linux desktop shell. LacOS becomes a distinct immutable distribution project after native Plasma 6 Canopy is technically reliable, visually approved, benchmarked and accepted in real sessions. Kubuntu 26.04 LTS is the reference development guest, not the final distribution decision. Preserve KDE Plasma 6 as a comparison baseline.
 
 ## FOSS commitment and current direction
 All first-party software, experiences and functionality free/open source; no paid tiers, subscriptions, ads, activation, mandatory telemetry or accounts. See [master owner directive](MASTER_OWNER_DIRECTIVE.md). Fedora Kinoite leads the immutable foundation evaluation, prioritizing direct upstream updates and safe stock Plasma fallback. Initial eight packs: Classic, Modern, Heritage, Flow, Lite, Studio, Cloud and Touch; multiple variations, no hardcoded limit. Research all relevant Zorin layouts and editions with original implementations.
@@ -49,7 +49,7 @@ are future work, not implemented features. See
 [the Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md).
 
 ## Resource efficiency and added functionality
-- Prioritize **measured idle RAM/CPU/GPU use, wakeups, startup, responsiveness, sustained memory growth, battery/power behavior**, and cold/warm transitions. Compare LacOS with stock Mint on the **same hardware and workload**, with methodology and exclusions recorded.
+- Prioritize **measured idle RAM/CPU/GPU use, wakeups, startup, responsiveness, sustained memory growth, battery/power behavior**, and cold/warm transitions. Compare LacOS with stock KDE Plasma 6 on the **same hardware and workload**, with methodology and exclusions recorded.
 - Preserve supported upstream package/security updates, accessibility, hardware support, recovery paths, and user data. Remove or replace a component only after dependency review, performance evidence, rollback planning, and regression testing.
 - Extend Canopy's **five performance profiles plus Auto Mode**, with per-feature overrides and event-driven/lazy-loading behavior; do not force graphical effects or unused features to run in the background.
 - Add genuinely useful integrated functionality: cross-platform-familiar application discovery, keyboard shortcuts, file workflows, system controls, window management, migration assistance, and sensible defaults. Features must justify maintenance, security and resource cost.
@@ -60,12 +60,12 @@ are future work, not implemented features. See
 2. **Build Canopy Modern:** reuse the Classic core; validate Windows-familiar behavior, accessibility, performance and styling independently.
 3. **Implement and verify the Shell Pack switcher:** session-preserving Classic/Modern and later additional approved packs, safe fallback, rollback, persistent per-pack preferences, no duplicate services.
 4. **Branch LacOS as a separate distribution:** a maintained immutable installer/image on the selected supported base with both modes, appropriate installer onboarding, upgrade/recovery tooling and measured optimizations.
-5. **Release only after acceptance:** reproducible builds, security/update compatibility, real hardware coverage, low-end and modern systems, repeatable stock-Mint comparison, both modes and repeated switch/restore stress tests.
+5. **Release only after acceptance:** reproducible builds, security/update compatibility, real hardware coverage, low-end and modern systems, repeatable stock-KDE Plasma 6 comparison, both modes and repeated switch/restore stress tests.
 
 ## Immutable system and multi-package application requirements (owner decision 2026-11-27)
 
 See [LACOS_IMMUTABLE_ARCHITECTURE.md](LACOS_IMMUTABLE_ARCHITECTURE.md) for the mandatory security, deployment, package compatibility, update and Modern design requirements. The running core is read-only; applications and user data are separate; supported upstream updates arrive through verified atomic deployments with rollback. APT, Pacman, DNF/RPM, Flatpak and rootless Podman are required application options, not competing host package managers. The actual deployment backend and final base remain evidence-gated. Research may run independently without interrupting current tasks or delaying native Classic.
 
-**Non-goals:** reimplement the Linux kernel/package manager unnecessarily; copy Apple/Microsoft trademarks or assets; replace Mint stability with unsafe "debloating"; claim a release, performance win or seamless shell swap before it is proven.
+**Non-goals:** reimplement the Linux kernel/package manager unnecessarily; copy Apple/Microsoft trademarks or assets; replace KDE Plasma 6 stability with unsafe "debloating"; claim a release, performance win or seamless shell swap before it is proven.
 
 This goal **adds to**, and does not replace, the existing architecture, quality budgets, agent rules, asset provenance and visual-review requirements.

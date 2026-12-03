@@ -38,7 +38,9 @@ MERGED_SHA256 = {
         # Test-only pin sync for the disjoint native host-event wiring: main.cpp
         # gains an opt-in include/object/flags; no display, QML or art bytes
         # changed in this PR.
-        "15102edd259a8799f6a86a013cc6c3b80e3eff7c1a4c56f91c4a3cc95cd3fe9e",
+        # Single-instance guard (#825): main.cpp declares the lock before the
+        # QML engine; no display, QML, dock geometry or art bytes changed.
+        "e46c99cb6b8565416974f5d59f634f1c9436c0d03386ff7ed9d52ec2e209b1d1",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

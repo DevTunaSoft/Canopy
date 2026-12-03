@@ -20,6 +20,11 @@ public slots:
     // from C++ without changing any visual QML bytes.
     bool launch(const QString &dockName) const;
 
+    // Opens one URI with the named dock app. The URI must pass SafeUriOpen
+    // (http, https, mailto only) before GIO is touched; it is handed over as a
+    // URI list, never through a shell or an argv string.
+    Q_INVOKABLE bool launchUri(const QString &dockName, const QString &uri) const;
+
 private:
     static QStringList candidatesFor(const QString &dockName);
     bool m_enabled;

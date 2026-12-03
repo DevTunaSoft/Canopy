@@ -416,14 +416,16 @@ Rectangle {
     property string message: ""
     property bool opened: false
     visible: opened
-    width: Math.min(parent ? parent.width - 48 : 620, 620)
+    width: parent ? Math.min(parent.width - 48, 620) : 620
     height: Math.max(32, label.implicitHeight + 18)
     radius: 12
     color: "#f3f8fc"
     border.width: 1
     border.color: "#b7d0dce8"
-    anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
+    // The card is created before it is parented, so both anchors tolerate a
+    // null parent instead of warning at construction time.
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.bottom: parent ? parent.bottom : undefined
     anchors.bottomMargin: 126
     Label {
         id: label
@@ -563,10 +565,12 @@ private:
 class TerminalDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
-    TerminalDockLaunchBridge(TerminalBackend &backend,
+    TerminalDockLaunchBridge(SystemAppLauncher &launcher,
+                             TerminalBackend &backend,
                              DockDisclosure *disclosure,
                              QObject *parent = nullptr)
-        : QObject(parent), m_backend(backend), m_disclosure(disclosure) {}
+        : QObject(parent), m_launcher(launcher), m_backend(backend),
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -574,10 +578,19 @@ public slots:
             qWarning() << "CANOPY_TERMINAL_DOCK_REJECTED: unknown action";
             return;
         }
+        // 1. A desktop entry that can start is preferred: it carries the
+        //    session's own terminal configuration. Only the fixed "Terminal"
+        //    id is ever asked for, and the launcher never spawns a process.
+        if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
+            qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            return;
+        }
+        // 2. Otherwise resolve a real terminal binary from the fixed table.
         if (m_backend.open()) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
             return;
         }
+        // 3. Neither route worked: say so here, never in the launcher.
         const QString reason = m_backend.reason();
         qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
         if (!m_disclosure) {
@@ -588,6 +601,7 @@ public slots:
     }
 
 private:
+    SystemAppLauncher &m_launcher;
     TerminalBackend &m_backend;
     DockDisclosure *m_disclosure;
 };
@@ -977,7 +991,12 @@ static bool runTerminalDockFixture(QQuickWindow *window,
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
             return false;
         }
-        qInfo() << "TERMINAL_DOCK_LAUNCH_FIXTURE_PASS: dock intent reached a terminal";
+        // A route that worked must not also show the failure card.
+        if (disclosure && disclosure->isOpen()) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: success path showed a failure card";
+            return false;
+        }
+        qInfo() << "TERMINAL_DOCK_LAUNCH_FIXTURE_PASS: desktop entry accepted, no error surface";
         return true;
     }
 
@@ -3400,7 +3419,7 @@ int main(int argc, char *argv[]) {
         // created on first use, so startup composition is untouched.
         DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
         auto *terminalDockBridge = new TerminalDockLaunchBridge(
-            terminalBackend, &dockDisclosure, &app);
+            systemLauncher, terminalBackend, &dockDisclosure, &app);
         auto *remainingStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         static const QStringList remainingDockNames = {

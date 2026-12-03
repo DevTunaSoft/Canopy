@@ -296,6 +296,17 @@ class UnavailableReportingTests(unittest.TestCase):
         self.assertIn("CANOPY_TERMINAL_DOCK_UNAVAILABLE", body)
         self.assertIn('m_disclosure->show(', body)
 
+    def test_a_startable_desktop_entry_wins_before_the_probe(self):
+        # GIO first (the session's own terminal configuration), then the ordered
+        # probe, and only then the disclosure. A route that worked shows no
+        # failure card, and the launcher is never opened.
+        body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
+        gio = body.index("m_launcher.canLaunch(name) && m_launcher.launch(name)")
+        probe = body.index("m_backend.open()")
+        surface = body.index("m_disclosure->show(")
+        self.assertLess(gio, probe)
+        self.assertLess(probe, surface)
+
     def test_the_disclosure_message_is_honest_and_bounded(self):
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
         self.assertIn('QStringLiteral("Terminal unavailable — ") + reason', body)

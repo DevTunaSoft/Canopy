@@ -1,3 +1,7 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document preserves a point-in-time research or measurement record containing obsolete target assumptions or schemas. It is retained for historical traceability only. Do not use it as current implementation, architecture, test, packaging, compatibility, acceptance, deployment, or agent-assignment guidance. The active desktop target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Linux resource measurement (read-only probe)
 
 `tools/qa/linux_resource_probe.py` is a dependency-free, read-only collector for
@@ -13,18 +17,18 @@ set as a substitute for PSS.
   Every number in them comes from an invented `/proc` tree on the host Python
   interpreter; none is a Canopy runtime measurement.
 - **LINUX_PROC_SCOPED** — output of a real run with `--source proc`. It is still
-  only a scoped proc sample: no Mint guest, compositor, GPU, real desktop
+  only a scoped proc sample: no the superseded desktop environment guest, compositor, GPU, real desktop
   session or interactive visual state is attested by this tool.
-- **NOT_RUN** — real five-minute Linux Mint shell-owned PSS, real desktop idle
+- **NOT_RUN** — real five-minute the superseded desktop environment shell-owned PSS, real desktop idle
   CPU, authoritative scheduler wakeups where `/proc/pid/sched` has no
   `nr_wakeups`, GPU/compositor cost, screen-reader behavior and automatic
   CI-on-guest acceptance. The report emits these as explicit `NOT_RUN` values;
   an unlisted item must never be read as measured.
 - **Targets, not achievements** — the 200 MiB shell-owned PSS ceiling and the
-  1% of one core average idle CPU from [quality gates](QUALITY.md) are
+  1% of one core average idle CPU from [quality gates](../../QUALITY.md) are
   engineering targets. The report's `targets.status` is always
   `TARGETS_NOT_ACHIEVEMENTS`; a low synthetic number is not attainment.
-  See also the [Qt evidence gate](QT_PERFORMANCE_EVIDENCE_GATE.md).
+  See also the [Qt evidence gate](../../QT_PERFORMANCE_EVIDENCE_GATE.md).
 
 ## What is collected
 
@@ -105,7 +109,7 @@ not mutate the tree it reads. With no `--output`, the JSON goes to stdout.
 ## Limits
 
 - One short sample pair is not the five-minute idle acceptance measurement;
-  no release readiness, Mint acceptance or visual approval is claimed.
+  no release readiness, the superseded desktop environment acceptance or visual approval is claimed.
 - Process ownership is a caller declaration, not kernel-verified attribution.
   A compositor, desktop service or unrelated process must be listed under
   `excluded_processes` with a reason rather than silently dropped.
@@ -113,7 +117,7 @@ not mutate the tree it reads. With no `--output`, the JSON goes to stdout.
   measured. Screen-reader behavior is `NOT_RUN`.
 - `--session linux-mint-guest-unverified` records a caller claim only;
   `environment_attested` stays false and `acceptance.linux_mint` stays
-  `NOT_RUN`. Collecting a genuine Mint guest sample requires a separate,
+  `NOT_RUN`. Collecting a genuine the superseded desktop environment guest sample requires a separate,
   independently verified guest protocol.
 - This tool is evidence collection, not approval. It never reviews, approves
   or merges a pull request.

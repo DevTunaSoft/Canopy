@@ -34,7 +34,7 @@ the end and re-computable with the committed tools.
   second run, with the stock shell delta reported separately so drift is not
   hidden. "Identical open windows in both runs" is `EVIDENCE_GAP`: the only
   window list on disk is the single between-window `env_probe.txt` capture;
-  no per-window window inventory was recorded.
+  no per-window inventory was recorded.
 - Raw signals: `/proc/<pid>/stat` (utime+stime ticks at `CLK_TCK=100`),
   `/proc/<pid>/smaps_rollup` (`Pss`, `Rss`), `/proc/<pid>/status`
   (voluntary/nonvoluntary context switches), `/proc/stat` (system idle ticks),
@@ -92,7 +92,7 @@ windows were visible in the between-window `env_probe.txt` capture (PIDs
 30924, 33163; the earlier PIDs 21747/24585 in `CLAIM.md` are an earlier
 host-side observation). They are excluded from both process sets, but per-run
 window identity is `EVIDENCE_GAP` as noted in §1. `NOT_RUN`: clean-desktop
-boot without any Canopy window, Mint guest (this VM is Ubuntu 26.04), real
+boot without any Canopy window, KDE Plasma 6/KWin guest (this VM is Ubuntu 26.04), real
 AMD/NVIDIA GPU path (virtual VGA), screen-reader/assistive-technology
 behavior, automatic CI-on-guest acceptance, owner visual acceptance, and a
 live `/proc/<pid>/exe` hash probe.
@@ -151,7 +151,7 @@ CPU is ticks/`CLK_TCK`/elapsed; PSS is the mean of per-sample
 
 - `NATIVE RUNTIME` / `SCOPED_ON_GUEST_RUNTIME`: all PSS/RSS/CPU/wakeup figures
   above, on a real X11 Plasma 6 desktop in the existing VM; **not** a Linux
-  Mint acceptance run and not a release gate.
+  KDE Plasma 6/KWin acceptance run and not a release gate.
 - Confound recorded, not hidden: a sibling agent's build was writing
   `/home/canopy/native_build_baseline/out/build/canopy-classic-spike` with
   mtime `2026-11-28T04:46:31Z` — **after** the stock window ended
@@ -166,10 +166,10 @@ CPU is ticks/`CLK_TCK`/elapsed; PSS is the mean of per-sample
   its incremental figures are usable with this caveat. A clean serialized
   re-run is `NOT_RUN` and remains the next bounded step.
 - `NOT_RUN`: real frame timestamps, clean Canopy-free desktop baseline,
-  Linux Mint guest, hardware GPU path, screen-reader/assistive-technology
+  KDE Plasma 6/KWin guest, hardware GPU path, screen-reader/assistive-technology
   behavior, automatic CI-on-guest, owner visual acceptance, merge/release,
   a live `/proc/<pid>/exe` hash probe, host-side `VBoxManage` VM-config
-  capture, per-window window/harness relaunch inventory, and a clean
+  capture, per-window/harness relaunch inventory, and a clean
   serialized A/B re-run.
   `SYNTHETIC`: none; no microbenchmark or invented number is used.
 - Engineering verdict: **BASELINE_CAPTURED_NOT_ACCEPTED**. Stock shell PSS

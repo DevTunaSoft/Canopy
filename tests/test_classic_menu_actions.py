@@ -421,7 +421,7 @@ class ClassicMenuActionTests(unittest.TestCase):
                   for menu in self.menus for item in menu["items"]]
         self.assertEqual(actual, expected)
         # The four approved separators stay where they were.
-        self.assertEqual(self.text.count("MenuSeparator {}"), 4)
+        self.assertEqual(self.text.count("MenuRule {}"), 4)
 
     def test_new_unclassified_item_is_rejected(self):
         hostile = _replace_once(

@@ -37,8 +37,11 @@ FocusScope {
     readonly property string hostEventSource: "host-events"
     readonly property int maxItems: 12
     // Live session-bus stream: the bounded model exposed by NotificationBackend
-    // (QML singleton). Never a network, process or shell call.
-    readonly property var serviceSource: NotificationBackend
+    // (QML singleton). Never a network, process or shell call. A Qt that does
+    // not register the singleton leaves this null, and the panel keeps the host
+    // disclosure instead of failing to load.
+    readonly property var serviceSource:
+        typeof NotificationBackend !== "undefined" ? NotificationBackend : null
     readonly property int maxServiceItems: 50
     readonly property string noSourceDisclosure:
         "Unavailable — no host notification source"

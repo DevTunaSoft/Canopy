@@ -37,6 +37,8 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class QDBusMessage;
+class QJSEngine;
+class QQmlEngine;
 
 namespace canopy::notifications {
 
@@ -333,6 +335,12 @@ class NotificationBackend final : public QObject
 public:
     explicit NotificationBackend(QObject *parent = nullptr);
     ~NotificationBackend() override;
+
+    // Engine-scoped factory. Qt 6.4's registrar looks for exactly this
+    // signature and a default-constructed instance is equivalent here, so
+    // declaring it keeps both registration paths agreeing on how the singleton
+    // is built.
+    static NotificationBackend *create(QQmlEngine *engine, QJSEngine *scriptEngine);
 
     bool connected() const { return m_connected; }
     QString reason() const { return m_reason; }

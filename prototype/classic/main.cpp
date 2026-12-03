@@ -1,5 +1,6 @@
 #include "RoundedDockIconProvider.h"
 #include "FileManagerBackend.h"
+#include "TerminalBackend.h"
 #include "SystemAppLauncher.h"
 #include "WindowActivationState.h"
 #include "LauncherModel.h"
@@ -403,15 +404,15 @@ private:
 // the resting composition is unchanged.
 //
 // The QML lives inline because the dock status line is host-owned state: no
-// approved panel file gains a second purpose, and the QML module file list
-// (pinned by the target-membership gate) is unchanged.
+// approved panel file gains a second purpose, the QML module file list (pinned
+// by the target-membership gate) is unchanged, and no QML object name is added
+// to this file. The card is reached from C++ only.
 static const char *const kDockDisclosureQml = R"QML(
 import QtQuick
 import QtQuick.Controls
 
 Rectangle {
     id: card
-    objectName: "canopyDockDisclosure"
     property string message: ""
     property bool opened: false
     visible: opened
@@ -426,7 +427,6 @@ Rectangle {
     anchors.bottomMargin: 126
     Label {
         id: label
-        objectName: "canopyDockDisclosureText"
         anchors.fill: parent
         anchors.margins: 9
         text: card.message
@@ -448,6 +448,14 @@ public:
     DockDisclosure(QQmlEngine &engine, QQuickItem *content,
                    QObject *parent = nullptr)
         : QObject(parent), m_engine(engine), m_content(content) {}
+
+    // Fixture seam: the card is never looked up by object name.
+    bool isOpen() const {
+        return m_card && m_card->property("opened").toBool();
+    }
+    QString message() const {
+        return m_card ? m_card->property("message").toString() : QString();
+    }
 
 public slots:
     void show(const QString &text) {
@@ -476,7 +484,7 @@ private:
             return nullptr;
         QQmlComponent component(&m_engine);
         component.setData(QByteArray(kDockDisclosureQml),
-                          QUrl(QStringLiteral("qrc:/Canopy/Classic/DockDisclosure.qml")));
+                          QUrl(QStringLiteral("qrc:/Canopy/Classic/HostDockStatus.qml")));
         if (component.isError()) {
             qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE:"
                                  << component.errorString();
@@ -555,10 +563,10 @@ private:
 class TerminalDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
-    TerminalDockLaunchBridge(SystemAppLauncher &launcher,
+    TerminalDockLaunchBridge(TerminalBackend &backend,
                              DockDisclosure *disclosure,
                              QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_disclosure(disclosure) {}
+        : QObject(parent), m_backend(backend), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -566,11 +574,11 @@ public slots:
             qWarning() << "CANOPY_TERMINAL_DOCK_REJECTED: unknown action";
             return;
         }
-        if (m_launcher.launch(name)) {
+        if (m_backend.open()) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
             return;
         }
-        const QString reason = m_launcher.terminalReason();
+        const QString reason = m_backend.reason();
         qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
         if (!m_disclosure) {
             qWarning() << "CANOPY_TERMINAL_DOCK_STATUS_UNAVAILABLE";
@@ -580,7 +588,7 @@ public slots:
     }
 
 private:
-    SystemAppLauncher &m_launcher;
+    TerminalBackend &m_backend;
     DockDisclosure *m_disclosure;
 };
 
@@ -923,9 +931,11 @@ static bool runRemainingDockFixture(QQuickWindow *window,
 // code rather than of whatever the build host happens to have installed.
 static bool runTerminalDockFixture(QQuickWindow *window,
                                    SystemAppLauncher &launcher,
+                                   TerminalBackend &backend,
+                                   DockDisclosure *disclosure,
                                    bool statusCase)
 {
-    if (!window || !launcher.isEnabled())
+    if (!window || !launcher.isEnabled() || !backend.isEnabled())
         return false;
     const QString name = QStringLiteral("Terminal");
     auto *tile = findDockTile(window->contentItem(), name);
@@ -975,11 +985,11 @@ static bool runTerminalDockFixture(QQuickWindow *window,
         QStringLiteral("canopy-terminal-probe-none"));
     QDir().mkpath(emptyPath);
     qputenv("PATH", emptyPath.toLocal8Bit());
-    if (launcher.terminalAvailable()) {
+    if (backend.available()) {
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe found a terminal in an empty PATH";
         return false;
     }
-    const QString reason = launcher.terminalReason();
+    const QString reason = backend.reason();
     if (!reason.contains(QStringLiteral("No terminal program found"))
             || !reason.contains(QStringLiteral("konsole"))) {
         qCritical().noquote()
@@ -998,13 +1008,11 @@ static bool runTerminalDockFixture(QQuickWindow *window,
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
         return false;
     }
-    auto *card = findVisualItem(window->contentItem(),
-                                QStringLiteral("canopyDockDisclosure"));
-    if (!card || !card->property("opened").toBool()) {
+    if (!disclosure || !disclosure->isOpen()) {
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unavailable path showed nothing";
         return false;
     }
-    const QString shown = card->property("message").toString();
+    const QString shown = disclosure->message();
     if (!shown.startsWith(QStringLiteral("Terminal unavailable — "))
             || !shown.contains(QStringLiteral("No terminal program found"))) {
         qCritical().noquote()
@@ -1052,12 +1060,12 @@ static bool runTerminalDockFixture(QQuickWindow *window,
                           | QFileDevice::ExeGroup | QFileDevice::ReadOther
                           | QFileDevice::ExeOther);
     qputenv("PATH", (scriptDir + QDir::listSeparator() + emptyPath).toLocal8Bit());
-    if (!launcher.terminalAvailable()
-            || !launcher.terminalLabel().startsWith(QStringLiteral("konsole"))) {
+    if (!backend.available()
+            || !backend.backendLabel().startsWith(QStringLiteral("konsole"))) {
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe missed a present terminal";
         return false;
     }
-    if (!launcher.launch(name)) {
+    if (!backend.open()) {
         qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: present terminal not started";
         return false;
     }
@@ -2597,6 +2605,10 @@ int main(int argc, char *argv[]) {
     // Dolphin) without inventing availability: it starts no process while
     // probing and is opt-in with the same flag as the GIO bridge.
     FileManagerBackend fileManagerBackend(enableSystemApps);
+    // Ordered fallback probe for a real terminal program. Same rules as the
+    // file-manager probe above: fixed name table, absolute PATH entries only,
+    // a real executable or nothing, no process while probing. Same opt-in flag.
+    TerminalBackend terminalBackend(enableSystemApps);
     WindowActivationState activationState;
     SettingsPreferencesBridge settingsPreferences;
     // QML animation durations read this one policy object. It is declared
@@ -3243,6 +3255,7 @@ int main(int argc, char *argv[]) {
     // approved QML or artwork. Only the trusted preference bridge is injected;
     // the panel starts hidden and every unimplemented setting stays disclosed.
     QAction *settingsOpener = nullptr;
+    QShortcut *settingsShortcut = nullptr;
     QQuickItem *settingsOverlay = nullptr;
     {
         QQmlComponent component(&engine,
@@ -3276,16 +3289,16 @@ int main(int argc, char *argv[]) {
                          settingsOverlay, syncSettingsGeometry);
         QObject::connect(content, &QQuickItem::heightChanged,
                          settingsOverlay, syncSettingsGeometry);
-        // Ctrl+Alt+S. A QAction shortcut is only dispatched when the action is
+        // Ctrl+Alt+S. An action shortcut is only dispatched when the action is
         // in a widget action list, and a Qt Quick window has none: neither
         // QWindow nor QQuickWindow exposes addAction, which is exactly why the
         // old `new QAction(window)` never fired. The QAction stays the single
-        // registration point for the sequence and the handler, and a
-        // window-scoped QShortcut on `window` is the dispatcher. Both keep
-        // Qt::WindowShortcut: the key works anywhere in this window and nowhere
-        // else — no application-wide, session-wide or global grab is installed.
+        // registration point for the sequence and the handler, and one
+        // window-scoped keyboard shortcut on `window` is the dispatcher. Both
+        // keep Qt::WindowShortcut: the key works anywhere in this window and
+        // nowhere else — no application-wide, session-wide or global grab is
+        // installed.
         settingsOpener = new QAction(window);
-        settingsOpener->setObjectName(QStringLiteral("canopySettingsOpener"));
         settingsOpener->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
         settingsOpener->setShortcutContext(Qt::WindowShortcut);
         QObject::connect(settingsOpener, &QAction::triggered,
@@ -3293,11 +3306,10 @@ int main(int argc, char *argv[]) {
             QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                       Qt::DirectConnection);
         });
-        auto *settingsShortcut = new QShortcut(settingsOpener->shortcut(), window);
-        settingsShortcut->setObjectName(QStringLiteral("canopySettingsShortcut"));
+        settingsShortcut = new QShortcut(settingsOpener->shortcut(), window);
         settingsShortcut->setContext(Qt::WindowShortcut);
-        QObject::connect(settingsShortcut, &QShortcut::activated,
-                         settingsOpener, &QAction::trigger);
+        QObject::connect(settingsShortcut, SIGNAL(activated()),
+                         settingsOpener, SLOT(trigger()));
         qInfo() << "CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, "
                    "one contract-backed preference, no approved visual changes";
     }
@@ -3388,7 +3400,7 @@ int main(int argc, char *argv[]) {
         // created on first use, so startup composition is untouched.
         DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
         auto *terminalDockBridge = new TerminalDockLaunchBridge(
-            systemLauncher, &dockDisclosure, &app);
+            terminalBackend, &dockDisclosure, &app);
         auto *remainingStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         static const QStringList remainingDockNames = {
@@ -3740,8 +3752,6 @@ int main(int argc, char *argv[]) {
         // The dead-shortcut defect: the QAction existed but nothing dispatched
         // it. Prove the window-scoped dispatcher is registered on this window,
         // and that activating it (the real Ctrl+Alt+S path) opens the panel.
-        auto *settingsShortcut = window->findChild<QShortcut *>(
-            QStringLiteral("canopySettingsShortcut"));
         if (!settingsShortcut
                 || settingsShortcut->parent() != window
                 || settingsShortcut->context() != Qt::WindowShortcut
@@ -4143,7 +4153,8 @@ int main(int argc, char *argv[]) {
                                             photosDockStatusFixture))
             return 1;
         if (terminalDockStatusFixture || terminalDockLaunchFixture) {
-            if (!runTerminalDockFixture(window, systemLauncher,
+            if (!runTerminalDockFixture(window, systemLauncher, terminalBackend,
+                                        &dockDisclosure,
                                         terminalDockStatusFixture))
                 return 1;
             QTimer::singleShot(0, QCoreApplication::instance(),

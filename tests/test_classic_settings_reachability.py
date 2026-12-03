@@ -44,6 +44,8 @@ CMAKE = (SOURCE / "CMakeLists.txt").read_text(encoding="utf-8")
 SAFE_URI = (SOURCE / "SafeUriOpen.cpp").read_text(encoding="utf-8")
 FILE_MODEL = (SOURCE / "FileModel.cpp").read_text(encoding="utf-8")
 FILE_MANAGER = (SOURCE / "FileManagerBackend.cpp").read_text(encoding="utf-8")
+TERMINAL_CPP = (SOURCE / "TerminalBackend.cpp").read_text(encoding="utf-8")
+TERMINAL_H = (SOURCE / "TerminalBackend.h").read_text(encoding="utf-8")
 
 # Explicit, ordered terminal table. Plasma 6's default first, the Debian
 # alternatives symlink last; never a caller-supplied name.
@@ -96,10 +98,10 @@ def class_body(source: str, declaration: str) -> str:
     return balanced_body(source, source.index(declaration))
 
 
-def probe_names_from_cpp(source: str = LAUNCHER_CPP) -> list[str]:
-    body = source[source.index("QStringList SystemAppLauncher::orderedTerminalPrograms()"):]
-    head = body[:body.index("}\n") + 1]
-    return re.findall(r'QStringLiteral\("([^"]+)"\)', head)
+def probe_names_from_cpp(source: str = TERMINAL_CPP) -> list[str]:
+    body = function_body(source, "QList<TerminalBackend::Candidate> "
+                                 "TerminalBackend::candidates()")
+    return re.findall(r'QStringLiteral\("([^"]+)"\)', body)
 
 
 class ShortcutRegistrationTests(unittest.TestCase):
@@ -125,10 +127,13 @@ class ShortcutRegistrationTests(unittest.TestCase):
         # dispatcher and the action stays the single registration point.
         self.assertIn("new QShortcut(settingsOpener->shortcut(), window)", MAIN)
         self.assertIn("settingsShortcut->setContext(Qt::WindowShortcut)", MAIN)
-        self.assertIn("QObject::connect(settingsShortcut, &QShortcut::activated,\n"
-                      "                         settingsOpener, &QAction::trigger)", MAIN)
-        self.assertIn('settingsShortcut->setObjectName(QStringLiteral("canopySettingsShortcut"))',
-                      MAIN)
+        self.assertIn("QObject::connect(settingsShortcut, SIGNAL(activated()),\n"
+                      "                         settingsOpener, SLOT(trigger()))", MAIN)
+        self.assertIn("QShortcut *settingsShortcut = nullptr;", MAIN)
+        # The dispatcher is reached through its pointer, never an object name:
+        # every object name in main.cpp must correspond to a real QML object.
+        self.assertNotIn('QStringLiteral("canopySettingsShortcut")', MAIN)
+        self.assertNotIn('QStringLiteral("canopySettingsOpener")', MAIN)
         # The absence of addAction is the documented reason for this shape.
         self.assertIn("addAction", MAIN)
 
@@ -197,43 +202,44 @@ class TerminalProbeTests(unittest.TestCase):
 
     def test_probe_order_is_explicit_and_starts_with_konsole(self):
         self.assertEqual(tuple(probe_names_from_cpp()), EXPECTED_TERMINALS)
-        self.assertEqual(LAUNCHER_H.count("Q_INVOKABLE bool terminalAvailable() const;"), 1)
+        self.assertEqual(TERMINAL_CPP.count("QProcess::startDetached"), 1)
+        self.assertIn("static QStringList orderedProgramNames();", TERMINAL_H)
 
     def test_probe_reuses_the_file_manager_probe_shape(self):
         for fragment in SHARED_PROBE_FRAGMENTS:
             with self.subTest(fragment=fragment):
-                self.assertIn(fragment, LAUNCHER_CPP)
+                self.assertIn(fragment, TERMINAL_CPP)
                 self.assertIn(fragment, FILE_MANAGER,
                               "the terminal probe must keep the reviewed file-manager shape")
 
     def test_probe_is_read_only(self):
-        probe = LAUNCHER_CPP[LAUNCHER_CPP.index("QString SystemAppLauncher::resolvedTerminalPath"):
-                              LAUNCHER_CPP.index("bool SystemAppLauncher::launchTerminal")]
+        probe = TERMINAL_CPP[TERMINAL_CPP.index("TerminalBackend::Probe TerminalBackend::probeFirst()"):
+                             TERMINAL_CPP.index("bool TerminalBackend::available()")]
         for spawn in ("QProcess", "startDetached", "popen(", "std::system"):
             with self.subTest(spawn=spawn):
                 self.assertNotIn(spawn, probe)
 
     def test_probe_never_searches_the_working_directory(self):
-        search = function_body(LAUNCHER_CPP,
-                                "QStringList SystemAppLauncher::searchDirectories()")
+        search = function_body(TERMINAL_CPP,
+                               "QStringList TerminalBackend::searchDirectories()")
         self.assertIn("!QDir::isAbsolutePath(trimmed)", search)
         self.assertIn("trimmed.isEmpty()", search)
         self.assertNotIn("QDir::current", search)
         self.assertNotIn('QStringLiteral(".")', search)
 
     def test_launch_uses_an_absolute_program_and_no_shell(self):
-        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launchTerminal() const")
-        self.assertIn("QProcess::startDetached(program, QStringList())", body)
-        self.assertEqual(LAUNCHER_CPP.count("QProcess::startDetached"), 1)
+        body = function_body(TERMINAL_CPP, "bool TerminalBackend::open()")
+        self.assertIn("QProcess::startDetached(found.path, QStringList())", body)
+        self.assertEqual(TERMINAL_CPP.count("QProcess::startDetached"), 1)
         for shell in ("/bin/sh", "sh -c", "cmd.exe", "std::system", "popen(", "system("):
             with self.subTest(shell=shell):
-                self.assertNotIn(shell, LAUNCHER_CPP)
+                self.assertNotIn(shell, TERMINAL_CPP)
         # No dock label, QML property or URI may become a command.
         self.assertNotIn("dockName", body)
         self.assertNotIn("toUtf8()", body)
 
     def test_success_is_reported_only_after_the_os_accepts_the_spawn(self):
-        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launchTerminal() const")
+        body = function_body(TERMINAL_CPP, "bool TerminalBackend::open()")
         started = body.index("const bool started = QProcess::startDetached")
         failure = body.index("CANOPY_TERMINAL_LAUNCH_FAILED")
         success = body.index("CANOPY_TERMINAL_LAUNCH_REQUESTED")
@@ -241,14 +247,18 @@ class TerminalProbeTests(unittest.TestCase):
         self.assertLess(failure, success)
         self.assertIn("return false;", body[failure:success])
 
-    def test_gio_entry_stays_the_first_choice_for_terminal(self):
-        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launch(const QString &dockName) const")
-        self.assertIn('dockName == QStringLiteral("Terminal")', body)
-        gio = body.index("g_app_info_launch(")
-        fallback = body.index("launchTerminal()")
-        self.assertLess(gio, fallback, "the GIO desktop entry must be tried first")
-        # Only Terminal falls through a present-but-failing entry.
-        self.assertIn("if (terminal)\n            break;", body)
+    def test_the_launcher_keeps_its_gio_only_contract(self):
+        # The GIO launcher is reviewed and pinned as "never spawns". The
+        # terminal probe is a separate backend, so the launcher's file hash and
+        # its two reviewed GIO launch sites stay untouched.
+        self.assertNotIn("QProcess", LAUNCHER_CPP)
+        self.assertNotIn("QProcess", LAUNCHER_H)
+        self.assertEqual(LAUNCHER_CPP.count("g_app_info_launch("), 1)
+        # Terminal stays in the launcher's fixed candidate table, and the
+        # terminal backend carries no GIO/URI surface of its own.
+        self.assertIn('QStringLiteral("Terminal")', LAUNCHER_CPP)
+        for forbidden in ("g_app_info", "QUrl", "launchUri", "SafeUriOpen"):
+            self.assertNotIn(forbidden, TERMINAL_CPP)
 
     def test_main_cpp_stays_free_of_process_launching(self):
         # Existing dock contracts assert this too: the host never spawns.
@@ -260,17 +270,17 @@ class UnavailableReportingTests(unittest.TestCase):
     """D4: failure is reported as failure, on its own honest surface."""
 
     def test_missing_binary_returns_false_and_names_the_probe(self):
-        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launchTerminal() const")
+        body = function_body(TERMINAL_CPP, "bool TerminalBackend::open()")
         missing = body.index("CANOPY_TERMINAL_UNAVAILABLE")
         started = body.index("const bool started = QProcess::startDetached")
         self.assertLess(missing, started)
-        self.assertIn("terminalReason()", body[missing:started])
+        self.assertIn("found.path.isEmpty()", body[:missing])
         self.assertIn("return false;", body[missing:started])
 
     def test_reason_names_every_probed_program_without_a_path(self):
-        body = function_body(LAUNCHER_CPP, "QString SystemAppLauncher::terminalReason() const")
+        body = function_body(TERMINAL_CPP, "QString TerminalBackend::reason() const")
         self.assertIn('"No terminal program found; probed %1 on PATH"', body)
-        self.assertIn("orderedTerminalPrograms()", body)
+        self.assertIn("orderedProgramNames()", body)
         self.assertIn('"Terminal backend ready: %1"', body)
         self.assertIn("present but not executable", body)
         # A name-level miss only: the resolved directory is never shown.
@@ -289,8 +299,14 @@ class UnavailableReportingTests(unittest.TestCase):
     def test_the_disclosure_message_is_honest_and_bounded(self):
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
         self.assertIn('QStringLiteral("Terminal unavailable — ") + reason', body)
-        self.assertIn("m_launcher.terminalReason()", body)
-        card = MAIN[MAIN.index('objectName: "canopyDockDisclosure"'):]
+        self.assertIn("m_backend.reason()", body)
+        card = MAIN[MAIN.index("static const char *const kDockDisclosureQml"):]
+        card = card[:card.index(')QML";')]
+        # No QML object name is invented in main.cpp.
+        self.assertNotIn("objectName", card)
+        for forbidden in ("Image", "icon", ".png", ".svg", "MouseArea", "Behavior"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, card)
         self.assertIn('Accessible.role: Accessible.AlertMessage', card)
         self.assertIn("Accessible.ignored: !card.opened", card)
         disclosure = class_body(MAIN, "class DockDisclosure final : public QObject")
@@ -325,12 +341,16 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
     def test_build_membership_is_declared(self):
         self.assertIn("SystemAppLauncher.cpp SystemAppLauncher.h", CMAKE)
         self.assertIn("canopy-safe-uri-open-test", CMAKE)
+        self.assertIn("TerminalBackend.cpp", CMAKE)
+        self.assertIn("TerminalBackend.h", CMAKE)
 
     def test_the_launch_site_inventory_still_covers_the_new_spawn(self):
         matrix = (ROOT / "tests" / "test_safe_uri_open_gate_matrix.py").read_text(
             encoding="utf-8")
-        self.assertIn('("SystemAppLauncher.cpp", "QProcess"): 2', matrix)
-        self.assertIn('("SystemAppLauncher.cpp", "startDetached("): 1', matrix)
+        self.assertIn('("TerminalBackend.cpp", "QProcess"): 2', matrix)
+        self.assertIn('("TerminalBackend.cpp", "startDetached("): 1', matrix)
+        # The launcher keeps its reviewed GIO sites and gains no spawn.
+        self.assertNotIn('("SystemAppLauncher.cpp", "QProcess")', matrix)
 
 
 class CompiledFixtureTests(unittest.TestCase):
@@ -346,6 +366,10 @@ class CompiledFixtureTests(unittest.TestCase):
             report = Path(reports) / "run.log"
             environment = dict(os.environ)
             environment.setdefault("QT_QPA_PLATFORM", "offscreen")
+            # qInfo()/qWarning() are only observable in a captured stream when
+            # Qt is forced to stderr; a Windows GUI subsystem build otherwise
+            # writes nothing.
+            environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
             completed = subprocess.run(
                 [binary] + arguments, capture_output=True, text=True,
                 timeout=180, env=environment,

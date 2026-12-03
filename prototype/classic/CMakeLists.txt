@@ -35,6 +35,14 @@ target_sources(canopy-classic-spike PRIVATE
     FileManagerBackend.cpp
     FileManagerBackend.h
 )
+# Ordered terminal backend probe. Same shape as the file-manager probe and the
+# same Qt Core-only contract: no GIO, no shell, no process while probing. It is
+# the fallback for the Terminal dock intent when no desktop entry resolves, and
+# it is compiled into the host target so main.cpp can own it directly.
+target_sources(canopy-classic-spike PRIVATE
+    TerminalBackend.cpp
+    TerminalBackend.h
+)
 # Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
 # signals. It is wired only by --native-host-events; no QML/asset input changes.
 target_sources(canopy-classic-spike PRIVATE

@@ -637,5 +637,184 @@ class WallpaperGeometryTests(unittest.TestCase):
         self.assertNotIn("Canvas {", self.wallpaper)
 
 
+# ---------------------------------------------------------------------------
+# Row text agrees with the row badge.
+#
+# The visible sentence next to each badge is produced by the same state the
+# badge renders, so a row can no longer read "Unknown — no host status" while
+# its badge reads UNAVAILABLE. The reference mapping below is what
+# QuickControlsOverlay.qml implements: UNAVAILABLE keeps the bounded host
+# disclosure for the reason, PENDING says the host has not answered, and
+# AVAILABLE reports the bounded observation.
+# ---------------------------------------------------------------------------
+ROW_PENDING = "Pending — waiting for the host to report a status"
+OBSERVED_LABELS = {
+    "network": {"connected": "Connected", "disconnected": "Not connected",
+                "unknown": "Unknown — no host status"},
+    "audio": {"muted": "Muted", "unmuted": "Sound on",
+              "unknown": "Unknown — no host status"},
+    "power": {"charging": "Charging", "discharging": "On battery",
+              "unknown": "Unknown — no host status"},
+    "session": {"active": "Active", "locked": "Locked",
+                "suspended": "Suspended", "unknown": "Unknown — no host status"},
+}
+DISCLOSURE_BY_REASON = dict(DISCLOSURES)
+
+
+def row_sentence(state, disclosure, observed_label, detail_kind=None,
+                 detail_value=None):
+    """The row sentence, as a pure function of the badge state."""
+    if state == STATE_UNAVAILABLE:
+        return disclosure
+    if state == STATE_PENDING:
+        return ROW_PENDING
+    if detail_kind in ("volume", "brightness") \
+            and isinstance(detail_value, int) \
+            and not isinstance(detail_value, bool) \
+            and 0 <= detail_value <= 100:
+        suffix = " · Volume " if detail_kind == "volume" else " · Brightness "
+        return observed_label + suffix + str(detail_value) + "%"
+    return observed_label
+
+
+def qml_function(source, signature, terminator="\n    }\n"):
+    start = source.index("function " + signature)
+    end = source.index(terminator, start)
+    return source[start:end]
+
+
+class RowTextAgreesWithBadgeTests(unittest.TestCase):
+    def test_row_sentence_is_produced_from_the_badge_state(self):
+        status = qml_function(QML, "statusFor(domain)")
+        # One call, one input: no second model is read to build the sentence.
+        self.assertIn("return sentenceFor(stateFor(domain), domain)", status)
+        self.assertNotIn("viewFor(", status)
+        self.assertNotIn("status_label", status)
+        sentence = qml_function(QML, "sentenceFor(state, domain)")
+        self.assertIn("if (state === stateUnavailable)\n"
+                      "            return disclosureFor(domain)", sentence)
+        self.assertIn('return "Pending — waiting for the host to report a status"',
+                      sentence)
+        self.assertIn("var label = labelForStatus(view.status)", sentence)
+        # The badge is still rendered from the same state function.
+        badge = qml_function(QML, "stateLabel(state)")
+        self.assertIn('case stateUnavailable: return "UNAVAILABLE"', badge)
+        self.assertIn("text: quickControls.stateLabel(", QML)
+        self.assertIn("quickControls.stateFor(modelData))", QML)
+        self.assertIn("text: quickControls.statusFor(modelData)", QML)
+
+    def test_available_pending_and_unavailable_rows_read_one_state(self):
+        cases = (
+            # (reason, observed, has_adapter, domain, status token, detail)
+            (REASON_NO_HOST_INTERFACE, False, False, "network", "unknown", None),
+            (REASON_NO_HOST_INTERFACE, False, True, "network", "unknown", None),
+            (REASON_PRIVILEGED_HOST_CHANGE, False, False, "power", "unknown", None),
+            (REASON_PRIVILEGED_HOST_CHANGE, True, True, "session", "locked", None),
+            (REASON_BRIDGE_DISABLED, False, False, "audio", "unknown", None),
+            ("no-host-observation", False, True, "network", "unknown", None),
+            ("no-host-observation", False, False, "network", "unknown", None),
+            (REASON_OK, False, True, "audio", "unmuted", None),
+            (REASON_OK, True, True, "network", "connected", None),
+            (REASON_OK, True, True, "audio", "unmuted", ("volume", 40)),
+            (REASON_OK, True, True, "audio", "unmuted", ("brightness", 0)),
+            (None, True, True, "network", "connected", None),
+            ("reboot", True, True, "network", "connected", None),
+        )
+        for reason, observed, has_adapter, domain, token, detail in cases:
+            state = control_state(observed, reason, has_adapter)
+            badge = STATE_LABELS[state]
+            if reason in DISCLOSURE_BY_REASON and state != STATE_PENDING:
+                disclosure = DISCLOSURE_BY_REASON[reason]
+            else:
+                disclosure = DISCLOSURES[REASON_NO_HOST_INTERFACE]
+            kind, value = (detail if detail else (None, None))
+            sentence = row_sentence(state, disclosure,
+                                    OBSERVED_LABELS[domain][token], kind, value)
+            with self.subTest(reason=reason, observed=observed,
+                              has_adapter=has_adapter, state=state):
+                # The two visible halves cannot describe different models.
+                self.assertEqual(badge == "UNAVAILABLE",
+                                 sentence.startswith("Unavailable — "))
+                self.assertEqual(badge == "PENDING", sentence == ROW_PENDING)
+                if state == STATE_UNAVAILABLE:
+                    self.assertEqual(sentence, disclosure)
+                    self.assertIn(sentence, DISCLOSURES.values())
+                elif state == STATE_PENDING:
+                    self.assertEqual(sentence, ROW_PENDING)
+                else:
+                    self.assertEqual(badge, "AVAILABLE")
+                    self.assertTrue(sentence.startswith(
+                        OBSERVED_LABELS[domain][token]))
+
+    def test_unavailable_sentence_keeps_every_existing_disclosure(self):
+        for reason, disclosure in DISCLOSURES.items():
+            if reason == REASON_OK:
+                # "ok" is the only reason that can be AVAILABLE or PENDING;
+                # its disclosure is the word "Available", never a row sentence.
+                self.assertEqual(control_state(False, reason, True),
+                                 STATE_PENDING)
+                continue
+            # With no adapter at all, every other reason stays unavailable and
+            # keeps its own bounded disclosure as the row sentence.
+            state = control_state(False, reason, False)
+            sentence = row_sentence(state, disclosure,
+                                    OBSERVED_LABELS["network"]["unknown"])
+            with self.subTest(reason=reason, state=state):
+                self.assertEqual(state, STATE_UNAVAILABLE)
+                self.assertEqual(sentence, disclosure)
+                self.assertIn(sentence, QML)
+
+
+# ---------------------------------------------------------------------------
+# Dock tooltip must not paint over an overlay that opens while it is visible.
+#
+# A tooltip is a separate always-on-top window, so hiding it once when a
+# surface opens is not enough: the visibility has to be a function of the
+# overlay state. DockTile.qml reads the same overlay-open state the menu bar
+# dismisses its tooltip for (ShellMenuBar.dismissToolTip, #842).
+# ---------------------------------------------------------------------------
+DOCK_TILE = (ROOT / "prototype" / "classic" / "DockTile.qml").read_text(
+    encoding="utf-8")
+OVERLAY_SURFACES = (
+    "canopyApplicationLauncher",
+    "canopyNotificationCenterOverlay",
+    "canopyQuickControlsOverlay",
+    "canopySettingsPanel",
+)
+
+
+class DockTooltipOverlayTests(unittest.TestCase):
+    def test_tooltip_visibility_includes_the_overlay_state(self):
+        self.assertIn("ToolTip.visible: hovered && !tile.overlayOpen()",
+                      DOCK_TILE)
+        self.assertIn("function overlayOpen()", DOCK_TILE)
+        # The state is read from the live window, not captured once at open
+        # time, so an overlay that appears under an existing tooltip hides it.
+        self.assertIn("import QtQuick.Window", DOCK_TILE)
+        self.assertIn("const host = tile.Window.window", DOCK_TILE)
+        self.assertIn("const items = host.contentItem.children", DOCK_TILE)
+        self.assertIn("item.visible", DOCK_TILE)
+        self.assertIn("item !== tile", DOCK_TILE)
+
+    def test_every_overlay_surface_is_named(self):
+        for name in OVERLAY_SURFACES:
+            with self.subTest(surface=name):
+                self.assertIn('"%s"' % name, DOCK_TILE)
+        for surface in ("prototype/classic/LauncherOverlay.qml",
+                        "prototype/classic/NotificationCenter.qml",
+                        "prototype/classic/QuickControlsOverlay.qml",
+                        "prototype/classic/SettingsPanel.qml"):
+            with self.subTest(source=surface):
+                text = (ROOT / surface).read_text(encoding="utf-8")
+                names = [name for name in OVERLAY_SURFACES if name in text]
+                self.assertTrue(names, surface + " has no named surface")
+
+    def test_dock_tile_adds_no_timer_or_second_overlay_model(self):
+        for forbidden in ("Timer {", "NumberAnimation", "ShaderEffect",
+                          "Qt.createQmlObject", "Connections { target: appLauncher"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, DOCK_TILE)
+
+
 if __name__ == "__main__":
     unittest.main()

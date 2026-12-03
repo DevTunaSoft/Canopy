@@ -93,16 +93,36 @@ FocusScope {
                             adapterPresentFor(domain))
     }
 
+    // The row sentence and the badge are two outputs of one control state.
+    // UNAVAILABLE keeps the bounded host disclosure for the reason, PENDING
+    // says the host has not answered yet, and AVAILABLE reports the bounded
+    // observation. Nothing here reads a second model, so a row can never say
+    // "unknown" while its badge says UNAVAILABLE.
+    function sentenceFor(state, domain) {
+        if (state === stateUnavailable)
+            return disclosureFor(domain)
+        if (state === statePending)
+            return "Pending — waiting for the host to report a status"
+        var view = viewFor(domain)
+        var label = labelForStatus(view.status)
+        if (typeof label !== "string" || label.length > 64)
+            label = "Unknown — no host status"
+        var kind = view.detail_kind
+        var value = view.detail_value
+        if ((kind === "volume" || kind === "brightness")
+                && typeof value === "number" && value >= 0 && value <= 100
+                && Math.floor(value) === value) {
+            const prefix = kind === "volume" ? " · Volume " : " · Brightness "
+            return label + prefix + value + "%"
+        }
+        return label
+    }
+
     function stateDetailFor(domain) {
         var state = stateFor(domain)
         if (state === stateAvailable)
             return "Available — the host reports a status and allows this control"
-        if (state === statePending)
-            return "Pending — waiting for the host to report a status"
-        var view = viewFor(domain)
-        var reason = view.control && typeof view.control.reason === "string"
-                ? view.control.reason : "no-host-interface"
-        return "Unavailable — reason " + reason
+        return sentenceFor(state, domain)
     }
 
     // Panel-level summary of the same mapping: one sentence that explains
@@ -343,20 +363,10 @@ FocusScope {
         }
     }
 
+    // The visible row sentence. Its only input is the state the badge paints,
+    // so the two cannot describe different models.
     function statusFor(domain) {
-        var view = viewFor(domain)
-        var label = view.status_label || "Unknown — no host status"
-        if (typeof label !== "string" || label.length > 64)
-            label = "Unknown — no host status"
-        var kind = view.detail_kind
-        var value = view.detail_value
-        if ((kind === "volume" || kind === "brightness")
-                && typeof value === "number" && value >= 0 && value <= 100
-                && Math.floor(value) === value) {
-            const prefix = kind === "volume" ? " · Volume " : " · Brightness "
-            return label + prefix + value + "%"
-        }
-        return label
+        return sentenceFor(stateFor(domain), domain)
     }
 
     function disclosureFor(domain) {
@@ -542,9 +552,15 @@ FocusScope {
                                 Accessible.description:
                                     quickControls.stateDetailFor(modelData)
                             }
-                            Item { Layout.fillWidth: true }
+                            // The sentence shares the row's free width and stays
+                            // right-aligned as it was. Eliding is only a guard
+                            // for a wide system font: the same bounded reason
+                            // is repeated in full on the disclosure line below.
                             Label {
                                 objectName: "canopyQuickStatus"
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideRight
                                 text: quickControls.statusFor(modelData)
                                 color: "#537da4"
                                 font.pixelSize: 12

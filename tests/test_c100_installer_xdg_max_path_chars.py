@@ -79,5 +79,24 @@ class MaxPathCharsTests(unittest.TestCase):
                 self.assertIsNone(caught.exception.__cause__)
 
 
+
+    def test_component_the_filesystem_cannot_stat_does_not_raise_oserror(self):
+        """A name past the per-component limit must not leak a raw OSError.
+
+        Linux and Windows both refuse to stat a single component longer than
+        the filesystem allows even when the total text is still inside
+        MAX_PATH_CHARS. The validator walks components looking for symlinks,
+        so that refusal used to escape as OSError(ENAMETOOLONG) - a crash
+        instead of a verdict. The path is still returned, because a name that
+        cannot be stat'd cannot be opened afterwards either.
+        """
+        component = "a" * 300  # past NAME_MAX (255) on both platforms
+        long_path = os.path.join(str(self.home), component)
+        self.assertLessEqual(len(long_path), xp.MAX_PATH_CHARS)
+        self.assertEqual(
+            xp.validate(long_path, home=self.home, env=self.empty_env),
+            Path(os.path.normpath(long_path)),
+        )
+
 if __name__ == "__main__":
     unittest.main()

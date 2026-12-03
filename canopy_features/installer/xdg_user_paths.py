@@ -140,10 +140,20 @@ def _has_symlink_component(path, root):
     current = root
     for part in relative.parts:
         current = current / part
-        if current.is_symlink():
-            return True
-        if not current.exists():
-            break  # Later components cannot exist, so cannot be links.
+        # A component the filesystem refuses to stat (a name past the per-
+        # component limit, an over-long total path, or a transient EACCES)
+        # cannot be opened afterwards either, so there is nothing here to
+        # report as a link and nothing left to walk. Treat it as the end of
+        # the existing prefix instead of letting a raw OSError escape from a
+        # validator that is documented never to touch the filesystem in a
+        # failure-visible way.
+        try:
+            if current.is_symlink():
+                return True
+            if not current.exists():
+                break  # Later components cannot exist, so cannot be links.
+        except OSError:
+            break
     return False
 
 

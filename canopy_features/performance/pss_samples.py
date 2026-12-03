@@ -6,10 +6,12 @@ or substitutes a value when a Pss total is absent or invalid:
 - MissingPssError  -> no Pss total line exists.
 - MalformedPssError -> a Pss total exists but is not a usable value.
 - ProcessDisappearedError -> the process or its /proc entry was gone.
+- UnreadablePssError -> the entry exists but the read failed (e.g. EACCES).
 
-Oversized decimal values and rollup text that is not valid UTF-8 are also
-malformed evidence: they fail closed with MalformedPssError rather than
-escaping as a raw built-in exception or being estimated.
+Oversized decimal values, rollup text that is not valid UTF-8 and evidence
+larger than ``MAX_PSS_BYTES`` are also malformed evidence: they fail closed
+with MalformedPssError rather than escaping as a raw built-in exception or
+being estimated.
 
 No polling, background services, privileged calls, or network access.
 """
@@ -22,6 +24,8 @@ __all__ = [
     "MissingPssError",
     "MalformedPssError",
     "ProcessDisappearedError",
+    "UnreadablePssError",
+    "MAX_PSS_BYTES",
     "parse_pss_kib",
     "read_pss_kib",
 ]
@@ -29,6 +33,10 @@ __all__ = [
 # Strict ASCII decimal integer, so Unicode digits and signs cannot slip in.
 _INT = re.compile(r"[0-9]+\Z")
 _PID = re.compile(r"[0-9]+\Z")
+
+# A rollup is a single page of text; anything past 2 MiB is not evidence this
+# module can honestly parse, so it is refused instead of being read whole.
+MAX_PSS_BYTES = 2 * 1024 * 1024
 
 
 class PssError(ValueError):
@@ -45,6 +53,15 @@ class MalformedPssError(PssError):
 
 class ProcessDisappearedError(PssError):
     """The process or its /proc entry was gone when the file was read."""
+
+
+class UnreadablePssError(PssError):
+    """The evidence exists but the read failed (for example EACCES).
+
+    A process that is gone is reported as ProcessDisappearedError instead; this
+    error covers every other OS-level read failure, which must not escape as a
+    raw built-in exception.
+    """
 
 
 def parse_pss_kib(text):
@@ -92,8 +109,12 @@ def parse_pss_kib(text):
 def read_pss_kib(pid, *, proc_root="/proc"):
     """Read the Pss total for *pid* from ``<proc_root>/<pid>/smaps_rollup``.
 
-    A vanished process maps to ProcessDisappearedError. Parse failures surface
-    as MissingPssError or MalformedPssError unchanged. A non-positive,
+    A vanished process maps to ProcessDisappearedError. Any other OS read
+    failure (for example EACCES) maps to UnreadablePssError instead of
+    escaping as a built-in. Evidence longer than MAX_PSS_BYTES is refused as
+    MalformedPssError after a bounded read of MAX_PSS_BYTES + 1 bytes; it is
+    never loaded whole. Parse failures surface as MissingPssError or
+    MalformedPssError unchanged. A non-positive,
     non-decimal or non-int/str pid fails closed with MalformedPssError before
     any path is built. No retry or polling.
     Pass *proc_root* to read an offline capture or to test on non-Linux hosts.
@@ -123,9 +144,20 @@ def read_pss_kib(pid, *, proc_root="/proc"):
         raise MalformedPssError("invalid proc root")
     path = Path(root_text) / pid_text / "smaps_rollup"
     try:
-        text = path.read_text(encoding="utf-8")
+        # Bounded binary read: one byte past the cap is enough to prove the
+        # evidence is oversized without ever loading it all.
+        with path.open("rb") as stream:
+            data = stream.read(MAX_PSS_BYTES + 1)
     except (FileNotFoundError, NotADirectoryError, ProcessLookupError) as exc:
         raise ProcessDisappearedError("process or /proc entry disappeared") from exc
+    except OSError as exc:
+        # EACCES/EPERM/EISDIR and friends: the entry is there but unusable.
+        # They must not escape as raw built-ins.
+        raise UnreadablePssError("Pss evidence unreadable") from exc
+    if len(data) > MAX_PSS_BYTES:
+        raise MalformedPssError("Pss evidence exceeds %d bytes" % MAX_PSS_BYTES)
+    try:
+        text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise MalformedPssError("Pss evidence is not valid UTF-8 text") from exc
     return parse_pss_kib(text)

@@ -51,7 +51,7 @@ MERGED_SHA256 = {
         # Offscreen interaction self-tests: main.cpp gains two helpers, two
         # CLI flags and a bounded report. No display-response, geometry, QML
         # or approved-art byte changed.
-        "b2d0b8bc8d9a41005378818622fd4ac6c264372d0e31fa493405c1770213c178",
+        "4c8b3b599edb90ac909c40d314b871476561c167bbe9b32bdc2cb5d769a2bce1",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

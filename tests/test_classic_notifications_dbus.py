@@ -403,6 +403,18 @@ class SourceContractTests(unittest.TestCase):
                 self.assertNotIn(forbidden, code,
                                  "Canopy must not take over org.freedesktop.Notifications")
 
+    def test_missing_service_name_is_not_guessed_at(self):
+        # Canopy never asks who owns org.freedesktop.Notifications. With no
+        # owner at all (the measured case: a bare session bus) the backend
+        # reports the same honest notify-filter-unavailable reason, because the
+        # limitation is the bus client's, not the service's.
+        code = _strip_comments(BACKEND)
+        for forbidden in ("isServiceRegistered", "serviceOwner", "QDBusReply",
+                          "interface()->isValid"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, code)
+        self.assertIn('QStringLiteral("notify-filter-unavailable")', code)
+
     def test_missing_singleton_degrades_instead_of_failing_to_load(self):
         # Qt 6.4 has no QQmlModuleRegistration, so a QML_ELEMENT type in an
         # executable module can be missing at runtime (CI saw

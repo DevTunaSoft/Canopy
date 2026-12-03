@@ -10,11 +10,191 @@
 #include "SystemAppLauncher.h"
 #include "SafeUriOpen.h"
 
-#include <QHash>
 #include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
+#include <QProcess>
+
+namespace {
+
+// Fixed standard locations, consulted only when PATH is unusable. Never the
+// process working directory: a relative or empty PATH entry is skipped so a
+// stray "./konsole" in the current folder can never be picked up. Same table
+// as FileManagerBackend, deliberately duplicated rather than shared so the
+// filesystem walk stays reviewable per call site.
+const char *const kFallbackDirectories[] = {
+    "/usr/local/bin", "/usr/bin", "/bin", "/usr/games",
+};
+
+QString joinNames(const QStringList &names)
+{
+    return names.join(QLatin1String(", "));
+}
+
+}  // namespace
 
 SystemAppLauncher::SystemAppLauncher(bool enabled, QObject *parent)
     : QObject(parent), m_enabled(enabled) {}
+
+// Explicit, ordered terminal probe. Plasma 6's default terminal comes first,
+// then the terminals a desktop user would expect, ending with the Debian
+// alternatives symlink. Only these fixed names are ever resolved; the table is
+// not reachable from QML, a dock label or any caller text.
+QStringList SystemAppLauncher::orderedTerminalPrograms()
+{
+    return {
+        QStringLiteral("konsole"),
+        QStringLiteral("gnome-terminal"),
+        QStringLiteral("kgx"),
+        QStringLiteral("xfce4-terminal"),
+        QStringLiteral("mate-terminal"),
+        QStringLiteral("lxterminal"),
+        QStringLiteral("tilix"),
+        QStringLiteral("kitty"),
+        QStringLiteral("alacritty"),
+        QStringLiteral("terminology"),
+        QStringLiteral("xterm"),
+        QStringLiteral("x-terminal-emulator"),
+    };
+}
+
+QStringList SystemAppLauncher::searchDirectories()
+{
+    QStringList directories;
+    const QString raw = qEnvironmentVariable("PATH");
+    const auto entries = raw.split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    for (const QString &entry : entries) {
+        const QString trimmed = entry.trimmed();
+        // Relative, empty and unreadable entries are not searched at all.
+        if (trimmed.isEmpty() || !QDir::isAbsolutePath(trimmed))
+            continue;
+        const QString canonical = QDir(trimmed).canonicalPath();
+        if (canonical.isEmpty() || directories.contains(canonical))
+            continue;
+        directories.append(canonical);
+    }
+    if (directories.isEmpty()) {
+        for (const char *directory : kFallbackDirectories) {
+            const QString candidate = QString::fromLatin1(directory);
+            if (QDir(candidate).exists())
+                directories.append(candidate);
+        }
+    }
+    return directories;
+}
+
+QStringList SystemAppLauncher::fileNamesFor(const QString &program)
+{
+    QStringList names{program};
+#ifdef Q_OS_WIN
+    // The probe is deployed on Linux; the native suffixes keep the same
+    // contract testable on a Windows build host.
+    for (const char *suffix : {".exe", ".bat", ".cmd", ".com"})
+        names.append(program + QLatin1String(suffix));
+#endif
+    return names;
+}
+
+QString SystemAppLauncher::resolveTerminal(const QStringList &directories,
+                                           const QString &program,
+                                           bool *presentButNotExecutable)
+{
+    for (const QString &directory : directories) {
+        for (const QString &name : fileNamesFor(program)) {
+            const QString path = directory + QLatin1Char('/') + name;
+            const QFileInfo info(path);
+            if (!info.exists() || info.isDir())
+                continue;
+            if (info.isFile() && info.isExecutable()) {
+                const QString canonical = info.canonicalFilePath();
+                if (canonical.isEmpty())
+                    continue;
+                return canonical;
+            }
+            // A matching name that cannot be executed is reported, never used.
+            if (presentButNotExecutable)
+                *presentButNotExecutable = true;
+        }
+    }
+    return QString();
+}
+
+QString SystemAppLauncher::resolvedTerminalPath(bool *presentButNotExecutable)
+{
+    const QStringList directories = searchDirectories();
+    for (const QString &program : orderedTerminalPrograms()) {
+        const QString resolved = resolveTerminal(directories, program,
+                                                 presentButNotExecutable);
+        if (!resolved.isEmpty())
+            return resolved;
+    }
+    return QString();
+}
+
+QStringList SystemAppLauncher::probedTerminalNames() const
+{
+    return orderedTerminalPrograms();
+}
+
+bool SystemAppLauncher::terminalAvailable() const
+{
+    if (!m_enabled)
+        return false;
+    return !resolvedTerminalPath(nullptr).isEmpty();
+}
+
+QString SystemAppLauncher::terminalLabel() const
+{
+    if (!m_enabled)
+        return QString();
+    return QFileInfo(resolvedTerminalPath(nullptr)).fileName();
+}
+
+QString SystemAppLauncher::terminalReason() const
+{
+    if (!m_enabled) {
+        return QStringLiteral(
+            "Terminal launching is disabled; restart with --enable-system-apps");
+    }
+    const QString resolved = resolvedTerminalPath(nullptr);
+    if (!resolved.isEmpty())
+        return QStringLiteral("Terminal backend ready: %1")
+                .arg(QFileInfo(resolved).fileName());
+    QString reason = QStringLiteral(
+        "No terminal program found; probed %1 on PATH")
+        .arg(joinNames(orderedTerminalPrograms()));
+    // Name-level miss only; the directory it was seen in is never shown.
+    bool presentButNotExecutable = false;
+    resolvedTerminalPath(&presentButNotExecutable);
+    if (presentButNotExecutable) {
+        reason += QStringLiteral(
+            "; a matching terminal name is present but not executable");
+    }
+    return reason;
+}
+
+bool SystemAppLauncher::launchTerminal() const
+{
+    if (!m_enabled) {
+        qWarning() << "CANOPY_TERMINAL_DISABLED";
+        return false;
+    }
+    const QString program = resolvedTerminalPath(nullptr);
+    if (program.isEmpty()) {
+        qWarning() << "CANOPY_TERMINAL_UNAVAILABLE:" << terminalReason();
+        return false;
+    }
+    // Absolute resolved program, empty argv, no shell: the terminal opens in
+    // the directory the host already runs in and takes no caller text at all.
+    const bool started = QProcess::startDetached(program, QStringList());
+    if (!started) {
+        qWarning() << "CANOPY_TERMINAL_LAUNCH_FAILED";
+        return false;
+    }
+    qInfo() << "CANOPY_TERMINAL_LAUNCH_REQUESTED" << QFileInfo(program).fileName();
+    return true;
+}
 
 QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
     // Exact dock labels only: no arbitrary desktop IDs, paths, commands,
@@ -83,6 +263,11 @@ bool SystemAppLauncher::canLaunch(const QString &dockName) const {
 }
 
 bool SystemAppLauncher::launch(const QString &dockName) const {
+    // Terminal is the one intent with a second, binary-level backend. The GIO
+    // desktop entry stays authoritative when it resolves and starts; when it
+    // does not, the ordered terminal probe below decides. No other app ever
+    // falls through to a different launcher.
+    const bool terminal = dockName == QStringLiteral("Terminal");
 #ifdef CANOPY_HAVE_GIO
     if (!m_enabled)
         return false;
@@ -111,12 +296,22 @@ bool SystemAppLauncher::launch(const QString &dockName) const {
             return true;
         }
         // Don't automatically launch a different app if a present entry failed.
+        // Terminal only: a present entry that cannot start is exactly the case
+        // the binary probe exists for, so it falls through instead of ending.
         qWarning() << "CANOPY_APP_LAUNCH_FAILED:" << dockName;
+        if (terminal)
+            break;
         return false;
+    }
+    if (terminal && launchTerminal()) {
+        qInfo() << "CANOPY_APP_LAUNCH_REQUESTED:" << dockName;
+        return true;
     }
     qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
     return false;
 #else
+    if (terminal)
+        return launchTerminal();
     Q_UNUSED(dockName);
     return false;
 #endif

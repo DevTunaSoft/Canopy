@@ -1,0 +1,389 @@
+"""Source and compiled contracts for the two measured Classic reachability defects.
+
+STATIC / SYNTHETIC unless a compiled binary is pointed at explicitly. No Qt
+runtime, desktop session, terminal or Mint/Plasma guest claim is made here.
+
+Why this file exists (measured in a native Plasma 6 run; evidence
+``recovery/guest-acceptance/ACCEPTANCE_REPORT.md``, shots 05, 08, 09):
+
+* D3 - ``Ctrl+Alt+S`` did nothing. A ``QAction`` was created with
+  ``Qt::ApplicationShortcut`` and never added to any action list, so it was
+  never dispatched and SettingsPanel.qml was unreachable by every route.
+* D4 - clicking the dock Settings tile reported "Settings could not be launched"
+  and popped the application launcher, because a local panel was routed through
+  the GIO intent gate that answers REJECT for it.
+* D4 - clicking Terminal opened the same launcher overlay carrying "Terminal
+  could not be launched" while ``konsole`` was installed but had no usable
+  desktop entry: an app browser appeared for an action nobody asked for.
+
+These tests keep the fixes honest:
+
+* the shortcut is registered on the window and nowhere else;
+* the dock Settings intent opens the local panel, deterministically;
+* Terminal resolves a real binary through the same ordered probe shape that
+  FileManagerBackend uses, and when nothing resolves it reports the probe's own
+  reason on its own status line - never the launcher, never a success.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "prototype" / "classic"
+MAIN = (SOURCE / "main.cpp").read_text(encoding="utf-8")
+LAUNCHER_CPP = (SOURCE / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
+LAUNCHER_H = (SOURCE / "SystemAppLauncher.h").read_text(encoding="utf-8")
+PANEL = (SOURCE / "SettingsPanel.qml").read_text(encoding="utf-8")
+CMAKE = (SOURCE / "CMakeLists.txt").read_text(encoding="utf-8")
+SAFE_URI = (SOURCE / "SafeUriOpen.cpp").read_text(encoding="utf-8")
+FILE_MODEL = (SOURCE / "FileModel.cpp").read_text(encoding="utf-8")
+FILE_MANAGER = (SOURCE / "FileManagerBackend.cpp").read_text(encoding="utf-8")
+
+# Explicit, ordered terminal table. Plasma 6's default first, the Debian
+# alternatives symlink last; never a caller-supplied name.
+EXPECTED_TERMINALS = (
+    "konsole",
+    "gnome-terminal",
+    "kgx",
+    "xfce4-terminal",
+    "mate-terminal",
+    "lxterminal",
+    "tilix",
+    "kitty",
+    "alacritty",
+    "terminology",
+    "xterm",
+    "x-terminal-emulator",
+)
+
+# Invariants the terminal probe must share with the file-manager probe: same
+# PATH sanitisation, same "a real executable or nothing" rule, same name-level
+# (path-free) reporting.
+SHARED_PROBE_FRAGMENTS = (
+    'qEnvironmentVariable("PATH")',
+    "trimmed.isEmpty()",
+    "!QDir::isAbsolutePath(trimmed)",
+    "canonicalPath()",
+    "info.isFile()",
+    "info.isExecutable()",
+    "info.canonicalFilePath()",
+    "presentButNotExecutable",
+)
+
+
+def balanced_body(source: str, start: int) -> str:
+    """Return the balanced ``{...}`` body whose opening brace follows ``start``."""
+    opening = source.index("{", start)
+    depth = 0
+    for index in range(opening, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        if depth == 0:
+            return source[opening:index + 1]
+    raise AssertionError("unbalanced body after offset %d" % start)
+
+
+def function_body(source: str, signature: str) -> str:
+    return balanced_body(source, source.index(signature))
+
+
+def class_body(source: str, declaration: str) -> str:
+    return balanced_body(source, source.index(declaration))
+
+
+def probe_names_from_cpp(source: str = LAUNCHER_CPP) -> list[str]:
+    body = source[source.index("QStringList SystemAppLauncher::orderedTerminalPrograms()"):]
+    head = body[:body.index("}\n") + 1]
+    return re.findall(r'QStringLiteral\("([^"]+)"\)', head)
+
+
+class ShortcutRegistrationTests(unittest.TestCase):
+    """D3: the Ctrl+Alt+S action must actually be dispatched, window-scoped."""
+
+    def test_the_approved_sequence_is_registered_once(self):
+        # Registered on the action, and re-read (never re-typed) by the compiled
+        # self-test that proves the dispatcher works.
+        self.assertEqual(
+            len(re.findall(r'settingsOpener->setShortcut\(QKeySequence\('
+                           r'QStringLiteral\("Ctrl\+Alt\+S"\)\)\)', MAIN)), 1)
+        self.assertEqual(MAIN.count('QStringLiteral("Ctrl+Alt+S")'), 2)
+
+    def test_the_action_is_scoped_to_the_window_not_the_application(self):
+        self.assertIn("settingsOpener->setShortcutContext(Qt::WindowShortcut)", MAIN)
+        # The measured defect was exactly this context on an action no widget
+        # ever owned: application-wide reach with no dispatcher.
+        self.assertNotIn("Qt::ApplicationShortcut", MAIN)
+
+    def test_a_window_scoped_dispatcher_is_actually_registered(self):
+        # QWindow/QQuickWindow expose no addAction, so the QAction cannot be
+        # dispatched by an action list alone. The window-scoped QShortcut is the
+        # dispatcher and the action stays the single registration point.
+        self.assertIn("new QShortcut(settingsOpener->shortcut(), window)", MAIN)
+        self.assertIn("settingsShortcut->setContext(Qt::WindowShortcut)", MAIN)
+        self.assertIn("QObject::connect(settingsShortcut, &QShortcut::activated,\n"
+                      "                         settingsOpener, &QAction::trigger)", MAIN)
+        self.assertIn('settingsShortcut->setObjectName(QStringLiteral("canopySettingsShortcut"))',
+                      MAIN)
+        # The absence of addAction is the documented reason for this shape.
+        self.assertIn("addAction", MAIN)
+
+    def test_no_global_grab_is_installed(self):
+        for forbidden in ("QShortcut::setContext(Qt::ApplicationShortcut)",
+                          "Qt::ApplicationShortcut", "Qt::WindowShortcut, window",
+                          "KGlobalAccel", "XGrabKey"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, MAIN)
+
+
+class SettingsReachabilityTests(unittest.TestCase):
+    """D3/D4: both routes reach the same in-process panel."""
+
+    def test_shortcut_and_dock_share_one_open_path(self):
+        # Three call sites, all "open": the settings capture fixture, the
+        # Ctrl+Alt+S action handler and the dock bridge. None toggles.
+        opens = re.findall(r'invokeMethod\([^,]+,\s*"(openPanel|togglePanel)"',
+                           MAIN)
+        self.assertEqual(opens, ["openPanel", "openPanel", "openPanel"])
+        self.assertNotIn('"togglePanel"', MAIN)
+        self.assertEqual(MAIN.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"'), 2)
+
+    def test_panel_is_registered_and_starts_hidden(self):
+        self.assertIn('QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml"))', MAIN)
+        self.assertIn('QStringLiteral("canopySettingsPreferences")', MAIN)
+        self.assertIn("CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested", MAIN)
+        self.assertIn("property bool opened: false", PANEL)
+        self.assertIn("visible: opened", PANEL)
+
+    def test_dock_settings_intent_opens_the_panel_deterministically(self):
+        body = class_body(MAIN, "class SettingsDockLaunchBridge final : public QObject")
+        self.assertIn('name != QStringLiteral("Settings")', body)
+        self.assertIn('QMetaObject::invokeMethod(m_panel, "openPanel"', body)
+        self.assertIn("CANOPY_SETTINGS_DOCK_PANEL_OPENED", body)
+        # Never the launcher footer, never a second launch path.
+        for forbidden in ("openLauncher", "selectionMessage", "launch(",
+                          "QProcess", "QUrl", "startDetached"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, body)
+
+    def test_dock_settings_is_not_routed_through_the_gio_intent_gate(self):
+        # Settings sat in gatedDockNames and the gate answered REJECT, because
+        # no desktop entry exists for an in-process panel.
+        loop = MAIN[MAIN.index("for (const QString &name : gatedDockNames)"):]
+        loop = loop[:loop.index("CANOPY_INTENT_DOCK_CONNECTED")]
+        branch = loop[:loop.index("QObject::connect(tile, SIGNAL(activated(QString)),\n"
+                                  "                                 intentBridge")]
+        self.assertIn('name == QStringLiteral("Settings")', branch)
+        self.assertIn("SettingsDockLaunchBridge", branch)
+        wired = MAIN[MAIN.index("auto *settingsBridge = new SettingsDockLaunchBridge"):]
+        self.assertIn("SLOT(activate(QString))", wired[:400])
+
+    def test_the_panel_is_the_local_component_not_a_system_app(self):
+        # The panel's own "Open system Settings" button stays GIO-gated and
+        # fail-closed; opening the panel itself must not depend on GIO.
+        bridge_body = PANEL[PANEL.index("function bridgeReady()"):]
+        bridge_body = bridge_body[:bridge_body.index("function titleFor")]
+        self.assertIn("canopySystemLauncher.canLaunch(settingsApp)", bridge_body)
+        settings_bridge = class_body(MAIN, "class SettingsDockLaunchBridge final : public QObject")
+        self.assertNotIn("canLaunch", settings_bridge)
+
+
+class TerminalProbeTests(unittest.TestCase):
+    """D4: Terminal resolves a real binary or says so honestly."""
+
+    def test_probe_order_is_explicit_and_starts_with_konsole(self):
+        self.assertEqual(tuple(probe_names_from_cpp()), EXPECTED_TERMINALS)
+        self.assertEqual(LAUNCHER_H.count("Q_INVOKABLE bool terminalAvailable() const;"), 1)
+
+    def test_probe_reuses_the_file_manager_probe_shape(self):
+        for fragment in SHARED_PROBE_FRAGMENTS:
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, LAUNCHER_CPP)
+                self.assertIn(fragment, FILE_MANAGER,
+                              "the terminal probe must keep the reviewed file-manager shape")
+
+    def test_probe_is_read_only(self):
+        probe = LAUNCHER_CPP[LAUNCHER_CPP.index("QString SystemAppLauncher::resolvedTerminalPath"):
+                              LAUNCHER_CPP.index("bool SystemAppLauncher::launchTerminal")]
+        for spawn in ("QProcess", "startDetached", "popen(", "std::system"):
+            with self.subTest(spawn=spawn):
+                self.assertNotIn(spawn, probe)
+
+    def test_probe_never_searches_the_working_directory(self):
+        search = function_body(LAUNCHER_CPP,
+                                "QStringList SystemAppLauncher::searchDirectories()")
+        self.assertIn("!QDir::isAbsolutePath(trimmed)", search)
+        self.assertIn("trimmed.isEmpty()", search)
+        self.assertNotIn("QDir::current", search)
+        self.assertNotIn('QStringLiteral(".")', search)
+
+    def test_launch_uses_an_absolute_program_and_no_shell(self):
+        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launchTerminal() const")
+        self.assertIn("QProcess::startDetached(program, QStringList())", body)
+        self.assertEqual(LAUNCHER_CPP.count("QProcess::startDetached"), 1)
+        for shell in ("/bin/sh", "sh -c", "cmd.exe", "std::system", "popen(", "system("):
+            with self.subTest(shell=shell):
+                self.assertNotIn(shell, LAUNCHER_CPP)
+        # No dock label, QML property or URI may become a command.
+        self.assertNotIn("dockName", body)
+        self.assertNotIn("toUtf8()", body)
+
+    def test_success_is_reported_only_after_the_os_accepts_the_spawn(self):
+        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launchTerminal() const")
+        started = body.index("const bool started = QProcess::startDetached")
+        failure = body.index("CANOPY_TERMINAL_LAUNCH_FAILED")
+        success = body.index("CANOPY_TERMINAL_LAUNCH_REQUESTED")
+        self.assertLess(started, failure)
+        self.assertLess(failure, success)
+        self.assertIn("return false;", body[failure:success])
+
+    def test_gio_entry_stays_the_first_choice_for_terminal(self):
+        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launch(const QString &dockName) const")
+        self.assertIn('dockName == QStringLiteral("Terminal")', body)
+        gio = body.index("g_app_info_launch(")
+        fallback = body.index("launchTerminal()")
+        self.assertLess(gio, fallback, "the GIO desktop entry must be tried first")
+        # Only Terminal falls through a present-but-failing entry.
+        self.assertIn("if (terminal)\n            break;", body)
+
+    def test_main_cpp_stays_free_of_process_launching(self):
+        # Existing dock contracts assert this too: the host never spawns.
+        self.assertNotIn("QProcess", MAIN)
+        self.assertNotIn("startDetached", MAIN)
+
+
+class UnavailableReportingTests(unittest.TestCase):
+    """D4: failure is reported as failure, on its own honest surface."""
+
+    def test_missing_binary_returns_false_and_names_the_probe(self):
+        body = function_body(LAUNCHER_CPP, "bool SystemAppLauncher::launchTerminal() const")
+        missing = body.index("CANOPY_TERMINAL_UNAVAILABLE")
+        started = body.index("const bool started = QProcess::startDetached")
+        self.assertLess(missing, started)
+        self.assertIn("terminalReason()", body[missing:started])
+        self.assertIn("return false;", body[missing:started])
+
+    def test_reason_names_every_probed_program_without_a_path(self):
+        body = function_body(LAUNCHER_CPP, "QString SystemAppLauncher::terminalReason() const")
+        self.assertIn('"No terminal program found; probed %1 on PATH"', body)
+        self.assertIn("orderedTerminalPrograms()", body)
+        self.assertIn('"Terminal backend ready: %1"', body)
+        self.assertIn("present but not executable", body)
+        # A name-level miss only: the resolved directory is never shown.
+        self.assertNotIn(".arg(resolved", body)
+        self.assertNotIn("canonicalFilePath", body)
+
+    def test_the_dock_bridge_never_uses_the_launcher_as_an_error_surface(self):
+        body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
+        for forbidden in ("openLauncher", "selectionMessage", "showActivationStatus",
+                          "could not be launched"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, body)
+        self.assertIn("CANOPY_TERMINAL_DOCK_UNAVAILABLE", body)
+        self.assertIn('m_disclosure->show(', body)
+
+    def test_the_disclosure_message_is_honest_and_bounded(self):
+        body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
+        self.assertIn('QStringLiteral("Terminal unavailable — ") + reason', body)
+        self.assertIn("m_launcher.terminalReason()", body)
+        card = MAIN[MAIN.index('objectName: "canopyDockDisclosure"'):]
+        self.assertIn('Accessible.role: Accessible.AlertMessage', card)
+        self.assertIn("Accessible.ignored: !card.opened", card)
+        disclosure = class_body(MAIN, "class DockDisclosure final : public QObject")
+        self.assertIn("QTimer::singleShot(9000", disclosure)
+        self.assertIn("never covers the dock", MAIN)
+
+    def test_terminal_is_wired_to_its_own_bridge(self):
+        wired = MAIN[MAIN.index("for (const QString &name : remainingDockNames)"):]
+        wired = wired[:wired.index("CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED")]
+        self.assertIn('name == QStringLiteral("Terminal")', wired)
+        self.assertIn("terminalDockBridge", wired)
+        self.assertIn("CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED", MAIN)
+
+
+class UnchangedSafetyBoundaryTests(unittest.TestCase):
+    def test_safe_uri_open_scheme_gate_is_untouched(self):
+        for scheme in ('QStringLiteral("http")', 'QStringLiteral("https")',
+                       'QStringLiteral("mailto")'):
+            with self.subTest(scheme=scheme):
+                self.assertIn(scheme, SAFE_URI)
+        # The terminal backend opens a program, never a URI: no new URI entry.
+        self.assertNotIn("launchUri", LAUNCHER_H.replace(
+            "Q_INVOKABLE bool launchUri(const QString &dockName, const QString &uri) const;", ""))
+        self.assertEqual(LAUNCHER_H.count("SafeUriOpen::Decision"), 0)
+
+    def test_path_jail_is_untouched(self):
+        for fragment in ("resolveUnderHome(", "canonicalFilePath()",
+                         "startsWith(prefix, kCase)"):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, FILE_MODEL)
+
+    def test_build_membership_is_declared(self):
+        self.assertIn("SystemAppLauncher.cpp SystemAppLauncher.h", CMAKE)
+        self.assertIn("canopy-safe-uri-open-test", CMAKE)
+
+    def test_the_launch_site_inventory_still_covers_the_new_spawn(self):
+        matrix = (ROOT / "tests" / "test_safe_uri_open_gate_matrix.py").read_text(
+            encoding="utf-8")
+        self.assertIn('("SystemAppLauncher.cpp", "QProcess"): 2', matrix)
+        self.assertIn('("SystemAppLauncher.cpp", "startDetached("): 1', matrix)
+
+
+class CompiledFixtureTests(unittest.TestCase):
+    """Runs the compiled self-test fixtures when a built binary is pointed at.
+
+    The terminal-dock fixture isolates PATH itself, so the present and absent
+    cases are properties of the compiled code rather than of the host's
+    installed terminals.
+    """
+
+    def _run(self, binary: str, arguments: list[str]) -> str:
+        with tempfile.TemporaryDirectory() as reports:
+            report = Path(reports) / "run.log"
+            environment = dict(os.environ)
+            environment.setdefault("QT_QPA_PLATFORM", "offscreen")
+            completed = subprocess.run(
+                [binary] + arguments, capture_output=True, text=True,
+                timeout=180, env=environment,
+            )
+            return ("rc=%d\n" % completed.returncode
+                    + completed.stdout + completed.stderr
+                    + (report.read_text(encoding="utf-8", errors="replace")
+                       if report.exists() else ""))
+
+    def test_compiled_settings_shortcut_and_dock_paths(self):
+        binary = os.environ.get("CANOPY_CLASSIC_BINARY")
+        if not binary or not Path(binary).is_file():
+            self.skipTest("set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        output = self._run(binary, [
+            "--enable-system-apps",
+            "--approved-art-dir", str(SOURCE / "assets" / "approved"),
+            "--self-test-settings",
+        ])
+        self.assertIn("rc=0", output)
+        for marker in ("SETTINGS_SHORTCUT_FIXTURE_PASS",
+                       "SETTINGS_DOCK_FIXTURE_PASS"):
+            self.assertIn(marker, output)
+
+    def test_compiled_terminal_present_absent_and_unavailable(self):
+        binary = os.environ.get("CANOPY_CLASSIC_BINARY")
+        if not binary or not Path(binary).is_file():
+            self.skipTest("set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        output = self._run(binary, [
+            "--enable-system-apps",
+            "--approved-art-dir", str(SOURCE / "assets" / "approved"),
+            "--self-test-terminal-dock-status",
+        ])
+        self.assertIn("rc=0", output)
+        for marker in ("TERMINAL_DOCK_STATUS_FIXTURE_PASS",
+                       "TERMINAL_DOCK_PROBE_FIXTURE_PASS"):
+            self.assertIn(marker, output)
+        self.assertNotIn("TERMINAL_DOCK_FIXTURE_FAIL", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

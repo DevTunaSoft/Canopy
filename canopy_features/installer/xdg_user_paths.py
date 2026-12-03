@@ -18,6 +18,11 @@ class UnsafeXdgPath(ValueError):
     """Raised when a target is not a safe user-level XDG path."""
 
 
+# Same bound the native file-open and working-directory policies use. Refuse
+# longer paths rather than truncating them: a truncated path is a different
+# path, so truncation would validate something the caller never asked for.
+MAX_PATH_CHARS = 4096
+
 # XDG Base Directory spec: env var -> path relative to home when unset.
 _BASES = {
     "data": ("XDG_DATA_HOME", (".local", "share")),
@@ -53,6 +58,8 @@ def _path_text(value, message):
         raise UnsafeXdgPath(message)
     if "\x00" in text:
         raise UnsafeXdgPath("path contains a null byte")
+    if len(text) > MAX_PATH_CHARS:
+        raise UnsafeXdgPath("path too long")
     return text
 
 
@@ -133,10 +140,20 @@ def _has_symlink_component(path, root):
     current = root
     for part in relative.parts:
         current = current / part
-        if current.is_symlink():
-            return True
-        if not current.exists():
-            break  # Later components cannot exist, so cannot be links.
+        # A component the filesystem refuses to stat (a name past the per-
+        # component limit, an over-long total path, or a transient EACCES)
+        # cannot be opened afterwards either, so there is nothing here to
+        # report as a link and nothing left to walk. Treat it as the end of
+        # the existing prefix instead of letting a raw OSError escape from a
+        # validator that is documented never to touch the filesystem in a
+        # failure-visible way.
+        try:
+            if current.is_symlink():
+                return True
+            if not current.exists():
+                break  # Later components cannot exist, so cannot be links.
+        except OSError:
+            break
     return False
 
 

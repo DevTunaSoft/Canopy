@@ -59,10 +59,53 @@ FocusScope {
             return message
         return message + " · " + launcher.retryHint
     }
+    // Real XDG catalogue. The compiled host always registers
+    // canopyLauncherCatalog, so its presence marks a host process; standalone
+    // QML probes load this file without it and keep the fixed fixture the
+    // grid-rule tests pin. The compiled self-test paths (--self-test*) also
+    // stay on the fixture so their counts never depend on installed apps.
+    // The backend is created from a string because a probe without the
+    // Canopy.Classic module must still compile this file.
+    property var launcherDiscovery: null
+    readonly property bool discoveryActive: launcherDiscovery !== null
+        && launcherDiscovery.active
+    // The same host permission the dock bridges use. Read through typeof so a
+    // standalone QML probe without the context property still loads.
+    readonly property bool systemLaunchApproved:
+        typeof canopySystemLaunchEnabled !== "undefined"
+        && canopySystemLaunchEnabled === true
+    // The dock bridge is host-owned; a probe may load this file without it.
+    readonly property bool nativeLauncherPresent:
+        typeof canopySystemLauncher !== "undefined"
+    readonly property bool launchInProgress: launcher.launcherDiscovery !== null
+        && launcher.launcherDiscovery.launching
+    function startApplicationDiscovery() {
+        if (typeof canopyLauncherCatalog === "undefined"
+                || canopyLauncherCatalog.active)
+            return
+        var args = Qt.application.arguments
+        for (var i = 0; i < args.length; ++i) {
+            if (args[i].indexOf("--self-test") === 0)
+                return
+        }
+        try {
+            launcherDiscovery = Qt.createQmlObject(
+                "import Canopy.Classic 1.0; LauncherBackend {}",
+                launcher, "canopyLauncherDiscovery")
+            launcherDiscovery.launchEnabled = launcher.systemLaunchApproved
+            launcherDiscovery.refresh([])
+        } catch (error) {
+            console.warn("CANOPY_LAUNCHER_DISCOVERY_UNAVAILABLE: " + error)
+            launcherDiscovery = null
+        }
+    }
+    Component.onCompleted: launcher.startApplicationDiscovery()
     readonly property string visibleStatus: {
         const hinted = launcher.feedback(launcher.selectionMessage)
         if (hinted.length > 0)
             return hinted
+        if (launcher.catalogueEmpty)
+            return launcher.launcherDiscovery.emptyMessage
         if (launcher.filteredCount === 0)
             return "No matching applications"
         return canopySystemLaunchEnabled
@@ -93,6 +136,8 @@ FocusScope {
         if (typeof canopyLauncherCatalog !== "undefined" && canopyLauncherCatalog
                 && canopyLauncherCatalog.active)
             return canopyLauncherCatalog.applications()
+        if (launcher.discoveryActive)
+            return launcher.launcherDiscovery.applications
         return approvedMode
             ? [
                 { title: "Browser" }, { title: "Mail" },
@@ -117,6 +162,10 @@ FocusScope {
     }
     readonly property int catalogCount: applications.length
     readonly property int filteredCount: filteredApps.length
+    // Discovery succeeded but the machine has no usable application: one
+    // status line replaces the grid rather than an empty grid.
+    readonly property bool catalogueEmpty: queryState === "browse"
+        && catalogCount === 0 && launcher.discoveryActive
     readonly property string resultCountText: queryState === "rejected"
         ? "Search input rejected · no results"
         : queryState === "browse"
@@ -155,7 +204,8 @@ FocusScope {
     signal applicationSelected(string applicationName)
 
     function isInstalled(name) {
-        return canopySystemLaunchEnabled && canopySystemLauncher.canLaunch(name)
+        return canopySystemLaunchEnabled && launcher.nativeLauncherPresent
+            && canopySystemLauncher.canLaunch(name)
     }
 
     // ---- Explicit overlay focus stack ------------------------------------
@@ -425,21 +475,56 @@ FocusScope {
         if (opened) closeLauncher()
         else openLauncher()
     }
-    function choose(name) {
+    // One discovered tile: the compiled backend owns the gate and the single
+    // spawn. A refusal publishes a bounded reason in the footer; a success
+    // closes the launcher. Never a silent nothing.
+    function launchDiscovered(app) {
+        if (!launcher.discoveryActive || launcher.launchInProgress)
+            return false
+        if (launcher.launcherDiscovery.launch(app.appId)) {
+            launcher.closeLauncher()
+            return true
+        }
+        var reason = launcher.launcherDiscovery.launchMessage
+        launcher.selectionMessage = reason.length > 0
+                ? reason : app.title + " could not be launched"
+        return false
+    }
+    function chooseAt(index) {
+        if (index < 0 || index >= launcher.filteredCount)
+            return false
+        return launcher.choose(launcher.filteredApps[index])
+    }
+    // `target` is either one discovered catalogue row or a fixed fixture title.
+    function choose(target) {
+        if (typeof target === "object" && target !== null
+                && typeof target.appId === "string") {
+            if (launcher.launchDiscovered(target))
+                return true
+            if (launcher.discoveryActive)
+                return false
+        }
+        var name = typeof target === "string" ? target
+                : target !== null && typeof target === "object"
+                  ? target.title : ""
+        if (typeof name !== "string" || name.length === 0)
+            return false
         // Opt-in native launch runs first. A failed launch never claims success.
-        if (canopySystemLaunchEnabled && canopySystemLauncher.launch(name)) {
+        if (launcher.nativeLauncherPresent
+                && canopySystemLaunchEnabled && canopySystemLauncher.launch(name)) {
             closeLauncher()
-            return
+            return true
         }
         applicationSelected(name)
         if (name === "Files") {
             closeLauncher()
-            return
+            return true
         }
         selectionMessage = name + " is not connected in this preview"
         // Distinguish an installed app that failed from one not present.
         if (isInstalled(name))
             selectionMessage = name + " could not be launched"
+        return false
     }
 
     Rectangle {
@@ -514,7 +599,7 @@ FocusScope {
             Keys.onReturnPressed: {
                 var name = launcher.selectedName()
                 if (name.length > 0)
-                    launcher.choose(name)
+                    launcher.chooseAt(launcher.selectedIndex)
             }
         }
         // Real grid: one fixed column count from the available width, one tile
@@ -565,6 +650,7 @@ FocusScope {
             Item {
                 id: gridSurface
                 objectName: "canopyLauncherGridSurface"
+                visible: !launcher.catalogueEmpty
                 width: grid.columns * grid.cellWidth
                 height: grid.metrics.rows * grid.cellHeight
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -594,7 +680,7 @@ FocusScope {
                                 : "Not installed on this system"
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
-                        onClicked: launcher.choose(modelData.title)
+                        onClicked: launcher.choose(modelData)
                         Keys.onTabPressed: function(event) {
                             launcher.focusCycleNext()
                             event.accepted = true
@@ -676,7 +762,7 @@ FocusScope {
                 if (launcher.selectIndex(currentIndex)) {
                     var name = launcher.selectedName()
                     if (name.length > 0)
-                        launcher.choose(name)
+                        launcher.chooseAt(launcher.selectedIndex)
                 }
             }
             Keys.onUpPressed: {

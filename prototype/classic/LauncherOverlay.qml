@@ -166,9 +166,6 @@ FocusScope {
         searchField.text = ""
         selectionMessage = ""
         opened = true
-        // Opening always starts on the first result, matching the keyboard
-        // path; an empty catalogue keeps no selection.
-        resetSelection()
         searchField.forceActiveFocus()
     }
     function closeLauncher() {

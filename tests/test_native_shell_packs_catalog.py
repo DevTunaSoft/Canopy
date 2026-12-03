@@ -5,8 +5,6 @@ one-host shared-core ownership and the synthetic switch ledger are checked
 without loading QML or touching a desktop session.
 """
 
-import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -16,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from canopy_features.settings import shell_pack_manifest as m
+from tools.protected_asset_guard import check as check_protected_assets
 from tools.check_shell_pack import (
     CAPABILITIES,
     INITIAL_CATALOG,
@@ -34,10 +33,6 @@ PROTECTED_PATHS = (
     "docs/CLASSIC*",
     "canopy_features/settings/persisted_preferences.py",
 )
-CLASSIC_PINS = (ROOT / "scratch" / "native_modern_pack"
-                / "classic_preservation.json")
-
-TEXT_SUFFIXES = frozenset({".md", ".qml", ".py", ".json", ".txt", ".cpp", ".h"})
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
     "http://", "https://", "dbus", "daemon",
@@ -90,36 +85,6 @@ def fork_point(root=ROOT, base_refs=None):
         "cannot resolve the base commit: no base branch ref and not a merge "
         f"head (git fetch origin {TRUNK_REF.split('/', 1)[1]})"
     )
-
-
-def classic_digests(root=ROOT):
-    """SHA-256 of every protected classic file, keyed by repo-relative path.
-
-    Enumeration is explicit rather than glob-based: ``docs/CLASSIC*`` must be
-    matched case-sensitively, and a case-insensitive filesystem would otherwise
-    also pull in the unrelated lowercase ``docs/classic-*.md`` notes. Line
-    endings are normalised so a Windows and a Linux checkout of the same blob
-    agree.
-    """
-    root = Path(root)
-    files = []
-    source = root / "prototype" / "classic"
-    if source.is_dir():
-        files.extend(path for path in source.rglob("*") if path.is_file())
-    docs = root / "docs"
-    if docs.is_dir():
-        files.extend(path for path in docs.iterdir()
-                     if path.is_file() and path.name.startswith("CLASSIC"))
-    settings = root / "canopy_features" / "settings" / "persisted_preferences.py"
-    if settings.is_file():
-        files.append(settings)
-    digests = {}
-    for path in sorted(files):
-        data = path.read_bytes()
-        if path.suffix.lower() in TEXT_SUFFIXES:
-            data = data.replace(b"\r\n", b"\n")
-        digests[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
-    return digests
 
 
 def definition(**overrides):
@@ -342,24 +307,22 @@ class InitialShellPackCatalogTests(unittest.TestCase):
                 fork_point(root=repo, base_refs=["absent-ref"])
             self.assertIn("cannot resolve the base commit", str(raised.exception))
 
-    def test_classic_bytes_match_the_pinned_preservation_table(self):
-        """Bytes are checked directly, so the gate holds at any clone depth.
+    def test_owner_pinned_classic_assets_are_intact(self):
+        """Owner-approved classic bytes hold, and this branch moved none of them.
 
-        The diff below only runs when a base commit is resolvable; the pins run
-        always, so a depth-1 CI checkout never passes on an unexercised branch.
+        The owner pin table in ``tools/protected_asset_guard`` is the single
+        source of truth for approved classic artwork and identity, and it needs
+        no git history, so this holds in a depth-1 CI checkout. The fork-point
+        diff below adds provenance when a base commit is resolvable; it is
+        scoped to the whole protected surface, not just the pinned assets.
         """
-        pins = json.loads(CLASSIC_PINS.read_text(encoding="utf-8"))
-        self.assertTrue(pins, "classic preservation pins are empty")
-        actual = classic_digests()
-        missing = sorted(set(pins) - set(actual))
-        self.assertEqual(missing, [], f"pinned classic files are missing: {missing}")
-        drift = sorted(name for name, digest in pins.items()
-                       if actual.get(name) != digest)
-        self.assertEqual(drift, [], (
-            "protected classic bytes changed; refresh the pins deliberately:\n"
-            "  python scratch/native_modern_pack/verify_native_modern_pack.py "
-            "--refresh-classic-pins\n" + "\n".join(drift)
-        ))
+        report = check_protected_assets(ROOT)
+        self.assertEqual(report["problems"], [], report["problems"])
+        pinned = {row["path"] for row in report["files"]}
+        self.assertIn("prototype/classic/Theme.qml", pinned)
+        self.assertIn("prototype/classic/DockTile.qml", pinned)
+        self.assertTrue(any(path.startswith("prototype/classic/assets/")
+                            for path in pinned))
         try:
             base = fork_point()
         except AssertionError:

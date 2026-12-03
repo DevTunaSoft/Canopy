@@ -19,6 +19,7 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 
 from canopy_features.settings import shell_pack_manifest as m  # noqa: E402
+from tools.protected_asset_guard import check as check_protected_assets  # noqa: E402
 from tools.check_shell_pack import (  # noqa: E402
     INITIAL_CATALOG,
     PackValidationError,
@@ -30,14 +31,12 @@ CATALOG = ROOT / "tools" / "shell_packs"
 REPORT = SCRATCH / "synthetic_verification.json"
 SUMS = SCRATCH / "SHA256SUMS.txt"
 TRUNK_REF = "origin/integration/canopy-plasma6-20261127"
-PINS = SCRATCH / "classic_preservation.json"
 PROTECTED_PATHS = (
     "prototype/classic",
     "docs/CLASSIC*",
     "canopy_features/settings/persisted_preferences.py",
 )
 ROUND_TRIPS = 100
-TEXT_SUFFIXES = frozenset({".md", ".qml", ".py", ".json", ".txt", ".cpp", ".h"})
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
     "http://", "https://", "dbus", "daemon",
@@ -87,40 +86,6 @@ def fork_point():
         "cannot resolve the base commit for the classic-preservation diff: "
         f"fetch the PR base branch (git fetch origin {TRUNK_REF.split('/', 1)[1]})"
     )
-
-
-def classic_digests(root=ROOT):
-    """SHA-256 of every protected classic file, keyed by repo-relative path.
-
-    Matched explicitly rather than through a glob, so ``docs/CLASSIC*`` stays
-    case-sensitive on a case-insensitive filesystem.
-    """
-    root = Path(root)
-    files = []
-    source = root / "prototype" / "classic"
-    if source.is_dir():
-        files.extend(path for path in source.rglob("*") if path.is_file())
-    docs = root / "docs"
-    if docs.is_dir():
-        files.extend(path for path in docs.iterdir()
-                     if path.is_file() and path.name.startswith("CLASSIC"))
-    settings = root / "canopy_features" / "settings" / "persisted_preferences.py"
-    if settings.is_file():
-        files.append(settings)
-    digests = {}
-    for path in sorted(files):
-        data = path.read_bytes()
-        if path.suffix.lower() in TEXT_SUFFIXES:
-            data = data.replace(b"\r\n", b"\n")
-        digests[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
-    return digests
-
-
-if "--refresh-classic-pins" in sys.argv:
-    PINS.write_text(json.dumps(classic_digests(), indent=2) + "\n",
-                    encoding="utf-8")
-    print(f"wrote {len(classic_digests())} pins to {PINS.name}")
-    raise SystemExit(0)
 
 
 def record(name, fn):
@@ -250,14 +215,10 @@ def check_scope_and_classic_preservation():
         changed.append(line[3:].strip().split(" -> ")[-1])
     alien = sorted(path for path in changed if not path.startswith(OWNED))
     assert not alien, f"changes outside owned paths: {alien}"
-    # Byte pins hold at any clone depth; the diff below is the extra provenance
-    # check and only runs when a fork point is resolvable.
-    pins = json.loads(PINS.read_text(encoding="utf-8"))
-    actual = classic_digests()
-    assert actual == pins, (
-        "protected classic bytes drifted: "
-        f"{sorted(set(pins) ^ set(actual)) or sorted(k for k in pins if pins[k] != actual.get(k))}"
-    )
+    # The owner pin table holds at any clone depth; the diff below adds
+    # provenance and only runs when a fork point is resolvable.
+    report = check_protected_assets(ROOT)
+    assert report["problems"] == [], report["problems"]
     base = fork_point()
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=str(ROOT),

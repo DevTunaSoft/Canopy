@@ -613,6 +613,17 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "MERGE_UNCONFIRMED")
         self.assertEqual(result.merged, [])
 
+    def test_sync_merge_with_unchanged_head_is_up_to_date(self):
+        """GitHub answers a no-op sync merge with the same head; that is not ambiguity."""
+        fake = FakeGitHub()
+        fake.add(101)
+        fake.force_sync = lambda pull, expected, trunk: SyncResult("MERGED", pull.head)
+        harness = Harness(fake)
+        result, events = harness.run(101)
+
+        self.assertEqual(harness.named(events, "pr_uptodate")[0]["pr"], 101)
+        self.assertEqual(merged_numbers(result), [101])
+
     def test_merge_visible_after_replication_lag_is_confirmed(self):
         fake = FakeGitHub()
         fake.add(101)

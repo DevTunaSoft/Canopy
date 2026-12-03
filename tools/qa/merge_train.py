@@ -730,8 +730,15 @@ class MergeTrain:
             tracked.phase = "FAILED"
             return
         if outcome.head == before:
-            self._halt("AMBIGUOUS_STATE", pr=tracked.number, sync_kind="MERGED_SAME_HEAD")
-            tracked.phase = "FAILED"
+            # GitHub reports a sync merge as merged with an unchanged head when
+            # the branch already contains the trunk. That is up to date, not an
+            # ambiguity: the live run halted every admitted branch on it.
+            tracked.synced_trunk = self._trunk_sha
+            tracked.phase = "EVALUATE"
+            tracked.ready = False
+            self._events.emit(
+                "pr_uptodate", pr=tracked.number, head=before, trunk_sha=self._trunk_sha,
+            )
             return
         tracked.head = outcome.head
         tracked.synced_trunk = self._trunk_sha

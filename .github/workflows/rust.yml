@@ -1,0 +1,82 @@
+name: Rust (canopy-core)
+
+# Fail-closed gate for the Rust lane. It runs only when rust/** changes, and
+# every step must succeed: no continue-on-error, no conditional job, no skips.
+# The toolchain is read from rust/rust-toolchain.toml and the running compiler
+# is checked against it before anything is built.
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+  push:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canopy-rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  test:
+    name: cargo test / fmt / clippy (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          set -euo pipefail
+          pinned="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          if [ -z "$pinned" ]; then
+            echo "rust/rust-toolchain.toml does not pin a channel" >&2
+            exit 1
+          fi
+          rustup toolchain install "$pinned" --profile minimal \
+            --component rustfmt --component clippy --no-self-update
+
+      - name: Verify the toolchain matches the pin
+        run: |
+          set -euo pipefail
+          pinned="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          actual="$(rustc --version | awk '{print $2}')"
+          echo "pinned=$pinned actual=$actual"
+          test "$pinned" = "$actual" || {
+            echo "rustc $actual does not match the pinned $pinned" >&2
+            exit 1
+          }
+
+      - name: Assert the workspace has no third-party dependencies
+        run: |
+          set -euo pipefail
+          cargo tree --workspace --locked --edges normal --prefix none
+          if cargo tree --workspace --locked --edges normal --prefix none | grep -Ev '^canopy-core v'; then
+            echo "unexpected dependency in the Rust lane" >&2
+            exit 1
+          fi
+
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+
+      - name: cargo clippy -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --locked --all-targets
+
+      - name: cargo test --doc
+        run: cargo test --locked --doc

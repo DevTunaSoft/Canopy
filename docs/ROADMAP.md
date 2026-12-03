@@ -1,25 +1,43 @@
 # Canopy roadmap
 
-**Current product direction:** Canopy is a Linux desktop shell, not a new operating system. The active desktop target is **KDE Plasma 6 / KWin with Qt 6 / KDE Frameworks 6**. Product tagline: **“The Familiar Feel. The Freedom of Linux.”**
+Canopy is a desktop shell on KDE Plasma 6 and KWin. This roadmap orders the next five milestones by what closes [issue #107](https://github.com/DevTunaSoft/Canopy/issues/107): a standalone window is not a shell. What exists today is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-This file is a concise roadmap, not an execution queue. The single operational queue, ownership rules, delegation boundaries, PR policy and acceptance criteria live in [EXECUTION_HANDOFF_AND_TASK_QUEUE.md](EXECUTION_HANDOFF_AND_TASK_QUEUE.md). The current owner-approved direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md) and [MASTER_OWNER_DIRECTIVE.md](MASTER_OWNER_DIRECTIVE.md).
+**Rust lane.** Rust is the direction for new core code. The first step is a crate, not a rewrite. Until milestone 5 lands that crate and proves parity, new core logic stays in Python and the Python modules remain the reference.
 
-## Product priorities
+## 1. Put Classic inside the Plasma session
+Issue #107: session, compositor and window ownership. Today the Classic Qt application is a standalone `ApplicationWindow`, and the Plasma applet has an empty representation.
 
-1. **Canopy Classic first:** deliver a genuinely integrated, installable, reliable native Plasma 6/KWin desktop experience while preserving the approved visual identity and assets.
-2. **Integrate, do not just accumulate modules:** connect existing components to the running shell, reuse Plasma/KWin services, and remove duplicated or unused infrastructure.
-3. **Prove real behavior:** test app launch and focus, dock/task behavior, launcher/search, panels, settings, session lifecycle, recovery, keyboard/accessibility, multi-display and suspend/resume in the actual target session.
-4. **Measure performance:** validate idle and active CPU, memory/PSS, startup, event latency, GPU/compositor cost, wakeups and sustained behavior against documented budgets. Synthetic and offscreen results must remain clearly labeled.
-5. **Reliability and security:** fault injection, recovery, safe updates/rollback, privilege boundaries, package trust, data integrity and permanent regression coverage.
-6. **Canopy Modern later:** plan a Windows-familiar experience on the same shared core and service set. Do not divert implementation from Classic before its baseline is proven.
-7. **LacOS after evidence:** evaluate immutable-base candidates and upstream continuity. The production base is undecided. Preserve the required app-delivery options (APT, Pacman, DNF/RPM, Flatpak and rootless Podman) as separate compatible environments; do not select a base without evidence and owner approval.
+Work: host the Classic presentation in a real Plasma containment (panel or dock) in a Plasma 6 session, with one plasmashell and one KWin, launching and focusing real applications from that surface.
 
-## Engineering guardrails
+Done when: at an exact SHA on the documented Kubuntu LTS Plasma 6 guest, the installed package shows the dock or panel in the running session, launches and focuses real applications, opens no standalone desktop window, and uninstalls to the prior layout.
 
-- KDE Plasma 6/KWin is the only active desktop target. Do not add dependencies, test plans, acceptance gates, compatibility claims or future work for superseded desktop environments.
-- Preserve approved wallpaper, icons and GUI composition. No artwork or protected visual changes without explicit owner authorization.
-- Keep one shared low-resource core, event-driven services, lazy initialization and bounded caches. Avoid duplicate daemons, polling and unnecessary background work.
-- Retain five performance profiles, Auto Mode and per-feature overrides as product requirements.
-- Keep all first-party functionality free and open source. Do not claim unimplemented features or release readiness.
-- No automatic merge, mass PR closure, branch deletion or release. Follow the approval and PR rules in the execution handoff.
+## 2. Give the host one owner per service
+Issue #107: host-owned app, window, task, notification, power, accessibility, settings and input state.
 
+Work: connect those services to host adapters over `canopy_core`, and remove parallel producers where Plasma already owns the service.
+
+Done when: each service has one owner, the pure modules feed adapters instead of a second state store, and a session restart restores window, application and notification state without a second daemon.
+
+## 3. Make install and recovery reversible on a guest
+Issue #107: reversible non-root installation and real guest evidence.
+
+Work: non-root user-scope install, ownership-aware uninstall, backup and restore of the Plasma layout, failed-start and crash recovery, and no login-manager replacement.
+
+Done when: install, verify, uninstall and rollback are demonstrated at an exact SHA on the guest; a user-modified Plasma configuration survives uninstall; and a failed start returns to the stock session.
+
+## 4. Run and switch one second Shell Pack
+Issue #107: Shell Pack trust boundaries and in-session mode switching.
+
+Work: a trusted loader for built-in packs with prepare, apply, verify and rollback; monitor-aware layout; third-party executable QML and JavaScript refused; bounded memory across repeated switches.
+
+Done when: Classic and one second built-in pack switch in-session with applications open, no data loss, no second compositor or shell, and shell-owned memory shows no unbounded growth after repeated switches; third-party code stays refused.
+
+## 5. Start the Rust core crate
+The first concrete step of the Rust lane.
+
+Work: add a Cargo workspace and the first core crate for new code, with the same value and decision contract as the Python modules. Port one module first, for example focus intents or dock autohide, behind parity tests.
+
+Done when: `cargo test` runs in CI, the crate builds on the reference toolchain, and the ported module satisfies the same behavioural cases as its Python counterpart while the Python module remains authoritative.
+
+## Out of scope for these five
+Public release, ISO, LacOS base selection and owner visual acceptance keep their own gates. A milestone is complete only with exact-SHA guest evidence and independent review.

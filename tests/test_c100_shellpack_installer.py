@@ -8,8 +8,10 @@ roll back, and without deciding trust for itself.
 from __future__ import annotations
 
 import ast
+import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -20,13 +22,16 @@ from unittest import mock
 from canopy_features.shellpack import RefusalReason
 from canopy_features.shellpack import installer as installer_module
 from canopy_features.shellpack.installer import (
+    JOURNAL_VERSION,
     InstallFailure,
     InstallRequest,
     JournalState,
     Outcome,
     ProvenanceDecision,
     install,
+    main,
     read_journal,
+    recover,
     rollback,
 )
 
@@ -43,7 +48,7 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-class InstallerTestCase(unittest.TestCase):
+class InstallerCase(unittest.TestCase):
     """Shared fixture: a pack tree, an empty pool and real temporary files."""
 
     def setUp(self) -> None:
@@ -138,6 +143,11 @@ class InstallerTestCase(unittest.TestCase):
             self.assertTrue(installed.is_file(), relative)
             self.assertEqual(installed.read_bytes(), data)
 
+
+class InstallerTestCase(InstallerCase):
+    """The installer's own contract: install, refuse, interrupt, roll back."""
+
+
     # -- happy path ------------------------------------------------------
 
     def test_install_writes_declared_files_and_leaves_no_staging(self):
@@ -173,11 +183,13 @@ class InstallerTestCase(unittest.TestCase):
                 "applied",
                 "pending",
                 "pending_kind",
+                "tree_digest",
                 "manifest",
             },
         )
-        self.assertEqual(document["journal_version"], 1)
+        self.assertEqual(document["journal_version"], JOURNAL_VERSION)
         self.assertEqual(document["state"], "committed")
+        self.assertRegex(document["tree_digest"], r"^[0-9a-f]{64}$")
         self.assertEqual(document["applied"], ["ui/Main.qml", "ui/widgets/Card.qml"])
         self.assertIsNone(document["pending"])
         self.assertEqual(document["manifest"]["id"], PACK_ID)
@@ -410,7 +422,7 @@ class InstallerTestCase(unittest.TestCase):
         (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n")
 
         result = install(self.request())
-        self.assertRefused(result, InstallFailure.INSTALLED_TREE_MODIFIED)
+        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
         self.assertEqual(
             (self.target() / "ui/Main.qml").read_bytes(),
             b"someone else was here\n",
@@ -813,6 +825,480 @@ class InstallerTestCase(unittest.TestCase):
         self.assertNotIn("shell=True", source)
         self.assertNotIn("os.system", source)
         self.assertNotIn("popen", source.lower())
+
+
+class CrashWindowTestCase(InstallerCase):
+    """Close the window between publishing a tree and recording it.
+
+    Every crash point is built as a real on-disk state (journal bytes plus the
+    trees they name), then resolved through the public callers. Nothing here
+    relies on an injected exception to *create* the state it asserts about.
+    """
+
+    # -- fixture helpers -------------------------------------------------
+
+    def recorded_publish(self) -> dict:
+        """Install this pack once in a private pool; return its journal."""
+
+        install_root = self.base / "baseline" / PACK_ID / VERSION
+        self.write_pack()
+        result = install(self.request(install_root=install_root))
+        self.assertTrue(result.ok, result.message)
+        return json.loads(
+            Path(str(install_root) + ".journal").read_text(encoding="utf-8")
+        )
+
+    def materialize(self, root: Path, only=None) -> None:
+        """Build, by hand, the exact tree the installer would have staged."""
+
+        for relative, data in self.files.items():
+            if only is not None and relative not in only:
+                continue
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            os.chmod(target, 0o644)
+        for child in sorted(root.rglob("*")):
+            if child.is_dir():
+                os.chmod(child, 0o700)
+
+    def staging(self) -> Path:
+        return Path(str(self.target()) + ".staging")
+
+    def write_state(
+        self,
+        *,
+        state: str,
+        publish: bool = False,
+        stage: bool = False,
+        stage_only: list | None = None,
+        digest: str | None = None,
+        applied: list | None = None,
+        **overrides,
+    ) -> dict:
+        """Write a journal document (and any trees it names) straight to disk."""
+
+        document = dict(self.recorded_publish())
+        document.update({
+            "install_root": self.target().as_posix(),
+            "staging_root": self.staging().as_posix(),
+            "journal_path": self.journal().as_posix(),
+            "pack_root": self.pack.as_posix(),
+            "state": state,
+            "applied": list(self.files) if applied is None else list(applied),
+        })
+        if digest is not None:
+            document["tree_digest"] = digest
+        document.update(overrides)
+        if publish:
+            self.materialize(self.target())
+        if stage:
+            self.materialize(self.staging(), only=stage_only)
+        self.journal().parent.mkdir(parents=True, exist_ok=True)
+        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        return document
+
+    def assertRecoveryRefused(self, report, failure: InstallFailure) -> None:
+        self.assertFalse(report.ok, report.message)
+        self.assertIs(report.failure, failure, report.message)
+        self.assertIs(report.outcome, Outcome.REFUSED)
+        self.assertLessEqual(len(report.message), 160)
+        self.assertNotIn("\n", report.message)
+
+    def digest_of(self, root: Path) -> str:
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        return installer_module._observed_digest(
+            root.as_posix(),
+            journal.manifest,
+            mode_enforced=journal.mode_enforced,
+        )
+
+    # -- crash point 1: before the journal write -------------------------
+
+    def test_crash_before_the_journal_write_leaves_nothing_to_recover(self):
+        self.write_pack()
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MISSING)
+        self.assertEqual(report.journal_path, self.journal().as_posix())
+        self.assertFalse(self.target().exists())
+        self.assertFalse(self.staging().exists())
+
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertIs(result.outcome, Outcome.INSTALLED)
+        self.assertInstalledTree()
+
+    # -- crash point 2: after the journal write, before the rename -------
+
+    def test_crash_after_the_journal_write_before_the_rename_publishes(self):
+        self.write_pack()
+        document = self.write_state(state="commit", stage=True)
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertIs(result.outcome, Outcome.RESUMED)
+        self.assertInstalledTree()
+        self.assertFalse(self.staging().exists())
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertIs(journal.state, JournalState.COMMITTED)
+        self.assertEqual(journal.tree_digest, document["tree_digest"])
+
+    def test_recover_publishes_a_staged_tree_that_matches_the_record(self):
+        self.write_pack()
+        self.write_state(state="commit", stage=True)
+        report = recover(str(self.journal()))
+        self.assertTrue(report.ok, report.message)
+        self.assertIs(report.outcome, Outcome.RESUMED)
+        self.assertIs(report.state_found, JournalState.COMMIT)
+        self.assertInstalledTree()
+        self.assertFalse(self.staging().exists())
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertIs(journal.state, JournalState.COMMITTED)
+
+    def test_a_staged_tree_that_changes_after_the_record_is_refused(self):
+        self.write_pack()
+        real_fsync = installer_module._fsync_directory
+        meddled = {"done": False}
+
+        def meddling_fsync(path, *, strict=False):
+            if strict and not meddled["done"]:
+                meddled["done"] = True
+                (self.staging() / "ui/Main.qml").write_bytes(b"swapped bytes\n")
+            return real_fsync(path, strict=strict)
+
+        with mock.patch.object(installer_module, "_fsync_directory", meddling_fsync):
+            result = install(self.request())
+        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
+        self.assertNoInstallArtifacts()
+
+    # -- crash point 3: after the rename, before the advance -------------
+
+    def test_crash_after_the_rename_before_the_advance_is_recovered(self):
+        self.write_pack()
+        document = self.write_state(state="commit", publish=True)
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertIs(result.outcome, Outcome.RECOVERED)
+        self.assertInstalledTree()
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertIs(journal.state, JournalState.COMMITTED)
+        self.assertEqual(journal.tree_digest, document["tree_digest"])
+        self.assertEqual(self.digest_of(self.target()), document["tree_digest"])
+
+    def test_recover_advances_a_publish_that_already_happened_twice_safely(self):
+        self.write_pack()
+        self.write_state(state="commit", publish=True)
+        first = recover(str(self.journal()))
+        self.assertTrue(first.ok, first.message)
+        self.assertIs(first.outcome, Outcome.RECOVERED)
+        settled = self.journal().read_bytes()
+        tree = {
+            item.relative_to(self.target()).as_posix(): item.read_bytes()
+            for item in self.target().rglob("*")
+            if item.is_file()
+        }
+
+        second = recover(str(self.journal()))
+        self.assertTrue(second.ok, second.message)
+        self.assertIs(second.outcome, Outcome.NOTHING_TO_DO)
+        self.assertIs(second.state_found, JournalState.COMMITTED)
+        self.assertEqual(self.journal().read_bytes(), settled)
+        self.assertEqual(
+            {
+                item.relative_to(self.target()).as_posix(): item.read_bytes()
+                for item in self.target().rglob("*")
+                if item.is_file()
+            },
+            tree,
+        )
+
+    def test_a_published_tree_that_differs_from_the_record_is_refused(self):
+        self.write_pack()
+        self.write_state(state="commit", publish=True)
+        (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n")
+        result = install(self.request())
+        self.assertRefused(result, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
+        self.assertEqual(
+            (self.target() / "ui/Main.qml").read_bytes(), b"someone else was here\n"
+        )
+
+    def test_recover_refuses_a_published_tree_that_differs_from_the_record(self):
+        self.write_pack()
+        self.write_state(state="commit", publish=True)
+        (self.target() / "ui/widgets/Card.qml").unlink()
+        before = self.journal().read_bytes()
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.TREE_CHANGED_BEFORE_PUBLISH)
+        self.assertEqual(self.journal().read_bytes(), before)
+        self.assertFalse((self.target() / "ui/widgets/Card.qml").exists())
+
+    # -- crash point 4: after the advance --------------------------------
+
+    def test_crash_after_the_advance_is_already_installed(self):
+        self.write_pack()
+        self.write_state(state="committed", publish=True)
+        before = self.journal().read_bytes()
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertIs(result.outcome, Outcome.ALREADY_INSTALLED)
+        self.assertEqual(self.journal().read_bytes(), before)
+        self.assertInstalledTree()
+
+    def test_recover_after_the_advance_reports_nothing_to_do(self):
+        self.write_pack()
+        self.write_state(state="committed", publish=True)
+        before = self.journal().read_bytes()
+        report = recover(str(self.journal()))
+        self.assertTrue(report.ok, report.message)
+        self.assertIs(report.outcome, Outcome.NOTHING_TO_DO)
+        self.assertIs(report.state_found, JournalState.COMMITTED)
+        self.assertEqual(report.applied, ("ui/Main.qml", "ui/widgets/Card.qml"))
+        self.assertEqual(self.journal().read_bytes(), before)
+
+    def test_a_committed_tree_that_lost_its_digest_agreement_is_modified(self):
+        self.write_pack()
+        self.write_state(state="committed", publish=True)
+        (self.target() / "ui/Main.qml").write_bytes(b"edited after install\n")
+        result = install(self.request())
+        self.assertRefused(result, InstallFailure.INSTALLED_TREE_MODIFIED)
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.INSTALLED_TREE_MODIFIED)
+
+    def test_an_unowned_empty_directory_does_not_break_attestation(self):
+        self.write_pack()
+        self.write_state(state="committed", publish=True)
+        (self.target() / "ui/cache").mkdir()
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertIs(result.outcome, Outcome.ALREADY_INSTALLED)
+        self.assertTrue((self.target() / "ui/cache").is_dir())
+
+    # -- crash point 5: during rollback ----------------------------------
+
+    def test_crash_during_rollback_is_completed_before_a_new_install(self):
+        self.write_pack()
+        self.write_state(state="removing", publish=True)
+        (self.target() / "ui/Main.qml").unlink()
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertIs(result.outcome, Outcome.INSTALLED)
+        self.assertInstalledTree()
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertIs(journal.state, JournalState.COMMITTED)
+
+    def test_crash_during_rollback_is_completed_by_recover(self):
+        self.write_pack()
+        self.write_state(state="removing", publish=True)
+        (self.target() / "ui/Main.qml").unlink()
+        report = recover(str(self.journal()))
+        self.assertTrue(report.ok, report.message)
+        self.assertIs(report.outcome, Outcome.ROLLED_BACK)
+        self.assertIs(report.state_found, JournalState.REMOVING)
+        self.assertFalse(self.target().exists())
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertIs(journal.state, JournalState.REMOVED)
+        self.assertIsNone(journal.tree_digest)
+
+        again = recover(str(self.journal()))
+        self.assertTrue(again.ok, again.message)
+        self.assertIs(again.outcome, Outcome.NOTHING_TO_DO)
+        self.assertIs(again.state_found, JournalState.REMOVED)
+
+    # -- ordering: the record exists before the tree does ----------------
+
+    def test_the_publish_record_is_on_disk_before_the_rename(self):
+        self.write_pack()
+        seen: dict = {}
+        real_rename = installer_module._rename_path
+
+        def watched(source, destination):
+            seen.update(json.loads(Path(self.journal()).read_text(encoding="utf-8")))
+            real_rename(source, destination)
+
+        with mock.patch.object(installer_module, "_rename_path", watched):
+            result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        self.assertEqual(seen["state"], "commit")
+        self.assertRegex(seen["tree_digest"], r"^[0-9a-f]{64}$")
+        self.assertEqual(seen["tree_digest"], self.digest_of(self.target()))
+
+    def test_the_journal_file_and_directory_are_flushed_before_the_rename(self):
+        self.write_pack()
+        trace: list = []
+        real_rename = installer_module._rename_path
+        real_fsync_file = installer_module._fsync_file
+        real_fsync_directory = installer_module._fsync_directory
+
+        def fsync_file(path):
+            trace.append(("file", path))
+            real_fsync_file(path)
+
+        def fsync_directory(path, *, strict=False):
+            trace.append(("dir", path, strict))
+            real_fsync_directory(path, strict=strict)
+
+        def rename(source, destination):
+            trace.append(("rename", source, destination))
+            real_rename(source, destination)
+
+        with mock.patch.object(installer_module, "_fsync_file", fsync_file), \
+                mock.patch.object(
+                    installer_module, "_fsync_directory", fsync_directory
+                ), \
+                mock.patch.object(installer_module, "_rename_path", rename):
+            result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        kinds = [entry[0] for entry in trace]
+        flushes = [index for index, entry in enumerate(trace) if entry[0] == "file"]
+        self.assertTrue(flushes, "the journal file must be flushed")
+        self.assertEqual(trace[flushes[0]][1], self.journal().as_posix())
+        # Windows has no directory handle to fsync; the call is still made in
+        # the right place, and on POSIX it is a real flush.
+        strict_flushes = [
+            index for index, entry in enumerate(trace)
+            if entry[0] == "dir" and entry[2]
+        ]
+        self.assertTrue(strict_flushes, "the journal directory must be flushed")
+        rename_at = kinds.index("rename")
+        self.assertLess(flushes[0], rename_at)
+        self.assertLess(max(strict_flushes), rename_at)
+
+    # -- recovery refuses what it cannot explain -------------------------
+
+    def test_recover_on_a_journal_that_names_a_different_install_root(self):
+        self.write_pack()
+        self.write_state(
+            state="committed",
+            publish=True,
+            install_root=(self.pool / "org.example.shell.other" / VERSION).as_posix(),
+        )
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_FOREIGN_TARGET)
+        self.assertInstalledTree()
+
+    def test_recover_refuses_a_staging_root_outside_the_journals_directory(self):
+        self.write_pack()
+        self.write_state(
+            state="commit",
+            staging_root=(self.base / "elsewhere" / "stage").as_posix(),
+        )
+        (self.base / "elsewhere" / "stage").mkdir(parents=True)
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.RECOVER_LAYOUT_UNSUPPORTED)
+        self.assertFalse(self.target().exists())
+
+    def test_recover_refuses_a_publish_record_with_no_tree_at_all(self):
+        self.write_pack()
+        self.write_state(state="commit")
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.PUBLISH_STATE_AMBIGUOUS)
+        self.assertTrue(self.journal().is_file())
+
+    def test_recover_refuses_when_both_roots_exist(self):
+        self.write_pack()
+        self.write_state(state="commit", publish=True, stage=True)
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.PUBLISH_STATE_AMBIGUOUS)
+        self.assertInstalledTree()
+
+    def test_recover_of_an_unstarted_staging_tree_discards_it(self):
+        self.write_pack()
+        self.write_state(
+            state="staging",
+            stage=True,
+            stage_only=["ui/Main.qml"],
+            applied=["ui/Main.qml"],
+        )
+        scratch = self.staging() / "ui/Main.qml.partial"
+        scratch.write_bytes(b"half a file")
+        report = recover(str(self.journal()))
+        self.assertTrue(report.ok, report.message)
+        self.assertIs(report.outcome, Outcome.STAGING_DISCARDED)
+        self.assertIs(report.state_found, JournalState.STAGING)
+        self.assertFalse(self.staging().exists())
+        self.assertFalse(self.target().exists())
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertIs(journal.state, JournalState.REMOVED)
+
+    # -- the record itself -----------------------------------------------
+
+    def test_a_publish_record_without_a_tree_digest_is_refused(self):
+        self.write_pack()
+        self.write_state(state="commit", stage=True, digest="")
+        result = install(self.request())
+        self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
+
+    def test_a_publish_record_with_a_malformed_digest_is_refused(self):
+        self.write_pack()
+        self.write_state(state="commit", publish=True, digest="not-a-digest")
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
+
+    def test_the_published_tree_digest_matches_the_record_after_install(self):
+        self.write_pack()
+        result = install(self.request())
+        self.assertTrue(result.ok, result.message)
+        journal = read_journal(str(self.journal()))
+        assert journal is not None
+        self.assertEqual(self.digest_of(self.target()), journal.tree_digest)
+
+    def test_one_changed_byte_changes_the_recorded_digest(self):
+        self.write_pack()
+        self.assertTrue(install(self.request()).ok)
+        first = read_journal(str(self.journal()))
+        assert first is not None
+
+        other = self.pool / "org.example.shell.copy" / VERSION
+        self.files["ui/Main.qml"] = b"import QtQuick 2.15\nItem { }\n"
+        document = self.manifest_document(pack_id="org.example.shell.copy")
+        self.write_pack()
+        result = install(self.request(document=document, install_root=other))
+        self.assertTrue(result.ok, result.message)
+        second = read_journal(str(other) + ".journal")
+        assert second is not None
+        self.assertNotEqual(first.tree_digest, second.tree_digest)
+
+    # -- the command line ------------------------------------------------
+
+    def test_recover_command_line_prints_a_bounded_report(self):
+        self.write_pack()
+        self.write_state(state="commit", publish=True)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = main(["--recover", str(self.journal())])
+        self.assertEqual(code, 0)
+        text = output.getvalue()
+        self.assertIn("state=commit", text)
+        self.assertIn("outcome=RECOVERED", text)
+        self.assertIn("journal=", text)
+        self.assertIn("applied=2", text)
+        self.assertIn("message=", text)
+        self.assertLessEqual(len(text.splitlines()), 12)
+        self.assertNotIn("\n\n", text)
+
+    def test_recover_command_line_exits_nonzero_on_a_refusal(self):
+        self.write_pack()
+        self.write_state(state="committed", publish=True)
+        (self.target() / "ui/Main.qml").write_bytes(b"edited after install\n")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = main(["--recover", str(self.journal())])
+        self.assertEqual(code, 1)
+        self.assertIn("failure=INSTALLED_TREE_MODIFIED", output.getvalue())
+        self.assertIn("outcome=REFUSED", output.getvalue())
+
+    def test_recover_command_line_requires_a_journal_path(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main([])
 
 
 if __name__ == "__main__":

@@ -105,7 +105,9 @@ jobs:
             {
               printf 'The audit could not evaluate every pin (exit %s):\n\n' "$status"
               printf '```text\n'
-              sed -n '/^FAIL CLOSED/,$p' pin-audit.log | head -n 30
+              grep -E '^  (STALE|SOURCE_MISSING) |^  ERROR ' pin-audit.log | head -n 20
+              sed -n '/^FAIL CLOSED/,/^$/p' pin-audit.log | head -n 20
+              sed -n '/^Source-missing pins (fail closed):/,/^$/p' pin-audit.log | head -n 20
               printf '```\n\n'
             } >> "$summary"
           fi

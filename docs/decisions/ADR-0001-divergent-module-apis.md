@@ -133,11 +133,11 @@ FOLD_IN closes the PR and lands only the named behaviour in a smaller PR.
 
 ## Alternatives rejected
 
-* **REPLACE_TRUNK for #173** — would drop `PortalCapabilityError` validation and
-  the `any_usable` sets that three snapshot modules and their tests depend on.
+* **REPLACE_TRUNK for #173** — would drop the fail-closed `describe()` and the
+  summary sets three snapshot modules cross-check and their tests assert.
 * **REPLACE_TRUNK for #184** — would duplicate the installer's root policy that
-  trunk deliberately reuses and swap the exception type every test in
-  `tests/test_c100_installer_xdg_user_paths.py` asserts, for the same checks.
+  trunk deliberately reuses and swap the exception type
+  `tests/test_c100_installer_xdg_user_paths.py` is written against.
 * **REPLACE_TRUNK for #193** — would break seven importers, discard the
   durable-monitor guards from `74bcda7a`, and add a loopback bus with no
   subscriber.

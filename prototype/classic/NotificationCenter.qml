@@ -167,12 +167,15 @@ FocusScope {
     }
 
     function openCenter() {
-        opened = true
-        reload()
-        notificationCenter.forceActiveFocus()
+        notificationCenter.claimOverlayFocus()
+        notificationCenter.reload()
     }
     function closeCenter() {
+        return notificationCenter.closeTopmostOverlay()
+    }
+    function dismissCenter() {
         opened = false
+        notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
         if (opened)
@@ -181,9 +184,255 @@ FocusScope {
             openCenter()
     }
 
+    // ---- Explicit overlay focus stack ------------------------------------
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
+    readonly property string overlayId: "notifications"
+    readonly property int escapePrecedence: 5
+    property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
+
+    Theme { id: focusTheme }
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property int priority: 99
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function closeUnownedOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick !== notificationCenter && quick.opened === true
+                && typeof quick.closeControls === "function")
+            quick.closeControls()
+        closeShellMenus()
+    }
+
+    function watchSiblingOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (!quick || siblingWatchConnected)
+            return
+        siblingWatchConnected = true
+        quick.openedChanged.connect(function() {
+            if (quick.opened && notificationCenter.opened)
+                notificationCenter.dismissCenter()
+        })
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== notificationCenter && item.visible === true
+                && item.enabled === true && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(notificationCenter, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            notificationCenter.forceActiveFocus()
+    }
+
+    function focusCycle(step) {
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                notificationCenter.dismissCenter()
+            }
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.owner = overlayId
+            stack.priority = escapePrecedence
+        }
+        closeUnownedOverlays()
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        watchSiblingOverlays()
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
+            }
+        }
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true)
+            previousFocusItem.forceActiveFocus()
+        previousFocusItem = null
+    }
+
+    function topmostOverlay() {
+        var best = ""
+        var bestPriority = 1000
+        var stack = overlayStack()
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
+    }
+
+    function closeTopmostOverlay() {
+        if (closeShellMenus())
+            return true
+        var top = topmostOverlay()
+        if (top === overlayId) {
+            notificationCenter.dismissCenter()
+            return true
+        }
+        if (top === "quick_controls") {
+            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+            if (quick && typeof quick.closeControls === "function") {
+                quick.closeControls()
+                return true
+            }
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        if (notificationCenter.opened) {
+            notificationCenter.dismissCenter()
+            return true
+        }
+        return false
+    }
+
     visible: opened
     focus: opened
     Keys.onEscapePressed: notificationCenter.closeCenter()
+    Keys.onTabPressed: function(event) {
+        notificationCenter.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        notificationCenter.focusCyclePrevious()
+        event.accepted = true
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -354,17 +603,51 @@ FocusScope {
                 objectName: "canopyNotificationRefreshButton"
                 text: "Refresh"
                 enabled: notificationCenter.sourceConnected
+                activeFocusOnTab: true
                 Accessible.name: "Refresh notifications"
                 Accessible.description: enabled ? "Read the trusted host source once"
                                                : notificationCenter.noSourceDisclosure
                 onClicked: notificationCenter.reload()
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: refreshButton.activeFocus ? focusTheme.tileHover
+                                                     : focusTheme.tile
+                    border.width: refreshButton.activeFocus ? 2 : 1
+                    border.color: refreshButton.activeFocus ? focusTheme.accent
+                                                            : "#b7d0dce8"
+                }
             }
             Button {
                 id: closeButton
                 objectName: "canopyNotificationCloseButton"
                 text: "Close"
+                activeFocusOnTab: true
                 Accessible.name: "Close notification centre"
                 onClicked: notificationCenter.closeCenter()
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: closeButton.activeFocus ? focusTheme.tileHover
+                                                   : focusTheme.tile
+                    border.width: closeButton.activeFocus ? 2 : 1
+                    border.color: closeButton.activeFocus ? focusTheme.accent
+                                                          : "#b7d0dce8"
+                }
             }
         }
     }

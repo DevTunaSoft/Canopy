@@ -52,7 +52,7 @@ MERGED_SHA256 = {
         # in-process JSON adapter, its context property and the panel's
         # injected controller. Disjoint from the display-response path: no
         # display contract, geometry constant, QML or approved-art byte moved.
-        "d44fe50931e6bc5cfff26f26d7879b63e1a41b7a6d3244ee056ae518cfa60126",
+        "d2dd73b1456611cbcf0e633c43087812561649903905ee44820f8dea87d27efe",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

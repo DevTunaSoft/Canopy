@@ -1,64 +1,119 @@
-# Canopy engineering and review policy
+# Contributing to Canopy
 
-Canopy is experimental. Passing automated checks alone does not establish
-production readiness, visual acceptance, security or native Plasma compatibility. Follow [MASTER_OWNER_DIRECTIVE.md](docs/MASTER_OWNER_DIRECTIVE.md); all first-party features are FOSS.
+Canopy is an experimental Plasma 6 and KWin shell. This file covers branch and
+merge rules, review, pins, protected assets and the Rust lane.
+[docs/QUALITY.md](docs/QUALITY.md) holds the gate inventory, pin table and commands.
 
-## Code review
+## Branch and merge rules
 
-Code review is welcome from interested contributors and reviewers. **Do not
-create unsolicited public reviewer invitations or recruitment campaigns.**
-This is not a restriction on who may inspect, comment on, or review the
-public repository.
+- Branch from the trunk and open one PR against
+  `integration/canopy-plasma6-20261127`. That is the only merge target.
+- Never open a PR against `main`. It is protected and nothing integrates there.
+- Do not open a draft PR. Keep incomplete work on its branch.
+- Never force-push a shared branch. Rebase onto the current trunk instead of
+  merging the trunk into your branch.
+- Every required check must be green at the exact head SHA that merges. Status
+  checks are strict, so the head must also contain the current trunk tip; a
+  push after a green run discards that run.
+- Required checks: `foundation`, `qt-evidence`, `fake-gio-launch-fixture`.
+  Query the live values instead of trusting this page:
 
-Review perspectives worth covering:
+```bash
+git ls-remote origin refs/heads/integration/canopy-plasma6-20261127
+gh api repos/DevTunaSoft/Canopy/branches/integration%2Fcanopy-plasma6-20261127/protection
+```
 
-- **Security and supply chain:** permissions, code execution, filesystem
-  paths, secrets, dependencies and original/licensed artwork provenance.
-- **Reliability and performance:** idle CPU/PSS/wakeups, bounded caches,
-  startup/recovery, memory cleanup and real failure-mode regressions.
-- **Visual quality and accessibility:** real compiled Qt screenshots at
-  1920×1080, 1200×750 and 760×500; optical art centering, clipping,
-  keyboard navigation, scaling and accessible focus.
-- **Architecture:** shared shell services, extensible versioned Shell Pack
-  contracts, no duplicate compositors or background daemons.
-- **Desktop acceptance:** actual native KDE Plasma 6/KWin VM or hardware tests with safe
-  session selection, rollback, failure recovery and evidence.
+- Green checks are not merge authorization. A protected visual change and a
+  high-risk security change still need owner approval.
 
-A review packet should include the exact commit SHA, linked issue and
-draft PR, affected files, reproducible commands, actual logs, comparison
-screenshots where appropriate, and PASS/FAIL/BLOCKED/NOT RUN results.
-Review packets can be shared with any reviewers the project works with;
-a report artifact is **not** a human reviewer signoff.
+## Independent review
 
-## PR lifecycle: DEVELOP → TEST → REVIEW → READY → INTEGRATE → VERIFY
-Do not create draft PRs. Keep incomplete work in its owned branch and persistent task queue. Pre-merge gates are exact-head verification, dependency/ancestry and conflict review, independent review, applicable checks, and any required owner approval for visual, high-risk security or release decisions. Open a coherent PR only after required checks and independent review pass and the owner authorizes it. Post-integration regression testing is required after authorized integration.
+- The author never reviews or merges their own change, and states the SHA reviewed.
+- Trunk protection requires zero approving reviews with `enforce_admins=true`
+  (checked 2026-12-03); independent review is still required, by this section.
+- `main` protection requires one distinct human approving review with
+  `enforce_admins=true`. One account, `DevTunaSoft`, is authenticated and
+  authors the PRs, so a single collaborator cannot satisfy that rule: GitHub
+  does not let an author approve their own PR. Handling: never self-approve,
+  never impersonate a reviewer, never request a bypass. Leave the PR unmerged,
+  record the exact owner action it needs in the PR body, and continue with
+  unrelated work.
+- Holds #151, #278 and #279 remain binding; general authorization does not
+  waive them.
 
-Routine independently verified engineering and authorized bounded GUI refinements integrate into the current Plasma 6/KWin integration branch; after the baseline gates pass, protected main becomes the development trunk under the master directive. Autonomous engineering review is **AGENT REVIEWED**, not human approval. Owner approval remains mandatory for final visual acceptance, substantial identity changes, high-risk security decisions and public releases; named holds #279/#151/#278 remain binding. Maximum eight Canopy engineering subagents plus Hermes, lower when host capacity requires.
+## Pins
 
-## Branch and merge gates
+- A pin is a checked-in digest or count that fails when a guarded input changes,
+  printing the actual value next to the pinned one.
+- Do not edit a pin to match your own change unless the guarded input changed on
+  purpose and is reviewed. When a pin must move, the PR body names the pin, its
+  file, the old value, the new value and why the input changed. A visual change
+  also needs owner approval.
+- Pins: `BASE_VISUAL_PROJECTION_SHA256`
+  ([tests/test_classic_status_a11y.py](tests/test_classic_status_a11y.py)),
+  `RENDERED_VISUAL_SHA256`
+  ([tests/test_nd041_native_settings_controls_wiring.py](tests/test_nd041_native_settings_controls_wiring.py)),
+  `PROTECTED_FILES`
+  ([tools/protected_asset_guard.py](tools/protected_asset_guard.py)), the git
+  blob pins ([tests/test_classic_qt_source.py](tests/test_classic_qt_source.py)),
+  `REVIEWED_LAUNCH_SITES`
+  ([tests/test_safe_uri_open_gate_matrix.py](tests/test_safe_uri_open_gate_matrix.py))
+  and the toolchain channel in `rust/rust-toolchain.toml`. What each records and
+  when it may move: [docs/QUALITY.md](docs/QUALITY.md#pins).
 
-The historical Canopy PRs are **stacked**, and several ancestors were
-visually rejected. Do not merge a green descendant if it imports
-unapproved ancestors. For main-targeted changes, rebase or independently backport bounded verified changes onto current `main`. For legacy assignments use `integration/canopy-classic-20261123`; for native development use `integration/canopy-plasma6-20261127` until the baseline transition, then protected `main`. In either case inspect the entire proposed diff and test that exact code.
+## Protected assets
 
-Keep UI/artwork, shared core, VM integration, and QA in separate branches.
-Do not substitute the eight SHA-locked original icon masters or silently
-enable optional visual candidates. Owner-approved screenshot appearance
-remains a distinct gate from Qt compilation or pixel-bound geometry tests.
+Owner-approved and pinned byte for byte: `prototype/classic/DockTile.qml` and
+`prototype/classic/Theme.qml`; both wallpaper copies under
+`assets/approved/wallpaper/` and `assets/wallpapers/`; the eight icon masters
+in `assets/owner_icons_20261126/icons/`; the eight approved PNGs in
+`assets/approved/icons/`; and `assets/approved/manifest.json`.
 
-Run regression and integration checks, verify real native Plasma and applicable legacy evidence as applicable, and require independent review for routine verified work. Human approval remains mandatory for owner visual decisions, high-risk security decisions and final release acceptance; never authorize a merge based on a green badge alone.
+A change to any protected file or either manifest needs owner approval before
+merge. A green guard only proves the bytes are pinned; it is not approval of a
+replacement. Never add, replace, recompress, symlink or regenerate art, and the
+owner-icons manifest is a preview opt-in, not approval of the default UI.
 
-## Shell Pack development
+## Run the gates without the full suite
 
-The draft [Shell Pack architecture](https://github.com/DevTunaSoft/Canopy/blob/feature/extensible-shell-pack-contract-20261121/docs/SHELL_PACK_ARCHITECTURE.md)
-describes future presentations and versioned host boundaries.
-The manifest checker is metadata validation only, not an implemented
-loader, sandbox or live switcher. Keep packages and artwork original
-or properly licensed, and never execute untrusted community UI in a
-privileged desktop session without separate security review.
+```bash
+python tools/check_foundation.py
+python -m unittest tests.test_classic_status_a11y
+python -m unittest tests.test_nd041_native_settings_controls_wiring
+python -m unittest tests.test_safe_uri_open_gate_matrix
+python -m unittest tests.test_classic_qt_source
+python -m unittest tests.test_protected_asset_guard
+python tools/protected_asset_guard.py verify --root .
+python tools/protected_asset_guard.py selftest
+tools/ci/run_qt_tests.sh --require-toolchain
+```
 
-## Automated review reports
+Each line runs alone. The last compiles the Classic tree, runs ctest and the
+SafeUriOpen matrix against local Qt6; `--require-toolchain` fails rather than
+reporting `NOT RUN` when Qt6 is absent.
 
-The [Canopy read-only supervisor](.github/workflows/review-supervisor.yml)
-periodically records CI/PR status in a GitHub artifact. It does not
-request outside reviewers, edit PRs, approve code or merge.
+## Rust lane
+
+New core code that ports an existing, test-pinned contract goes in Rust under
+`rust/`.
+
+- Cargo workspace, one crate: `canopy-core`. Standard library only;
+  `canopy-core/Cargo.toml` has an empty `[dependencies]` and CI fails if
+  `cargo tree` lists anything else.
+- `#![forbid(unsafe_code)]` is crate-wide. The kernels do no I/O, hold no global
+  state and do not panic on any `&str` input.
+- The toolchain is pinned in `rust/rust-toolchain.toml`, `Cargo.lock` is
+  committed and CI runs with `--locked`. `.github/workflows/rust.yml` runs when
+  `rust/**` changes and is not a required context elsewhere.
+- Python stays the source of truth for a ported contract; a required difference
+  is named in the crate docs and `rust/README.md`, not left implicit.
+
+```bash
+cd rust
+cargo test --locked --all-targets
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+```
+
+Open PRs, not yet in `a7b6378e`: #853 adds `rust/`; #852 adds the acceptance
+script and its eight guest screenshots, which still need owner review.

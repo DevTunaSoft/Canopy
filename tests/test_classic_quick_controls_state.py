@@ -34,8 +34,19 @@ from canopy_features.system.quick_controls_state import (
 ROOT = Path(__file__).resolve().parents[1]
 QML = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
     encoding="utf-8")
+MAIN = (ROOT / "prototype" / "classic" / "main.cpp").read_text(
+    encoding="utf-8")
 MODEL_SOURCE = (ROOT / "canopy_features" / "system"
                 / "quick_controls_state.py").read_text(encoding="utf-8")
+
+
+def _backend_class(cpp):
+    start = cpp.index("class QuickControlsHostStatusBackend final : public QObject")
+    end = cpp.index("\n};\n", start)
+    return cpp[start:end]
+
+
+HOST_STATUS_BACKEND = _backend_class(MAIN)
 
 
 class DefaultFailClosedTests(unittest.TestCase):
@@ -644,8 +655,11 @@ class WallpaperGeometryTests(unittest.TestCase):
 # badge renders, so a row can no longer read "Unknown — no host status" while
 # its badge reads UNAVAILABLE. The reference mapping below is what
 # QuickControlsOverlay.qml implements: UNAVAILABLE keeps the bounded host
-# disclosure for the reason, PENDING says the host has not answered, and
-# AVAILABLE reports the bounded observation.
+# disclosure for the reason unless a trusted observation exists, PENDING says
+# the host has not answered, and AVAILABLE reports the bounded observation.
+# A row whose control is denied but whose status was observed shows that
+# observed sentence; the disclosure line below it still carries the exact
+# bounded denial, so the button never pretends to work.
 # ---------------------------------------------------------------------------
 ROW_PENDING = "Pending — waiting for the host to report a status"
 OBSERVED_LABELS = {
@@ -661,20 +675,38 @@ OBSERVED_LABELS = {
 DISCLOSURE_BY_REASON = dict(DISCLOSURES)
 
 
-def row_sentence(state, disclosure, observed_label, detail_kind=None,
-                 detail_value=None):
-    """The row sentence, as a pure function of the badge state."""
-    if state == STATE_UNAVAILABLE:
-        return disclosure
-    if state == STATE_PENDING:
-        return ROW_PENDING
+def observed_sentence(observed_label, detail_kind=None, detail_value=None):
+    """The bounded observation sentence, mirroring observedSentence()."""
+    if detail_kind == "audio_card" and isinstance(detail_value, str):
+        return "Sound card present · " + detail_value
+    if detail_kind == "battery" and isinstance(detail_value, int) \
+            and not isinstance(detail_value, bool) \
+            and 0 <= detail_value <= 100:
+        if observed_label == "Unknown — no host status":
+            return "Battery present · " + str(detail_value) + "%"
+        return observed_label + " · " + str(detail_value) + "%"
     if detail_kind in ("volume", "brightness") \
             and isinstance(detail_value, int) \
             and not isinstance(detail_value, bool) \
             and 0 <= detail_value <= 100:
         suffix = " · Volume " if detail_kind == "volume" else " · Brightness "
         return observed_label + suffix + str(detail_value) + "%"
+    if detail_kind in ("interface", "desktop", "session_type") \
+            and isinstance(detail_value, str):
+        return observed_label + " · " + detail_value
     return observed_label
+
+
+def row_sentence(state, disclosure, observed_label, observed,
+                 detail_kind=None, detail_value=None):
+    """The row sentence, as a pure function of badge state + observation."""
+    if state == STATE_PENDING:
+        return ROW_PENDING
+    if observed is True:
+        return observed_sentence(observed_label, detail_kind, detail_value)
+    if state == STATE_UNAVAILABLE:
+        return disclosure
+    return observed_sentence(observed_label, detail_kind, detail_value)
 
 
 def qml_function(source, signature, terminator="\n    }\n"):
@@ -691,11 +723,19 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         self.assertNotIn("viewFor(", status)
         self.assertNotIn("status_label", status)
         sentence = qml_function(QML, "sentenceFor(state, domain)")
-        self.assertIn("if (state === stateUnavailable)\n"
-                      "            return disclosureFor(domain)", sentence)
+        self.assertIn("if (state === stateUnavailable) {", sentence)
+        self.assertIn("if (view.observed === true)\n"
+                      "                return observedSentence(domain, view)",
+                      sentence)
+        self.assertIn("return disclosureFor(domain)", sentence)
         self.assertIn('return "Pending — waiting for the host to report a status"',
                       sentence)
-        self.assertIn("var label = labelForStatus(view.status)", sentence)
+        observed = qml_function(QML, "observedSentence(domain, view)")
+        self.assertIn("var label = labelForStatus(view.status)", observed)
+        for kind in ("audio_card", "battery", "volume", "brightness",
+                     "interface", "desktop", "session_type"):
+            with self.subTest(kind=kind):
+                self.assertIn('kind === "%s"' % kind, observed)
         # The badge is still rendered from the same state function.
         badge = qml_function(QML, "stateLabel(state)")
         self.assertIn('case stateUnavailable: return "UNAVAILABLE"', badge)
@@ -729,18 +769,24 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
                 disclosure = DISCLOSURES[REASON_NO_HOST_INTERFACE]
             kind, value = (detail if detail else (None, None))
             sentence = row_sentence(state, disclosure,
-                                    OBSERVED_LABELS[domain][token], kind, value)
+                                    OBSERVED_LABELS[domain][token], observed,
+                                    kind, value)
             with self.subTest(reason=reason, observed=observed,
                               has_adapter=has_adapter, state=state):
-                # The two visible halves cannot describe different models.
-                self.assertEqual(badge == "UNAVAILABLE",
-                                 sentence.startswith("Unavailable — "))
                 self.assertEqual(badge == "PENDING", sentence == ROW_PENDING)
-                if state == STATE_UNAVAILABLE:
+                if state == STATE_PENDING:
+                    self.assertEqual(sentence, ROW_PENDING)
+                elif observed is True:
+                    # The observation is shown; the badge still names the
+                    # control state, and the disclosure line below keeps the
+                    # exact bounded denial.
+                    self.assertEqual(
+                        sentence, observed_sentence(
+                            OBSERVED_LABELS[domain][token], kind, value))
+                    self.assertIn(disclosure, QML)
+                elif state == STATE_UNAVAILABLE:
                     self.assertEqual(sentence, disclosure)
                     self.assertIn(sentence, DISCLOSURES.values())
-                elif state == STATE_PENDING:
-                    self.assertEqual(sentence, ROW_PENDING)
                 else:
                     self.assertEqual(badge, "AVAILABLE")
                     self.assertTrue(sentence.startswith(
@@ -754,15 +800,147 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
                 self.assertEqual(control_state(False, reason, True),
                                  STATE_PENDING)
                 continue
-            # With no adapter at all, every other reason stays unavailable and
-            # keeps its own bounded disclosure as the row sentence.
+            # With no observation at all, every other reason stays unavailable
+            # and keeps its own bounded disclosure as the row sentence.
             state = control_state(False, reason, False)
             sentence = row_sentence(state, disclosure,
-                                    OBSERVED_LABELS["network"]["unknown"])
+                                    OBSERVED_LABELS["network"]["unknown"], False)
             with self.subTest(reason=reason, state=state):
                 self.assertEqual(state, STATE_UNAVAILABLE)
                 self.assertEqual(sentence, disclosure)
                 self.assertIn(sentence, QML)
+
+
+
+# ---------------------------------------------------------------------------
+# Read-only host status wiring (PR #850 provider).
+#
+# The compiled shell reads the same four facts the Python provider declares and
+# exposes them through one view() contract. These are source/contract gates:
+# they do not claim a Linux guest reading. They prove the probe is read-only,
+# bounded, manual (open/explicit refresh only), that its values reach the
+# existing row sentence without enabling any control, and that every
+# unavailable case keeps the existing badge, scrim and disclosure.
+# ---------------------------------------------------------------------------
+class HostStatusWiringTests(unittest.TestCase):
+    def test_backend_is_a_bounded_read_only_probe(self):
+        backend = HOST_STATUS_BACKEND
+        for marker in (
+                "class QuickControlsHostStatusBackend final : public QObject",
+                "Q_OBJECT",
+                "Q_INVOKABLE void refresh()",
+                "Q_INVOKABLE QVariantMap view(const QString &domain) const",
+                "void setSettingsBridge(bool ready)",
+                "void viewChanged();",
+                "readingFor(domain)",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, backend)
+        for forbidden in ("QProcess", "QNetworkAccessManager", "QTcpSocket",
+                          "QTimer", "QThread", "system(", "popen",
+                          "QFile::WriteOnly", "WriteOnly"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, backend)
+
+    def test_backend_reads_the_declared_absolute_paths_with_caps(self):
+        backend = HOST_STATUS_BACKEND
+        for path in ("/proc/net/route", "/sys/class/net",
+                     "/proc/asound/cards", "/sys/class/power_supply",
+                     "operstate", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
+            with self.subTest(path=path):
+                self.assertIn(path, backend)
+        # Every read goes through one byte-capped helper.
+        self.assertIn("readBounded(", backend)
+        for cap in ("8192", "4096", "32", "16", "64"):
+            with self.subTest(cap=cap):
+                self.assertIn(cap, backend)
+        self.assertIn("QIODevice::ReadOnly", backend)
+
+    def test_refresh_is_manual_and_single_pass(self):
+        backend = HOST_STATUS_BACKEND
+        refresh = backend[backend.index("Q_INVOKABLE void refresh()"):
+                          backend.index("Q_INVOKABLE QVariantMap view(")]
+        for domain in ("probeNetwork()", "probeAudio()", "probePower()",
+                       "probeSession()"):
+            with self.subTest(domain=domain):
+                self.assertEqual(refresh.count(domain), 1)
+        self.assertIn("emit viewChanged();", refresh)
+        # No timer, loop or frame-driven probe exists in the backend.
+        self.assertNotIn("Timer", backend)
+        self.assertNotIn("setInterval", backend)
+
+    def test_provider_module_the_backend_mirrors_exists(self):
+        provider = (ROOT / "canopy_features" / "quick_controls"
+                    / "host_status_provider.py").read_text(encoding="utf-8")
+        self.assertIn("def probe(*, environ=None, paths=None)", provider)
+        for value in ("NetworkValue", "AudioValue", "PowerValue",
+                      "SessionValue"):
+            with self.subTest(value=value):
+                self.assertIn("class " + value, provider)
+
+    def test_main_registers_the_probe_and_rebinds_on_refresh(self):
+        for marker in (
+                "QuickControlsHostStatusBackend hostStatusBackend;",
+                'QStringLiteral("canopyHostStatus"), &hostStatusBackend)',
+                'initial.insert(QStringLiteral("hostStatus")',
+                "&QuickControlsHostStatusBackend::viewChanged,",
+                'setProperty("hostStatus", QVariant())',
+                "canopy_features/quick_controls/host_status_provider.py",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, MAIN)
+        # Declared before the engine so the context property outlives QML.
+        self.assertLess(
+            MAIN.index("QuickControlsHostStatusBackend hostStatusBackend;"),
+            MAIN.index("QQmlApplicationEngine engine;"))
+
+    def test_qml_prefers_an_observed_adapter_and_refreshes_on_open(self):
+        for marker in (
+                "property var hostStatus: null",
+                "function refreshHostStatus()",
+                "probe.refresh()",
+                "refreshHostStatus()\n        opened = true",
+                "trustedView(domain, hostStatus)",
+                "trustedView(domain, canopyHostStatus)",
+                "probe.observed === true",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, QML)
+        self.assertNotIn("Timer {", QML)
+
+    def test_observed_values_reach_the_row_without_enabling_controls(self):
+        # The control decision is always denied; only the observation moves.
+        backend = HOST_STATUS_BACKEND
+        view_start = backend.index("Q_INVOKABLE QVariantMap view(")
+        view = backend[view_start:backend.index("signals:", view_start)]
+        self.assertIn('QStringLiteral("control"), false', view)
+        self.assertIn('QStringLiteral("privileged-host-change")', view)
+        self.assertIn('QStringLiteral("no-host-interface")', view)
+        self.assertNotIn('QStringLiteral("control"), true', view)
+        # The provider's facts map onto the bounded detail kinds the row
+        # sentence accepts, and unavailable domains keep the existing badge.
+        for marker in (
+                'QStringLiteral("interface")',
+                'QStringLiteral("audio_card")',
+                'QStringLiteral("battery")',
+                'QStringLiteral("desktop")',
+                'QStringLiteral("session_type")',
+                'QStringLiteral("connected")',
+                'QStringLiteral("disconnected")',
+                'QStringLiteral("active")',
+                'QStringLiteral("host-status")',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, backend)
+        # QML renders those four facts with fixed, bounded text.
+        for text in ("Sound card present · ", "Battery present · "):
+            with self.subTest(text=text):
+                self.assertIn(text, QML)
+        for kind in ('kind === "battery"', 'kind === "interface"',
+                     'kind === "audio_card"', 'kind === "desktop"',
+                     'kind === "session_type"'):
+            with self.subTest(kind=kind):
+                self.assertIn(kind, QML)
 
 
 # ---------------------------------------------------------------------------

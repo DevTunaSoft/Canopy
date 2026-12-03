@@ -3065,6 +3065,62 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopyWindowActivation"), activationAdapter);
     qInfo() << "WINDOW_ACTIVATION_ADAPTER_LOADED";
 
+    // The default wallpaper must resolve independently of the caller's working
+    // directory: a bare relative file: URL only works when the process starts
+    // at the repository root. Probe a fixed, deterministic order and take the
+    // first existing file:
+    //   1. the co-located qrc copy compiled into the binary, when present;
+    //   2. the --approved-art-dir the host already verified;
+    //   3. paths derived from the executable's own directory;
+    //   4. the historical repo-root-relative path, last, so nothing that works
+    //      today breaks.
+    // No network, per-user cache or newly invented location is consulted.
+    const QString approvedWallpaperFile =
+        QStringLiteral("Canopy_Classic_Master_Wallpaper_1920x1080.png");
+    QString approvedMasterWallpaperUrl;
+    const QString qrcApprovedWallpaper =
+        QStringLiteral(":/Canopy/Classic/assets/approved/wallpaper/") +
+        approvedWallpaperFile;
+    if (QFile::exists(qrcApprovedWallpaper)) {
+        approvedMasterWallpaperUrl =
+            QStringLiteral("qrc:/Canopy/Classic/assets/approved/wallpaper/") +
+            approvedWallpaperFile;
+    }
+    if (approvedMasterWallpaperUrl.isEmpty() && !approvedRoot.isEmpty()) {
+        const QString approvedCandidate =
+            approvedRoot + QStringLiteral("/wallpaper/") + approvedWallpaperFile;
+        if (QFileInfo::exists(approvedCandidate))
+            approvedMasterWallpaperUrl =
+                QUrl::fromLocalFile(approvedCandidate).toString();
+    }
+    if (approvedMasterWallpaperUrl.isEmpty()) {
+        const QString executableDir = QCoreApplication::applicationDirPath();
+        const QStringList executableRelativeRoots = {
+            // Bundle that carries the exact approved art beside the binary.
+            QStringLiteral("/assets/approved/wallpaper/"),
+            // Installed layout for the same tree.
+            QStringLiteral("/../share/canopy/classic/assets/approved/wallpaper/"),
+            // In-tree build directories: build/, build/classic/,
+            // build/prototype/classic/.
+            QStringLiteral("/../prototype/classic/assets/approved/wallpaper/"),
+            QStringLiteral("/../../prototype/classic/assets/approved/wallpaper/"),
+            QStringLiteral("/../../../prototype/classic/assets/approved/wallpaper/"),
+        };
+        for (const QString &relativeRoot : executableRelativeRoots) {
+            const QString candidate = QDir::cleanPath(
+                executableDir + relativeRoot + approvedWallpaperFile);
+            if (QFileInfo::exists(candidate)) {
+                approvedMasterWallpaperUrl =
+                    QUrl::fromLocalFile(candidate).toString();
+                break;
+            }
+        }
+    }
+    if (approvedMasterWallpaperUrl.isEmpty()) {
+        approvedMasterWallpaperUrl =
+            QStringLiteral("file:prototype/classic/assets/approved/wallpaper/") +
+            approvedWallpaperFile;
+    }
     engine.rootContext()->setContextProperty(QStringLiteral("canopyApprovedMode"), approvedMode);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyOwnerIconsPreview"), ownerIconsMode);
@@ -3093,6 +3149,11 @@ int main(int argc, char *argv[]) {
         approvedMode ? QUrl::fromLocalFile(
             approvedRoot + QStringLiteral("/wallpaper/canopy-wave-preview.png")).toString()
                      : QString());
+    // Cwd-independent default wallpaper resolved above; QML prefers it and
+    // keeps its old derivation only as a fallback.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyApprovedMasterWallpaperUrl"),
+        approvedMasterWallpaperUrl);
     // Trusted, disconnected host boundary for the notification centre. It is
     // registered before QML load but exposes no notifications and no new event
     // topic; the panel therefore opens to a disclosure in every preview run.

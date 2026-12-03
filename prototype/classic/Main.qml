@@ -35,7 +35,13 @@ ApplicationWindow {
     // The host may still override it with a separately validated
     // --landscape-wallpaper; only one Image is ever decoded.
     // tools/check_wallpaper.py enforces the exact approved bytes.
+    // The host resolves this path from the executable's own location, so the
+    // wallpaper does not depend on the caller's working directory; the
+    // historical repo-root-relative path stays only as the final fallback.
     readonly property string approvedMasterWallpaperUrl: {
+        if (typeof canopyApprovedMasterWallpaperUrl !== "undefined"
+                && canopyApprovedMasterWallpaperUrl.length > 0)
+            return canopyApprovedMasterWallpaperUrl
         const waveUrl = canopyApprovedWallpaperUrl.toString()
         const separator = waveUrl.lastIndexOf('/')
         if (canopyApprovedMode && separator >= 0)

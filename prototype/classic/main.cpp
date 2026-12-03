@@ -943,7 +943,7 @@ static int runOverlayContractSelfTest(QQuickWindow *window) {
     }
     auto *content = window->contentItem();
     auto *quick = findVisualItem(
-        content, QStringLiteral("canopyQuickControls") + QStringLiteral("Overlay"));
+        content, QString::fromLatin1("canopyQuickControls") + QStringLiteral("Overlay"));
     auto *launcher = findVisualItem(content,
                                     QStringLiteral("canopyApplicationLauncher"));
     auto *settings = findVisualItem(content,

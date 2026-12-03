@@ -51,7 +51,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "LauncherOverlay.qml":
         "e5e1f3169fe9abca57744e8a5dc45f2a8d338fa05d0d719ea731f5633c43b6ce",
     "QuickControlsOverlay.qml":
-        "7754bd824a6dda993609b264be16dfc8b884cc211f68f9bdb4cc262ff4d92cef",
+        "330fcf2875597cd66a83c8f5ba8e085e63036d8deb32f716bccd180025583405",
     "SettingsPanel.qml":
         "1cf64ea493b1a291a8d2049bc7575c3938922ac9a13727dc7728ec433617c2d7",
     "NotificationCenter.qml":

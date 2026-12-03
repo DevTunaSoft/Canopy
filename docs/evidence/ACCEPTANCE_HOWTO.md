@@ -28,6 +28,21 @@ and the `wmctrl -lG` window list taken at capture. The script kills its app,
 stops its idle inhibitor, re-checks the unlock, and releases the build lock on
 exit. It does not re-lock the guest.
 
+## Offscreen self-tests (no VM, no display)
+The two interaction contracts run against the compiled shell before any capture.
+They need no guest, SSH, X server, compositor or build lock, are capped at ten
+seconds each, and print one bounded report:
+```bash
+QT_QPA_PLATFORM=offscreen ./build/classic/canopy-classic-spike --self-test-overlays
+QT_QPA_PLATFORM=offscreen ./build/classic/canopy-classic-spike --self-test-menus
+```
+A green run ends with `SELFTEST_OVERLAYS_DONE: checks=N failures=0` and
+`SELFTEST_MENUS_DONE: checks=N failures=0`; any `_FAIL:` line exits non-zero.
+`tools/ci/run_qt_tests.sh` builds and runs both on Linux CI. They prove overlay
+exclusivity, Escape precedence, focus restoration, and that every menu item is
+ACTS or DISCLOSES; they do not prove real window-manager focus, screen-reader
+speech or a human visual result.
+
 ## 1. The session re-locked
 **Looks like:** state 01 shows Canopy, every later frame is the Kubuntu lock
 screen covering a still-running app; `loginctl show-session <id> -p LockedHint`

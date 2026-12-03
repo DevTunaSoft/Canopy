@@ -133,6 +133,15 @@ to_native() {
 mkdir -p "$BUILD_DIR"
 BUILD_DIR=$(cd -- "$BUILD_DIR" && pwd)
 
+# Native MSYS2 compilers inherit the POSIX /tmp path as TMP/TEMP in some
+# launchers and then fall back to C:\WINDOWS for scratch files (permission
+# denied). Pin all three to a writable native path for this run.
+if [ "$IS_WINDOWS" -eq 1 ]; then
+    mkdir -p "$ARTIFACTS/tmp"
+    CANOPY_TMP=$(to_native "$ARTIFACTS/tmp")
+    export TMPDIR="$CANOPY_TMP" TMP="$CANOPY_TMP" TEMP="$CANOPY_TMP"
+fi
+
 # A shared build lock serialises configure/build on a developer machine where
 # several agents use the same checkout. CI has one job per runner, so the lock
 # is opt-in there; on Windows/MSYS it defaults on, matching the shared
@@ -231,9 +240,9 @@ fi
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-classic-spike"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
-        canopy-single-instance-test --parallel "$JOBS"
+        canopy-single-instance-test canopy-classic-spike --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
@@ -260,6 +269,18 @@ for test_name in "${QTESTS[@]}"; do
         fi
     done
 done
+
+# The offscreen interaction self-tests run the real compiled shell, so it is a
+# gate input too. --no-build may not hide an older binary.
+CLASSIC_EXE="$BUILD_DIR/canopy-classic-spike"
+[ -f "$CLASSIC_EXE" ] || CLASSIC_EXE="$CLASSIC_EXE.exe"
+[ -f "$CLASSIC_EXE" ] || die "expected binary canopy-classic-spike was not produced in $BUILD_DIR"
+if [ "$DO_BUILD" -eq 0 ]; then
+    newer=$(find "$SOURCE_ROOT/prototype/classic" -maxdepth 1 \
+        \( -name '*.qml' -o -name '*.cpp' -o -name '*.h' \) \
+        -newer "$CLASSIC_EXE" -print -quit)
+    [ -z "$newer" ] || die "canopy-classic-spike is older than $newer; rerun without --no-build"
+fi
 
 CTEST_LOG="$ARTIFACTS/ctest.log"
 CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
@@ -337,6 +358,60 @@ if [ "$ctest_rc" -ne 0 ]; then
     record "| ctest process | FAIL (exit $ctest_rc) |"
     die "ctest exited $ctest_rc; see $CTEST_LOG"
 fi
+
+# ---------------------------------------------------------------------------
+# Offscreen interaction contracts: overlay exclusivity/Escape/focus and menu
+# ACTS-or-DISCLOSES classification. These execute the compiled QML scene, not
+# source text. Each run is capped at 10 seconds and prints one bounded report.
+# ---------------------------------------------------------------------------
+run_interaction_selftest() {
+    local name=$1
+    local flag=$2
+    local marker=$3
+    local log="$ARTIFACTS/$flag.log"
+    local rc=0
+    if have timeout; then
+        QT_QPA_PLATFORM=offscreen QT_LOGGING_TO_CONSOLE=1 \
+        QT_FORCE_STDERR_LOGGING=1 \
+        CANOPY_SINGLE_INSTANCE_LOCK="$ARTIFACTS/$flag.lock" \
+            timeout 10 "$CLASSIC_EXE" "$flag" >"$log" 2>&1 || rc=$?
+    else
+        QT_QPA_PLATFORM=offscreen QT_LOGGING_TO_CONSOLE=1 \
+        QT_FORCE_STDERR_LOGGING=1 \
+        CANOPY_SINGLE_INSTANCE_LOCK="$ARTIFACTS/$flag.lock" \
+            "$CLASSIC_EXE" "$flag" >"$log" 2>&1 || rc=$?
+    fi
+    # Keep the CI log bounded even if a platform emits extra warnings.
+    tail -n 60 "$log"
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        record "| $name | FAIL (exceeded 10s) |"
+        die "$name exceeded its 10 second bound"
+    fi
+    if [ "$rc" -ne 0 ]; then
+        record "| $name | FAIL (exit $rc) |"
+        die "$name failed; see $log"
+    fi
+    if grep -q "${marker}_FAIL:" "$log"; then
+        record "| $name | FAIL (reported violation) |"
+        die "$name reported a violation but exited 0; see $log"
+    fi
+    if ! grep -q "${marker}_DONE: checks=[0-9][0-9]* failures=0" "$log"; then
+        record "| $name | FAIL (no complete report) |"
+        die "$name did not print a complete ${marker}_DONE report; see $log"
+    fi
+    local assertions
+    assertions=$(grep -c "${marker}_PASS:" "$log" || true)
+    [ "${assertions:-0}" -gt 0 ] \
+        || { record "| $name | FAIL (zero assertions) |"; \
+             die "$name printed no PASS assertions"; }
+    record "| $name | PASS ($assertions assertions) |"
+    note "$marker: PASS ($assertions assertions in $log)"
+}
+
+run_interaction_selftest "Overlay interaction contract" \
+    --self-test-overlays SELFTEST_OVERLAYS
+run_interaction_selftest "Menu classification contract" \
+    --self-test-menus SELFTEST_MENUS
 
 # A QTest binary that runs zero cases still exits 0. On hosts where ctest
 # relays the child's stdout (Linux CI, the gate that matters) require one

@@ -28,6 +28,13 @@ qt_add_resources(canopy-classic-spike "canopy-original-art"
           assets/icons/photos.svg assets/icons/settings.svg
           assets/icons/terminal.svg assets/icons/trash.svg
 )
+# Ordered file-manager backend probe. Qt Core only: no GIO, no shell and no
+# process while probing. Compiled into the host target (not the QML module) so
+# main.cpp can expose it as the canopyFileManagerBackend context property.
+target_sources(canopy-classic-spike PRIVATE
+    FileManagerBackend.cpp
+    FileManagerBackend.h
+)
 # Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
 # signals. It is wired only by --native-host-events; no QML/asset input changes.
 target_sources(canopy-classic-spike PRIVATE
@@ -82,4 +89,21 @@ if(Qt6Test_FOUND)
     set_tests_properties(canopy-safe-uri-open-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 else()
     message(STATUS "Qt6 Test component absent: canopy-safe-uri-open-test not built")
+endif()
+
+# Offline QTest for the ordered file-manager backend probe. It compiles the
+# production FileManagerBackend.cpp unchanged and drives it against throwaway
+# PATH directories that hold fake commands: present, absent and
+# present-but-not-executable. No desktop, file manager or session is touched.
+if(Qt6Test_FOUND)
+    qt_add_executable(canopy-file-manager-backend-test
+        tests/FileManagerBackendTest.cpp
+        FileManagerBackend.cpp
+        FileManagerBackend.h
+    )
+    target_include_directories(canopy-file-manager-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(canopy-file-manager-backend-test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(canopy-file-manager-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-file-manager-backend-test COMMAND canopy-file-manager-backend-test)
+    set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

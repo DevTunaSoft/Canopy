@@ -73,13 +73,12 @@ import json
 import os
 import re
 import stat
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .loader import (
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_INVENTORY_ENTRIES,
-    MAX_MANIFEST_BYTES,
     MAX_MESSAGE_CHARS,
     MAX_TOTAL_BYTES,
     EntryFact,

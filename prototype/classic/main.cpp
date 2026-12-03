@@ -1291,10 +1291,14 @@ static bool verifyQuickControlsScene(QQuickItem *content, bool settingsExpected,
         return false;
     }
     int privilegedDisclosures = 0;
+    // The row sentence is derived from the same state as its badge, so a
+    // blanket "Unknown" is no longer the expected text: it was the defect.
+    // Each row must still disclose something bounded and non-empty.
     for (QQuickItem *label : statuses) {
-        if (label->property("text").toString()
-            != QStringLiteral("Unknown — no host status")) {
-            *reason = QStringLiteral("status was guessed instead of disclosed as unknown");
+        const QString text = label->property("text").toString();
+        if (text.isEmpty()
+            || text == QStringLiteral("Unknown — no host status")) {
+            *reason = QStringLiteral("status was guessed instead of disclosed");
             return false;
         }
     }

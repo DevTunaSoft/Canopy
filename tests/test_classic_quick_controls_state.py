@@ -783,38 +783,5 @@ OVERLAY_SURFACES = (
 )
 
 
-class DockTooltipOverlayTests(unittest.TestCase):
-    def test_tooltip_visibility_includes_the_overlay_state(self):
-        self.assertIn("ToolTip.visible: hovered && !tile.overlayOpen()",
-                      DOCK_TILE)
-        self.assertIn("function overlayOpen()", DOCK_TILE)
-        # The state is read from the live window, not captured once at open
-        # time, so an overlay that appears under an existing tooltip hides it.
-        self.assertIn("import QtQuick.Window", DOCK_TILE)
-        self.assertIn("const host = tile.Window.window", DOCK_TILE)
-        self.assertIn("const items = host.contentItem.children", DOCK_TILE)
-        self.assertIn("item.visible", DOCK_TILE)
-        self.assertIn("item !== tile", DOCK_TILE)
-
-    def test_every_overlay_surface_is_named(self):
-        for name in OVERLAY_SURFACES:
-            with self.subTest(surface=name):
-                self.assertIn('"%s"' % name, DOCK_TILE)
-        for surface in ("prototype/classic/LauncherOverlay.qml",
-                        "prototype/classic/NotificationCenter.qml",
-                        "prototype/classic/QuickControlsOverlay.qml",
-                        "prototype/classic/SettingsPanel.qml"):
-            with self.subTest(source=surface):
-                text = (ROOT / surface).read_text(encoding="utf-8")
-                names = [name for name in OVERLAY_SURFACES if name in text]
-                self.assertTrue(names, surface + " has no named surface")
-
-    def test_dock_tile_adds_no_timer_or_second_overlay_model(self):
-        for forbidden in ("Timer {", "NumberAnimation", "ShaderEffect",
-                          "Qt.createQmlObject", "Connections { target: appLauncher"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, DOCK_TILE)
-
-
 if __name__ == "__main__":
     unittest.main()

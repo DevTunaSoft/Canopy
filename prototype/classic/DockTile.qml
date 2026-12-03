@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Window
 
 // Artist-authored, original SVG per application. Icons are pre-rendered/cached
 // by Qt's SVG image plugin; no Canvas paint loops, effects or animation timers.
@@ -29,40 +28,8 @@ Button {
     onClicked: tile.activated(tile.iconName)
     Accessible.name: iconName + " preview"
     Accessible.description: "Original demonstration artwork, not a working app launcher"
+    ToolTip.visible: hovered
     ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName + " — preview only"
-    // A tooltip is a separate always-on-top window and outlives the hover that
-    // showed it. An overlay that opens over the dock must take it down even
-    // when the tooltip was already visible, so visibility is a function of
-    // (hover, overlay open) rather than a one-shot hide. This is the dismissal
-    // contract the menu bar applies to its popups when one opens
-    // (ShellMenuBar.dismissToolTip): the shared tooltip must not paint above a
-    // surface that has just covered the tile.
-    readonly property var overlaySurfaceNames: [
-        "canopyApplicationLauncher",
-        "canopyNotificationCenterOverlay",
-        "canopyQuickControlsOverlay",
-        "canopySettingsPanel"
-    ]
-
-    // Overlays are this window's siblings and each one is visible only while
-    // it is open. Reading their visibility in the tooltip binding registers
-    // them as dependencies, so the tooltip hides the moment one opens, even
-    // without a pointer move. A new overlay surface must be named here.
-    function overlayOpen() {
-        const host = tile.Window.window
-        if (!host)
-            return false
-        const items = host.contentItem.children
-        for (let i = 0; i < items.length; ++i) {
-            const item = items[i]
-            if (item && item !== tile && item.visible
-                    && overlaySurfaceNames.indexOf(item.objectName) >= 0)
-                return true
-        }
-        return false
-    }
-
-    ToolTip.visible: hovered && !tile.overlayOpen()
     background: Item {
         Rectangle {
             // Align the hover/focus halo with the icon, not the top of

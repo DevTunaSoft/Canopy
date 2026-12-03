@@ -43,8 +43,11 @@ STATUS_LABELS = (
 # 1200x750 and 760x500. Old pin:
 # 741091d6324db4193b2c4300c438a502631ed550604c271405e9d2e56d2eaeec
 BASE_VISUAL_PROJECTION_SHA256 = {
+    # Pin refreshed for a non-visual Files change: the ordered file-manager
+    # probe adds properties/functions and an Accessible.description only. No
+    # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
-        "74ed814f616a6371245dc5c8ff114a3efc262ca1ccea43ee238af00296b184b5",
+        "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
         "e5e1f3169fe9abca57744e8a5dc45f2a8d338fa05d0d719ea731f5633c43b6ce",
     "QuickControlsOverlay.qml":

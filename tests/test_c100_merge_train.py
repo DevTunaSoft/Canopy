@@ -1017,3 +1017,16 @@ class TrainLockTests(unittest.TestCase):
             merge_state="clean",
         )
         self.assertEqual(harness.train._adopt_head(101, "old"), "old")
+
+    def test_adopt_head_never_takes_the_pre_sync_head(self):
+        """A lagging read returns the head the sync replaced; that must not win."""
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        sequence = iter(["old", "old", "old", "new", "new", "new"])
+        harness.train._read = lambda number: PullRequest(
+            number=number, state="OPEN", draft=False, base=TRUNK,
+            head=next(sequence), head_ref="feat/example", mergeable=True,
+            merge_state="clean",
+        )
+        self.assertEqual(harness.train._adopt_head(101, "new"), "new")

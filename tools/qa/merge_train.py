@@ -828,26 +828,20 @@ class MergeTrain:
         return sha
 
     def _adopt_head(self, number: int, reported: str) -> str:
-        """Return the branch head once two consecutive reads agree.
+        """Wait for the branch index to publish the head the sync created.
 
-        The sync merge is asynchronous: the response names one head, the branch
-        index publishes another a moment later, and a read taken between them
-        lags. Adopting a single read either way produced another HEAD_CHANGED,
-        so the head is only adopted when it repeats.
+        A sync merge answers with the commit it made before the branch index
+        publishes it. Reading too early returns the pre-sync head; adopting that
+        made the merge phase refuse every synced branch as HEAD_CHANGED. The
+        reported head is authoritative, so this waits for the read to agree with
+        it and falls back to it when the index never catches up.
         """
-        previous = None
         for _ in range(12):
             pull = self._read(number)
-            if pull is None:
+            if pull is not None and pull.head == reported:
                 return reported
-            head = pull.head
-            if head and head == previous:
-                return head
-            previous = head
-            if head == reported and previous == reported:
-                return head
             self._sleep(1.0)
-        return previous or reported
+        return reported
 
     def _await_merge(self, number: int, head: str) -> PullRequest | None:
         """Poll until the merge is visible.

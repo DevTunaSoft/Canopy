@@ -72,8 +72,9 @@ Done so far:
   `plasma-org.kde.plasma.desktop-appletsrc`, and preserve user-modified files.
 - `tools/native/build_baseline.py` checks a pinned `SOURCE_ID.json` and two
   byte-identical packagings before an archive is shipped.
-- #855 and #864 include guest install, upgrade and uninstall runs for the
-  applet.
+- #855 records a guest install and load of the placeholder (`ADD_RESULT=ok
+  id=26`). #864, in review, records a `kpackagetool6 --upgrade`, a plasmashell
+  restart and a launch from the panel.
 
 Next single step: run install, verify, uninstall and rollback at one exact SHA
 on the documented guest, and record that a user-modified Plasma configuration

@@ -23,7 +23,11 @@
 #   --settle SECONDS         wait after each trigger before capture (default 2.5)
 #   --window-timeout SECONDS wait for a real window (default 45)
 #
-# Exit codes: 0 all states captured, 2 configuration/guest failure.
+# Verify a capture (no guest, no VM, no SSH):
+#   --verify                 re-hash every screenshot named in the manifest
+#   --manifest PATH          manifest to verify (default: OUT_DIR/manifest.json)
+#
+# Exit codes: 0 all states captured or verified, 2 configuration/guest failure.
 
 set -euo pipefail
 
@@ -32,7 +36,207 @@ die() { printf '%s: error: %s\n' "$PROG" "$*" >&2; exit 2; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
 
 usage() {
-    sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# Manifest shape version. Bump when a field changes meaning, not when an
+# additive field is appended; the schema string stays canopy.classic.acceptance/1
+# so the existing verifier keeps accepting these manifests.
+HARNESS_VERSION="canopy.classic.acceptance.capture/2"
+VERIFY=0
+MANIFEST=""
+
+is_uint() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac
+}
+
+# Hashes one host file. The capture path needs this on the host now that the
+# manifest records image digests, so a missing tool is a hard failure.
+sha256_file() {
+    local f=$1 out
+    if command -v sha256sum >/dev/null 2>&1; then
+        out=$(sha256sum "$f" | awk '{print $1}') || return 1
+    elif command -v shasum >/dev/null 2>&1; then
+        out=$(shasum -a 256 "$f" | awk '{print $1}') || return 1
+    else
+        return 1
+    fi
+    [ "${#out}" -eq 64 ] || return 1
+    case "$out" in *[!0-9a-f]*) return 1 ;; esac
+    printf '%s' "$out"
+}
+
+file_bytes() {
+    wc -c < "$1" | tr -d '[:space:]'
+}
+
+# Reads width and height from a PNG's IHDR in one read. Fails closed on
+# anything that is not a PNG, and on a zero dimension. Output: "<width> <height>".
+png_dimensions() {
+    local f=$1 hdr whex hhex w h
+    [ -f "$f" ] && [ -r "$f" ] || return 1
+    hdr=$(od -An -tx1 -N24 "$f" 2>/dev/null | tr -d ' \n') || return 1
+    [ "${#hdr}" -ge 48 ] || return 1
+    [ "${hdr:0:16}" = "89504e470d0a1a0a" ] || return 1
+    [ "${hdr:24:8}" = "49484452" ] || return 1
+    whex=${hdr:32:8}
+    hhex=${hdr:40:8}
+    case "$whex$hhex" in *[!0-9a-f]*) return 1 ;; esac
+    w=$((16#$whex))
+    h=$((16#$hhex))
+    [ "$w" -gt 0 ] && [ "$h" -gt 0 ] || return 1
+    printf '%s %s\n' "$w" "$h"
+}
+
+# Flush the just-written screenshot before its size and digest are read. GNU
+# sync accepts a file; where it does not (or on Windows), fall back to a global
+# sync so the bytes are at least on stable storage before they are attested.
+fsync_file() {
+    local f=$1
+    command -v sync >/dev/null 2>&1 || return 1
+    sync -- "$f" 2>/dev/null && return 0
+    sync 2>/dev/null || return 1
+    return 0
+}
+
+# Plain-bash extraction from the script's one-line state entries. Keeping this
+# in-process matters: a verify run reads six fields from each of eight states,
+# and one sed/head per field is slow on Windows hosts.
+json_field_string() { # line key
+    local line=$1 key=$2 needle rest
+    needle="\"$2\": \""
+    rest=${line#*"$needle"}
+    if [ "$rest" = "$line" ]; then
+        return 0
+    fi
+    printf '%s' "${rest%%\"*}"
+}
+
+json_field_uint() { # line key
+    local line=$1 key=$2 needle rest
+    needle="\"$2\": "
+    rest=${line#*"$needle"}
+    if [ "$rest" = "$line" ]; then
+        return 0
+    fi
+    rest=${rest%%[!0-9]*}
+    printf '%s' "$rest"
+}
+
+VERIFY_FAILURES=0
+vfail() {
+    VERIFY_FAILURES=$((VERIFY_FAILURES + 1))
+    printf '%s: verify: FAIL %s\n' "$PROG" "$*" >&2
+}
+
+# Re-hash every screenshot the manifest names. Never reaches the guest, SSH or
+# VBoxManage. Every rejection names its reason so a caller can tell a missing
+# file from an edited image.
+verify_manifest() {
+    local manifest=$1 base line name shot sha bytes width height file
+    local actual_bytes actual_sha dims actual_w actual_h expected_count count=0
+    local hv cs
+    VERIFY_FAILURES=0
+
+    base=$(dirname "$manifest")
+    if [ ! -e "$manifest" ]; then
+        vfail "reason=manifest_missing manifest=$manifest"
+        return 1
+    fi
+    if [ ! -f "$manifest" ] || [ ! -r "$manifest" ]; then
+        vfail "reason=manifest_unreadable manifest=$manifest"
+        return 1
+    fi
+    if [ ! -s "$manifest" ]; then
+        vfail "reason=manifest_empty manifest=$manifest"
+        return 1
+    fi
+
+    hv=$(sed -n 's/^  "harness_version": "\([^"]*\)".*/\1/p' "$manifest" | head -1)
+    cs=$(sed -n 's/^  "capture_script_sha256": "\([^"]*\)".*/\1/p' "$manifest" | head -1)
+    if [ -n "$hv" ]; then
+        printf '%s: verify: manifest harness_version=%s\n' "$PROG" "$hv"
+    else
+        printf '%s: verify: manifest has no harness_version (older capture)\n' "$PROG" >&2
+    fi
+    if [ -n "$cs" ]; then
+        printf '%s: verify: manifest capture_script_sha256=%s\n' "$PROG" "$cs"
+    fi
+
+    expected_count=$(sed -n 's/^  "state_count": \([0-9][0-9]*\),*$/\1/p' "$manifest" | head -1)
+
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        count=$((count + 1))
+        name=$(json_field_string "$line" "name")
+        shot=$(json_field_string "$line" "screenshot")
+        sha=$(json_field_string "$line" "screenshot_sha256")
+        bytes=$(json_field_uint "$line" "screenshot_bytes")
+        width=$(json_field_uint "$line" "screenshot_width")
+        height=$(json_field_uint "$line" "screenshot_height")
+        if [ -z "$name" ] || [ -z "$shot" ] || [ -z "$sha" ] \
+            || ! is_uint "$bytes" || ! is_uint "$width" || ! is_uint "$height" \
+            || [ "$bytes" -eq 0 ] || [ "$width" -eq 0 ] || [ "$height" -eq 0 ]; then
+            vfail "state=${name:-unknown} reason=manifest_state_incomplete"
+            continue
+        fi
+        case "$shot" in
+            */*|*\\*|*..*|*:*)
+                vfail "state=$name reason=screenshot_path_unsafe path=$shot"
+                continue ;;
+            *.png) ;;
+            *)
+                vfail "state=$name reason=screenshot_path_unsafe path=$shot"
+                continue ;;
+        esac
+
+        file="$base/$shot"
+        if [ ! -e "$file" ]; then
+            vfail "state=$name reason=screenshot_missing path=$shot"
+            continue
+        fi
+        if [ ! -f "$file" ] || [ ! -r "$file" ]; then
+            vfail "state=$name reason=screenshot_unreadable path=$shot"
+            continue
+        fi
+
+        actual_bytes=$(file_bytes "$file") || actual_bytes=""
+        if ! is_uint "$actual_bytes" || [ "$actual_bytes" != "$bytes" ]; then
+            vfail "state=$name reason=screenshot_size_mismatch path=$shot expected_bytes=$bytes actual_bytes=${actual_bytes:-unknown}"
+        fi
+
+        actual_sha=$(sha256_file "$file" 2>/dev/null) || actual_sha=""
+        if [ "$actual_sha" != "$sha" ]; then
+            vfail "state=$name reason=screenshot_sha256_mismatch path=$shot expected_sha256=$sha actual_sha256=${actual_sha:-unreadable}"
+        fi
+
+        if dims=$(png_dimensions "$file"); then
+            actual_w=${dims% *}
+            actual_h=${dims#* }
+            if [ "$actual_w" != "$width" ] || [ "$actual_h" != "$height" ]; then
+                vfail "state=$name reason=screenshot_dimension_mismatch path=$shot expected=${width}x${height} actual=${actual_w}x${actual_h}"
+            fi
+        else
+            vfail "state=$name reason=screenshot_not_png path=$shot"
+        fi
+    done < <(grep -F '{"name":' "$manifest" || true)
+
+    if [ "$count" -eq 0 ]; then
+        vfail "reason=no_states manifest=$manifest"
+    fi
+    if ! is_uint "$expected_count"; then
+        vfail "reason=manifest_state_count_invalid manifest=$manifest"
+    elif [ "$count" != "$expected_count" ]; then
+        vfail "reason=state_count_mismatch manifest=$manifest expected=$expected_count actual=$count"
+    fi
+
+    if [ "$VERIFY_FAILURES" -ne 0 ]; then
+        printf '%s: verify: FAILED manifest=%s states=%s failures=%s\n' \
+            "$PROG" "$manifest" "$count" "$VERIFY_FAILURES" >&2
+        return 1
+    fi
+    printf '%s: verify: OK manifest=%s states=%s\n' "$PROG" "$manifest" "$count"
+    return 0
 }
 
 SSH_HOST="${CANOPY_SSH_HOST:-}"
@@ -68,11 +272,31 @@ while [ $# -gt 0 ]; do
         --known-hosts) KNOWN_HOSTS="${2:-}"; shift 2 ;;
         --settle) SETTLE="${2:-}"; shift 2 ;;
         --window-timeout) WINDOW_TIMEOUT="${2:-}"; shift 2 ;;
+        --verify) VERIFY=1; shift ;;
+        --manifest) MANIFEST="${2:-}"; shift 2 ;;
         --enable-system-apps) ENABLE_SYSTEM_APPS=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown argument: $1 (try --help)" ;;
     esac
 done
+
+# ---------------------------------------------------------------------------
+# --verify is a host-only operation: no SSH, no VBoxManage, no output dir.
+# It runs before any required capture setting is checked for that reason.
+# ---------------------------------------------------------------------------
+if [ "$VERIFY" = 1 ]; then
+    case "$OUT_DIR" in "~/"*) OUT_DIR="$HOME/${OUT_DIR#\~/}" ;; esac
+    case "$MANIFEST" in "~/"*) MANIFEST="$HOME/${MANIFEST#\~/}" ;; esac
+    if [ -z "$MANIFEST" ]; then
+        [ -n "$OUT_DIR" ] || die "missing --out-dir or --manifest for --verify"
+        OUT_DIR="${OUT_DIR%/}"
+        MANIFEST="$OUT_DIR/manifest.json"
+    fi
+    if verify_manifest "$MANIFEST"; then
+        exit 0
+    fi
+    exit 2
+fi
 
 # ---------------------------------------------------------------------------
 # Fail closed before touching the guest, the output directory or a build lock.
@@ -108,9 +332,12 @@ OUT_DIR=$(host_path "$OUT_DIR")
 OUT_DIR="${OUT_DIR%/}"
 
 command -v ssh >/dev/null 2>&1 || die "ssh is not on PATH"
+command -v od >/dev/null 2>&1 || die "od is not on PATH (needed to read PNG dimensions)"
 [ -f "$VBOXMANAGE" ] || die "VBoxManage is not a file: $VBOXMANAGE"
 "$VBOXMANAGE" --version >/dev/null 2>&1 || die "VBoxManage is not executable: $VBOXMANAGE"
 [ -r "$SSH_KEY" ] || die "SSH key is not readable: $SSH_KEY"
+SCRIPT_SHA256=$(sha256_file "$0") \
+    || die "cannot sha256 the capture script (need sha256sum or shasum): $0"
 mkdir -p "$OUT_DIR" || die "cannot create output directory: $OUT_DIR"
 [ -w "$OUT_DIR" ] || die "output directory is not writable: $OUT_DIR"
 [ ! -e "$OUT_DIR/manifest.json" ] \
@@ -415,6 +642,8 @@ write_manifest() { # exit_code
         printf '{\n'
         printf '  "schema": "canopy.classic.acceptance/1",\n'
         printf '  "generated_utc": "%s",\n' "$(host_utc)"
+        printf '  "harness_version": "%s",\n' "$(json_escape "$HARNESS_VERSION")"
+        printf '  "capture_script_sha256": "%s",\n' "$(json_escape "$SCRIPT_SHA256")"
         printf '  "complete": %s,\n' "$complete"
         printf '  "exit_code": %s,\n' "$rc"
         printf '  "build": {\n'
@@ -617,7 +846,18 @@ for row in "${STATES[@]}"; do
     shot="$OUT_DIR/$name.png"
     "$VBOXMANAGE" controlvm "$VM_NAME" screenshotpng "$shot" >/dev/null 2>&1 \
         || die "VBoxManage screenshotpng failed for state $name"
-    [ -s "$shot" ] || die "screenshot is empty for state $name: $shot"
+    fsync_file "$shot" \
+        || die "cannot fsync screenshot for state $name: $shot"
+    shot_bytes=$(file_bytes "$shot") \
+        || die "cannot stat screenshot for state $name: $shot"
+    is_uint "$shot_bytes" || die "screenshot size is not numeric for state $name: $shot"
+    [ "$shot_bytes" -gt 0 ] || die "screenshot is empty for state $name: $shot"
+    shot_sha256=$(sha256_file "$shot") \
+        || die "cannot sha256 screenshot for state $name: $shot"
+    dims=$(png_dimensions "$shot") \
+        || die "screenshot is not a readable PNG for state $name: $shot"
+    shot_width=${dims% *}
+    shot_height=${dims#* }
 
     windows=$(guest windows | tr -d '\r') || die "wmctrl window list failed at state $name"
     windows_json=""
@@ -627,9 +867,10 @@ for row in "${STATES[@]}"; do
     done <<< "$windows"
     windows_json="[${windows_json%,}]"
 
-    entry=$(printf '    {"name": "%s", "trigger": "%s", "captured_utc": "%s", "screenshot": "%s", "window_list": %s}' \
+    entry=$(printf '    {"name": "%s", "trigger": "%s", "captured_utc": "%s", "screenshot": "%s", "screenshot_sha256": "%s", "screenshot_bytes": %s, "screenshot_width": %s, "screenshot_height": %s, "window_list": %s}' \
         "$(json_escape "$name")" "$(json_escape "$trigger")" "$(host_utc)" \
-        "$(json_escape "$name.png")" "$windows_json")
+        "$(json_escape "$name.png")" "$(json_escape "$shot_sha256")" \
+        "$shot_bytes" "$shot_width" "$shot_height" "$windows_json")
     STATE_JSON+=("$entry")
     printf 'captured %s (%s)\n' "$name" "$trigger"
 done

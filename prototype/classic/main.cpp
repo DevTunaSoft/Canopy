@@ -3056,6 +3056,19 @@ static const ClassicOverlayEntry kClassicOverlayItems[] = {
     {"canopyNotificationCenterOverlay", "notifications"}
 };
 
+// Receives the QML overlayStackEvent signal. A QObject slot is used because
+// the signal is declared in QML, so only the string-based connect applies.
+class ClassicOverlayEventLogger final : public QObject {
+    Q_OBJECT
+public slots:
+    void onOverlayEvent(const QString &action, const QString &overlay,
+                        const QString &target) {
+        qInfo().noquote() << "CLASSIC_OVERLAY_EVENT" << action
+                          << "overlay=" + overlay << "target=" + target
+                          << "rank=" << classicOverlayRank(overlay);
+    }
+};
+
 // Applies the one ordering to every overlay item: the stacking value and the
 // rank the QML focus stack reads both come from classicOverlayOrder(). It
 // refuses to run a scene where the two could disagree, and wires the
@@ -3088,13 +3101,10 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
         previousZ = z;
         item->setZ(z);
         item->setProperty("overlayPriority", rank);
+        static ClassicOverlayEventLogger eventLogger;
         QObject::connect(item, SIGNAL(overlayStackEvent(QString,QString,QString)),
-                         item, [](const QString &action, const QString &overlay,
-                                  const QString &target) {
-            qInfo().noquote() << "CLASSIC_OVERLAY_EVENT" << action
-                              << "overlay=" + overlay << "target=" + target
-                              << "rank=" << classicOverlayRank(overlay);
-        });
+                         &eventLogger,
+                         SLOT(onOverlayEvent(QString,QString,QString)));
         qInfo().noquote() << "CLASSIC_OVERLAY_ORDER" << id << "rank" << rank
                           << "z" << z;
     }

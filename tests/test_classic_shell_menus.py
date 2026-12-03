@@ -98,26 +98,21 @@ class ClassicShellMenuContracts(unittest.TestCase):
                     self.assertNotIn(text, source)
 
     def test_accessibility_names_exist(self):
-        names = (
-            "Open Files window",
-            "Close Files window",
-            "Go to Files home",
-            "Find in Files",
-            "Clear Files search",
-            "Toggle Files window",
-            "Focus Files search field",
-            "Current Files location",
-            "Go back in Files",
-            "Go up in Files",
-            "Go to Files home folder",
-            "Bring Files window to front",
-            "Close Files window from Window menu",
-            "Browse installed applications",
-            "About Canopy Classic",
-        )
-        for name in names:
-            with self.subTest(name=name):
-                self.assertIn('Accessible.name: "%s"' % name, MENUS)
+        # Menu entries announce exactly their own visible label. The shared
+        # components own the role and the name binding, so no entry can read
+        # out copy the user cannot see, and a new entry is annotated by
+        # construction.
+        for binding in (
+            "Accessible.name: premiumItem.enabled",
+            "? premiumItem.text",
+            'Accessible.role: Accessible.MenuItem',
+            "Accessible.role: Accessible.Separator",
+            'Accessible.name: "Menu separator"',
+        ):
+            with self.subTest(binding=binding):
+                self.assertIn(binding, MENUS)
+        # No entry may keep a private paraphrase over the shared name.
+        self.assertNotIn('Accessible.name: "Open Files window"', MENUS)
         self.assertIn('Accessible.name: modelData + " menu"', MAIN)
         self.assertIn('Accessible.name: "Canopy penguin launcher"', MAIN)
         self.assertIn('Accessible.name: "Search available preview applications"', LAUNCHER)

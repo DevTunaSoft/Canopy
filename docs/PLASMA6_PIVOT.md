@@ -1,6 +1,9 @@
-# ADR: Canopy Plasma 6 pivot — 2026-11-27
+# ADR: Canopy Plasma 6 pivot, 2026-11-27
 
-Status: owner-authorized development direction; implementation and release acceptance NOT RUN. This document supersedes incompatible implementation priorities for new work on the Plasma integration track, not existing release/security gates or historical evidence.
+Status: owner-authorized development direction, partially implemented. This document supersedes incompatible implementation priorities for new work on the Plasma integration track, not existing release/security gates or historical evidence.
+
+## State at a7b6378e
+The 37 ported modules, the Plasma package builder (`tools/native/build_baseline.py`), CI execution of the compiled Qt tests, and [ADR-0001 on the divergent module APIs](decisions/ADR-0001-divergent-module-apis.md) have landed since this decision. The Classic experience is still a standalone window and the Plasma applet representation is empty, so the shell integration in this ADR is not complete. The layer boundary and the gates that run are in [ARCHITECTURE.md](ARCHITECTURE.md); the next milestones are in [ROADMAP.md](ROADMAP.md).
 
 ## Decision and boundaries
 Use upstream Plasma 6 and KWin, Qt 6/KF6 and their native extension points. Do not fork KWin/Plasma, run a second compositor, retain a redundant complete shell, duplicate upstream services, or turn a standalone ApplicationWindow into a fake desktop. Keep Canopy product identity and original Classic/Modern/future Shell Packs. Use Kubuntu 26.04 LTS as an isolated reference guest, not a final LacOS distribution decision. Prioritize Fedora Kinoite with official upstream deployments and independently packaged Canopy; compare other immutable candidates, including minimal Ubuntu LTS, on evidence. Follow [MASTER_OWNER_DIRECTIVE.md](MASTER_OWNER_DIRECTIVE.md) for continuity, workforce and FOSS requirements. Do not mix incompatible distribution repositories or KDE package versions. Reassess final distro based on supported update/security lifecycle, upstream package compatibility, hardware, resource and recovery evidence.
@@ -34,7 +37,7 @@ Hermes: maintain at most eight concurrent Canopy engineering subagents plus Herm
 
 ## Upstream references
 - https://www.kubuntu.org/news/kubuntu-26-04-release-notes/
-- - - https://develop.kde.org/docs/plasma/widget/setup/
+- https://develop.kde.org/docs/plasma/widget/setup/
 - https://develop.kde.org/docs/plasma/widget/porting_kf6/
 - https://develop.kde.org/docs/plasma/scripting/
 - https://develop.kde.org/docs/plasma/theme/theme-porting-to-plasma6/

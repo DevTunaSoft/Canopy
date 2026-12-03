@@ -1067,8 +1067,10 @@ static bool runTerminalDockFixture(QQuickWindow *window,
     script.write(marker.toLocal8Bit());
     script.write("\"\r\n");
 #else
+    // No external command: `touch` would itself need PATH, and PATH here is the
+    // isolated fixture directory. `: > file` is a shell redirection.
     script.write("#!/bin/sh\n");
-    script.write("touch \"");
+    script.write(": > \"");
     script.write(marker.toLocal8Bit());
     script.write("\"\n");
 #endif

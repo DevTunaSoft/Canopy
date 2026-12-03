@@ -54,10 +54,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Pin refreshed for the overlay-order change: functions and properties
         # only, no colour, geometry, font, elision or visible string. The
         # rendered half (visible: opened -> EOF) is byte-identical to base.
-        "4bf6c44738f94a096982f8489b424ff73cd855280fc0d90ffb1b180b54daf7a4",
+        "51c2ba2c477075507e0de112cd9e696bd3f607c212514c041af817102799d120",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
-        "cf4bf8943f5202439c201778a00886744a947a7971be0e03c8e66dd0e0698c26",
+        "fc4894ee903ebd80e4d1af4bf5aade30ce9edd3dad2ddbbfeaf36201ff082c2b",
     # Refreshed with the launcher grid fix: the launcher now positions tiles
     # from one fixed column count and the notification caption yields to the
     # single disclosure line. No colour, font, asset or dock input changed.

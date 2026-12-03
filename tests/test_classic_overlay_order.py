@@ -311,7 +311,7 @@ class EscapeChainTests(OverlayOrderSource):
                 close = function_body(code, "closeTopmostOverlay")
                 self.assertIn('overlayStackEvent("open", overlayId, "")', claim)
                 self.assertIn("topmostOverlay()", release)
-                self.assertIn('"canopyDock"', release)
+                self.assertIn("dockTile()", release)
                 self.assertIn('overlayStackEvent("focus", overlayId, beneath)',
                               release)
                 self.assertIn('overlayStackEvent("focus", overlayId, "dock")',

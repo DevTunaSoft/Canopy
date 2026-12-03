@@ -16,7 +16,18 @@ qt_add_qml_module(canopy-classic-spike
     VERSION 1.0
     QML_FILES Main.qml Theme.qml ClockLabel.qml LauncherOverlay.qml DockTile.qml PreviewWindow.qml Wallpaper.qml FolderTile.qml ShellMenuBar.qml ShellMenuPopupSet.qml WindowActivationIndicators.qml QuickControlsOverlay.qml NotificationCenter.qml SettingsPanel.qml
     SOURCES FileModel.cpp FileModel.h
+            NotificationBackend.cpp NotificationBackend.h
 )
+# Classic notification stream: Qt DBus only (no Widgets, no shell, no process).
+# Qt6DBus is optional at configure time; without it NotificationBackend still
+# compiles and reports the honest unavailable state instead of failing the build.
+find_package(Qt6 6.4 QUIET COMPONENTS DBus)
+if(Qt6DBus_FOUND)
+    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_QTDBUS=1)
+    target_link_libraries(canopy-classic-spike PRIVATE Qt6::DBus)
+else()
+    message(STATUS "Qt6 DBus absent: notification stream reports unavailable")
+endif()
 qt_add_resources(canopy-classic-spike "canopy-original-art"
     PREFIX "/Canopy/Classic"
     FILES assets/approved/manifest.json

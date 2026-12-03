@@ -2,17 +2,20 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Classic notification centre. Fail closed by construction: no notification
-// daemon, no D-Bus/notification-daemon call, no socket, no process, no OS
-// polling and no invented rows. The only accepted input is an explicit,
-// trusted host source that reports itself connected and supplies bounded
-// records tied to an ALREADY DEFINED canopy_core.host_events topic. The
-// preview host source is disconnected, so the panel always opens to a visible
-// disclosure and zero rows. A real host may inject a trusted
-// canopy_features.notifications.host_event_source.TrustedHostEventSource as
-// controller: every row then comes from a HostEvent delivered by the existing
-// canopy_core.host_events bus. Opening, refreshing and closing are real local
-// actions; no row claims an action Classic cannot perform.
+// Classic notification centre. Fail closed by construction: no invented rows,
+// no polling, no timer, no socket, no process and no privileged action. The
+// only accepted inputs are (1) an explicit, trusted host source that reports
+// itself connected and supplies bounded records tied to an ALREADY DEFINED
+// canopy_core.host_events topic, and (2) the session-bus notification stream
+// read by NotificationBackend (C++, Qt D-Bus only) through the bounded
+// `notifications` model it exposes. QML never opens a bus, resolves a message
+// field or executes anything; it reads rows and the backend's own state.
+//
+// The backend is honest about its reach: a session-bus client cannot see
+// another application's Notify call, and a Qt build without a bus message
+// filter reports notify-filter-unavailable. In both cases the panel keeps its
+// visible disclosure and zero rows. Opening, refreshing and closing are real
+// local actions; no row claims an action Classic cannot perform.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -33,6 +36,10 @@ FocusScope {
     ]
     readonly property string hostEventSource: "host-events"
     readonly property int maxItems: 12
+    // Live session-bus stream: the bounded model exposed by NotificationBackend
+    // (QML singleton). Never a network, process or shell call.
+    readonly property var serviceSource: NotificationBackend
+    readonly property int maxServiceItems: 50
     readonly property string noSourceDisclosure:
         "Unavailable — no host notification source"
     readonly property string invalidSourceDisclosure:
@@ -114,13 +121,35 @@ FocusScope {
         return true
     }
 
+    // The backend has already bounded and stripped every field; this second
+    // gate is the QML side of the same contract, so a compromised or future
+    // backend still cannot push an oversized or control-bearing row through.
+    function validServiceRecord(record) {
+        if (!record || typeof record !== "object")
+            return false
+        if (typeof record.appName !== "string" || record.appName.length > 512
+                || typeof record.summary !== "string" || record.summary.length > 512
+                || typeof record.body !== "string" || record.body.length > 512)
+            return false
+        if (typeof record.urgency !== "number"
+                || record.urgency < 0 || record.urgency > 2)
+            return false
+        if (typeof record.receivedAtMs !== "number")
+            return false
+        var text = record.appName + record.summary + record.body
+        for (var i = 0; i < text.length; ++i) {
+            var code = text.charCodeAt(i)
+            if (code < 32 || (code >= 127 && code <= 159))
+                return false
+        }
+        return true
+    }
+
     // One bounded read; never called on a timer. Any malformed record rejects
     // the whole snapshot instead of showing a partial, plausible-looking list.
     function reload() {
         if (!connectedFromController() || !contractMatchesController()) {
-            records = []
-            reason = "no-host-notification-source"
-            return false
+            return reloadFromService()
         }
         var supplied
         try {
@@ -156,14 +185,76 @@ FocusScope {
         return true
     }
 
+    // Session-bus path. The backend owns the 50-row cap (oldest dropped); this
+    // rejects anything that breaks the same bounds rather than trimming it.
+    function reloadFromService() {
+        var service = serviceSource
+        if (!service || typeof service.notifications === "undefined") {
+            records = []
+            reason = "no-host-notification-source"
+            return false
+        }
+        var supplied
+        try {
+            supplied = service.notifications
+        } catch (error) {
+            supplied = null
+        }
+        if (!Array.isArray(supplied) || supplied.length > maxServiceItems) {
+            records = []
+            reason = "invalid-notification-service"
+            return false
+        }
+        var accepted = []
+        for (var i = 0; i < supplied.length; ++i) {
+            if (!validServiceRecord(supplied[i])) {
+                records = []
+                reason = "invalid-notification-service"
+                return false
+            }
+            accepted.push(supplied[i])
+        }
+        var state
+        try {
+            state = service.connected === true ? "ok" : String(service.reason)
+        } catch (error) {
+            state = "invalid-notification-service"
+        }
+        if (state !== "ok")
+            accepted = []
+        records = accepted
+        reason = state
+        return reason === "ok"
+    }
+
     function emptyMessage() {
         if (reason === "no-host-notification-source")
             return noSourceDisclosure
         if (reason === "invalid-host-notification-source")
             return invalidSourceDisclosure
+        if (reason === "invalid-notification-service")
+            return "Unavailable — the notification service supplied malformed records"
+        if (reason === "dbus-session-missing")
+            return "Unavailable — no D-Bus session bus for notifications"
+        if (reason === "notify-filter-unavailable")
+            return "Unavailable — this Qt build cannot observe another application's notifications"
         // A connected source with zero rows is explained once, by the empty
         // state below, so the status line never repeats.
         return ""
+    }
+
+    function emptyStateText() {
+        if (reason === "ok")
+            return "No notifications received on the session bus"
+        if (reason === "no-host-notification-source")
+            return "No host notification source — nothing is shown"
+        return "Notification service unavailable — nothing is shown"
+    }
+
+    function sourceDetail() {
+        if (reason === "ok")
+            return "Session-bus notifications; Canopy never owns the notification service"
+        return "Host-reported events only; no local notification generation"
     }
 
     function openCenter() {
@@ -179,6 +270,20 @@ FocusScope {
             closeCenter()
         else
             openCenter()
+    }
+
+    // Live rows while the panel is open. No timer: the backend emits only when
+    // it accepted or dropped a bounded call.
+    Connections {
+        target: notificationCenter.serviceSource
+        function onNotificationsChanged() {
+            if (notificationCenter.opened)
+                notificationCenter.reload()
+        }
+        function onStateChanged() {
+            if (notificationCenter.opened)
+                notificationCenter.reload()
+        }
     }
 
     visible: opened
@@ -225,7 +330,7 @@ FocusScope {
             anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 40
-            text: "Host-reported events only; no local notification generation"
+            text: notificationCenter.sourceDetail()
             // The disclosure below owns the unavailable status; the caption
             // yields to it so the line renders exactly once.
             visible: notificationCenter.emptyMessage() === ""
@@ -281,9 +386,7 @@ FocusScope {
             Label {
                 anchors.centerIn: parent
                 width: parent.width - 28
-                text: notificationCenter.reason === "ok"
-                      ? "No notifications reported by the host"
-                      : "No host notification source — nothing is shown"
+                text: notificationCenter.emptyStateText()
                 color: "#546b80"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
@@ -324,7 +427,12 @@ FocusScope {
                         spacing: 2
                         Label {
                             width: parent.width
-                            text: notificationRow.modelData.title
+                            text: notificationRow.modelData.summary !== undefined
+                                  && notificationRow.modelData.summary !== ""
+                                  ? notificationRow.modelData.summary
+                                  : (notificationRow.modelData.title !== undefined
+                                     ? notificationRow.modelData.title
+                                     : notificationRow.modelData.appName)
                             color: "#2b3e52"
                             font.pixelSize: 12
                             font.weight: Font.Medium

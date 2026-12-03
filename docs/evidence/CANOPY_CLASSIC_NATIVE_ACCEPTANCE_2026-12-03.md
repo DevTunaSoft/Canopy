@@ -108,11 +108,6 @@ fails on missing Qt, the toolchain is the gap, not this repository.
 - Marker names are the ones `prototype/classic/main.cpp` emits at lines 2781
   (`CANOPY_CLASSIC_WINDOW_READY`), 2966 (Files), 2982 (Browser) and 3018 (remaining
   dock tiles); order and count are from the session record.
-- SHA attribution: the 05:03Z launch used a shallow clone at `cca0bde6`; the 05:45Z
-  capture is named for `c1003f97`. `git diff c1003f97 88bdf78a -- prototype/classic`
-  is empty, so the captured desktop code is the code at this base;
-  `git diff cca0bde6 88bdf78a -- prototype/classic` touches only `SafeUriOpen.cpp`
-  and `README.md`.
 - `python tools/check_foundation.py` at this base: PASS, rc 0. Full suite at
   `c1003f97`: `Ran 5025 tests in 514.002s`, `OK (skipped=51)`, rc 0
   (`C:/Users/X1/hermes-first-task/recovery/evidence/trunk-suite.log`); not re-run

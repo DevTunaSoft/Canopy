@@ -48,59 +48,63 @@ Item {
         function onAboutRequested() { shellMenus.aboutRequested() }
     }
 
+    // A tooltip is a separate always-on-top window. One left over from the
+    // control that opened a popup keeps painting over that popup, so the bar
+    // hides the window-level tooltip whenever a menu is opened.
+    function dismissToolTip() {
+        if (typeof ToolTip.toolTip !== "undefined" && ToolTip.toolTip)
+            ToolTip.toolTip.hide()
+    }
+
+    // Delegates to the deferred popup set, loading it on first use and
+    // refusing safely if the loader has not produced its item yet.
+    function openOwnedMenu(name, anchor) {
+        if (!menusLoader.active)
+            menusLoader.active = true
+        if (!menusLoader.item)
+            return false
+        dismissToolTip()
+        return menusLoader.item.openMenuAt(name, anchor)
+    }
+
+    // Stable proxies keep the menuFor()/open()/visible contract unchanged.
+    // Each proxy also remembers the top-bar button that owns its popup, so
+    // the popup opens beneath that button instead of at the window origin.
     QtObject {
         id: fileMenu
         property bool visible: menusLoader.item ? menusLoader.item.menuFor("File").visible : false
-        function open() {
-            if (!menusLoader.active)
-                menusLoader.active = true
-            menusLoader.item.menuFor("File").open()
-        }
+        property var anchorItem: null
+        function open() { return shellMenus.openOwnedMenu("File", anchorItem) }
     }
     QtObject {
         id: editMenu
         property bool visible: menusLoader.item ? menusLoader.item.menuFor("Edit").visible : false
-        function open() {
-            if (!menusLoader.active)
-                menusLoader.active = true
-            menusLoader.item.menuFor("Edit").open()
-        }
+        property var anchorItem: null
+        function open() { return shellMenus.openOwnedMenu("Edit", anchorItem) }
     }
     QtObject {
         id: viewMenu
         property bool visible: menusLoader.item ? menusLoader.item.menuFor("View").visible : false
-        function open() {
-            if (!menusLoader.active)
-                menusLoader.active = true
-            menusLoader.item.menuFor("View").open()
-        }
+        property var anchorItem: null
+        function open() { return shellMenus.openOwnedMenu("View", anchorItem) }
     }
     QtObject {
         id: goMenu
         property bool visible: menusLoader.item ? menusLoader.item.menuFor("Go").visible : false
-        function open() {
-            if (!menusLoader.active)
-                menusLoader.active = true
-            menusLoader.item.menuFor("Go").open()
-        }
+        property var anchorItem: null
+        function open() { return shellMenus.openOwnedMenu("Go", anchorItem) }
     }
     QtObject {
         id: windowMenu
         property bool visible: menusLoader.item ? menusLoader.item.menuFor("Window").visible : false
-        function open() {
-            if (!menusLoader.active)
-                menusLoader.active = true
-            menusLoader.item.menuFor("Window").open()
-        }
+        property var anchorItem: null
+        function open() { return shellMenus.openOwnedMenu("Window", anchorItem) }
     }
     QtObject {
         id: helpMenu
         property bool visible: menusLoader.item ? menusLoader.item.menuFor("Help").visible : false
-        function open() {
-            if (!menusLoader.active)
-                menusLoader.active = true
-            menusLoader.item.menuFor("Help").open()
-        }
+        property var anchorItem: null
+        function open() { return shellMenus.openOwnedMenu("Help", anchorItem) }
     }
 
     function menuFor(name) {

@@ -212,6 +212,7 @@ class TrainLimits:
     max_merges: int = 20
     poll_interval_s: float = 15.0
     max_poll_rounds: int = 5000
+    confirm_seconds: float = 180.0
 
     def validate(self) -> None:
         if type(self.max_concurrent) is not int or not 1 <= self.max_concurrent <= MAX_CONCURRENT_CEILING:
@@ -222,6 +223,7 @@ class TrainLimits:
             ("per_pr_deadline_s", self.per_pr_deadline_s),
             ("global_deadline_s", self.global_deadline_s),
             ("poll_interval_s", self.poll_interval_s),
+            ("confirm_seconds", self.confirm_seconds),
         ):
             if type(value) not in (int, float) or not 0 <= value <= 7 * 24 * 3600:
                 raise TrainConfigError("%s must be a number of seconds in [0, 604800]" % name)
@@ -242,6 +244,7 @@ class TrainLimits:
             "max_merges": self.max_merges,
             "poll_interval_s": self.poll_interval_s,
             "max_poll_rounds": self.max_poll_rounds,
+            "confirm_seconds": self.confirm_seconds,
         }
 
 
@@ -592,13 +595,13 @@ class MergeTrain:
                 self._halt("AMBIGUOUS_STATE", pr=tracked.number, merge_reason=outcome.reason)
             return None
 
-        confirmed = self._read(tracked.number)
+        confirmed = self._await_merge(tracked.number, tracked.head)
         if confirmed is None:
             return None
         if confirmed.state != "MERGED" or confirmed.head != tracked.head:
             self._halt("MERGE_UNCONFIRMED", pr=tracked.number, expected_head=tracked.head)
             return None
-        new_trunk = self._read_trunk()
+        new_trunk = self._await_trunk(tracked.number)
         if self._halted:
             return None
         if new_trunk == self._trunk_sha:
@@ -807,6 +810,42 @@ class MergeTrain:
             self._halt("AMBIGUOUS_STATE", trunk=self._trunk)
             return ""
         return sha
+
+    def _await_merge(self, number: int, head: str) -> PullRequest | None:
+        """Poll until the merge is visible.
+
+        A successful merge call is not proof: GitHub answers before the branch
+        index reflects it, so an immediate read still reports OPEN and the run
+        halts as unconfirmed after a real merge. Poll within the confirmation
+        budget instead, and give up only when the budget expires.
+        """
+        deadline = self._clock() + self._limits.confirm_seconds
+        pull = None
+        while True:
+            pull = self._read(number)
+            if pull is None:
+                return None
+            if pull.state == "MERGED" and pull.head == head:
+                return pull
+            if pull.state not in ("OPEN", "MERGED"):
+                return pull
+            if self._clock() >= deadline:
+                return pull
+            self._sleep(min(2.0, self._limits.poll_interval_s))
+
+    def _await_trunk(self, number: int) -> str:
+        """Poll until the trunk moves past the SHA recorded before the merge."""
+        deadline = self._clock() + self._limits.confirm_seconds
+        while True:
+            sha = self._read_trunk()
+            if self._halted:
+                return ""
+            if sha and sha != self._trunk_sha:
+                return sha
+            if self._clock() >= deadline:
+                self._halt("MERGE_UNCONFIRMED", pr=number, trunk_sha=sha)
+                return ""
+            self._sleep(min(2.0, self._limits.poll_interval_s))
 
     def _read(self, number: int) -> PullRequest | None:
         pull = self._call(lambda: self._client.pull(number), pr=number)
@@ -1179,6 +1218,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="wall-clock budget for the whole run (default 14400)")
     parser.add_argument("--max-merges", type=int, default=20,
                         help="hard cap on merges in one run (default 20)")
+    parser.add_argument("--confirm-seconds", type=float, default=180.0, metavar="SECONDS",
+                        help="budget for the merge to become visible before halting"),
     parser.add_argument("--poll-interval", type=float, default=15.0, metavar="SECONDS",
                         help="sleep between poll rounds (default 15)")
     parser.add_argument("--max-poll-rounds", type=int, default=5000,
@@ -1216,6 +1257,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             global_deadline_s=args.global_deadline,
             max_merges=args.max_merges,
             poll_interval_s=args.poll_interval,
+            confirm_seconds=args.confirm_seconds,
             max_poll_rounds=args.max_poll_rounds,
         )
         limits.validate()

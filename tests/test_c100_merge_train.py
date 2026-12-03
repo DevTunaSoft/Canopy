@@ -99,6 +99,7 @@ class FakeGitHub:
         self.pulls: dict[int, FakePull] = {}
         self.paths: dict[int, tuple[str, ...]] = {}
         self.reads: dict[int, int] = {}
+        self.merge_visibility_delay = 0
         self.sync_calls: list[tuple[int, str, str]] = []
         self.merge_calls: list[tuple[int, str]] = []
         self.paths_calls: list[int] = []
@@ -137,6 +138,13 @@ class FakeGitHub:
     def pull(self, number: int) -> PullRequest:
         pull = self.pulls[number]
         self.reads[number] = self.reads.get(number, 0) + 1
+        if (self.merge_visibility_delay and pull.state == "MERGED"
+                and self.reads[number] <= self.merge_visibility_delay):
+            return PullRequest(
+                number=pull.number, state="OPEN", draft=pull.draft, base=pull.base,
+                head=pull.head, head_ref=pull.head_ref, mergeable=pull.mergeable,
+                merge_state="clean",
+            )
         if self.on_pull is not None:
             self.on_pull(pull, self.reads[number])
         if pull.checks == "pending" and pull.pending_polls > 0:
@@ -192,6 +200,18 @@ class FakeGitHub:
         pull.checks = "pending"
         pull.pending_polls = pull.clean_after_polls
         return SyncResult("MERGED", pull.head)
+
+    def pull_with_lag(self, number: int) -> PullRequest:
+        """Return a pull whose merge is not yet visible, as GitHub briefly does."""
+        pull = self.pulls[number]
+        self.reads[number] = self.reads.get(number, 0) + 1
+        if pull.state == "MERGED" and self.reads[number] <= self.merge_visibility_delay:
+            return PullRequest(
+                number=pull.number, state="OPEN", draft=pull.draft, base=pull.base,
+                head=pull.head, head_ref=pull.head_ref, mergeable=pull.mergeable,
+                merge_state="clean",
+            )
+        return pull
 
     def merge(self, number: int, *, expected_head: str) -> MergeResult:
         pull = self.pulls[number]
@@ -592,6 +612,17 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(result.stop_reason, "MERGE_UNCONFIRMED")
         self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "MERGE_UNCONFIRMED")
         self.assertEqual(result.merged, [])
+
+    def test_merge_visible_after_replication_lag_is_confirmed(self):
+        fake = FakeGitHub()
+        fake.add(101)
+        fake.merge_visibility_delay = 3
+        harness = Harness(fake)
+        result, events = harness.run(101)
+
+        self.assertEqual(merged_numbers(result), [101])
+        self.assertEqual(harness.named(events, "pr_merged")[0]["pr"], 101)
+        self.assertNotEqual(result.stop_reason, "MERGE_UNCONFIRMED")
 
     def test_client_error_halts_without_merging(self):
         fake = FakeGitHub()

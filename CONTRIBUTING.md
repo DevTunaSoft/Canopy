@@ -21,7 +21,7 @@ Review perspectives worth covering:
   keyboard navigation, scaling and accessible focus.
 - **Architecture:** shared shell services, extensible versioned Shell Pack
   contracts, no duplicate compositors or background daemons.
-- **Desktop acceptance:** actual native Plasma VM or hardware tests (Mint only for legacy comparison) with safe
+- **Desktop acceptance:** actual native KDE Plasma 6/KWin VM or hardware tests with safe
   session selection, rollback, failure recovery and evidence.
 
 A review packet should include the exact commit SHA, linked issue and
@@ -31,9 +31,9 @@ Review packets can be shared with any reviewers the project works with;
 a report artifact is **not** a human reviewer signoff.
 
 ## PR lifecycle: DEVELOP → TEST → REVIEW → READY → INTEGRATE → VERIFY
-Use a draft PR while implementation or required evidence is incomplete; draft status is temporary, not a permanent hold. Pre-merge gates are exact-head verification, dependency/ancestry and conflict review, independent review, applicable checks, and any required owner approval for visual, high-risk security or release decisions. Promote verified drafts to ready and integrate eligible work; post-merge regression testing is required **after** the merge, not before it. There is no circular rule demanding a post-merge result to authorize that merge.
+Do not create draft PRs. Keep incomplete work in its owned branch and persistent task queue. Pre-merge gates are exact-head verification, dependency/ancestry and conflict review, independent review, applicable checks, and any required owner approval for visual, high-risk security or release decisions. Open a coherent PR only after required checks and independent review pass and the owner authorizes it. Post-integration regression testing is required after authorized integration.
 
-Routine independently verified engineering and authorized bounded GUI refinements integrate into the appropriate legacy or Plasma integration branch during migration; after the baseline gates pass, protected main becomes the development trunk under the master directive. Autonomous engineering review is **AGENT REVIEWED**, not human approval. Owner approval remains mandatory for final visual acceptance, substantial identity changes, high-risk security decisions and public releases; named holds #279/#151/#278 remain binding. Maximum eight engineering subagents plus Hermes, lower when host capacity requires.
+Routine independently verified engineering and authorized bounded GUI refinements integrate into the current Plasma 6/KWin integration branch; after the baseline gates pass, protected main becomes the development trunk under the master directive. Autonomous engineering review is **AGENT REVIEWED**, not human approval. Owner approval remains mandatory for final visual acceptance, substantial identity changes, high-risk security decisions and public releases; named holds #279/#151/#278 remain binding. Maximum eight Canopy engineering subagents plus Hermes, lower when host capacity requires.
 
 ## Branch and merge gates
 

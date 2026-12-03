@@ -28,7 +28,7 @@ No core file is read from or written to a real host by either path.
 - This is a **design and gate foundation**, not a production foundation
   selection. See the [LacOS vision](LACOS_VISION.md) and
   [Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md). The sibling research
-  artifact `docs/LACOS_KINOITE_VALIDATION.md` was open at authoring; PR #734 is
+  artifact `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/LACOS_KINOITE_VALIDATION.md` was open at authoring; PR #734 is
   now CLOSED UNMERGED (`state=closed`, `merged=false`, `merged_at=null`, head
   `bd67e7359908b56d53cb68acbb1fb9941b84cc11`; GitHub's non-null
   `merge_commit_sha` is precomputed, not a merge), and it was not merged at this

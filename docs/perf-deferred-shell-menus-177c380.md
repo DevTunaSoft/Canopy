@@ -45,7 +45,7 @@ any profiling traversal. The frame proxy is the `grabWindow()` PNG captured
 after the unchanged fixed 1 s self-test delay.
 
 Host: Windows 11 Pro, i5-1135G7, software raster only. **SYNTHETIC /
-WINDOWS-RUNTIME / offscreen** evidence: not a Linux Mint guest, not Xvfb, not
+WINDOWS-RUNTIME / offscreen** evidence: not a KDE Plasma 6/KWin guest, not Xvfb, not
 GPU/compositor, not owner visual approval, not release evidence. Wall-clock
 numbers are scoped context; the deterministic allocation deltas below anchor
 the claim.
@@ -88,7 +88,7 @@ still assert those strings across the two documents.
   or network/process activity.
 - Full suites at both worktrees on the final rebased tree: 3222 tests, `OK (skipped=43)`
   with no new FAIL/ERROR; logs in the artifacts below.
-- Screen-reader behaviour: **NOT_RUN** (no Mint guest, no accessibility bus).
+- Screen-reader behaviour: **NOT_RUN** (no KDE Plasma 6/KWin guest, no accessibility bus).
   Accessible names are unchanged text, and the deferred objects are created
   on the same menu-open path before any menu becomes visible.
 
@@ -97,7 +97,7 @@ still assert those strings across the two documents.
 - Measured: `engine.load()` wall time (scoped offscreen, SYNTHETIC host
   context), startup item/object counts, QML component counts, frame hashes,
   self-test exit codes, menu-open contract, timer count, full test suite.
-- NOT_RUN: Linux Mint PSS/CPU, 5-minute idle sampling, ETW context switches,
+- NOT_RUN: KDE Plasma 6/KWin PSS/CPU, 5-minute idle sampling, ETW context switches,
   GPU/compositor path, screen-reader announcement checks, owner visual
   approval, CI-on-guest acceptance.
 - No stability, security, accessibility or approved-visual trade-off: only

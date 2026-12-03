@@ -85,7 +85,7 @@ All artifact SHA-256 values are recomputed from on-disk bytes in
 
 Measured here: test counts, durations and log SHA-256s from local CPython
 runs on Windows 11 (`SYNTHETIC`). Deliberately not measured: shell-owned PSS,
-CPU, GPU, wakeups, compiled Qt render, real Mint session behavior and
+CPU, GPU, wakeups, compiled Qt render, real KDE Plasma 6/KWin session behavior and
 screen-reader behavior — all `NOT_RUN`. Full suite, Qt build and VM are
 `NOT_RUN` by directive scope. This is a bounded file-state decision path with
 no new service, no continuous work and no accessibility or approved-visual
@@ -95,6 +95,6 @@ change, so no stability, security, accessibility or visual tradeoff is made.
 
 This is a host-side persistence contract. It does not prove that a compiled
 Qt dock exposes pin/unpin controls, does not claim a real application
-restart, does not establish Linux Mint acceptance and does not alter the
+restart, does not establish KDE Plasma 6/KWin acceptance and does not alter the
 frozen visual identity. The compiled host adapter remains unwired at this
 pin; no PR, merge or CI promotion is claimed by this document.

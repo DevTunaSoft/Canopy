@@ -10,10 +10,10 @@ onto the eleven pinned keyboard steps.
 ## Scope and labels
 
 - `CI-scoped local offscreen`: real compiled Qt on this Windows host with
-  `QT_QPA_PLATFORM=offscreen`; **not** Linux Mint acceptance, not a compositor/session test.
+  `QT_QPA_PLATFORM=offscreen`; **not** KDE Plasma 6/KWin acceptance, not a compositor/session test.
 - `SYNTHETIC`: unit-test harness paths (mocked subprocess, fake binary) used for negative
   controls. They prove the adapter fails closed; they are not runtime evidence.
-- `NOT_RUN`: screen-reader output, real Mint keyboard dispatch, sustained idle PSS/CPU,
+- `NOT_RUN`: screen-reader output, real KDE Plasma 6/KWin keyboard dispatch, sustained idle PSS/CPU,
   owner visual approval. The gate rejects any report claiming otherwise.
 - The compiled markers prove launcher open/search/close, the wired Files keyboard
   bindings, dock activation intent without false focus, and successful offscreen captures.
@@ -64,7 +64,7 @@ Observed stdout: `VERDICT PASS`, exit code `0`.
 - `compiled_qt_offscreen.status`: `PASS`
 - `execution`: `compiled-binary-self-test`, `invocations`: `2`,
   `steps_verified`: `11`
-- `screen_reader`, `mint_acceptance`, `visual_owner_approval`: `NOT_RUN`
+- `screen_reader`, target-runtime acceptance, `visual_owner_approval`: `NOT_RUN`
 - Scope recorded by the gate: `compiled Qt offscreen self-test markers mapped to pinned keyboard steps; focus/name/width details from frozen source contracts`
 
 ### Step-to-marker mapping observed in this run
@@ -148,7 +148,7 @@ of its exact (LF) git blob. The cited digests below are therefore explicitly lab
 `sha256(CRLF-normalized worktree bytes)`; the authoritative raw git-blob SHA-256 is
 listed beside each one. Neither the cited values nor the PASS/NOT_RUN verdicts were
 changed, and no gate, tool, constant or workflow was modified. This is a provenance
-label only: it does not turn an offscreen run into Mint or visual acceptance.
+label only: it does not turn an offscreen run into KDE Plasma 6/KWin or visual acceptance.
 
 | citation site | target | cited `sha256(CRLF-normalized worktree bytes)` | authoritative raw git-blob SHA-256 |
 |---|---|---|---|
@@ -174,6 +174,6 @@ the file itself, so the annotation does not chase its own hash.
 
 ## What this does not prove
 
-No OS-level key dispatch, no screen reader, no Mint guest acceptance, no owner visual
+No OS-level key dispatch, no screen reader, no KDE Plasma 6/KWin guest acceptance, no owner visual
 approval, no sustained resource measurement. A green Python suite and this offscreen
 run do not authorize any merge into the integration branch.

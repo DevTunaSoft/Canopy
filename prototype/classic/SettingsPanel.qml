@@ -192,6 +192,7 @@ FocusScope {
     readonly property string overlayId: "settings"
     readonly property int escapePrecedence: 4
     property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
 
     Theme { id: focusTheme }
 
@@ -278,9 +279,9 @@ FocusScope {
 
     function watchSiblingOverlays() {
         var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (!quick || quick.canopySettingsFocusWatch === true)
+        if (!quick || siblingWatchConnected)
             return
-        quick.canopySettingsFocusWatch = true
+        siblingWatchConnected = true
         quick.openedChanged.connect(function() {
             if (quick.opened && settingsPanel.opened)
                 settingsPanel.dismissPanel()

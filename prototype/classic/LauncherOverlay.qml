@@ -165,6 +165,7 @@ FocusScope {
     readonly property string overlayId: "launcher"
     readonly property int escapePrecedence: 2
     property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
 
     Theme { id: focusTheme }
 
@@ -251,9 +252,9 @@ FocusScope {
 
     function watchSiblingOverlays() {
         var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (!quick || quick.canopyLauncherFocusWatch === true)
+        if (!quick || siblingWatchConnected)
             return
-        quick.canopyLauncherFocusWatch = true
+        siblingWatchConnected = true
         quick.openedChanged.connect(function() {
             if (quick.opened && launcher.opened)
                 launcher.dismissLauncher()

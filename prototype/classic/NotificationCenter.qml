@@ -191,6 +191,7 @@ FocusScope {
     readonly property string overlayId: "notifications"
     readonly property int escapePrecedence: 5
     property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
 
     Theme { id: focusTheme }
 
@@ -277,9 +278,9 @@ FocusScope {
 
     function watchSiblingOverlays() {
         var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (!quick || quick.canopyNotificationFocusWatch === true)
+        if (!quick || siblingWatchConnected)
             return
-        quick.canopyNotificationFocusWatch = true
+        siblingWatchConnected = true
         quick.openedChanged.connect(function() {
             if (quick.opened && notificationCenter.opened)
                 notificationCenter.dismissCenter()

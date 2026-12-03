@@ -76,6 +76,27 @@ cannot silently lose entries. The internal folder pictogram is original
 `assets/ui/folder-blue.svg`; it is a generic file-content symbol,
 **not a substitute for the exact user-approved Files dock PNG**.
 
+### "Open in file manager" availability
+
+The footer action is enabled only when a backend that the host can actually
+start exists. Two ordered sources are consulted, in this order:
+
+1. the host GIO bridge (`SystemAppLauncher`, fixed desktop-entry allowlist for
+   the exact `Files` dock label) — authoritative whenever it resolves an entry;
+2. `FileManagerBackend`, a Qt Core probe of a fixed, ordered program list
+   (`dolphin`, `nautilus`, `nemo`, `thunar`, `caja`, `pcmanfm-qt`, `pcmanfm`,
+   `spacefm`, `xdg-open`). Each name is resolved to an absolute path on `PATH`
+   and must be a real executable; relative and empty `PATH` entries are never
+   searched, so the working directory is never used.
+
+The probe starts no process and writes nothing; only an explicit user action
+spawns anything, and only the resolved absolute program with an empty argument
+list (or the process's own home directory for `xdg-open`) — never a path, URI,
+search text or other string from QML. When no backend exists the action stays
+disabled and the status label's accessible description names every probed
+program, so the refusal is diagnosable instead of a dead end. Launch refusal is
+never reported as success.
+
 ## Exact approved artwork integration (new)
 
 The old six-icon SVG Dock remains an **unapproved legacy test scene** when

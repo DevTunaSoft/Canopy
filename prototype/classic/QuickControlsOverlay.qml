@@ -21,6 +21,12 @@ FocusScope {
     // contract and adds bounded detail_kind/detail_value fields for real
     // volume and brightness observations. Absent by default: fail closed.
     property var hostState: null
+    // Optional read-only host status probe, the compiled mirror of
+    // canopy_features/quick_controls/host_status_provider.py. It uses the same
+    // view() contract and adds bounded detail kinds for the interface, audio
+    // card, battery percentage and session desktop. Absent by default: fail
+    // closed. Reading it never enables a control and never writes to the host.
+    property var hostStatus: null
     // Optional trusted host adapter exposing request(domain, action) -> bool.
     // Absent by default: direct controls must not pretend to work.
     property var actionBridge: null
@@ -99,22 +105,54 @@ FocusScope {
     // observation. Nothing here reads a second model, so a row can never say
     // "unknown" while its badge says UNAVAILABLE.
     function sentenceFor(state, domain) {
-        if (state === stateUnavailable)
+        var view = viewFor(domain)
+        if (state === stateUnavailable) {
+            // A trusted observation is still shown when the row's control is
+            // denied: the badge names what the control may do, and the
+            // disclosure line below names the exact bounded reason. With no
+            // observation the sentence stays that disclosure, never a guess.
+            if (view.observed === true)
+                return observedSentence(domain, view)
             return disclosureFor(domain)
+        }
         if (state === statePending)
             return "Pending — waiting for the host to report a status"
-        var view = viewFor(domain)
+        return observedSentence(domain, view)
+    }
+
+    // Bounded observation sentence. Only fixed labels and enumerated detail
+    // kinds contribute; a detail value outside its own bound is dropped
+    // instead of being rendered.
+    function observedSentence(domain, view) {
         var label = labelForStatus(view.status)
         if (typeof label !== "string" || label.length > 64)
             label = "Unknown — no host status"
         var kind = view.detail_kind
         var value = view.detail_value
+        if (kind === "audio_card" && typeof value === "string"
+                && /^[\x20-\x7e]{1,64}$/.test(value))
+            return "Sound card present · " + value
+        if (kind === "battery" && typeof value === "number"
+                && value >= 0 && value <= 100 && Math.floor(value) === value) {
+            if (view.status === "unknown")
+                return "Battery present · " + value + "%"
+            return label + " · " + value + "%"
+        }
         if ((kind === "volume" || kind === "brightness")
                 && typeof value === "number" && value >= 0 && value <= 100
                 && Math.floor(value) === value) {
             const prefix = kind === "volume" ? " · Volume " : " · Brightness "
             return label + prefix + value + "%"
         }
+        if (kind === "interface" && typeof value === "string"
+                && /^[A-Za-z0-9_.:-]{1,15}$/.test(value))
+            return label + " · " + value
+        if (kind === "desktop" && typeof value === "string"
+                && /^[A-Za-z0-9_.-]{1,32}$/.test(value))
+            return label + " · " + value
+        if (kind === "session_type" && typeof value === "string"
+                && /^[A-Za-z0-9_.:-]{1,16}$/.test(value))
+            return label + " · " + value
         return label
     }
 
@@ -131,18 +169,23 @@ FocusScope {
     function stateSummary() {
         var available = 0
         var pending = 0
+        var observed = 0
         for (var i = 0; i < domains.length; ++i) {
             var state = stateFor(domains[i])
             if (state === stateAvailable)
                 ++available
             else if (state === statePending)
                 ++pending
+            if (viewFor(domains[i]).observed === true)
+                ++observed
         }
         if (available === domainCount)
             return "All controls are available from the host"
         if (pending > 0)
             return "Waiting for the host · " + pending + " pending · "
                     + available + " available"
+        if (observed > 0)
+            return "Read-only host status · controls stay disabled"
         if (!adapterPresentFor(domains[0]) && !adapterPresentFor(domains[1])
                 && !adapterPresentFor(domains[2]) && !adapterPresentFor(domains[3]))
             return "Status comes from the host; unavailable controls stay disabled"
@@ -309,13 +352,31 @@ FocusScope {
                 || !trustedDecision(supplied.settings))
             return null
         var kind = supplied.detail_kind
-        if (kind !== undefined && kind !== "" && kind !== "volume"
-                && kind !== "brightness")
-            return null
         var value = supplied.detail_value
-        if (kind === "volume" || kind === "brightness") {
+        if (kind !== undefined && kind !== "" && kind !== "volume"
+                && kind !== "brightness" && kind !== "battery"
+                && kind !== "interface" && kind !== "audio_card"
+                && kind !== "desktop" && kind !== "session_type")
+            return null
+        if (kind === "volume" || kind === "brightness" || kind === "battery") {
             if (typeof value !== "number" || value < 0 || value > 100
                     || Math.floor(value) !== value)
+                return null
+        } else if (kind === "interface") {
+            if (typeof value !== "string"
+                    || !/^[A-Za-z0-9_.:-]{1,15}$/.test(value))
+                return null
+        } else if (kind === "audio_card") {
+            if (typeof value !== "string"
+                    || !/^[\x20-\x7e]{1,64}$/.test(value))
+                return null
+        } else if (kind === "desktop") {
+            if (typeof value !== "string"
+                    || !/^[A-Za-z0-9_.-]{1,32}$/.test(value))
+                return null
+        } else if (kind === "session_type") {
+            if (typeof value !== "string"
+                    || !/^[A-Za-z0-9_.:-]{1,16}$/.test(value))
                 return null
         }
         return supplied
@@ -327,6 +388,16 @@ FocusScope {
             supplied = trustedView(domain, canopyHostState)
         if (!supplied)
             supplied = trustedView(domain, controller)
+        // A registered probe that observed this domain is preferred over an
+        // adapter that has not answered. A delivered event observation still
+        // wins, and an unobserved probe never replaces a fallback view.
+        if (!supplied || supplied.observed !== true) {
+            var probe = trustedView(domain, hostStatus)
+            if (!probe && typeof canopyHostStatus !== "undefined")
+                probe = trustedView(domain, canopyHostStatus)
+            if (probe && (probe.observed === true || !supplied))
+                supplied = probe
+        }
         if (supplied)
             return supplied
         return fallbackView(domain)
@@ -337,7 +408,10 @@ FocusScope {
     // unchanged: the explicit host state wins, then the registered context
     // object, then the older fail-closed controller.
     function adapterPresentFor(domain) {
-        return trustedView(domain, hostState) !== null
+        return trustedView(domain, hostStatus) !== null
+                || (typeof canopyHostStatus !== "undefined"
+                    && trustedView(domain, canopyHostStatus) !== null)
+                || trustedView(domain, hostState) !== null
                 || (typeof canopyHostState !== "undefined"
                     && trustedView(domain, canopyHostState) !== null)
                 || trustedView(domain, controller) !== null
@@ -418,7 +492,19 @@ FocusScope {
                 : titleFor(domain) + " request refused by host"
     }
 
+    // Exactly one bounded probe per open, plus an explicit call to this
+    // function. There is no timer, no polling loop and no per-frame read.
+    function refreshHostStatus() {
+        var probe = hostStatus
+        if ((!probe || typeof probe.refresh !== "function")
+                && typeof canopyHostStatus !== "undefined")
+            probe = canopyHostStatus
+        if (probe && typeof probe.refresh === "function")
+            probe.refresh()
+    }
+
     function openControls() {
+        refreshHostStatus()
         opened = true
         selectionMessage = ""
         quickControls.forceActiveFocus()

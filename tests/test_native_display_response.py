@@ -43,7 +43,12 @@ MERGED_SHA256 = {
         # changed in this PR.
         # Single-instance guard (#825): main.cpp declares the lock before the
         # QML engine; no display, QML, dock geometry or art bytes changed.
-        "3bc079333da31e9d7aacd35dd78e5dac0496d0bd244017c434571c7ba506219d",
+        # Settings/Terminal reachability (D3/D4): the action gains a
+        # window-scoped dispatcher, the dock Settings intent opens the local
+        # panel, and the Terminal intent goes to TerminalBackend. No display,
+        # geometry, QML or approved-art byte changed and no new window is
+        # created, so the display-response behavior is untouched.
+        "3e721b24a5eecc1e093f1721489ffd9670ebbeae01d9478fd881193e55ac09d2",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -720,6 +720,14 @@ REVIEWED_LAUNCH_SITES = {
     ("FileManagerBackend.cpp", "startDetached("): 1,
     # Allowlist entry only (the reason text is composed from the same table).
     ("FileManagerBackend.cpp", "xdg-open"): 1,
+    # TerminalBackend.cpp: the ordered terminal probe, same shape as the
+    # file-manager one. "QProcess" is one include plus one detached spawn of an
+    # absolute terminal program resolved from the fixed twelve-name table; the
+    # argv list is empty and no caller string, dock label, QML property or URI
+    # can reach it. SystemAppLauncher.cpp keeps its two reviewed GIO sites and
+    # stays free of QProcess: the launcher never spawns.
+    ("TerminalBackend.cpp", "QProcess"): 2,
+    ("TerminalBackend.cpp", "startDetached("): 1,
 }
 
 

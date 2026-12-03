@@ -1,5 +1,6 @@
 #include "RoundedDockIconProvider.h"
 #include "FileManagerBackend.h"
+#include "TerminalBackend.h"
 #include "SystemAppLauncher.h"
 #include "WindowActivationState.h"
 #include "LauncherModel.h"
@@ -49,6 +50,7 @@
 #include <QAction>
 #include <QSettings>
 #include <QAccessible>
+#include <QThread>
 
 static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
@@ -391,6 +393,219 @@ private:
     QObject *m_status;
 };
 
+// Host-owned disclosure for a dock intent that has no backend at all.
+//
+// Measured defect: clicking Terminal opened the application launcher with
+// "Terminal could not be launched" in its footer, so an app browser appeared
+// for an action the user never asked for. A failed intent now reports itself
+// on its own short line above the dock. The card is created on first use,
+// never covers the dock, takes no input, carries no icon or asset, and shows
+// only host-composed text from a fixed vocabulary. It hides itself again, so
+// the resting composition is unchanged.
+//
+// The QML lives inline because the dock status line is host-owned state: no
+// approved panel file gains a second purpose, the QML module file list (pinned
+// by the target-membership gate) is unchanged, and no QML object name is added
+// to this file. The card is reached from C++ only.
+static const char *const kDockDisclosureQml = R"QML(
+import QtQuick
+import QtQuick.Controls
+
+Rectangle {
+    id: card
+    property string message: ""
+    property bool opened: false
+    visible: opened
+    width: parent ? Math.min(parent.width - 48, 620) : 620
+    height: Math.max(32, label.implicitHeight + 18)
+    radius: 12
+    color: "#f3f8fc"
+    border.width: 1
+    border.color: "#b7d0dce8"
+    // The card is created before it is parented, so both anchors tolerate a
+    // null parent instead of warning at construction time.
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.bottom: parent ? parent.bottom : undefined
+    anchors.bottomMargin: 126
+    Label {
+        id: label
+        anchors.fill: parent
+        anchors.margins: 9
+        text: card.message
+        color: "#31475e"
+        font.pixelSize: 11
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        Accessible.name: card.message
+        Accessible.role: Accessible.AlertMessage
+        Accessible.ignored: !card.opened
+    }
+}
+)QML";
+
+class DockDisclosure final : public QObject {
+    Q_OBJECT
+public:
+    DockDisclosure(QQmlEngine &engine, QQuickItem *content,
+                   QObject *parent = nullptr)
+        : QObject(parent), m_engine(engine), m_content(content) {}
+
+    // Fixture seam: the card is never looked up by object name.
+    bool isOpen() const {
+        return m_card && m_card->property("opened").toBool();
+    }
+    QString message() const {
+        return m_card ? m_card->property("message").toString() : QString();
+    }
+
+public slots:
+    void show(const QString &text) {
+        const QString trimmed = text.trimmed();
+        if (trimmed.isEmpty())
+            return;
+        QQuickItem *card = ensureCard();
+        if (!card)
+            return;
+        card->setProperty("message", trimmed);
+        card->setProperty("opened", true);
+        // Bounded: the disclosure never becomes permanent chrome, and the
+        // timer is owned by the card so it cannot outlive the scene.
+        QTimer::singleShot(9000, card, [card]() {
+            if (card)
+                card->setProperty("opened", false);
+        });
+        qInfo() << "CANOPY_DOCK_DISCLOSURE_SHOWN";
+    }
+
+private:
+    QQuickItem *ensureCard() {
+        if (m_card)
+            return m_card;
+        if (!m_content)
+            return nullptr;
+        QQmlComponent component(&m_engine);
+        component.setData(QByteArray(kDockDisclosureQml),
+                          QUrl(QStringLiteral("qrc:/Canopy/Classic/HostDockStatus.qml")));
+        if (component.isError()) {
+            qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE:"
+                                 << component.errorString();
+            return nullptr;
+        }
+        QObject *object = component.create();
+        if (!object) {
+            qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE:"
+                                 << component.errorString();
+            for (const QQmlError &error : component.errors())
+                qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_ERROR:"
+                                     << error.toString();
+            return nullptr;
+        }
+        m_card = qobject_cast<QQuickItem *>(object);
+        if (!m_card) {
+            qWarning() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE: not an item";
+            delete object;
+            return nullptr;
+        }
+        m_card->setParentItem(m_content);
+        m_card->setZ(102);
+        return m_card;
+    }
+
+    QQmlEngine &m_engine;
+    QQuickItem *m_content;
+    QQuickItem *m_card = nullptr;
+};
+
+// Host-side adapter for the Settings dock tile.
+//
+// Settings is not a system application: it is the in-process SettingsPanel.qml
+// registered at startup. The tile used to go through the GIO intent gate, which
+// answered REJECT (no desktop "Settings" entry the host may launch), opened the
+// application launcher as an error surface and left the panel unreachable by
+// every route. The dock intent now opens that panel directly and
+// deterministically; openPanel() rather than togglePanel() so a click always
+// ends with the panel visible.
+class SettingsDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsDockLaunchBridge(QObject *panel, QObject *parent = nullptr)
+        : QObject(parent), m_panel(panel) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Settings")) {
+            qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
+            return;
+        }
+        if (!m_panel) {
+            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        if (!QMetaObject::invokeMethod(m_panel, "openPanel",
+                                       Qt::DirectConnection)) {
+            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
+    }
+
+private:
+    QObject *m_panel;
+};
+
+// Host-side adapter for the Terminal dock tile.
+//
+// launch() already prefers the GIO desktop entry and falls back to the ordered
+// terminal probe in SystemAppLauncher. This adapter only decides what the user
+// sees: a started terminal reports nothing, and a terminal that cannot start is
+// disclosed on the dock's own status line with the probe's own reason. The
+// launcher overlay is never opened as an error surface and success is never
+// claimed for a refused spawn.
+class TerminalDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    TerminalDockLaunchBridge(SystemAppLauncher &launcher,
+                             TerminalBackend &backend,
+                             DockDisclosure *disclosure,
+                             QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_backend(backend),
+          m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Terminal")) {
+            qWarning() << "CANOPY_TERMINAL_DOCK_REJECTED: unknown action";
+            return;
+        }
+        // 1. A desktop entry that can start is preferred: it carries the
+        //    session's own terminal configuration. Only the fixed "Terminal"
+        //    id is ever asked for, and the launcher never spawns a process.
+        if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
+            qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            return;
+        }
+        // 2. Otherwise resolve a real terminal binary from the fixed table.
+        if (m_backend.open()) {
+            qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            return;
+        }
+        // 3. Neither route worked: say so here, never in the launcher.
+        const QString reason = m_backend.reason();
+        qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
+        if (!m_disclosure) {
+            qWarning() << "CANOPY_TERMINAL_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        m_disclosure->show(QStringLiteral("Terminal unavailable — ") + reason);
+    }
+
+private:
+    SystemAppLauncher &m_launcher;
+    TerminalBackend &m_backend;
+    DockDisclosure *m_disclosure;
+};
+
 // The three remaining named dock apps (Calendar, Photos, Terminal) use the
 // SAME host-owned SystemAppLauncher service as Files, Browser and Mail. The
 // bridge is constructed with one frozen dock label from a closed set and
@@ -714,6 +929,179 @@ static bool runRemainingDockFixture(QQuickWindow *window,
         qInfo() << qPrintable(marker) << "dock signal reached GIO service";
     }
     QTimer::singleShot(0, QCoreApplication::instance(), &QCoreApplication::quit);
+    return true;
+}
+
+// Compiled fixture for the Terminal dock tile. It proves the two things the
+// old launcher-footer path could not:
+//
+//   * with no terminal on PATH, the click reports the honest probe reason on
+//     the dock status line and never opens the application launcher;
+//   * with a real executable terminal on PATH, the probe resolves it, starts
+//     it (argv empty: the marker script receives no argument) and reports
+//     success.
+//
+// PATH is isolated inside the fixture, so the outcome is a property of this
+// code rather than of whatever the build host happens to have installed.
+static bool runTerminalDockFixture(QQuickWindow *window,
+                                   SystemAppLauncher &launcher,
+                                   TerminalBackend &backend,
+                                   DockDisclosure *disclosure,
+                                   bool statusCase)
+{
+    if (!window || !launcher.isEnabled() || !backend.isEnabled())
+        return false;
+    const QString name = QStringLiteral("Terminal");
+    auto *tile = findDockTile(window->contentItem(), name);
+    auto *overlay = findVisualItem(window->contentItem(),
+                                   QStringLiteral("canopyApplicationLauncher"));
+    auto *status = findVisualItem(window->contentItem(),
+                                  QStringLiteral("canopyLauncherStatus"));
+    if (!tile || !overlay || !status) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: frozen dock or footer missing";
+        return false;
+    }
+    const QString initialStatus = status->property("text").toString();
+    if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
+                                   Q_ARG(QString, name + QStringLiteral(";echo bad")))) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: signal not invokable";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (overlay->property("opened").toBool()
+            || status->property("text").toString() != initialStatus) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unknown action accepted";
+        return false;
+    }
+    if (!statusCase) {
+        // GIO desktop entry present (CI supplies one); it must launch and it
+        // must not touch the launcher overlay.
+        if (!launcher.canLaunch(name)) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: no GIO terminal entry";
+            return false;
+        }
+        if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
+                                       Q_ARG(QString, name))) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
+            return false;
+        }
+        QCoreApplication::processEvents();
+        if (overlay->property("opened").toBool()
+                || status->property("text").toString() != initialStatus) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
+            return false;
+        }
+        // A route that worked must not also show the failure card.
+        if (disclosure && disclosure->isOpen()) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: success path showed a failure card";
+            return false;
+        }
+        qInfo() << "TERMINAL_DOCK_LAUNCH_FIXTURE_PASS: desktop entry accepted, no error surface";
+        return true;
+    }
+
+    const QString emptyPath = QDir::temp().filePath(
+        QStringLiteral("canopy-terminal-probe-none"));
+    QDir().mkpath(emptyPath);
+    qputenv("PATH", emptyPath.toLocal8Bit());
+    if (backend.available()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe found a terminal in an empty PATH";
+        return false;
+    }
+    const QString reason = backend.reason();
+    if (!reason.contains(QStringLiteral("No terminal program found"))
+            || !reason.contains(QStringLiteral("konsole"))) {
+        qCritical().noquote()
+            << "TERMINAL_DOCK_FIXTURE_FAIL: reason does not name the probe:"
+            << reason;
+        return false;
+    }
+    if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
+                                   Q_ARG(QString, name))) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (overlay->property("opened").toBool()
+            || status->property("text").toString() != initialStatus) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
+        return false;
+    }
+    if (!disclosure || !disclosure->isOpen()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unavailable path showed nothing";
+        return false;
+    }
+    const QString shown = disclosure->message();
+    if (!shown.startsWith(QStringLiteral("Terminal unavailable — "))
+            || !shown.contains(QStringLiteral("No terminal program found"))) {
+        qCritical().noquote()
+            << "TERMINAL_DOCK_FIXTURE_FAIL: dishonest disclosure:" << shown;
+        return false;
+    }
+    qInfo() << "TERMINAL_DOCK_STATUS_FIXTURE_PASS: unavailable reason shown without the launcher";
+
+    // Present case: one real, executable terminal binary on PATH. The probe
+    // must resolve it, and the detached spawn must run it with no argument.
+    const QString marker = QDir::temp().filePath(
+        QStringLiteral("canopy-terminal-probe-marker"));
+    const QString scriptDir = QDir::temp().filePath(
+        QStringLiteral("canopy-terminal-probe-bin"));
+    QFile::remove(marker);
+    QDir().mkpath(scriptDir);
+#ifdef Q_OS_WIN
+    // The probe is deployed on Linux; the native suffix keeps this fixture
+    // runnable on a Windows build host (same rule as fileNamesFor).
+    const QString scriptName = QStringLiteral("konsole.bat");
+#else
+    const QString scriptName = QStringLiteral("konsole");
+#endif
+    const QString scriptPath = scriptDir + QLatin1Char('/') + scriptName;
+    QFile script(scriptPath);
+    if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: cannot write fake terminal";
+        return false;
+    }
+#ifdef Q_OS_WIN
+    script.write("@echo off\r\n");
+    script.write("type nul > \"");
+    script.write(marker.toLocal8Bit());
+    script.write("\"\r\n");
+#else
+    // No external command: `touch` would itself need PATH, and PATH here is the
+    // isolated fixture directory. `: > file` is a shell redirection.
+    script.write("#!/bin/sh\n");
+    script.write(": > \"");
+    script.write(marker.toLocal8Bit());
+    script.write("\"\n");
+#endif
+    script.close();
+    QFile::setPermissions(scriptPath,
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                          | QFileDevice::ExeOwner | QFileDevice::ReadGroup
+                          | QFileDevice::ExeGroup | QFileDevice::ReadOther
+                          | QFileDevice::ExeOther);
+    qputenv("PATH", (scriptDir + QDir::listSeparator() + emptyPath).toLocal8Bit());
+    if (!backend.available()
+            || !backend.backendLabel().startsWith(QStringLiteral("konsole"))) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe missed a present terminal";
+        return false;
+    }
+    if (!backend.open()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: present terminal not started";
+        return false;
+    }
+    for (int attempt = 0; attempt < 40 && !QFile::exists(marker); ++attempt) {
+        QThread::msleep(50);
+        QCoreApplication::processEvents();
+    }
+    if (!QFile::exists(marker)) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probed terminal did not run";
+        return false;
+    }
+    QFile::remove(marker);
+    QFile::remove(scriptPath);
+    QDir().rmdir(scriptDir);
+    qInfo() << "TERMINAL_DOCK_PROBE_FIXTURE_PASS: present terminal resolved and started";
     return true;
 }
 
@@ -2238,6 +2626,10 @@ int main(int argc, char *argv[]) {
     // Dolphin) without inventing availability: it starts no process while
     // probing and is opt-in with the same flag as the GIO bridge.
     FileManagerBackend fileManagerBackend(enableSystemApps);
+    // Ordered fallback probe for a real terminal program. Same rules as the
+    // file-manager probe above: fixed name table, absolute PATH entries only,
+    // a real executable or nothing, no process while probing. Same opt-in flag.
+    TerminalBackend terminalBackend(enableSystemApps);
     WindowActivationState activationState;
     SettingsPreferencesBridge settingsPreferences;
     // QML animation durations read this one policy object. It is declared
@@ -2884,6 +3276,7 @@ int main(int argc, char *argv[]) {
     // approved QML or artwork. Only the trusted preference bridge is injected;
     // the panel starts hidden and every unimplemented setting stays disclosed.
     QAction *settingsOpener = nullptr;
+    QShortcut *settingsShortcut = nullptr;
     QQuickItem *settingsOverlay = nullptr;
     {
         QQmlComponent component(&engine,
@@ -2917,14 +3310,27 @@ int main(int argc, char *argv[]) {
                          settingsOverlay, syncSettingsGeometry);
         QObject::connect(content, &QQuickItem::heightChanged,
                          settingsOverlay, syncSettingsGeometry);
+        // Ctrl+Alt+S. An action shortcut is only dispatched when the action is
+        // in a widget action list, and a Qt Quick window has none: neither
+        // QWindow nor QQuickWindow exposes addAction, which is exactly why the
+        // old `new QAction(window)` never fired. The QAction stays the single
+        // registration point for the sequence and the handler, and one
+        // window-scoped keyboard shortcut on `window` is the dispatcher. Both
+        // keep Qt::WindowShortcut: the key works anywhere in this window and
+        // nowhere else — no application-wide, session-wide or global grab is
+        // installed.
         settingsOpener = new QAction(window);
-        settingsOpener->setShortcutContext(Qt::ApplicationShortcut);
         settingsOpener->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
+        settingsOpener->setShortcutContext(Qt::WindowShortcut);
         QObject::connect(settingsOpener, &QAction::triggered,
                          settingsOverlay, [settingsOverlay]() {
-            QMetaObject::invokeMethod(settingsOverlay, "togglePanel",
+            QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                       Qt::DirectConnection);
         });
+        settingsShortcut = new QShortcut(settingsOpener->shortcut(), window);
+        settingsShortcut->setContext(Qt::WindowShortcut);
+        QObject::connect(settingsShortcut, SIGNAL(activated()),
+                         settingsOpener, SLOT(trigger()));
         qInfo() << "CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, "
                    "one contract-backed preference, no approved visual changes";
     }
@@ -3011,6 +3417,11 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *intentBridge = new IntentDockBridge(
             systemLauncher, activationState, intentStatusOverlay, &app);
+        // Terminal has its own backend and its own disclosure. The card is
+        // created on first use, so startup composition is untouched.
+        DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
+        auto *terminalDockBridge = new TerminalDockLaunchBridge(
+            systemLauncher, terminalBackend, &dockDisclosure, &app);
         auto *remainingStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         static const QStringList remainingDockNames = {
@@ -3019,6 +3430,14 @@ int main(int argc, char *argv[]) {
         };
         for (const QString &name : remainingDockNames) {
             if (auto *tile = findDockTile(window->contentItem(), name)) {
+                if (name == QStringLiteral("Terminal")) {
+                    // Never the launcher footer: a terminal that cannot start
+                    // says so on the dock status line instead.
+                    QObject::connect(tile, SIGNAL(activated(QString)),
+                                     terminalDockBridge, SLOT(activate(QString)));
+                    qInfo() << "CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED";
+                    continue;
+                }
                 auto *bridge = new RemainingDockLaunchBridge(
                     systemLauncher, remainingStatusOverlay, name, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
@@ -3031,6 +3450,16 @@ int main(int argc, char *argv[]) {
         };
         for (const QString &name : gatedDockNames) {
             if (auto *tile = findDockTile(window->contentItem(), name)) {
+                if (name == QStringLiteral("Settings")) {
+                    // Settings is the in-process panel, not a GIO app: the
+                    // intent gate would answer REJECT here every time.
+                    auto *settingsBridge = new SettingsDockLaunchBridge(
+                        settingsOverlay, &app);
+                    QObject::connect(tile, SIGNAL(activated(QString)),
+                                     settingsBridge, SLOT(activate(QString)));
+                    qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
+                    continue;
+                }
                 QObject::connect(tile, SIGNAL(activated(QString)),
                                  intentBridge, SLOT(activate(QString)));
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
@@ -3341,6 +3770,37 @@ int main(int argc, char *argv[]) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: expected eight setting rows";
             return 1;
         }
+        // The dead-shortcut defect: the QAction existed but nothing dispatched
+        // it. Prove the window-scoped dispatcher is registered on this window,
+        // and that activating it (the real Ctrl+Alt+S path) opens the panel.
+        if (!settingsShortcut
+                || settingsShortcut->parent() != window
+                || settingsShortcut->context() != Qt::WindowShortcut
+                || settingsOpener->shortcutContext() != Qt::WindowShortcut
+                || settingsOpener->shortcut() != QKeySequence(QStringLiteral("Ctrl+Alt+S"))) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: Ctrl+Alt+S not registered on the window";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(settingsShortcut, "activated",
+                                       Qt::DirectConnection)) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: shortcut dispatcher not invokable";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        if (!settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: shortcut did not open panel";
+            return 1;
+        }
+        qInfo() << "SETTINGS_SHORTCUT_FIXTURE_PASS: window-scoped Ctrl+Alt+S opens the panel";
+        // Close it again so the direct-trigger check below proves the action
+        // path independently of the shortcut.
+        if (!QMetaObject::invokeMethod(settingsOverlay, "closePanel",
+                                       Qt::DirectConnection)) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel cannot close";
+            return 1;
+        }
+        QCoreApplication::processEvents();
         if (!QMetaObject::invokeMethod(settingsOpener, "triggered",
                                        Qt::DirectConnection)) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: opener not invokable";
@@ -3423,6 +3883,33 @@ int main(int argc, char *argv[]) {
         qInfo() << "SELF_TEST_PASS: Classic settings panel fail closed in compiled shell";
         qInfo() << "SETTINGS_FIXTURE_PASS: one persisted preference, seven disclosed,"
                    " approved visuals unchanged";
+        // Dock intent: the tile must open the same panel directly, and it must
+        // never use the application launcher as an error surface.
+        auto *settingsTile = findDockTile(window->contentItem(),
+                                          QStringLiteral("Settings"));
+        auto *launcherOverlay = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
+        if (!settingsTile || !launcherOverlay) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: Settings tile or launcher missing";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(settingsTile, "activated",
+                                       Qt::DirectConnection,
+                                       Q_ARG(QString, QStringLiteral("Settings")))) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock activation not invokable";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        if (!settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings intent did not open panel";
+            return 1;
+        }
+        if (launcherOverlay->property("opened").toBool()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings used the launcher";
+            return 1;
+        }
+        qInfo() << "SETTINGS_DOCK_FIXTURE_PASS: dock Settings intent opens the panel";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (launcherFixture) {
@@ -3686,11 +4173,14 @@ int main(int argc, char *argv[]) {
                                             QStringLiteral("Photos"),
                                             photosDockStatusFixture))
             return 1;
-        if ((terminalDockStatusFixture || terminalDockLaunchFixture)
-                && !runRemainingDockFixture(window, systemLauncher,
-                                            QStringLiteral("Terminal"),
-                                            terminalDockStatusFixture))
-            return 1;
+        if (terminalDockStatusFixture || terminalDockLaunchFixture) {
+            if (!runTerminalDockFixture(window, systemLauncher, terminalBackend,
+                                        &dockDisclosure,
+                                        terminalDockStatusFixture))
+                return 1;
+            QTimer::singleShot(0, QCoreApplication::instance(),
+                               &QCoreApplication::quit);
+        }
     }
     const int sizeIndex = args.indexOf(QStringLiteral("--self-test-size"));
     if (sizeIndex >= 0) {

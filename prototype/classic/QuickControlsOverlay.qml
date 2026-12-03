@@ -716,8 +716,6 @@ FocusScope {
         }
         closeShellMenus()
         // Capture the opener before taking focus, so the handoff has a target.
-        // Capture the opener before this panel takes focus: after
-        // forceActiveFocus() the "previous" item would be this FocusScope.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()

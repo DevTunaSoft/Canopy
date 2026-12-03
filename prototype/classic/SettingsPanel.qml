@@ -357,9 +357,6 @@ FocusScope {
         return null
     }
 
-    // The dock tile that receives focus after an overlay closes. A tile is a
-    // Button, so the handoff is visible as its focus ring, not only as a log
-    // line. Returns null when the dock is absent (fail closed to the window).
     // True when item lives inside the dock, so the handoff can focus the tile
     // the user came from instead of an arbitrary one.
     function dockContains(item) {
@@ -372,6 +369,9 @@ FocusScope {
         return false
     }
 
+    // The dock tile that receives focus after an overlay closes. A tile is a
+    // Button, so the handoff is visible as its focus ring, not only as a log
+    // line. Returns null when the dock is absent (fail closed to the window).
     function dockTile() {
         var dock = findOverlayItem(overlayHost(), "canopyDock")
         if (!dock)
@@ -390,17 +390,6 @@ FocusScope {
             return null
         }
         return firstTile(dock)
-    }
-
-    // A peer's rank is read from the number the host injected into it, so no
-    // second numeric rank lives in this file to drift out of the order.
-    function priorityOf(id) {
-        if (id === overlayId)
-            return escapePrecedence
-        var item = overlayItem(id)
-        if (item && typeof item.escapePrecedence === "number")
-            return item.escapePrecedence
-        return 1000
     }
 
     function closeUnownedOverlays() {
@@ -474,9 +463,6 @@ FocusScope {
             stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
-        // Capture the opener before this panel takes focus: after
-        // forceActiveFocus() the "previous" item would be this FocusScope and
-        // the handoff would have nowhere to go.
         // Capture the opener before this panel takes focus: after
         // forceActiveFocus() the "previous" item would be this FocusScope.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null

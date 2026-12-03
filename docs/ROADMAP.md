@@ -112,7 +112,7 @@ The first concrete step of the Rust lane, now started.
 Done so far:
 - #853 adds the `rust/` workspace and `canopy-core`, a std-only crate with
   `uri_gate` and `path_jail`, a pinned toolchain (1.100.1), and `rust.yml`
-  running `cargo test`, `fmt` and `clippy` with `--locked`.
+  running `cargo fmt --check`, `clippy` and `cargo test` with `--locked`.
 - Parity is pinned by a 191-row URI matrix, a path-jail contract and a no-panic
   corpus; deliberate divergences are named in `rust/README.md`.
 

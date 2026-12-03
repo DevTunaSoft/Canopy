@@ -2,7 +2,7 @@
   "label": "SYNTHETIC",
   "task": "M3 Shell Pack initial eight library",
   "base_sha": "07054f3ca9da2d523285a16d3987885afa0c609a",
-  "head_sha": "e3e03a8720e0638c7459ab779c56b7ea4b77f799",
+  "head_sha": "c52b2d646fb848ec990152964bd5cbf29220a3f1",
   "initial_pack_ids": [
     "org.canopy.classic",
     "org.canopy.modern",
@@ -300,11 +300,7 @@
     "owned_paths_and_classic_preserved": {
       "status": "PASS",
       "detail": {
-        "changed_paths": [
-          "scratch/native_modern_pack/classic_preservation.json",
-          "scratch/native_modern_pack/verify_native_modern_pack.py",
-          "tests/test_native_shell_packs_catalog.py"
-        ],
+        "changed_paths": [],
         "classic_paths_changed": 0,
         "classic_diff": "EMPTY",
         "base_sha": "07054f3ca9da2d523285a16d3987885afa0c609a"

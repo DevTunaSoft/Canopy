@@ -101,7 +101,7 @@ was run.
 
 - Measured: `SYNTHETIC` Python source gates plus strict `qmllint`. No timing
   or sustained idle measurement is claimed as a performance win.
-- `NOT_RUN`: real-Mint idle PSS/CPU, compositor wakeups and power draw.
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups and power draw.
 - Screen-reader behavior (`screen-reader`): `NOT_RUN`. The accessibility lines
   and announcement blocks are byte-identical; the new code emits no UI,
   announcement or accessibility metadata of its own.
@@ -114,7 +114,7 @@ was run.
 
 This proves QML-side consumption and validation of the already-registered host
 bridges. It does not prove compiled binary behavior, real NetworkManager /
-PulseAudio / UPower readings, or Linux Mint acceptance; those need a Qt build
+PulseAudio / UPower readings, or KDE Plasma 6/KWin acceptance; those need a Qt build
 and a real session, which are deliberately out of this task's scope.
 
 Native audio/network/power probing or privileged control would require owner

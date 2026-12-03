@@ -1,4 +1,8 @@
-> **Scope notice (2026-11-27):** The [master owner directive](MASTER_OWNER_DIRECTIVE.md) controls current work. Preserve approved design, original assets and visual acceptance requirements below; historical runtime evidence and old integration directions are legacy-scoped. Native Plasma implementation must produce its own actual screenshot, runtime and resource evidence. Named holds remain binding.
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document records a superseded desktop target, old acceptance criteria, and/or point-in-time evidence. It is retained for historical traceability only. Do not use it for implementation, architecture, testing, packaging, compatibility, acceptance, deployment, or agent assignments. The active target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
+> **Scope notice (2026-11-27):** The [master owner directive](../../MASTER_OWNER_DIRECTIVE.md) controls current work. Preserve approved design, original assets and visual acceptance requirements below; historical runtime evidence and old integration directions are legacy-scoped. Native Plasma implementation must produce its own actual screenshot, runtime and resource evidence. Named holds remain binding.
 
 ## FINAL VERIFIED EVIDENCE PIN — suite run at `20fb694f2b4a0ea44e2f3032f316ac8c7e65a23a`
 

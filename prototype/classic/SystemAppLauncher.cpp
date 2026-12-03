@@ -8,6 +8,7 @@
 #endif
 
 #include "SystemAppLauncher.h"
+#include "SafeUriOpen.h"
 
 #include <QHash>
 #include <QDebug>
@@ -117,6 +118,58 @@ bool SystemAppLauncher::launch(const QString &dockName) const {
     return false;
 #else
     Q_UNUSED(dockName);
+    return false;
+#endif
+}
+
+bool SystemAppLauncher::launchUri(const QString &dockName, const QString &uri) const {
+#ifdef CANOPY_HAVE_GIO
+    if (!m_enabled)
+        return false;
+    // Gate first: refusals log only the stable reason code, never the URI text.
+    const SafeUriOpen::Decision decision = SafeUriOpen::validate(uri);
+    if (!decision.allowed) {
+        qWarning() << "CANOPY_URI_OPEN_REJECTED:" << decision.reason;
+        return false;
+    }
+    const QStringList choices = candidatesFor(dockName);
+    if (choices.isEmpty()) {
+        qWarning() << "CANOPY_APP_LAUNCH_REJECTED: unknown dock action";
+        return false;
+    }
+    for (const QString &id : choices) {
+        const QByteArray appId = id.toUtf8();
+        GDesktopAppInfo *info = g_desktop_app_info_new(appId.constData());
+        if (!info)
+            continue;
+        if (!g_app_info_should_show(G_APP_INFO(info))) {
+            g_object_unref(info);
+            continue;
+        }
+        // One-element URI list: GIO receives the validated string as data, not
+        // as a command line, so nothing is shell-interpreted.
+        const QByteArray target = decision.normalized.toUtf8();
+        GList *uris = g_list_append(nullptr, g_strdup(target.constData()));
+        GError *error = nullptr;
+        const gboolean started = g_app_info_launch_uris(
+            G_APP_INFO(info), uris, nullptr, &error);
+        g_list_free_full(uris, g_free);
+        if (error)
+            g_error_free(error);  // Do not expose paths, URIs or command lines.
+        g_object_unref(info);
+        if (started) {
+            qInfo() << "CANOPY_URI_OPEN_REQUESTED:" << dockName << decision.scheme;
+            return true;
+        }
+        // Same policy as launch(): never fall through to a different app.
+        qWarning() << "CANOPY_URI_OPEN_FAILED:" << dockName;
+        return false;
+    }
+    qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
+    return false;
+#else
+    Q_UNUSED(dockName);
+    Q_UNUSED(uri);
     return false;
 #endif
 }

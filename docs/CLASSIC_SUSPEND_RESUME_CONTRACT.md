@@ -62,7 +62,7 @@ topic, payload field or protocol version of its own.
 
 ## Non-claims
 
-`NOT_RUN`: real suspend/resume, real lock/unlock, Mint guest acceptance,
+`NOT_RUN`: real suspend/resume, real lock/unlock, KDE Plasma 6/KWin guest acceptance,
 compiled Qt behavior, screen-reader announcements, visual approval and release
 readiness. Availability here means "a presentation may offer the operation";
 it is not permission to perform it and is not evidence of a working desktop.

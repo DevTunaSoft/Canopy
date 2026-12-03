@@ -18,6 +18,11 @@ class UnsafeXdgPath(ValueError):
     """Raised when a target is not a safe user-level XDG path."""
 
 
+# Same bound the native file-open and working-directory policies use. Refuse
+# longer paths rather than truncating them: a truncated path is a different
+# path, so truncation would validate something the caller never asked for.
+MAX_PATH_CHARS = 4096
+
 # XDG Base Directory spec: env var -> path relative to home when unset.
 _BASES = {
     "data": ("XDG_DATA_HOME", (".local", "share")),
@@ -53,6 +58,8 @@ def _path_text(value, message):
         raise UnsafeXdgPath(message)
     if "\x00" in text:
         raise UnsafeXdgPath("path contains a null byte")
+    if len(text) > MAX_PATH_CHARS:
+        raise UnsafeXdgPath("path too long")
     return text
 
 

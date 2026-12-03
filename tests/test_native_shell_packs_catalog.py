@@ -5,6 +5,7 @@ one-host shared-core ownership and the synthetic switch ledger are checked
 without loading QML or touching a desktop session.
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,15 @@ from tools.check_shell_pack import (
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "tools" / "shell_packs"
-BASE = "ec910d7a"
+TRUNK_REF = "origin/integration/canopy-plasma6-20261127"
+# Paths whose bytes must never move for an initial-catalog change. Classic
+# keeps its approved identity, artwork and settings surface untouched.
+PROTECTED_PATHS = (
+    "prototype/classic",
+    "docs/CLASSIC*",
+    "canopy_features/settings/persisted_preferences.py",
+)
+
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
     "http://", "https://", "dbus", "daemon",
@@ -32,6 +41,45 @@ QML_HOOKS = (
     "Timer", "NetworkRequest", "createQmlObject", "Process", "DBus",
     "Qt.createComponent", "WebSocket",
 )
+
+
+def _git(*args, check=True):
+    """Run git with an argv list against this checkout and return the result."""
+    result = subprocess.run(
+        ["git", *args], cwd=str(ROOT), capture_output=True, text=True,
+        timeout=60, shell=False,
+    )
+    if check and result.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
+    return result
+
+
+def fork_point():
+    """Return the commit this change's own delta is measured from.
+
+    A pinned base SHA is wrong the moment the base branch advances: the diff
+    then reports the base's newer commits as work done here. The anchor is
+    therefore resolved at runtime -- the merge-base with the PR base branch
+    when that ref is fetched, otherwise the first parent of a merge head
+    (what both a GitHub merge ref and an integration merge are).
+    """
+    candidates = []
+    base_ref = os.environ.get("GITHUB_BASE_REF")
+    if base_ref:
+        candidates.append(f"origin/{base_ref}")
+    candidates.append(TRUNK_REF)
+    for ref in candidates:
+        found = _git("merge-base", "HEAD", ref, check=False)
+        if found.returncode == 0 and found.stdout.strip():
+            return found.stdout.strip()
+    parents = _git("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    if len(parents) >= 2:
+        return parents[0]
+    raise AssertionError(
+        "cannot resolve the base commit for the classic-preservation diff: "
+        f"fetch the PR base branch (git fetch origin "
+        f"{TRUNK_REF.split('/', 1)[1]}) or run on the merge ref"
+    )
 
 
 def definition(**overrides):
@@ -207,6 +255,13 @@ class InitialShellPackCatalogTests(unittest.TestCase):
             with self.assertRaises(m.ShellPackManifestError):
                 case()
 
+    def test_fork_point_anchors_on_a_real_ancestor(self):
+        base = fork_point()
+        self.assertEqual(len(base), 40)
+        self.assertTrue(all(char in "0123456789abcdef" for char in base))
+        ancestor = _git("merge-base", "--is-ancestor", base, "HEAD", check=False)
+        self.assertEqual(ancestor.returncode, 0, base)
+
     def test_classic_identity_binding_unchanged(self):
         classic = m.inventory_snapshot().get(m.CLASSIC_BUILTIN_ID)
         self.assertIsNotNone(classic)
@@ -224,21 +279,20 @@ class InitialShellPackCatalogTests(unittest.TestCase):
                 for token in ("alpine", "wallpaper", "tux",
                               "prototype/classic", "persisted_preferences"):
                     self.assertNotIn(token, text, (name, rel, token))
-        # Historical diff is supporting evidence only: shallow CI checkouts
-        # may not carry the base commit, so absence degrades to source checks.
-        probe = subprocess.run(
-            ["git", "cat-file", "-e", BASE + "^{commit}"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=60,
+        # Historical diff is the real gate: it proves this change did not move
+        # a protected classic path. The anchor is the runtime fork point, never
+        # a pinned SHA, so newer base-branch commits are not attributed here.
+        base = fork_point()
+        head = _git("rev-parse", "HEAD").stdout.strip()
+        self.assertNotEqual(
+            base, head,
+            "fork point collapsed onto HEAD; the protected-path diff would be "
+            "vacuous instead of proving the change",
         )
-        if probe.returncode == 0:
-            changed = subprocess.run(
-                ["git", "diff", "--name-only", BASE, "HEAD", "--",
-                 "prototype/classic", "docs/CLASSIC*",
-                 "canopy_features/settings/persisted_preferences.py"],
-                cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(changed.returncode, 0, changed.stderr)
-            self.assertEqual(changed.stdout.strip(), "")
+        changed = _git("diff", "--name-only", base, head, "--", *PROTECTED_PATHS)
+        self.assertEqual(changed.stdout.strip(), "", (
+            "protected classic paths changed by this branch:\n" + changed.stdout
+        ))
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ asset access. Every result is SYNTHETIC; native/live switching is NOT_RUN.
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -28,7 +29,7 @@ from tools.check_shell_pack import (  # noqa: E402
 CATALOG = ROOT / "tools" / "shell_packs"
 REPORT = SCRATCH / "synthetic_verification.json"
 SUMS = SCRATCH / "SHA256SUMS.txt"
-BASE = "ec910d7a"
+TRUNK_REF = "origin/integration/canopy-plasma6-20261127"
 ROUND_TRIPS = 100
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
@@ -48,6 +49,37 @@ OWNED = (
 )
 
 results = {}
+
+
+def fork_point():
+    """Return the commit this change's own delta is measured from.
+
+    The PR base branch is preferred; a merge head's first parent is the
+    fallback, which is what both a GitHub merge ref and an integration merge
+    carry. A pinned SHA would misattribute later base-branch commits here.
+    """
+    candidates = []
+    base_ref = os.environ.get("GITHUB_BASE_REF")
+    if base_ref:
+        candidates.append(f"origin/{base_ref}")
+    candidates.append(TRUNK_REF)
+    for ref in candidates:
+        found = subprocess.run(
+            ["git", "merge-base", "HEAD", ref], cwd=str(ROOT),
+            capture_output=True, text=True, timeout=60,
+        )
+        if found.returncode == 0 and found.stdout.strip():
+            return found.stdout.strip()
+    parents = subprocess.run(
+        ["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=str(ROOT),
+        capture_output=True, text=True, timeout=60,
+    ).stdout.split()[1:]
+    if len(parents) >= 2:
+        return parents[0]
+    raise AssertionError(
+        "cannot resolve the base commit for the classic-preservation diff: "
+        f"fetch the PR base branch (git fetch origin {TRUNK_REF.split('/', 1)[1]})"
+    )
 
 
 def record(name, fn):
@@ -177,24 +209,27 @@ def check_scope_and_classic_preservation():
         changed.append(line[3:].strip().split(" -> ")[-1])
     alien = sorted(path for path in changed if not path.startswith(OWNED))
     assert not alien, f"changes outside owned paths: {alien}"
-    classic_diff_status = "BASE_UNAVAILABLE"
-    probe = subprocess.run(
-        ["git", "cat-file", "-e", BASE + "^{commit}"],
+    # Anchor the diff on the runtime fork point. A pinned SHA drifts as soon as
+    # the base branch advances and then reports the base's own commits as work
+    # done here.
+    base = fork_point()
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=str(ROOT),
+        capture_output=True, text=True, timeout=60,
+    ).stdout.strip()
+    assert base != head, "fork point collapsed onto HEAD; diff would be vacuous"
+    classic_diff = subprocess.run(
+        ["git", "diff", "--name-only", base, head, "--", "prototype/classic",
+         "docs/CLASSIC*", "canopy_features/settings/persisted_preferences.py"],
         cwd=str(ROOT), capture_output=True, text=True, timeout=60,
     )
-    if probe.returncode == 0:
-        classic_diff = subprocess.run(
-            ["git", "diff", "--name-only", BASE, "--", "prototype/classic",
-             "docs/CLASSIC*", "canopy_features/settings/persisted_preferences.py"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-        )
-        assert classic_diff.returncode == 0, classic_diff.stderr.strip()
-        assert not classic_diff.stdout.strip(), classic_diff.stdout
-        classic_diff_status = "EMPTY"
+    assert classic_diff.returncode == 0, classic_diff.stderr.strip()
+    assert not classic_diff.stdout.strip(), classic_diff.stdout
     return {
         "changed_paths": sorted(changed),
         "classic_paths_changed": 0,
-        "classic_diff": classic_diff_status,
+        "classic_diff": "EMPTY",
+        "base_sha": base,
     }
 
 
@@ -242,7 +277,7 @@ head = subprocess.run(
 report = {
     "label": "SYNTHETIC",
     "task": "M3 Shell Pack initial eight library",
-    "base_sha": BASE,
+    "base_sha": fork_point(),
     "head_sha": head,
     "initial_pack_ids": list(m.INITIAL_PACK_IDS),
     "checks": results,

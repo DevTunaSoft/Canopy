@@ -56,12 +56,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable, Iterable, Protocol, Sequence
 
 SCHEMA = 1
@@ -1254,6 +1258,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="poll-round ceiling (default 5000)")
     parser.add_argument("--events", default=None, metavar="PATH",
                         help="write JSONL events here as well as to stdout")
+    parser.add_argument("--lock-path", default=None, metavar="PATH",
+                        help="one train per trunk; default is a temp file named for the trunk")
     parser.add_argument("--dry-run", action="store_true",
                         help="read-only plan: no branch update, no merge")
     return parser
@@ -1273,6 +1279,64 @@ def resolve_slug(explicit: str | None) -> str:
     if proc.returncode != 0 or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", slug):
         raise TrainConfigError("could not resolve repo slug; pass --repo-slug")
     return slug
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+class TrainLockError(RuntimeError):
+    """Another live train holds this trunk's lock."""
+
+
+@contextmanager
+def train_lock(path: str, *, pid: int | None = None):
+    """One train per trunk: two interleaved trains corrupt each other's heads.
+
+    A lock held by a dead process is reclaimed. The lock names its holder so the
+    person who finds it knows what to look at.
+    """
+    pid = os.getpid() if pid is None else pid
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    for attempt in (0, 1):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                held = int(Path(path).read_text(encoding="ascii").strip() or "0")
+            except (OSError, ValueError):
+                held = 0
+            if attempt == 1 or _pid_alive(held):
+                raise TrainLockError(
+                    f"another merge train is running on this trunk (pid {held}); "
+                    f"remove {path} only if that process is gone"
+                )
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    else:
+        raise TrainLockError(f"cannot take the train lock at {path}")
+    try:
+        os.write(fd, str(pid).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _default_lock_path(trunk: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", trunk).strip("-") or "trunk"
+    return os.path.join(tempfile.gettempdir(), "canopy-merge-train-%s.lock" % slug)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1303,10 +1367,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except OSError as exc:
             print("merge-train: cannot open events file (%s)" % type(exc).__name__, file=sys.stderr)
             return 1
+    lock_path = args.lock_path or _default_lock_path(args.trunk)
     try:
-        events = EventLog(stream=event_stream)
-        train = MergeTrain(client, args.trunk, limits, events=events, dry_run=args.dry_run)
-        result = train.run(pulls)
+        with train_lock(lock_path):
+            events = EventLog(stream=event_stream)
+            train = MergeTrain(client, args.trunk, limits, events=events, dry_run=args.dry_run)
+            result = train.run(pulls)
+    except TrainLockError as exc:
+        print("merge-train: %s" % exc, file=sys.stderr)
+        return 3
     except TrainConfigError as exc:
         print("merge-train: %s" % exc, file=sys.stderr)
         return 1

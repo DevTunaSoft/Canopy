@@ -11,9 +11,12 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -942,3 +945,45 @@ class GhClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrainLockTests(unittest.TestCase):
+    """Two trains on one trunk corrupt each other's heads; one lock prevents it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="train-lock-")
+        self.path = os.path.join(self.dir, "trunk.lock")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_second_train_is_refused_while_the_first_holds_it(self):
+        from merge_train import TrainLockError, train_lock
+
+        with train_lock(self.path):
+            with self.assertRaises(TrainLockError):
+                with train_lock(self.path):
+                    pass
+
+    def test_lock_names_its_holder_and_is_removed_on_exit(self):
+        from merge_train import train_lock
+
+        with train_lock(self.path):
+            self.assertEqual(int(open(self.path).read().strip()), os.getpid())
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_lock_left_by_a_dead_process_is_reclaimed(self):
+        from merge_train import train_lock
+
+        with open(self.path, "w", encoding="ascii") as handle:
+            handle.write("999999")
+        with train_lock(self.path):
+            self.assertTrue(os.path.exists(self.path))
+
+    def test_unreadable_lock_content_is_treated_as_stale(self):
+        from merge_train import train_lock
+
+        with open(self.path, "w", encoding="ascii") as handle:
+            handle.write("not-a-pid")
+        with train_lock(self.path):
+            pass

@@ -1,0 +1,4 @@
+Dec 03 14:21:06 canopy-plasma6 plasmashell[26392]: kf.package: Could not find required file "mainscript" for package "/usr/share/plasma/plasmoids/org.kde.plasma.icontasks/" should be QList("ui/main.qml")
+Dec 03 14:21:08 canopy-plasma6 plasmashell[26392]: kf.plasma.quick: error when loading applet "org.kde.plasma.canopyclassic" QList()
+Dec 03 14:21:08 canopy-plasma6 plasmashell[26392]: QQmlComponent: Component destroyed while completion pending
+Dec 03 14:21:09 canopy-plasma6 plasmashell[26392]: file:///usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/Desktop.qml:128:9: Unable to assign [undefined] to bool

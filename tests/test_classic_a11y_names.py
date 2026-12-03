@@ -15,7 +15,7 @@ Contract under test
 * every separator declares ``Accessible.role: Accessible.Separator`` and a
   name, so a divider is not an unnamed stop;
 * the number of annotated elements equals the number of interactive elements,
-  so a new popup, entry or separator cannot be added without an annotation.
+  so a new entry or separator cannot be added without an annotation.
 
 The six popups themselves are ``Menu`` (a ``Popup``, not an ``Item``), so the
 attached ``Accessible`` API cannot be attached to them; Qt owns their popup

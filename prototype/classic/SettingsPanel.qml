@@ -5,20 +5,25 @@ import QtQuick.Layouts
 // Classic settings panel. Fail closed by construction: no setting is guessed,
 // no privileged host change is performed, no new event topic or daemon is
 // created, and none of the approved artwork/geometry is modified. Availability
-// and disclosure text come only from trusted host contracts. The single
-// persisted preference uses the reduced-motion value domain from
-// canopy_features/accessibility/reduced_motion_contract.py; everything else is
-// visibly disclosed as unavailable until a real host adapter exists.
+// and disclosure text come only from the trusted preferences store adapter
+// (canopy_features/settings/preferences_store.py) or the registered host
+// bridge. A save is immediate; a refused save reverts the control and shows the
+// adapter's bounded reason. Rows without a durable contract stay disabled.
 FocusScope {
     id: settingsPanel
     objectName: "canopySettingsPanel"
 
     property bool opened: false
-    // Optional trusted host adapter exposing view(key) -> QVariantMap and
-    // setPreference(key, value) -> bool. Absent by default: no fake settings.
+    // Optional trusted host adapter exposing view(key) -> QVariantMap,
+    // setPreference(key, value) -> bool and (optionally) lastError()/reload().
+    // Absent by default: no fake settings.
     property var controller: null
     property string settingsApp: "Settings"
     property string selectionMessage: ""
+    // Bumped after every read or save attempt. Every row binds through
+    // viewFor(), which reads this property, so a rejected write re-evaluates
+    // the row against the durable value instead of leaving a stale check mark.
+    property int storeRevision: 0
     readonly property var keys: [
         "reduced_motion", "network", "audio", "power",
         "session", "shell_pack", "notifications", "theme"
@@ -26,6 +31,7 @@ FocusScope {
     readonly property int rowCount: keys.length
 
     signal preferenceChanged(string key, string value)
+    signal preferenceSaveFailed(string key, string value)
     signal settingsLaunchFailed(string key)
 
     // ND-041 state binding only. The compiled shell registers the same
@@ -45,6 +51,8 @@ FocusScope {
         var injected = trustedController(controller)
         if (injected)
             return injected
+        if (typeof canopyPreferencesStore !== "undefined")
+            return trustedController(canopyPreferencesStore)
         if (typeof canopySettingsPreferences !== "undefined")
             return trustedController(canopySettingsPreferences)
         return null
@@ -74,7 +82,11 @@ FocusScope {
     }
 
     function allowedValues(key) {
-        return key === "reduced_motion" ? ["unset", "full", "reduce"] : []
+        if (key === "reduced_motion")
+            return ["unset", "full", "reduce"]
+        if (key === "theme")
+            return ["system", "light", "dark"]
+        return []
     }
 
     // Stable fallback used when no trusted model is registered. It describes
@@ -92,6 +104,11 @@ FocusScope {
     }
 
     function viewFor(key) {
+        // Deliberate dependency on storeRevision: after a save (or a refused
+        // save) every row re-reads the adapter, so the check mark reflects the
+        // durable value rather than the last click.
+        if (storeRevision < 0)
+            return fallbackView(key)
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -126,6 +143,39 @@ FocusScope {
         return fallbackView(key)
     }
 
+    // Fixed, bounded text for a refused save. Adapter text is accepted only
+    // when it is printable ASCII within the row's disclosure budget; anything
+    // else falls back to a constant the panel owns.
+    function failureReason(adapter) {
+        var fallback = "Unavailable — could not save preference"
+        if (!adapter || typeof adapter.lastError !== "function")
+            return fallback
+        var reason = ""
+        try {
+            reason = adapter.lastError()
+        } catch (error) {
+            return fallback
+        }
+        if (typeof reason !== "string" || reason.length === 0
+                || reason.length > 96 || !/^[\x20-\x7e]+$/.test(reason))
+            return fallback
+        return reason
+    }
+
+    // Read the durable values whenever the panel opens. reload() re-reads the
+    // JSON document; storeRevision forces every row binding to re-evaluate.
+    function refreshStore() {
+        var adapter = preferencesController()
+        if (adapter && typeof adapter.reload === "function") {
+            try {
+                adapter.reload()
+            } catch (error) {
+                selectionMessage = "Unavailable — could not read preferences"
+            }
+        }
+        storeRevision = storeRevision + 1
+    }
+
     function canSet(key, value) {
         var allowed = allowedValues(key)
         var view = viewFor(key)
@@ -140,16 +190,26 @@ FocusScope {
             selectionMessage = titleFor(key) + " — " + viewFor(key).disclosure
             return false
         }
-        var accepted = preferencesController().setPreference(key, value)
-        if (accepted === true) {
+        var accepted = false
+        try {
+            accepted = preferencesController().setPreference(key, value) === true
+        } catch (error) {
+            accepted = false
+        }
+        // Re-read before deciding: a true return that did not change the
+        // durable value is not a save. Bumping the revision in both branches
+        // makes a refused or unconfirmed write visibly revert the control.
+        storeRevision = storeRevision + 1
+        if (accepted && viewFor(key).value === value) {
             selectionMessage = "Saved " + titleFor(key).toLowerCase()
                     + "; approved preview visuals do not change"
             preferenceChanged(key, value)
-        } else {
-            selectionMessage = titleFor(key)
-                    + " — Unavailable — could not persist preference"
+            return true
         }
-        return accepted === true
+        selectionMessage = titleFor(key) + " — "
+                + failureReason(preferencesController())
+        preferenceSaveFailed(key, value)
+        return false
     }
 
     function openSystemSettings() {
@@ -169,22 +229,273 @@ FocusScope {
     }
 
     function openPanel() {
-        opened = true
         selectionMessage = ""
+        refreshStore()
         settingsPanel.forceActiveFocus()
+        settingsPanel.claimOverlayFocus()
     }
     function closePanel() {
+        return settingsPanel.closeTopmostOverlay()
+    }
+    function dismissPanel() {
         opened = false
         selectionMessage = ""
+        settingsPanel.releaseOverlayFocus()
     }
     function togglePanel() {
         if (opened) closePanel()
         else openPanel()
     }
 
+    // ---- Explicit overlay focus stack ------------------------------------
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
+    readonly property string overlayId: "settings"
+    readonly property int escapePrecedence: 4
+    property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
+
+    Theme { id: focusTheme }
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property int priority: 99
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function closeUnownedOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick !== settingsPanel && quick.opened === true
+                && typeof quick.closeControls === "function")
+            quick.closeControls()
+        closeShellMenus()
+    }
+
+    function watchSiblingOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (!quick || siblingWatchConnected)
+            return
+        siblingWatchConnected = true
+        quick.openedChanged.connect(function() {
+            if (quick.opened && settingsPanel.opened)
+                settingsPanel.dismissPanel()
+        })
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== settingsPanel && item.visible === true
+                && item.enabled === true && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(settingsPanel, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            settingsPanel.forceActiveFocus()
+    }
+
+    function focusCycle(step) {
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                settingsPanel.dismissPanel()
+            }
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.owner = overlayId
+            stack.priority = escapePrecedence
+        }
+        closeUnownedOverlays()
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        watchSiblingOverlays()
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
+            }
+        }
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true)
+            previousFocusItem.forceActiveFocus()
+        previousFocusItem = null
+    }
+
+    function topmostOverlay() {
+        var best = ""
+        var bestPriority = 1000
+        var stack = overlayStack()
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
+    }
+
+    function closeTopmostOverlay() {
+        if (closeShellMenus())
+            return true
+        var top = topmostOverlay()
+        if (top === overlayId) {
+            settingsPanel.dismissPanel()
+            return true
+        }
+        if (top === "quick_controls") {
+            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+            if (quick && typeof quick.closeControls === "function") {
+                quick.closeControls()
+                return true
+            }
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        if (settingsPanel.opened) {
+            settingsPanel.dismissPanel()
+            return true
+        }
+        return false
+    }
+
     visible: opened
     focus: opened
     Keys.onEscapePressed: settingsPanel.closePanel()
+    Keys.onTabPressed: function(event) {
+        settingsPanel.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        settingsPanel.focusCyclePrevious()
+        event.accepted = true
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -320,18 +631,29 @@ FocusScope {
                                     checked: enabled && settingsPanel.viewFor(
                                                    settingRow.modelData).value === modelData
                                     hoverEnabled: true
+                                    activeFocusOnTab: true
                                     Accessible.name: text + " reduced motion"
                                     Accessible.description: disclosureLabel.text
                                     onClicked: settingsPanel.setValue(
                                                    settingRow.modelData, modelData)
+                                    Keys.onTabPressed: function(event) {
+                                        settingsPanel.focusCycleNext()
+                                        event.accepted = true
+                                    }
+                                    Keys.onBacktabPressed: function(event) {
+                                        settingsPanel.focusCyclePrevious()
+                                        event.accepted = true
+                                    }
                                     background: Rectangle {
                                         radius: 8
                                         color: optionButton.enabled
                                                && (optionButton.hovered
                                                    || optionButton.checked)
                                                ? "#d7e7f7" : "#eef2f8"
-                                        border.width: 1
-                                        border.color: "#b7d0dce8"
+                                        border.width: optionButton.activeFocus ? 2 : 1
+                                        border.color: optionButton.activeFocus
+                                                      ? focusTheme.accent
+                                                      : "#b7d0dce8"
                                     }
                                     contentItem: Label {
                                         text: optionButton.text
@@ -415,18 +737,28 @@ FocusScope {
             text: "Open system Settings"
             enabled: settingsPanel.bridgeReady()
             hoverEnabled: true
+            activeFocusOnTab: true
             Accessible.name: text
             Accessible.description: enabled
                     ? "Opens the system Settings app through the host bridge"
                     : "Unavailable — host control bridge disabled"
             onClicked: settingsPanel.openSystemSettings()
+            Keys.onTabPressed: function(event) {
+                settingsPanel.focusCycleNext()
+                event.accepted = true
+            }
+            Keys.onBacktabPressed: function(event) {
+                settingsPanel.focusCyclePrevious()
+                event.accepted = true
+            }
             background: Rectangle {
                 radius: 8
                 color: systemButton.enabled
                        && (systemButton.hovered || systemButton.activeFocus)
                        ? "#d7e7f7" : "#eef2f8"
-                border.width: 1
-                border.color: "#b7d0dce8"
+                border.width: systemButton.activeFocus ? 2 : 1
+                border.color: systemButton.activeFocus ? focusTheme.accent
+                                                       : "#b7d0dce8"
             }
             contentItem: Label {
                 text: systemButton.text

@@ -13,6 +13,19 @@ import QtQuick.Layouts
 // controller: every row then comes from a HostEvent delivered by the existing
 // canopy_core.host_events bus. Opening, refreshing and closing are real local
 // actions; no row claims an action Classic cannot perform.
+//
+// The centre is an explicit three-state machine over one bounded model:
+//   empty         no entries at all; the panel states that no notification
+//                 service is connected yet and names that missing piece
+//   has-items     at least one entry is not dismissed; the count and the
+//                 newest-first list are shown
+//   all-dismissed entries remain in the model but every one is dismissed;
+//                 the panel says so and offers to clear them
+// Only add, dismiss, dismissAll and clearDismissed mutate the model. Every
+// field, including timestamp, is supplied by the caller; the model never
+// reads a time source, formats one or invents data of its own. Reload is
+// snapshot ingestion: it constructs a fresh model from the trusted source's
+// truth.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -38,13 +51,236 @@ FocusScope {
     readonly property string invalidSourceDisclosure:
         "Unavailable — invalid host notification source"
 
-    property var records: []
-    property string reason: "no-host-notification-source"
-    readonly property int itemCount: records.length
+    // The empty state has to say why it is empty. With no host notification
+    // service connected yet, that is the missing piece, stated once, without
+    // an apology and without claiming a service exists.
+    readonly property string emptyStateMessage:
+        "No notifications — Classic has no notification service connected yet"
+
+    // All entries ever accepted from a caller, dismissed ones included. The
+    // visible list is derived below; a dismissed entry leaves it at once.
+    property var notificationModel: []
+
+    // NOTIFICATION-MODEL-BEGIN
+    // Pure JS module. It owns no state: every function takes the current
+    // array and returns either a new array or the same array when it refuses.
+    // Four mutations only: add, dismiss, dismissAll, clearDismissed.
+    // fromRecords is a snapshot constructor, not a mutation.
+    readonly property var notificationStore: ({
+        stateEmpty: "empty",
+        stateHasItems: "has-items",
+        stateAllDismissed: "all-dismissed",
+
+        emptyModel: function () {
+            return []
+        },
+
+        stateOf: function (items) {
+            var shown = 0
+            for (var i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].dismissed !== true)
+                    ++shown
+            }
+            if (shown > 0)
+                return "has-items"
+            if (items.length > 0)
+                return "all-dismissed"
+            return "empty"
+        },
+
+        visibleItems: function (items) {
+            var shown = []
+            for (var i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].dismissed !== true)
+                    shown.push(items[i])
+            }
+            return shown
+        },
+
+        // Every model field is checked here. timestamp is an opaque string
+        // supplied by the caller (for example an ISO-8601 instant); empty
+        // means the caller did not report one, and the model never fills it.
+        accepts: function (notification) {
+            if (!notification || typeof notification !== "object")
+                return false
+            if (typeof notification.id !== "string"
+                    || notification.id.length < 1
+                    || notification.id.length > 64)
+                return false
+            if (typeof notification.app !== "string"
+                    || notification.app.length < 1
+                    || notification.app.length > 64)
+                return false
+            if (typeof notification.summary !== "string"
+                    || notification.summary.length < 1
+                    || notification.summary.length > 120)
+                return false
+            if (typeof notification.body !== "string"
+                    || notification.body.length > 280)
+                return false
+            if (typeof notification.timestamp !== "string"
+                    || notification.timestamp.length > 64)
+                return false
+            var text = notification.id + notification.app
+                    + notification.summary + notification.body
+                    + notification.timestamp
+            for (var i = 0; i < text.length; ++i) {
+                var code = text.charCodeAt(i)
+                if (code < 32 || code === 127)
+                    return false
+            }
+            return true
+        },
+
+        add: function (items, notification) {
+            if (!notificationStore.accepts(notification))
+                return items
+            for (var i = 0; i < items.length; ++i) {
+                if (items[i] && items[i].id === notification.id)
+                    return items
+            }
+            var entry = {
+                id: notification.id,
+                app: notification.app,
+                summary: notification.summary,
+                body: notification.body,
+                timestamp: notification.timestamp,
+                dismissed: false
+            }
+            var next = items.slice(0)
+            var at = 0
+            // Newest first: the caller's timestamp decides the position, and
+            // an equal timestamp puts the newly added entry on top.
+            while (at < next.length && next[at].timestamp > entry.timestamp)
+                ++at
+            next.splice(at, 0, entry)
+            return next
+        },
+
+        dismiss: function (items, identifier) {
+            if (typeof identifier !== "string")
+                return items
+            var next = []
+            var changed = false
+            for (var i = 0; i < items.length; ++i) {
+                var item = items[i]
+                if (!item)
+                    continue
+                if (item.id === identifier && item.dismissed !== true) {
+                    next.push({
+                        id: item.id,
+                        app: item.app,
+                        summary: item.summary,
+                        body: item.body,
+                        timestamp: item.timestamp,
+                        dismissed: true
+                    })
+                    changed = true
+                } else {
+                    next.push(item)
+                }
+            }
+            return changed ? next : items
+        },
+
+        dismissAll: function (items) {
+            var next = []
+            var changed = false
+            for (var i = 0; i < items.length; ++i) {
+                var item = items[i]
+                if (!item)
+                    continue
+                if (item.dismissed !== true) {
+                    next.push({
+                        id: item.id,
+                        app: item.app,
+                        summary: item.summary,
+                        body: item.body,
+                        timestamp: item.timestamp,
+                        dismissed: true
+                    })
+                    changed = true
+                } else {
+                    next.push(item)
+                }
+            }
+            return changed ? next : items
+        },
+
+        clearDismissed: function (items) {
+            var next = []
+            for (var i = 0; i < items.length; ++i) {
+                var item = items[i]
+                if (item && item.dismissed !== true)
+                    next.push(item)
+            }
+            return next.length === items.length ? items : next
+        },
+
+        // Snapshot constructor. The source reports newest first, so the
+        // entries are folded in reverse to keep that order for equal
+        // timestamps while the insertion rule above stays newest-first.
+        fromRecords: function (entries, dismissedIds) {
+            var out = notificationStore.emptyModel()
+            for (var i = entries.length - 1; i >= 0; --i) {
+                var next = notificationStore.add(out, entries[i])
+                if (next !== out)
+                    out = next
+            }
+            if (dismissedIds) {
+                for (var key in dismissedIds) {
+                    if (dismissedIds[key] === true)
+                        out = notificationStore.dismiss(out, key)
+                }
+            }
+            return out
+        }
+    })
+    // NOTIFICATION-MODEL-END
+
+    // NOTIFICATION-MUTATIONS-BEGIN
+    function addNotification(notification) {
+        var next = notificationStore.add(notificationModel, notification)
+        if (next === notificationModel)
+            return false
+        notificationModel = next
+        return true
+    }
+    function dismissNotification(identifier) {
+        var next = notificationStore.dismiss(notificationModel, identifier)
+        if (next === notificationModel)
+            return false
+        notificationModel = next
+        return true
+    }
+    function dismissAllNotifications() {
+        var next = notificationStore.dismissAll(notificationModel)
+        if (next === notificationModel)
+            return false
+        notificationModel = next
+        return true
+    }
+    function clearDismissedNotifications() {
+        var next = notificationStore.clearDismissed(notificationModel)
+        if (next === notificationModel)
+            return false
+        notificationModel = next
+        return true
+    }
+    // NOTIFICATION-MUTATIONS-END
+
+    readonly property var visibleNotifications:
+        notificationStore.visibleItems(notificationModel)
+    readonly property string notificationState:
+        notificationStore.stateOf(notificationModel)
+    readonly property int itemCount: visibleNotifications.length
+    readonly property int dismissedCount: notificationModel.length - itemCount
     readonly property bool sourceConnected: reason === "ok"
     readonly property bool controllerPresent:
         controller !== null && typeof controller !== "undefined"
         && typeof controller.snapshot === "function"
+
+    property string reason: "no-host-notification-source"
 
     signal notificationSelected(string identifier)
 
@@ -114,11 +350,35 @@ FocusScope {
         return true
     }
 
+    function emptyStateLine() {
+        if (reason === "invalid-host-notification-source")
+            return "No notifications — the notification service rejected its last report"
+        if (reason === "ok")
+            return "No notifications — the connected notification service reports none"
+        return emptyStateMessage
+    }
+
+    // One honest line per state. The count is part of the line whenever the
+    // model holds anything, so the overlay never shows a bare list.
+    function composeStateLine() {
+        if (notificationState === "has-items") {
+            if (itemCount === 1)
+                return "1 notification — newest first"
+            return itemCount + " notifications — newest first"
+        }
+        if (notificationState === "all-dismissed")
+            return "No current notifications — " + dismissedCount + " dismissed"
+        return emptyStateLine()
+    }
+    readonly property string stateText: composeStateLine()
+
     // One bounded read; never called on a timer. Any malformed record rejects
     // the whole snapshot instead of showing a partial, plausible-looking list.
+    // Snapshot ingestion constructs a fresh model, so a disconnected source
+    // leaves nothing stale on screen.
     function reload() {
         if (!connectedFromController() || !contractMatchesController()) {
-            records = []
+            notificationModel = notificationStore.emptyModel()
             reason = "no-host-notification-source"
             return false
         }
@@ -129,7 +389,7 @@ FocusScope {
             supplied = null
         }
         if (!Array.isArray(supplied) || supplied.length > maxItems) {
-            records = []
+            notificationModel = notificationStore.emptyModel()
             reason = "invalid-host-notification-source"
             return false
         }
@@ -138,20 +398,26 @@ FocusScope {
         for (var i = 0; i < supplied.length; ++i) {
             var record = supplied[i]
             if (!validRecord(record) || seenIds[record.id] === true) {
-                records = []
+                notificationModel = notificationStore.emptyModel()
                 reason = "invalid-host-notification-source"
                 return false
             }
             seenIds[record.id] = true
             accepted.push({
                 id: record.id,
-                title: record.title,
+                app: typeof record.app === "string" ? record.app : hostEventSource,
+                summary: record.title,
                 body: record.body,
-                source: record.source,
-                topic: record.topic
+                timestamp: typeof record.timestamp === "string"
+                           ? record.timestamp : ""
             })
         }
-        records = accepted
+        var dismissedIds = Object.create(null)
+        for (var j = 0; j < notificationModel.length; ++j) {
+            if (notificationModel[j].dismissed === true)
+                dismissedIds[notificationModel[j].id] = true
+        }
+        notificationModel = notificationStore.fromRecords(accepted, dismissedIds)
         reason = "ok"
         return true
     }
@@ -167,12 +433,15 @@ FocusScope {
     }
 
     function openCenter() {
-        opened = true
-        reload()
-        notificationCenter.forceActiveFocus()
+        notificationCenter.claimOverlayFocus()
+        notificationCenter.reload()
     }
     function closeCenter() {
+        return notificationCenter.closeTopmostOverlay()
+    }
+    function dismissCenter() {
         opened = false
+        notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
         if (opened)
@@ -181,9 +450,255 @@ FocusScope {
             openCenter()
     }
 
+    // ---- Explicit overlay focus stack ------------------------------------
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
+    readonly property string overlayId: "notifications"
+    readonly property int escapePrecedence: 5
+    property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
+
+    Theme { id: focusTheme }
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property int priority: 99
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function closeUnownedOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick !== notificationCenter && quick.opened === true
+                && typeof quick.closeControls === "function")
+            quick.closeControls()
+        closeShellMenus()
+    }
+
+    function watchSiblingOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (!quick || siblingWatchConnected)
+            return
+        siblingWatchConnected = true
+        quick.openedChanged.connect(function() {
+            if (quick.opened && notificationCenter.opened)
+                notificationCenter.dismissCenter()
+        })
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== notificationCenter && item.visible === true
+                && item.enabled === true && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(notificationCenter, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            notificationCenter.forceActiveFocus()
+    }
+
+    function focusCycle(step) {
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                notificationCenter.dismissCenter()
+            }
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.owner = overlayId
+            stack.priority = escapePrecedence
+        }
+        closeUnownedOverlays()
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        watchSiblingOverlays()
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
+            }
+        }
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true)
+            previousFocusItem.forceActiveFocus()
+        previousFocusItem = null
+    }
+
+    function topmostOverlay() {
+        var best = ""
+        var bestPriority = 1000
+        var stack = overlayStack()
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
+    }
+
+    function closeTopmostOverlay() {
+        if (closeShellMenus())
+            return true
+        var top = topmostOverlay()
+        if (top === overlayId) {
+            notificationCenter.dismissCenter()
+            return true
+        }
+        if (top === "quick_controls") {
+            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+            if (quick && typeof quick.closeControls === "function") {
+                quick.closeControls()
+                return true
+            }
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        if (notificationCenter.opened) {
+            notificationCenter.dismissCenter()
+            return true
+        }
+        return false
+    }
+
     visible: opened
     focus: opened
     Keys.onEscapePressed: notificationCenter.closeCenter()
+    Keys.onTabPressed: function(event) {
+        notificationCenter.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        notificationCenter.focusCyclePrevious()
+        event.accepted = true
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -225,10 +740,11 @@ FocusScope {
             anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 40
-            text: "Host-reported events only; no local notification generation"
-            // The disclosure below owns the unavailable status; the caption
-            // yields to it so the line renders exactly once.
-            visible: notificationCenter.emptyMessage() === ""
+            text: notificationCenter.stateText
+            // The empty state below owns the empty sentence and the
+            // disclosure owns the unavailable status, so the caption only
+            // speaks for filled and all-dismissed states.
+            visible: notificationCenter.notificationState !== "empty"
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -277,74 +793,144 @@ FocusScope {
             color: "#e6eef5"
             border.width: 1
             border.color: "#cbdbe8"
-            visible: notificationCenter.itemCount === 0
+            visible: notificationCenter.notificationState === "empty"
             Label {
+                objectName: "canopyNotificationEmptyStateLine"
                 anchors.centerIn: parent
                 width: parent.width - 28
-                text: notificationCenter.reason === "ok"
-                      ? "No notifications reported by the host"
-                      : "No host notification source — nothing is shown"
+                text: notificationCenter.stateText
                 color: "#546b80"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 Accessible.name: text
+                // The exact fail-closed source reason, for assistive tech,
+                // without repeating it as a second visible sentence.
+                Accessible.description:
+                    notificationCenter.reason === "ok"
+                    ? "No host notification source — nothing is shown"
+                    : notificationCenter.noSourceDisclosure
             }
         }
 
-        Column {
+        Rectangle {
+            id: allDismissedState
+            objectName: "canopyNotificationAllDismissedState"
+            anchors.top: disclosure.bottom
+            anchors.topMargin: 12
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: panel.width - 40
+            height: 180
+            radius: 14
+            color: "#e6eef5"
+            border.width: 1
+            border.color: "#cbdbe8"
+            visible: notificationCenter.notificationState === "all-dismissed"
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 28
+                spacing: 10
+                Label {
+                    objectName: "canopyNotificationAllDismissedLine"
+                    width: parent.width
+                    text: notificationCenter.stateText
+                    color: "#546b80"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    Accessible.name: text
+                }
+                Button {
+                    objectName: "canopyNotificationClearDismissedButton"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Clear dismissed"
+                    Accessible.name: "Clear dismissed notifications"
+                    onClicked: notificationCenter.clearDismissedNotifications()
+                }
+            }
+        }
+
+        ListView {
             id: rows
+            objectName: "canopyNotificationRows"
             anchors.top: disclosure.bottom
             anchors.topMargin: 12
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 18
             anchors.rightMargin: 18
+            anchors.bottom: footerRow.top
+            anchors.bottomMargin: 8
+            clip: true
             spacing: 8
-            visible: notificationCenter.itemCount > 0
+            visible: notificationCenter.notificationState === "has-items"
+            model: notificationCenter.visibleNotifications
+            ScrollBar.vertical: ScrollBar { }
 
-            Repeater {
-                model: notificationCenter.records
-                delegate: Rectangle {
-                    id: notificationRow
-                    objectName: "canopyNotificationRow"
-                    required property var modelData
-                    width: rows.width
-                    height: 52
-                    radius: 12
-                    color: "#ffffff"
-                    border.width: 1
-                    border.color: "#d6e4ee"
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Label {
-                            width: parent.width
-                            text: notificationRow.modelData.title
-                            color: "#2b3e52"
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            Accessible.name: text
-                        }
-                        Label {
-                            width: parent.width
-                            text: notificationRow.modelData.body
-                            color: "#69798b"
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                            Accessible.name: text
-                        }
+            delegate: Rectangle {
+                id: notificationRow
+                objectName: "canopyNotificationRow"
+                required property var modelData
+                width: rows.width - 6
+                height: 66
+                radius: 12
+                color: "#ffffff"
+                border.width: 1
+                border.color: "#d6e4ee"
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.right: dismissButton.left
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Label {
+                        width: parent.width
+                        text: notificationRow.modelData.timestamp !== ""
+                              ? notificationRow.modelData.app + " · "
+                                + notificationRow.modelData.timestamp
+                              : notificationRow.modelData.app
+                        color: "#5687b3"
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                        Accessible.name: text
                     }
+                    Label {
+                        width: parent.width
+                        text: notificationRow.modelData.summary
+                        color: "#2b3e52"
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        Accessible.name: text
+                    }
+                    Label {
+                        width: parent.width
+                        text: notificationRow.modelData.body
+                        color: "#69798b"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                        Accessible.name: text
+                    }
+                }
+                Button {
+                    id: dismissButton
+                    objectName: "canopyNotificationDismissButton"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Dismiss"
+                    Accessible.name: "Dismiss "
+                        + notificationRow.modelData.summary
+                    onClicked: notificationCenter.dismissNotification(
+                        notificationRow.modelData.id)
                 }
             }
         }
 
         RowLayout {
+            id: footerRow
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 16
             anchors.horizontalCenter: parent.horizontalCenter
@@ -354,17 +940,59 @@ FocusScope {
                 objectName: "canopyNotificationRefreshButton"
                 text: "Refresh"
                 enabled: notificationCenter.sourceConnected
+                activeFocusOnTab: true
                 Accessible.name: "Refresh notifications"
                 Accessible.description: enabled ? "Read the trusted host source once"
                                                : notificationCenter.noSourceDisclosure
                 onClicked: notificationCenter.reload()
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: refreshButton.activeFocus ? focusTheme.tileHover
+                                                     : focusTheme.tile
+                    border.width: refreshButton.activeFocus ? 2 : 1
+                    border.color: refreshButton.activeFocus ? focusTheme.accent
+                                                            : "#b7d0dce8"
+                }
+            }
+            Button {
+                id: dismissAllButton
+                objectName: "canopyNotificationDismissAllButton"
+                text: "Dismiss all"
+                enabled: notificationCenter.notificationState === "has-items"
+                Accessible.name: "Dismiss all notifications"
+                onClicked: notificationCenter.dismissAllNotifications()
             }
             Button {
                 id: closeButton
                 objectName: "canopyNotificationCloseButton"
                 text: "Close"
+                activeFocusOnTab: true
                 Accessible.name: "Close notification centre"
                 onClicked: notificationCenter.closeCenter()
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: closeButton.activeFocus ? focusTheme.tileHover
+                                                   : focusTheme.tile
+                    border.width: closeButton.activeFocus ? 2 : 1
+                    border.color: closeButton.activeFocus ? focusTheme.accent
+                                                          : "#b7d0dce8"
+                }
             }
         }
     }

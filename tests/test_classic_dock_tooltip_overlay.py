@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -58,10 +59,10 @@ def dock_overlay_names(text: str) -> list[str]:
     return re.findall(r'"([^"]+)"', block.group(1))
 
 
-def discover_overlay_surfaces() -> dict[str, str]:
+def discover_overlay_surfaces(root: Path = CLASSIC) -> dict[str, str]:
     """Every in-window overlay surface: a QML component shown by `opened`."""
     found: dict[str, str] = {}
-    for path in sorted(CLASSIC.glob("*.qml")):
+    for path in sorted(root.glob("*.qml")):
         text = path.read_text(encoding="utf-8")
         if OVERLAY_OPEN_MARKER not in text:
             continue
@@ -126,10 +127,16 @@ class DockTooltipOverlayTests(unittest.TestCase):
         # without naming it in DockTile.qml cannot silently pass.
         synthetic = ('Item {\n    objectName: "canopySyntheticOverlay"\n'
                      '    visible: opened\n}\n')
-        self.assertIn(OVERLAY_OPEN_MARKER, synthetic)
-        self.assertEqual(qml_object_name(synthetic), "canopySyntheticOverlay")
-        self.assertIn("canopySyntheticOverlay",
-                      re.findall(r'"([^"]+)"', synthetic))
+        closed = ('Item {\n    objectName: "canopyNotAnOverlay"\n'
+                  '    visible: false\n}\n')
+        with tempfile.TemporaryDirectory(prefix="dock-overlay-census-") as temp:
+            root = Path(temp)
+            (root / "SyntheticOverlay.qml").write_text(synthetic,
+                                                       encoding="utf-8")
+            (root / "ClosedPanel.qml").write_text(closed, encoding="utf-8")
+            self.assertEqual(discover_overlay_surfaces(root),
+                             {"canopySyntheticOverlay":
+                              "SyntheticOverlay.qml"})
 
     def test_tooltip_visibility_is_gated_on_overlay_state(self):
         self.assertEqual(self.binding(), "hovered && !tile.overlayOpen()",

@@ -14,6 +14,10 @@ ApplicationWindow {
 
     Theme { id: canopyTheme }
     readonly property bool compactLayout: width < 900
+    // One gutter value for every top-bar menu button. Width and height are
+    // derived from the rendered label plus this gutter on both sides, so the
+    // bar cannot drift into uneven gaps between differently sized words.
+    readonly property int menuButtonGutter: 6
     readonly property bool approvedAssetsActive: canopyApprovedMode
     // Trusted host flag for the explicit owner-icons preview. It is false at
     // every default startup; approved QML geometry and colours stay frozen.
@@ -82,6 +86,24 @@ ApplicationWindow {
         onAboutRequested: aboutPopup.open()
     }
 
+    // Tooltips are separate always-on-top windows and outlive the hover that
+    // showed them. Hide the window-level tooltip as an overlay opens so it
+    // cannot keep painting over the surface the click just produced.
+    Connections {
+        target: appLauncher
+        function onVisibleChanged() {
+            if (appLauncher.visible)
+                shellMenus.dismissToolTip()
+        }
+    }
+    Connections {
+        target: notificationCenter
+        function onVisibleChanged() {
+            if (notificationCenter.visible)
+                shellMenus.dismissToolTip()
+        }
+    }
+
     Rectangle {
         id: topBar
         objectName: "canopyTopBar"
@@ -116,6 +138,10 @@ ApplicationWindow {
                 Layout.minimumWidth: 30
                 Layout.minimumHeight: 29
                 padding: 0
+                // The bar's control typography is one contract; the mark has
+                // no text, so this only keeps the declared font uniform.
+                font.pixelSize: 13
+                font.weight: Font.Medium
                 Accessible.name: "Canopy penguin launcher"
                 Accessible.description: "Open the Canopy applications menu"
                 ToolTip.text: "Canopy menu"
@@ -139,6 +165,11 @@ ApplicationWindow {
                 readonly property bool imageReady: penguinArt.status === Image.Ready
                 Menu {
                     id: launcherMenu
+                    // The menu's parent is this button, so the bar's bottom
+                    // edge is one row height down: it opens under the mark
+                    // instead of covering it.
+                    x: 0
+                    y: tuxMark.parent ? tuxMark.parent.height : tuxMark.height
                     MenuItem {
                         text: "Browse applications"
                         onTriggered: appLauncher.openLauncher()
@@ -153,16 +184,9 @@ ApplicationWindow {
                     }
                 }
             }
-            Label {
-                text: "Files"
-                color: "#f7f5eb"
-                font.pixelSize: 13
-                font.weight: Font.Medium
-                font.family: "Sans Serif"
-            }
-
-            // Menu definitions live in ShellMenuBar. The buttons keep the
-            // approved top-bar geometry and open the matching real menu.
+            // The old static "Files" word sat in the same row as the menu
+            // buttons but opened nothing. It is removed rather than restyled:
+            // every remaining affordance in this row is a real menu.
             Repeater {
                 model: ["File", "Edit", "View", "Go", "Window", "Help"]
                 delegate: Button {
@@ -173,12 +197,24 @@ ApplicationWindow {
                              || (modelData !== "Window" && modelData !== "Help")
                     text: modelData
                     hoverEnabled: true
-                    Layout.preferredHeight: 27
-                    padding: 6
+                    // Button box = rendered label + the same gutter on every
+                    // side. The label never stretches to a shared fixed width.
+                    Layout.preferredWidth: menuLabel.implicitWidth + 2 * root.menuButtonGutter
+                    Layout.preferredHeight: menuLabel.implicitHeight + 2 * root.menuButtonGutter
+                    leftPadding: root.menuButtonGutter
+                    rightPadding: root.menuButtonGutter
+                    topPadding: 0
+                    bottomPadding: 0
                     font.pixelSize: 13
                     font.weight: Font.Medium
                     Accessible.name: modelData + " menu"
                     Accessible.description: "Open the " + modelData + " menu"
+                    // The popup opens beneath this exact button.
+                    Binding {
+                        target: actionMenu
+                        property: "anchorItem"
+                        value: topMenuButton
+                    }
                     onClicked: actionMenu.open()
                     background: Rectangle {
                         radius: 5
@@ -189,9 +225,10 @@ ApplicationWindow {
                         border.width: topMenuButton.activeFocus ? 1 : 0
                     }
                     contentItem: Label {
+                        id: menuLabel
                         text: topMenuButton.text
                         color: "#f7f5eb"
-                        font.pixelSize: topMenuButton.font.pixelSize
+                        font.pixelSize: 13
                         font.weight: Font.Medium
                         verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: Text.AlignHCenter

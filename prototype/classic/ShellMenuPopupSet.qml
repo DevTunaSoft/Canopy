@@ -49,6 +49,99 @@ Item {
     }
     readonly property var presentation: menuPresentation
 
+    // --- canopy-menu-geometry:begin ---
+    // Pure placement rule shared by every top-bar popup: open the popup's
+    // left edge under the button's left edge, flip it above the button when
+    // it would fall off the bottom, and clamp it inside the screen on every
+    // edge. A popup taller or wider than the screen is pinned to the screen's
+    // leading edge instead of being pushed off it. All three rectangles are
+    // in one coordinate space and only plain JavaScript is used, so the rule
+    // is evaluated offscreen by tests/test_classic_menu_geometry.py.
+    function menuPopupPosition(anchorRect, popupSize, screenRect) {
+        const edge = 2
+        const left = screenRect.x + edge
+        const top = screenRect.y + edge
+        const right = screenRect.x + screenRect.width - edge
+        const bottom = screenRect.y + screenRect.height - edge
+        let x = anchorRect.x
+        if (x + popupSize.width > right)
+            x = right - popupSize.width
+        if (x < left)
+            x = left
+        let y = anchorRect.y + anchorRect.height
+        if (y + popupSize.height > bottom) {
+            const above = anchorRect.y - popupSize.height
+            y = above >= top ? above : bottom - popupSize.height
+        }
+        if (y < top)
+            y = top
+        return { x: Math.round(x), y: Math.round(y) }
+    }
+    // --- canopy-menu-geometry:end ---
+
+    // Popup size for the clamp. The popup's own implicit size is only
+    // populated once its window has been laid out, which can be after open(),
+    // so the size is derived from the item metrics the menu is built from.
+    function menuPopupSize(menu) {
+        let width = 0
+        let height = 0
+        for (let i = 0; i < menu.count; ++i) {
+            const entry = menu.itemAt(i)
+            if (!entry || !entry.visible)
+                continue
+            width = Math.max(width, entry.implicitWidth)
+            height += entry.implicitHeight
+        }
+        const frame = 2 * menu.padding
+        const measuredWidth = Math.max(width + frame, menu.implicitWidth)
+        const measuredHeight = Math.max(height + frame, menu.implicitHeight)
+        return { width: measuredWidth, height: measuredHeight }
+    }
+
+    // Opens the named popup beneath the button that owns it. Without an
+    // anchor the popup keeps the old window-origin position, which is only a
+    // defensive fallback: every bar button supplies one.
+    function openMenuAt(name, anchorItem) {
+        const menu = menuFor(name)
+        if (!menu)
+            return false
+        const popups = [fileMenu, editMenu, viewMenu, goMenu, windowMenu, helpMenu]
+        for (let i = 0; i < popups.length; ++i) {
+            if (popups[i] !== menu && popups[i].visible)
+                popups[i].close()
+        }
+        const space = menu.parent || shellMenus
+        let anchor = { x: 0, y: 0, width: 0, height: 0 }
+        if (anchorItem && space) {
+            const origin = anchorItem.mapToItem(space, 0, 0)
+            // Extend the button's column down to the bottom of its row, so
+            // the popup starts at the menu bar's edge rather than inside it.
+            const row = anchorItem.parent
+            const rowBottom = row ? row.mapToItem(space, 0, row.height).y
+                                  : origin.y + anchorItem.height
+            anchor = { x: origin.x, y: origin.y, width: anchorItem.width, height: Math.max(anchorItem.height, rowBottom - origin.y) }
+        }
+        const spaceOrigin = space ? space.mapToGlobal(0, 0) : Qt.point(0, 0)
+        const screen = { x: Screen.virtualX - spaceOrigin.x, y: Screen.virtualY - spaceOrigin.y, width: Screen.width, height: Screen.height }
+        let size = menuPopupSize(menu)
+        let position = menuPopupPosition(anchor, size, screen)
+        if (space)
+            menu.popup(space, Qt.point(position.x, position.y))
+        else
+            menu.popup(Qt.point(position.x, position.y))
+        // Menu content is instantiated on open, so the first size can be a
+        // placeholder. Re-apply the rule with the settled size: on a screen
+        // edge this is the difference between a clamped and an off-screen
+        // popup, and it happens before the popup is painted.
+        const settled = menuPopupSize(menu)
+        if (settled.width !== size.width || settled.height !== size.height) {
+            position = menuPopupPosition(anchor, settled, screen)
+            menu.x = position.x
+            menu.y = position.y
+        }
+        return true
+    }
+
     component PremiumMenu: Menu {
         background: Rectangle {
             color: menuPresentation.surfaceColor
@@ -86,7 +179,13 @@ Item {
             border.width: premiumItem.enabled && premiumItem.activeFocus ? 1 : 0
         }
         contentItem: Item {
+            // An Item has no implicit size of its own; without these the
+            // popup collapses to its padding and the size used to clamp it
+            // against the screen edge would be wrong.
+            implicitWidth: premiumItemContent.implicitWidth
+            implicitHeight: premiumItemContent.implicitHeight
             Row {
+                id: premiumItemContent
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
                 // Checkable entries keep their checked state visible without

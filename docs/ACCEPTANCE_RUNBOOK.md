@@ -37,7 +37,7 @@ Angle-bracket placeholders stand for ids and paths measured during the run. The 
 20. Launch detached from the SSH shell: `setsid -f ./build/canopy-classic-spike --enable-system-apps > /home/canopy/run.log 2>&1 </dev/null`
 21. Wait for the readiness line: poll `grep -c CANOPY_CLASSIC_WINDOW_READY /home/canopy/run.log` until it prints `1`. Do not treat a missing line as a slow start; read the log.
 22. Select the real window: `xdotool search --name "Canopy Classic"`, then `xdotool getwindowgeometry --shell <id>` and `xdotool getwindowpid <id>`. Accept only an id wider and taller than 100 px owned by the launched PID. The first result is a 1x1 helper.
-23. If the frame is only a title bar, the window is shaded: `wmctrl -i -r <id> -b remove,shaded`, then resize it back with `xdotool windowsize <id> 1200 750`.
+23. If the frame is only a title bar, the window is shaded: `wmctrl -i -r <id> -b remove,shaded`, then resize it back to `1200x750` with `xdotool windowsize <id> 1200 750`. The run recorded the resize, not this exact invocation; the syntax is the tool's standard form.
 
 ## 5. Capture
 

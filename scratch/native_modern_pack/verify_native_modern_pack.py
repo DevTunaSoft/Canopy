@@ -37,6 +37,7 @@ PROTECTED_PATHS = (
     "canopy_features/settings/persisted_preferences.py",
 )
 ROUND_TRIPS = 100
+TEXT_SUFFIXES = frozenset({".md", ".qml", ".py", ".json", ".txt", ".cpp", ".h"})
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
     "http://", "https://", "dbus", "daemon",
@@ -108,7 +109,9 @@ def classic_digests(root=ROOT):
         files.append(settings)
     digests = {}
     for path in sorted(files):
-        data = path.read_bytes().replace(b"\r\n", b"\n")
+        data = path.read_bytes()
+        if path.suffix.lower() in TEXT_SUFFIXES:
+            data = data.replace(b"\r\n", b"\n")
         digests[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
     return digests
 

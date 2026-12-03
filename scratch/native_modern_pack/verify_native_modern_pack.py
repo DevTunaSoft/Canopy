@@ -89,16 +89,27 @@ def fork_point():
 
 
 def classic_digests(root=ROOT):
-    """SHA-256 of every protected classic file, keyed by repo-relative path."""
+    """SHA-256 of every protected classic file, keyed by repo-relative path.
+
+    Matched explicitly rather than through a glob, so ``docs/CLASSIC*`` stays
+    case-sensitive on a case-insensitive filesystem.
+    """
+    root = Path(root)
+    files = []
+    source = root / "prototype" / "classic"
+    if source.is_dir():
+        files.extend(path for path in source.rglob("*") if path.is_file())
+    docs = root / "docs"
+    if docs.is_dir():
+        files.extend(path for path in docs.iterdir()
+                     if path.is_file() and path.name.startswith("CLASSIC"))
+    settings = root / "canopy_features" / "settings" / "persisted_preferences.py"
+    if settings.is_file():
+        files.append(settings)
     digests = {}
-    for pattern in PROTECTED_PATHS:
-        for entry in sorted(Path(root).glob(pattern)):
-            files = [entry] if entry.is_file() else sorted(
-                path for path in entry.rglob("*") if path.is_file())
-            for path in files:
-                data = path.read_bytes().replace(b"\r\n", b"\n")
-                digests[path.relative_to(root).as_posix()] = (
-                    hashlib.sha256(data).hexdigest())
+    for path in sorted(files):
+        data = path.read_bytes().replace(b"\r\n", b"\n")
+        digests[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
     return digests
 
 

@@ -94,18 +94,28 @@ def fork_point(root=ROOT, base_refs=None):
 def classic_digests(root=ROOT):
     """SHA-256 of every protected classic file, keyed by repo-relative path.
 
-    Line endings are normalised so a Windows checkout and a Linux checkout of
-    the same blob agree.
+    Enumeration is explicit rather than glob-based: ``docs/CLASSIC*`` must be
+    matched case-sensitively, and a case-insensitive filesystem would otherwise
+    also pull in the unrelated lowercase ``docs/classic-*.md`` notes. Line
+    endings are normalised so a Windows and a Linux checkout of the same blob
+    agree.
     """
+    root = Path(root)
+    files = []
+    source = root / "prototype" / "classic"
+    if source.is_dir():
+        files.extend(path for path in source.rglob("*") if path.is_file())
+    docs = root / "docs"
+    if docs.is_dir():
+        files.extend(path for path in docs.iterdir()
+                     if path.is_file() and path.name.startswith("CLASSIC"))
+    settings = root / "canopy_features" / "settings" / "persisted_preferences.py"
+    if settings.is_file():
+        files.append(settings)
     digests = {}
-    for pattern in PROTECTED_PATHS:
-        for entry in sorted(Path(root).glob(pattern)):
-            files = [entry] if entry.is_file() else sorted(
-                path for path in entry.rglob("*") if path.is_file())
-            for path in files:
-                data = path.read_bytes().replace(b"\r\n", b"\n")
-                digests[path.relative_to(root).as_posix()] = (
-                    hashlib.sha256(data).hexdigest())
+    for path in sorted(files):
+        data = path.read_bytes().replace(b"\r\n", b"\n")
+        digests[path.relative_to(root).as_posix()] = hashlib.sha256(data).hexdigest()
     return digests
 
 

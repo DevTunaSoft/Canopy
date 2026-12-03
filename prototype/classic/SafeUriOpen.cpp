@@ -121,8 +121,10 @@ bool nfkcCreatesDelimiter(const QString &authority) {
 
 // Bracketed host check: the reference's _check_bracketed_host() rules. The text between "[" and "]"
 // must be an IPv6 address (ipaddress rules: at most eight hextets, one "::", optional strict IPv4
-// tail, optional non-empty "%zone" with no second "%") or an IPvFuture literal "v<hex>.<rest>".
-// Lowercase "v" only, as in the reference.
+// tail, optional non-empty "%zone" with no second "%") or an IPvFuture literal
+// "v<one or more hex digits>.<one or more chars>". RFC 3986 makes the "v" marker
+// case-insensitive, so both "v" and "V" are accepted, exactly as the reference's
+// \A[vV][a-fA-F0-9]+\..+\z check does.
 bool isAsciiHex(QChar ch) {
     const ushort u = ch.unicode();
     return (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
@@ -204,7 +206,7 @@ bool validIpv6Address(const QString &addr) {
 }
 
 bool validBracketedHost(const QString &inside) {
-    if (inside.startsWith(u'v')) {
+    if (inside.startsWith(u'v') || inside.startsWith(u'V')) {
         const qsizetype dot = inside.indexOf(u'.');
         if (dot < 2 || dot + 1 >= inside.size())
             return false;

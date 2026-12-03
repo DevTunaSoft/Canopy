@@ -35,6 +35,15 @@ pass through; overlong UTF-8 escapes pass through unchanged; zero-width and BOM
 code points are not whitespace; Unicode lookalike dots are not parent segments.
 Traversal hidden behind three or more percent-decoding rounds is accepted by both
 implementations (the gate decodes at most two rounds); it is not pinned.
+
+Residual fail-closed divergence, left unchanged by the IPvFuture case fix
+(issue #826): the reference tolerates a second "[" inside the brackets, either in
+a zone ID ("https://[fe80::1%25a[b]/", where urlsplit() keeps netloc
+"[fe80::1%25a[b]" and ipaddress accepts scope_id "25a[b") or after the IPvFuture
+dot ("https://[V1.a[b]/"), because it splits the authority at the first "]".
+hasStrayBracket() refuses any second "[" there, so the gate denies those URIs as
+malformed. That is an over-refusal, never a fail-open, so no refusal is relaxed
+here; one test pins the current answer.
 """
 import atexit
 import os
@@ -261,6 +270,12 @@ ALLOWED = [
     ("positive", "bracketed-ipv6-no-port", DEFAULT, "https://[::1]/"),
     ("positive", "bracketed-ipv4-mapped-port-max", DEFAULT,
      "http://[::ffff:127.0.0.1]:65535/"),
+    # IPvFuture: RFC 3986 makes the "v" marker case-insensitive; the reference's
+    # _check_bracketed_host() uses \A[vV][a-fA-F0-9]+\..+\z, so both cases are allowed.
+    ("positive", "bracketed-ipvfuture-lowercase-v", DEFAULT, "https://[v1.foo]/"),
+    ("positive", "bracketed-ipvfuture-uppercase-v", DEFAULT, "https://[V1.foo]/"),
+    ("positive", "bracketed-ipvfuture-uppercase-v-with-port", DEFAULT,
+     "https://[V1.foo]:8443/"),
     ("positive", "bracketed-ipv6-zone-escaped", DEFAULT, "https://[fe80::1%25eth0]/"),
     ("positive", "empty-port-allowed-by-reference", DEFAULT, "https://example.com:/"),
     ("positive", "port-zero", DEFAULT, "https://example.com:0/"),
@@ -583,6 +598,18 @@ REFUSED = [
      "malformed", "https"),
     ("authority", "nfkc-fullwidth-hash-in-host", DEFAULT, "https://ex\uff03mple.com/",
      "malformed", "https"),
+    # IPvFuture malformed bodies: the uppercase "V" marker must not widen what is accepted.
+    # The reference's regex needs one or more hex digits, a dot, then one or more chars.
+    ("authority", "ipvfuture-uppercase-v-non-hex-version", DEFAULT, "https://[VG.host]/",
+     "malformed", "https"),
+    ("authority", "ipvfuture-uppercase-v-empty-rest", DEFAULT, "https://[V1.]/",
+     "malformed", "https"),
+    ("authority", "ipvfuture-lowercase-v-empty-rest", DEFAULT, "https://[v1.]/",
+     "malformed", "https"),
+    # A "[" inside a zone ID: urlsplit() hands "fe80::1%25a[b" to _check_bracketed_host(),
+    # which refuses it, so the reference denies this one too.
+    ("authority", "zone-id-with-bracket-pair", DEFAULT, "https://[fe80::1%25a[b]]/",
+     "malformed", "https"),
 ]
 
 # Known production divergences from the reference. D* rows are fixed and asserted as
@@ -892,6 +919,21 @@ class SafeUriOpenKnownDivergenceTests(unittest.TestCase):
 
     def test_M3_length_check_order_with_lone_surrogate(self):
         self._assert_refused_as_reference("M3")
+
+
+class SafeUriOpenResidualOverRefusalTests(unittest.TestCase):
+    """Known over-refusals: the gate denies a URI the reference allows (issue #826).
+
+    Fail-closed, never fail-open, so these are pinned instead of relaxed. The module
+    docstring records the same fact; when the refusal is fixed, invert this test.
+    """
+
+    def test_known_over_refusal_zone_id_bracket_stays_refused(self):
+        uri = "https://[fe80::1%25a[b]/"
+        (got,) = _decide([(DEFAULT, uri)])
+        self.assertFalse(got.allowed, "gate changed: %r is now allowed (reference allows it "
+                                      "too, so update the module doc and drop this pin)" % uri)
+        self.assertEqual(got.reason, "malformed")
 
 
 if __name__ == "__main__":

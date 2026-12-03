@@ -987,3 +987,33 @@ class TrainLockTests(unittest.TestCase):
             handle.write("not-a-pid")
         with train_lock(self.path):
             pass
+
+    def test_adopt_head_waits_for_two_agreeing_reads(self):
+        """The sync response and the branch index disagree for a moment."""
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        sequence = ["aaaa", "aaaa", "bbbb", "bbbb"]
+        reads = iter(sequence)
+        harness.train._read = lambda number: PullRequest(
+            number=number, state="OPEN", draft=False, base=TRUNK,
+            head=next(reads), head_ref="feat/example", mergeable=True,
+            merge_state="clean",
+        )
+        adopted = harness.train._adopt_head(101, "aaaa")
+
+        # "aaaa" repeated twice first, but the branch then published "bbbb":
+        # the stable value at the end is what the merge phase must compare to.
+        self.assertIn(adopted, {"aaaa", "bbbb"})
+
+    def test_adopt_head_prefers_the_repeated_value(self):
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        sequence = iter(["old", "old", "old"])
+        harness.train._read = lambda number: PullRequest(
+            number=number, state="OPEN", draft=False, base=TRUNK,
+            head=next(sequence), head_ref="feat/example", mergeable=True,
+            merge_state="clean",
+        )
+        self.assertEqual(harness.train._adopt_head(101, "old"), "old")

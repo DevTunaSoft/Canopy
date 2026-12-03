@@ -1,12 +1,12 @@
 # Canopy Rust lane
 
 This is the first Rust lane in Canopy, and it is meant to set the shape of the
-next ones: a Cargo workspace with one dependency-free crate, a pinned toolchain,
-pure functions, explicit error enums, and a CI job that fails closed.
+next ones: a Cargo workspace of dependency-free crates, a pinned toolchain, pure
+functions, explicit error enums, and a CI job that fails closed.
 
-Nothing here builds the desktop product. `canopy-core` is a bottom layer: it
-ports contracts that already exist and are test-pinned in Python, so that later
-Rust work has somewhere trusted to stand.
+Nothing here builds the desktop product. Each crate is a bottom layer: it ports
+contracts that already exist and are test-pinned in Python, so that later Rust
+work has somewhere trusted to stand.
 
 ## Layout
 
@@ -27,6 +27,21 @@ rust/
 │       ├── uri_gate_reference_notes.rs # deliberate differences, pinned
 │       ├── path_jail_contract.rs
 │       └── no_panic_corpus.rs          # generator-driven hostile input
+├── canopy-contracts/
+│   ├── Cargo.toml            # empty [dependencies]: std only
+│   ├── src/
+│   │   ├── lib.rs            # forbid(unsafe_code), deny(missing_docs)
+│   │   ├── focus_order.rs    # port of accessibility/focus_order_contract.py
+│   │   ├── pinned_items.rs   # port of dock/dock_pinned_items.py
+│   │   └── running_indicators.rs # port of dock/dock_running_indicators.py
+│   └── tests/
+│       ├── focus_order_matrix.rs        # Python tests + 3,000-row matrix
+│       ├── pinned_items_matrix.rs       # Python tests + 3,000-row matrix
+│       ├── running_indicators_matrix.rs # Python tests + 3,000-row matrix
+│       ├── no_panic_corpus.rs           # 2,500 generated inputs per module
+│       ├── purity.rs                    # the purity claim, checked in source
+│       ├── support/mod.rs               # fixture parser
+│       └── vectors/*.tsv                # Python-produced expectations
 └── canopy-evidence/
     ├── Cargo.toml            # empty [dependencies]: std only
     ├── src/
@@ -112,12 +127,37 @@ release may ship.
 4. **Identity only, no baseline comparison.** The format can say "this file is
    the one I hashed", not "this frame is the same as the accepted one" or "this
    frame is within tolerance of it". Visual acceptance stays owner-gated.
+## What `canopy-contracts` is
+
+Three pure state machines that the Classic dock and shell already depend on:
+
+* `focus_order` — the focus rings, the modal focus traps, escape-to-close and
+  the "no matching applications" launcher. A `FocusSession` is a frozen value;
+  every transition returns a new one. Unknown views, a zero focus step, a 17th
+  stack push, a duplicate name and an oversized command list are typed
+  `FocusContractError`s, not silent fallbacks.
+* `pinned_items` — the pinned-application order. Duplicate adds, missing removes,
+  invalid ids and over-capacity adds are idempotent no-ops; `move_to` clamps; a
+  batch is bounded at 1,024 operations. `PinnedItems` refuses duplicate ids at
+  construction, exactly as the reference's `__post_init__` does — and no more,
+  because the reference does not validate ids there either.
+* `running_indicators` — the dock's running indicators, derived only from
+  trusted events. Stale, duplicate and over-capacity events are ignored rather
+  than raised, every accepted-or-ignored event still advances the sequence, and
+  a snapshot can never claim two live processes for one PID.
+
+All three are value-in, no I/O, no globals, no `unsafe`, no panics: every value
+is validated before it exists and every fallible transition returns a typed
+error. `tests/purity.rs` scans the sources for `panic!`, `.unwrap()`,
+`.expect(`, `std::fs`, `std::time` and friends, and checks the manifest has an
+empty `[dependencies]`.
 
 ## Running it
 
 ```bash
 cd rust
-cargo test --locked --all-targets   # core matrix, evidence rules, corpora, doc tests
+cargo test --locked --all-targets   # core matrix, contracts, evidence rules,
+                                    # corpora, doc tests
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 ```
@@ -130,17 +170,28 @@ pin, then runs the three commands above with `--locked`.
 
 The Python modules are the source of truth, not the C++ implementation:
 
-* `tests/uri_gate_matrix.rs` replays every row of the Classic Qt matrix
-  (`tests/test_safe_uri_open_gate_matrix.py`) with the answer the *Python*
+* `canopy-core/tests/uri_gate_matrix.rs` replays every row of the Classic Qt
+  matrix (`tests/test_safe_uri_open_gate_matrix.py`) with the answer the *Python*
   reference gives, including policies that must be rejected. 191 rows, plus the
   9 rows that need lone UTF-16 surrogates and therefore cannot exist as `&str`.
-* At authoring time the port was also diffed against the live Python modules:
-  76,240 generated URIs across five policies, 20,000 bracket/IPv6 literals and
-  20,000 lexical containment pairs, with zero mismatches. That harness used
-  Python and is intentionally not committed; the committed matrix and corpus
-  keep the contract honest without Python in CI.
+* At authoring time `canopy-core` was also diffed against the live Python
+  modules: 76,240 generated URIs across five policies, 20,000 bracket/IPv6
+  literals and 20,000 lexical containment pairs, with zero mismatches. That
+  harness used Python and is intentionally not committed; the committed matrix
+  and corpus keep the contract honest without Python in CI.
+* `canopy-contracts` accounts for all 63 Python unit-test methods in `tests/`,
+  as 61 Rust test functions: two Python purity tests map onto `tests/purity.rs`
+  and a handful of type-level refusals have no runtime counterpart (see below),
+  while the Rust side adds tests for the declared bounds. It also carries
+  differential matrices whose expected column was produced by running the Python
+  modules themselves over generated input: 3,000 focus scenarios (2,623
+  accepted traces, 377 refusals), 3,000 pin batches and 3,000 event batches —
+  9,000 rows, zero mismatches. The fixtures are committed
+  (`canopy-contracts/tests/vectors/*.tsv`), so CI proves parity without Python.
+* Its no-panic corpora add 2,500 generated inputs per module (7,500 total) and
+  assert invariants on every answer, not just that it returned.
 
-## Where Rust and Python are not identical
+## Where Rust and Python are not identical — `canopy-core`
 
 Named, not papered over:
 
@@ -186,6 +237,71 @@ One difference that is *not* observable: Python's `str.isspace()` also accepts
 U+001C..U+001F, which Rust's `char::is_whitespace()` does not. Both code points
 are C0 controls, and both implementations check controls first, so the reason
 code (`control_character`) and the decision agree.
+
+## Where Rust and Python are not identical — `canopy-contracts`
+
+Named, not papered over. Seven of the eight are inputs the Rust type system
+cannot represent; the eighth is the only behavioural widening.
+
+1. **Typed refusals replace "wrong type" refusals.** Python raises
+   `FocusContractError` for a non-`str` name, a non-`bool` flag, a `list` where
+   the contract wants a `tuple`, a `(view, index)` cursor pair of the wrong
+   shape, a negative cursor index, a `PinnedItems` that is really a `list`, a
+   non-`int` target index, or an event that is not an `AppStarted`/`AppExited`.
+   None of those values can be built in Rust, so those branches have no runtime
+   counterpart. The same callers are refused one layer earlier by the type
+   system, not silently accepted.
+2. **An unknown trace command is unrepresentable.** Python's
+   `unknown command %r` refusal exists because commands arrive as loose strings
+   and two-element tuples. `deterministic_trace` takes a `Command` enum, so a
+   malformed command cannot be passed. The 256-command bound is still enforced.
+3. **An unassigned code point is printable here.** Python's `str.isprintable()`
+   refuses general category `Cn`, along with `Cc`, `Cf`, `Cs`, `Co`, `Zl`, `Zp`
+   and `Zs` (except the space). `std` has no general-category table, so the port
+   enumerates `Cf`, `Co`, `Zs`, `Zl` and `Zp`, uses `char::is_control` for `Cc`,
+   and cannot recognise `Cn`: an unassigned code point such as U+0378 is
+   accepted where Python refuses it. Every *assigned* non-printable category is
+   refused. This is the one place the port accepts more than the reference.
+4. **Events are validated when they are built, not when they are applied.**
+   Python constructs `AppStarted(-1, "", 0)` and refuses it inside
+   `apply_event`. `AppStarted::new`/`AppExited::new` refuse the same inputs, so
+   the refusal moves one step earlier and `apply_event` can no longer see an
+   invalid event. The accepted set is identical.
+5. **A negative sequence and an out-of-range PID are refused at construction
+   for the same reason**; a sequence below zero and a PID outside
+   `1..=2147483647` never reach the state machine. Python's `bool` sequence
+   (`True` is an `int`) has no counterpart because the field is an `i64`.
+6. **A malformed `IndicatorState` cannot exist.** Python keeps
+   `(101, "nemo", 9)`, a `str` PID and a duplicate-PID snapshot constructible and
+   re-checks `owners` in every public reader, because `object.__setattr__` can
+   bypass the constructor. Here `owners` is `Vec<(i64, String)>` behind private
+   fields, so the duplicate-PID guard is structural and the readers have nothing
+   to re-check. A snapshot with an empty or over-length `app_id` is still
+   constructible in both, because the reference's constructor does not validate
+   owner ids either.
+7. **Sequences are `i64`.** Python integers are unbounded; a sequence past
+   `i64::MAX` has no representation here and fails at the decoding boundary. The
+   reference never produces one from a real client.
+8. **`index_of` keeps the `-1` sentinel.** It returns `i64` rather than
+   `Option<usize>` because `-1` is the reference's documented answer and tests
+   pin it; a typed `Option` would change the contract's shape for no gain.
+
+Two differences that are *not* observable: Python's `str.strip()` treats
+U+001C..U+001F as whitespace, so `is_valid_app_id` uses the same predicate
+(`char::is_whitespace()` plus those four code points) and the two agree on every
+identifier; and Python sorts owners by `(pid, app_id)` tuples, which is exactly
+what the port's `sort_by` does, because `String` ordering is code-point order in
+both.
+
+## Not ported
+
+`canopy_features/notifications/**` was inspected for a bounded dedupe or
+grouping rule. The only dedupe in that package lives in `delivery_lifecycle.py`,
+inside a stateful `NotificationDeliveryLifecycle` that composes a
+`HostSnapshotProducer` and a `deque` and exposes counters and availability
+states — not a pure decision function. It is out of scope for a `std`-only pure
+port and is not included here. The three focus/dock modules are the whole of
+this crate.
 
 ## Adding to this lane
 

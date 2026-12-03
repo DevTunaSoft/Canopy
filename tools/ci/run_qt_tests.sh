@@ -268,7 +268,7 @@ rm -f "$CTEST_JUNIT"
 
 note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard"
 ctest_rc=0
-( cd "$BUILD_DIR" && ctest --output-on-failure \
+( cd "$BUILD_DIR" && ctest -V \
     -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard)$' \
     --output-junit "$JUNIT_ARG" ) >"$CTEST_LOG" 2>&1 || ctest_rc=$?
 cat "$CTEST_LOG"
@@ -334,8 +334,49 @@ for case in root.iter("testcase"):
 PY
 
 if [ "$ctest_rc" -ne 0 ]; then
-    record "| ctest process | FAIL (exit $ctest_rc, see ctest.log) |"
+    record "| ctest process | FAIL (exit $ctest_rc) |"
     die "ctest exited $ctest_rc; see $CTEST_LOG"
+fi
+
+# A QTest binary that runs zero cases still exits 0. On hosts where ctest
+# relays the child's stdout (Linux CI, the gate that matters) require one
+# non-empty "Totals:" line per binary with no failures and no skips, so an
+# empty or mis-wired binary cannot pass the gate vacuously. QTest writes to the
+# console handle directly on Windows, so ctest cannot relay it there; that case
+# is reported as NOT CAPTURED instead of being pretended to be checked.
+require_qtest_totals=1
+if [ "$IS_WINDOWS" -eq 1 ]; then
+    require_qtest_totals=0
+fi
+qtest_cases=$(python3 - "$(to_native "$CTEST_LOG")" "$require_qtest_totals" <<'PY'
+import re
+import sys
+
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+require = sys.argv[2] == "1"
+totals = re.findall(r"Totals:\s*(\d+) passed,\s*(\d+) failed,\s*(\d+) skipped", text)
+for passed, failed, skipped in totals:
+    print("QTEST_ROW: %s passed, %s failed, %s skipped" % (passed, failed, skipped),
+          file=sys.stderr)
+if len(totals) < 2:
+    if not require:
+        print("QTEST_NOT_CAPTURED: ctest did not relay QTest stdout on this host",
+              file=sys.stderr)
+        print("not-captured")
+        raise SystemExit(0)
+    print("QTEST_EMPTY: expected one Totals line per test binary, saw %d" % len(totals),
+          file=sys.stderr)
+    raise SystemExit(1)
+bad = [t for t in totals if int(t[0]) == 0 or int(t[1]) or int(t[2])]
+print("+".join(t[0] for t in totals))
+raise SystemExit(1 if bad else 0)
+PY
+) || die "a Qt test binary executed zero cases or skipped cases (vacuous pass); see $CTEST_LOG"
+
+if [ "$qtest_cases" = "not-captured" ]; then
+    record "| QTest case counts | NOT CAPTURED by ctest on Windows; exit status gated |"
+else
+    record "| QTest case counts | $qtest_cases passed across 2 binaries |"
 fi
 
 # ---------------------------------------------------------------------------

@@ -25,6 +25,86 @@ is marked.
 | Shell Pack metadata and trust checks | `tools/check_shell_pack.py` plus `tests/test_check_shell_pack.py` and `tests/test_c100_shellpack_loader.py`; the loader's `prepare`, `apply`, `verify` and `rollback` decisions | the manifest shape is wrong, a path escapes, a symlink appears, a digest or mode mismatches, an untrusted QML file is executable, or a rollback would delete unowned or modified content | that a pack is trusted, signed, installable or runnable. `trust` is a declaration, not proof; the checker never executes pack code and no signature is verified |
 | Classic user menu | `classic-user-menu.yml`: `tests/test_classic_preview_menu.py` plus `tools/register_classic_preview.py install`, `status`, `uninstall` in a disposable XDG home, `desktop-file-validate`, and a modified-file refusal | registration, validation, reversibility or the modified-file guard fails | that the application starts or that a menu entry appears in a real desktop. It is pull-request-only and path-filtered, and it executes no application |
 
+## The visual regression gate: what its thresholds miss
+
+`tools/qa/visual_regression.py` compares a capture with an approved baseline by
+reducing both to a 64-column grid of mean luminance and mean alpha; rows follow
+the aspect ratio, so a 1920x1080 frame gives 64x36 (2304 cells) and a square
+64x64 frame gives 64x64 (4096 cells). It is not one of the fourteen gates above:
+no workflow or acceptance script runs it, so it fails nothing unless someone
+runs it by hand. Its decoder and comparison do run under Foundation through
+`tests/test_c100_visual_regression_gate.py`.
+
+### What each threshold measures
+
+| Constant | Value | What it measures |
+|---|---|---|
+| `CELL_DELTA` | 6.0 | Classifies a cell as changed when its mean luminance or alpha moves more than 6 units on a 0..255 scale. It fails nothing on its own; it feeds the ratio |
+| `MAX_MEAN_DELTA` | 1.0 | The mean absolute delta across all cells. A uniform one-unit drift over the whole grid passes exactly at the limit, because the test is greater-than; two units fail |
+| `MAX_CHANGED_RATIO` | 0.004 | The fraction of cells allowed to change. Of 2304 cells, nine pass (0.003906) and ten fail (0.004340) |
+| `HARD_CELL_DELTA` | 32.0 | Any single cell above 32 units fails, however few cells changed |
+
+### The measured gap
+
+The fixture pairs are the generated PNGs in PR #909
+(`tests/fixtures/visual_gate/`, which is not on this trunk); the numbers are
+those pairs measured against the three thresholds above.
+
+| Fixture | Frame | Mean delta | Changed cells | Ratio | Max cell delta | Pixels > 8 units | Result |
+|---|---|---|---|---|---|---|---|
+| 2x240 px line | 1920x1080 | 0.056 | 8 of 2304 | 0.003472 | 16 | 480 | passes all three |
+| 100x60 px block | 320x180 | 24.479 | 240 of 2304 | 0.104167 | 235 | 6000 | fails all three |
+| alpha-only 16x16, 255 to 128 | 64x64 | 7.938 | 256 of 4096 | 0.0625 | 127 | 256 | fails all three |
+
+The line is the defect that started this: a two-pixel-wide popup edge 240 pixels
+tall. Every one of the 480 pixels it changes differs by more than 8 units, and
+the frame still passes. The mean delta is 128/2304 = 0.055556 against 1.0 and the
+worst cell is 16 against 32, so those two rules are nowhere near firing. Only
+the cell count is close: eight cells changed, where nine would still pass and
+ten would fail. `Comparison` rounds `mean_delta` to three decimals, which is why
+the gate prints 0.056 while the exact value is 0.055556.
+
+**A thin feature is missed by a cell-ratio rule by construction.** A cell
+averages 900 pixels (30x30 on a 1080p frame), so a two-pixel-wide line can only
+move the cells in the rows it crosses, and the number of cells it changes scales
+with its height rather than with how much of the frame it spoils.
+
+### The rule that catches it, proposed and not merged
+
+PR #909 proposes `min_changed_pixels = 24` in `tools/qa/visual_gate.py`: a
+comparison fails when at least 24 pixels differ from the baseline by more than 8
+units on any channel or on alpha (`pixel_delta = 8.0`). The line (480 pixels),
+the block (6000) and the alpha block (256) all fail it, while a single
+antialiased pixel counts as one changed pixel and still passes, so the rule
+costs the antialiasing tolerance nothing.
+
+That rule is proposed and is not a merged default. `tools/qa/visual_regression.py`
+has no pixel-count rule at all, so the gate on this trunk still passes the
+two-pixel line. Nothing here says the trunk catches this defect.
+
+### What is still not caught
+
+- A 2-pixel change confined to one cell of a uniform background is still missed
+  by a ratio rule: it changes one cell of 2304, and 1/2304 is far below 0.004.
+  It also stays under `min_changed_pixels`, because two pixels are fewer than
+  24, so that rule narrows the gap rather than closing it.
+- The gate measures pixels, not meaning. It can say two frames differ; it cannot
+  say which of them is the state the run claimed to capture.
+- A passing gate does not mean the frame showed the claimed state. It means this
+  capture is close to a baseline a human approved, and nothing about what the
+  frame is a picture of.
+
+### On 0.004
+
+I am not proposing a different `MAX_CHANGED_RATIO`, and I do not think one would
+fix this. Eight cells changed where nine still pass and ten fail, so area alone
+would have to fall below 8/2304 = 0.003472 to catch this fixture — and a
+one-pixel line changes fewer cells again, so the next value would miss that
+instead. The gap is structural, which is why the answer is a second, named rule
+and not a tighter ratio. If someone does want to re-tune a merged constant, that
+belongs in a pull request carrying fixtures and negative controls for the new
+value; it should not be settled by an edit to this page.
+
 ## The discipline that keeps biting
 
 1. A green check is not approval. Only `foundation`, `qt-evidence` and

@@ -2022,11 +2022,12 @@ private:
 // a bounded fact or one closed reason token; one domain never hides another.
 //
 // It is read-only by construction: every input is opened read-only with a byte
-// cap, nothing is written, and there is no shell, QProcess, socket, thread,
-// daemon or timer. The probe does not run on every frame: view(domain) returns
-// the cached snapshot, refresh() performs exactly one pass and is called when
-// the overlay opens plus on an explicit refresh. The buttons stay exactly as
-// they are -- control is always denied with the existing disclosure reasons.
+// cap, nothing is written, and there is no shell, no process spawn, no
+// socket, thread, daemon or timer. The probe does not run on every frame:
+// view(domain) returns the cached snapshot, refresh() performs exactly one pass
+// and is called when the overlay opens plus on an explicit refresh. The
+// buttons stay exactly as they are -- control is always denied with the
+// existing disclosure reasons.
 class QuickControlsHostStatusBackend final : public QObject {
     Q_OBJECT
 public:

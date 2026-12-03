@@ -1,0 +1,1044 @@
+sha,date,workstream,subject,files_touched
+49dfe910,2026-11-30,empty,Merge pull request #810 from DevTunaSoft/fleet/erratum-20261129,0
+515a7bea,2026-11-30,empty,Merge branch 'integration/canopy-plasma6-20261127' into fleet/erratum-20261129,0
+693f31fe,2026-11-30,empty,Merge pull request #809 from DevTunaSoft/fleet/residualdocs-20261129,0
+65378123,2026-11-30,empty,Merge branch 'integration/canopy-plasma6-20261127' into fleet/erratum-20261129,0
+2ece5617,2026-11-30,empty,Merge branch 'integration/canopy-plasma6-20261127' into fleet/residualdocs-20261129,0
+7f14dc22,2026-11-30,empty,Merge pull request #808 from DevTunaSoft/fleet/fixdocs-20261129,0
+da261abf,2026-11-29,docs,docs(runtime): add FD-831 compile-log hash erratum,2
+6b673b58,2026-11-29,docs,docs(native): correct residual archive labels at 52f5690,2
+31f3626f,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fleet/fixdocs-20261129,0
+52f5690f,2026-11-29,empty,Merge pull request #807 from DevTunaSoft/fleet/pinfix-20261129,0
+9fdac959,2026-11-29,docs,docs: correct stale PR state claims in three Canopy docs,3
+3bec7b8d,2026-11-29,docs,docs(native): correct current KPackage archive pins after #806,2
+d24944e9,2026-11-29,empty,Merge pull request #806 from DevTunaSoft/fleet/fix805-20261129,0
+0e553e2e,2026-11-29,evidence-scratch,fix(native): restore shipped KPackage executable tar modes,7
+8cf78d88,2026-11-29,evidence-scratch,fix(native): rebuild shipped archives with byte-pinned FOSS docs,10
+ae2b198d,2026-11-29,empty,Merge pull request #804 from DevTunaSoft/fleet/fix802-20261129,0
+7204aace,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fleet/fix802-20261129,0
+ed50e494,2026-11-29,empty,Merge pull request #803 from DevTunaSoft/fleet/fix799-20261129,0
+fe3e3603,2026-11-29,feature-contracts,fix(lacos): make Win32 liveness seam portable in CI,2
+4f085499,2026-11-29,feature-contracts,fix(lacos): fail closed when PID exit-code query fails,2
+6bb3010a,2026-11-29,feature-contracts,fix(lacos): probe source-health lock liveness without signalling owner,2
+4c6c33bd,2026-11-29,tests,Make CLI compile-env PATH probe platform-neutral,1
+f7454d9c,2026-11-29,empty,Merge pull request #798 from DevTunaSoft/fleet/stale-docs-20261129,0
+40cc62c5,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fleet/stale-docs-20261129,0
+d86677b5,2026-11-29,empty,Merge pull request #800 from DevTunaSoft/fleet/archive-foss-staging-20261129,0
+10748091,2026-11-29,qa-tooling,fix(native): ship byte-pinned FOSS docs in baseline archives,3
+dd7f7f17,2026-11-29,docs,docs: correct 7 stale final-tip claims in three owned docs,3
+e5cfe366,2026-11-29,empty,Merge pull request #790 from DevTunaSoft/ci/pin-verified-action-shas-196,0
+2a50cad2,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into ci/pin-verified-action-shas-196,0
+17b8c16d,2026-11-29,empty,Merge pull request #795 from DevTunaSoft/feat/software-center-pointer-consumer-agent203-20261129,0
+942ce589,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into feat/software-center-pointer-consumer-agent203-20261129,0
+9e2c1e9b,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into ci/pin-verified-action-shas-196,0
+868d4e81,2026-11-29,empty,Merge pull request #794 from DevTunaSoft/fix/native-host-events-bridge-198,0
+66c3f988,2026-11-29,empty,Merge integration tip 1658f593 into native host-event bridge,0
+fe766595,2026-11-29,empty,Merge branch 'agent236-integration-tip-20261129' into agent236-pr790-promote-20261129,0
+1658f593,2026-11-29,empty,Merge pull request #791 from DevTunaSoft/docs/foss-license-evidence-20261129-agent195,0
+30f8d6cc,2026-11-29,empty,Merge commit '5ac9badf55a98b818077e09301b33097247a5e90' into HEAD,0
+b742cd5d,2026-11-29,empty,Merge integration tip 5ac9badf into native host-event bridge,0
+55e54c8c,2026-11-29,other:NOTICE,docs(FOSS): sync base pins to integration tip 5ac9badf,3
+6ca3b218,2026-11-29,empty,Merge integration tip 5ac9badf55a98b818077e09301b33097247a5e90 into docs/foss-license-evidence-20261129-agent195,0
+5ac9badf,2026-11-29,empty,Merge pull request #789 from DevTunaSoft/fix/desktop-exec-roundtrip-hygiene-20261129,0
+67fe19c6,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fix/desktop-exec-roundtrip-hygiene-20261129,0
+9edce4f9,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into feat/software-center-pointer-consumer-agent203-20261129,0
+9aeb7a12,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fix/native-host-events-bridge-198,0
+f0fc6166,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into docs/foss-license-evidence-20261129-agent195,0
+18c63a80,2026-11-29,empty,Merge pull request #792 from DevTunaSoft/docs/provenance-references-fix-20261129-agent197,0
+228bffaf,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into docs/provenance-references-fix-20261129-agent197,0
+8bb2c4f1,2026-11-29,other:NOTICE,Sync FOSS evidence base pin to integration tip 4be9d215,3
+308ceb2d,2026-11-29,empty,Merge integration tip 4be9d215 into FOSS evidence draft,0
+f94740cf,2026-11-29,empty,Merge integration/canopy-plasma6-20261127 tip 4be9d215 into desktop Exec fix,0
+6bf646f0,2026-11-29,tests,test(qa): sync main.cpp byte pin for nonvisual host-event wiring,1
+0f3cdb98,2026-11-29,classic-qt-prototype,fix(host-events): match GDBus callback and include QWindow for Qt 6.4,1
+2f698cf4,2026-11-29,tests,fix(qa): point GIO macro guard regression at source header,1
+7feafb4f,2026-11-29,classic-qt-prototype,fix(host-events): scope Qt signals macro around GIO include,2
+48445986,2026-11-29,feature-contracts,feat(lacos): read-only Software Center consumption of published pointers,4
+4be9d215,2026-11-29,empty,Merge pull request #788 from DevTunaSoft/fix/mint-output-symlink-failclosed-192,0
+94d683f5,2026-11-29,classic-qt-prototype,feat(host-events): bridge real Classic OS signals into v2 contract,10
+543ed856,2026-11-29,docs,docs(provenance): restore visual provenance record and add link/hash gate,7
+9e66aff0,2026-11-29,ci,"docs: add FOSS license, NOTICE and SBOM foundation evidence",7
+d4f50a56,2026-11-29,ci,agent196: pin verified CI action SHAs and document dependency versions,7
+d0c48db9,2026-11-29,ci,agent196: temporary CI apt version probe (read-only),1
+9b777169,2026-11-29,tests,fix(desktop-entry): round-trip Exec paths and refuse non-printable values,3
+cd72079c,2026-11-29,feature-contracts,fix(mint): fail closed on symlinked manifest output paths,2
+f1186683,2026-11-29,empty,Merge pull request #782 from DevTunaSoft/test/disk-pressure-guard-3980d27-agent148,0
+1f7844e2,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into test/disk-pressure-guard-3980d27-agent148,0
+1967ab8c,2026-11-29,empty,Merge pull request #786 from DevTunaSoft/agent166/host-event-fuzz-20261129,0
+66c12b62,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into agent166/host-event-fuzz-20261129,0
+54bcd52e,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into test/disk-pressure-guard-3980d27-agent148,0
+f6359b22,2026-11-29,empty,Merge pull request #783 from DevTunaSoft/guard/protected-asset-drift-3980d27-agent149,0
+faaf3882,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into guard/protected-asset-drift-3980d27-agent149,0
+5bbecc78,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into test/disk-pressure-guard-3980d27-agent148,0
+a90a08d0,2026-11-29,feature-contracts,fix(host-events): reject malformed catalog event envelopes,2
+a6dfc9bd,2026-11-29,empty,Merge pull request #785 from DevTunaSoft/fix/immutable-install-durable-recovery-20261129-agent147,0
+8cdc34eb,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fix/immutable-install-durable-recovery-20261129-agent147,0
+fa2dd1c6,2026-11-29,empty,Merge pull request #777 from DevTunaSoft/docs/runtime-evidence-20261129-agent125,0
+56aa9150,2026-11-29,feature-contracts,fix(immutable_install): make crash recovery durable,4
+1d4fb55a,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into docs/runtime-evidence-20261129-agent125,0
+ebf06275,2026-11-29,ci,Guard approved Classic assets against byte drift,3
+78aee313,2026-11-29,empty,Merge pull request #779 from DevTunaSoft/fix/source-health-recovery-20261129-agent146,0
+eacac418,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into docs/runtime-evidence-20261129-agent125,0
+a9455fe2,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into fix/source-health-recovery-20261129-agent146,0
+c08d26ff,2026-11-29,tests,test(qa): add bounded disk-pressure fault harness and synthetic regression,2
+ee5a7f78,2026-11-29,empty,Merge pull request #780 from DevTunaSoft/fix/cli-invalid-option-rejection-3980d27-agent145,0
+ccba2f77,2026-11-29,empty,Merge branch 'integration/canopy-plasma6-20261127' into docs/runtime-evidence-20261129-agent125,0
+0565ad4d,2026-11-29,tests,test(classic): sync main.cpp byte pin after CLI guard,1
+d7d4c288,2026-11-29,feature-contracts,fix(lacos): make source-health recovery reconstruct committed state,3
+881ae5cc,2026-11-29,classic-qt-prototype,fix(classic): reject invalid CLI options before GUI launch,3
+cffbd2ec,2026-11-28,empty,Merge integration tip 3980d279 into source-health recovery fix,0
+99a4a9c8,2026-11-28,docs,docs: publish reproducible 2026-11-29 runtime evidence,107
+3980d279,2026-11-29,empty,Merge pull request #774 from DevTunaSoft/feature/native-display-response-kscreen-20261128-agent105,0
+ffeccad2,2026-11-28,feature-contracts,feat(lacos): caller-rooted source health executor,4
+9190ad3f,2026-11-28,evidence-scratch,evidence: seal #758 successor fixtures at implementation head,4
+c5c855dd,2026-11-28,evidence-scratch,feat(display): additive KWin/KScreen response seam over merged changes contract,17
+1505f0e7,2026-11-29,empty,Merge pull request #773 from DevTunaSoft/feat/shellpack-switch-transaction-20261128-agent81,0
+8c003935,2026-11-28,feature-contracts,feat(lacos): caller-rooted shell pack switch transaction,4
+9311a7b9,2026-11-29,empty,Merge pull request #771 from DevTunaSoft/product/lacos-filesystem-snapshot-executor-20261128,0
+0500eb34,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/lacos-filesystem-snapshot-executor-20261128,0
+e22129f1,2026-11-28,empty,Merge pull request #769 from DevTunaSoft/feat/lacos-atomic-update-transaction-20261128-agent50,0
+8db0acdd,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into feat/lacos-atomic-update-transaction-20261128-agent50,0
+6d54c706,2026-11-28,feature-contracts,fix(lacos): fail closed on corrupt snapshot manifest artifacts,2
+043d4348,2026-11-28,feature-contracts,fix(lacos): restart from consistent terminal slot states,3
+f4c95e48,2026-11-28,empty,Merge pull request #772 from DevTunaSoft/fix/visual-disclosure-count-agent55-20261128,0
+c4bf2666,2026-11-28,empty,Merge commit 'd7eb9817ccc688bf3cdeb8dae8b26de4ab876d35' into agent66/fix771-20261128,0
+6ff1686e,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into fix/visual-disclosure-count-agent55-20261128,0
+210c96b1,2026-11-28,empty,chore: refresh PR branch onto integration tip after #770,0
+d7eb9817,2026-11-28,empty,Merge pull request #770 from DevTunaSoft/ci/regressions-agent49-20261128,0
+bab18488,2026-11-28,tests,fix(classic): report visible tiles and untruncate recovery hint,3
+07d2dd7b,2026-11-28,feature-contracts,feat(lacos): executable filesystem snapshot and staged restore executor,5
+b7ef749a,2026-11-28,ci,Add deterministic CI fault-injection regressions and integration push triggers,5
+af157f87,2026-11-28,feature-contracts,feat(lacos): executable caller-rooted deployment slot transaction,5
+d423b495,2026-11-28,empty,Merge pull request #768 from DevTunaSoft/docs/fix-display-evidence-20261128,0
+f2b7e4ff,2026-11-28,evidence-scratch,fix(evidence): regenerate native display compiled self-test at integrated tip,7
+4db606c1,2026-11-28,empty,Merge pull request #760 from DevTunaSoft/product/lacos-software-center-20261128,0
+2514836a,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/lacos-software-center-20261128,0
+943ddd09,2026-11-28,empty,Merge pull request #763 from DevTunaSoft/product/lacos-app-isolation-20261128,0
+bcd28e93,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/lacos-app-isolation-20261128,0
+4035e0ea,2026-11-28,empty,Merge pull request #762 from DevTunaSoft/product/lacos-backup-recovery-20261128,0
+a2819f62,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/lacos-backup-recovery-20261128,0
+c961e7cf,2026-11-28,empty,Merge pull request #761 from DevTunaSoft/product/lacos-atomic-updates-20261128,0
+2f35cc2b,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/lacos-atomic-updates-20261128,0
+fd5aa06f,2026-11-28,empty,Merge pull request #753 from DevTunaSoft/product/lacos-software-sources-20261128,0
+2e08f19c,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/lacos-software-sources-20261128,0
+90483ce4,2026-11-28,empty,Merge pull request #749 from DevTunaSoft/product/native-stability-smoke-20261127,0
+f1cbc40d,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into product/native-stability-smoke-20261127,0
+2ad44ad7,2026-11-28,empty,Merge pull request #767 from DevTunaSoft/product/native-display-successor-20261128,0
+a78917ef,2026-11-28,evidence-scratch,"fix(native): consumed display successor for #754, re-pinned to #746 contract",9
+d3e295b8,2026-11-28,empty,Merge branch 'Ypr-754-head' into product/native-display-successor-20261128,0
+73080a82,2026-11-28,empty,Merge pull request #756 from DevTunaSoft/integration/native-dev-artifact-20261128,0
+366fdf14,2026-11-28,empty,Merge branch 'integration/canopy-plasma6-20261127' into integration/native-dev-artifact-20261128,0
+6dc1f862,2026-11-28,empty,Merge pull request #765 from DevTunaSoft/docs/rev3-plasma6-722-750-20261128,0
+80e1e67a,2026-11-28,docs,docs(rev3): reconcile #722/#750 instruction authority on Plasma6 (S-P),15
+f4ee9975,2026-11-28,evidence-scratch,feat(lacos): add bounded read-only app-isolation foundation (P1),33
+43792968,2026-11-28,evidence-scratch,feat(lacos): add bounded read-only backup/recovery contract (P1),20
+d808c6e8,2026-11-28,evidence-scratch,feat(lacos): add read-only atomic update transaction foundation,24
+19ea2399,2026-11-28,evidence-scratch,fix(lacos): pin forbidden-label gates and terminal verifier verdict,8
+45d44c03,2026-11-28,evidence-scratch,feat(lacos): wire bounded Software Center presentation over PR753 P0 manifest,23
+56dbb99b,2026-11-28,evidence-scratch,evidence(native): close independent-review evidence gaps G1-G6,7
+bff56000,2026-11-28,docs,docs(native-stability): align PR749 §4 with proven guest stall and fix residuals,3
+b88f07c7,2026-11-28,evidence-scratch,"fix(native): correct dev artifact paths, Rev3 pin and shipped rollback proof",7
+dfbe27f1,2026-11-28,evidence-scratch,evidence(native): pin exact-head artifacts and parity verdict,6
+d242fc95,2026-11-28,evidence-scratch,feat(native): wire bounded display recovery and DPI host bridge,28
+616ce171,2026-11-28,evidence-scratch,feat(lacos): bounded P0 software-source manifest and read-only probes,30
+f8cbe123,2026-11-28,evidence-scratch,fix(native-stability): remediate PR749 soak sampler/report defects,17
+7ebfbc50,2026-11-28,evidence-scratch,feat(native): reproducible source+binary development artifact,8
+449e39e7,2026-11-28,evidence-scratch,test(perf): bounded 60m native Plasma stability soak,20
+21c32b61,2026-11-28,docs,"docs(native): record bundle candidate composition, conflicts and gates",1
+4b493d7a,2026-11-28,evidence-scratch,feat(reliability): M4 native suspend/resume runtime verdict contract,20
+0f5761c3,2026-11-28,evidence-scratch,M3: pin evidence to verification head c0cee6d,3
+eabb251d,2026-11-28,evidence-scratch,M3: native notification/tray contracts with scoped Plasma owner reverify,14
+0c1ab1de,2026-11-28,evidence-scratch,docs(display): record bounded full-suite status and sealed evidence,6
+aba232ce,2026-11-28,evidence-scratch,fix(display): bounded relayout on monitor add/remove (M4),23
+3bb219c2,2026-11-28,evidence-scratch,feat(launcher): add bounded M3 native catalog search with Plasma launch evidence,7
+1bc407e3,2026-11-28,evidence-scratch,product(M4): preserve legacy settings across restart and verify crash recovery,10
+5aec78eb,2026-11-28,evidence-scratch,docs(native): M3 window/workspace contract and exact-head guest evidence,7
+24cf1ddc,2026-11-28,evidence-scratch,feat(native): bounded KWin/FreeDesktop window and workspace plans (M3),4
+e7bada4f,2026-11-27,evidence-scratch,feat(native): single upstream TasksModel running-app tracking and activation,74
+d3abec7d,2026-11-27,evidence-scratch,feat(native): reproducible Plasma 6 development baseline with executed VM smoke evidence,33
+bc7ed3c5,2026-11-27,evidence-scratch,fix(a11y): accept native AT-SPI roles in metadata gate (STATIC/CI-SCOPED),6
+0524c5de,2026-11-27,evidence-scratch,feat(native-packs): M3 bounded transactional switching and eight-pack inventory,9
+a2b85b89,2026-11-27,evidence-scratch,docs/perf: correct PR738 evidence provenance caveats,4
+b76101ef,2026-11-27,evidence-scratch,perf: measure native Plasma 6 vs Canopy Classic idle resource baseline,23
+ede970ab,2026-11-27,tests,fix(native): sync 88/12->96/14 test pins and correct 1920 launch evidence,4
+26b1c6e5,2026-11-27,evidence-scratch,fix(native): port approved dock geometry 32/96/14/7 (PR729),41
+6ce14937,2026-11-27,evidence-scratch,fix(host-events): port bounded limiter and epoch ceilings to native branch,10
+100ff8bd,2026-11-27,qa-tooling,fix(qa): synchronize fake-GIO pins with native Terminal allowlist,4
+f3dbfc99,2026-11-27,evidence-scratch,feat(classic): launch real Konsole from Terminal dock natively,14
+7fe0d75f,2026-11-28,evidence-scratch,"integrate(candidate): PR734 bd67e735 (net diff, shallow head)",53
+8b64773c,2026-11-27,evidence-scratch,docs(native-rollback): prove rollback gaps in real Plasma guest,77
+4acfce37,2026-11-28,evidence-scratch,"integrate(candidate): PR732 a14e335 (net diff, shallow head)",21
+ec910d7a,2026-11-26,empty,RI-069: integrate PR717 PE-120 category error contract (verified re-pin 3381e1b),0
+3381e1bd,2026-11-26,feature-contracts,RI-069 re-pin verified owned paths onto live tip b283712e,2
+b283712e,2026-11-26,empty,RI-069: integrate PR720 bounded uninstall diagnostics (verified re-pin a0b919e),0
+a0b919e0,2026-11-26,feature-contracts,RI-069 re-pin verified owned paths onto live tip b452c94a,2
+b452c94a,2026-11-26,empty,RI-069: integrate PR715 ND-041 settings/controls wiring (verified re-pin e8d7b27),0
+e8d7b27a,2026-11-26,classic-qt-prototype,RI-069 re-pin verified owned paths onto live tip db72c897,5
+db72c897,2026-11-26,empty,RI-069: integrate PR716 ND-040 native Files wiring (verified re-pin 0307851),0
+03078519,2026-11-26,classic-qt-prototype,RI-069 re-pin verified owned paths onto live tip 35207825,6
+35207825,2026-11-26,empty,RI-069: integrate PR712 ND-038 compiled catalog contract (verified re-pin 41ed634),0
+a4be741a,2026-11-26,empty,RI-069: integrate PR714 ND-037 compiled window-reference wiring (verified re-pin 2e6cbe4),0
+41ed634f,2026-11-26,classic-qt-prototype,RI-069 re-pin verified owned paths onto live tip b646c77d,3
+2e6cbe43,2026-11-26,classic-qt-prototype,RI-069 re-pin verified owned paths onto live tip b646c77d,5
+b646c77d,2026-11-26,empty,RI-069: integrate PR707 PE-102 window activation contracts (verified head 11919b4),0
+e4c2e1c3,2026-11-26,empty,RI-069: integrate PR702 PE-086 workspace behavior contracts (verified head eb7b59f),0
+11919b49,2026-11-26,empty,PR707 re-pin: PE-102 contracts onto live tip 7535c0e9 with byte-restored siblings,0
+05f200ed,2026-11-26,feature-contracts,PR707 re-pin carrier at 7535c0e9 (identical tree; all siblings byte-restored),3
+7535c0e9,2026-11-26,empty,Merge pull request #710 from DevTunaSoft/Canopy/pe112-stale-base-gate-1976ee3,0
+15b15f48,2026-11-26,empty,Merge pull request #708 from DevTunaSoft/Canopy/feat/virtual-desktop-switch-request-contracts-pe107-1976ee3,0
+5005e372,2026-11-26,empty,Merge pull request #703 from DevTunaSoft/Canopy/feat/config-schema-migration-pe096-b3af78f,0
+a289e5b0,2026-11-26,empty,Merge pull request #701 from DevTunaSoft/Canopy/feat/launcher-enumeration-source-contracts-pe095-b3af78f,0
+d361fabe,2026-11-26,tests,feat(qa): pure stale-base and sibling-coverage gate (PE-112),5
+d7261c4d,2026-11-26,empty,Merge pull request #706 from DevTunaSoft/pe100/wallpaper-change-path-60809ae,0
+de46a889,2026-11-26,empty,Merge pull request #705 from DevTunaSoft/feat/quick-controls-status-contracts-pe099-60809ae,0
+69128618,2026-11-26,empty,Merge pull request #698 from DevTunaSoft/fix/screen-reader-metadata-completeness-778ed45,0
+88c7dc9b,2026-11-26,empty,Merge pull request #697 from DevTunaSoft/feat/suspend-resume-native-pe081-778ed45,0
+f544266e,2026-11-26,empty,Merge pull request #696 from DevTunaSoft/fix/catalog-refresh-bridge,0
+eb7b59f2,2026-11-26,feature-contracts,test(pe086): rebase workspace behavior contracts onto 1976ee3,3
+abf3675a,2026-11-26,feature-contracts,feat(windows): bounded read-only virtual desktop switch requests (PE-107),3
+3cf504b0,2026-11-26,empty,Integrate PE-106 PR703 re-pin onto integration tip 1976ee3 (identical tree; fast-forward from previous PR head),0
+e725a5b6,2026-11-26,feature-contracts,feat(launcher): add bounded enumeration source contract (PE-095),3
+f70270c2,2026-11-26,feature-contracts,feat(settings): add bounded config schema migration sources,3
+16a54cc2,2026-11-26,feature-contracts,feat(windows): bounded activation/minimize/restore contracts (PE-102),3
+1976ee3e,2026-11-26,empty,Merge pull request #704 from DevTunaSoft/feat/dock-running-indicator-source-b3af78f,0
+9fe84e6c,2026-11-26,feature-contracts,feat(settings): validate wallpaper change path from exact approved hashes,3
+3aeb9032,2026-11-26,feature-contracts,feat(quick-controls): bounded audio/network/power status contracts (PE-099),3
+366b3c26,2026-11-26,tests,fix(a11y): require names for informative non-interactive roles (PE-082),3
+52ce4871,2026-11-26,tests,test(launcher): pin native catalog refresh boundary and compiled reload blocker,1
+379608cd,2026-11-26,feature-contracts,feat(dock): add bounded running-indicator source contract (PE-094),3
+60809aef,2026-11-26,empty,Integration: merge PR #700 into integration/canopy-classic-20261123,0
+ce0605d8,2026-11-26,feature-contracts,feat(settings): add bounded config schema migration sources,3
+5e6f877e,2026-11-26,empty,Integration: merge PR #699 into integration/canopy-classic-20261123,0
+cd0c2357,2026-11-26,empty,Integration: merge PR #687 into integration/canopy-classic-20261123,0
+6cc91402,2026-11-26,empty,Integration: merge PR #695 into integration/canopy-classic-20261123,0
+79fcc4ff,2026-11-26,empty,Integration: merge PR #694 into integration/canopy-classic-20261123,0
+76e04dd6,2026-11-26,feature-contracts,feat(reliability): bounded native suspend/resume host path (PE-081),3
+371b4772,2026-11-26,feature-contracts,feat(notifications): bounded native daemon interop contracts (PE-084),3
+9c2f8323,2026-11-26,feature-contracts,feat(system): bounded logout/shutdown native host-event contracts (PE-083),3
+b3af78fe,2026-11-26,empty,Integration: merge PR #691 into integration/canopy-classic-20261123,0
+7fce10cf,2026-11-26,empty,Integration: merge PR #690 into integration/canopy-classic-20261123,0
+2c45d729,2026-11-26,empty,Integration: merge PR #692 into integration/canopy-classic-20261123,0
+b0c606be,2026-11-26,empty,Integration: merge PR #693 into integration/canopy-classic-20261123,0
+be1417f6,2026-11-26,empty,Integration: merge PR #685 (fix/status-a11y-c6de241) into integration/canopy-classic-20261123,0
+aae68a9e,2026-11-26,empty,refresh: PR #687 (PE-066 wallpaper selection) onto integration tip 7a89643,0
+778ed45c,2026-11-26,empty,Merge pull request #688 from DevTunaSoft/fix/window-ref-validation-pe067-23b1b47,0
+9e729edf,2026-11-26,feature-contracts,feat(display): add logical-DPI scaling source contracts (PE-075),4
+603028be,2026-11-26,feature-contracts,fix(catalog): bound native catalog refresh and close partial-fact fail-open,5
+03dcee02,2026-11-26,feature-contracts,feat(notifications): bounded delivery lifecycle contracts at source boundary,3
+7a896438,2026-11-26,empty,Integration: merge PR #686 (fix/launcher-categories) into integration/canopy-classic-20261123,0
+ae871619,2026-11-26,feature-contracts,feat(reliability): bound application crash contracts over host events (PE-069),3
+4ecd38aa,2026-11-26,tests,test(classic): pin dynamic status accessibility contract (PE-072),3
+2f6381fe,2026-11-26,empty,Merge pull request #683 from DevTunaSoft/fix/file-permission-feedback-PE064-b8735dc,0
+1e27b3e4,2026-11-26,classic-qt-prototype,a11y(classic): dynamic status names with guarded announcements,7
+b150468c,2026-11-26,feature-contracts,fix(session-recovery): add fail-closed desktop focus contract (PE-068),3
+4de58524,2026-11-26,feature-contracts,perf(reliability): add bounded disk write coalescing contract,3
+bf9e0189,2026-11-26,empty,Integration: merge PR #682 (fix/config-corruption-c6de241) into integration/canopy-classic-20261123,0
+c9930000,2026-11-26,empty,Integration: merge PR #684 (fix/missing-app-b8735dc) into integration/canopy-classic-20261123,0
+a9b9a5dc,2026-11-26,empty,Integration: merge PR #681 (fix/suspend-resume-c6de241) into integration/canopy-classic-20261123,0
+88f80fef,2026-11-26,tests,fix(windows): reject stale and unauthorized window state references,3
+70aef19e,2026-11-26,feature-contracts,fix: validate wallpaper selection against approved hashes and roles,2
+0ef39b56,2026-11-26,feature-contracts,feat(launcher): refine catalog categories and bounded search,4
+bfd67982,2026-11-26,feature-contracts,feat(catalog): fail-closed missing app availability (PE-063),6
+ea2b92fa,2026-11-26,empty,Integration: merge PR #666 (fix/file-open-90dd463) into integration/canopy-classic-20261123,0
+92127494,2026-11-26,empty,Integration: merge PR #667 (fix/display-change-90dd463) into integration/canopy-classic-20261123,0
+2ae58ca6,2026-11-26,empty,Integration: merge PR #674 (fix/workspaces-c6de241) into integration/canopy-classic-20261123,0
+89314c01,2026-11-26,empty,Integration: merge PR #670 (fix/event-trust-90dd463) into integration/canopy-classic-20261123,0
+c42d7462,2026-11-26,empty,Integration: merge PR #668 (fix/power-fallback-90dd463) into integration/canopy-classic-20261123,0
+aab5bbb1,2026-11-26,feature-contracts,feat(apps): fixed browse failure feedback on existing host events (PE-064),2
+850f2aad,2026-11-26,empty,Integration: merge PR #678 (fix/network-reconnect-c6de241) into integration/canopy-classic-20261123,0
+39b4117b,2026-11-26,empty,Integration: merge PR #677 (fix/low-memory-c6de241) into integration/canopy-classic-20261123,0
+47c4f6ef,2026-11-26,empty,Integration: merge PR #675 (fix/session-controls-c6de241) into integration/canopy-classic-20261123,0
+a5c463ef,2026-11-26,empty,Integration: merge PR #680 (build/repro-helper-ri011-c6de241) into integration/canopy-classic-20261123,0
+23b1b470,2026-11-26,empty,Integration: merge PR #679 (perf/mem-recovery-90dd463) into integration/canopy-classic-20261123,0
+05bbdbb0,2026-11-26,feature-contracts,fix(reliability): recover corrupt installer/session config,5
+473bef03,2026-11-26,feature-contracts,feat(reliability): fail-closed suspend/resume source contracts (PE-057),3
+3bf7fb64,2026-11-26,qa-tooling,build(repro): add offline EOL/mtime helper for Classic UCRT64,4
+783b46c0,2026-11-26,core-boundary,perf(core): release focus adapter on recovery stop,2
+28d9e799,2026-11-26,feature-contracts,feat(reliability): network disconnect/reconnect status contracts,3
+7ded037d,2026-11-26,feature-contracts,feat(reliability): simulated low-memory cache shedding contracts,2
+b8735dcc,2026-11-26,empty,Integration: merge PR #663 (fix/reduced-motion-90dd463) into integration/canopy-classic-20261123,0
+f03d3ddf,2026-11-26,empty,Integration: merge PR #664 (fix/dock-pin-persist-90dd463) into integration/canopy-classic-20261123,0
+9a366bb5,2026-11-26,docs,docs(session-controls): drop variable timing from verification note (PE-048),1
+5e43565b,2026-11-26,empty,Integration: merge PR #657 (fix/error-feedback-90dd463) into integration/canopy-classic-20261123,0
+c23940b9,2026-11-26,empty,Integration: merge PR #661 (fix/desktop-entry-hardening-90dd463) into integration/canopy-classic-20261123,0
+547dcd61,2026-11-26,feature-contracts,feat(session-controls): fail-closed native-path logout/shutdown contracts (PE-048),3
+c209b903,2026-11-26,empty,Integration: merge PR #658 (fix/notification-hardening-90dd463) into integration/canopy-classic-20261123,0
+53d79155,2026-11-26,feature-contracts,test(workspaces): native workspace-switch contract with graceful fallback,2
+f3d276b2,2026-11-26,empty,Integration: merge PR #659 (fix/settings-recovery-90dd463) into integration/canopy-classic-20261123,0
+eac1259b,2026-11-26,feature-contracts,fix(classic): event-driven display change response,3
+b488d2d0,2026-11-26,feature-contracts,fix(notifications): suppress secret-bearing TypeError cause (PE-040),3
+2329a56d,2026-11-26,feature-contracts,fix(notifications): fail closed on hostile snapshot records,3
+6e217088,2026-11-26,core-boundary,fix(events): gate untrusted host events before shell state,2
+bd3fd1d2,2026-11-26,feature-contracts,fix(quick-controls): publish explicit absence when native status is unavailable,2
+c6de2415,2026-11-26,empty,Integration: merge PR #656 launcher catalog runtime bridge test into integration/canopy-classic-20261123,0
+24334e0d,2026-11-26,empty,Integration: merge PR #655 deterministic keyboard fixture into integration/canopy-classic-20261123,0
+a43006c9,2026-11-26,feature-contracts,feat(apps): shell-free native file/folder open intents (PE-016),2
+10c0a93c,2026-11-26,classic-qt-prototype,fix(classic): honor native reduced-motion preference for QML animation durations,3
+d189f61f,2026-11-26,feature-contracts,fix(dock): persist pinned order with corrupt-state recovery,3
+b533c03b,2026-11-26,feature-contracts,fix(apps): bound desktop action entry text before parsing,2
+98148242,2026-11-26,classic-qt-prototype,fix(classic): normalize user-visible launch failure feedback,3
+2876de18,2026-11-26,feature-contracts,fix(settings): recover corrupt config without losing state,3
+9b7002da,2026-11-26,tests,test(classic): lock opt-in launcher catalog runtime bridge,1
+6fd50ac9,2026-11-26,tests,test(qa): make inert keyboard fixture deterministic,1
+90dd463d,2026-11-26,empty,Merge pull request #653 from DevTunaSoft/docs/evidence-pin-wording-4db8fbe,0
+e200cee9,2026-11-26,docs,docs: scope residual historical tip reference,1
+b33ebf32,2026-11-26,docs,docs: durable final evidence-pin wording at 4db8fbe,3
+4db8fbed,2026-11-26,empty,Merge pull request #652 from DevTunaSoft/docs/current-tip-20fb694-v2,0
+5c61bbb3,2026-11-26,docs,docs: reconcile final-tip 20fb694 workforce and suite record,10
+20fb694f,2026-11-26,empty,Merge pull request #651 from DevTunaSoft/docs/current-tip-84684a0,0
+2d6b5aff,2026-11-26,empty,Merge pull request #650 from DevTunaSoft/docs/authoritative-directive-path-84684a0,0
+fbea6b8c,2026-11-26,empty,Merge pull request #649 from DevTunaSoft/fix/notification-mapping-typeerror-84684a0,0
+96686334,2026-11-26,docs,docs: record exact-tip 84684a0 terminal suite with scoped evidence,3
+fca7d71e,2026-11-26,empty,Merge pull request #648 from DevTunaSoft/docs/current-tip-84684a0,0
+08c6c12a,2026-11-26,docs,docs: raise authorized ceiling to up to 12 subagents,2
+7102d5cb,2026-11-26,docs,docs: label supplemental directive source as external scratch paste,2
+bb4dc698,2026-11-26,feature-contracts,fix(notifications): translate unhashable mapping keys to domain error,3
+502723c2,2026-11-26,docs,docs: correct current tip to 84684a0 and scope dd079d4 evidence,3
+84684a0f,2026-11-26,empty,Merge pull request #647 from DevTunaSoft/fix/final-docs-dd079d4,0
+d6174535,2026-11-26,empty,Merge pull request #646 from DevTunaSoft/fix/final-docs-dd079d4,0
+564056da,2026-11-26,docs,docs: record terminal full suite at dd079d4,3
+2e1d4c04,2026-11-26,docs,docs: correct final stale claims at exact tip dd079d4,3
+dd079d4a,2026-11-26,empty,Merge pull request #645 from DevTunaSoft/fix/linux-probe-smaps-97a151b,0
+7f58777e,2026-11-26,docs,fix(qa): use kernel THPeligible rollup field,3
+f3555d89,2026-11-26,empty,Merge pull request #644 from DevTunaSoft/fix/native-catalog-bounded-enumeration-97a151b,0
+721cba08,2026-11-26,empty,Merge pull request #643 from DevTunaSoft/fix/stale-docs-af97e11,0
+8e7d54dc,2026-11-26,docs,fix(qa): parse real smaps_rollup and confine proc reads,3
+0b82f0df,2026-11-26,empty,Merge pull request #642 from DevTunaSoft/feat/notification-host-snapshot-af97e11,0
+34770419,2026-11-26,feature-contracts,fix(launcher): bound native catalog directory enumeration,3
+f47b48d5,2026-11-26,empty,Merge pull request #641 from DevTunaSoft/feat/quick-controls-host-status-af97e11,0
+97a151b7,2026-11-26,empty,Merge pull request #640 from DevTunaSoft/feat/linux-resource-probe-af97e11,0
+c11e508e,2026-11-26,empty,Merge pull request #639 from DevTunaSoft/feat/native-catalog-producer-af97e11,0
+f0131c20,2026-11-25,docs,docs: correct stale claims at exact tip af97e11,3
+5a3c9c0a,2026-11-25,docs,docs(notifications): add c100 snapshot negative-control table,1
+d2876cc7,2026-11-26,empty,Merge pull request #638 from DevTunaSoft/docs/governance-reconcile-af97e11,0
+7ec82953,2026-11-25,feature-contracts,feat(notifications): add bounded read-only host snapshot producer,3
+488278e3,2026-11-25,feature-contracts,feat(quick-controls): add bounded trusted host status producer,3
+733e2023,2026-11-25,docs,feat(qa): read-only Linux resource probe with fixture evidence,3
+67a7a60c,2026-11-25,feature-contracts,feat(launcher): add bounded native catalog producer,3
+0e944444,2026-11-25,docs,"docs(governance): reconcile workforce, PR lifecycle and holds",6
+af97e116,2026-11-26,empty,Merge pull request #637 from DevTunaSoft/lead/launcher-catalog-wiring-16569c4,0
+50ff55c4,2026-11-26,empty,Merge pull request #634 from DevTunaSoft/feat/window-activation-producer-68466f8,0
+9777dfaf,2026-11-26,tests,test(qa): update CMake source contract for launcher model,2
+f023c12b,2026-11-26,empty,Merge pull request #635 from DevTunaSoft/fix/launcher-compile-path-16569c4,0
+0b57bc3f,2026-11-26,classic-qt-prototype,feat(classic): wire opt-in launcher catalog host bridge,2
+a53958cc,2026-11-25,tests,test(qa): put UCRT64 bin on compiler PATH,1
+16569c46,2026-11-26,empty,Merge pull request #632 from DevTunaSoft/feat/owner-tux-icons-optin-128c973,0
+6ed52f79,2026-11-25,feature-contracts,feat(windows): pure trusted host activation snapshot producer,3
+68466f8e,2026-11-25,empty,Merge pull request #631 from DevTunaSoft/feat/mint-install-recovery-128c973,0
+f45a7d55,2026-11-25,empty,Merge pull request #630 from DevTunaSoft/feat/launcher-catalog-runtime-128c973,0
+be73e4f3,2026-11-25,classic-qt-prototype,"fix(classic): keep pinned v3 renderer bytes, relocate owner provider to main.cpp",4
+217ebec3,2026-11-25,empty,Merge pull request #629 from DevTunaSoft/fix/keyboard-gate-timeout-rootcause-128c973,0
+18190951,2026-11-25,empty,Merge pull request #626 from DevTunaSoft/docs/final-tip-dcb41bd-corrections,0
+2ee097c8,2026-11-25,tests,test(qa): give real fast-driver positive control a host-safe bound,1
+eb1d128f,2026-11-25,docs,docs: relabel former-pin evidence statements in dossier and matrix,2
+bf2b7d47,2026-11-25,empty,Merge pull request #627 from DevTunaSoft/docs/active-goal-supplemental-20261126,0
+a035ff4c,2026-11-25,classic-qt-prototype,feat(launcher): bounded desktop-entry catalogue host model with guarded QML bridge,5
+ee9471ea,2026-11-25,docs,docs(classic): pin final compiled-binary owner-icon evidence and zero-fail logs,1
+59275b38,2026-11-25,empty,Merge pull request #628 from DevTunaSoft/perf/shell-service-audit-128c973,0
+0e44fd67,2026-11-25,classic-qt-prototype,feat(classic): explicit owner Tux icons preview with fail-closed verification,16
+2ed8e200,2026-11-25,docs,feat(mint): add fail-closed user-level install recovery planner,6
+3c833cfa,2026-11-25,tests,fix(qa): bound keyboard-driver retry under host contention,4
+2e60e8b6,2026-11-25,feature-contracts,perf(security): bound untrusted metadata mapping before materialization,3
+996a0310,2026-11-25,docs,docs: fast-forward dossier/matrix refresh to tip 128c973,2
+af19e1e6,2026-11-25,docs,docs: record active supplemental product directive,1
+2e98498b,2026-11-25,docs,docs: refresh dossier and completion matrix at tip dcb41bd,2
+128c973e,2026-11-25,empty,Merge pull request #625 from DevTunaSoft/fix/resource-claim-audit-9172239,0
+bc205f61,2026-11-25,docs,docs(qa): label resource targets and synthetic evidence honestly,5
+dcb41bde,2026-11-25,empty,Merge pull request #624 from DevTunaSoft/a11y/clock-accessible-name-9a37427,0
+bc383a99,2026-11-25,empty,Merge pull request #623 from DevTunaSoft/docs/final-tip-9a37427-corrections,0
+17173667,2026-11-25,tests,a11y(classic): speak full local date in top-bar clock without visual change,5
+fd07ec4d,2026-11-25,docs,docs: correct dossier and matrix at live tip 9a37427,2
+164e0e1d,2026-11-25,empty,Merge pull request #622 from DevTunaSoft/polish/classic-shell-menu-ec4ccc6,0
+9a374272,2026-11-25,empty,Merge pull request #616 from DevTunaSoft/feat/classic-launcher-search-filter-ec4ccc6,0
+297d6742,2026-11-25,empty,Merge pull request #618 from DevTunaSoft/docs/final-tip-8269ec9-slot7,0
+dc30b0f1,2026-11-25,empty,Merge pull request #620 from DevTunaSoft/fix/mint-report-gate-detail-markers-b9d9313,0
+14b89484,2026-11-25,empty,Merge pull request #621 from DevTunaSoft/fix/windows-privileged-path-separators-b9d9313,0
+d92862ef,2026-11-25,feature-contracts,fix(settings): make privileged gate independent of os.path module,3
+522d1b9f,2026-11-25,empty,Merge pull request #619 from DevTunaSoft/feat/classic-quick-controls-host-injection-slot1-b5a15b2c,0
+000d04c8,2026-11-25,docs,fix(qa): accept bounded detailed marker counts in Mint report gate,3
+3f569391,2026-11-25,feature-contracts,fix(settings): normalize Windows separators in privileged-path gate,3
+f5b043c4,2026-11-25,docs,feat(classic): inject read-only host-state controller into compiled shell,3
+b9d93138,2026-11-25,empty,Merge pull request #617 from DevTunaSoft/docs/evidence-normalization-honesty-fda7c0c,0
+dcbdd60f,2026-11-25,empty,Merge pull request #615 from DevTunaSoft/feat/classic-quick-controls-host-state-33d8d1b,0
+3081274e,2026-11-25,docs,docs: refresh dossier and matrix to final tip 8269ec9 (SLOT 7),2
+8269ec97,2026-11-25,empty,Merge pull request #578 from DevTunaSoft/feat/classic-approved-alpine-wallpaper-default-06f056e,0
+327c38cf,2026-11-25,docs,docs(evidence): attribute v3 pack digests to local WS2 scratch evidence,1
+3cc257f8,2026-11-25,empty,Merge pull request #614 from DevTunaSoft/fix/settings-persistence-isolation-ec4ccc6,0
+925519fb,2026-11-25,classic-qt-prototype,polish(classic): refine shell menu typography and states,3
+bab164b8,2026-11-25,docs,docs(evidence): label CRLF-normalized and CI-only hashes honestly,3
+04cc1e40,2026-11-25,tests,test(launcher): retry Qt probe compile under suite load,1
+91722399,2026-11-25,empty,Merge pull request #613 from DevTunaSoft/fix/classic-dock-interaction-ec4ccc6,0
+b5a15b2c,2026-11-25,docs,docs(classic): record full-suite delta and runtime evidence hashes,8
+9c1c4855,2026-11-25,docs,feat(classic): wire read-only host state into quick controls,11
+2d2c5eb1,2026-11-25,feature-contracts,fix(classic): isolate per-user settings state and harden persistence rollback,3
+7c4b96ab,2026-11-25,tests,test(classic): audit frozen dock interaction state,1
+fda7c0c1,2026-11-25,empty,Merge pull request #611 from DevTunaSoft/docs/fix-evidence-selfhash-ec4ccc6,0
+3e6c4a5f,2026-11-25,classic-qt-prototype,feat(launcher): bounded case-insensitive search with keyboard selection,3
+63d6d295,2026-11-25,docs,docs: fix dock evidence self-hash and refresh docs to ec4ccc6,3
+ec4ccc65,2026-11-25,empty,Merge pull request #607 from DevTunaSoft/ci/fake-gio-launch-fixture-2ffd601,0
+1581956c,2026-11-25,empty,Merge pull request #606 from DevTunaSoft/feat/notification-trusted-host-source-cc9b43e,0
+54293aec,2026-11-25,empty,Merge pull request #605 from DevTunaSoft/fix/settings-topic-source-uniqueness-98ee46b,0
+1157cc49,2026-11-25,empty,Merge pull request #602 from DevTunaSoft/feat/classic-settings-panel-d53f0e7,0
+e7d80491,2026-11-25,empty,Merge pull request #608 from DevTunaSoft/docs/refresh-dossier-matrix-cc9b43e,0
+33d8d1bf,2026-11-25,empty,Merge pull request #610 from DevTunaSoft/docs/fix-dock-evidence-self-hash-cc9b43e,0
+8564aeff,2026-11-25,empty,"refresh: PR #605 branch onto integration tip d8c1f5c (identical tree, no force push)",0
+eff49dd3,2026-11-25,empty,"refresh: PR #608 branch onto integration tip d8c1f5c (identical tree, no force push)",0
+58e8c42d,2026-11-25,empty,"refresh: PR #602 branch onto integration tip d8c1f5c (identical tree, no force push)",0
+7118faf0,2026-11-25,feature-contracts,fix(settings): enforce exact host-topic set with uniqueness,3
+ac98c82b,2026-11-25,docs,docs: refresh GUI dossier and product matrix to cc9b43e,2
+e9a6a50e,2026-11-25,classic-qt-prototype,feat(classic): fail-closed settings panel with persisted preference,6
+ab135f1a,2026-11-25,docs,docs(evidence): correct dock launch self-cited SHA to authoritative blob hash,1
+d8c1f5cb,2026-11-25,empty,Merge pull request #609 from DevTunaSoft/fix/ci-v3-normalized-pack-identity-2ffd601,0
+d22d781b,2026-11-25,ci,ci(qa): set runner.temp in step env so workflow parses on GitHub,1
+e3b209a7,2026-11-25,docs,docs: refresh GUI dossier and product matrix to cc9b43e,2
+29706e8f,2026-11-25,qa-tooling,ci(qa): add separate synthetic fake-GIO launch fixture workflow,12
+8bde0bec,2026-11-25,feature-contracts,feat(classic): wire trusted host event source into notification centre,5
+01ae20d9,2026-11-25,ci,ci(qt): bound v3 pack identity instead of pinning exported bytes,4
+ade2dd85,2026-11-25,feature-contracts,fix(settings): enforce exact host-topic set with uniqueness,3
+cc9b43e6,2026-11-25,empty,Merge pull request #604 from DevTunaSoft/feat/classic-remaining-dock-native-launch-b3d2552,0
+f37405cb,2026-11-25,docs,feat(classic-qt): wire remaining dock apps fail-closed,19
+2ffd601d,2026-11-25,empty,Merge pull request #603 from DevTunaSoft/docs/refresh-dossier-matrix-b3d2552,0
+c0511148,2026-11-25,docs,docs: refresh GUI dossier and product matrix to b3d2552,2
+b3d2552d,2026-11-25,empty,Merge pull request #601 from DevTunaSoft/qa/classic-keyboard-runtime-599,0
+98ee46bc,2026-11-25,classic-qt-prototype,feat(classic): fail-closed settings panel with persisted preference,6
+9a5b294e,2026-11-25,docs,docs(evidence): refresh compiled keyboard runtime run at live base,9
+f800e576,2026-11-25,docs,qa(classic): execute compiled offscreen keyboard gate self-tests,14
+4e504dba,2026-11-25,empty,Merge pull request #598 from DevTunaSoft/feat/classic-notification-center-9a0cd88,0
+684f706a,2026-11-25,empty,Merge pull request #600 from DevTunaSoft/fix/ci-v3-five-prod-pack-9a0cd88,0
+d9a7c26a,2026-11-25,ci,ci(classic): pin exact v3 pack SHA and compare default activation identity,4
+d53f0e73,2026-11-25,empty,Merge pull request #599 from DevTunaSoft/qa/classic-keyboard-accessibility-9a0cd88,0
+db1fe126,2026-11-25,ci,ci(classic): stage and require SHA-verified v3 five-icon production pack,4
+1cdb07fa,2026-11-25,tests,fix(qa): set POSIX executable bit on keyboard gate fixtures,1
+9e1d047a,2026-11-25,empty,Merge pull request #597 from DevTunaSoft/docs/refresh-dossier-matrix-9a0cd88,0
+5e59ba2e,2026-11-25,tests,qa(classic): add keyboard-only accessibility gate for compiled Qt offscreen,2
+4cb531cc,2026-11-25,classic-qt-prototype,feat(classic): fail-closed notification centre in compiled shell,5
+29334fa4,2026-11-25,docs,docs: refresh GUI dossier and product matrix to 9a0cd88,2
+9a0cd888,2026-11-25,empty,Merge pull request #596 from DevTunaSoft/polish/premium-topbar-menu-da74616,0
+7c7f2ed7,2026-11-25,empty,Merge pull request #593 from DevTunaSoft/feat/classic-files-preview-launch-c989e1e,0
+7df0588b,2026-11-25,empty,Merge pull request #595 from DevTunaSoft/fix/v3-five-icons-default-runtime-a3714ef,0
+c0692c54,2026-11-25,empty,Merge pull request #594 from DevTunaSoft/docs/refresh-dossier-matrix-c989e1e-v2,0
+6205af40,2026-11-25,classic-qt-prototype,polish(classic): refine premium top bar and menu readability,3
+cd8d14bf,2026-11-25,tests,test(five-icons): avoid git-history dependency in shallow CI checkout,1
+b6e7d417,2026-11-25,docs,docs: refresh GUI dossier and product matrix to c989e1e,2
+101ecf79,2026-11-25,classic-qt-prototype,feat: connect Files preview to the host GIO file manager bridge,3
+3e095874,2026-11-25,classic-qt-prototype,fix(classic): activate merged v3 five-icon mode in default approved runtime,2
+da74616f,2026-11-25,empty,Merge pull request #592 from DevTunaSoft/docs/refresh-dossier-matrix-a3714ef,0
+3a96c63a,2026-11-25,docs,docs: record integration tip advance to c989e1e after gate run,2
+953e377d,2026-11-25,docs,docs: refresh GUI dossier and product matrix to integration tip a3714ef,2
+c989e1e5,2026-11-25,empty,Merge pull request #588 from DevTunaSoft/polish/launcher-clock-2002f54,0
+ead77318,2026-11-25,empty,Merge pull request #590 from DevTunaSoft/feat/classic-quick-controls-wiring-2002f54,0
+4ee33737,2026-11-25,empty,Merge pull request #582 from DevTunaSoft/feat/classic-quick-controls-a3327fb,0
+a3714ef6,2026-11-25,empty,Merge pull request #583 from DevTunaSoft/gui/premium-polish-9cf39eb,0
+607fbb16,2026-11-25,empty,Merge pull request #587 from DevTunaSoft/fix/window-activation-hash-normalization-2988256,0
+6d71df02,2026-11-25,classic-qt-prototype,feat(classic): register fail-closed quick controls in compiled shell,6
+52c0608a,2026-11-25,classic-qt-prototype,"polish(gui): premium launcher hierarchy, key hints and explicit clock separator",3
+98c904c2,2026-11-25,tests,test(qt): normalize CRLF in window-activation hash assertions,1
+de373918,2026-11-25,empty,Merge pull request #586 from DevTunaSoft/fix/classic-build-source-pin-9cf39eb,0
+2988256f,2026-11-25,empty,Merge pull request #579 from DevTunaSoft/feat/classic-window-activation-host-06f056e,0
+2002f542,2026-11-25,empty,Merge pull request #580 from DevTunaSoft/fix/v3-five-icons-integration-06f056e,0
+afb60aff,2026-11-24,empty,Merge pull request #584 from DevTunaSoft/docs/reconcile-autonomous-integration-648ca97,0
+9fef4664,2026-11-24,qa-tooling,fix(build): make Classic source pin explicit and fail closed,5
+a8f3c8e4,2026-11-24,ci,docs: reconcile integration workflow with autonomous PR directive,3
+6fa4870f,2026-11-24,classic-qt-prototype,style(classic): light-theme sidebar scrollbar in Files preview,2
+53264e30,2026-11-24,docs,docs(classic): pin exact quick-controls evidence SHA,1
+64b41aec,2026-11-24,feature-contracts,feat(classic): fail-closed quick-controls state model and QML overlay,4
+648ca975,2026-11-24,empty,Merge pull request #581 from DevTunaSoft/docs/product-matrix-integration-9cf39eb,0
+6e1753c2,2026-11-24,docs,docs(matrix): record verified maturity at integration tip 9cf39eb,1
+9cae04c7,2026-11-24,classic-qt-prototype,QA: record fresh integration-targeted v3 compiled-Qt evidence,1
+d00e3d93,2026-11-24,classic-qt-prototype,fix(classic): keep frozen dock bytes while applying state from host,3
+22f914e5,2026-11-24,tests,QA: register proven v3 five-icon pack renderer with fail-closed tests,2
+52f79d03,2026-11-24,classic-qt-prototype,visual(ws2): bound Mail/Terminal/Settings source edge correction,2
+9cf39ebe,2026-11-24,empty,Merge pull request #577 from DevTunaSoft/feat/desktop-session-registration-06f056e,0
+abc1f64b,2026-11-24,classic-qt-prototype,chore(qa): carry minimal five-pack renderer and validator infrastructure,3
+1730a017,2026-11-24,classic-qt-prototype,feat(classic): wire fail-closed window activation into shell,7
+9dfc932c,2026-11-25,classic-qt-prototype,visual(classic): make exact approved alpine master the default wallpaper,6
+3e287fb2,2026-11-24,empty,Merge pull request #576 from DevTunaSoft/docs/gui-engineering-dossier-refresh-941d6d0,0
+226225f6,2026-11-24,feature-contracts,feat(installer): plan reversible user-level Classic session registration,2
+a8076614,2026-11-24,docs,docs(qa): refresh GUI engineering dossier at integrated tip 941d6d0,1
+06f056ef,2026-11-24,empty,Merge pull request #575 from DevTunaSoft/build/classic-reproducible-evidence-20261125,0
+44319046,2026-11-25,qa-tooling,build(classic): deterministic UCRT64 release build gate and evidence,5
+941d6d00,2026-11-24,empty,Merge pull request #571 from DevTunaSoft/fix/ws3-session-entry-bounded-scan-ea61f7a,0
+4e5a9160,2026-11-24,feature-contracts,fix(installer): bound user session-entry scan before buffering entries,2
+8cf0dad5,2026-11-24,empty,Merge pull request #570 from DevTunaSoft/docs/gui-ownership-transfer-20261125,0
+6eaf1cfd,2026-11-24,empty,Merge pull request #569 from DevTunaSoft/docs/gui-engineering-dossier-20261125,0
+ea61f7a5,2026-11-24,empty,Merge pull request #564 from DevTunaSoft/perf/deferred-shell-menus-177c380,0
+40e90667,2026-11-24,empty,Merge pull request #567 from DevTunaSoft/feat/classic-mail-dock-native-launch-58d245e,0
+7e0b8348,2026-11-24,other:AGENTS.md,docs: transfer GUI engineering ownership to Hermes,1
+98ccb67e,2026-11-24,docs,docs(qa): add authoritative GUI engineering dossier at b31c995,1
+b31c995a,2026-11-24,empty,Merge pull request #568 from DevTunaSoft/fix/mint-smoke-marker-detail-integration-3cece26,0
+5834efef,2026-11-24,tests,fix(qa): accept detailed Qt pass markers in Mint smoke,1
+39f99d41,2026-11-24,docs,docs(perf): repair evidence SHA chain after rebase,4
+3cece262,2026-11-24,empty,Merge pull request #566 from DevTunaSoft/docs/mint-smoke-scope-matrix-58d245e,0
+5ca00524,2026-11-24,ci,feat(classic-qt): connect Mail dock to native GIO launcher,4
+5ed6aff0,2026-11-24,docs,docs(matrix): scope Mint smoke PASS and correct stale NOT RUN label,1
+c58afb8d,2026-11-24,docs,docs(perf): correct paired-batch method counts,2
+49f5e242,2026-11-24,docs,perf(qt): defer shell menu compilation behind inactive Loader,13
+58d245e8,2026-11-24,empty,Merge pull request #562 from DevTunaSoft/feat/classic-browser-dock-native-launch-c633ac4,0
+9631bce6,2026-11-24,empty,Merge pull request #563 from DevTunaSoft/docs/product-matrix-verified-evidence-177c380,0
+e903a8b5,2026-11-24,docs,"docs(matrix): record compiled build, Mint self-tests and GIO build-condition evidence",1
+76907ab8,2026-11-24,tests,test(classic-qt): assert no Browser-specific visual QML behaviour,1
+ee7537c8,2026-11-24,ci,feat(classic-qt): connect Browser dock to host GIO launcher with fail-closed status,3
+177c380b,2026-11-24,empty,Merge pull request #560 from DevTunaSoft/feat/classic-files-dock-native-launch-72b719a,0
+83fe1494,2026-11-24,empty,Merge pull request #561 from DevTunaSoft/docs/fix-completion-matrix-evidence-a3327fb,0
+6bb03cef,2026-11-24,docs,docs: deliver corrected completion matrix evidence,1
+e7c1ef50,2026-11-24,empty,Merge pull request #559 from DevTunaSoft/perf/windows-idle-wakeup-gate-a3327fb,0
+c633ac41,2026-11-24,ci,feat(classic-qt): wire Files dock to host GIO launcher with fail-closed status,3
+3834efc2,2026-11-24,docs,perf(qt): gate measured idle wakeup contract and record Windows runtime evidence,2
+a3327fbd,2026-11-24,empty,Merge pull request #558 from DevTunaSoft/docs/product-completion-directive-20261124,0
+d880dc56,2026-11-24,empty,Merge pull request #556 from DevTunaSoft/fix/resize-reflow-evidence-hostile-types-0326973,0
+9030b677,2026-11-24,empty,Merge pull request #557 from DevTunaSoft/fix/preview-plan-hostile-values-0326973,0
+ce408f42,2026-11-24,empty,Merge pull request #555 from DevTunaSoft/fix/mint-dependency-contract-hostile-0326973,0
+54e8d50d,2026-11-24,docs,docs: set product completion as governing engineering priority,4
+87aec45a,2026-11-24,feature-contracts,fix(preview-plan): fail closed on wrong-type path values,2
+49e4041f,2026-11-24,feature-contracts,Fix resize reflow evidence hostile wrong-type fail-closed,2
+bd7e9a06,2026-11-24,feature-contracts,"fix(installer,mint): fail closed on overlong numeric version labels",2
+72b719a8,2026-11-24,empty,Merge pull request #553 from DevTunaSoft/fix/performance-snapshot-contradictory-flags-ca739e5,0
+ce10a23f,2026-11-24,empty,Merge pull request #554 from DevTunaSoft/fix/screenshot-manifest-hostile-path-types-ca739e5,0
+b927246d,2026-11-24,empty,Merge pull request #552 from DevTunaSoft/fix/mint-guest-acceptance-hostile-label-ca739e5,0
+0326973b,2026-11-24,empty,Merge pull request #551 from DevTunaSoft/fix/icon-cache-optin-hostile-33c91b7,0
+d48c1529,2026-11-24,feature-contracts,fix(performance): reject frame-pacing flags that contradict snapshot negatives,2
+06473b47,2026-11-24,feature-contracts,fix(mint): fail closed on wrong-type capture manifest path values,2
+8e60850f,2026-11-24,empty,Merge pull request #550 from DevTunaSoft/fix/vbox-ready-blocked-contradiction-33c91b7,0
+5263d5fa,2026-11-24,feature-contracts,fix(mint): reject hostile str-subclass labels in guest acceptance summary,2
+c0e6d460,2026-11-24,empty,Merge pull request #549 from DevTunaSoft/fix/qt-plugin-discovery-residual-33c91b7,0
+ca739e5c,2026-11-24,empty,Merge pull request #548 from DevTunaSoft/fix/dependency-probe-wrong-type-failclosed-0328fae,0
+21c362c7,2026-11-24,feature-contracts,fix(icon-cache-optin): fail closed on non-callable tool lookup,2
+fc363022,2026-11-24,feature-contracts,fix(mint): fail closed on READY status with non-empty blockers,2
+4175777c,2026-11-24,feature-contracts,Fix Qt plugin name suffix handling false-safe claim,2
+6ea4430b,2026-11-24,empty,Merge pull request #546 from DevTunaSoft/fix/uninstall-integrity-wrong-type-path-0328fae,0
+3b76abac,2026-11-24,empty,Merge pull request #547 from DevTunaSoft/fix/pss-samples-hostile-type-0328fae,0
+cb001c7f,2026-11-24,feature-contracts,fix(mint): fail closed on hostile wrong-type dependency-probe inputs,2
+33c91b7b,2026-11-24,empty,Merge pull request #543 from DevTunaSoft/fix/launch-policy-snapshot-hostile-labels-a3842f7,0
+a4f48baa,2026-11-24,feature-contracts,fix(pss-samples): fail closed on hostile wrong-type PSS boundary values,2
+6fa32efc,2026-11-24,feature-contracts,fix(installer): fail closed on wrong-type uninstall path values,2
+0328faec,2026-11-24,empty,Merge pull request #545 from DevTunaSoft/fix/xdg-user-paths-hostile-path-values-a3842f7,0
+0ea36a81,2026-11-24,tests,test(apps): accept policy-stage denial for hostile allowlist,1
+ca90c34e,2026-11-24,empty,Merge pull request #544 from DevTunaSoft/fix/installer-plan-snapshot-hostile-labels-a3842f7,0
+850c0195,2026-11-24,feature-contracts,fix(apps): fail closed on hostile launch-policy labels,2
+1769b58d,2026-11-24,empty,Merge pull request #541 from DevTunaSoft/fix/files-intent-preview-hostile-types-2cae2d4,0
+e5f0d781,2026-11-24,feature-contracts,fix(installer): fail closed on hostile wrong-type XDG path values,2
+5183292f,2026-11-24,feature-contracts,fix(installer): fail closed on hostile wrong-type plan labels,2
+2c8c7764,2026-11-24,empty,Merge pull request #542 from DevTunaSoft/fix/desktop-action-launch-preview-hostile-scan-2cae2d4,0
+570e51d7,2026-11-24,empty,Merge pull request #540 from DevTunaSoft/fix/app-launch-preview-residual-2cae2d4,0
+040f44d9,2026-11-24,feature-contracts,fix(apps): fail closed on hostile files-preview field types,2
+83d76002,2026-11-24,feature-contracts,fix(apps): fail closed on malformed desktop-action preview labels,2
+7bc3760d,2026-11-24,feature-contracts,fix(apps): fail closed on hostile preview source at 2cae2d4,2
+a3842f77,2026-11-24,empty,Merge pull request #539 from DevTunaSoft/fix/launch-argv-unordered-arguments-5480ad6,0
+f445846a,2026-11-24,empty,Merge pull request #538 from DevTunaSoft/fix/desktop-actions-hostile-duplicate-5480ad6,0
+2cae2d47,2026-11-24,empty,Merge pull request #537 from DevTunaSoft/fix/working-directory-policy-residual-3cdc3be,0
+7ba5f230,2026-11-24,feature-contracts,fix(apps): fail closed on unordered launch argv arguments,2
+aeb00dc9,2026-11-24,feature-contracts,fix(apps): fail closed on hostile Desktop Entry text type,2
+cdbc4c39,2026-11-24,empty,Merge pull request #536 from DevTunaSoft/fix/file-manager-intent-hostile-path-3cdc3be,0
+cd829a55,2026-11-24,empty,Merge pull request #535 from DevTunaSoft/fix/env-allowlist-hostile-name-iterable-2538252,0
+d1965e23,2026-11-24,feature-contracts,Fix Unicode casefold bypass in working-directory root containment,2
+d69e8276,2026-11-24,feature-contracts,fix(apps): fail closed on hostile file-manager path coercion,2
+5480ad67,2026-11-24,empty,Merge pull request #534 from DevTunaSoft/fix/session-entry-validation-hostile-label-2538252,0
+d17b1050,2026-11-24,empty,Merge pull request #533 from DevTunaSoft/fix/tsb-hostile-scale-residual-2538252,0
+bbe1e4ce,2026-11-24,feature-contracts,fix(apps): fail closed on unreadable environment allowlist,2
+3cdc3be3,2026-11-24,empty,Merge pull request #532 from DevTunaSoft/fix/shortcut-hostile-pair-2ca7647,0
+4643638e,2026-11-24,feature-contracts,fix(installer): fail closed on wrong-type session entry labels,2
+ba5f37db,2026-11-24,empty,Merge pull request #531 from DevTunaSoft/fix/launch-outcome-hostile-status-label-2ca7647,0
+d1b117aa,2026-11-24,feature-contracts,fix(accessibility): fail closed on hostile wrong-type text scale,2
+7ef54a95,2026-11-24,feature-contracts,fix(a11y): fail closed on hostile shortcut binding pairs,2
+2538252f,2026-11-24,empty,Merge pull request #530 from DevTunaSoft/fix/memory-delta-hostile-rss-projection-44c2dcc,0
+87371a81,2026-11-24,feature-contracts,fix(apps): fail closed on hostile launch preview status label,2
+f215b646,2026-11-24,empty,Merge pull request #528 from DevTunaSoft/fix/shell-readiness-contradiction-44c2dcc,0
+897e2b8e,2026-11-24,empty,Merge pull request #529 from DevTunaSoft/fix/contrast-audit-hostile-ratio-44c2dcc,0
+1b915142,2026-11-24,feature-contracts,fix(performance): project hostile RSS values once in memory_delta,2
+2ca76470,2026-11-24,empty,Merge pull request #527 from DevTunaSoft/fix/path-jail-hostile-fspath-residual-3e064b6,0
+f47e5f66,2026-11-24,feature-contracts,fix(a11y): fail closed on hostile contrast ratio inputs,2
+f357ffe0,2026-11-24,feature-contracts,Fix contradictory ready flags in shell readiness composition,2
+547087c2,2026-11-24,empty,Merge pull request #526 from DevTunaSoft/fix/event-delivery-loss-residual-3e064b6,0
+1e24c421,2026-11-24,feature-contracts,fix(security): fail closed on hostile path-jail PathLike hostiles,2
+44c2dcc1,2026-11-24,empty,Merge pull request #523 from DevTunaSoft/fix/privilege-boundary-wrong-type-label-90c0953,0
+2ed93f01,2026-11-24,feature-contracts,fix(reliability): fail closed on hostile policy labels in event delivery,2
+ed9d3ed1,2026-11-24,empty,Merge pull request #524 from DevTunaSoft/fix/recovery-readiness-safe-action-unwind-90c0953,0
+d70647e3,2026-11-24,empty,Merge pull request #525 from DevTunaSoft/fix/security-decision-residual-90c0953,0
+fc2e565f,2026-11-24,empty,Merge pull request #522 from DevTunaSoft/fix/startup-checkpoints-residual-90c0953,0
+c5824fc4,2026-11-24,feature-contracts,fix(reliability): reject safe recovery action carrying unwind steps,2
+49bcb295,2026-11-24,feature-contracts,fix(security): reject wrong-type privilege labels at the boundary,2
+697b2461,2026-11-24,feature-contracts,fix(security): fail closed on contradictory metadata decision flags,2
+f11e0ad8,2026-11-24,feature-contracts,fix(reliability): fail closed on foreign durable checkpoint plan,2
+3e064b64,2026-11-24,empty,Merge pull request #521 from DevTunaSoft/fix/lock-session-events-residual-184bec5,0
+90c0953e,2026-11-24,empty,Merge pull request #519 from DevTunaSoft/fix/symlink-residual-audit-184bec5,0
+8932c700,2026-11-24,empty,Merge pull request #520 from DevTunaSoft/fix/close-lifecycle-snapshot-contradictory-flags-184bec5,0
+75710467,2026-11-24,feature-contracts,fix: reject close lifecycle status/visible contradictions,2
+7cf4d862,2026-11-24,feature-contracts,fix(reliability): reject contradictory session flags at the state boundary,2
+3a33e0f9,2026-11-24,feature-contracts,fix(security): fail closed when PathLike fspath raises any exception,2
+56a45ef7,2026-11-24,empty,Merge pull request #518 from DevTunaSoft/fix/log-size-caps-hostile-size-type-32fb65f,0
+184bec5f,2026-11-24,empty,Merge pull request #517 from DevTunaSoft/fix/screen-topology-residual-contradiction-9528076,0
+7d834c1f,2026-11-24,feature-contracts,fix(security): fail closed on hostile bytes subclasses in size caps,2
+c03c21ce,2026-11-24,empty,Merge pull request #514 from DevTunaSoft/fix/switcher-hostile-label-residual-9528076,0
+1acbf7fd,2026-11-24,empty,Merge pull request #515 from DevTunaSoft/fix/window-topology-snapshot-close-visible-contradiction-9528076,0
+994e2737,2026-11-24,empty,Merge pull request #516 from DevTunaSoft/fix/theme-transition-rollback-residual-9528076,0
+08e0cd24,2026-11-24,empty,Merge pull request #511 from DevTunaSoft/fix/theme-display-readiness-idle-candidate-contradiction-37d276d,0
+74bcda7a,2026-11-24,feature-contracts,fix(reliability): re-derive topology decision inputs from durable monitors,2
+aac8747a,2026-11-24,feature-contracts,fix(reliability): reject hostile theme labels in rollback ledger,2
+7fd688c1,2026-11-24,feature-contracts,fix(topology-snapshot): reject close status/visible contradiction,2
+32fb65fa,2026-11-24,empty,Merge pull request #513 from DevTunaSoft/fix/integrator-lock-pending-race-20261124,0
+b983a214,2026-11-24,feature-contracts,fix(windows): reject hostile-but-bounded switcher window ids,2
+4626adf9,2026-11-24,empty,Merge pull request #510 from DevTunaSoft/fix/pack-manifest-metadata-residual-37d276d,0
+95280765,2026-11-24,empty,Merge pull request #512 from DevTunaSoft/fix/window-state-backend-grant-contradiction-37d276d,0
+e86c80cf,2026-11-24,tests,"fix(qa): treat fresh empty lock as writer-starting, not stale",2
+707baffc,2026-11-24,empty,Merge pull request #509 from DevTunaSoft/fix/host-reliability-contradictory-flags-37d276d,0
+b6cad5bd,2026-11-24,feature-contracts,fix(windows): reject backend grants its profile does not advertise,2
+4f1b1325,2026-11-24,feature-contracts,fix(security): fail closed on hostile capability value types in pack metadata,2
+1eaca5b7,2026-11-24,feature-contracts,fix(theme-display): reject idle theme carrying a pending candidate,2
+2604e211,2026-11-24,feature-contracts,fix(reliability): reject contradictory startup flags in host snapshot,2
+59102e83,2026-11-24,empty,Merge pull request #507 from DevTunaSoft/fix/session-lifecycle-residual-b4d9ac2,0
+37d276d6,2026-11-24,empty,Merge pull request #508 from DevTunaSoft/fix/integrator-lock-test-flake-20261124,0
+193a8816,2026-11-24,empty,Merge pull request #504 from DevTunaSoft/fix/integrator-lock-doc-alignment-20261124,0
+48f6ed54,2026-11-24,empty,Merge pull request #505 from DevTunaSoft/fix/workspace-inventory-hostile-name-b4d9ac2,0
+5ed00ae8,2026-11-24,empty,Merge pull request #506 from DevTunaSoft/fix/window-close-intents-contradictory-flags-b4d9ac2,0
+58e3df72,2026-11-24,tests,test(qa): make simultaneous lock acquisition deterministic,1
+0a6db529,2026-11-24,empty,Merge pull request #503 from DevTunaSoft/fix/uri-scheme-wrongtype-allowlist-b4d9ac2,0
+f9f4a8b8,2026-11-24,tests,test(qa): make naive-ISO lock regression exercise live-PID path,1
+f5d90e24,2026-11-24,tests,fix(reliability): reject contradictory theme state/candidate in lifecycle snapshot,3
+035740d0,2026-11-24,docs,docs(qa): align legacy lock wording with runtime behavior,2
+57e16fe8,2026-11-24,feature-contracts,fix(windows): derive close status from visibility before guard,2
+22b88a13,2026-11-24,feature-contracts,fix(security): fail closed on wrong-type URI allowlists,2
+63e196d5,2026-11-24,feature-contracts,fix(windows): reject non-printing workspace names before validity claim,2
+988c22e4,2026-11-24,empty,Merge pull request #502 from DevTunaSoft/fix/integrator-lock-naive-ts-20261124,0
+6e01ae6d,2026-11-24,tests,fix(qa): harden lock timestamp parsing and single-attempt recovery,2
+b4d9ac25,2026-11-24,empty,Merge pull request #499 from DevTunaSoft/fix/launcher-favorites-residual-ef6cf88,0
+eb35b9ee,2026-11-24,empty,Merge pull request #500 from DevTunaSoft/fix/integrator-legacy-live-lock-20261124,0
+64fabbfd,2026-11-24,empty,Merge pull request #501 from DevTunaSoft/fix/app-categories-hostile-display-label-ef6cf88,0
+b1df74f1,2026-11-24,empty,Merge pull request #498 from DevTunaSoft/fix/focus-announcement-contradiction-ef6cf88,0
+741e6ca1,2026-11-24,feature-contracts,fix(launcher): reject hostile category display labels,2
+340afd75,2026-11-24,tests,fix(launcher): refuse non-dict mappings as installed-id catalogs,3
+31977ff5,2026-11-24,docs,fix(qa): keep live legacy integrator lock during migration,3
+691443f0,2026-11-24,feature-contracts,fix(launcher): reject decision/status contradictions in focus announcements,2
+69668a0d,2026-11-24,empty,Merge pull request #497 from DevTunaSoft/fix/tryexec-hostile-path-components-2051dfd,0
+cd2d302a,2026-11-24,empty,Merge pull request #496 from DevTunaSoft/fix/integrator-lock-reliability-20261124,0
+ef6cf88f,2026-11-24,empty,Merge pull request #494 from DevTunaSoft/fix/desktop-entry-hostile-line-separator-2051dfd,0
+11b12712,2026-11-24,empty,Merge pull request #495 from DevTunaSoft/fix/app-search-casefold-hostile-query-2051dfd,0
+45589e31,2026-11-24,empty,Merge pull request #493 from DevTunaSoft/fix/app-search-ranking-hostile-labels-2051dfd,0
+f8113925,2026-11-24,feature-contracts,fix(launcher): keep explicit TryExec PATH isolated from cwd,2
+796144a2,2026-11-24,empty,Merge pull request #492 from DevTunaSoft/fix/launcher-catalog-hostile-categories-d006934,0
+452036d5,2026-11-24,tests,fix(qa): atomic integrator lock with bounded stale recovery,5
+feacb39d,2026-11-24,feature-contracts,fix(launcher): casefold compatibility capitals before launcher search,2
+3c6dd528,2026-11-24,feature-contracts,fix(launcher): reject line-boundary scalars smuggled into desktop entries,2
+b9740928,2026-11-24,feature-contracts,fix(launcher): reject duck-typed search labels in ranking,2
+3edba673,2026-11-24,feature-contracts,fix(launcher): reject non-printable catalog categories,2
+2051dfd4,2026-11-24,empty,Merge pull request #491 from DevTunaSoft/fix/launcher-favorites-hostile-title-adc2ed0,0
+1815a580,2026-11-24,empty,Merge pull request #490 from DevTunaSoft/fix/launcher-search-view-valid-claim-adc2ed0,0
+d006934f,2026-11-24,empty,Merge pull request #489 from DevTunaSoft/fix/window-group-preview-hostile-labels-adc2ed0,0
+41fd6176,2026-11-24,feature-contracts,fix(launcher): reject hostile labels in favorites projection,2
+64700f1f,2026-11-24,feature-contracts,fix(launcher): reject duplicate result IDs in move_focus,2
+575c672a,2026-11-24,empty,Merge pull request #488 from DevTunaSoft/fix/dock-presentation-intent-hostile-name-3c8ae8e,0
+928e7dc2,2026-11-24,empty,Merge pull request #486 from DevTunaSoft/fix/dock-click-intents-enabled-contradiction,0
+5fa8322a,2026-11-24,empty,Merge pull request #487 from DevTunaSoft/fix/dock-running-duplicate-owner-pids-3c8ae8e,0
+dc1f3e8d,2026-11-24,feature-contracts,fix(dock): deny hostile pinned labels in window group preview,2
+8add512e,2026-11-24,feature-contracts,fix(dock): fail closed on non-string presentation labels,2
+a866cd9d,2026-11-24,feature-contracts,fix(dock): reject duplicate owner pids in running indicators,2
+3afe91ee,2026-11-24,feature-contracts,fix(dock): deny actionable click when launcher is disabled,2
+adc2ed08,2026-11-24,empty,Merge pull request #485 from DevTunaSoft/fix/duplicate-pin-test-contract-3c8ae8e,0
+14030d35,2026-11-24,tests,fix(qa): reconcile duplicate-pin test contract after #484,1
+3c8ae8e3,2026-11-24,empty,Merge pull request #484 from DevTunaSoft/fix/dock-pinned-duplicate-ids-b1c1887,0
+0177e814,2026-11-24,empty,Merge pull request #483 from DevTunaSoft/fix/launcher-selection-duplicate-ids-b1c1887,0
+c8b30412,2026-11-24,empty,Merge pull request #482 from DevTunaSoft/fix/dock-preview-duplicate-pinned-ids-a626f44,0
+8b2ded1c,2026-11-24,empty,Merge pull request #481 from DevTunaSoft/fix/intent-summary-contradictory-flags-a626f44,0
+b90f8b53,2026-11-24,feature-contracts,fix(dock): reject duplicate pinned app IDs,2
+3e75099e,2026-11-24,empty,Merge pull request #480 from DevTunaSoft/fix/window-grouping-duplicate-ids-a626f44,0
+2ec1b60e,2026-11-24,feature-contracts,fix(launcher): reject duplicate result IDs in make_selection,2
+4ee058e9,2026-11-24,feature-contracts,fix(dock): deny preview when pinned ids are duplicated,2
+685dc36f,2026-11-24,feature-contracts,fix(launcher): fail closed on hostile catalog/favorites iterables,2
+b1c18872,2026-11-24,empty,Merge pull request #479 from DevTunaSoft/fix/launcher-grid-zero-columns-20261124,0
+9d69fba6,2026-11-24,tests,fix(dock): fail closed on contradictory duplicate window ids,3
+9320964d,2026-11-24,empty,Merge pull request #478 from DevTunaSoft/fix/permission-policy-noniterable-a626f44,0
+0759ebbc,2026-11-24,empty,Merge pull request #477 from DevTunaSoft/fix/shell-action-decision-unhashable-action-a626f44,0
+12d0c622,2026-11-24,feature-contracts,fix(launcher): enforce grid columns invariant at construction,2
+969937f6,2026-11-24,feature-contracts,fix(windows): translate non-iterable grants to FocusIntentError,2
+dcf3e145,2026-11-24,feature-contracts,fix(launcher): fail closed on unhashable dock action,2
+a626f44d,2026-11-24,empty,Merge pull request #476 from DevTunaSoft/fix/path-jail-wrongtype-2ca67a2,0
+aecb3b8e,2026-11-24,empty,Merge pull request #472 from DevTunaSoft/fix/window-grouping-hostile-label-318d24b,0
+faf3cadd,2026-11-24,empty,Merge pull request #473 from DevTunaSoft/fix/shell-action-decision-hostile-target-318d24b,0
+109d7a53,2026-11-24,empty,Merge pull request #475 from DevTunaSoft/fix/registry-scan-root-fail-closed-20261124,0
+e6cf055a,2026-11-24,empty,Merge pull request #471 from DevTunaSoft/fix/focus-intents-contradictory-activation-318d24b,0
+473be383,2026-11-24,feature-contracts,fix(security): fail closed on wrong-typed path-jail arguments,2
+db4d6bd9,2026-11-24,core-boundary,fix(registry): fail closed on hostile catalog root types,2
+8e87c5a6,2026-11-24,feature-contracts,fix(windows): reject ambiguous activation results in focus intents,2
+bf597d36,2026-11-24,feature-contracts,fix(launcher): reject hostile-but-bounded shell action targets,2
+462e7937,2026-11-24,feature-contracts,fix(dock): reject hostile bounded grouping labels,2
+ac195322,2026-11-24,empty,Merge pull request #469 from DevTunaSoft/docs/reconcile-agent-contract-20261124,0
+2ca67a27,2026-11-24,empty,Merge pull request #466 from DevTunaSoft/fix/path-jail-unicode-dotdot-030a4b6,0
+070094ae,2026-11-24,other:AGENTS.md,docs: align workstream minimum with four-subagent contract,1
+7f95f73f,2026-11-24,empty,Merge pull request #468 from DevTunaSoft/fix/dock-preview-contradictory-flags-20261124,0
+318d24b1,2026-11-24,empty,Merge pull request #467 from DevTunaSoft/fix/launcher-keyboard-nav-contradictory-flags-20261124,0
+405a5c0c,2026-11-24,docs,docs: reconcile continuous engineering contract,6
+701ef660,2026-11-24,feature-contracts,fix(security): use OS invariant case table for Windows containment folding,1
+a89751e0,2026-11-24,feature-contracts,fix(dock): reject contradictory action/reason previews,2
+c16f7589,2026-11-24,feature-contracts,fix(launcher): fail closed on contradictory no-focus selection,2
+122e8589,2026-11-24,feature-contracts,fix(security): stop casefold from widening path jail on compatibility letters,2
+baa0a132,2026-11-24,empty,Merge pull request #463 from DevTunaSoft/fix/session-lifecycle-granted-reason-contradiction-20261124,0
+b4a64e7c,2026-11-24,empty,Merge pull request #464 from DevTunaSoft/fix/launcher-favorites-contradiction-20261124,0
+16f7883f,2026-11-24,empty,Merge pull request #461 from DevTunaSoft/fix/recovery-readiness-ready-steps-agent-a-20261124,0
+0ebe10cb,2026-11-24,feature-contracts,fix(launcher): reject unordered favorites/catalog snapshots in projection,2
+0c95b13a,2026-11-24,tests,fix(reliability): reject malformed READY completed steps,3
+d16a5fa1,2026-11-24,feature-contracts,fix(reliability): reject granted focus decisions carrying reasons,2
+030a4b67,2026-11-24,empty,Merge pull request #460 from DevTunaSoft/fix/canopy-release-gate-duplicate-evidence-20261124,0
+445c9839,2026-11-24,empty,Merge pull request #457 from DevTunaSoft/fix/window-state-negotiation-contradiction-20261124,0
+1da6533e,2026-11-24,empty,Merge pull request #458 from DevTunaSoft/fix/launcher-catalog-nonprintable-title-20261124,0
+465f557b,2026-11-24,empty,Merge pull request #456 from DevTunaSoft/fix/session-readiness-contradictory-flags-20261124,0
+ff7d71c7,2026-11-24,tests,fix(qa): reject duplicate JSON keys in release evidence bundles,2
+e26833ed,2026-11-24,feature-contracts,fix(launcher): reject non-printable catalog titles,2
+8a601c5f,2026-11-24,feature-contracts,fix(windows): fail closed on contradictory negotiation records,2
+d9f23207,2026-11-24,feature-contracts,fix(reliability): reject contradictory startup readiness flags,2
+4f07fc05,2026-11-24,empty,Merge pull request #455 from DevTunaSoft/fix/boot-backup-recovery-flags-20261124,0
+c0671039,2026-11-24,feature-contracts,fix(windows): derive recovery flags from durable decision fields,2
+cd5b050c,2026-11-24,empty,Merge pull request #451 from DevTunaSoft/fix/desktop-entry-nonprintable-values-20261124,0
+569715c1,2026-11-24,empty,Merge pull request #453 from DevTunaSoft/fix/window-topology-duplicate-window-ids-20261124,0
+8e5d59f0,2026-11-24,empty,Merge pull request #454 from DevTunaSoft/fix/close-lifecycle-blocking-truncation-20261124,0
+dc637185,2026-11-24,empty,Merge pull request #452 from DevTunaSoft/fix/boot-negotiation-contradiction-20261124,0
+ae72e337,2026-11-24,feature-contracts,fix(boot): reject contradictory negotiation status/granted sets,2
+bc4937eb,2026-11-24,feature-contracts,fix(launcher): refuse non-printable values in Desktop Entry parser,2
+c753d497,2026-11-24,feature-contracts,fix(windows): keep hard close refusal blocking beyond decision cap,2
+bbb569fc,2026-11-24,feature-contracts,fix(windows): reject duplicate window ids in topology snapshot,2
+c0e94f27,2026-11-24,empty,Merge pull request #450 from DevTunaSoft/fix/pr-gate-duplicate-deps-20261124,0
+dd8fb128,2026-11-24,tests,fix(qa): reject duplicate JSON keys in dependency snapshots,2
+6ffaf02f,2026-11-24,empty,Merge pull request #447 from DevTunaSoft/fix/path-component-domain-error-20261124,0
+596b4f8d,2026-11-24,empty,Merge pull request #449 from DevTunaSoft/fix/pr-dependency-cycle-false-pass-20261124,0
+0f78b5b7,2026-11-24,empty,Merge pull request #445 from DevTunaSoft/fix/boot-backend-portal-summary-contradiction-20261124,0
+fffd231a,2026-11-24,empty,Merge pull request #446 from DevTunaSoft/fix/tryexec-nonprintable-false-launchable-20261124,0
+a6c5438b,2026-11-24,feature-contracts,fix(security): translate hostile path types to domain error,2
+d9725154,2026-11-24,tests,fix(qa): refuse cyclic PR dependency maps in offline gate,2
+da94a3df,2026-11-24,feature-contracts,fix(boot): reject contradictory portal capability summaries,2
+c927b941,2026-11-24,feature-contracts,fix(launcher): refuse non-printable TryExec paths in launch probe,2
+9716b346,2026-11-24,empty,Merge pull request #444 from DevTunaSoft/fix/focus-announcement-unhashable-surface-20261124,0
+872e9a9f,2026-11-24,empty,Merge pull request #443 from DevTunaSoft/fix/shell-pack-huge-int-valueerror-20261124,0
+c76038b3,2026-11-24,feature-contracts,fix(launcher): reject unhashable focus announcement surfaces,2
+cfe44eb3,2026-11-24,tests,fix(shell-pack): translate hostile manifest JSON errors,2
+2100d54c,2026-11-24,empty,Merge pull request #442 from DevTunaSoft/fix/pack-metadata-unsafe-unicode-display-20261124,0
+014dd446,2026-11-24,empty,Merge pull request #440 from DevTunaSoft/fix/focus-announcement-contradictory-flags-20261124,0
+8a37a3b2,2026-11-24,empty,Merge pull request #441 from DevTunaSoft/fix/check-shell-pack-nonprintable-text-20261124,0
+660ddef2,2026-11-24,empty,Merge pull request #439 from DevTunaSoft/fix/workspace-focus-contradiction-audit-20261124,0
+424a615a,2026-11-24,feature-contracts,fix(security): reject unsafe Unicode display strings in pack metadata,2
+a321f49d,2026-11-24,tests,fix(shell-pack): reject non-printable manifest display text,2
+13a37988,2026-11-24,feature-contracts,fix(launcher): reject moved focus announcement with identical endpoints,2
+c7651481,2026-11-24,feature-contracts,fix(windows): fail closed on duplicate workspace identifiers in snapshots,3
+45b46c51,2026-11-24,empty,Merge pull request #438 from DevTunaSoft/fix/shortcut-control-char-identifier-20261124,0
+ab773a3a,2026-11-24,empty,Merge pull request #437 from DevTunaSoft/fix/dock-keyboard-nav-contradictory-wrap-20261124,0
+531a0cf7,2026-11-24,empty,Merge pull request #436 from DevTunaSoft/fix/uri-normalization-false-safe-20261124,0
+1086b8e9,2026-11-24,feature-contracts,fix(a11y): reject non-printable shortcut sequence characters,2
+b92c03c1,2026-11-24,feature-contracts,fix(dock): do not flag wrap when focus did not move,2
+3a42d940,2026-11-24,feature-contracts,fix(security): fail closed on Unicode Other categories in URI gate,2
+22d93ec9,2026-11-24,empty,Merge pull request #435 from DevTunaSoft/fix/mint-preflight-contradictory-release-20261124,0
+9e9cae7c,2026-11-24,empty,Merge pull request #434 from DevTunaSoft/fix/launch-outcome-contradictory-id-20261124,0
+1ce5d575,2026-11-24,empty,Merge pull request #433 from DevTunaSoft/fix/security-decision-contradictory-flags-20261124,0
+9e1a83dd,2026-11-24,tests,fix(mint): fail closed on contradictory os-release identity,2
+cae4a694,2026-11-24,feature-contracts,fix(apps): fail closed on contradictory duplicate launch outcome ids,2
+d63891aa,2026-11-24,feature-contracts,fix(security): reject contradictory privilege flags in decision snapshot,2
+6d6fa547,2026-11-24,empty,Merge pull request #432 from DevTunaSoft/fix/intent-summary-hostile-record-bound-20261124,0
+afd1cf11,2026-11-24,empty,Merge pull request #431 from DevTunaSoft/fix/window-session-snapshot-id-bound-20261124,0
+3cbea40f,2026-11-24,feature-contracts,fix(launcher): fail closed on unreadable allowlist in intent summary,2
+c963823f,2026-11-24,feature-contracts,fix(windows): bound workspace identifiers in session snapshot,2
+5d8dc2e5,2026-11-24,empty,Merge pull request #430 from DevTunaSoft/fix/env-mapping-keyerror-20261124,0
+a14af043,2026-11-24,feature-contracts,fix(apps): fail closed on inconsistent environment mapping,2
+a1c49907,2026-11-24,empty,Merge pull request #428 from DevTunaSoft/fix/mint-report-gate-hostile-content-20261124,0
+a690ece2,2026-11-24,empty,Merge pull request #429 from DevTunaSoft/fix/check-foundation-false-pass-20261124,0
+afae604e,2026-11-24,empty,Merge pull request #427 from DevTunaSoft/fix/env-allowlist-unicode-boundary-20261124,0
+e2f2dc5a,2026-11-24,empty,Merge pull request #407 from DevTunaSoft/fix/focus-history-cache-20261123,0
+0f76c6d6,2026-11-24,tests,fix(mint): reject duplicate JSON keys in acceptance report,2
+0221db8a,2026-11-24,feature-contracts,fix(apps): fail closed on non-mapping environment sources,2
+031a4b60,2026-11-24,empty,Merge pull request #412 from DevTunaSoft/fix/close-result-view-share-20261123,0
+caef5ab4,2026-11-24,tests,fix(check-foundation): reject Markdown links escaping the repository root,2
+d179d754,2026-11-24,empty,Merge pull request #413 from DevTunaSoft/fix/switcher-snapshot-cache-20261123,0
+fa80e726,2026-11-24,empty,Merge pull request #403 from DevTunaSoft/fix/mint-preflight-type-guard-20261124,0
+3df0c7fe,2026-11-23,empty,Merge pull request #421 from DevTunaSoft/fix/checkpoint-path-type-guard-20261123,0
+50e4b133,2026-11-23,empty,Merge pull request #420 from DevTunaSoft/fix/mint-smoke-windows-skip-20261124,0
+45bac9e9,2026-11-23,empty,Merge pull request #418 from DevTunaSoft/fix/register-classic-preview-portability-20261124,0
+1cd954b1,2026-11-23,tests,fix(tools): restore desktop entry if manifest unlink fails,2
+7256f339,2026-11-23,empty,merge: reconcile resource-type fix with integration tip,0
+fb83f85d,2026-11-23,tests,fix(tools): domain error for wrong-type installation resources,2
+650ce692,2026-11-23,tests,fix(tools): use domain error for wrong-type home inputs,2
+74596ef7,2026-11-23,tests,fix(tools): make Classic preview registration portable and fail-closed,2
+e3168b4f,2026-11-23,tests,tests(mint): skip POSIX-only smoke on Windows and reject symlinked reports,2
+0fea550b,2026-11-23,feature-contracts,docs(reliability): align state_dir annotation with accepted path types,1
+fac88cf5,2026-11-23,empty,Merge pull request #419 from DevTunaSoft/fix/checkpoint-path-type-guard-20261123,0
+b661255d,2026-11-23,tests,fix(tools): use domain error for wrong-type home inputs,2
+f9cbba19,2026-11-23,feature-contracts,fix(reliability): fail closed on wrong-type checkpoint state_dir,2
+b758c326,2026-11-23,tests,fix(tools): make Classic preview registration portable and fail-closed,2
+fd0f0aa8,2026-11-23,empty,Merge pull request #415 from DevTunaSoft/fix/session-history-cache-20261123,0
+844d63d2,2026-11-23,empty,Merge pull request #410 from DevTunaSoft/fix/workspace-identifiers-cache-20261123,0
+04b0b652,2026-11-23,empty,Merge pull request #416 from DevTunaSoft/fix/capability-test-hygiene-20261124,0
+7e5c4e08,2026-11-23,feature-contracts,perf(windows): rebase identifiers cache onto current integration tip,2
+6f5de9ae,2026-11-23,empty,Merge pull request #414 from DevTunaSoft/fix/topology-connectors-cache-20261123,0
+709add4d,2026-11-23,feature-contracts,perf(reliability): cache bounded session history tuple,2
+49f1cab3,2026-11-23,tests,test(core): remove dead locals and pin test hygiene,2
+17f18f5d,2026-11-23,empty,Merge pull request #408 from DevTunaSoft/feat/host-capability-report-20261124,0
+63585eb5,2026-11-23,feature-contracts,perf(reliability): cache topology connectors frozenset,2
+85e93d42,2026-11-23,core-boundary,feat(core): add inert capability report CLI caller,2
+e9a8cd8a,2026-11-23,empty,merge: reconcile protocol v2 branch with integration tip,0
+6325d91e,2026-11-23,tests,feat(core): reviewed protocol v2 host events with explicit capability report,11
+cc4df5a1,2026-11-23,feature-contracts,perf(windows): cache switcher snapshot with full invalidation,2
+c1ede1d3,2026-11-23,tests,feat(core): reviewed protocol v2 host events with explicit capability report,7
+c4292579,2026-11-23,core-boundary,fix(core): restore v1 host-event topic allowlist per contract,4
+b73d7d00,2026-11-23,core-boundary,feat(core): publish bounded capabilities.report on explicit host request,3
+87a7f337,2026-11-23,core-boundary,feat(core): extend capability report with second bounded record batch,2
+a604597c,2026-11-23,core-boundary,feat(core): compose read-only host capability report,2
+f580c9cd,2026-11-23,empty,Merge pull request #409 from DevTunaSoft/fix/overflow-notices-cache-20261123,0
+fac35b78,2026-11-23,core-boundary,fix(core): restore v1 host-event topic allowlist per contract,4
+f28bd2a8,2026-11-23,feature-contracts,perf(windows): share cached state view in close results,2
+3841486a,2026-11-23,empty,Merge pull request #411 from DevTunaSoft/fix/workspace-lookup-map-20261123,0
+9bee9565,2026-11-23,core-boundary,feat(core): publish bounded capabilities.report on explicit host request,3
+a06be761,2026-11-23,feature-contracts,perf(windows): make workspace lookup O(1) with lazy id map,2
+2073fb7a,2026-11-23,core-boundary,feat(core): extend capability report with second bounded record batch,2
+fb193db8,2026-11-23,core-boundary,feat(core): compose read-only host capability report,2
+79bc43c7,2026-11-23,empty,Merge pull request #406 from DevTunaSoft/fix/close-state-view-cache-20261123,0
+21dc3f39,2026-11-23,empty,Merge pull request #404 from DevTunaSoft/fix/theme-snapshot-cache-20261123,0
+4a2d1ed2,2026-11-23,feature-contracts,perf(reliability): cache overflow notice tuple lazily,2
+599da87d,2026-11-23,empty,Merge pull request #400 from DevTunaSoft/fix/delivery-stats-cache-20261123,0
+f93ad232,2026-11-23,empty,Merge pull request #401 from DevTunaSoft/perf/test-fixture-resource-20261124,0
+94664112,2026-11-23,feature-contracts,perf(windows): cache focus decision history tuple lazily,2
+7e7bdc5f,2026-11-23,empty,Merge pull request #399 from DevTunaSoft/feat/launcher-catalog-ingest-20261124,0
+5af39814,2026-11-23,empty,Merge pull request #398 from DevTunaSoft/fix/screen-topology-deque-history-20261123,0
+7f5d67bf,2026-11-23,empty,Merge pull request #405 from DevTunaSoft/feat/focus-announcement-20261124,0
+73342ed6,2026-11-23,qa-tooling,Guard non-string release ID in Mint preflight,2
+72e603eb,2026-11-23,feature-contracts,perf(windows): cache owned window state views lazily,2
+933063b7,2026-11-23,empty,Merge pull request #402 from DevTunaSoft/feat/launch-outcome-reconciler-20261124,0
+9a5392b2,2026-11-23,empty,Merge pull request #395 from DevTunaSoft/perf/casefold-blank-validation-20261124,0
+5bbe1b66,2026-11-23,feature-contracts,feat(launcher): compose one no-echo focus announcement record,2
+d9b50c87,2026-11-23,feature-contracts,perf(reliability): cache theme ledger snapshots lazily,2
+9910b49e,2026-11-23,qa-tooling,Fail closed on wrong-type Mint preflight inputs,3
+5f1a36d9,2026-11-23,empty,Merge pull request #396 from DevTunaSoft/fix/workspace-reconcile-linear-20261123,0
+e1260fe7,2026-11-23,feature-contracts,feat(apps): reconcile launch outcomes into a bounded retry decision,2
+e887a0e9,2026-11-23,feature-contracts,perf(reliability): cache delivery stats snapshots lazily,2
+b086640e,2026-11-23,tests,perf(tests): reuse immutable catalog fixture in manifest tests,1
+2b5c65bc,2026-11-23,empty,Merge pull request #393 from DevTunaSoft/feat/boot-backend-snapshot-20261123,0
+56a221ca,2026-11-23,feature-contracts,feat(launcher): ingest parsed desktop entries into a bounded catalog,2
+f4daddf6,2026-11-23,empty,Merge pull request #397 from DevTunaSoft/perf/indicator-fold-allocation-20261124,0
+99aa131b,2026-11-23,feature-contracts,perf(reliability): use bounded deque for topology history,2
+54dea4c4,2026-11-23,empty,Merge pull request #391 from DevTunaSoft/feat/display-focus-map-snapshot-20261123,0
+5a7ae29e,2026-11-23,tests,docs(test): correct misleading allocation-free wording to bounded-allocation,1
+5125db91,2026-11-23,feature-contracts,perf(dock): fold indicator batches into one state allocation,2
+fad4ae96,2026-11-23,feature-contracts,perf(windows): make workspace reconcile lookups linear,2
+c40e250c,2026-11-23,empty,Merge pull request #389 from DevTunaSoft/feat/theme-display-readiness-snapshot-20261123,0
+59482c76,2026-11-23,empty,Merge pull request #394 from DevTunaSoft/fix/host-resource-cleanup-20261124,0
+514517dc,2026-11-23,empty,Merge pull request #385 from DevTunaSoft/policy/clarify-autonomous-integration-20261123,0
+886720f7,2026-11-23,empty,Merge pull request #386 from DevTunaSoft/feat/dock-presentation-intent-20261124,0
+32f48854,2026-11-23,empty,Merge pull request #388 from DevTunaSoft/feat/canopy-release-gate-20261124,0
+f07b0581,2026-11-23,feature-contracts,perf(launcher): bound Match allocation on blank search queries,2
+a6dba201,2026-11-23,empty,Merge pull request #392 from DevTunaSoft/perf/favorites-projection-lazy-rows-20261124,0
+0341d7c2,2026-11-23,core-boundary,fix(core): release focus adapter on host shutdown,2
+30cc0798,2026-11-23,feature-contracts,feat(windows): bounded immutable boot/backend capability snapshot,2
+ccc6775c,2026-11-23,empty,Merge pull request #380 from DevTunaSoft/feat/desktop-action-launch-preview-20261124,0
+f6473070,2026-11-23,empty,Merge pull request #383 from DevTunaSoft/feat/window-group-preview-20261124,0
+d13d67ed,2026-11-23,empty,Merge pull request #387 from DevTunaSoft/fix/mint-acceptance-gate-directory-type-20261124,0
+4e48665a,2026-11-23,feature-contracts,perf(launcher): stop materializing unused favorites projection rows,2
+e0e45092,2026-11-23,empty,Merge pull request #382 from DevTunaSoft/feat/pr-dependency-gate-20261124,0
+477c636e,2026-11-23,feature-contracts,feat(windows): bounded immutable display/workspace/focus map snapshot,2
+2f8cc512,2026-11-23,empty,Merge pull request #381 from DevTunaSoft/feat/workspace-reconciliation-snapshot-20261123,0
+d58c83cd,2026-11-23,empty,Merge pull request #384 from DevTunaSoft/feat/recovery-readiness-snapshot-20261123,0
+9f0348c5,2026-11-23,empty,Merge pull request #377 from DevTunaSoft/feat/app-launch-preview-20261124,0
+1163e52c,2026-11-23,feature-contracts,feat(windows): bounded immutable theme/display readiness snapshot,2
+89a91bec,2026-11-23,empty,Merge pull request #378 from DevTunaSoft/feat/shell-readiness-snapshot-20261124,0
+c766c5ae,2026-11-23,qa-tooling,Fail closed on wrong-type Mint evidence directory,3
+9ed055e1,2026-11-23,feature-contracts,feat(dock): compose one no-echo presentation intent snapshot,2
+3531f7c4,2026-11-23,tests,feat(qa): bounded offline release-readiness blocker gate,2
+a193a0b4,2026-11-23,empty,Merge pull request #379 from DevTunaSoft/feat/focus-decision-snapshot-20261123,0
+57f7d447,2026-11-23,other:CONTRIBUTING.md,Clarify autonomous integration policy: CONTRIBUTING.md,1
+fe6b2a0a,2026-11-23,docs,Clarify autonomous integration policy: docs/QUALITY.md,1
+b960c7fe,2026-11-23,other:AGENTS.md,Clarify autonomous integration policy: AGENTS.md,1
+7f8dedc2,2026-11-23,empty,Merge pull request #375 from DevTunaSoft/feat/launch-policy-snapshot-20261124,0
+10d1fda9,2026-11-23,feature-contracts,feat(reliability): bounded immutable recovery-readiness snapshot,2
+133559b8,2026-11-23,empty,Merge pull request #376 from DevTunaSoft/docs/mint-acceptance-evidence-scope-20261124,0
+d3539ec6,2026-11-23,feature-contracts,feat(dock): compose one no-echo window group preview,2
+7e447a45,2026-11-23,tests,feat(qa): bounded offline PR dependency-order gate,2
+49d2bd9b,2026-11-23,empty,Merge pull request #373 from DevTunaSoft/fix/mint-smoke-direct-invocation-20261124,0
+490e3c35,2026-11-23,feature-contracts,feat(windows): bounded immutable workspace-reconciliation snapshot,2
+7b7f98c4,2026-11-23,docs,Correct early idle CPU value in Mint evidence doc,1
+65c2ed3f,2026-11-23,feature-contracts,feat(apps): compose one no-echo desktop action launch preview,2
+7709ca2f,2026-11-23,empty,Merge pull request #374 from DevTunaSoft/feat/installer-plan-snapshot-20261124,0
+7dc92f1f,2026-11-23,feature-contracts,feat(windows): bounded immutable focus-decision snapshot,2
+b66c79f1,2026-11-23,feature-contracts,feat(host): compose pure immutable offline shell readiness snapshot,2
+a7d83b7d,2026-11-23,feature-contracts,feat(apps): compose one no-echo app launch preview,2
+9c769fc2,2026-11-23,empty,Merge pull request #371 from DevTunaSoft/feat/close-lifecycle-snapshot-20261123,0
+0227a4f3,2026-11-23,docs,Document verified Mint acceptance scope and blockers,1
+75352465,2026-11-23,empty,Merge pull request #369 from DevTunaSoft/fix/security-privilege-control-injection-20261124,0
+0d4489bf,2026-11-23,empty,Merge pull request #372 from DevTunaSoft/fix/tryexec-search-path-type-20261124,0
+026a1099,2026-11-23,tests,Expose Mint smoke direct-invocation tests to unittest discovery,1
+cb09fd14,2026-11-23,feature-contracts,feat(apps): compose one no-echo launch policy snapshot,2
+4da3e4ef,2026-11-23,feature-contracts,feat(installer): compose pure immutable offline plan snapshot,2
+27e0100e,2026-11-23,empty,Merge pull request #367 from DevTunaSoft/feat/shell-action-decision-20261124,0
+7ede96c6,2026-11-23,qa-tooling,Fix direct-script invocation of Mint Qt smoke gate,2
+231fab2a,2026-11-23,feature-contracts,fix(launcher): validate TryExec search_path type before which(),2
+fd4e6218,2026-11-23,empty,Merge pull request #370 from DevTunaSoft/fix/intent-summary-favorites-bound-20261124,0
+81d7b467,2026-11-23,feature-contracts,feat(windows): bounded immutable close/reopen lifecycle snapshot,2
+6a51d991,2026-11-23,empty,Merge pull request #368 from DevTunaSoft/feat/security-decision-snapshot-20261124,0
+db4d3860,2026-11-23,feature-contracts,fix(launcher): bound raw favorites snapshot in intent summary,2
+681d1733,2026-11-23,feature-contracts,fix(security): split control bytes in privilege word boundary,2
+7939b253,2026-11-23,feature-contracts,feat(security): compose immutable offline security decision snapshot,2
+2873ff26,2026-11-23,feature-contracts,feat(launcher): compose one immutable shell action decision,2
+d39f7c02,2026-11-23,empty,Merge pull request #366 from DevTunaSoft/fix/app-categories-token-bound-20261123,0
+b677243a,2026-11-23,empty,Merge pull request #364 from DevTunaSoft/fix/window-grouping-allowlist-bound-20261123,0
+a546467d,2026-11-23,empty,Merge pull request #365 from DevTunaSoft/feat/perf-snapshot-digest-20261123,0
+2b7a1fa8,2026-11-23,empty,Merge pull request #363 from DevTunaSoft/feat/perf-snapshot-compare-gate-20261123,0
+1391ac69,2026-11-23,tests,feat(qa): bounded offline digest-pin verification gate,2
+1b01dcfe,2026-11-23,feature-contracts,fix(launcher): bound Application.categories token iterable,2
+0903929c,2026-11-23,tests,feat(qa): bounded offline performance snapshot digest gate,2
+fac1d7a4,2026-11-23,tests,fix(perf-qa): validate direction token type before membership check,2
+60ad957a,2026-11-23,empty,Merge pull request #360 from DevTunaSoft/fix/perf-bundle-gate-20261123,0
+b702a58f,2026-11-23,feature-contracts,fix(dock): bound host trusted allowlist in window grouping,2
+e7109784,2026-11-23,empty,Merge pull request #361 from DevTunaSoft/feat/window-topology-snapshot-20261123,0
+ccf0b033,2026-11-23,empty,Merge pull request #362 from DevTunaSoft/fix/app-categories-catalog-bound-20261123,0
+ac4350fe,2026-11-23,tests,feat(qa): bounded offline performance snapshot compare gate,2
+389ed2f1,2026-11-23,feature-contracts,fix(launcher): bound application catalog consumed by order_applications,2
+686c891c,2026-11-23,tests,fix(qa): translate POSIX fdopen OSError in bundle gate reader,2
+cb46cc54,2026-11-23,feature-contracts,feat(windows): bounded window/topology recovery snapshot composition,2
+51d1d7be,2026-11-23,tests,feat(qa): add bounded offline performance artifact bundle gate,2
+d3e36432,2026-11-23,empty,Merge pull request #358 from DevTunaSoft/fix/app-search-ranking-title-type-20261123,0
+f864a499,2026-11-23,feature-contracts,fix(launcher): validate catalog title types in both ranking paths,2
+a9abcec8,2026-11-23,empty,Merge pull request #356 from DevTunaSoft/fix/perf-snapshot-validator-boundary-20261123,0
+c67b0f97,2026-11-23,empty,Merge pull request #357 from DevTunaSoft/feat/session-lifecycle-snapshot-20261123,0
+cbcf7652,2026-11-23,feature-contracts,feat(reliability): compose bounded session-lifecycle snapshot,2
+51076a5e,2026-11-23,tests,fix(perf-qa): accept zero frame time projected by 4-decimal rounding,2
+38bc65ba,2026-11-23,empty,Merge pull request #355 from DevTunaSoft/fix/favorites-catalog-wrong-type-20261123,0
+fd1abaa0,2026-11-23,empty,Merge pull request #354 from DevTunaSoft/feat/window-session-snapshot-20261123,0
+f15c7f57,2026-11-23,empty,Merge pull request #353 from DevTunaSoft/feat/perf-snapshot-artifact-validator-20261123,0
+7acae724,2026-11-23,feature-contracts,fix(launcher): guard wrong-type catalogs from erasing favorites,2
+fcf9c706,2026-11-23,tests,Accept null numeric projections emitted by memory_delta,2
+307a40fa,2026-11-23,feature-contracts,feat(windows): bounded immutable host window/session snapshot,2
+b9687629,2026-11-23,tests,Add bounded offline validator for performance snapshot artifacts,2
+48f5561b,2026-11-23,empty,Merge pull request #351 from DevTunaSoft/feat/performance-evidence-snapshot-20261123,0
+9f7944c9,2026-11-23,empty,Merge pull request #352 from DevTunaSoft/fix/desktop-entry-memoryview-bound-20261123,0
+b57a95ee,2026-11-23,feature-contracts,fix(performance): accept valid signed and integer memory projections,2
+dfc943d1,2026-11-23,empty,Merge pull request #349 from DevTunaSoft/feat/host-reliability-snapshot-20261123,0
+9804823c,2026-11-23,feature-contracts,fix(launcher): enforce byte bound on memoryview desktop entries,2
+efec7e3e,2026-11-23,empty,Merge pull request #350 from DevTunaSoft/tests/mint-smoke-guard-ci-20261123,0
+13beefd2,2026-11-23,feature-contracts,feat(performance): compose bounded read-only evidence snapshot,2
+8aa11b76,2026-11-23,empty,Merge pull request #348 from DevTunaSoft/feat/launcher-favorites-projection-20261123,0
+f5fde696,2026-11-23,tests,test(mint): expose Mint smoke type guards to CI discovery,1
+a2dc6c0e,2026-11-23,empty,Merge pull request #347 from DevTunaSoft/fix/capability-manifest-mixed-keys-20261123,0
+d986963b,2026-11-23,feature-contracts,feat(reliability): bounded immutable host reliability snapshot,2
+8758258c,2026-11-23,feature-contracts,feat(launcher): bounded favorites-aware result projection,2
+3604c3d9,2026-11-23,empty,Merge pull request #346 from DevTunaSoft/feat/shell-host-audit-snapshot-20261123,0
+849600b1,2026-11-23,core-boundary,fix(core): malformed manifest keys fail closed,2
+95d1703a,2026-11-23,core-boundary,feat(core): bounded read-only ShellHost audit snapshot,2
+dd0e3fd8,2026-11-23,empty,Merge pull request #345 from DevTunaSoft/feat/dock-action-preview-20261123,0
+890cd5c2,2026-11-23,feature-contracts,feat(dock): compose bounded dock action preview from tested state models,2
+fc114c30,2026-11-23,empty,Merge pull request #343 from DevTunaSoft/feat/launcher-search-view-20261123,0
+1f5abeac,2026-11-23,empty,Merge pull request #344 from DevTunaSoft/fix/privilege-boundary-double-exe-20261123,0
+5d5b5885,2026-11-23,empty,Merge pull request #342 from DevTunaSoft/fix/perf-evidence-gate-nested-json-20261123,0
+fd747ba1,2026-11-23,feature-contracts,fix(security): make privilege basename normalization a fixed point,2
+e0096bd5,2026-11-23,feature-contracts,feat(launcher): compose bounded search view with keyboard focus,2
+93a0a578,2026-11-23,tests,fix(qa): translate nested-JSON recursion overflow to EvidenceError,2
+4b6d2a61,2026-11-23,empty,Merge pull request #339 from DevTunaSoft/fix/launcher-app-categories-token-type-20261123,0
+5e5165db,2026-11-23,empty,Merge pull request #338 from DevTunaSoft/fix/mint-smoke-type-guard-20261123,0
+55c39d5d,2026-11-23,empty,Merge pull request #336 from DevTunaSoft/feat/core-capability-manifest-20261123,0
+7da7bf52,2026-11-23,feature-contracts,fix(launcher): reject scalar text as application category tokens,2
+e7c20b91,2026-11-23,qa-tooling,fix(mint): fail closed on wrong-type Qt smoke gate arguments,2
+4012957e,2026-11-23,empty,Merge pull request #337 from DevTunaSoft/feat/files-intent-preview-20261123,0
+be0720a4,2026-11-23,core-boundary,feat(core): add import-free static capability manifest audit,2
+427895e9,2026-11-23,feature-contracts,feat(apps): compose auditable files-intent preview from host decisions,2
+9c7aa9d1,2026-11-23,empty,Merge pull request #335 from DevTunaSoft/fix/wd-policy-fs-fault-failclosed-20261123,0
+caaa33f7,2026-11-23,empty,Merge pull request #334 from DevTunaSoft/fix/pss-malformed-boundary-20261123,0
+65a07596,2026-11-23,feature-contracts,fix(apps): collapse filesystem-view faults to fail-closed working-directory decision,2
+61dfa401,2026-11-23,empty,Merge pull request #333 from DevTunaSoft/feat/launcher-intent-summary-20261123,0
+0f40ac1e,2026-11-23,feature-contracts,fix(perf): fail closed on oversized and non-UTF-8 PSS evidence,2
+8676641a,2026-11-23,empty,Merge pull request #332 from DevTunaSoft/fix/perf-evidence-gate-huge-int-20261123,0
+cf9f65b8,2026-11-23,feature-contracts,"feat(launcher): compose search, favorites and safe argv into one intent summary",2
+d4dc572c,2026-11-23,tests,fix(qa): translate oversized finite evidence integers to EvidenceError,2
+abb21ae9,2026-11-23,empty,Merge pull request #330 from DevTunaSoft/fix/lock-session-stale-dedup-20261123,0
+fd68c7b5,2026-11-23,empty,Merge pull request #331 from DevTunaSoft/feat/shell-host-focus-adapter-20261123,0
+c1a5ebb5,2026-11-23,empty,Merge pull request #328 from DevTunaSoft/docs/reconcile-integration-20261123,0
+0ee50dca,2026-11-23,core-boundary,feat(core): expose decision-only focus adapter via ShellHost,2
+7a7ffa6f,2026-11-23,feature-contracts,fix(reliability): stale event rejection leaves dedup window unchanged,2
+b2256131,2026-11-23,ci,docs: reconcile PR lifecycle and human-approval boundaries,3
+3e2edffd,2026-11-23,docs,docs: define draft-PR lifecycle and safe integration policy,2
+2cf0d963,2026-11-23,empty,Merge pull request #326 from DevTunaSoft/feat/shell-host-capability-query-20261123,0
+e2b2690f,2026-11-23,core-boundary,feat(core): expose host-gated capability queries on ShellHost,2
+f4a82ec8,2026-11-23,empty,Merge pull request #325 from DevTunaSoft/fix/pss-pid-type-boundary-20261123,0
+bb38d23b,2026-11-23,feature-contracts,fix(perf): fail closed on malformed PSS process ids,2
+e46fd8a5,2026-11-23,empty,Merge pull request #324 from DevTunaSoft/fix/launch-argv-allowlist-type-20261123,0
+089df58c,2026-11-23,empty,Merge pull request #323 from DevTunaSoft/fix/text-scale-fallback-type-20261123,0
+7adf6222,2026-11-23,empty,Merge pull request #322 from DevTunaSoft/fix/reduced-motion-unhashable-id-20261123,0
+aaf52aa3,2026-11-23,empty,Merge pull request #321 from DevTunaSoft/fix/icon-cache-home-boundary-20261123,0
+0a74a05c,2026-11-23,empty,Merge pull request #320 from DevTunaSoft/fix/theme-rollback-resource-type-20261123,0
+56e463e4,2026-11-23,empty,Merge pull request #319 from DevTunaSoft/fix/switcher-bool-id-boundary-20261123,0
+362e46ba,2026-11-23,feature-contracts,fix(apps): fail closed on malformed launch allowlists,2
+4d4ffc2f,2026-11-23,feature-contracts,fix(accessibility): malformed fallback sizes fail closed in text-scale bounds,2
+88a30b98,2026-11-23,feature-contracts,fix(accessibility): fail closed on unhashable reduced-motion consumer ids,2
+fef7b3a9,2026-11-23,feature-contracts,fix(installer): fail closed on ambiguous POSIX root home in icon-cache opt-in,2
+9378480b,2026-11-23,feature-contracts,fix(reliability): fail closed on non-iterable transition resources,2
+6f76aa5f,2026-11-23,empty,Merge pull request #318 from DevTunaSoft/fix/shortcut-registration-bound-20261123,0
+d21f8f83,2026-11-23,feature-contracts,fix(windows): reject bool window ids in switcher select/focus,2
+206e6c40,2026-11-23,feature-contracts,fix(a11y): bound shortcut registration iterable consumption,2
+e92aa675,2026-11-23,empty,Merge pull request #316 from DevTunaSoft/fix/shortcut-registrations-wrong-type-20261123,0
+fde3da26,2026-11-23,feature-contracts,fix(accessibility): fail closed on non-iterable shortcut registrations,2
+e124a9ab,2026-11-23,empty,Merge pull request #296 from DevTunaSoft/fix/dock-nonfinite-screen-20261123,0
+cf7f1db3,2026-11-23,empty,Merge pull request #298 from DevTunaSoft/fix/contrast-audit-color-bounds-20261123,0
+e7c672bc,2026-11-23,empty,Merge pull request #302 from DevTunaSoft/feat/core-capability-catalog-20261123,0
+d548a61e,2026-11-23,empty,Merge pull request #314 from DevTunaSoft/fix/event-delivery-policy-type-boundary-20261123,0
+e8280c66,2026-11-23,empty,Merge pull request #313 from DevTunaSoft/feat/window-focus-host-adapter-20261123,0
+ef6e86ab,2026-11-23,empty,Merge pull request #312 from DevTunaSoft/fix/xdg-user-path-type-boundary-20261123,0
+9837ec82,2026-11-23,empty,Merge pull request #315 from DevTunaSoft/integration/qa-a-draftbacklog-20261123,0
+d3147d07,2026-11-23,empty,Merge PR #281: perf: remove per-chunk bytes allocation in bounded_json_report,0
+eae05a5f,2026-11-23,empty,Merge PR #282: fix(security): close two fail-open validation gaps in integration module set,0
+cd920640,2026-11-23,empty,Merge PR #283: fix(security): reject alternate-separator executable keys in pack metadata,0
+15dc95d0,2026-11-23,empty,Merge PR #286: fix(launcher): minimal fuzzy subsequence span for correct ranking,0
+9c69ad7f,2026-11-23,empty,Merge PR #287: DRAFT: fix Mint smoke pass-marker contract,0
+bfa171ee,2026-11-23,empty,Merge PR #288: DRAFT: fix(security): deny real Linux system command names in privilege boundary,0
+c197cbc0,2026-11-23,feature-contracts,fix(reliability): fail closed on wrong-type overflow policy,2
+e670a882,2026-11-23,empty,Merge PR #291: fix(security): non-expanding case fold in path jail containment,0
+6af69ef6,2026-11-23,empty,Merge PR #293: fix(security): reject credential-shaped IPC event field names,0
+65832ff8,2026-11-23,empty,Merge PR #294: fix(reliability): keep full-plan rollback idempotent in startup journal,0
+cfa483dc,2026-11-23,empty,Merge PR #295: fix(mint): reject PASS evidence contradicted by failure markers,0
+9cb8d789,2026-11-23,empty,"Merge PR #297: fix(installer,mint): make version parsers fail closed on Unicode digits",0
+bbdf2bd6,2026-11-23,empty,Merge PR #299: fix(security): reject symlinked ancestors in Shell Pack catalog paths,0
+eb26ccf3,2026-11-23,empty,Merge PR #300: fix(security): reject symlinked ancestors in Classic preview registration,0
+a541d87a,2026-11-23,empty,Merge PR #301: fix(security): reject symlinked ancestors in uninstall plan paths,0
+86f3d522,2026-11-23,empty,Merge PR #304: fix(windows): reject control-laden workspace names before whitespace collapse,0
+d3f9c4c4,2026-11-23,empty,Merge PR #305: fix(security): refuse case-variant credential handles in child env,0
+99df05ec,2026-11-23,empty,Merge PR #306: fix(performance): surrogate marker source raises documented LatencyError,0
+c2f8c33a,2026-11-23,empty,Merge PR #307: fix(reliability): surrogate event source raises documented LockSessionEventError,0
+fea2314e,2026-11-23,empty,Merge PR #308: fix(mint): translate surrogate vminfo text to EvidenceError,0
+294a0cac,2026-11-23,empty,Merge PR #309: fix(mint): keep manifest serialization failures inside ManifestError,0
+89eb0d12,2026-11-23,empty,Merge PR #310: surrogate workspace names -> domain error,0
+5f85f30a,2026-11-23,core-boundary,feat(core): add lazy read-only window focus adapter,2
+3d48fd57,2026-11-23,feature-contracts,fix(installer): fail closed on wrong-type XDG path inputs,2
+1bb7921f,2026-11-23,feature-contracts,fix(windows): translate surrogate workspace names to domain error,2
+3f30599e,2026-11-23,feature-contracts,fix(mint): keep manifest serialization failures inside ManifestError,2
+f53eaac2,2026-11-23,feature-contracts,fix(mint): translate surrogate vminfo to domain error,2
+5d73835c,2026-11-23,feature-contracts,fix(reliability): surrogate event source raises documented LockSessionEventError,2
+67ef09db,2026-11-23,feature-contracts,fix(performance): surrogate marker source raises documented LatencyError,2
+508e4f8f,2026-11-23,feature-contracts,fix(security): refuse case-variant credential handles in child env,2
+f856b749,2026-11-23,feature-contracts,fix(windows): reject control-laden workspace names before whitespace collapse,2
+cdc82a0c,2026-11-23,core-boundary,feat(core): add read-only capability catalog,2
+0bcbecd9,2026-11-23,feature-contracts,fix(security): reject symlinked ancestors in uninstall plan paths,2
+14325a11,2026-11-23,tests,fix(security): reject symlinked ancestors in Classic preview registration,2
+09d47b2b,2026-11-23,core-boundary,fix(security): reject symlinked ancestors in Shell Pack catalog paths,3
+a0a2797f,2026-11-23,feature-contracts,fix(accessibility): reject out-of-range Color channels in contrast audit,2
+bdac0d82,2026-11-23,feature-contracts,"fix(installer,mint): make version parsers fail closed on Unicode digits",3
+05a704c8,2026-11-23,feature-contracts,fix(dock): return GeometryReport for non-finite screen dimensions,2
+88783e81,2026-11-23,feature-contracts,fix(mint): reject PASS evidence contradicted by failure markers,2
+b9b25a75,2026-11-23,feature-contracts,fix(reliability): keep full-plan rollback idempotent in startup journal,2
+d81e42e4,2026-11-23,core-boundary,fix(security): reject credential-shaped field names in host IPC events,2
+c67dfc59,2026-11-22,tests,test(qa): gate POSIX-only smoke test on Windows,1
+c425e37f,2026-11-22,feature-contracts,fix(security): use non-expanding case fold in path jail containment,2
+8da98148,2026-11-22,feature-contracts,fix(security): deny real Linux mkfs/adduser system command names,2
+f476cd38,2026-11-22,tests,fix(qa): count each required marker only once,2
+d77e3cd1,2026-11-22,tests,fix(qa): accept detailed Qt pass markers in Mint smoke,2
+7e2b2b7b,2026-11-22,feature-contracts,fix(launcher): compute minimal fuzzy subsequence span for correct ranking,2
+3988e5ca,2026-11-22,feature-contracts,fix(security): reject alternate-separator executable keys in pack metadata,2
+ee70de92,2026-11-22,feature-contracts,fix(security): close two fail-open validation gaps,4
+dabdcba7,2026-11-22,feature-contracts,perf: avoid per-chunk bytes allocation in bounded_json_report,4
+4c0d742f,2026-11-22,tests,feat(qa): add read-only visual lock checker,2
+6399908e,2026-11-22,feature-contracts,integration: combine verified Classic feature modules,116
+07853e95,2026-11-21,classic-qt-prototype,fix(classic): construct QFileInfo from QDirIterator path,1
+8a88385b,2026-11-21,tests,fix(classic): register ShellMenuBar and update frozen contracts,3
+e0ca2a88,2026-11-21,classic-qt-prototype,feat(classic): wire shell menus to Files interface and native launcher bridge,4
+649c3e3f,2026-11-21,classic-qt-prototype,feat(classic): add bounded home-scoped Files browser to Classic Qt prototype,5
+baf18793,2026-11-21,ci,feat(classic): enable and verify real GIO launcher in CI,3
+236bc5de,2026-11-21,classic-qt-prototype,fix(classic): make GIO optional so Qt target builds without libglib dev,3
+9a1b60a5,2026-11-21,classic-qt-prototype,feat(classic): add opt-in native app launching to Qt prototype,6
+09f4f52c,2026-11-21,tests,test(classic): fix fixture ordering and Qt contract path in responsive layout guards,1
+0f7e5c50,2026-11-21,tests,test(classic): align source contracts to visible compact grid and Qt checks,1
+9e1a7ce9,2026-11-21,classic-qt-prototype,test(classic): reject clipped compact folders and unbalanced wide layouts in Qt,1
+f9f2add8,2026-11-21,classic-qt-prototype,testability(classic): expose folder flow for actual Qt grid assertions,1
+a26a6df7,2026-11-21,classic-qt-prototype,fix(classic): provide compact row fit tolerance and explicit tile bindings,1
+589cf2ce,2026-11-21,tests,test(classic): protect balanced responsive Files preview layout,1
+f85d978f,2026-11-21,classic-qt-prototype,fix(classic): use balanced four-column Files grid across screen sizes,1
+d0cf095c,2026-11-21,classic-qt-prototype,fix(classic): fit compact Files folder cards without altering dock,1
+40ca31a9,2026-11-21,ci,fix(classic): install Qt SVG runtime plugin for approved icons,1
+3e3224e6,2026-11-21,classic-qt-prototype,feat(classic): port approved eight-icon dock and exact artwork,51
+2fd2e19c,2026-11-21,classic-qt-prototype,feat(classic): port compilable Qt prototype with runtime evidence harness,13

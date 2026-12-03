@@ -1,0 +1,480 @@
+"""SYNTHETIC fail-closed tests for the quick-controls session domain probe.
+
+Every input here is injected: a fixed environment mapping and a temporary
+fixture tree that stands in for ``/run/user/<uid>`` or ``/proc/self``. Nothing
+reads the real process environment, the real ``/proc``/``/run``, another user's
+files or a live desktop session. These are contract checks for the pure
+provider, not Mint, Plasma, screen-reader or visual acceptance.
+
+The exact user-visible sentence for each environment is asserted through
+``describe_session`` because that string is what a session row would display.
+"""
+from collections.abc import Mapping
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from canopy_features.quick_controls import host_status_provider as provider
+
+UNKNOWN_TYPE = "Unknown session type"
+
+
+class _RecordingEnviron(dict):
+    """A dict that records every key the probe looks up."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.looked_up = []
+
+    def get(self, key, default=None):
+        self.looked_up.append(key)
+        return super().get(key, default)
+
+
+class _BrokenEnviron(Mapping):
+    """A Mapping whose ``get`` fails: it must degrade, never raise."""
+
+    def __getitem__(self, key):
+        raise KeyError(key)
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self):
+        return 0
+
+    def get(self, key, default=None):
+        raise TypeError("hostile mapping")
+
+
+class SessionDomainProbeTests(unittest.TestCase):
+    def setUp(self):
+        handle = tempfile.TemporaryDirectory()
+        self.addCleanup(handle.cleanup)
+        self.root = Path(handle.name)
+
+    # -- fixtures ---------------------------------------------------------
+    def paths(self, lock_signal=None, **overrides):
+        defaults = dict(
+            proc_route=str(self.root / "missing" / "route"),
+            sys_class_net=str(self.root / "missing" / "net"),
+            proc_asound_cards=str(self.root / "missing" / "cards"),
+            sys_power_supply=str(self.root / "missing" / "power"),
+            default_sink=None,
+            lock_signal=lock_signal,
+        )
+        defaults.update(overrides)
+        return provider.HostPaths(**defaults)
+
+    def lock(self, content, name="lock"):
+        path = self.root / name
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content, encoding="ascii")
+        return str(path)
+
+    def reading(self, environ, lock_signal=None):
+        status = provider.probe(
+            environ=environ, paths=self.paths(lock_signal=lock_signal))
+        return status.session
+
+    def sentence(self, environ, lock_signal=None):
+        return provider.describe_session(self.reading(environ, lock_signal))
+
+    # -- display server ---------------------------------------------------
+    def test_x11_local_seat0_sentence(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":0"},
+            lock_signal=self.lock("unlocked\n"))
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.session_type, "x11")
+        self.assertEqual(reading.value.seat, "seat0")
+        self.assertIs(reading.value.remote, False)
+        self.assertIs(reading.value.locked, False)
+        self.assertEqual(reading.notes, ())
+        self.assertEqual(
+            provider.describe_session(reading),
+            "X11 on seat0, local, unlocked")
+
+    def test_wayland_local_seat0_sentence(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "WAYLAND_DISPLAY": "wayland-0"},
+            lock_signal=self.lock("locked\n"))
+        self.assertEqual(reading.value.session_type, "wayland")
+        self.assertIs(reading.value.remote, False)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Wayland on seat0, local, locked")
+
+    def test_tty_without_display_is_scope_unknown(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "tty", "XDG_SEAT": "seat1"})
+        self.assertEqual(reading.value.session_type, "tty")
+        self.assertIsNone(reading.value.remote)
+        self.assertIn("scope-unset", reading.notes)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Text console on seat1, remote state unknown, lock state unknown")
+
+    def test_unspecified_type_sentence(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "unspecified", "XDG_SEAT": "seat0",
+             "DISPLAY": ":0"})
+        self.assertEqual(
+            provider.describe_session(reading),
+            "%s on seat0, local, lock state unknown" % UNKNOWN_TYPE)
+
+    def test_unknown_type_and_seat_sentence(self):
+        reading = self.reading({"DISPLAY": ":0"})
+        self.assertEqual(
+            provider.describe_session(reading),
+            "%s on an unknown seat, local, lock state unknown" % UNKNOWN_TYPE)
+
+    # -- remote versus local ----------------------------------------------
+    def test_remote_over_ssh_sentence(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0",
+             "DISPLAY": "localhost:10.0",
+             "SSH_CONNECTION": "203.0.113.9 51022 192.0.2.5 22"},
+            lock_signal=self.lock("locked\n"))
+        self.assertIs(reading.value.remote, True)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "X11 on seat0, remote over SSH, locked")
+
+    def test_remote_over_ssh_with_wayland_display(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "WAYLAND_DISPLAY": "wayland-1", "SSH_CLIENT": "203.0.113.9 5 22"})
+        self.assertIs(reading.value.remote, True)
+
+    def test_ssh_without_any_display_is_remote_not_unknown(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "tty", "XDG_SEAT": "seat0",
+             "SSH_TTY": "/dev/pts/3"})
+        self.assertIs(reading.value.remote, True)
+        self.assertNotIn("scope-unset", reading.notes)
+
+    def test_display_without_ssh_is_local(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":1"})
+        self.assertIs(reading.value.remote, False)
+
+    def test_wayland_display_without_ssh_is_local(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "WAYLAND_DISPLAY": "wayland-0"})
+        self.assertIs(reading.value.remote, False)
+
+    def test_no_display_variables_has_a_named_scope_gap(self):
+        reading = self.reading({"XDG_SESSION_TYPE": "tty"})
+        self.assertIsNone(reading.value.remote)
+        self.assertIn("scope-unset", reading.notes)
+
+    def test_ssh_wins_over_a_forwarded_display(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "x11", "DISPLAY": "localhost:10.0",
+             "SSH_CONNECTION": "192.0.2.1 40000 192.0.2.2 22"})
+        self.assertIs(reading.value.remote, True)
+
+    # -- unavailable, never blank ----------------------------------------
+    def test_no_session_variable_is_a_named_reason_and_sentence(self):
+        reading = self.reading({})
+        self.assertFalse(reading.available)
+        self.assertEqual(reading.reason, "session-unset")
+        self.assertIsNone(reading.value)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Session unavailable — no session variable")
+
+    def test_oversized_session_type_is_value_too_long(self):
+        reading = self.reading({"XDG_SESSION_TYPE": "x" * 65})
+        self.assertFalse(reading.available)
+        self.assertEqual(reading.reason, "value-too-long")
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Session unavailable — a session value is longer than 64 bytes")
+
+    def test_control_characters_in_type_are_named_on_an_available_row(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland\n", "XDG_CURRENT_DESKTOP": "KDE"})
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.session_type, "")
+        self.assertIn("control-characters", reading.notes)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "%s on an unknown seat, remote state unknown, lock state unknown"
+            % UNKNOWN_TYPE)
+
+    def test_control_characters_alone_are_a_named_unavailable_reason(self):
+        reading = self.reading({"XDG_SESSION_TYPE": "wayland\x00"})
+        self.assertFalse(reading.available)
+        self.assertEqual(reading.reason, "control-characters")
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Session unavailable — a session value contains control characters")
+
+    def test_non_ascii_type_is_named_and_never_echoed(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "w\u00e4yland", "XDG_CURRENT_DESKTOP": "KDE"})
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.session_type, "")
+        self.assertIn("non-ascii", reading.notes)
+        self.assertNotIn("w\u00e4yland",
+                         provider.describe_session(reading))
+
+    def test_non_ascii_alone_is_a_named_unavailable_reason(self):
+        reading = self.reading({"XDG_SEAT": "seat\u00e9"})
+        self.assertFalse(reading.available)
+        self.assertEqual(reading.reason, "non-ascii")
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Session unavailable — a session value is not ASCII")
+
+    def test_malformed_type_token_is_named_not_coerced(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "plasma", "XDG_CURRENT_DESKTOP": "KDE"})
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.session_type, "")
+        self.assertIn("malformed-content", reading.notes)
+
+    def test_empty_variable_counts_as_absent(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "", "XDG_SEAT": "", "DISPLAY": ":0"})
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.session_type, "")
+        self.assertEqual(reading.value.seat, "")
+        self.assertIn("session-unset", reading.notes)
+        self.assertIn("seat-unset", reading.notes)
+
+    # -- seat -------------------------------------------------------------
+    def test_missing_seat_has_a_named_seat_gap(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "DISPLAY": ":0"})
+        self.assertIn("seat-unset", reading.notes)
+        self.assertEqual(reading.value.detail, "unknown, local, unknown")
+
+    def test_oversized_seat_is_dropped_with_a_named_reason(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "s" * 65,
+             "DISPLAY": ":0"})
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.seat, "")
+        self.assertIn("value-too-long", reading.notes)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Wayland on an unknown seat, local, lock state unknown")
+
+    def test_control_characters_in_seat_are_named(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0\x00",
+             "DISPLAY": ":0"})
+        self.assertEqual(reading.value.seat, "")
+        self.assertIn("control-characters", reading.notes)
+
+    def test_seat_at_the_exact_bound_is_accepted(self):
+        seat = "a" * 64
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": seat, "DISPLAY": ":0"})
+        self.assertEqual(reading.value.seat, seat)
+        self.assertLessEqual(
+            len(reading.value.detail.encode("ascii")),
+            provider.MAX_SESSION_VALUE_BYTES)
+
+    def test_seat_only_still_answers_with_a_local_scope(self):
+        reading = self.reading({"XDG_SEAT": "seat0", "DISPLAY": ":0"})
+        self.assertTrue(reading.available)
+        self.assertIn("session-unset", reading.notes)
+
+    # -- lock state -------------------------------------------------------
+    def test_declared_locked_signal(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "WAYLAND_DISPLAY": "wayland-0"},
+            lock_signal=self.lock("locked\n", "locked-signal"))
+        self.assertIs(reading.value.locked, True)
+        self.assertEqual(reading.notes, ())
+
+    def test_declared_unlocked_signal(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0", "DISPLAY": ":0"},
+            lock_signal=self.lock("unlocked\n", "unlocked-signal"))
+        self.assertIs(reading.value.locked, False)
+
+    def test_absent_lock_file_is_named_not_guessed(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "DISPLAY": ":0"},
+            lock_signal=str(self.root / "no-such-lock"))
+        self.assertIsNone(reading.value.locked)
+        self.assertIn("no-lock-signal", reading.notes)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Wayland on seat0, local, lock state unknown")
+
+    def test_no_declared_lock_signal_is_unknown(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "DISPLAY": ":0"})
+        self.assertIsNone(reading.value.locked)
+        self.assertEqual(reading.notes, ("no-lock-signal",))
+        self.assertIsNone(provider.DEFAULT_PATHS.lock_signal)
+
+    def test_lock_directory_is_not_a_regular_file(self):
+        directory = self.root / "lock-dir"
+        directory.mkdir()
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "DISPLAY": ":0"},
+            lock_signal=str(directory))
+        self.assertIn("not-regular-file", reading.notes)
+        self.assertIsNone(reading.value.locked)
+
+    def test_unreadable_lock_file_is_a_named_reason(self):
+        lock_signal = self.lock("locked\n", "denied-lock")
+        with patch.object(provider.os, "open",
+                          side_effect=PermissionError("denied")):
+            reading = self.reading(
+                {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+                 "DISPLAY": ":0"},
+                lock_signal=lock_signal)
+        self.assertIn("file-unreadable", reading.notes)
+        self.assertIsNone(reading.value.locked)
+        self.assertEqual(
+            provider.describe_session(reading),
+            "Wayland on seat0, local, lock state unknown")
+
+    def test_oversized_lock_file_is_value_too_long(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "DISPLAY": ":0"},
+            lock_signal=self.lock(b"locked\n" * 20, "huge-lock"))
+        self.assertIn("value-too-long", reading.notes)
+        self.assertIsNone(reading.value.locked)
+
+    def test_lock_file_control_characters_are_named(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+             "DISPLAY": ":0"},
+            lock_signal=self.lock(b"loc\nked", "control-lock"))
+        self.assertIn("control-characters", reading.notes)
+        self.assertIsNone(reading.value.locked)
+
+    # -- bounds and isolation --------------------------------------------
+    def test_only_the_eight_declared_environment_keys_are_read(self):
+        environ = _RecordingEnviron({
+            "XDG_SESSION_TYPE": "wayland",
+            "XDG_SEAT": "seat0",
+            "DISPLAY": ":0",
+            "HOME": "/home/someone",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "SSH_AUTH_SOCK": "/run/user/1000/keyring/ssh",
+        })
+        self.reading(environ)
+        self.assertLessEqual(len(environ.looked_up),
+                             len(provider.SESSION_ENV_KEYS))
+        self.assertEqual(set(environ.looked_up),
+                         set(provider.SESSION_ENV_KEYS))
+        for key in ("HOME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"):
+            self.assertNotIn(key, environ.looked_up)
+
+    def test_a_hostile_mapping_degrades_to_a_named_reason(self):
+        reading = self.reading(_BrokenEnviron())
+        self.assertFalse(reading.available)
+        self.assertEqual(reading.reason, "malformed-content")
+
+    def test_no_file_outside_the_injected_fixture_root_is_touched(self):
+        touched = []
+        real_stat = provider.os.stat
+        real_open = provider.os.open
+        real_scandir = provider.os.scandir
+
+        def guarded(call, path, *args, **kwargs):
+            touched.append(str(path))
+            return call(path, *args, **kwargs)
+
+        with patch.object(provider.os, "stat",
+                          side_effect=lambda p, *a, **k: guarded(
+                              real_stat, p, *a, **k)), \
+                patch.object(provider.os, "open",
+                             side_effect=lambda p, *a, **k: guarded(
+                                 real_open, p, *a, **k)), \
+                patch.object(provider.os, "scandir",
+                             side_effect=lambda p, *a, **k: guarded(
+                                 real_scandir, p, *a, **k)):
+            self.reading(
+                {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+                 "DISPLAY": ":0"},
+                lock_signal=self.lock("locked\n", "guarded-lock"))
+        self.assertTrue(touched)
+        root = str(self.root)
+        for path in touched:
+            self.assertTrue(path.startswith(root),
+                            "read outside the fixture root: %r" % (path,))
+            self.assertNotIn("/run/user/", path)
+            self.assertNotIn("/proc/", path)
+
+    def test_detail_is_bounded_printable_ascii(self):
+        reading = self.reading(
+            {"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "s" * 64,
+             "DISPLAY": ":0"},
+            lock_signal=self.lock("unlocked\n"))
+        detail = reading.value.detail
+        self.assertTrue(detail.isascii())
+        self.assertLessEqual(
+            len(detail.encode("ascii")), provider.MAX_SESSION_VALUE_BYTES)
+        for char in detail:
+            self.assertTrue(char.isprintable())
+
+    def test_snapshot_json_carries_the_session_fields(self):
+        status = provider.probe(
+            environ={"XDG_SESSION_TYPE": "wayland", "XDG_SEAT": "seat0",
+                     "WAYLAND_DISPLAY": "wayland-0"},
+            paths=self.paths())
+        payload = json.loads(status.to_json_bytes().decode("ascii"))
+        session = payload["domains"]["session"]["value"]
+        self.assertEqual(session["session_type"], "wayland")
+        self.assertEqual(session["seat"], "seat0")
+        self.assertIs(session["remote"], False)
+        self.assertIsNone(session["locked"])
+        self.assertEqual(session["detail"], "seat0, local, unknown")
+        self.assertTrue(status.to_json_bytes().isascii())
+
+    # -- construction and API guards -------------------------------------
+    def test_describe_session_rejects_a_non_session_reading(self):
+        network = provider.DomainReading(
+            "network", provider.NetworkValue(True, "wlan0", "route"))
+        with self.assertRaises(provider.HostStatusError):
+            provider.describe_session(network)
+
+    def test_session_value_rejects_hostile_direct_construction(self):
+        cases = (
+            lambda: provider.SessionValue("plasma"),
+            lambda: provider.SessionValue("x11", seat="seat 0"),
+            lambda: provider.SessionValue("x11", seat="s" * 65),
+            lambda: provider.SessionValue("x11", remote=1),
+            lambda: provider.SessionValue("x11", locked="yes"),
+        )
+        for index, build in enumerate(cases):
+            with self.subTest(case=index):
+                with self.assertRaises(provider.HostStatusError):
+                    build()
+
+    def test_every_named_session_reason_is_bounded_and_published(self):
+        names = (
+            "session-unset", "seat-unset", "scope-unset", "value-too-long",
+            "control-characters", "non-ascii", "malformed-content",
+            "no-lock-signal", "file-unreadable", "not-regular-file",
+        )
+        for name in names:
+            with self.subTest(reason=name):
+                self.assertIn(name, provider.REASONS)
+                self.assertLessEqual(len(name.encode("ascii")), 24)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -45,6 +45,9 @@ FocusScope {
     readonly property string invalidSourceDisclosure:
         "Unavailable — invalid host notification source"
 
+    // Which source produced the current rows: "host", "service" or "none".
+    // Only the caption and the empty-state wording depend on it.
+    property string lastSource: "none"
     property var records: []
     property string reason: "no-host-notification-source"
     readonly property int itemCount: records.length
@@ -149,8 +152,10 @@ FocusScope {
     // the whole snapshot instead of showing a partial, plausible-looking list.
     function reload() {
         if (!connectedFromController() || !contractMatchesController()) {
+            lastSource = "service"
             return reloadFromService()
         }
+        lastSource = "host"
         var supplied
         try {
             supplied = controller.snapshot()
@@ -245,16 +250,16 @@ FocusScope {
 
     function emptyStateText() {
         if (reason === "ok")
-            return "No notifications received on the session bus"
+            return lastSource === "service"
+                   ? "No notifications received on the session bus"
+                   : "No notifications reported by the host"
         if (reason === "no-host-notification-source")
             return "No host notification source — nothing is shown"
+        if (reason === "dbus-session-missing")
+            return "Unavailable — no D-Bus session bus for notifications"
+        if (reason === "notify-filter-unavailable")
+            return "Unavailable — this Qt build cannot observe another application's notifications"
         return "Notification service unavailable — nothing is shown"
-    }
-
-    function sourceDetail() {
-        if (reason === "ok")
-            return "Session-bus notifications; Canopy never owns the notification service"
-        return "Host-reported events only; no local notification generation"
     }
 
     function openCenter() {
@@ -579,15 +584,34 @@ FocusScope {
             anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 40
-            text: notificationCenter.sourceDetail()
+            text: "Host-reported events only; no local notification generation"
             // The disclosure below owns the unavailable status; the caption
-            // yields to it so the line renders exactly once.
+            // yields to it so the line renders exactly once, and yields to the
+            // session-bus caption when the bus is the live source.
             visible: notificationCenter.emptyMessage() === ""
+                     && notificationCenter.lastSource !== "service"
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             Accessible.name: text
+        }
+        // Same slot, different source: shown only when session-bus rows are the
+        // live source, so the host wording is never applied to bus data.
+        Label {
+            id: serviceSubheading
+            objectName: "canopyNotificationServiceCaption"
+            anchors.top: heading.bottom
+            anchors.topMargin: 4
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: panel.width - 40
+            text: "Session-bus notifications; Canopy never owns the notification service"
+            visible: notificationCenter.emptyMessage() === ""
+                     && notificationCenter.lastSource === "service"
+            color: "#69798b"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignHCenter
         }
         Label {
             id: disclosure

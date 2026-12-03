@@ -7,6 +7,12 @@
 #include <type_traits>
 #include <utility>
 
+// Only for the Qt < 6.5 singleton registration at the bottom of this file.
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+#include <QJSEngine>
+#include <QQmlEngine>
+#endif
+
 #if defined(CANOPY_HAVE_QTDBUS)
 #include <QDBusAbstractInterface>
 #include <QDBusArgument>
@@ -219,6 +225,28 @@ bool NotificationBackend::observeMessage(const QDBusMessage &message)
 }
 
 }   // namespace canopy::notifications
+
+// Qt 6.4 has no QQmlModuleRegistration: a QML_ELEMENT type that lives in an
+// executable's QML module is registered by a backing plugin the engine never
+// loads, so the type is missing at runtime even though it is in the qmltypes.
+// Register the singleton explicitly on those builds; Qt 6.5+ does it
+// automatically and a second registration would only warn about a duplicate.
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
+namespace {
+
+QObject *createNotificationBackend(QQmlEngine *, QJSEngine *)
+{
+    return new canopy::notifications::NotificationBackend;
+}
+
+const bool notificationBackendRegistered = [] {
+    qmlRegisterSingletonType<canopy::notifications::NotificationBackend>(
+        "Canopy.Classic", 1, 0, "NotificationBackend", createNotificationBackend);
+    return true;
+}();
+
+}   // namespace
+#endif
 
 // AUTOMOC: NotifyCallFilter carries Q_OBJECT in this translation unit.
 #include "NotificationBackend.moc"

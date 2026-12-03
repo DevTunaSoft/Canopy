@@ -403,6 +403,16 @@ class SourceContractTests(unittest.TestCase):
                 self.assertNotIn(forbidden, code,
                                  "Canopy must not take over org.freedesktop.Notifications")
 
+    def test_qt_below_6_5_registers_the_singleton_explicitly(self):
+        # Qt 6.4 has no QQmlModuleRegistration: the backing plugin of an
+        # executable QML module is never loaded, so QML_ELEMENT alone leaves the
+        # type undefined at runtime (seen on the 6.4 CI image as
+        # "ReferenceError: NotificationBackend is not defined").
+        code = _strip_comments(BACKEND)
+        self.assertIn("#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)", code)
+        self.assertIn("qmlRegisterSingletonType<", code)
+        self.assertIn('"Canopy.Classic", 1, 0, "NotificationBackend"', code)
+
     def test_timestamp_comes_from_the_caller(self):
         self.assertIn("qint64 receivedAtMs", HEADER)
         self.assertIn("entry.receivedAtMs = receivedAtMs", HEADER)

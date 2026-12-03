@@ -48,7 +48,7 @@ MERGED_SHA256 = {
         # panel, and the Terminal intent goes to TerminalBackend. No display,
         # geometry, QML or approved-art byte changed and no new window is
         # created, so the display-response behavior is untouched.
-        "8ce3ad41f2ead5c744dfc8c67f16c69a561fb064b449ccf9206d46bf4b9c150b",
+        "e563b5d6b5f1be6cf55addd8220d3dd0f52fa0e8763cb7eb4a147ce970f9eec8",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

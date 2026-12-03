@@ -2,7 +2,7 @@
   "label": "SYNTHETIC",
   "task": "M3 Shell Pack initial eight library",
   "base_sha": "c653fe066990067bcd6b6c3d229abfeee232b15e",
-  "head_sha": "99b1f263b9da1f98e6ba0cf0c500c833ca112496",
+  "head_sha": "255f19224e3915074c100a758ec20032fe13d2ae",
   "initial_pack_ids": [
     "org.canopy.classic",
     "org.canopy.modern",

@@ -151,7 +151,7 @@ def _candidate_files() -> tuple[str, ...]:
     """Python files likely to contain a digest literal, via one git grep."""
     result = subprocess.run(
         ["git", "-C", str(ROOT), "grep", "--untracked", "-lE",
-         "[0-9a-f]{40}", "--", "*.py"],
+         "[0-9a-f]{32}", "--", "*.py"],
         capture_output=True, text=True, encoding="utf-8",
         errors="surrogateescape", check=False,
     )
@@ -302,11 +302,19 @@ def _classify_assignment(
 
     shapes = [_shape(v) for v in values]
     if any(shape is None for shape in shapes):
-        hexes = [
-            v.value for v in values
-            if isinstance(v, ast.Constant) and isinstance(v.value, str)
-            and _HEX_ANY.match(v.value)
-        ]
+        hexes = []
+        for value in values:
+            if (isinstance(value, ast.Constant)
+                    and isinstance(value.value, str)
+                    and _HEX_ANY.match(value.value)):
+                hexes.append(value.value)
+            elif (isinstance(value, ast.Tuple) and len(value.elts) == 2
+                    and isinstance(value.elts[0], ast.Constant)
+                    and isinstance(value.elts[0].value, str)
+                    and _HEX_ANY.match(value.elts[0].value)
+                    and isinstance(value.elts[1], ast.Constant)
+                    and isinstance(value.elts[1].value, int)):
+                hexes.append(value.elts[0].value)
         if len(hexes) == len(values):
             lengths = sorted({len(h) for h in hexes})
             unrecognised.append(

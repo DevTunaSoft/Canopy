@@ -380,6 +380,7 @@ class MergeTrain:
         self._clock = clock
         self._sleep = sleep
         self._halted = False
+        self._sync_heads: dict[int, set[str]] = {}
         self._halt_reason = ""
         self._trunk_sha = ""
 
@@ -555,6 +556,18 @@ class MergeTrain:
         # expected SHA, so GitHub refuses atomically if it moved again.
         pull = self._read(tracked.number)
         if pull is None:
+            return None
+        if (pull.head != tracked.head
+                and pull.head in self._sync_heads.get(tracked.number, ())):
+            # The trunk moved while this branch waited, so the train synced it
+            # again and the head is one we created. Its checks refer to the new
+            # head, so re-evaluate rather than refuse.
+            tracked.head = pull.head
+            tracked.ready = False
+            tracked.phase = "EVALUATE"
+            self._events.emit(
+                "pr_not_ready", pr=tracked.number, head=pull.head, state=pull.merge_state,
+            )
             return None
         if pull.state != "OPEN" or pull.head != tracked.head:
             self._refuse(
@@ -750,6 +763,7 @@ class MergeTrain:
         # compares against a head GitHub never published and refuses a branch
         # nobody touched.
         tracked.head = self._adopt_head(tracked.number, outcome.head)
+        self._sync_heads.setdefault(tracked.number, set()).add(tracked.head)
         tracked.synced_trunk = self._trunk_sha
         tracked.syncs += 1
         tracked.phase = "EVALUATE"

@@ -1030,3 +1030,15 @@ class TrainLockTests(unittest.TestCase):
             merge_state="clean",
         )
         self.assertEqual(harness.train._adopt_head(101, "new"), "new")
+
+    def test_head_the_train_synced_is_re_evaluated_not_refused(self):
+        """The trunk moves while a branch waits; the train's own re-sync moves the head."""
+        fake = FakeGitHub()
+        pull = fake.add(101)
+        harness = Harness(fake)
+        harness.train._sync_heads[101] = {sha("head", 101, "second-sync")}
+        pull.head = sha("head", 101, "second-sync")
+        result, events = harness.run(101)
+
+        self.assertEqual(merged_numbers(result), [101])
+        self.assertEqual([refused["pr"] for refused in result.refused], [])

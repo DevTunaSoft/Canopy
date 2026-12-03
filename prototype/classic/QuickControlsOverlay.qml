@@ -544,9 +544,9 @@ FocusScope {
     // no second rank. 1000 fails closed: an unregistered copy is never
     // topmost, so it can never swallow Escape.
     readonly property string overlayId: "quick_controls"
+    property Item previousFocusItem: null
     property int overlayPriority: 1000
     readonly property int escapePrecedence: overlayPriority
-    property Item previousFocusItem: null
 
     // Observable handoff: "open"/"close"/"focus" plus overlay and target.
     signal overlayStackEvent(string action, string overlay, string target)
@@ -639,6 +639,18 @@ FocusScope {
     // The dock tile that receives focus after an overlay closes. A tile is a
     // Button, so the handoff is visible as its focus ring, not only as a log
     // line. Returns null when the dock is absent (fail closed to the window).
+    // True when item lives inside the dock, so the handoff can focus the tile
+    // the user came from instead of an arbitrary one.
+    function dockContains(item) {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        while (item && dock) {
+            if (item === dock)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+
     function dockTile() {
         var dock = findOverlayItem(overlayHost(), "canopyDock")
         if (!dock)
@@ -704,6 +716,8 @@ FocusScope {
         }
         closeShellMenus()
         // Capture the opener before taking focus, so the handoff has a target.
+        // Capture the opener before this panel takes focus: after
+        // forceActiveFocus() the "previous" item would be this FocusScope.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
@@ -721,24 +735,27 @@ FocusScope {
             }
         }
         // Documented chain, one observable event per step: the overlay
-        // beneath, then the dock tile, then nothing.
+        // beneath, then the dock tile (a Button, so the step is visible),
+        // then nothing.
         var beneath = topmostOverlay()
         if (beneath !== "") {
             var item = overlayItem(beneath)
             if (item) {
                 item.forceActiveFocus()
                 overlayStackEvent("focus", overlayId, beneath)
-                previousFocusItem = null
                 return
             }
         }
+        // Prefer the dock tile the user came from; otherwise the first tile.
         if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true) {
+                && previousFocusItem.enabled === true
+                && dockContains(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "dock")
             previousFocusItem = null
             return
         }
+        previousFocusItem = null
         var dock = dockTile()
         if (dock) {
             dock.forceActiveFocus()
@@ -748,7 +765,6 @@ FocusScope {
                 Window.window.contentItem.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "none")
         }
-        previousFocusItem = null
     }
 
     function topmostOverlay() {

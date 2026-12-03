@@ -1,0 +1,15 @@
+[package]
+name = "canopy-contracts"
+description = "Dependency-free ports of the Canopy focus-order and dock contracts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# Licensing is inherited from the repository root (LICENSE, LICENSE.GPL-3.0);
+# this crate is not published, so it declares no separate SPDX claim.
+publish = false
+
+# Intentionally empty: canopy-contracts must build from std alone. Adding any
+# entry here changes the crate's supply-chain contract, so it needs an explicit
+# review.
+[dependencies]

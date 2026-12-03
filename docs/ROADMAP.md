@@ -53,6 +53,7 @@ store, and a session restart restores window, application and notification state
 daemon.
 
 ## 3. Make install and recovery reversible on a guest
+
 Issue #107: reversible non-root installation and real guest evidence.
 
 Landed:
@@ -72,6 +73,7 @@ user-modified Plasma configuration survives uninstall; and a failed start return
 session.
 
 ## 4. Run and switch one second Shell Pack
+
 Issue #107: Shell Pack trust boundaries and in-session mode switching.
 
 Landed:

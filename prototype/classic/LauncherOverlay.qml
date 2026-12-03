@@ -260,8 +260,8 @@ FocusScope {
             }
         }
         // Real grid: one fixed column count from the available width, one tile
-        // size, and an explicitly offset last row. The surface is centred
-        // vertically so the previous empty band above the hints is gone.
+        // size, and an explicitly offset last row. Tiles stay top-aligned in
+        // the grid area so their positions are deterministic.
         Item {
             id: grid
             objectName: "canopyLauncherGrid"
@@ -302,7 +302,6 @@ FocusScope {
                 width: grid.columns * grid.cellWidth
                 height: grid.metrics.rows * grid.cellHeight
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: Math.max(0, (grid.height - height) / 2)
                 Repeater {
                     model: launcher.filteredApps
                     delegate: Button {

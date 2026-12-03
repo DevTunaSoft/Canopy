@@ -49,7 +49,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        "0758c02a29452e2d68840ace503cb76256aaca4f994326c9cca670ad21e81da5",
+        "adf96da2edd821ac168f20b81563be000a51ef048651dd0dd85b4b28d2740cbe",
     "QuickControlsOverlay.qml":
         "7754bd824a6dda993609b264be16dfc8b884cc211f68f9bdb4cc262ff4d92cef",
     "SettingsPanel.qml":

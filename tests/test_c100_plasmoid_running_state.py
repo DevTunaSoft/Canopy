@@ -230,8 +230,10 @@ class TimerContractTests(unittest.TestCase):
         self.assertIn("canopyLauncher.height > 0", timer)
 
     def test_qml_code_does_not_read_the_process_table_or_shell_out_to_ps(self):
-        # Strip // comments: the header explains why the table is not read.
-        code = "\n".join(line.split("//", 1)[0] for line in _code().splitlines())
+        # Drop whole-line comments: the header explains why the table is not
+        # read. A '//' inside a URL or regex string is still code.
+        code = "\n".join(line for line in _code().splitlines()
+                         if not line.strip().startswith("//"))
         for forbidden in ("/proc/", "ps -e", "pgrep", "pidof", "process table"):
             self.assertNotIn(forbidden, code)
 

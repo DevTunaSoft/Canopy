@@ -268,7 +268,9 @@ def verify_applet_launcher(root: Path) -> int:
     # Comments may explain why the process table is not read; code must not
     # read it. Only the executable engine's own exit callback may drive state.
     code = qml.split("*/", 1)[-1]
-    code = "\n".join(line.split("//", 1)[0] for line in code.splitlines())
+    # Whole-line comments only: a '//' inside a URL or regex string is code.
+    code = "\n".join(line for line in code.splitlines()
+                     if not line.strip().startswith("//"))
     forbidden = [token for token in APPLET_QML_FORBIDDEN_CODE if token in code]
     if forbidden:
         raise BuildError("applet QML reaches for the process table: %s" % forbidden)

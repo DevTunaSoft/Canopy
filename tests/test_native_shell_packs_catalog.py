@@ -5,6 +5,8 @@ one-host shared-core ownership and the synthetic switch ledger are checked
 without loading QML or touching a desktop session.
 """
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -32,6 +34,8 @@ PROTECTED_PATHS = (
     "docs/CLASSIC*",
     "canopy_features/settings/persisted_preferences.py",
 )
+CLASSIC_PINS = (ROOT / "scratch" / "native_modern_pack"
+                / "classic_preservation.json")
 
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
@@ -43,10 +47,10 @@ QML_HOOKS = (
 )
 
 
-def _git(*args, check=True):
-    """Run git with an argv list against this checkout and return the result."""
+def _git(*args, check=True, root=ROOT):
+    """Run git with an argv list against a checkout and return the result."""
     result = subprocess.run(
-        ["git", *args], cwd=str(ROOT), capture_output=True, text=True,
+        ["git", *args], cwd=str(root), capture_output=True, text=True,
         timeout=60, shell=False,
     )
     if check and result.returncode != 0:
@@ -54,32 +58,55 @@ def _git(*args, check=True):
     return result
 
 
-def fork_point():
+def fork_point(root=ROOT, base_refs=None):
     """Return the commit this change's own delta is measured from.
 
     A pinned base SHA is wrong the moment the base branch advances: the diff
     then reports the base's newer commits as work done here. The anchor is
     therefore resolved at runtime -- the merge-base with the PR base branch
     when that ref is fetched, otherwise the first parent of a merge head
-    (what both a GitHub merge ref and an integration merge are).
+    (which is what a GitHub merge ref and an integration merge both are).
+
+    Raises when neither anchor exists (a depth-1 checkout whose head is not a
+    merge); the caller then falls back to the byte pins.
     """
-    candidates = []
-    base_ref = os.environ.get("GITHUB_BASE_REF")
-    if base_ref:
-        candidates.append(f"origin/{base_ref}")
-    candidates.append(TRUNK_REF)
+    candidates = list(base_refs or [])
+    if not candidates:
+        base_ref = os.environ.get("GITHUB_BASE_REF")
+        if base_ref:
+            candidates.append(f"origin/{base_ref}")
+        candidates.append(TRUNK_REF)
     for ref in candidates:
-        found = _git("merge-base", "HEAD", ref, check=False)
+        found = _git("merge-base", "HEAD", ref, check=False, root=root)
         if found.returncode == 0 and found.stdout.strip():
             return found.stdout.strip()
-    parents = _git("rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    parents = _git(
+        "rev-list", "--parents", "-n", "1", "HEAD", root=root
+    ).stdout.split()[1:]
     if len(parents) >= 2:
         return parents[0]
     raise AssertionError(
-        "cannot resolve the base commit for the classic-preservation diff: "
-        f"fetch the PR base branch (git fetch origin "
-        f"{TRUNK_REF.split('/', 1)[1]}) or run on the merge ref"
+        "cannot resolve the base commit: no base branch ref and not a merge "
+        f"head (git fetch origin {TRUNK_REF.split('/', 1)[1]})"
     )
+
+
+def classic_digests(root=ROOT):
+    """SHA-256 of every protected classic file, keyed by repo-relative path.
+
+    Line endings are normalised so a Windows checkout and a Linux checkout of
+    the same blob agree.
+    """
+    digests = {}
+    for pattern in PROTECTED_PATHS:
+        for entry in sorted(Path(root).glob(pattern)):
+            files = [entry] if entry.is_file() else sorted(
+                path for path in entry.rglob("*") if path.is_file())
+            for path in files:
+                data = path.read_bytes().replace(b"\r\n", b"\n")
+                digests[path.relative_to(root).as_posix()] = (
+                    hashlib.sha256(data).hexdigest())
+    return digests
 
 
 def definition(**overrides):
@@ -255,12 +282,82 @@ class InitialShellPackCatalogTests(unittest.TestCase):
             with self.assertRaises(m.ShellPackManifestError):
                 case()
 
-    def test_fork_point_anchors_on_a_real_ancestor(self):
-        base = fork_point()
-        self.assertEqual(len(base), 40)
-        self.assertTrue(all(char in "0123456789abcdef" for char in base))
-        ancestor = _git("merge-base", "--is-ancestor", base, "HEAD", check=False)
-        self.assertEqual(ancestor.returncode, 0, base)
+    def test_fork_point_prefers_the_base_ref_over_the_merge_parent(self):
+        """The resolver must anchor on the base branch, not the merge parent."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = Path(tmp)
+            _git("init", "-q", "-b", "trunk", root=repo)
+            _git("config", "user.email", "test@example.invalid", root=repo)
+            _git("config", "user.name", "Catalog", root=repo)
+            (repo / "base.txt").write_text("base\n", encoding="utf-8")
+            _git("add", "-A", root=repo)
+            _git("commit", "-q", "-m", "base", root=repo)
+            base = _git("rev-parse", "HEAD", root=repo).stdout.strip()
+            _git("checkout", "-q", "-b", "work", root=repo)
+            (repo / "base.txt").write_text("work\n", encoding="utf-8")
+            _git("commit", "-q", "-am", "work", root=repo)
+            # A merge head whose first parent is NOT the fork point: the
+            # branch ref must win, exactly as with an integration merge.
+            _git("checkout", "-q", "trunk", root=repo)
+            (repo / "trunk.txt").write_text("trunk\n", encoding="utf-8")
+            _git("add", "-A", root=repo)
+            _git("commit", "-q", "-m", "trunk moves", root=repo)
+            _git("checkout", "-q", "work", root=repo)
+            _git("merge", "-q", "--no-ff", "-m", "merge", "trunk", root=repo)
+            trunk_tip = _git("rev-parse", "trunk", root=repo).stdout.strip()
+            merge_parent = _git(
+                "rev-parse", "HEAD^1", root=repo).stdout.strip()
+            # The ref-derived anchor is the trunk tip, not the merge's first
+            # parent (the branch's own last commit), which the fallback would
+            # return and which would hide the branch's whole delta.
+            self.assertNotEqual(trunk_tip, merge_parent)
+            self.assertNotEqual(base, trunk_tip)
+            self.assertEqual(
+                fork_point(root=repo, base_refs=["trunk"]), trunk_tip)
+
+    def test_fork_point_fails_closed_without_base_or_merge_parent(self):
+        """A depth-1 single-parent checkout has no anchor to resolve."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = Path(tmp)
+            _git("init", "-q", root=repo)
+            _git("config", "user.email", "test@example.invalid", root=repo)
+            _git("config", "user.name", "Catalog", root=repo)
+            (repo / "only.txt").write_text("only\n", encoding="utf-8")
+            _git("add", "-A", root=repo)
+            _git("commit", "-q", "-m", "only", root=repo)
+            with self.assertRaises(AssertionError) as raised:
+                fork_point(root=repo, base_refs=["absent-ref"])
+            self.assertIn("cannot resolve the base commit", str(raised.exception))
+
+    def test_classic_bytes_match_the_pinned_preservation_table(self):
+        """Bytes are checked directly, so the gate holds at any clone depth.
+
+        The diff below only runs when a base commit is resolvable; the pins run
+        always, so a depth-1 CI checkout never passes on an unexercised branch.
+        """
+        pins = json.loads(CLASSIC_PINS.read_text(encoding="utf-8"))
+        self.assertTrue(pins, "classic preservation pins are empty")
+        actual = classic_digests()
+        missing = sorted(set(pins) - set(actual))
+        self.assertEqual(missing, [], f"pinned classic files are missing: {missing}")
+        drift = sorted(name for name, digest in pins.items()
+                       if actual.get(name) != digest)
+        self.assertEqual(drift, [], (
+            "protected classic bytes changed; refresh the pins deliberately:\n"
+            "  python scratch/native_modern_pack/verify_native_modern_pack.py "
+            "--refresh-classic-pins\n" + "\n".join(drift)
+        ))
+        try:
+            base = fork_point()
+        except AssertionError:
+            return
+        head = _git("rev-parse", "HEAD").stdout.strip()
+        if base == head:
+            return
+        changed = _git("diff", "--name-only", base, head, "--", *PROTECTED_PATHS)
+        self.assertEqual(changed.stdout.strip(), "", (
+            "protected classic paths changed by this branch:\n" + changed.stdout
+        ))
 
     def test_classic_identity_binding_unchanged(self):
         classic = m.inventory_snapshot().get(m.CLASSIC_BUILTIN_ID)
@@ -279,20 +376,6 @@ class InitialShellPackCatalogTests(unittest.TestCase):
                 for token in ("alpine", "wallpaper", "tux",
                               "prototype/classic", "persisted_preferences"):
                     self.assertNotIn(token, text, (name, rel, token))
-        # Historical diff is the real gate: it proves this change did not move
-        # a protected classic path. The anchor is the runtime fork point, never
-        # a pinned SHA, so newer base-branch commits are not attributed here.
-        base = fork_point()
-        head = _git("rev-parse", "HEAD").stdout.strip()
-        self.assertNotEqual(
-            base, head,
-            "fork point collapsed onto HEAD; the protected-path diff would be "
-            "vacuous instead of proving the change",
-        )
-        changed = _git("diff", "--name-only", base, head, "--", *PROTECTED_PATHS)
-        self.assertEqual(changed.stdout.strip(), "", (
-            "protected classic paths changed by this branch:\n" + changed.stdout
-        ))
 
 
 if __name__ == "__main__":

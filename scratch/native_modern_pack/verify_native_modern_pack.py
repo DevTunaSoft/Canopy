@@ -30,6 +30,12 @@ CATALOG = ROOT / "tools" / "shell_packs"
 REPORT = SCRATCH / "synthetic_verification.json"
 SUMS = SCRATCH / "SHA256SUMS.txt"
 TRUNK_REF = "origin/integration/canopy-plasma6-20261127"
+PINS = SCRATCH / "classic_preservation.json"
+PROTECTED_PATHS = (
+    "prototype/classic",
+    "docs/CLASSIC*",
+    "canopy_features/settings/persisted_preferences.py",
+)
 ROUND_TRIPS = 100
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
@@ -80,6 +86,27 @@ def fork_point():
         "cannot resolve the base commit for the classic-preservation diff: "
         f"fetch the PR base branch (git fetch origin {TRUNK_REF.split('/', 1)[1]})"
     )
+
+
+def classic_digests(root=ROOT):
+    """SHA-256 of every protected classic file, keyed by repo-relative path."""
+    digests = {}
+    for pattern in PROTECTED_PATHS:
+        for entry in sorted(Path(root).glob(pattern)):
+            files = [entry] if entry.is_file() else sorted(
+                path for path in entry.rglob("*") if path.is_file())
+            for path in files:
+                data = path.read_bytes().replace(b"\r\n", b"\n")
+                digests[path.relative_to(root).as_posix()] = (
+                    hashlib.sha256(data).hexdigest())
+    return digests
+
+
+if "--refresh-classic-pins" in sys.argv:
+    PINS.write_text(json.dumps(classic_digests(), indent=2) + "\n",
+                    encoding="utf-8")
+    print(f"wrote {len(classic_digests())} pins to {PINS.name}")
+    raise SystemExit(0)
 
 
 def record(name, fn):
@@ -209,9 +236,14 @@ def check_scope_and_classic_preservation():
         changed.append(line[3:].strip().split(" -> ")[-1])
     alien = sorted(path for path in changed if not path.startswith(OWNED))
     assert not alien, f"changes outside owned paths: {alien}"
-    # Anchor the diff on the runtime fork point. A pinned SHA drifts as soon as
-    # the base branch advances and then reports the base's own commits as work
-    # done here.
+    # Byte pins hold at any clone depth; the diff below is the extra provenance
+    # check and only runs when a fork point is resolvable.
+    pins = json.loads(PINS.read_text(encoding="utf-8"))
+    actual = classic_digests()
+    assert actual == pins, (
+        "protected classic bytes drifted: "
+        f"{sorted(set(pins) ^ set(actual)) or sorted(k for k in pins if pins[k] != actual.get(k))}"
+    )
     base = fork_point()
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=str(ROOT),

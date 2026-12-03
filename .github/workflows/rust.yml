@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo tree --workspace --locked --edges normal --prefix none
-          if cargo tree --workspace --locked --edges normal --prefix none | grep -Ev '^canopy-core v'; then
+          if cargo tree --workspace --locked --edges normal --prefix none | grep -v '^$' | grep -Ev '^canopy-(core|shellpack) v'; then
             echo "unexpected dependency in the Rust lane" >&2
             exit 1
           fi

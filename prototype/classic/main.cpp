@@ -3101,10 +3101,17 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
         previousZ = z;
         item->setZ(z);
         item->setProperty("overlayPriority", rank);
-        static ClassicOverlayEventLogger eventLogger;
-        QObject::connect(item, SIGNAL(overlayStackEvent(QString,QString,QString)),
-                         &eventLogger,
-                         SLOT(onOverlayEvent(QString,QString,QString)));
+        // Only the owned overlays declare the event signal; the launcher and
+        // the notification centre keep their own files and simply have no
+        // events to report.
+        if (item->metaObject()->indexOfSignal(
+                "overlayStackEvent(QString,QString,QString)") >= 0) {
+            static ClassicOverlayEventLogger eventLogger;
+            QObject::connect(item,
+                             SIGNAL(overlayStackEvent(QString,QString,QString)),
+                             &eventLogger,
+                             SLOT(onOverlayEvent(QString,QString,QString)));
+        }
         qInfo().noquote() << "CLASSIC_OVERLAY_ORDER" << id << "rank" << rank
                           << "z" << z;
     }

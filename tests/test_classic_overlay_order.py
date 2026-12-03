@@ -323,8 +323,18 @@ class EscapeChainTests(OverlayOrderSource):
                 dismisses = close.count("dismiss")
                 self.assertGreaterEqual(dismisses, 1)
                 self.assertEqual(
-                    len(re.findall(r"dismiss\w*\(\)\s*\n\s*return true", close)),
+                    len(re.findall(
+                        r"dismiss\w*\([^)]*\)\s*\n\s*return true", close)),
                     dismisses)
+                # The close event belongs to the dismiss function, so a peer
+                # that closes this overlay is logged exactly once, like Escape.
+                dismiss_fn = ("dismissPanel" if "settingsPanel" in code
+                              else "dismissControls")
+                dismiss = function_body(code, dismiss_fn)
+                self.assertEqual(
+                    dismiss.count(
+                        'overlayStackEvent("close", overlayId, reason)'), 1)
+                self.assertNotIn('overlayStackEvent("close", overlayId', close)
                 self.assertIn("closeTopmostOverlay()", code)
                 self.assertNotIn("Qt.quit()", code)
 

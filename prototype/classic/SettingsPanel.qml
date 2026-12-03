@@ -238,11 +238,16 @@ FocusScope {
     function closePanel() {
         return settingsPanel.closeTopmostOverlay()
     }
-    function dismissPanel() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissPanel(reason) {
         if (!opened)
             return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         selectionMessage = ""
+        overlayStackEvent("close", overlayId, reason)
         settingsPanel.releaseOverlayFocus()
     }
     function togglePanel() {
@@ -548,8 +553,7 @@ FocusScope {
             return false
         }
         if (top === overlayId) {
-            overlayStackEvent("close", overlayId, "")
-            settingsPanel.dismissPanel()
+            settingsPanel.dismissPanel("topmost")
             return true
         }
         var stack = overlayStack()
@@ -560,8 +564,7 @@ FocusScope {
         // Last resort when the shared handler is missing: close this overlay
         // rather than strand the focus stack.
         if (settingsPanel.opened) {
-            overlayStackEvent("close", overlayId, "")
-            settingsPanel.dismissPanel()
+            settingsPanel.dismissPanel("topmost")
             return true
         }
         return false

@@ -520,11 +520,16 @@ FocusScope {
             return quickControls.closeTopmostOverlay()
         return quickControls.dismissControls()
     }
-    function dismissControls() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissControls(reason) {
         if (!opened)
             return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         selectionMessage = ""
+        overlayStackEvent("close", overlayId, reason)
         quickControls.releaseOverlayFocus()
     }
     function toggleControls() {
@@ -787,8 +792,7 @@ FocusScope {
             return false
         }
         if (top === overlayId) {
-            overlayStackEvent("close", overlayId, "")
-            quickControls.dismissControls()
+            quickControls.dismissControls("topmost")
             return true
         }
         var stack = overlayStack()
@@ -799,8 +803,7 @@ FocusScope {
         // Last resort when the shared handler is missing: close this overlay
         // rather than strand the focus stack.
         if (quickControls.opened) {
-            overlayStackEvent("close", overlayId, "")
-            quickControls.dismissControls()
+            quickControls.dismissControls("topmost")
             return true
         }
         return false

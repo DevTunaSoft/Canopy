@@ -1087,10 +1087,13 @@ class GhClient:
             raise GitHubError("MALFORMED_PULL")
         base = data.get("base") or {}
         head = data.get("head") or {}
-        # REST returns "open"/"closed"; GraphQL returns "OPEN". Normalise.
+        # REST returns "open"/"closed" and never "merged": a merged pull is
+        # "closed" with a merged_at timestamp. GraphQL returns "MERGED".
         state = data.get("state")
         if type(state) is not str or state.upper() not in PR_STATES:
             raise GitHubError("MALFORMED_PULL")
+        if state.upper() == "CLOSED" and data.get("merged_at"):
+            state = "MERGED"
         merge_state = data.get("mergeable_state")
         if data.get("mergeable") is None:
             merge_state = "unknown"

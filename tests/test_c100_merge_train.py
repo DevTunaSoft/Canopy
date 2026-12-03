@@ -889,6 +889,46 @@ class GhClientTests(unittest.TestCase):
         self.assertEqual(pull.merge_state, "unknown")
         self.assertEqual(pull.head, sha("head", 894))
 
+    def test_rest_merged_pull_is_closed_with_merged_at(self):
+        """REST never says MERGED: a merged pull is closed with merged_at set."""
+        from merge_train import GhClient
+        from unittest import mock
+
+        payload = json.dumps({
+            "number": 886,
+            "state": "closed",
+            "merged_at": "2026-12-03T22:17:23Z",
+            "draft": False,
+            "mergeable": None,
+            "mergeable_state": "unknown",
+            "base": {"ref": TRUNK},
+            "head": {"sha": sha("head", 886), "ref": "docs/acceptance-runbook"},
+        })
+        client = GhClient("DevTunaSoft/Canopy", TRUNK)
+        with mock.patch.object(GhClient, "_run", return_value=(0, payload, "")):
+            pull = client.pull(886)
+        self.assertEqual(pull.state, "MERGED")
+
+    def test_rest_closed_without_merged_at_stays_closed(self):
+        from merge_train import GhClient
+        from unittest import mock
+
+        payload = json.dumps({
+            "number": 887,
+            "state": "closed",
+            "merged_at": None,
+            "draft": False,
+            "mergeable": None,
+            "mergeable_state": "unknown",
+            "base": {"ref": TRUNK},
+            "head": {"sha": sha("head", 887), "ref": "docs/roadmap"},
+        })
+        client = GhClient("DevTunaSoft/Canopy", TRUNK)
+        with mock.patch.object(GhClient, "_run", return_value=(0, payload, "")):
+            pull = client.pull(887)
+        self.assertEqual(pull.state, "CLOSED")
+
+
     def test_rest_unexpected_state_raises_instead_of_guessing(self):
         from merge_train import GhClient, GitHubError
         from unittest import mock

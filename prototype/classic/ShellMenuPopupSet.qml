@@ -35,6 +35,9 @@ Item {
         // font.weight: Font.Medium
         readonly property int labelPixelSize: 13
         readonly property int labelWeight: Font.Medium
+        // Secondary line for a DISCLOSES entry's reason. One step below the
+        // label so the explanation never competes with the action name.
+        readonly property int disclosurePixelSize: 12
         readonly property int cornerSize: Math.max(4, Math.round(shellMenus.effectivePalette.cornerRadius / 4))
         readonly property real disabledOpacity: 0.55
         readonly property color surfaceColor: shellMenus.effectivePalette.tile
@@ -155,6 +158,23 @@ Item {
 
     component PremiumMenuItem: MenuItem {
         id: premiumItem
+        // Every entry declares exactly one honest outcome, parsed by
+        // tests/test_classic_menu_actions.py so a newly added entry cannot
+        // ship unclassified:
+        //   "acts"      - onTriggered performs `capability`, a real action that
+        //                 already exists in this preview.
+        //   "discloses" - not implemented here; the entry is disabled and
+        //                 renders `disclosure`, a short reason, so it is never
+        //                 a silent no-op.
+        // An entry with any other outcome is disabled below and carries no
+        // explanation, which the source gate rejects.
+        property string outcome: ""
+        property string capability: ""
+        property string disclosure: ""
+        // A real action's own precondition (Files window present, search text
+        // to clear, ...). Disabled entries can never be triggered.
+        property bool available: true
+        enabled: outcome === "acts" && available
         leftPadding: menuPresentation.leftPadding
         rightPadding: menuPresentation.rightPadding
         topPadding: menuPresentation.topPadding
@@ -181,12 +201,17 @@ Item {
         contentItem: Item {
             // An Item has no implicit size of its own; without these the
             // popup collapses to its padding and the size used to clamp it
-            // against the screen edge would be wrong.
-            implicitWidth: premiumItemContent.implicitWidth
+            // against the screen edge would be wrong. The disclosure line is
+            // part of the measured height: it sits inside the same entry.
+            implicitWidth: Math.max(premiumItemContent.implicitWidth,
+                                    premiumItemDisclosure.implicitWidth)
             implicitHeight: premiumItemContent.implicitHeight
+                            + (premiumItemDisclosure.visible
+                               ? premiumItemDisclosure.implicitHeight + 2 : 0)
             Row {
                 id: premiumItemContent
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.top: parent.top
+                anchors.left: parent.left
                 spacing: 6
                 // Checkable entries keep their checked state visible without
                 // artwork; idle and checked colors are theme tokens.
@@ -221,6 +246,22 @@ Item {
                     elide: Text.ElideRight
                 }
             }
+            // The reason a DISCLOSES entry cannot act, on its own line under
+            // the label. Same muted token and disabled opacity as the label:
+            // no new colour, artwork or geometry, and never a hover-only hint.
+            Label {
+                id: premiumItemDisclosure
+                anchors.top: premiumItemContent.bottom
+                anchors.left: parent.left
+                anchors.topMargin: 2
+                visible: !premiumItem.enabled && premiumItem.disclosure.length > 0
+                text: premiumItem.disclosure
+                color: menuPresentation.mutedTextColor
+                opacity: menuPresentation.disabledOpacity
+                font.pixelSize: menuPresentation.disclosurePixelSize
+                font.weight: Font.Normal
+                elide: Text.ElideRight
+            }
         }
     }
 
@@ -242,6 +283,9 @@ Item {
         title: "File"
         PremiumMenuItem {
             objectName: "canopyMenuFileOpen"
+            outcome: "acts"
+            capability: "files.open"
+            available: shellMenus.filesWindow !== null
             text: "Open Files"
             Accessible.name: "Open Files window"
             onTriggered: {
@@ -253,6 +297,8 @@ Item {
         }
         PremiumMenuItem {
             objectName: "canopyMenuFileClose"
+            outcome: "acts"
+            capability: "files.close"
             text: "Close Files"
             Accessible.name: "Close Files window"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible
@@ -261,6 +307,9 @@ Item {
         MenuSeparator {}
         PremiumMenuItem {
             objectName: "canopyMenuFileHome"
+            outcome: "acts"
+            capability: "files.home"
+            available: shellMenus.filesWindow !== null
             text: "Go Home"
             Accessible.name: "Go to Files home"
             onTriggered: shellMenus.filesWindow.navigate(shellMenus.homePath)
@@ -273,12 +322,17 @@ Item {
         title: "Edit"
         PremiumMenuItem {
             objectName: "canopyMenuEditFind"
+            outcome: "discloses"
+            disclosure: "The search field cannot take focus from a menu"
             text: "Find"
             Accessible.name: "Find in Files"
-            onTriggered: shellMenus.filesWindow.setSearch("")
         }
         PremiumMenuItem {
             objectName: "canopyMenuEditClear"
+            outcome: "acts"
+            capability: "files.clear-search"
+            available: shellMenus.filesWindow !== null
+                       && shellMenus.filesWindow.searchQuery.length > 0
             text: "Clear Search"
             Accessible.name: "Clear Files search"
             onTriggered: shellMenus.filesWindow.setSearch("")
@@ -291,10 +345,15 @@ Item {
         title: "View"
         PremiumMenuItem {
             objectName: "canopyMenuViewToggle"
+            outcome: "acts"
+            capability: "files.toggle"
+            available: shellMenus.filesWindow !== null
             text: shellMenus.filesWindow && shellMenus.filesWindow.visible
                   ? "Hide Files" : "Show Files"
             Accessible.name: "Toggle Files window"
             onTriggered: {
+                if (!shellMenus.filesWindow)
+                    return
                 if (shellMenus.filesWindow.visible)
                     shellMenus.filesWindow.requestClose()
                 else
@@ -303,14 +362,21 @@ Item {
         }
         PremiumMenuItem {
             objectName: "canopyMenuViewFocusSearch"
+            outcome: "discloses"
+            // Honest reason, not a silent no-op: the entry used to run
+            // setSearch(shellMenus.filesWindow.searchQuery), which re-applied
+            // the current text and never moved focus. The Files preview
+            // exposes setSearch(text) but no focus entry point, so there is
+            // nothing real to call here yet.
+            disclosure: "The search field cannot take focus from a menu"
             text: "Focus Search"
             Accessible.name: "Focus Files search field"
-            onTriggered: shellMenus.filesWindow.setSearch(
-                             shellMenus.filesWindow.searchQuery)
         }
         MenuSeparator {}
         PremiumMenuItem {
             objectName: "canopyMenuViewPath"
+            outcome: "discloses"
+            disclosure: "Status only, showing the open folder"
             enabled: false
             text: shellMenus.filesWindow
                   ? "Location: " + shellMenus.filesWindow.currentPath
@@ -325,6 +391,8 @@ Item {
         title: "Go"
         PremiumMenuItem {
             objectName: "canopyMenuGoBack"
+            outcome: "acts"
+            capability: "files.back"
             text: "Back"
             Accessible.name: "Go back in Files"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoBack
@@ -332,6 +400,8 @@ Item {
         }
         PremiumMenuItem {
             objectName: "canopyMenuGoUp"
+            outcome: "acts"
+            capability: "files.up"
             text: "Up"
             Accessible.name: "Go up in Files"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoUp
@@ -340,6 +410,9 @@ Item {
         MenuSeparator {}
         PremiumMenuItem {
             objectName: "canopyMenuGoHome"
+            outcome: "acts"
+            capability: "files.home"
+            available: shellMenus.filesWindow !== null
             text: "Home"
             Accessible.name: "Go to Files home folder"
             onTriggered: shellMenus.filesWindow.navigate(shellMenus.homePath)
@@ -352,6 +425,9 @@ Item {
         title: "Window"
         PremiumMenuItem {
             objectName: "canopyMenuWindowFiles"
+            outcome: "acts"
+            capability: "files.toggle"
+            available: shellMenus.filesWindow !== null
             text: "Files"
             Accessible.name: "Bring Files window to front"
             checkable: true
@@ -361,6 +437,8 @@ Item {
         MenuSeparator {}
         PremiumMenuItem {
             objectName: "canopyMenuWindowClose"
+            outcome: "acts"
+            capability: "files.close"
             text: "Close Files"
             Accessible.name: "Close Files window from Window menu"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible
@@ -374,12 +452,16 @@ Item {
         title: "Help"
         PremiumMenuItem {
             objectName: "canopyMenuHelpApplications"
+            outcome: "acts"
+            capability: "shell.launcher"
             text: "Browse Applications"
             Accessible.name: "Browse installed applications"
             onTriggered: shellMenus.showLauncherRequested()
         }
         PremiumMenuItem {
             objectName: "canopyMenuHelpAbout"
+            outcome: "acts"
+            capability: "shell.about"
             text: "About Canopy Classic"
             Accessible.name: "About Canopy Classic"
             onTriggered: shellMenus.aboutRequested()

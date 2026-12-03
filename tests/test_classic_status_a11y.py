@@ -51,7 +51,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "LauncherOverlay.qml":
         "adf96da2edd821ac168f20b81563be000a51ef048651dd0dd85b4b28d2740cbe",
     "QuickControlsOverlay.qml":
-        "330fcf2875597cd66a83c8f5ba8e085e63036d8deb32f716bccd180025583405",
+        "1727f39919d038ac74088dd0fa0c6453b2cee2542bdfd28f33596bae05cb4a9c",
     "SettingsPanel.qml":
         "1cf64ea493b1a291a8d2049bc7575c3938922ac9a13727dc7728ec433617c2d7",
     # Refreshed with the launcher grid fix: the launcher now positions tiles

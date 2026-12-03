@@ -13,6 +13,14 @@ from unittest.mock import patch
 from canopy_features.installer import rollback_ownership as rollback
 
 
+# Portable absolute bases: Windows needs a drive and POSIX needs a leading
+# separator, so plan tests derive paths from the platform temp directory.
+STAGED = Path(tempfile.gettempdir()) / "canopy-rollback-staged"
+APP = STAGED / "app.desktop"
+MANIFEST = STAGED / "ownership.json"
+SCRATCH = Path(tempfile.gettempdir()) / "canopy-rollback-scratch"
+
+
 def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -28,31 +36,30 @@ def _observed(path, state, data=b"x"):
 class RollbackPlanTests(unittest.TestCase):
     def test_interrupted_install_plans_to_remove_only_our_bytes(self):
         plan = rollback.plan_rollback([
-            _observed("C:/staged/app.desktop", rollback.STATE_OURS),
-            _observed("C:/staged/ownership.json", rollback.STATE_MISSING),
+            _observed(APP, rollback.STATE_OURS),
+            _observed(MANIFEST, rollback.STATE_MISSING),
         ])
         self.assertTrue(plan.partial)
         self.assertEqual([item.path for item in plan.remove],
-                         [Path("C:/staged/app.desktop")])
-        self.assertEqual(plan.missing, (Path("C:/staged/ownership.json"),))
+                         [APP])
+        self.assertEqual(plan.missing, (MANIFEST,))
         self.assertEqual(plan.kept_foreign, ())
         self.assertEqual(plan.retained, ())
 
     def test_complete_install_is_retained_not_removed(self):
         plan = rollback.plan_rollback([
-            _observed("C:/staged/app.desktop", rollback.STATE_OURS),
-            _observed("C:/staged/ownership.json", rollback.STATE_OURS),
+            _observed(APP, rollback.STATE_OURS),
+            _observed(MANIFEST, rollback.STATE_OURS),
         ])
         self.assertFalse(plan.partial)
         self.assertEqual(plan.remove, ())
         self.assertEqual(plan.retained,
-                         (Path("C:/staged/app.desktop"),
-                          Path("C:/staged/ownership.json")))
+                         (APP, MANIFEST))
 
     def test_nothing_of_ours_is_a_noop(self):
         plan = rollback.plan_rollback([
-            _observed("C:/staged/app.desktop", rollback.STATE_MISSING),
-            _observed("C:/staged/ownership.json", rollback.STATE_MISSING),
+            _observed(APP, rollback.STATE_MISSING),
+            _observed(MANIFEST, rollback.STATE_MISSING),
         ])
         self.assertFalse(plan.partial)
         self.assertEqual(plan.remove, ())
@@ -60,13 +67,13 @@ class RollbackPlanTests(unittest.TestCase):
 
     def test_plan_is_frozen_and_does_not_mutate_its_input(self):
         observations = [
-            _observed("C:/staged/app.desktop", rollback.STATE_OURS),
-            _observed("C:/staged/ownership.json", rollback.STATE_FOREIGN),
+            _observed(APP, rollback.STATE_OURS),
+            _observed(MANIFEST, rollback.STATE_FOREIGN),
         ]
         before = tuple(observations)
         plan = rollback.plan_rollback(observations)
         self.assertEqual(tuple(observations), before)
-        self.assertEqual(plan.kept_foreign, (Path("C:/staged/ownership.json"),))
+        self.assertEqual(plan.kept_foreign, (MANIFEST,))
         with self.assertRaises(Exception):
             plan.partial = True
         with self.assertRaises(Exception):
@@ -184,9 +191,9 @@ class RollbackRefusalTests(unittest.TestCase):
             "empty": lambda: rollback.reconcile_partial([]),
             "relative": lambda: rollback.reconcile_partial(
                 [rollback.OwnedFile(Path("relative"), digest)]),
-            "not-a-path": lambda: rollback.OwnedFile("C:/x", digest),
-            "bad-sha": lambda: rollback.OwnedFile(Path("C:/x"), "bad"),
-            "not-a-tuple": lambda: rollback.reconcile_partial("C:/x"),
+            "not-a-path": lambda: rollback.OwnedFile(str(SCRATCH), digest),
+            "bad-sha": lambda: rollback.OwnedFile(SCRATCH, "bad"),
+            "not-a-tuple": lambda: rollback.reconcile_partial(str(SCRATCH)),
             "wrong-type": lambda: rollback.reconcile_partial(["not-owned"]),
         }
         for name, call in cases.items():
@@ -196,11 +203,11 @@ class RollbackRefusalTests(unittest.TestCase):
 
     def test_duplicate_and_unknown_observation_states_are_refused(self):
         with self.assertRaises(rollback.RollbackError):
-            rollback.FileObservation(_owned("C:/x"), "installed")
+            rollback.FileObservation(_owned(SCRATCH), "installed")
         with self.assertRaises(rollback.RollbackError):
             rollback.plan_rollback([
-                _observed("C:/x", rollback.STATE_OURS),
-                _observed("C:/x", rollback.STATE_OURS),
+                _observed(SCRATCH, rollback.STATE_OURS),
+                _observed(SCRATCH, rollback.STATE_OURS),
             ])
         with self.assertRaises(rollback.RollbackError):
             rollback.plan_rollback(())
@@ -208,7 +215,9 @@ class RollbackRefusalTests(unittest.TestCase):
             rollback.plan_rollback([{"state": "ours"}])
 
     def test_oversized_owned_set_is_refused(self):
-        owned = [rollback.OwnedFile(Path("C:/x/%d" % index), _digest(b"x"))
+        owned = [rollback.OwnedFile(Path(tempfile.gettempdir())
+                                   / ("canopy-rollback-%d" % index),
+                                   _digest(b"x"))
                  for index in range(rollback.MAX_OWNED_FILES + 1)]
         with self.assertRaisesRegex(rollback.RollbackError, "file bound"):
             rollback.plan_rollback(

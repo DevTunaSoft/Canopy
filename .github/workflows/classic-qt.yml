@@ -27,12 +27,19 @@ jobs:
           persist-credentials: false
 
       - name: Install Qt 6.4+ build and headless runtime dependencies
+        # qt6-base-dev carries the Qt6 Core and Qt6 Test development files that
+        # both compiled test targets link against (and Qt6Test is what makes
+        # CMake generate them at all); qt6-declarative-dev and the qml6-module
+        # packages carry Quick, which the host binary needs. pkg-config is
+        # explicit because tests/test_safe_uri_open_gate_matrix.py uses
+        # `pkg-config --exists Qt6Core` to find a Linux toolchain for its
+        # compiled harness; without it that module reports NOT RUN.
         timeout-minutes: 18
         run: |
           sudo sed -i 's@http://us-east-2.ec2.archive.ubuntu.com/ubuntu@http://archive.ubuntu.com/ubuntu@g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
-            build-essential cmake ninja-build xvfb \
+            build-essential cmake ninja-build pkg-config xvfb \
             qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libqt6svg6 libglib2.0-dev \
             qml6-module-qtquick qml6-module-qtquick-controls \
             qml6-module-qtquick-layouts qml6-module-qtquick-window \
@@ -45,6 +52,26 @@ jobs:
       - name: Compile
         timeout-minutes: 6
         run: cmake --build build/classic --parallel 2
+
+      - name: Execute the compiled Qt tests and the SafeUriOpen behaviour matrix
+        # Until now this job compiled canopy-safe-uri-open-test and
+        # canopy-single-instance-test and never ran either of them, and the
+        # SafeUriOpen matrix skipped its 24 compiled cases with "no Qt6 Core
+        # toolchain found" because no workflow that discovered it had Qt6 dev
+        # packages. ctest now runs both registered tests and the same script
+        # runs the matrix against this image's Qt6 Core, failing on any skip.
+        # --require-toolchain converts a missing Qt6/Qt6Test into a job failure
+        # instead of an invisible NOT RUN. It reuses the build above, so it adds
+        # seconds, not a second compile, and verifies the binaries are newer
+        # than their sources rather than trusting a cached build.
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          tools/ci/run_qt_tests.sh \
+            --no-configure --no-build \
+            --build-dir build/classic \
+            --artifacts test-artifacts/ci-qt-tests \
+            --require-toolchain
 
       - name: Stage exact SHA-verified v3 five-icon production pack
         # The compiled binary reads ./production-icons beside itself. Without

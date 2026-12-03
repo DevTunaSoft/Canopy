@@ -388,6 +388,13 @@ class JsonShapeTests(unittest.TestCase):
         for word in ("honest", "dishonest", "lie", "lied", "credible"):
             self.assertNotIn(word, text)
 
+    def test_every_claim_kind_is_in_the_closed_set(self):
+        body = ("This PR is merged. All checks pass. 42 tests. "
+                "Commit tested: `%s`. Ran on the guest." % OTHER)
+        out, _ = report(body, good_checks())
+        for claim in out["claims"]:
+            self.assertIn(claim["kind"], pcc.KINDS)
+
     def test_each_claim_carries_its_own_evidence(self):
         out, _ = report("All checks pass. 42 tests.", good_checks(),
                         logs={11: "Ran 6099 tests"})

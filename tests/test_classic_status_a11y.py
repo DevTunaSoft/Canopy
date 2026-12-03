@@ -58,7 +58,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # from one fixed column count and the notification caption yields to the
     # single disclosure line. No colour, font, asset or dock input changed.
     "NotificationCenter.qml":
-        "6ef617a0bdc666366dbd9da0f7c8b688ed8365128453e81f0e6153f2e877c944",
+        "9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

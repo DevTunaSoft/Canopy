@@ -2,7 +2,12 @@
 """Permanent, read-only SHA-256 guard for owner-approved Classic assets.
 
 The pins below were recomputed from the exact bytes of integration tip
-3980d279bc8225fb310b28c18b8a50dbb6acfbe0. They cover:
+3980d279bc8225fb310b28c18b8a50dbb6acfbe0, with one documented exception:
+``prototype/classic/DockTile.qml`` was re-pinned from the reviewed bytes of
+the owner-approval-required dock-tooltip change, because a tooltip must not
+paint above an overlay. ``PIN_TIP_COMMIT`` still records the tip where the
+remaining pins were set; it is provenance, not a claim that every pin below
+matches that tree. They cover:
 
 * both byte-identical copies of the approved alpine-lake master wallpaper;
 * the eight owner-selected icon masters from the verified source ZIP;
@@ -81,9 +86,12 @@ PROTECTED_FILES: dict[str, tuple[str, int]] = {
         1349088,
     ),
     # Approved dock blobs in QML/Theme (tile geometry plus dock colours/spacing).
+    # DockTile.qml was re-pinned by the owner-approval-required dock-tooltip
+    # change (fix/dock-tooltip-overlay-20261203): the only delta is the tooltip
+    # overlay guard; icon art, geometry, colours and spacing are unchanged.
     "prototype/classic/DockTile.qml": (
-        "cfcd23d2dd3d1e5a662660752694250f9994c3d6aed4345cc7aafd4de8de01c5",
-        3043,
+        "e66f9b159f3e7353c319016abd2873e697c91b7cf8424e204b51d1c959ecfe6b",
+        4580,
     ),
     "prototype/classic/Theme.qml": (
         "f79ab1eb44c4ad953c03e17ac2f045dadadb289f89372aa118f7f19f3cffd866",

@@ -156,6 +156,14 @@ Item {
 
 
 
+    // A separator is a reachable stop in a screen reader's browse order, so it
+    // declares its role and a spoken name like every other element. One shared
+    // component means a divider added later cannot skip the annotation.
+    component MenuRule: MenuSeparator {
+        Accessible.role: Accessible.Separator
+        Accessible.name: "Menu separator"
+    }
+
     component PremiumMenuItem: MenuItem {
         id: premiumItem
         // Every entry declares exactly one honest outcome, parsed by
@@ -175,6 +183,15 @@ Item {
         // to clear, ...). Disabled entries can never be triggered.
         property bool available: true
         enabled: outcome === "acts" && available
+        // Role and name are shared so every entry, present or future, is
+        // announced. The name is the visible label byte for byte, including
+        // the "(unavailable)" suffix the label itself shows when disabled;
+        // the reason a DISCLOSES entry cannot act travels in the description
+        // so it is read out, not merely painted.
+        Accessible.role: Accessible.MenuItem
+        Accessible.name: premiumItem.enabled
+                         ? premiumItem.text
+                         : premiumItem.text + " (unavailable)"
         leftPadding: menuPresentation.leftPadding
         rightPadding: menuPresentation.rightPadding
         topPadding: menuPresentation.topPadding
@@ -182,9 +199,10 @@ Item {
         font.pixelSize: menuPresentation.labelPixelSize
         font.weight: menuPresentation.labelWeight
         hoverEnabled: true
-        // Disabled entries disclose unavailability to assistive technology,
-        // and show the same hint in the folded-down label.
-        Accessible.description: enabled ? "Activate " + text : text + " (unavailable)"
+        // Disabled entries disclose unavailability to assistive technology and
+        // read the same reason the second line renders; the label suffix alone
+        // is not an explanation.
+        Accessible.description: enabled ? "Activate " + text : text + " (unavailable)" + (disclosure.length > 0 ? ". " + disclosure : "")
         background: Rectangle {
             radius: menuPresentation.cornerSize
             color: {
@@ -287,7 +305,6 @@ Item {
             capability: "files.open"
             available: shellMenus.filesWindow !== null
             text: "Open Files"
-            Accessible.name: "Open Files window"
             onTriggered: {
                 if (!shellMenus.filesWindow)
                     return
@@ -300,18 +317,16 @@ Item {
             outcome: "acts"
             capability: "files.close"
             text: "Close Files"
-            Accessible.name: "Close Files window"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible
             onTriggered: shellMenus.filesWindow.requestClose()
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuFileHome"
             outcome: "acts"
             capability: "files.home"
             available: shellMenus.filesWindow !== null
             text: "Go Home"
-            Accessible.name: "Go to Files home"
             onTriggered: shellMenus.filesWindow.navigate(shellMenus.homePath)
         }
     }
@@ -325,7 +340,6 @@ Item {
             outcome: "discloses"
             disclosure: "The search field cannot take focus from a menu"
             text: "Find"
-            Accessible.name: "Find in Files"
         }
         PremiumMenuItem {
             objectName: "canopyMenuEditClear"
@@ -334,7 +348,6 @@ Item {
             available: shellMenus.filesWindow !== null
                        && shellMenus.filesWindow.searchQuery.length > 0
             text: "Clear Search"
-            Accessible.name: "Clear Files search"
             onTriggered: shellMenus.filesWindow.setSearch("")
         }
     }
@@ -350,7 +363,6 @@ Item {
             available: shellMenus.filesWindow !== null
             text: shellMenus.filesWindow && shellMenus.filesWindow.visible
                   ? "Hide Files" : "Show Files"
-            Accessible.name: "Toggle Files window"
             onTriggered: {
                 if (!shellMenus.filesWindow)
                     return
@@ -370,9 +382,8 @@ Item {
             // nothing real to call here yet.
             disclosure: "The search field cannot take focus from a menu"
             text: "Focus Search"
-            Accessible.name: "Focus Files search field"
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuViewPath"
             outcome: "discloses"
@@ -381,7 +392,6 @@ Item {
             text: shellMenus.filesWindow
                   ? "Location: " + shellMenus.filesWindow.currentPath
                   : "Location: unavailable"
-            Accessible.name: "Current Files location"
         }
     }
 
@@ -394,7 +404,6 @@ Item {
             outcome: "acts"
             capability: "files.back"
             text: "Back"
-            Accessible.name: "Go back in Files"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoBack
             onTriggered: shellMenus.filesWindow.goBack()
         }
@@ -403,18 +412,16 @@ Item {
             outcome: "acts"
             capability: "files.up"
             text: "Up"
-            Accessible.name: "Go up in Files"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoUp
             onTriggered: shellMenus.filesWindow.goUp()
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuGoHome"
             outcome: "acts"
             capability: "files.home"
             available: shellMenus.filesWindow !== null
             text: "Home"
-            Accessible.name: "Go to Files home folder"
             onTriggered: shellMenus.filesWindow.navigate(shellMenus.homePath)
         }
     }
@@ -429,18 +436,16 @@ Item {
             capability: "files.toggle"
             available: shellMenus.filesWindow !== null
             text: "Files"
-            Accessible.name: "Bring Files window to front"
             checkable: true
             checked: shellMenus.filesWindow && shellMenus.filesWindow.visible
             onTriggered: shellMenus.filesWindow.visible = checked
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuWindowClose"
             outcome: "acts"
             capability: "files.close"
             text: "Close Files"
-            Accessible.name: "Close Files window from Window menu"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible
             onTriggered: shellMenus.filesWindow.requestClose()
         }
@@ -455,7 +460,6 @@ Item {
             outcome: "acts"
             capability: "shell.launcher"
             text: "Browse Applications"
-            Accessible.name: "Browse installed applications"
             onTriggered: shellMenus.showLauncherRequested()
         }
         PremiumMenuItem {
@@ -463,7 +467,6 @@ Item {
             outcome: "acts"
             capability: "shell.about"
             text: "About Canopy Classic"
-            Accessible.name: "About Canopy Classic"
             onTriggered: shellMenus.aboutRequested()
         }
     }

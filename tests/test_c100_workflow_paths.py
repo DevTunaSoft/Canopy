@@ -374,13 +374,16 @@ class WorkflowPathContractTest(unittest.TestCase):
             )
 
     def test_each_allowlist_entry_matches_a_real_reference(self):
-        """An entry for a workflow that does not exist is dormant, not valid.
+        """An entry must match a reference in its workflow once that exists.
 
-        Entries are keyed to a workflow file.  When that workflow lands, the
-        entry is exercised; when it is absent from this branch, the entry is
-        armed for the sibling PR.  At least the target workflow must be a
-        workflow path under .github/workflows, so a typo cannot hide.
+        Entries are keyed to a workflow file.  While the workflow is absent
+        from this branch the entry is armed for that sibling PR; once the
+        workflow lands, a typo or a reference that was removed must not leave a
+        dormant allowance behind.
         """
+        referenced = {
+            (reference.workflow, reference.path) for reference in self.references
+        }
         for entry in ALLOWLIST:
             self.assertTrue(
                 entry.workflow.startswith(".github/workflows/"),
@@ -389,6 +392,14 @@ class WorkflowPathContractTest(unittest.TestCase):
             self.assertFalse(
                 entry.path.startswith("/") or ".." in Path(entry.path).parts,
                 f"allowlist entry {entry.path} escapes the repository",
+            )
+            if not (self.root / entry.workflow).is_file():
+                continue
+            self.assertIn(
+                (entry.workflow, entry.path),
+                referenced,
+                f"allowlist entry {entry.workflow}:{entry.path} does not match "
+                "any path referenced by that workflow",
             )
 
     def test_rust_dependency_assertion_names_every_workspace_crate(self):

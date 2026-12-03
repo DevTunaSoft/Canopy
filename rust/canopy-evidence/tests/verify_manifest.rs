@@ -11,7 +11,7 @@ use support::{Fixture, StateFixture, TempDir, GIT_SHA, PNG};
 fn refusal(verdict: Verdict) -> Refusal {
     match verdict {
         Verdict::Refused(refusal) => refusal,
-        Verdict::Verified { states } => panic!("expected a refusal, verified {states} states"),
+        Verdict::Verified { states, .. } => panic!("expected a refusal, verified {states} states"),
     }
 }
 
@@ -22,10 +22,36 @@ fn a_valid_manifest_is_verified() {
     fixture.write(&dir);
 
     let verdict = verify_dir(dir.path());
-    assert_eq!(verdict, Verdict::Verified { states: 2 });
+    assert_eq!(
+        verdict,
+        Verdict::Verified {
+            states: 2,
+            declared_digests: 0
+        }
+    );
     assert!(verdict.is_verified());
     assert_eq!(verdict.code(), "verified");
     assert!(verdict.refusal().is_none());
+    assert!(
+        verdict.to_string().contains("0 declared image digests"),
+        "{verdict}"
+    );
+}
+
+#[test]
+fn a_declared_digest_that_matches_is_counted() {
+    let dir = TempDir::new("declared-digest");
+    let mut fixture = Fixture::valid();
+    fixture.states[0].include_hash = true;
+    fixture.write(&dir);
+
+    assert_eq!(
+        verify_dir(dir.path()),
+        Verdict::Verified {
+            states: 2,
+            declared_digests: 1
+        }
+    );
 }
 
 #[test]
@@ -35,16 +61,29 @@ fn valid_bytes_verify_without_reading_manifest_json() {
     fixture.write(&dir);
 
     let verdict = verify_bytes(dir.path(), fixture.render().as_bytes());
-    assert_eq!(verdict, Verdict::Verified { states: 2 });
+    assert_eq!(
+        verdict,
+        Verdict::Verified {
+            states: 2,
+            declared_digests: 0
+        }
+    );
 }
 
 #[test]
 fn an_uppercase_digest_is_the_same_digest() {
     let dir = TempDir::new("uppercase");
     let mut fixture = Fixture::valid();
+    fixture.states[0].include_hash = true;
     fixture.states[0].image_sha256 = support::png_digest().to_uppercase();
     fixture.write(&dir);
-    assert!(verify_dir(dir.path()).is_verified());
+    assert_eq!(
+        verify_dir(dir.path()),
+        Verdict::Verified {
+            states: 2,
+            declared_digests: 1
+        }
+    );
 }
 
 #[test]
@@ -163,6 +202,7 @@ fn a_truncated_png_is_refused_even_when_its_hash_matches() {
 
     let truncated = &PNG[..40];
     dir.write("01-default-desktop.png", truncated);
+    fixture.states[0].include_hash = true;
     fixture.states[0].image_sha256 = canopy_evidence::sha256::hex_digest(truncated);
     dir.write("manifest.json", fixture.render().as_bytes());
 
@@ -197,6 +237,7 @@ fn one_hash_wrong_by_a_single_nibble_is_refused() {
         '0'
     };
     digest.replace_range(10..11, &replacement.to_string());
+    fixture.states[1].include_hash = true;
     fixture.states[1].image_sha256 = digest.clone();
     fixture.write(&dir);
 
@@ -283,6 +324,7 @@ fn a_binary_digest_that_is_not_64_hex_is_refused() {
 fn an_image_digest_that_is_not_64_hex_is_refused() {
     let dir = TempDir::new("image-sha");
     let mut fixture = Fixture::valid();
+    fixture.states[0].include_hash = true;
     fixture.states[0].image_sha256 = "xyz".to_string();
     fixture.write(&dir);
     match refusal(verify_dir(dir.path())) {
@@ -435,17 +477,142 @@ fn an_unknown_or_mistyped_field_is_refused_by_the_schema() {
 }
 
 #[test]
-fn a_missing_image_hash_field_is_refused() {
-    let dir = TempDir::new("missing-hash");
-    let mut fixture = Fixture::valid();
-    fixture.states[0].include_hash = false;
+fn a_manifest_without_declared_digests_still_checks_png_structure() {
+    // This is what the capture script actually writes: no `image_sha256`.
+    // Removing the bytes is still refused, because structure is verified even
+    // when no digest is declared.
+    let dir = TempDir::new("no-declared-digest");
+    let fixture = Fixture::valid();
     fixture.write(&dir);
+    assert_eq!(
+        verify_dir(dir.path()),
+        Verdict::Verified {
+            states: 2,
+            declared_digests: 0
+        }
+    );
+
+    let truncated = &PNG[..40];
+    dir.write("01-default-desktop.png", truncated);
     match refusal(verify_dir(dir.path())) {
-        Refusal::InvalidManifest(ManifestError::MissingField { field }) => {
-            assert_eq!(field, "states[0].image_sha256");
+        Refusal::ImageNotPng { state, .. } => assert_eq!(state, "01-default-desktop"),
+        other => panic!("unexpected refusal: {other:?}"),
+    }
+}
+
+#[test]
+fn a_single_flipped_byte_in_one_image_is_refused() {
+    let dir = TempDir::new("flipped-byte");
+    let mut fixture = Fixture::valid();
+    let mut damaged = PNG.to_vec();
+    // Flip one bit inside the IDAT payload: the chunk CRC no longer matches,
+    // so the image is refused on structure even without a declared digest.
+    damaged[45] ^= 0x01;
+    fixture.write(&dir);
+    dir.write("02-menu-first.png", &damaged);
+
+    match refusal(verify_dir(dir.path())) {
+        Refusal::ImageNotPng { state, detail } => {
+            assert_eq!(state, "02-menu-first");
+            assert!(detail.contains("png_crc_mismatch"), "{detail}");
         }
         other => panic!("unexpected refusal: {other:?}"),
     }
+
+    // With a declared digest the same file is also a hash mismatch; the
+    // structural refusal is reported first because it is the stronger claim.
+    fixture.states[1].include_hash = true;
+    fixture.states[1].image_sha256 = support::png_digest();
+    dir.write("manifest.json", fixture.render().as_bytes());
+    assert!(matches!(
+        refusal(verify_dir(dir.path())),
+        Refusal::ImageNotPng { .. }
+    ));
+}
+
+#[test]
+fn a_valid_png_swapped_for_another_is_caught_by_the_declared_digest() {
+    let dir = TempDir::new("swapped-png");
+    let mut fixture = Fixture::valid();
+    fixture.states[1].include_hash = true;
+    fixture.states[1].image_sha256 = support::png_digest();
+    fixture.write(&dir);
+    dir.write("02-menu-first.png", support::PNG_RED);
+
+    match refusal(verify_dir(dir.path())) {
+        Refusal::ImageHashMismatch {
+            state,
+            expected,
+            actual,
+        } => {
+            assert_eq!(state, "02-menu-first");
+            assert_eq!(expected, support::png_digest());
+            assert_eq!(
+                actual,
+                canopy_evidence::sha256::hex_digest(support::PNG_RED)
+            );
+        }
+        other => panic!("unexpected refusal: {other:?}"),
+    }
+}
+
+#[test]
+fn more_than_ten_thousand_array_elements_are_refused() {
+    let dir = TempDir::new("array-limit");
+    let mut windows = Vec::new();
+    for index in 0..=canopy_evidence::json::MAX_ARRAY_ELEMENTS {
+        windows.push(format!("\"w{index}\""));
+    }
+    let text = format!(
+        r#"{{"schema": "{}", "states": [{{"name": "a", "trigger": "t", "screenshot": "a.png", "window_list": [{}]}}]}}"#,
+        canopy_evidence::SCHEMA,
+        windows.join(",")
+    );
+    match refusal(verify_bytes(dir.path(), text.as_bytes())) {
+        Refusal::MalformedJson(JsonError::TooManyArrayElements { limit }) => {
+            assert_eq!(limit, canopy_evidence::json::MAX_ARRAY_ELEMENTS);
+        }
+        other => panic!("unexpected refusal: {other:?}"),
+    }
+}
+
+#[test]
+fn the_manifest_shape_the_capture_script_writes_is_accepted() {
+    // Field-for-field what `write_manifest` in
+    // tools/qa/capture_classic_acceptance.sh emits: schema, generated_utc,
+    // complete, exit_code, build, guest, artifacts, state_count and states
+    // whose entries carry name, trigger, captured_utc, screenshot and
+    // window_list — and no per-state digest.
+    let dir = TempDir::new("writer-shape");
+    let fixture = Fixture::valid();
+    fixture.write(&dir);
+    let text = fixture.render();
+    for field in [
+        "\"schema\"",
+        "\"generated_utc\"",
+        "\"complete\"",
+        "\"exit_code\"",
+        "\"build\"",
+        "\"git_sha\"",
+        "\"binary\"",
+        "\"binary_sha256\"",
+        "\"workdir\"",
+        "\"enable_system_apps\"",
+        "\"guest\"",
+        "\"artifacts\"",
+        "\"run_log\"",
+        "\"state_count\"",
+        "\"states\"",
+        "\"name\"",
+        "\"trigger\"",
+        "\"captured_utc\"",
+        "\"screenshot\"",
+        "\"window_list\"",
+    ] {
+        assert!(text.contains(field), "fixture is missing {field}: {text}");
+    }
+    assert!(!text.contains("image_sha256"), "the writer emits no digest");
+    assert!(verify_dir(dir.path()).is_verified());
 }
 
 #[test]
@@ -494,6 +661,7 @@ fn garbage_with_a_matching_hash_is_still_not_a_png() {
     fixture.states.truncate(1);
     fixture.state_count = 1;
     let garbage = b"definitely not a png".to_vec();
+    fixture.states[0].include_hash = true;
     fixture.states[0].image_sha256 = canopy_evidence::sha256::hex_digest(&garbage);
     fixture.write(&dir);
     dir.write("01-default-desktop.png", &garbage);
@@ -602,7 +770,10 @@ fn build_and_state_fixtures_render_expected_values() {
     let fixture = Fixture::valid();
     let text = fixture.render();
     assert!(text.contains(GIT_SHA));
-    assert!(text.contains(&support::png_digest()));
+    assert!(!text.contains(&support::png_digest()));
+    let mut with_digest = Fixture::valid();
+    with_digest.states[0].include_hash = true;
+    assert!(with_digest.render().contains(&support::png_digest()));
     let mut state = StateFixture::new("x");
     state.window_list.clear();
     assert!(state.screenshot.ends_with(".png"));

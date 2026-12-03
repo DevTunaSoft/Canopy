@@ -20,6 +20,17 @@ pub const PNG: &[u8] = &[
     0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
+/// A second 1x1 RGB PNG with different pixel bytes, produced independently of
+/// this crate (Python `zlib`). Used to show that a valid PNG swapped for
+/// another valid PNG is only caught by a declared digest.
+pub const PNG_RED: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x00, 0x03, 0x01, 0x01, 0x00, 0xc9, 0xfe, 0x92, 0xef, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
 /// A 40-hex commit id.
 pub const GIT_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -115,7 +126,9 @@ impl StateFixture {
             screenshot: format!("{name}.png"),
             image_sha256: png_digest(),
             window_list: vec!["0x1 0 0 800 600 Canopy Classic".to_string()],
-            include_hash: true,
+            // The capture script writes no per-state digest; a fixture is
+            // "real" by default and tests opt in to a declared digest.
+            include_hash: false,
             extra: Vec::new(),
         }
     }
@@ -147,8 +160,9 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// A valid two-state manifest. The caller must write both PNGs (or choose
-    /// not to, when testing absence).
+    /// A valid two-state manifest in the exact shape the capture script writes:
+    /// build, guest, artifacts, and state entries without an image digest. The
+    /// caller must write both PNGs (or choose not to, when testing absence).
     pub fn valid() -> Self {
         Self {
             schema: canopy_evidence::SCHEMA.to_string(),
@@ -189,6 +203,14 @@ impl Fixture {
             format!("\"complete\": {}", self.complete),
             format!("\"exit_code\": {}", self.exit_code),
             format!("\"build\": {{{}}}", build.join(", ")),
+            format!(
+                "\"guest\": {{\"vm\": {}, \"ssh_host\": {}, \"ssh_port\": 2222, \"vt\": 1, \
+                 \"display\": {}, \"locked_hint\": {}, \"idle_inhibitor\": false}}",
+                json_string("canopy-mint"),
+                json_string("127.0.0.1"),
+                json_string(":0"),
+                json_string("unlocked")
+            ),
             format!("\"state_count\": {}", self.state_count),
             format!("\"states\": [{}]", states.join(", ")),
         ];

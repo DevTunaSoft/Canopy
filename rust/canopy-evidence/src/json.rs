@@ -9,6 +9,7 @@
 //!   [`JsonError::InvalidUtf8`], never replacement characters;
 //! * containers may nest at most [`MAX_DEPTH`] deep;
 //! * a string may decode to at most [`MAX_STRING_BYTES`];
+//! * an array may hold at most [`MAX_ARRAY_ELEMENTS`] elements;
 //! * an object may not repeat a key, at any depth;
 //! * a number must match the JSON grammar exactly (no `+1`, `01`, `1.`, `.5`);
 //! * nothing may follow the single top-level value except whitespace.
@@ -49,6 +50,14 @@ pub const MAX_STRING_BYTES: usize = 64 * 1024;
 /// Manifest numbers are counts, ports and exit codes. The bound refuses
 /// megabyte-long digit strings before any conversion is attempted.
 pub const MAX_NUMBER_BYTES: usize = 64;
+
+/// Maximum number of elements accepted in one JSON array.
+///
+/// The real manifest's longest array is a window list of a few dozen strings.
+/// A ten-thousand-element bound refuses a document that would make the verifier
+/// build an unbounded vector, while staying far above anything the format
+/// needs.
+pub const MAX_ARRAY_ELEMENTS: usize = 10_000;
 
 /// Maximum number of values (scalars and containers) in one document.
 pub const MAX_VALUES: usize = 250_000;
@@ -112,6 +121,11 @@ pub enum JsonError {
         /// The applied limit.
         limit: usize,
     },
+    /// One array held more than [`MAX_ARRAY_ELEMENTS`] elements.
+    TooManyArrayElements {
+        /// The applied limit.
+        limit: usize,
+    },
 }
 
 impl JsonError {
@@ -131,6 +145,7 @@ impl JsonError {
             Self::InvalidNumber { .. } => "invalid_number",
             Self::TrailingData { .. } => "trailing_data",
             Self::TooManyValues { .. } => "too_many_values",
+            Self::TooManyArrayElements { .. } => "too_many_array_elements",
         }
     }
 }
@@ -162,6 +177,9 @@ impl fmt::Display for JsonError {
                 write!(f, "trailing data after the value at offset {offset}")
             }
             Self::TooManyValues { limit } => write!(f, "document holds more than {limit} values"),
+            Self::TooManyArrayElements { limit } => {
+                write!(f, "array holds more than {limit} elements")
+            }
         }
     }
 }
@@ -448,6 +466,11 @@ impl Parser<'_> {
         }
         loop {
             self.skip_whitespace();
+            if items.len() >= MAX_ARRAY_ELEMENTS {
+                return Err(JsonError::TooManyArrayElements {
+                    limit: MAX_ARRAY_ELEMENTS,
+                });
+            }
             items.push(self.parse_value(depth + 1)?);
             self.skip_whitespace();
             match self.peek() {
@@ -827,10 +850,26 @@ mod tests {
 
     #[test]
     fn value_count_is_bounded() {
-        let many = format!("[{}]", "1,".repeat(MAX_VALUES));
+        // One flat array would hit the per-array bound first, so reach the
+        // document bound with many arrays that are each individually legal.
+        let row = format!("[{}]", "1,".repeat(MAX_ARRAY_ELEMENTS - 1) + "1");
+        let many = format!("[{}]", vec![row.as_str(); 26].join(","));
         assert_eq!(
             parse_str(&many),
             Err(JsonError::TooManyValues { limit: MAX_VALUES })
+        );
+    }
+
+    #[test]
+    fn one_array_is_bounded_at_ten_thousand_elements() {
+        let at_limit = format!("[{}]", "1,".repeat(MAX_ARRAY_ELEMENTS - 1) + "1");
+        assert!(parse_str(&at_limit).is_ok());
+        let over = format!("[{}]", "1,".repeat(MAX_ARRAY_ELEMENTS) + "1");
+        assert_eq!(
+            parse_str(&over),
+            Err(JsonError::TooManyArrayElements {
+                limit: MAX_ARRAY_ELEMENTS
+            })
         );
     }
 

@@ -7,14 +7,20 @@
 //! whose entries each carry a name, the operator trigger, the screenshot name
 //! and the captured window list.
 //!
-//! # One field the capture script does not write yet
+//! # The image digest is optional, because the writer does not emit one
 //!
-//! The verifier needs an image digest per state. The script as landed in
-//! #849/#852 writes `screenshot` but no digest, so this schema defines
-//! `image_sha256`, the lower-case hex SHA-256 of the screenshot file's bytes.
-//! Until the capture script emits it, a real capture is refused as
-//! `missing_field` rather than silently trusted. That gap is deliberate: the
-//! verifier's job is to refuse what it cannot check.
+//! `capture_classic_acceptance.sh` writes `"screenshot": "<name>.png"` and no
+//! digest of the file. `image_sha256` is therefore **optional** here: when a
+//! manifest carries it, [`crate::verify`] compares it to the SHA-256 of the
+//! bytes; when it is absent, the verifier still checks that the file exists and
+//! is a structurally complete PNG (chunk lengths and CRCs), but it cannot and
+//! does not claim byte identity to a declared digest. The verdict reports how
+//! many states carried a digest, so a caller can see which kind of check it got.
+//!
+//! Requiring the field would refuse every manifest the real script produces,
+//! which would make the verifier useless on real evidence; inventing a field
+//! and then "checking" it would be worse. The name `image_sha256` matches the
+//! digest naming the writer already uses for the binary (`binary_sha256`).
 //!
 //! # Strictness
 //!
@@ -167,8 +173,9 @@ pub struct State {
     pub captured_utc: Option<String>,
     /// The screenshot path relative to the manifest directory.
     pub screenshot: String,
-    /// Lower-case hex SHA-256 of the screenshot file's bytes.
-    pub image_sha256: String,
+    /// Lower-case hex SHA-256 of the screenshot file's bytes, when the writer
+    /// declared one. The capture script does not, so this is normally `None`.
+    pub image_sha256: Option<String>,
     /// The window list the guest reported at capture time.
     pub window_list: Vec<String>,
 }
@@ -373,7 +380,7 @@ fn state_from(value: &Value, index: usize) -> Result<State, ManifestError> {
     let trigger = string_member(object, "trigger", &format!("{path}.trigger"))?;
     let captured_utc = optional_string(object, "captured_utc", &format!("{path}.captured_utc"))?;
     let screenshot = string_member(object, "screenshot", &format!("{path}.screenshot"))?;
-    let image_sha256 = string_member(object, "image_sha256", &format!("{path}.image_sha256"))?;
+    let image_sha256 = optional_string(object, "image_sha256", &format!("{path}.image_sha256"))?;
     let window_list = match object.get("window_list") {
         None => Vec::new(),
         Some(value) => {

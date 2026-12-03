@@ -121,7 +121,7 @@ fn mutated_manifests_never_panic() {
             }
         };
         match verdict {
-            Verdict::Verified { states } => {
+            Verdict::Verified { states, .. } => {
                 verified += 1;
                 assert_eq!(states, 2, "case {case}: only the baseline can verify");
                 // A mutation can survive verification when it touches metadata

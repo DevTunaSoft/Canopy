@@ -33,10 +33,12 @@
 //!
 //! # What the manifest cannot express yet
 //!
-//! The capture script landed in #849/#852 writes no image digest per state, so
-//! this crate defines `states[].image_sha256` and refuses a manifest that lacks
-//! it. Without that field there is nothing to compare the file to, and
-//! "verified" would mean only "a file with this name exists".
+//! The capture script writes no image digest per state, so `states[].image_sha256`
+//! is optional: the verifier checks it when a manifest declares one and reports
+//! how many it checked, but today's real captures declare none. Without a
+//! digest, identity rests on existence plus PNG structure, which catches
+//! truncation and damaged chunks but not a valid PNG swapped for another valid
+//! PNG.
 //!
 //! The format also cannot express: which commit the *screenshots* were taken at
 //! beyond `build.git_sha` (the guest could have been dirty — the script does not

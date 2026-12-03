@@ -18,9 +18,9 @@
 //! 6. `build.git_sha` is 40 hex digits and `build.binary_sha256` is 64;
 //! 7. there is at least one state, `state_count` matches, names are unique and
 //!    filename-safe;
-//! 8. each state's `image_sha256` is 64 hex digits, its `screenshot` path stays
-//!    inside the manifest directory, the file exists, is a complete PNG, and
-//!    hashes to the declared digest;
+//! 8. each state's `screenshot` path stays inside the manifest directory, the
+//!    file exists and is a complete PNG; when the state also declares
+//!    `image_sha256`, that digest must be 64 hex digits and match the bytes;
 //! 9. `artifacts.run_log`, when declared, stays inside the directory and exists.
 //!
 //! # What a Verdict does NOT prove
@@ -29,6 +29,12 @@
 //!   identity to a manifest, and the manifest is written by the same tool after
 //!   capture; whether the frame is visually acceptable is the owner's call.
 //!   That is exactly why approval claims are refused.
+//! * It cannot prove byte identity when the manifest declares no digest, and
+//!   the capture script as it exists declares none. In that case the check is
+//!   existence plus PNG structure (signature, chunk lengths, CRCs), which
+//!   catches truncation and damaged bytes but not a valid PNG swapped for
+//!   another valid PNG. [`Verdict::Verified`] reports how many states actually
+//!   carried a digest so a caller can distinguish the two cases.
 //! * It does not hash the guest binary: `build.binary` and `build.workdir` name
 //!   paths on the guest, and the guest is deliberately out of scope. Only the
 //!   declared digest's *shape* is checked, so a manifest cannot claim a binary
@@ -67,7 +73,13 @@ pub const MAX_STATE_NAME_BYTES: usize = 128;
 impl core::fmt::Display for Verdict {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Verified { states } => write!(f, "verified {states} states"),
+            Self::Verified {
+                states,
+                declared_digests,
+            } => write!(
+                f,
+                "verified {states} states ({declared_digests} declared image digests matched)"
+            ),
             Self::Refused(refusal) => write!(f, "refused: {refusal}"),
         }
     }
@@ -80,6 +92,11 @@ pub enum Verdict {
     Verified {
         /// How many states were checked.
         states: usize,
+        /// How many of those states declared an `image_sha256` that matched the
+        /// file's bytes. Zero means the manifest declared no digests — the
+        /// capture script's normal output — so identity rests on the PNG
+        /// structure check alone.
+        declared_digests: usize,
     },
     /// The first rule that failed.
     Refused(Refusal),
@@ -445,12 +462,15 @@ pub fn verify_dir(dir: &Path) -> Verdict {
 #[must_use]
 pub fn verify_bytes(dir: &Path, manifest_bytes: &[u8]) -> Verdict {
     match verify_inner(dir, manifest_bytes) {
-        Ok(states) => Verdict::Verified { states },
+        Ok((states, declared_digests)) => Verdict::Verified {
+            states,
+            declared_digests,
+        },
         Err(refusal) => Verdict::Refused(refusal),
     }
 }
 
-fn verify_inner(dir: &Path, manifest_bytes: &[u8]) -> Result<usize, Refusal> {
+fn verify_inner(dir: &Path, manifest_bytes: &[u8]) -> Result<(usize, usize), Refusal> {
     let directory = fs::metadata(dir).map_err(|error| Refusal::Io {
         path: dir.display().to_string(),
         detail: error.to_string(),
@@ -510,6 +530,7 @@ fn verify_inner(dir: &Path, manifest_bytes: &[u8]) -> Result<usize, Refusal> {
     })?;
 
     let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut declared_digests = 0;
     for (index, state) in manifest.states.iter().enumerate() {
         if !seen.insert(state.name.as_str()) {
             return Err(Refusal::DuplicateState {
@@ -517,7 +538,9 @@ fn verify_inner(dir: &Path, manifest_bytes: &[u8]) -> Result<usize, Refusal> {
             });
         }
         check_state_name(&state.name)?;
-        verify_state(&root, index, state)?;
+        if verify_state(&root, index, state)? {
+            declared_digests += 1;
+        }
     }
 
     if let Some(artifacts) = &manifest.artifacts {
@@ -541,17 +564,21 @@ fn verify_inner(dir: &Path, manifest_bytes: &[u8]) -> Result<usize, Refusal> {
         }
     }
 
-    Ok(manifest.states.len())
+    Ok((manifest.states.len(), declared_digests))
 }
 
-fn verify_state(root: &Path, index: usize, state: &manifest::State) -> Result<(), Refusal> {
+/// Checks one state's screenshot. Returns whether a declared digest was
+/// compared, so the caller can report how much was actually attested.
+fn verify_state(root: &Path, index: usize, state: &manifest::State) -> Result<bool, Refusal> {
     let field = format!("states[{index}].screenshot");
     let path = resolve_under(root, &field, &state.screenshot)?;
-    if !sha256::is_hex_digest(&state.image_sha256) {
-        return Err(Refusal::InvalidImageSha256 {
-            state: state.name.clone(),
-            value: state.image_sha256.clone(),
-        });
+    if let Some(declared) = &state.image_sha256 {
+        if !sha256::is_hex_digest(declared) {
+            return Err(Refusal::InvalidImageSha256 {
+                state: state.name.clone(),
+                value: declared.clone(),
+            });
+        }
     }
     let metadata = fs::metadata(&path).map_err(|error| Refusal::MissingImage {
         state: state.name.clone(),
@@ -580,15 +607,20 @@ fn verify_state(root: &Path, index: usize, state: &manifest::State) -> Result<()
         state: state.name.clone(),
         detail: format!("{} ({})", error, error.code()),
     })?;
+    let Some(expected) = &state.image_sha256 else {
+        // The manifest makes no byte-identity claim; structure is all we can
+        // honestly check, and the verdict says so.
+        return Ok(false);
+    };
     let actual = sha256::hex_digest(&bytes);
-    if !sha256::hex_digests_equal(&actual, &state.image_sha256) {
+    if !sha256::hex_digests_equal(&actual, expected) {
         return Err(Refusal::ImageHashMismatch {
             state: state.name.clone(),
-            expected: state.image_sha256.clone(),
+            expected: expected.clone(),
             actual,
         });
     }
-    Ok(())
+    Ok(true)
 }
 
 fn check_state_name(name: &str) -> Result<(), Refusal> {
@@ -858,8 +890,19 @@ mod tests {
             .code(),
             "owner_approval_claimed"
         );
-        assert!(Verdict::Verified { states: 8 }.is_verified());
-        assert_eq!(Verdict::Verified { states: 8 }.code(), "verified");
+        assert!(Verdict::Verified {
+            states: 8,
+            declared_digests: 8
+        }
+        .is_verified());
+        assert_eq!(
+            Verdict::Verified {
+                states: 8,
+                declared_digests: 8
+            }
+            .code(),
+            "verified"
+        );
         assert_eq!(Verdict::Refused(Refusal::NoStates).code(), "no_states");
     }
 }

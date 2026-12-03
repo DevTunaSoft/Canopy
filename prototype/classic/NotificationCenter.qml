@@ -161,8 +161,8 @@ FocusScope {
             return noSourceDisclosure
         if (reason === "invalid-host-notification-source")
             return invalidSourceDisclosure
-        if (records.length === 0)
-            return "No notifications reported by the host"
+        // A connected source with zero rows is explained once, by the empty
+        // state below, so the status line never repeats.
         return ""
     }
 
@@ -220,13 +220,15 @@ FocusScope {
         }
         Label {
             id: subheading
+            objectName: "canopyNotificationCaption"
             anchors.top: heading.bottom
             anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 40
-            text: notificationCenter.emptyMessage() !== ""
-                  ? notificationCenter.emptyMessage()
-                  : "Host-reported events only; no local notification generation"
+            text: "Host-reported events only; no local notification generation"
+            // The disclosure below owns the unavailable status; the caption
+            // yields to it so the line renders exactly once.
+            visible: notificationCenter.emptyMessage() === ""
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -252,7 +254,7 @@ FocusScope {
             // A11Y-ANNOUNCE-BEGIN
             property bool a11yAnnounceReady: false
             Component.onCompleted: a11yAnnounceReady = true
-            onTextChanged: {
+            onTextChanged: function(text) {
                 if (text === "" || !a11yAnnounceReady)
                     return;
                 if (canopyStatusAnnouncer.nativeAnnounceAvailable)

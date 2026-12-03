@@ -4,7 +4,7 @@
 
 - Worktree: `C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_perf_clean_128c973`, branch `perf/shell-service-audit-128c973`, exact base `128c973e8dc64b5ce1b3c1a3e06fe1e55ed64366` (clean at audit start).
 - Read-only first pass over **15 owned source files / 3,236 lines** in `canopy_features/reliability/**` and `canopy_features/security/**`. No other path was edited.
-- Static counts were produced by AST/text scan (`static_owned_counts.py` in scratch) and the `performance-memory-audit` scanner. Dynamic checks are **SYNTHETIC** deterministic probes of the pure functions (finite counting mappings, `tracemalloc`), not a running Classic shell. Real desktop PSS/CPU, Mint guest, Qt launch and screen-reader behavior are **NOT_RUN** on this Windows host.
+- Static counts were produced by AST/text scan (`static_owned_counts.py` in scratch) and the `performance-memory-audit` scanner. Dynamic checks are **SYNTHETIC** deterministic probes of the pure functions (finite counting mappings, `tracemalloc`), not a running Classic shell. Real desktop PSS/CPU, KDE Plasma 6/KWin guest, Qt launch and screen-reader behavior are **NOT_RUN** on this Windows host.
 - No RSS/CPU value in this report is a real-runtime measurement. No timing-based speedup is claimed.
 
 ## Static baseline (quantified)
@@ -61,6 +61,6 @@ Before the fix the same targeted suites were green (46 + 36) and the new module 
 ## Resource impact / evidence labels
 
 - **SYNTHETIC**: all `tracemalloc` and counting-proxy numbers above (pure function on a Windows host, not a shell process).
-- **NOT_RUN**: real Classic shell PSS/RSS, idle CPU fraction, Mint guest acceptance, Qt launch integration, extended-operation leak sampling, and screen-reader/announcement behavior. This change touches no accessibility, announcement or visual path; there is no screen-reader behavior to claim.
+- **NOT_RUN**: real Classic shell PSS/RSS, idle CPU fraction, KDE Plasma 6/KWin guest acceptance, Qt launch integration, extended-operation leak sampling, and screen-reader/announcement behavior. This change touches no accessibility, announcement or visual path; there is no screen-reader behavior to claim.
 - The change removes work (one whole-mapping copy on rejection) and adds one `len()` call per accepted call. It does not trade stability, security, accessibility or approved visuals for a minor gain: rejection semantics and error text are unchanged, valid input is unaffected, and the guard itself fails closed.
-- Ranked next steps requiring runtime measurement: (1) sample the real Classic shell on Mint to establish PSS/CPU baseline before any consolidation of the duplicate validators; (2) count actual URI-gate call frequency in a host trace before caching the normalized allowlist; (3) profile `ScreenTopologyModel.history` read frequency before adding a cache. Suggested sampler for the owner on Linux: `python tools/measure-memory.sh <shell-pid> 60 1 sample.csv` (script exists in the repo; **NOT_RUN** here).
+- Ranked next steps requiring runtime measurement: (1) sample the real Classic shell on KDE Plasma 6/KWin to establish PSS/CPU baseline before any consolidation of the duplicate validators; (2) count actual URI-gate call frequency in a host trace before caching the normalized allowlist; (3) profile `ScreenTopologyModel.history` read frequency before adding a cache. Suggested sampler for the owner on Linux: `python tools/measure-memory.sh <shell-pid> 60 1 sample.csv` (script exists in the repo; **NOT_RUN** here).

@@ -12,7 +12,7 @@ Follow [MASTER_OWNER_DIRECTIVE.md](MASTER_OWNER_DIRECTIVE.md). Aspirational incr
 - Test cold/warm launch and memory growth after repeated app opening, theme switching, and monitor changes.
 
 ## Required matrix
-- Native Plasma 6 reference guest and selected supported base, Wayland and X11 where applicable; Linux Mint remains the legacy comparison baseline.
+- Native KDE Plasma 6/KWin reference guest and selected supported base, Wayland and X11 where applicable.
 - Low-end integrated graphics and a representative modern system.
 - 1080p and HiDPI, single and multi-monitor, light and dark.
 - Keyboard-only navigation, screen reader where supported, high contrast, reduced motion.
@@ -24,12 +24,12 @@ Record commit SHA, hardware, distro/kernel, graphics driver, compositor, command
 ## PR acceptance
 Unit and integration tests green, no unexplained performance regression, original asset licensing checked, docs current, and user-visible visuals reviewed. Keep a PR draft only until exact-SHA evidence and independent review exist; then promote eligible routine engineering work and authorized bounded GUI refinements within the current integration cycle.
 
-## Draft PR lifecycle and integration authority (issue #132)
-- A draft PR is a temporary working state, not a permanent holding area. Once its exact head SHA has passed every applicable check and its dependencies/conflicts are verified, promote it to ready-for-review.
+## Pull-request and integration authority
+- Do not create draft or progress-only PRs. Keep incomplete work in the persistent queue and its owned branch. Open one coherent PR only after exact-head checks, dependency/conflict review, independent review and applicable checks pass, and the owner authorizes opening it.
 - Green CI alone is never authorization to merge. Before any integration, verify: exact SHA tested equals SHA merged; all required checks passed; no unresolved dependencies or conflicts; regression/integration/security/performance checks completed; no protected visual change without owner approval; correct target branch and sequence; all requirements applicable to the target and scope satisfied. Final release requirements apply to public releases, not routine independently verified development integration. Follow the owner-approved trunk transition gates in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md).
 - Independently verified engineering changes and authorized bounded GUI refinements may be integrated incrementally through the respective integration branch during migration and protected main after the Plasma baseline gates pass, with regression tests after each step. Preserve history; never force-push shared branches or bypass protections.
 - Post-merge regression is mandatory **after** the merge; it is not a pre-merge gate. Keep pre-merge verification intact and do not create a circular rule requiring a post-merge result before an eligible merge.
-- Maximum eight subagents plus Hermes, not a quota; throttle lower when necessary. Finish already active assignments without new launches above cap. Use isolated worktrees, explicit ownership and independent review; serialize expensive VM/build jobs as needed.
+- Maximum eight Canopy subagents plus Hermes, not a quota; throttle lower when necessary. Finish already active assignments without new launches above cap. Use isolated worktrees, explicit ownership and independent review; serialize expensive VM/build jobs as needed.
 - Named owner holds on #279, #151 and #278 remain binding; general integration authorization does not waive them.
 - Legacy standalone Qt release holds remain binding. Native Plasma baseline transition requires actual guest acceptance and applicable owner visual approval under the ADR. Main is a development trunk after transition; public releases require separate explicit owner authorization and all release gates.
 - Do not stop independent engineering work because another task is awaiting approval.
@@ -56,7 +56,7 @@ See [Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md).
 ## Multi-angle reliability review (initial 99 gates)
 
 Use the [99-angle reliability matrix](RELIABILITY_99_GATE_AUDIT.md) for
-cross-functional acceptance. It identifies real Linux Mint/compositor work,
+cross-functional acceptance. It identifies real Linux Plasma 6/compositor work,
 power-failure recovery, QML trust boundaries, app lifecycle management,
 optical visual signoff, accessibility, 5-minute resources, and packaging
 as separate test gates. The matrix is intentionally not a percent-complete

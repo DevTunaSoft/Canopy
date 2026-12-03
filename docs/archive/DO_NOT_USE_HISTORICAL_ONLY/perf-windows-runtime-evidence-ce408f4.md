@@ -1,8 +1,12 @@
+> **ARCHIVED — HISTORICAL ONLY — DO NOT USE FOR CURRENT ENGINEERING.** This document preserves a point-in-time research or measurement record containing obsolete target assumptions or schemas. It is retained for historical traceability only. Do not use it as current implementation, architecture, test, packaging, compatibility, acceptance, deployment, or agent-assignment guidance. The active desktop target is KDE Plasma 6/KWin with Qt 6/KF6. See [archive policy](README.md).
+
+---
+
 # Classic Qt compiled preview — Windows-runtime performance evidence
 
 **Classification: SYNTHETIC / WINDOWS-RUNTIME. NOT MINT VERIFIED.**
 This is a Windows host running an `offscreen` Qt platform build. It is not
-Linux Mint evidence, not a 5-minute PSS idle run, not a real-desktop/GPU run,
+the superseded desktop environment evidence, not a 5-minute PSS idle run, not a real-desktop/GPU run,
 and not release acceptance. No visual asset was changed and nothing was merged.
 
 **Read every number below as SYNTHETIC.** The 15 s CPU/working-set activity
@@ -78,7 +82,7 @@ rather than averaged into a single "win".
 ## Results (SYNTHETIC Windows-host samples; no real-desktop claim)
 
 All rows are SYNTHETIC host observations on the pinned `offscreen` binary, not
-estimates of real Mint behaviour and not target attainment. The idle CPU and
+estimates of real the superseded desktop environment behaviour and not target attainment. The idle CPU and
 active-window rows are a 20 ms activity proxy, not measured wakeups (**NOT_RUN**).
 
 | Metric | Pass A | Pass B (results JSON) |
@@ -124,11 +128,11 @@ mutated-source RED case. This gate is deterministic and has **no timing
 threshold**, so it cannot flake on the noisy host; it guards the static timer
 mechanism seen alongside the SYNTHETIC activity-proxy profile. It does not
 measure wakeups (**NOT_RUN**), GPU (**NOT_RUN**) or real five-minute PSS
-(**NOT_RUN**), is not a Mint gate and does not grant release approval.
+(**NOT_RUN**), is not a the superseded desktop environment gate and does not grant release approval.
 
 ## Exclusions / unmeasured surfaces
 
-- **NOT_RUN**: Linux Mint guest, Xvfb/real desktop, real five-minute PSS and
+- **NOT_RUN**: the superseded desktop environment guest, Xvfb/real desktop, real five-minute PSS and
   idle target, `/proc/smaps_rollup`, CI-on-guest acceptance and visual approval.
 - **NOT_RUN**: GPU/compositor path (offscreen software raster only).
 - **NOT_RUN**: true scheduler wakeups and frame-rate measurement; a 20 ms CPU

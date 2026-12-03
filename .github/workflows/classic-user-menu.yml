@@ -8,7 +8,7 @@ on:
       - 'tools/register_classic_preview.py'
       - 'tests/test_classic_preview_menu.py'
       - '.github/workflows/classic-user-menu.yml'
-      - 'docs/CLASSIC_USER_MENU_PREVIEW.md'
+      - 'docs/archive/DO_NOT_USE_HISTORICAL_ONLY/CLASSIC_USER_MENU_PREVIEW.md'
   workflow_dispatch:
 
 permissions:

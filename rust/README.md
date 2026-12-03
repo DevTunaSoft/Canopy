@@ -114,13 +114,15 @@ The Python modules are the source of truth, not the C++ implementation:
   literals and 20,000 lexical containment pairs, with zero mismatches. That
   harness used Python and is intentionally not committed; the committed matrix
   and corpus keep the contract honest without Python in CI.
-* `canopy-contracts` replays the Python unit tests one-for-one (24 focus, 18
-  pinned, 19 indicator tests) and adds differential matrices whose expected
-  column was produced by running the Python modules themselves over generated
-  input: 3,000 focus scenarios (2,623 accepted traces, 377 refusals), 3,000 pin
-  batches and 3,000 event batches — 9,000 rows, zero mismatches. The fixtures are
-  committed (`canopy-contracts/tests/vectors/*.tsv`), so CI proves parity
-  without Python.
+* `canopy-contracts` accounts for all 63 Python unit-test methods in `tests/`,
+  as 61 Rust test functions: two Python purity tests map onto `tests/purity.rs`
+  and a handful of type-level refusals have no runtime counterpart (see below),
+  while the Rust side adds tests for the declared bounds. It also carries
+  differential matrices whose expected column was produced by running the Python
+  modules themselves over generated input: 3,000 focus scenarios (2,623
+  accepted traces, 377 refusals), 3,000 pin batches and 3,000 event batches —
+  9,000 rows, zero mismatches. The fixtures are committed
+  (`canopy-contracts/tests/vectors/*.tsv`), so CI proves parity without Python.
 * Its no-panic corpora add 2,500 generated inputs per module (7,500 total) and
   assert invariants on every answer, not just that it returned.
 

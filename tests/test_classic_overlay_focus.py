@@ -31,7 +31,7 @@ ESCAPE_ORDER = (
 # Numeric rank used by the QML stack. Menu is a Popup and quick controls are
 # host-registered, so they are not declared in the three owned files, but the
 # owned files must rank around them consistently.
-FIXED_RANKS = {"menu": 0, "quick controls": 3}
+FIXED_RANKS = {"menu": 1, "quick controls": 3}
 
 OVERLAYS = {
     "LauncherOverlay.qml": {
@@ -140,7 +140,7 @@ class EscapePrecedenceTests(OverlaySources):
         ranks = {"launcher": 2, "settings": 4, "notifications": 5}
         ranks.update(FIXED_RANKS)
         ordered = [ranks[name] for name in ESCAPE_ORDER]
-        self.assertEqual(ordered, [0, 2, 3, 4, 5])
+        self.assertEqual(ordered, [1, 2, 3, 4, 5])
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
                 self.assertEqual(ranks[spec["id"]], spec["rank"])

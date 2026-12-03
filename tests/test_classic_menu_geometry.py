@@ -259,7 +259,7 @@ class MenuAnchoringWiring(unittest.TestCase):
 
     def test_every_menu_item_and_enabled_state_is_preserved(self):
         self.assertEqual(POPUPS.count("PremiumMenuItem {"), 15)
-        self.assertEqual(POPUPS.count("MenuSeparator {}"), 4)
+        self.assertEqual(POPUPS.count("MenuRule {}"), 4)
         for name in ACTION_OBJECT_NAMES:
             with self.subTest(objectName=name):
                 self.assertIn('objectName: "%s"' % name, POPUPS)

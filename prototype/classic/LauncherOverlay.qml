@@ -196,19 +196,268 @@ FocusScope {
         return canopySystemLaunchEnabled && canopySystemLauncher.canLaunch(name)
     }
 
+    // ---- Explicit overlay focus stack ------------------------------------
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
+    readonly property string overlayId: "launcher"
+    readonly property int escapePrecedence: 2
+    property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
+
+    Theme { id: focusTheme }
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property int priority: 99
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function closeUnownedOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick !== launcher && quick.opened === true
+                && typeof quick.closeControls === "function")
+            quick.closeControls()
+        closeShellMenus()
+    }
+
+    function watchSiblingOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (!quick || siblingWatchConnected)
+            return
+        siblingWatchConnected = true
+        quick.openedChanged.connect(function() {
+            if (quick.opened && launcher.opened)
+                launcher.dismissLauncher()
+        })
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== launcher && item.visible === true && item.enabled === true
+                && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(launcher, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            launcher.forceActiveFocus()
+    }
+
+    function focusCycle(step) {
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                launcher.dismissLauncher()
+            }
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.owner = overlayId
+            stack.priority = escapePrecedence
+        }
+        closeUnownedOverlays()
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        watchSiblingOverlays()
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
+            }
+        }
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true)
+            previousFocusItem.forceActiveFocus()
+        previousFocusItem = null
+    }
+
+    function topmostOverlay() {
+        var best = ""
+        var bestPriority = 1000
+        var stack = overlayStack()
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
+    }
+
+    function closeTopmostOverlay() {
+        if (closeShellMenus())
+            return true
+        var top = topmostOverlay()
+        if (top === overlayId) {
+            launcher.dismissLauncher()
+            return true
+        }
+        if (top === "quick_controls") {
+            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+            if (quick && typeof quick.closeControls === "function") {
+                quick.closeControls()
+                return true
+            }
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        if (launcher.opened) {
+            launcher.dismissLauncher()
+            return true
+        }
+        return false
+    }
+
     visible: opened
     focus: opened
-    Keys.onEscapePressed: closeLauncher()
+    Keys.onEscapePressed: launcher.closeLauncher()
+    Keys.onTabPressed: function(event) {
+        launcher.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        launcher.focusCyclePrevious()
+        event.accepted = true
+    }
 
     function openLauncher() {
         searchField.text = ""
         selectionMessage = ""
-        opened = true
-        searchField.forceActiveFocus()
+        launcher.claimOverlayFocus()
     }
     function closeLauncher() {
+        return launcher.closeTopmostOverlay()
+    }
+    function dismissLauncher() {
         opened = false
         searchField.text = ""
+        launcher.releaseOverlayFocus()
     }
     function toggleLauncher() {
         if (opened) closeLauncher()
@@ -274,16 +523,25 @@ FocusScope {
             font.pixelSize: 15
             color: "#263a4f"
             selectByMouse: true
+            activeFocusOnTab: true
             Accessible.name: "Search available preview applications"
             Accessible.description: launcher.resultCountText +
                 ". Use Up and Down to select, Enter to open"
             background: Rectangle {
                 radius: 12
                 color: "#ffffff"
-                border.width: 1
-                border.color: searchField.activeFocus ? "#5c8fb8" : "#cad7e2"
+                border.width: searchField.activeFocus ? 2 : 1
+                border.color: searchField.activeFocus ? focusTheme.accent : "#cad7e2"
             }
             Keys.onEscapePressed: launcher.closeLauncher()
+            Keys.onTabPressed: function(event) {
+                launcher.focusCycleNext()
+                event.accepted = true
+            }
+            Keys.onBacktabPressed: function(event) {
+                launcher.focusCyclePrevious()
+                event.accepted = true
+            }
             Keys.onDownPressed: {
                 if (grid.count > 0) {
                     grid.currentIndex = 0
@@ -313,6 +571,14 @@ FocusScope {
             anchors.bottomMargin: 6
             clip: true
             activeFocusOnTab: true
+            Rectangle {
+                objectName: "canopyLauncherGridFocusRing"
+                anchors.fill: parent
+                color: "transparent"
+                radius: 10
+                border.width: grid.activeFocus ? 2 : 0
+                border.color: focusTheme.accent
+            }
             Accessible.name: "Application results"
             Accessible.description: launcher.resultCountText
             readonly property var metrics: launcher.gridMetrics(
@@ -360,6 +626,7 @@ FocusScope {
                         y: row * grid.cellHeight
                         padding: 0
                         hoverEnabled: true
+                        activeFocusOnTab: true
                         Accessible.name: "Select " + modelData.title
                         Accessible.description: launcher.isInstalled(modelData.title)
                                 ? "Launches with the system application bridge"
@@ -367,6 +634,14 @@ FocusScope {
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
                         onClicked: launcher.choose(modelData.title)
+                        Keys.onTabPressed: function(event) {
+                            launcher.focusCycleNext()
+                            event.accepted = true
+                        }
+                        Keys.onBacktabPressed: function(event) {
+                            launcher.focusCyclePrevious()
+                            event.accepted = true
+                        }
                         background: Rectangle {
                             anchors.margins: 4
                             radius: 15
@@ -379,7 +654,7 @@ FocusScope {
                             border.width: appButton.activeFocus ||
                                           (grid.activeFocus && grid.currentIndex === appButton.index)
                                           ? 2 : 0
-                            border.color: "#5687b3"
+                            border.color: focusTheme.accent
                         }
                         contentItem: Column {
                             anchors.centerIn: parent
@@ -449,7 +724,14 @@ FocusScope {
                 else
                     currentIndex = Math.max(0, currentIndex - grid.columns)
             }
-            Keys.onBacktabPressed: searchField.forceActiveFocus()
+            Keys.onTabPressed: function(event) {
+                launcher.focusCycleNext()
+                event.accepted = true
+            }
+            Keys.onBacktabPressed: function(event) {
+                launcher.focusCyclePrevious()
+                event.accepted = true
+            }
         }
         // Static, single-line discoverability strip. Reuses the status colour
         // and the existing middle-dot separator; no timer, effect or artwork.

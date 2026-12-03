@@ -106,11 +106,19 @@ class LauncherGridSourceTests(unittest.TestCase):
 
     def test_notification_status_line_is_rendered_once(self):
         text = read(NOTIFICATIONS)
+        # One disclosure owns the unavailable sentence, and one state line is
+        # visible per state, so no two sentences can say the same thing at once.
         self.assertEqual(text.count("text: notificationCenter.emptyMessage()"), 1)
-        self.assertIn("visible: notificationCenter.emptyMessage() === \"\"", text)
-        self.assertIn("text: \"Host-reported events only; no local notification "
-                      "generation\"", text)
-        self.assertEqual(text.count("No notifications reported by the host"), 1)
+        self.assertIn("visible: text !== \"\"", text)
+        self.assertEqual(text.count("canopyNotificationEmptyStateLine"), 1)
+        self.assertEqual(
+            text.count("visible: notificationCenter.notificationState === \"empty\""), 1)
+        self.assertIn(
+            "visible: notificationCenter.notificationState !== \"empty\"", text)
+        # The three state sentences are declared once each, by the model,
+        # never duplicated as literals in the layout.
+        self.assertEqual(text.count("No notifications — Classic has no notification "
+                                    "service connected yet"), 1)
 
 
 PROBE = r"""

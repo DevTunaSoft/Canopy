@@ -1235,6 +1235,15 @@ class CrashWindowTestCase(InstallerCase):
         self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
         report = recover(str(self.journal()))
         self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
+    def test_a_publish_record_with_a_null_tree_digest_is_refused(self):
+        self.write_pack()
+        document = self.write_state(state="commit", publish=True)
+        document["tree_digest"] = None
+        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        report = recover(str(self.journal()))
+        self.assertRecoveryRefused(report, InstallFailure.JOURNAL_MALFORMED)
+        self.assertInstalledTree()
+
 
     def test_a_publish_record_with_a_malformed_digest_is_refused(self):
         self.write_pack()

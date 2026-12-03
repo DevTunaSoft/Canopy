@@ -1,4 +1,5 @@
 #include "RoundedDockIconProvider.h"
+#include "FileManagerBackend.h"
 #include "SystemAppLauncher.h"
 #include "WindowActivationState.h"
 #include "LauncherModel.h"
@@ -2232,6 +2233,11 @@ int main(int argc, char *argv[]) {
     // geometry and screenshot contracts are unchanged when the flag is absent.
     const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));
     SystemAppLauncher systemLauncher(enableSystemApps);
+    // Ordered fallback probe for a real file-manager backend. It covers the
+    // sessions where the GIO desktop-entry allowlist resolves nothing (Plasma 6
+    // Dolphin) without inventing availability: it starts no process while
+    // probing and is opt-in with the same flag as the GIO bridge.
+    FileManagerBackend fileManagerBackend(enableSystemApps);
     WindowActivationState activationState;
     SettingsPreferencesBridge settingsPreferences;
     // QML animation durations read this one policy object. It is declared
@@ -2670,6 +2676,8 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopySystemLaunchEnabled"), enableSystemApps);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLauncher"), &systemLauncher);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsPreferences"), &settingsPreferences);
     // Non-visual policy for QML animation durations; no visual input changes.

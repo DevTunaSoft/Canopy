@@ -33,6 +33,9 @@ MERGED_SHA256 = {
     "canopy_features/quick_controls/native_display_contract.py":
         "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
     "prototype/classic/main.cpp":
+        # Pin refreshed for disjoint Files backend wiring: one context property
+        # is registered next to canopySystemLauncher. No display-response or
+        # geometry behavior changed.
         # CLI validation guard added in a disjoint nonvisual change; no
         # display-response, QML or approved-art behavior changed.
         # Test-only pin sync for the disjoint native host-event wiring: main.cpp
@@ -40,7 +43,7 @@ MERGED_SHA256 = {
         # changed in this PR.
         # Single-instance guard (#825): main.cpp declares the lock before the
         # QML engine; no display, QML, dock geometry or art bytes changed.
-        "e46c99cb6b8565416974f5d59f634f1c9436c0d03386ff7ed9d52ec2e209b1d1",
+        "3bc079333da31e9d7aacd35dd78e5dac0496d0bd244017c434571c7ba506219d",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

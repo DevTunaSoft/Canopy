@@ -712,6 +712,14 @@ URI_LAUNCH_PATTERNS = (
 REVIEWED_LAUNCH_SITES = {
     ("SystemAppLauncher.cpp", "g_app_info_launch("): 1,       # app launch, nullptr file list
     ("SystemAppLauncher.cpp", "g_app_info_launch_uris("): 1,  # URI launch, gated first
+    # FileManagerBackend.cpp: the ordered file-manager probe. "QProcess" is one
+    # include plus one detached spawn of an absolute program resolved from the
+    # fixed nine-name allowlist; the argument list is empty except xdg-open's
+    # own home directory. No shell, no caller string, no URI, no path from QML.
+    ("FileManagerBackend.cpp", "QProcess"): 2,
+    ("FileManagerBackend.cpp", "startDetached("): 1,
+    # Allowlist entry only (the reason text is composed from the same table).
+    ("FileManagerBackend.cpp", "xdg-open"): 1,
 }
 
 

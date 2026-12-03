@@ -1,0 +1,150 @@
+name: Pins
+
+# Runs the two pin checks on every PR to the integration trunk, so a stale pin
+# or a pin computed with the wrong function fails the pull request instead of
+# waiting for someone to remember to run the tools.
+#
+# Fail closed: if either tool is absent the job fails. A skipped pin check that
+# reports green is worse than no check at all.
+#
+# Do not add a `paths:` filter. A required check that a filter skips is
+# reported as skipped, and GitHub counts a skipped required check as success.
+
+on:
+  pull_request:
+    branches: [integration/canopy-plasma6-20261127]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keyed by workflow and ref: a new push to the same PR cancels the superseded
+# run instead of queueing a result nobody will read.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pins:
+    name: Pin audit and pin-kind contract
+    runs-on: ubuntu-latest
+    # Hang guard, not the expected time. Measured at 1d5b21d1: audit 8 s,
+    # contract 15 s, checkout well under a minute - about 25 s of checks total.
+    timeout-minutes: 3
+    steps:
+      - name: Check out with history for the git blob pins
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The audit and the contract both read committed bytes as git blobs
+          # (HEAD:<path>), and any history-dependent check needs a real
+          # merge-base; a depth-1 clone would be a fragile base for those.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          # No dependency cache: both checks are stdlib-only.
+          python-version: '3.12'
+
+      - name: Require both pin tools (fail closed)
+        run: |
+          set -uo pipefail
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          missing=0
+          for tool in tools/qa/pin_audit.py tests/test_c100_pin_kind_contract.py; do
+            if [ -f "$tool" ]; then
+              echo "present: $tool"
+            else
+              echo "::error file=$tool,title=Pin tool missing::$tool is not present at this commit; the pin checks cannot run, so this job fails instead of passing an unrun check"
+              printf -- '- **MISSING**: `%s`\n' "$tool" >> "$summary"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            printf -- '- **Result: FAIL** (fail closed: a missing pin tool is never a pass)\n' >> "$summary"
+            exit 1
+          fi
+          echo "Both pin tools present; running them."
+
+      - name: Run pin audit (check mode)
+        if: ${{ !cancelled() }}
+        run: |
+          set -uo pipefail
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          if [ ! -f tools/qa/pin_audit.py ]; then
+            echo "::error file=tools/qa/pin_audit.py,title=Pin audit missing::tools/qa/pin_audit.py is missing; refusing to skip this check and report green"
+            printf '### pin_audit.py check: NOT RUN (tool missing) - FAIL\n\n' >> "$summary"
+            exit 1
+          fi
+
+          status=0
+          python tools/qa/pin_audit.py check 2>&1 | tee pin-audit.log || status=$?
+          stale=$(grep -c '^  STALE ' pin-audit.log || true)
+          totals=$(grep -E '^[0-9]+ pin\(s\): ' pin-audit.log | head -n 1 || true)
+
+          if [ "$status" -eq 0 ]; then
+            printf '### pin_audit.py check: PASS (exit 0, %s stale)\n\n' "$stale" >> "$summary"
+          else
+            printf '### pin_audit.py check: FAIL (exit %s, %s stale)\n\n' "$status" "$stale" >> "$summary"
+          fi
+          if [ -n "$totals" ]; then
+            printf '%s\n\n' "$totals" >> "$summary"
+          fi
+
+          if [ "$stale" -gt 0 ]; then
+            {
+              printf 'Stale pins - recorded value versus the value the owning function computes:\n\n'
+              printf '```text\n'
+              grep -A3 '^  STALE ' pin-audit.log | grep -v '^--$'
+              printf '```\n\n'
+            } >> "$summary"
+          fi
+
+          if [ "$status" -gt 1 ]; then
+            {
+              printf 'The audit could not evaluate every pin (exit %s):\n\n' "$status"
+              printf '```text\n'
+              sed -n '/^FAIL CLOSED/,$p' pin-audit.log | head -n 30
+              printf '```\n\n'
+            } >> "$summary"
+          fi
+
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Pin audit failed::pin_audit.py check exited $status; stale pins are listed in the job summary"
+            exit "$status"
+          fi
+
+      - name: Run pin-kind contract test
+        if: ${{ !cancelled() }}
+        run: |
+          set -uo pipefail
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          if [ ! -f tests/test_c100_pin_kind_contract.py ]; then
+            echo "::error file=tests/test_c100_pin_kind_contract.py,title=Pin-kind contract missing::tests/test_c100_pin_kind_contract.py is missing; refusing to skip this check and report green"
+            printf '### Pin-kind contract: NOT RUN (test missing) - FAIL\n\n' >> "$summary"
+            exit 1
+          fi
+
+          status=0
+          python -m unittest tests.test_c100_pin_kind_contract -v 2>&1 | tee pin-kind-contract.log || status=$?
+          ran=$(grep -oE 'Ran [0-9]+ tests?' pin-kind-contract.log | tail -n 1 || true)
+
+          if [ "$status" -eq 0 ]; then
+            printf '### Pin-kind contract: PASS (%s)\n\n' "${ran:-all tests passed}" >> "$summary"
+          else
+            printf '### Pin-kind contract: FAIL (exit %s)\n\n' "$status" >> "$summary"
+            {
+              printf 'Pins computed with the wrong function or holding a wrong value:\n\n'
+              printf '```text\n'
+              grep -A6 'PIN_KIND_CONTRACT_FAILURE' pin-kind-contract.log | grep -v '^--$' | head -n 80
+              grep -E '^(FAIL|ERROR): ' pin-kind-contract.log | head -n 20
+              tail -n 3 pin-kind-contract.log
+              printf '```\n\n'
+            } >> "$summary"
+          fi
+
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=Pin-kind contract failed::tests.test_c100_pin_kind_contract failed; the failing pins are listed in the job summary"
+            exit 1
+          fi

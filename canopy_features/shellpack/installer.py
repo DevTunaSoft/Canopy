@@ -30,23 +30,48 @@ Invariants
   filesystem read is bounded; symlinks are refused with ``lstat`` and never
   followed; every path is derived from a declared input.
 
-Known failure window
---------------------
+The publish record
+------------------
 The journal and the install root are two different filesystem objects, so no
-single atomic step can cover both. The gap is between the ``rename`` that
-publishes the tree and the journal write that records ``COMMITTED``. A crash
-there leaves a complete install with a journal that still says ``COMMIT``;
-the next run resolves it by re-running ``verify`` (a decision on observed
-state) and refuses if the tree no longer matches. That refusal is safe, but it
-strands an install whose journal can no longer attest it: rollback will also
-refuse the changed file rather than delete it.
+single atomic step can cover both. The ``COMMIT`` record is therefore written
+*and fsynced* before the rename, and it names the exact tree the rename is
+about to publish (``tree_digest``: a canonical digest of every manifest-owned
+path, its kind, permission bits, size and content digest). A crash at any
+point then leaves an unambiguous state, and the next run resolves it by
+comparing the tree on disk with the recorded digest:
 
-A narrower window sits between the last verification of the staged bytes and
-the rename itself. A writer with the same privileges as the installer could
-change a staged byte in that interval; the post-commit verification detects
-it and the call refuses with ``POST_INSTALL_VERIFY_FAILED``, but the tree was
-already published, so the guarantee there is detection, not prevention. Both
-windows are reported, never papered over.
+* tree at ``install_root`` matches the record: the rename happened; the
+  journal is advanced to ``COMMITTED`` and the install stands (``RECOVERED``);
+* staged tree at ``staging_root`` matches the record: the rename never
+  happened; the tree is published and the journal advanced (``RESUMED``);
+* neither matches: the tree changed between the record and the publish, and
+  the run refuses with ``TREE_CHANGED_BEFORE_PUBLISH`` instead of guessing.
+
+Durability ordering
+-------------------
+``_record_publish`` writes the ``COMMIT`` record, fsyncs the journal file,
+fsyncs the journal's directory and the staging root's directory, and only then
+does the caller rename. On POSIX that makes the record on disk before the tree
+can be visible; on Windows a directory has no handle to fsync and the
+directory step is a documented no-op (the file fsync still happens).
+
+Remaining window
+----------------
+A writer with the same privileges as the installer can still change a staged
+byte after the last verification and before the rename. That window is not
+prevented, but it is no longer ambiguous: the post-rename verification and any
+later run both compare against the recorded digest and refuse with
+``TREE_CHANGED_BEFORE_PUBLISH`` (or ``POST_INSTALL_VERIFY_FAILED`` at the
+moment of publication).
+
+Recovery
+--------
+``recover(journal_path)`` (command line: ``python -m
+canopy_features.shellpack.installer --recover <journal>``) reports the state
+it found and either advances a publish record, publishes a verified staged
+tree, discards an unstarted staging tree, or completes a removal. It refuses
+to act on a journal whose roots are not siblings of the journal itself, and
+it is safe to run twice: a settled journal reports ``NOTHING_TO_DO``.
 """
 
 from __future__ import annotations
@@ -89,8 +114,11 @@ __all__ = [
     "JournalState",
     "Outcome",
     "ProvenanceDecision",
+    "RecoveryReport",
     "install",
+    "main",
     "read_journal",
+    "recover",
     "rollback",
     "JOURNAL_VERSION",
     "MAX_JOURNAL_BYTES",
@@ -98,7 +126,8 @@ __all__ = [
 ]
 
 #: Format version of the journal document. A different value is refused.
-JOURNAL_VERSION = 1
+#: Version 2 adds ``tree_digest``: the exact tree the publish record describes.
+JOURNAL_VERSION = 2
 #: Largest accepted journal document. 256 manifest files plus their applied
 #: paths stay well inside this bound; anything larger is refused unread.
 MAX_JOURNAL_BYTES = 262_144
@@ -111,6 +140,7 @@ _CHUNK = 65_536
 _MAX_ROOT_CHARS = 4_096
 _O_BINARY = getattr(os, "O_BINARY", 0)
 _DRIVE_ROOT = re.compile(r"[A-Za-z]:/\Z", re.ASCII)
+_HEX64 = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _JOURNAL_SUFFIX = ".journal"
 _STAGING_SUFFIX = ".staging"
 _PARTIAL_SUFFIX = ".partial"
@@ -129,6 +159,7 @@ _JOURNAL_KEYS = frozenset({
     "applied",
     "pending",
     "pending_kind",
+    "tree_digest",
     "manifest",
 })
 
@@ -164,7 +195,10 @@ class InstallFailure(str, Enum):
     RENAME_CROSS_FILESYSTEM = "RENAME_CROSS_FILESYSTEM"
     RENAME_FAILED = "RENAME_FAILED"
     POST_INSTALL_VERIFY_FAILED = "POST_INSTALL_VERIFY_FAILED"
+    TREE_CHANGED_BEFORE_PUBLISH = "TREE_CHANGED_BEFORE_PUBLISH"
+    PUBLISH_STATE_AMBIGUOUS = "PUBLISH_STATE_AMBIGUOUS"
     INSTALLED_TREE_MODIFIED = "INSTALLED_TREE_MODIFIED"
+    RECOVER_LAYOUT_UNSUPPORTED = "RECOVER_LAYOUT_UNSUPPORTED"
     JOURNAL_MISSING = "JOURNAL_MISSING"
     JOURNAL_UNREADABLE = "JOURNAL_UNREADABLE"
     JOURNAL_TOO_LARGE = "JOURNAL_TOO_LARGE"
@@ -271,7 +305,13 @@ class InstallResult:
 
 @dataclass(frozen=True)
 class Journal:
-    """The bounded, atomic record of one install attempt."""
+    """The bounded, atomic record of one install attempt.
+
+    ``tree_digest`` is the canonical digest of the tree the ``COMMIT`` record
+    describes. It is set before the rename and retained afterwards, so a run
+    that finds a published or staged tree can decide "is this the tree the
+    record is about" from bytes instead of from ordering assumptions.
+    """
 
     pack_id: str
     version: str
@@ -285,6 +325,7 @@ class Journal:
     applied: Tuple[str, ...]
     pending: Optional[str]
     pending_kind: Optional[str]
+    tree_digest: Optional[str]
     manifest: Manifest
 
     @property
@@ -296,6 +337,24 @@ class Journal:
             if self.pending not in paths:
                 paths.append(self.pending)
         return tuple(paths)
+
+
+@dataclass(frozen=True)
+class RecoveryReport:
+    """What ``recover`` found and what it did, bounded and printable."""
+
+    ok: bool
+    outcome: Outcome
+    message: str
+    journal_path: str
+    state_found: Optional[JournalState] = None
+    failure: Optional[InstallFailure] = None
+    reason: Optional[RefusalReason] = None
+    pack_id: str = ""
+    version: str = ""
+    install_root: str = ""
+    applied: Tuple[str, ...] = ()
+    kept: Tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -504,19 +563,46 @@ def _device_of(path: str) -> int:
     return st.st_dev
 
 
-def _fsync_directory(path: str) -> None:
-    """Best-effort directory durability; Windows has no directory handle."""
+def _fsync_directory(path: str, *, strict: bool = False) -> None:
+    """Flush a directory entry; a no-op where the host has no directory handle.
+
+    ``strict`` makes a POSIX host treat an unflushable directory as an error,
+    because the durability claim in :func:`_record_publish` depends on it. On
+    Windows there is no portable directory handle, so the step stays a
+    documented no-op there even when strict.
+    """
 
     if os.name == "nt":
         return
     try:
         fd = os.open(path, os.O_RDONLY)
-    except OSError:
+    except OSError as exc:
+        if strict:
+            raise _os_refusal(exc, path)
         return
     try:
         os.fsync(fd)
-    except OSError:
-        pass
+    except OSError as exc:
+        if strict:
+            raise _os_refusal(exc, path)
+    finally:
+        os.close(fd)
+
+
+def _fsync_file(path: str) -> None:
+    """Flush an already written file by name; a failure refuses the publish.
+
+    Opened for writing because Windows cannot flush a read-only handle.
+    """
+
+    try:
+        fd = os.open(path, os.O_WRONLY | _O_BINARY)
+    except OSError as exc:
+        raise _os_refusal(exc, path)
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        raise _os_refusal(exc, path)
     finally:
         os.close(fd)
 
@@ -742,6 +828,54 @@ def _tree_facts(
     return facts
 
 
+def _published_paths(manifest: Manifest) -> frozenset:
+    """Every path the publish creates: manifest files and their ancestors."""
+
+    owned = set()
+    for item in manifest.files:
+        owned.add(item.path)
+        parts = item.path.split("/")
+        for index in range(1, len(parts)):
+            owned.add("/".join(parts[:index]))
+    return frozenset(owned)
+
+
+def _tree_digest(facts: Sequence[EntryFact], manifest: Manifest) -> str:
+    """Canonical digest of the tree the manifest publishes.
+
+    One NUL-delimited line per entry, sorted by path: path, kind, permission
+    bits, size and content digest. A directory the manifest does not own is
+    excluded because the loader tolerates one (it may hold foreign files), but
+    every *file* is included: an unowned file was refused by verification and
+    must keep changing the digest, so a tree with one can never match a record
+    that was taken before it appeared.
+    """
+
+    owned = _published_paths(manifest)
+    digest = hashlib.sha256()
+    for fact in sorted(facts, key=lambda item: item.path):
+        if fact.kind is EntryKind.DIRECTORY and fact.path not in owned:
+            continue
+        digest.update(
+            ("%s\0%s\0%04o\0%d\0%s\n" % (
+                fact.path,
+                fact.kind.value,
+                (fact.mode or 0) & 0o7777,
+                fact.size or 0,
+                fact.sha256 or "",
+            )).encode("utf-8")
+        )
+    return digest.hexdigest()
+
+
+def _observed_digest(root: str, manifest: Manifest, *, mode_enforced: bool) -> str:
+    """Digest one tree exactly the way the publish record will name it."""
+
+    return _tree_digest(
+        _tree_facts(root, manifest, mode_enforced=mode_enforced), manifest
+    )
+
+
 def _probe_modes(directory: str, name: str) -> bool:
     """Ask the host whether an explicit 0o600 survives as 0o600."""
 
@@ -810,6 +944,7 @@ def _journal_document(journal: Journal) -> Dict[str, Any]:
         "applied": list(journal.applied),
         "pending": journal.pending,
         "pending_kind": journal.pending_kind,
+        "tree_digest": journal.tree_digest,
         "manifest": _manifest_document(journal.manifest),
     }
 
@@ -857,6 +992,21 @@ def _write_journal(path: str, journal: Journal) -> None:
     os.close(fd)
     _replace_path(temporary, path)
     _fsync_directory(_parent_of(path))
+
+
+def _record_publish(journal_path: str, journal: Journal, staging_root: str) -> None:
+    """Make the publish record durable *before* the tree can become visible.
+
+    The record names the exact tree the next rename publishes. The order is
+    the guarantee: journal bytes, journal file fsync, journal directory fsync,
+    staging directory fsync, and only then (in the caller) the rename. A crash
+    after any of these leaves a record whose digest resolves the next run.
+    """
+
+    _write_journal(journal_path, journal)
+    _fsync_file(journal_path)
+    _fsync_directory(_parent_of(journal_path), strict=True)
+    _fsync_directory(_parent_of(staging_root), strict=True)
 
 
 def _read_journal(path: str) -> Optional[Journal]:
@@ -960,6 +1110,19 @@ def _parse_journal(raw: bytes, path: str) -> Journal:
             "journal at %s records a pending kind without a path" % path,
         )
 
+    tree_digest = document["tree_digest"]
+    if tree_digest is not None:
+        if not isinstance(tree_digest, str) or not _HEX64.fullmatch(tree_digest):
+            raise _Refusal(
+                InstallFailure.JOURNAL_MALFORMED,
+                "journal at %s has an invalid tree digest" % path,
+            )
+    if state in (JournalState.COMMIT, JournalState.COMMITTED) and tree_digest is None:
+        raise _Refusal(
+            InstallFailure.JOURNAL_MALFORMED,
+            "journal at %s records a publish without a tree digest" % path,
+        )
+
     manifest_document = document["manifest"]
     if not isinstance(manifest_document, dict):
         raise _Refusal(
@@ -1003,6 +1166,7 @@ def _parse_journal(raw: bytes, path: str) -> Journal:
         applied=tuple(applied),
         pending=pending,
         pending_kind=pending_kind,
+        tree_digest=tree_digest,
         manifest=manifest,
     )
 
@@ -1267,6 +1431,7 @@ def _install(request: InstallRequest) -> InstallResult:
         applied=(),
         pending=None,
         pending_kind=None,
+        tree_digest=None,
         manifest=manifest,
     )
     _write_journal(journal_path, journal)
@@ -1295,12 +1460,8 @@ def _install(request: InstallRequest) -> InstallResult:
         install_root=staging_root,
         host_api_max=request.host_api_max,
     )
-    staged_plan = verify(
-        staged,
-        installed_entries=_tree_facts(
-            staging_root, manifest, mode_enforced=mode_enforced
-        ),
-    )
+    staged_facts = _tree_facts(staging_root, manifest, mode_enforced=mode_enforced)
+    staged_plan = verify(staged, installed_entries=staged_facts)
     if not staged_plan.ok:
         _abandon(journal, manifest)
         raise _Refusal(
@@ -1309,19 +1470,30 @@ def _install(request: InstallRequest) -> InstallResult:
             staged_plan.reason,
         )
 
-    # Journal the intent first, then verify once more immediately before the
-    # rename so the window between "the bytes were checked" and "the tree is
-    # visible" is one syscall wide.
+    # Journal the outcome and the exact tree the next rename publishes, and
+    # make that record durable, *before* the tree can become visible. This is
+    # the record a crash-after-rename run resolves against.
+    tree_digest = _tree_digest(staged_facts, manifest)
     journal = _advance(
-        journal, state=JournalState.COMMIT, pending=None, pending_kind=None
+        journal,
+        state=JournalState.COMMIT,
+        pending=None,
+        pending_kind=None,
+        tree_digest=tree_digest,
     )
-    _write_journal(journal_path, journal)
-    confirm = verify(
-        staged,
-        installed_entries=_tree_facts(
-            staging_root, manifest, mode_enforced=mode_enforced
-        ),
-    )
+    _record_publish(journal_path, journal, staging_root)
+
+    # Verify once more immediately before the rename so the window between
+    # "the bytes were checked" and "the tree is visible" is one syscall wide,
+    # and prove the staged tree is still the tree the record names.
+    confirm_facts = _tree_facts(staging_root, manifest, mode_enforced=mode_enforced)
+    if _tree_digest(confirm_facts, manifest) != tree_digest:
+        _abandon(journal, manifest)
+        raise _Refusal(
+            InstallFailure.TREE_CHANGED_BEFORE_PUBLISH,
+            "the verified tree changed after the journal recorded it",
+        )
+    confirm = verify(staged, installed_entries=confirm_facts)
     if not confirm.ok:
         _abandon(journal, manifest)
         raise _Refusal(
@@ -1409,45 +1581,47 @@ def _settle(
         return None
     if journal.state in (JournalState.COMMIT, JournalState.COMMITTED):
         present = _lstat(journal.install_root) is not None
-        if not present and _lstat(journal.staging_root) is None:
+        staged_present = _lstat(journal.staging_root) is not None
+        if not present and not staged_present:
             # Nothing was staged and nothing was published: the attempt left
             # only its journal. Drop it and start over.
             _remove_journal(journal)
             return None
+        if present and staged_present:
+            raise _Refusal(
+                InstallFailure.PUBLISH_STATE_AMBIGUOUS,
+                "both the install root and the staging root exist for %s"
+                % journal.pack_id,
+            )
         if not present:
-            # The rename never ran: the verified tree is still staged.
-            staged = PreparedPack(
-                manifest=manifest,
-                pack_root=journal.pack_root,
-                install_root=journal.staging_root,
-                host_api_max=max(request.host_api_max, manifest.api_minimum),
-            )
-            staged_plan = verify(
-                staged,
-                installed_entries=_tree_facts(
-                    journal.staging_root,
-                    manifest,
-                    mode_enforced=journal.mode_enforced,
-                ),
-            )
-            if staged_plan.ok:
-                return _commit_staged(journal, request, manifest)
-            _discard_staging(journal, manifest)
-            _remove_journal(journal)
-            return None
-        observed = verify(
-            _prepared(journal, request),
-            installed_entries=_tree_facts(
-                journal.install_root,
+            # The rename never ran: the verified tree is still staged. Publish
+            # it only if it is still exactly the tree the record names.
+            if _observed_digest(
+                journal.staging_root,
                 manifest,
                 mode_enforced=journal.mode_enforced,
-            ),
-        )
-        if not observed.ok:
+            ) != journal.tree_digest:
+                raise _Refusal(
+                    InstallFailure.TREE_CHANGED_BEFORE_PUBLISH,
+                    "the staged tree is not the tree the journal recorded",
+                )
+            return _commit_staged(journal, manifest)
+        # The rename ran. The recorded digest decides what happened next: it
+        # is the whole difference between "our publish completed" and "someone
+        # changed the tree inside the publish window".
+        if _observed_digest(
+            journal.install_root,
+            manifest,
+            mode_enforced=journal.mode_enforced,
+        ) != journal.tree_digest:
+            if journal.state is JournalState.COMMIT:
+                raise _Refusal(
+                    InstallFailure.TREE_CHANGED_BEFORE_PUBLISH,
+                    "the published tree is not the tree the journal recorded",
+                )
             raise _Refusal(
                 InstallFailure.INSTALLED_TREE_MODIFIED,
-                "interrupted install cannot be attested: %s" % observed.message,
-                observed.reason,
+                "installed tree no longer matches its journal",
             )
         if journal.state is JournalState.COMMIT:
             settled = _advance(journal, state=JournalState.COMMITTED)
@@ -1471,30 +1645,41 @@ def _settle(
     return None
 
 
-def _prepared(journal: Journal, request: InstallRequest) -> PreparedPack:
+def _prepared(
+    journal: Journal,
+    request: Optional[InstallRequest] = None,
+) -> PreparedPack:
     """Prepared view for a *removal*: the host API gate only guards installs.
 
     A pack written for a newer API is still ours to remove, so the synthetic
     maximum keeps the loader's re-validation (paths, trust, modes) while not
-    letting the version gate block a rollback.
+    letting the version gate block a rollback. ``request`` is optional because
+    ``recover`` has only the journal to go on.
     """
 
+    requested = request.host_api_max if isinstance(request, InstallRequest) else 1
     return PreparedPack(
         manifest=journal.manifest,
         pack_root=journal.pack_root,
         install_root=journal.install_root,
-        host_api_max=max(request.host_api_max, journal.manifest.api_minimum),
+        host_api_max=max(requested, journal.manifest.api_minimum),
     )
 
 
 def _commit_staged(
     journal: Journal,
-    request: InstallRequest,
     manifest: Manifest,
 ) -> InstallResult:
-    """Resume a ``COMMIT`` journal whose staging tree still verifies."""
+    """Publish a ``COMMIT`` journal whose staging tree still matches it."""
 
-    _write_journal(journal.journal_path, journal)
+    if _observed_digest(
+        journal.staging_root, manifest, mode_enforced=journal.mode_enforced
+    ) != journal.tree_digest:
+        raise _Refusal(
+            InstallFailure.TREE_CHANGED_BEFORE_PUBLISH,
+            "the staged tree is not the tree the journal recorded",
+        )
+    _record_publish(journal.journal_path, journal, journal.staging_root)
     try:
         _rename_path(journal.staging_root, journal.install_root)
     except OSError as exc:
@@ -1760,6 +1945,7 @@ def _rollback(request: InstallRequest) -> InstallResult:
             applied=(),
             pending=None,
             pending_kind=None,
+            tree_digest=None,
         )
         _write_journal(journal_path, removed)
         return InstallResult(
@@ -1809,6 +1995,7 @@ def _rollback(request: InstallRequest) -> InstallResult:
         applied=(),
         pending=None,
         pending_kind=None,
+        tree_digest=None,
     )
     _write_journal(journal_path, removed)
     return InstallResult(
@@ -2016,3 +2203,278 @@ def _sweep_partials(staging_root: str, manifest: Manifest) -> None:
             os.unlink(scratch)
         except OSError as exc:
             raise _os_refusal(exc, scratch)
+
+
+# ---------------------------------------------------------------------------
+# Recovery
+# ---------------------------------------------------------------------------
+
+
+def recover(journal_path: str) -> RecoveryReport:
+    """Report one journal's state and complete or discard what it describes.
+
+    Safe to run twice: a journal that is already settled reports
+    ``NOTHING_TO_DO`` and nothing on disk changes. It never acts on a journal
+    that does not live next to the roots it names, and it never publishes or
+    deletes a tree whose digest differs from the publish record.
+    """
+
+    try:
+        return _recover(journal_path)
+    except _Refusal as refusal:
+        return _recovery_refused(refusal, journal_path)
+    except OSError as exc:
+        return _recovery_refused(
+            _os_refusal(exc, str(journal_path) if journal_path else "journal"),
+            journal_path,
+        )
+
+
+def _recover(journal_path: str) -> RecoveryReport:
+    path = _declared_root(journal_path, "journal path")
+    journal = _read_journal(path)
+    if journal is None:
+        raise _Refusal(
+            InstallFailure.JOURNAL_MISSING,
+            "no journal at %s; nothing to recover" % path,
+        )
+    _require_recoverable_layout(journal)
+    state = journal.state
+    if state is JournalState.REMOVED:
+        return _recovery_report(
+            journal,
+            Outcome.NOTHING_TO_DO,
+            "journal already records a completed removal",
+        )
+    if state is JournalState.STAGING:
+        kept = _discard_staging(journal, journal.manifest)
+        _write_journal(
+            journal.journal_path,
+            _advance(
+                journal,
+                state=JournalState.REMOVED,
+                applied=(),
+                pending=None,
+                pending_kind=None,
+                tree_digest=None,
+            ),
+        )
+        return _recovery_report(
+            journal,
+            Outcome.STAGING_DISCARDED,
+            "discarded an interrupted staging tree; nothing was installed",
+            kept=kept,
+        )
+    if state is JournalState.REMOVING:
+        kept = _complete_removal(journal)
+        return _recovery_report(
+            journal,
+            Outcome.ROLLED_BACK,
+            "completed an interrupted removal",
+            kept=kept,
+        )
+
+    # COMMIT or COMMITTED: one publish record, at most one tree to match it.
+    present = _lstat(journal.install_root) is not None
+    staged_present = _lstat(journal.staging_root) is not None
+    if present and staged_present:
+        raise _Refusal(
+            InstallFailure.PUBLISH_STATE_AMBIGUOUS,
+            "both the install root and the staging root exist",
+        )
+    if not present and not staged_present:
+        raise _Refusal(
+            InstallFailure.PUBLISH_STATE_AMBIGUOUS,
+            "journal records a publish but neither root exists",
+        )
+    if not present:
+        if _observed_digest(
+            journal.staging_root,
+            journal.manifest,
+            mode_enforced=journal.mode_enforced,
+        ) != journal.tree_digest:
+            raise _Refusal(
+                InstallFailure.TREE_CHANGED_BEFORE_PUBLISH,
+                "the staged tree is not the tree the journal recorded",
+            )
+        published = _commit_staged(journal, journal.manifest)
+        return _recovery_report(journal, published.outcome, published.message)
+    if _observed_digest(
+        journal.install_root,
+        journal.manifest,
+        mode_enforced=journal.mode_enforced,
+    ) != journal.tree_digest:
+        if state is JournalState.COMMIT:
+            raise _Refusal(
+                InstallFailure.TREE_CHANGED_BEFORE_PUBLISH,
+                "the published tree is not the tree the journal recorded",
+            )
+        raise _Refusal(
+            InstallFailure.INSTALLED_TREE_MODIFIED,
+            "installed tree no longer matches its journal",
+        )
+    if state is JournalState.COMMIT:
+        _write_journal(
+            journal.journal_path, _advance(journal, state=JournalState.COMMITTED)
+        )
+        return _recovery_report(
+            journal,
+            Outcome.RECOVERED,
+            "advanced a completed publish to committed: %s %s"
+            % (journal.pack_id, journal.version),
+        )
+    return _recovery_report(
+        journal,
+        Outcome.NOTHING_TO_DO,
+        "%s %s is committed and its tree matches the record"
+        % (journal.pack_id, journal.version),
+    )
+
+
+def _require_recoverable_layout(journal: Journal) -> None:
+    """Recovery needs the three objects in one directory to be unambiguous."""
+
+    install_parent = _parent_of(journal.install_root)
+    if _parent_of(journal.journal_path) != install_parent:
+        raise _Refusal(
+            InstallFailure.JOURNAL_FOREIGN_TARGET,
+            "journal names install root %s but lives at %s"
+            % (journal.install_root, journal.journal_path),
+        )
+    if _parent_of(journal.staging_root) != install_parent:
+        raise _Refusal(
+            InstallFailure.RECOVER_LAYOUT_UNSUPPORTED,
+            "staging root is not a sibling of the install root; recover needs "
+            "the original request",
+        )
+
+
+def _complete_removal(journal: Journal) -> Tuple[str, ...]:
+    """Finish a removal that was interrupted part way through."""
+
+    manifest = journal.manifest
+    facts = _tree_facts(
+        journal.install_root, manifest, mode_enforced=journal.mode_enforced
+    )
+    plan = plan_rollback(
+        _prepared(journal),
+        applied_paths=journal.applied_files,
+        installed_entries=facts,
+    )
+    if not plan.ok:
+        raise _Refusal(
+            InstallFailure.LOADER_REFUSED, plan.message, plan.reason
+        )
+    kept = list(_execute_removals(plan.operations, manifest, journal))
+    try:
+        os.rmdir(journal.install_root)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        if _is_directory_busy(exc):
+            kept.append(journal.install_root)
+        else:
+            raise _os_refusal(exc, journal.install_root)
+    _write_journal(
+        journal.journal_path,
+        _advance(
+            journal,
+            state=JournalState.REMOVED,
+            applied=(),
+            pending=None,
+            pending_kind=None,
+            tree_digest=None,
+        ),
+    )
+    return tuple(kept)
+
+
+def _recovery_report(
+    journal: Journal,
+    outcome: Outcome,
+    message: str,
+    *,
+    kept: Sequence[str] = (),
+) -> RecoveryReport:
+    return RecoveryReport(
+        ok=True,
+        outcome=outcome,
+        message=_sentence(message),
+        journal_path=journal.journal_path,
+        state_found=journal.state,
+        pack_id=journal.pack_id,
+        version=journal.version,
+        install_root=journal.install_root,
+        applied=journal.applied,
+        kept=tuple(kept),
+    )
+
+
+def _recovery_refused(refusal: _Refusal, journal_path: Any) -> RecoveryReport:
+    return RecoveryReport(
+        ok=False,
+        outcome=Outcome.REFUSED,
+        message=refusal.message,
+        journal_path=_journal_hint_text(journal_path),
+        failure=refusal.failure,
+        reason=refusal.reason,
+    )
+
+
+def _journal_hint_text(value: Any) -> str:
+    """The journal path as this module spells paths, even in a refusal."""
+
+    if not isinstance(value, str) or not value:
+        return ""
+    try:
+        return _declared_root(value, "journal path")
+    except _Refusal:
+        return value.replace("\\", "/")
+
+
+_RECOVERY_USAGE = "python -m canopy_features.shellpack.installer --recover JOURNAL"
+
+
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """``--recover JOURNAL``: print one bounded report; 0 ok, 1 refused, 2 usage."""
+
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(
+        prog="canopy-shellpack-installer",
+        description="Recover a Shell Pack install from its journal.",
+        epilog=_RECOVERY_USAGE,
+    )
+    parser.add_argument(
+        "--recover",
+        metavar="JOURNAL",
+        required=True,
+        help="journal to inspect and settle; safe to run twice",
+    )
+    arguments = parser.parse_args(
+        list(sys.argv[1:] if argv is None else argv)
+    )
+    report = recover(arguments.recover)
+    print("state=%s" % (report.state_found.value if report.state_found else "unknown"))
+    print("outcome=%s" % report.outcome.value)
+    print("journal=%s" % report.journal_path)
+    if report.pack_id:
+        print("pack=%s %s" % (report.pack_id, report.version))
+    if report.install_root:
+        print("install_root=%s" % report.install_root)
+    print("applied=%d" % len(report.applied))
+    print("kept=%d" % len(report.kept))
+    if report.failure is not None:
+        print("failure=%s" % report.failure.value)
+    if report.reason is not None:
+        print("reason=%s" % report.reason.value)
+    print("message=%s" % report.message)
+    return 0 if report.ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+

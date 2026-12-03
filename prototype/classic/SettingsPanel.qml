@@ -5,20 +5,25 @@ import QtQuick.Layouts
 // Classic settings panel. Fail closed by construction: no setting is guessed,
 // no privileged host change is performed, no new event topic or daemon is
 // created, and none of the approved artwork/geometry is modified. Availability
-// and disclosure text come only from trusted host contracts. The single
-// persisted preference uses the reduced-motion value domain from
-// canopy_features/accessibility/reduced_motion_contract.py; everything else is
-// visibly disclosed as unavailable until a real host adapter exists.
+// and disclosure text come only from the trusted preferences store adapter
+// (canopy_features/settings/preferences_store.py) or the registered host
+// bridge. A save is immediate; a refused save reverts the control and shows the
+// adapter's bounded reason. Rows without a durable contract stay disabled.
 FocusScope {
     id: settingsPanel
     objectName: "canopySettingsPanel"
 
     property bool opened: false
-    // Optional trusted host adapter exposing view(key) -> QVariantMap and
-    // setPreference(key, value) -> bool. Absent by default: no fake settings.
+    // Optional trusted host adapter exposing view(key) -> QVariantMap,
+    // setPreference(key, value) -> bool and (optionally) lastError()/reload().
+    // Absent by default: no fake settings.
     property var controller: null
     property string settingsApp: "Settings"
     property string selectionMessage: ""
+    // Bumped after every read or save attempt. Every row binds through
+    // viewFor(), which reads this property, so a rejected write re-evaluates
+    // the row against the durable value instead of leaving a stale check mark.
+    property int storeRevision: 0
     readonly property var keys: [
         "reduced_motion", "network", "audio", "power",
         "session", "shell_pack", "notifications", "theme"
@@ -26,6 +31,7 @@ FocusScope {
     readonly property int rowCount: keys.length
 
     signal preferenceChanged(string key, string value)
+    signal preferenceSaveFailed(string key, string value)
     signal settingsLaunchFailed(string key)
 
     // ND-041 state binding only. The compiled shell registers the same
@@ -45,6 +51,8 @@ FocusScope {
         var injected = trustedController(controller)
         if (injected)
             return injected
+        if (typeof canopyPreferencesStore !== "undefined")
+            return trustedController(canopyPreferencesStore)
         if (typeof canopySettingsPreferences !== "undefined")
             return trustedController(canopySettingsPreferences)
         return null
@@ -74,7 +82,11 @@ FocusScope {
     }
 
     function allowedValues(key) {
-        return key === "reduced_motion" ? ["unset", "full", "reduce"] : []
+        if (key === "reduced_motion")
+            return ["unset", "full", "reduce"]
+        if (key === "theme")
+            return ["system", "light", "dark"]
+        return []
     }
 
     // Stable fallback used when no trusted model is registered. It describes
@@ -92,6 +104,11 @@ FocusScope {
     }
 
     function viewFor(key) {
+        // Deliberate dependency on storeRevision: after a save (or a refused
+        // save) every row re-reads the adapter, so the check mark reflects the
+        // durable value rather than the last click.
+        if (storeRevision < 0)
+            return fallbackView(key)
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -126,6 +143,39 @@ FocusScope {
         return fallbackView(key)
     }
 
+    // Fixed, bounded text for a refused save. Adapter text is accepted only
+    // when it is printable ASCII within the row's disclosure budget; anything
+    // else falls back to a constant the panel owns.
+    function failureReason(adapter) {
+        var fallback = "Unavailable — could not save preference"
+        if (!adapter || typeof adapter.lastError !== "function")
+            return fallback
+        var reason = ""
+        try {
+            reason = adapter.lastError()
+        } catch (error) {
+            return fallback
+        }
+        if (typeof reason !== "string" || reason.length === 0
+                || reason.length > 96 || !/^[\x20-\x7e]+$/.test(reason))
+            return fallback
+        return reason
+    }
+
+    // Read the durable values whenever the panel opens. reload() re-reads the
+    // JSON document; storeRevision forces every row binding to re-evaluate.
+    function refreshStore() {
+        var adapter = preferencesController()
+        if (adapter && typeof adapter.reload === "function") {
+            try {
+                adapter.reload()
+            } catch (error) {
+                selectionMessage = "Unavailable — could not read preferences"
+            }
+        }
+        storeRevision = storeRevision + 1
+    }
+
     function canSet(key, value) {
         var allowed = allowedValues(key)
         var view = viewFor(key)
@@ -140,16 +190,26 @@ FocusScope {
             selectionMessage = titleFor(key) + " — " + viewFor(key).disclosure
             return false
         }
-        var accepted = preferencesController().setPreference(key, value)
-        if (accepted === true) {
+        var accepted = false
+        try {
+            accepted = preferencesController().setPreference(key, value) === true
+        } catch (error) {
+            accepted = false
+        }
+        // Re-read before deciding: a true return that did not change the
+        // durable value is not a save. Bumping the revision in both branches
+        // makes a refused or unconfirmed write visibly revert the control.
+        storeRevision = storeRevision + 1
+        if (accepted && viewFor(key).value === value) {
             selectionMessage = "Saved " + titleFor(key).toLowerCase()
                     + "; approved preview visuals do not change"
             preferenceChanged(key, value)
-        } else {
-            selectionMessage = titleFor(key)
-                    + " — Unavailable — could not persist preference"
+            return true
         }
-        return accepted === true
+        selectionMessage = titleFor(key) + " — "
+                + failureReason(preferencesController())
+        preferenceSaveFailed(key, value)
+        return false
     }
 
     function openSystemSettings() {
@@ -170,6 +230,8 @@ FocusScope {
 
     function openPanel() {
         selectionMessage = ""
+        refreshStore()
+        settingsPanel.forceActiveFocus()
         settingsPanel.claimOverlayFocus()
     }
     function closePanel() {

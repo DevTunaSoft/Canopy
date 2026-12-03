@@ -1,4 +1,4 @@
-name: Rust (canopy-core)
+name: Rust (canopy-core, canopy-evidence)
 
 # Fail-closed gate for the Rust lane. It runs only when rust/** changes, and
 # every step must succeed: no continue-on-error, no conditional job, no skips.
@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo tree --workspace --locked --edges normal --prefix none
-          if cargo tree --workspace --locked --edges normal --prefix none | grep -Ev '^canopy-core v'; then
+          if cargo tree --workspace --locked --edges normal --prefix none | grep -Ev '^canopy-(core|evidence) v'; then
             echo "unexpected dependency in the Rust lane" >&2
             exit 1
           fi

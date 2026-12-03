@@ -121,3 +121,17 @@ python3 -m unittest tests.test_classic_desktop_integration \
   tests.test_classic_remaining_dock_integration tests.test_fake_gio_evidence_gate
 Ran 21 tests ... OK; rc=0
 ```
+
+## Pin refresh after the #825 single-instance and URI gate (2026-12-02)
+
+`SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed in #825, so the
+digests quoted above are historical for this head. The current values, computed
+with sha256 over the committed file bytes at this head, are:
+
+- `SystemAppLauncher.cpp` `29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374`
+- `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
+
+Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
+and `tools/qa/fake_gio_evidence_gate.py`, carry these values. The fixture case
+contract is unchanged: 11 mapping and refusal cases plus the no-GIO fallback
+case, all passing locally.

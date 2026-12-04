@@ -834,8 +834,10 @@ FocusScope {
         // over the live desktop and the bright wallpaper behind it. 70% is
         // strong enough to separate the card without hiding the desktop.
         color: "#b30b1626"
+        Accessible.ignored: true
         MouseArea {
             anchors.fill: parent
+            Accessible.ignored: true
             onClicked: quickControls.closeControls()
         }
     }
@@ -847,12 +849,14 @@ FocusScope {
         anchors.margins: -6
         radius: panel.radius + 6
         color: "#1f000000"
+        Accessible.ignored: true
     }
     Rectangle {
         anchors.fill: panel
         anchors.margins: -11
         radius: panel.radius + 11
         color: "#10000000"
+        Accessible.ignored: true
     }
 
     Rectangle {
@@ -877,6 +881,7 @@ FocusScope {
             font.pixelSize: 19
             font.weight: Font.DemiBold
             Accessible.name: "Quick controls"
+            Accessible.role: Accessible.StaticText
         }
         Label {
             id: subheading
@@ -889,6 +894,8 @@ FocusScope {
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             width: panel.width - 40
+            Accessible.name: text
+            Accessible.role: Accessible.StaticText
         }
 
         Column {
@@ -913,8 +920,9 @@ FocusScope {
                     color: "#ffffff"
                     border.width: 1
                     border.color: "#d5e1ec"
-                    Accessible.name: quickControls.titleFor(modelData)
-                            + " quick control"
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: quickControls.titleFor(modelData) + ", " + quickControls.stateLabel(quickControls.stateFor(modelData)) + ", " + quickControls.statusFor(modelData)
+                    Accessible.description: quickControls.stateFor(modelData) === quickControls.stateAvailable ? quickControls.stateDetailFor(modelData) : ""
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -928,6 +936,7 @@ FocusScope {
                                 color: "#273345"
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
+                                Accessible.ignored: true
                             }
                             Label {
                                 objectName: "canopyQuickState"
@@ -938,10 +947,7 @@ FocusScope {
                                 font.pixelSize: 9
                                 font.weight: Font.DemiBold
                                 font.letterSpacing: 0.8
-                                Accessible.name: text + " — "
-                                        + quickControls.titleFor(modelData)
-                                Accessible.description:
-                                    quickControls.stateDetailFor(modelData)
+                                Accessible.ignored: true
                             }
                             // The sentence shares the row's free width and stays
                             // right-aligned as it was. Eliding is only a guard
@@ -955,6 +961,7 @@ FocusScope {
                                 text: quickControls.statusFor(modelData)
                                 color: "#537da4"
                                 font.pixelSize: 12
+                                Accessible.ignored: true
                             }
                         }
                         Label {
@@ -964,7 +971,7 @@ FocusScope {
                             color: "#69798b"
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
-                            Accessible.name: text
+                            Accessible.ignored: true
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -976,12 +983,13 @@ FocusScope {
                                 text: "Open Settings"
                                 enabled: quickControls.canOpenSettings(modelData)
                                 hoverEnabled: true
-                                Accessible.name: "Open "
-                                        + quickControls.titleFor(modelData)
-                                        + " settings"
+                                Accessible.role: Accessible.Button
+                                Accessible.name: text
+                                Accessible.description: quickControls.disclosureFor(modelData)
                                 onClicked: quickControls.openSettings(modelData)
                                 background: Rectangle {
                                     radius: 8
+                                    Accessible.ignored: true
                                     color: settingsButton.enabled
                                            && (settingsButton.hovered
                                                || settingsButton.activeFocus)
@@ -996,6 +1004,7 @@ FocusScope {
                                     font.pixelSize: 11
                                     verticalAlignment: Text.AlignVCenter
                                     horizontalAlignment: Text.AlignHCenter
+                                    Accessible.ignored: true
                                 }
                             }
                             Button {
@@ -1006,11 +1015,13 @@ FocusScope {
                                       + " control"
                                 enabled: quickControls.canControl(modelData)
                                 hoverEnabled: true
+                                Accessible.role: Accessible.Button
                                 Accessible.name: text
                                 Accessible.description: quickControls.disclosureFor(modelData)
                                 onClicked: quickControls.requestControl(modelData)
                                 background: Rectangle {
                                     radius: 8
+                                    Accessible.ignored: true
                                     color: controlButton.enabled
                                            && (controlButton.hovered
                                                || controlButton.activeFocus)
@@ -1025,6 +1036,7 @@ FocusScope {
                                     font.pixelSize: 11
                                     verticalAlignment: Text.AlignVCenter
                                     horizontalAlignment: Text.AlignHCenter
+                                    Accessible.ignored: true
                                 }
                             }
                         }

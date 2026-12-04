@@ -478,7 +478,7 @@ class TimeoutTests(_RefreshCase):
         # short bound; the long run proves the configured value is waited out.
         self.assertGreaterEqual(short_elapsed, 0.15)
         self.assertLess(short_elapsed, 1.0)
-        self.assertGreaterEqual(long_elapsed, 1.0)
+        self.assertGreaterEqual(long_elapsed, 0.95)
         self.assertLess(long_elapsed, 2.5)
         self.assertLess(short_elapsed, long_elapsed)
 

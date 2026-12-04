@@ -781,8 +781,8 @@ def render(findings: Sequence[Finding], top: int = 10) -> str:
     lines = [
         "Bug-pinning assertion audit",
         "===========================",
-        "Scanned %(files)d test files, classified %(assertions)d assertions "
-        "that pin source text or a frozen artifact." % summary,
+        "Found %(assertions)d assertions in %(files)d test files that pin "
+        "source text or a frozen artifact." % summary,
         "",
         "By class:",
     ]

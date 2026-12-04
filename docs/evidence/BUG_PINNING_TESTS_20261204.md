@@ -59,7 +59,7 @@ heuristic, not a gate; the tool always exits 0 in report mode.
 python tools/qa/bug_pinning_tests.py summary
 ```
 
-- 181 test files scanned
+- 499 test files parsed; 181 contain a classified assertion
 - 1,598 assertions classified
 - 445 `source-shape`
 - 754 `literal-presence`

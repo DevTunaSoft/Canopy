@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -34,7 +35,9 @@ import doctor_preflight as preflight  # noqa: E402
 REPLAY = ROOT / "tests" / "fixtures" / "doctor_preflight" / "rust_yml_df390347.b64"
 
 READ_BOUND_OK = """\
-// The bounded read: the decision uses the bytes returned, not st_size.
+// The bounded read: the decision uses the bytes returned, not st_size, and
+// both structured callers detect 'truncated' and re-read once at a named
+// larger bound before they parse anything.
 class HostStatusProbe {
     static QString readBounded(const QString &path, qint64 limit,
                                QString *reason) {
@@ -54,21 +57,66 @@ class HostStatusProbe {
         }
         const QByteArray data = file.read(limit + 1);
         file.close();
-        if (data.size() > limit) {
+        const bool truncated = data.size() > limit;
+        const QByteArray kept = truncated ? data.left(limit) : data;
+        if (truncated)
             *reason = QStringLiteral("truncated");
+        return QString::fromLatin1(kept);
+    }
+    static bool readFailed(const QString &reason) {
+        return !reason.isEmpty()
+            && reason != QStringLiteral("truncated");
+    }
+    Reading probeNetwork() const {
+        QString reason;
+        QString route = readBounded(
+            QStringLiteral("/proc/net/route"), 8192, &reason);
+        constexpr qint64 kRouteRetryLimit = 1024 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            route = readBounded(
+                QStringLiteral("/proc/net/route"), kRouteRetryLimit, &reason);
         }
-        return QString::fromLatin1(data);
+        if (!reason.isEmpty())
+            return unavailable();
+        return Reading();
+    }
+    Reading probeAudio() const {
+        QString reason;
+        QString cards = readBounded(
+            QStringLiteral("/proc/asound/cards"), 4096, &reason);
+        constexpr qint64 kCardsRetryLimit = 64 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            cards = readBounded(
+                QStringLiteral("/proc/asound/cards"), kCardsRetryLimit,
+                &reason);
+        }
+        if (!reason.isEmpty())
+            return unavailable();
+        return Reading();
     }
 };
 """
 
-READ_BOUND_STAT_GATE = READ_BOUND_OK.replace(
-    "        QFile file(path);",
-    "        if (info.size() > limit) {\n"
-    "            *reason = QStringLiteral(\"file-too-large\");\n"
-    "            return QString();\n"
-    "        }\n"
-    "        QFile file(path);")
+# The pre-#1035 shape: refuses on st_size and never returns a prefix.  The row
+# must name this as a FAIL, not keep a WARN alive for a defect it can locate.
+READ_BOUND_STAT_GATE = """\
+static QString readBounded(const QString &path, qint64 limit,
+                           QString *reason) {
+    const QFileInfo info(path);
+    if (info.size() > limit) {
+        *reason = QStringLiteral("file-too-large");
+        return QString();
+    }
+    const QByteArray data = file.read(limit + 1);
+    if (data.size() > limit) {
+        *reason = QStringLiteral("file-too-large");
+        return QString();
+    }
+    return QString::fromLatin1(data);
+}
+"""
 
 READ_BOUND_UNBOUNDED = READ_BOUND_OK.replace(
     "const QByteArray data = file.read(limit + 1);",
@@ -164,6 +212,13 @@ def build_tree(case, files):
     directory = tempfile.TemporaryDirectory()
     case.addCleanup(directory.cleanup)
     root = Path(directory.name)
+    files = dict(files)
+    # The read-bound row loads the audit tool from the tree it examines, so a
+    # fixture that expects that row to run must carry a real copy of it.
+    files.setdefault(
+        "tools/qa/read_bounded_callers.py",
+        (ROOT / "tools" / "qa" / "read_bounded_callers.py").read_text(
+            encoding="utf-8"))
     for relative, content in files.items():
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -266,20 +321,46 @@ class PinFreshnessGateTests(unittest.TestCase):
         self.assertIn("12/12", result.detail)
 
 
+def _strip_repairs(text: str) -> str:
+    pattern = re.compile(
+        r"\n        constexpr qint64 k\w+ = [^;]+;\n"
+        r"        if \(reason == QStringLiteral\(\"truncated\"\)\) \{\n"
+        r".*?\n        \}\n", re.S)
+    return pattern.sub("\n", text)
+
+
+NEW_IGNORING_SITE = """
+
+Reading probeExtra() const {
+    QString reason;
+    const QString extra = readBounded(
+        QStringLiteral("/proc/extra"), 64, &reason);
+    if (readFailed(reason))
+        return unavailable();
+    for (const QString &line : extra.split(QLatin1Char('\\n'))) {
+        if (line.isEmpty())
+            continue;
+    }
+    return Reading();
+}
+"""
+
+
 class ReadBoundGateTests(unittest.TestCase):
     def test_the_contract_shape_passes(self):
         root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_OK})
         result = preflight.check_read_bound(root)
         self.assertEqual(result.status, preflight.PASS, result.detail)
+        self.assertIn("2 repaired-retry", result.detail)
 
-    def test_a_stat_size_gate_is_a_warn_at_its_line(self):
+    def test_a_stat_size_gate_is_a_fail_not_a_warn_at_its_line(self):
         root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_STAT_GATE})
         result = preflight.check_read_bound(root)
-        self.assertEqual(result.status, preflight.WARN)
-        self.assertIn("QFileInfo::size()", result.detail)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertNotEqual(result.status, preflight.WARN)
         self.assertIn("#1035", result.detail)
         line = READ_BOUND_STAT_GATE.splitlines().index(
-            "        if (info.size() > limit) {") + 1
+            "    if (info.size() > limit) {") + 1
         self.assertIn("prototype/classic/main.cpp:%d" % line, result.detail)
 
     def test_a_missing_helper_is_a_named_fail(self):
@@ -300,11 +381,48 @@ class ReadBoundGateTests(unittest.TestCase):
         self.assertEqual(result.status, preflight.FAIL)
         self.assertIn("prototype/classic/main.cpp", result.detail)
 
-    def test_the_live_tree_is_pass_or_a_named_warn(self):
+    def test_a_missing_audit_tool_is_a_named_fail(self):
+        root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_OK})
+        (root / "tools" / "qa" / "read_bounded_callers.py").unlink()
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertIn("read_bounded_callers.py", result.detail)
+
+    def test_a_removed_repair_fails_closed(self):
+        stripped = _strip_repairs(READ_BOUND_OK)
+        self.assertEqual(stripped.count("kRouteRetryLimit"), 0)
+        self.assertEqual(stripped.count("kCardsRetryLimit"), 0)
+        root = build_tree(self, {"prototype/classic/main.cpp": stripped})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertIn("not repaired-retry", result.detail)
+
+    def test_a_wrong_retry_bound_fails_and_names_both(self):
+        wrong = READ_BOUND_OK.replace("1024 * 1024", "512 * 1024")
+        root = build_tree(self, {"prototype/classic/main.cpp": wrong})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertIn("512 KiB", result.detail)
+        self.assertIn("1 MiB", result.detail)
+
+    def test_a_new_ignoring_call_site_fails(self):
+        source = READ_BOUND_OK + NEW_IGNORING_SITE
+        offset = source.index("const QString extra = readBounded(")
+        line = source.count("\n", 0, offset) + 1
+        root = build_tree(self, {"prototype/classic/main.cpp": source})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertIn("ignore truncation", result.detail)
+        self.assertIn("prototype/classic/main.cpp:%d" % line, result.detail)
+        self.assertIn("truncation-ignored", result.evidence[0])
+
+    def test_the_live_tree_passes_and_names_both_bounds(self):
         result = preflight.check_read_bound(ROOT)
-        self.assertIn(result.status, (preflight.PASS, preflight.WARN), result.detail)
-        if result.status == preflight.WARN:
-            self.assertIn("#1035", result.detail)
+        self.assertEqual(result.status, preflight.PASS, result.detail)
+        self.assertIn("probeNetwork()", result.detail)
+        self.assertIn("1 MiB", result.detail)
+        self.assertIn("64 KiB", result.detail)
+        self.assertNotIn("WARN", result.status)
 
 
 class OverlayRegistryGateTests(unittest.TestCase):
@@ -398,8 +516,10 @@ class PreflightReportTests(unittest.TestCase):
         self.assertEqual(preflight.exit_code(results), 1)
 
     def test_a_warn_only_tree_exits_zero(self):
-        root = clean_tree(self, **{
-            "prototype/classic/main.cpp": READ_BOUND_STAT_GATE + "\n" + OVERLAY_MAIN})
+        root = clean_tree(self, **{"tools/doctor.py": STUB_DOCTOR % {
+            "verdict": "WARN", "passed": 2, "warned": 1, "failed": 0,
+            "checks": [{"check": "rust", "status": "WARN",
+                        "detail": "cargo not found"}], "code": 0}})
         results = preflight.run_preflight(root)
         self.assertEqual(preflight.counts(results)[preflight.FAIL], 0)
         self.assertGreaterEqual(preflight.counts(results)[preflight.WARN], 1)
@@ -435,8 +555,10 @@ class PreflightReportTests(unittest.TestCase):
         self.assertIn("VERDICT: FAIL", out.getvalue())
 
     def test_main_returns_zero_for_a_warn_only_tree(self):
-        root = clean_tree(self, **{
-            "prototype/classic/main.cpp": READ_BOUND_STAT_GATE + "\n" + OVERLAY_MAIN})
+        root = clean_tree(self, **{"tools/doctor.py": STUB_DOCTOR % {
+            "verdict": "WARN", "passed": 2, "warned": 1, "failed": 0,
+            "checks": [{"check": "rust", "status": "WARN",
+                        "detail": "cargo not found"}], "code": 0}})
         with redirect_stdout(io.StringIO()) as out:
             code = preflight.main(["--root", str(root)])
         self.assertEqual(code, 0)

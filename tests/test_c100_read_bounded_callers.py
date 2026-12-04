@@ -15,9 +15,18 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.qa import read_bounded_callers as rb
+from tools.qa import doctor_preflight as dp
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
+AUDIT_TOOL = ROOT / "tools" / "qa" / "read_bounded_callers.py"
 
 READ_BOUNDED = """\
 static QString readBounded(const QString &path, qint64 limit,
@@ -331,6 +340,246 @@ class SiblingAndScanTests(unittest.TestCase):
         self.assertEqual(payload["call_sites"], 1)
         self.assertEqual(payload["sites"][0]["classification"],
                          "truncation-ignored")
+
+
+REPAIRED_ROUTE = (
+    "    QString reason;\n"
+    "    QString route = readBounded(\n"
+    "        QStringLiteral(\"/proc/net/route\"), 8192, &reason);\n"
+    "    constexpr qint64 kRetryLimit = 1024 * 1024;\n"
+    "    if (reason == QStringLiteral(\"truncated\")) {\n"
+    "        reason.clear();\n"
+    "        route = readBounded(\n"
+    "            QStringLiteral(\"/proc/net/route\"), kRetryLimit, &reason);\n"
+    "    }\n"
+    "    if (!reason.isEmpty())\n"
+    "        return;\n"
+    "    return Reading();"
+)
+
+
+class RetryRepairTests(unittest.TestCase):
+    def test_a_gated_retry_is_repaired_and_names_the_bound(self) -> None:
+        entry = site(REPAIRED_ROUTE)
+        self.assertEqual(entry["classification"], "repaired-retry")
+        self.assertTrue(entry["honours_truncation"])
+        self.assertEqual(entry["retry_limit"], 1024 * 1024)
+        self.assertEqual(entry["retry_bound"], "1 MiB")
+        self.assertFalse(entry["truncated_return_usable"])
+
+    def test_a_retry_without_a_post_gate_is_not_a_repair(self) -> None:
+        body = REPAIRED_ROUTE.replace(
+            "    if (!reason.isEmpty())\n        return;\n", "")
+        report = rb.analyze_source(probe(body))
+        classes = [entry["classification"] for entry in report["sites"]]
+        self.assertNotIn("repaired-retry", classes)
+        self.assertGreaterEqual(report["unhonoured"], 1)
+
+    def test_a_retry_at_a_smaller_bound_is_not_a_repair(self) -> None:
+        body = REPAIRED_ROUTE.replace("1024 * 1024", "4096")
+        report = rb.analyze_source(probe(body))
+        self.assertNotIn("repaired-retry",
+                         [entry["classification"] for entry in report["sites"]])
+
+    def test_a_retry_to_a_different_path_is_not_paired(self) -> None:
+        body = REPAIRED_ROUTE.replace(
+            "QStringLiteral(\"/proc/net/route\"), kRetryLimit",
+            "QStringLiteral(\"/proc/other\"), kRetryLimit")
+        report = rb.analyze_source(probe(body))
+        self.assertNotIn("repaired-retry",
+                         [entry["classification"] for entry in report["sites"]])
+
+    def test_a_constexpr_bound_is_resolved_not_guessed(self) -> None:
+        source = ("constexpr qint64 kCardsRetryLimit = 64 * 1024;\n"
+                  "readBounded(path, kCardsRetryLimit, &reason);\n")
+        self.assertEqual(
+            rb.limit_of("kCardsRetryLimit", source, len(source)), 64 * 1024)
+        self.assertEqual(rb.human_bytes(65536), "64 KiB")
+        self.assertEqual(rb.human_bytes(1024 * 1024), "1 MiB")
+        self.assertEqual(rb.human_bytes(32), "32 B")
+
+
+class RealTreeCallSiteTests(unittest.TestCase):
+    """The trunk inventory, measured from main.cpp rather than a PR body."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.report = rb.analyze(MAIN_CPP)
+        cls.sites = {
+            (entry["enclosing_function"], entry["path"]): entry
+            for entry in cls.report["sites"]
+        }
+
+    def test_the_inventory_is_eight_sites_and_none_unhonoured(self) -> None:
+        self.assertEqual(self.report["contract"]["name"], "truncation-prefix")
+        self.assertEqual(self.report["call_sites"], 8)
+        self.assertEqual(self.report["unhonoured"], 0)
+        self.assertEqual(self.report["counts"]["truncation-ignored"], 0)
+        self.assertEqual(self.report["counts"]["reason-ignored-entirely"], 0)
+
+    def test_every_call_site_has_the_expected_verdict(self) -> None:
+        expected = {
+            ("probeNetwork", "/proc/net/route"): "repaired-retry",
+            ("networkFromOperstate", "/sys/class/net"): "reason-checked",
+            ("networkFromOperstate", "/sys/class/net/{}/operstate"): "unreachable",
+            ("probeAudio", "/proc/asound/cards"): "repaired-retry",
+            ("probePower", "/sys/class/power_supply"): "reason-checked",
+            ("probePower", "/sys/class/power_supply/{}/type"): "unreachable",
+            ("probePower", "/sys/class/power_supply/{}/capacity"): "unreachable",
+            ("probePower", "/sys/class/power_supply/{}/status"): "unreachable",
+        }
+        self.assertEqual(set(self.sites), set(expected))
+        for key, verdict in expected.items():
+            with self.subTest(site=key):
+                self.assertEqual(self.sites[key]["classification"], verdict)
+                self.assertTrue(self.sites[key]["honours_truncation"])
+
+    def test_probe_network_is_repaired_at_one_mebibyte(self) -> None:
+        entry = self.sites[("probeNetwork", "/proc/net/route")]
+        self.assertEqual(entry["classification"], "repaired-retry")
+        self.assertEqual(entry["limit"], 8192)
+        self.assertEqual(entry["retry_limit"], 1048576)
+        self.assertEqual(entry["retry_bound"], "1 MiB")
+        self.assertEqual(entry["reason_check"], "explicit")
+
+    def test_probe_audio_is_repaired_at_64_kib(self) -> None:
+        entry = self.sites[("probeAudio", "/proc/asound/cards")]
+        self.assertEqual(entry["classification"], "repaired-retry")
+        self.assertEqual(entry["limit"], 4096)
+        self.assertEqual(entry["retry_limit"], 65536)
+        self.assertEqual(entry["retry_bound"], "64 KiB")
+        self.assertEqual(entry["reason_check"], "explicit")
+
+    def test_sysfs_sites_are_unreachable_not_passed(self) -> None:
+        expected = {
+            "/sys/class/net/{}/operstate": 15,
+            "/sys/class/power_supply/{}/type": 9,
+            "/sys/class/power_supply/{}/capacity": 4,
+            "/sys/class/power_supply/{}/status": 13,
+        }
+        for path, maximum in expected.items():
+            with self.subTest(path=path):
+                entry = self.sites[("networkFromOperstate", path)] \
+                    if path.startswith("/sys/class/net") \
+                    else self.sites[("probePower", path)]
+                self.assertEqual(entry["classification"], "unreachable")
+                self.assertEqual(entry["proven_max"], maximum)
+                self.assertIn("proven maximum", entry["note"])
+
+    def test_list_bounded_callers_are_reason_checked(self) -> None:
+        for path in ("/sys/class/net", "/sys/class/power_supply"):
+            with self.subTest(path=path):
+                entry = next(entry for entry in self.report["sites"]
+                             if entry["helper"] == "listBounded"
+                             and entry["path"] == path)
+                self.assertEqual(entry["classification"], "reason-checked")
+
+
+def _doctor_tree(main_text: str) -> tempfile.TemporaryDirectory:
+    directory = tempfile.TemporaryDirectory(prefix="rbflip-")
+    root = Path(directory.name)
+    (root / "prototype" / "classic").mkdir(parents=True)
+    (root / "tools" / "qa").mkdir(parents=True)
+    (root / "prototype" / "classic" / "main.cpp").write_text(
+        main_text, encoding="utf-8")
+    shutil.copyfile(AUDIT_TOOL, root / "tools" / "qa" / "read_bounded_callers.py")
+    return directory
+
+
+def _strip_repairs(text: str) -> str:
+    import re
+    pattern = re.compile(
+        r"\n        constexpr qint64 k\w+ = [^;]+;\n"
+        r"        if \(reason == QStringLiteral\(\"truncated\"\)\) \{\n"
+        r".*?\n        \}\n", re.S)
+    return pattern.sub("\n", text)
+
+
+class DoctorRowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.main = MAIN_CPP.read_text(encoding="utf-8")
+
+    def _run(self, main_text: str):
+        directory = _doctor_tree(main_text)
+        self.addCleanup(directory.cleanup)
+        return dp.check_read_bound(Path(directory.name))
+
+    def test_the_live_row_passes_and_names_both_bounds(self) -> None:
+        result = dp.check_read_bound(ROOT)
+        self.assertEqual(result.status, dp.PASS, result.detail)
+        self.assertIn("8 call sites", result.detail)
+        self.assertIn("probeNetwork() /proc/net/route at 1 MiB", result.detail)
+        self.assertIn("probeAudio() /proc/asound/cards at 64 KiB", result.detail)
+        self.assertIn("4 unreachable", result.detail)
+
+    def test_the_row_fails_when_a_repair_is_removed(self) -> None:
+        stripped = _strip_repairs(self.main)
+        self.assertNotEqual(stripped, self.main)
+        result = self._run(stripped)
+        self.assertEqual(result.status, dp.FAIL)
+        self.assertIn("not repaired-retry", result.detail)
+
+    def test_the_row_fails_when_the_retry_bound_is_wrong(self) -> None:
+        wrong = self.main.replace("1024 * 1024", "512 * 1024", 1)
+        result = self._run(wrong)
+        self.assertEqual(result.status, dp.FAIL)
+        self.assertIn("512 KiB", result.detail)
+        self.assertIn("1 MiB", result.detail)
+
+    def test_the_row_fails_on_a_new_ignoring_site_with_its_line(self) -> None:
+        addition = (
+            "\nReading probeExtra() const {\n"
+            "    QString reason;\n"
+            "    const QString extra = readBounded(\n"
+            "        QStringLiteral(\"/proc/extra\"), 64, &reason);\n"
+            "    if (readFailed(reason))\n"
+            "        return unavailable();\n"
+            "    for (const QString &line : extra.split(QLatin1Char('\\n'))) {\n"
+            "        if (line.isEmpty())\n"
+            "            continue;\n"
+            "    }\n"
+            "    return Reading();\n"
+            "}\n")
+        source = self.main + addition
+        offset = source.index("const QString extra = readBounded(")
+        line = source.count("\n", 0, offset) + 1
+        result = self._run(source)
+        self.assertEqual(result.status, dp.FAIL)
+        self.assertIn("ignore truncation", result.detail)
+        self.assertIn("prototype/classic/main.cpp:%d" % line, result.detail)
+        self.assertTrue(any("truncation-ignored" in row for row in result.evidence))
+
+    def test_the_row_is_fail_not_warn_for_the_pre_1035_shape(self) -> None:
+        old = (
+            "static QString readBounded(const QString &path, qint64 limit,\n"
+            "                           QString *reason) {\n"
+            "    const QFileInfo info(path);\n"
+            "    if (info.size() > limit) {\n"
+            "        *reason = QStringLiteral(\"file-too-large\");\n"
+            "        return QString();\n"
+            "    }\n"
+            "    const QByteArray data = file.read(limit + 1);\n"
+            "    if (data.size() > limit) {\n"
+            "        *reason = QStringLiteral(\"file-too-large\");\n"
+            "        return QString();\n"
+            "    }\n"
+            "    return QString::fromLatin1(data);\n"
+            "}\n")
+        line = old.splitlines().index("    if (info.size() > limit) {") + 1
+        result = self._run(old)
+        self.assertEqual(result.status, dp.FAIL)
+        self.assertNotEqual(result.status, dp.WARN)
+        self.assertIn("#1035", result.detail)
+        self.assertIn("prototype/classic/main.cpp:%d" % line, result.detail)
+
+    def test_the_row_fails_when_the_audit_tool_is_missing(self) -> None:
+        directory = _doctor_tree(self.main)
+        self.addCleanup(directory.cleanup)
+        (Path(directory.name) / "tools" / "qa" /
+         "read_bounded_callers.py").unlink()
+        result = dp.check_read_bound(Path(directory.name))
+        self.assertEqual(result.status, dp.FAIL)
+        self.assertIn("read_bounded_callers.py", result.detail)
 
 
 if __name__ == "__main__":

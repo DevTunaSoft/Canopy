@@ -56,14 +56,20 @@ class CommandResult:
 
 
 def one_line(text: object, limit: int = MAX_DETAIL) -> str:
-    """Collapse arbitrary command output to a single trimmed line."""
+    """Collapse arbitrary command output to a single trimmed line.
+
+    A long line is shortened in the middle, not the end: the head names the
+    subject (interpreter, version, path) and the tail carries the reason
+    (a foreign pip, a failed query). Cutting only the tail hid the reason.
+    """
     for line in str(text or "").splitlines():
         line = " ".join(line.split())
         if line:
             if len(line) <= limit:
                 return line
-            cut = line[:limit - 3].rsplit(" ", 1)[0]
-            return (cut or line[:limit - 3]) + "..."
+            head = max(1, limit // 2 - 2)
+            tail = max(1, limit - head - 3)
+            return line[:head].rstrip() + "..." + line[-tail:].lstrip()
     return ""
 
 

@@ -649,6 +649,15 @@ class VerdictTests(DoctorTestCase):
         result = CheckResult("x", PASS, "first line\nsecond line")
         self.assertEqual(result.detail, "first line")
 
+    def test_long_detail_keeps_the_head_and_the_reason(self):
+        detail = "Python 3.14.9 at " + "C:/very/long/path/" * 12 + \
+            "; pip 25.0.1 -> Python 3.12 (interpreter 3.14); no pip module here"
+        result = CheckResult("python", WARN, detail)
+        self.assertLessEqual(len(result.detail), 140)
+        self.assertTrue(result.detail.startswith("Python 3.14.9 at "))
+        self.assertIn("...", result.detail)
+        self.assertTrue(result.detail.endswith("no pip module here"))
+
 
 if __name__ == "__main__":
     unittest.main()

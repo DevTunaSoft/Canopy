@@ -64,6 +64,15 @@ the cell count is close: eight cells changed, where nine would still pass and
 ten would fail. `Comparison` rounds `mean_delta` to three decimals, which is why
 the gate prints 0.056 while the exact value is 0.055556.
 
+**A small block is caught at one frame size and missed at another.** The
+100x60 block above measures 24.479 mean and 0.104167 changed ratio on a 320x180
+frame, but the acceptance frame is 1920x1080: the same block there measures
+0.738 mean and 0.003472 ratio, both under their thresholds, so only
+`HARD_CELL_DELTA` would fire. Area thresholds are frame-size dependent, and a
+fixture that fails on a quarter-screen frame does not prove the same defect
+fails on the frame we ship. `fails all three` in the table above describes the
+fixture as committed, not the defect on an acceptance frame.
+
 **A thin feature is missed by a cell-ratio rule by construction.** A cell
 averages 900 pixels (30x30 on a 1080p frame), so a two-pixel-wide line can only
 move the cells in the rows it crosses, and the number of cells it changes scales

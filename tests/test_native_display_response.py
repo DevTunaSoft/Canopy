@@ -51,7 +51,7 @@ MERGED_SHA256 = {
         # Single overlay order: stacking z and the injected focus rank both
         # come from classicOverlayOrder() in main.cpp. No display-response,
         # geometry, QML art or approved-dock byte changed.
-        "9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17",
+        "24b8114c098a38111d378304efd5106aac822f01ec80be536639e5354111837b",  # integrator refresh, old 9b1bce7b...
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

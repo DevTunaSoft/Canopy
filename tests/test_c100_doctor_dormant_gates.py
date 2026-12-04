@@ -28,8 +28,8 @@ from tools.doctor import (  # noqa: E402  # type: ignore[import-not-found]
     check_gates,
     exit_code,
     gate_inventory,
-    render_gates,
     run_checks,
+    to_json,
 )
 
 
@@ -236,11 +236,11 @@ class InventoryTests(GateCase):
         self.assertEqual(entry.tools, ("tools/runner_tool.py",))
         self.assertEqual(entry.foundation, ())
 
-    def test_render_gates_lists_every_gate(self):
+    def test_json_inventory_lists_every_gate(self):
         context = self.repo.context()
-        text = render_gates(context)
-        for entry in gate_inventory(context):
-            self.assertIn(entry.path, text)
+        payload = to_json(context, [])
+        reported = [row["gate"] for row in payload["gates"]]
+        self.assertEqual(reported, [entry.path for entry in gate_inventory(context)])
 
 
 class ExitCodeTests(GateCase):

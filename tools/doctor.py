@@ -8,9 +8,10 @@ shell - and exits 1 only when a FAIL row makes work impossible.
 
 Read-only: no installs, no network, no VM start, no file writes. Every
 subprocess is bounded by a timeout and its output is trimmed to one line per
-check. ``--json`` prints the same result to stdout. ``--gates`` lists every
-gate under ``tools/`` and the file that calls it: a gate no check, workflow,
-tool or test runs is a FAIL, because a gate nobody calls is a comment.
+check. ``--json`` prints the same result to stdout, including the full gate
+inventory: every gate under ``tools/`` and the file that calls it. A gate no
+check, workflow, tool or test runs is a FAIL, because a gate nobody calls is a
+comment.
 """
 from __future__ import annotations
 
@@ -959,34 +960,6 @@ def render_table(context: Context, checks: Sequence[CheckResult]) -> str:
     return "\n".join(lines)
 
 
-def render_gates(context: Context, entries: Optional[Sequence[GateEntry]] = None) -> str:
-    """Every gate, its caller, and the edge it is missing, worst first."""
-    rows = list(gate_inventory(context) if entries is None else entries)
-    if not rows:
-        return "Canopy doctor - gate reachability - no gates under %s/tools" % context.repo_root
-    width = max(len(entry.path) for entry in rows)
-    lines = ["Canopy doctor - gate reachability - %d gates - %s" % (
-        len(rows), context.repo_root)]
-    lines.append("%-*s  %-4s  %s" % (width, "GATE", "STAT", "CALLED FROM / MISSING EDGE"))
-    order = {FAIL: 0, WARN: 1, PASS: 2}
-    for entry in sorted(rows, key=lambda row: (order.get(row.status, 3), row.path)):
-        callers: List[str] = []
-        if entry.foundation:
-            callers.append("foundation:" + entry.foundation[0])
-        if entry.workflow:
-            callers.append("workflow:" + entry.workflow[0])
-        if entry.tools:
-            callers.append("tool:" + entry.tools[0])
-        if entry.tests:
-            callers.append("test:" + entry.tests[0])
-        detail = ", ".join(callers) or "nothing"
-        if entry.detail:
-            detail += " - " + entry.detail
-        lines.append("%-*s  %-4s  %s" % (
-            width, entry.path, entry.status, one_line(detail, limit=220)))
-    return "\n".join(lines)
-
-
 def to_json(context: Context, checks: Sequence[CheckResult]) -> Dict[str, Any]:
     return {
         "tool": "canopy-doctor",
@@ -998,6 +971,7 @@ def to_json(context: Context, checks: Sequence[CheckResult]) -> Dict[str, Any]:
             {"check": check.name, "status": check.status, "detail": check.detail}
             for check in checks
         ],
+        "gates": [entry.as_dict() for entry in gate_inventory(context)],
     }
 
 
@@ -1034,27 +1008,8 @@ def main(argv: Optional[Sequence[str]] = None, context: Optional[Context] = None
     )
     parser.add_argument("--json", action="store_true",
                         help="print machine-readable JSON to stdout instead of the table")
-    parser.add_argument("--gates", action="store_true",
-                        help="list every gate under tools/ and the files that call it")
     args = parser.parse_args(argv)
     active = context or build_context()
-    if args.gates:
-        entries = gate_inventory(active)
-        if args.json:
-            payload = {
-                "tool": "canopy-doctor",
-                "repo_root": str(active.repo_root),
-                "gates": [entry.as_dict() for entry in entries],
-                "counts": {
-                    PASS: sum(1 for entry in entries if entry.status == PASS),
-                    WARN: sum(1 for entry in entries if entry.status == WARN),
-                    FAIL: sum(1 for entry in entries if entry.status == FAIL),
-                },
-            }
-            print(json.dumps(payload, indent=2, sort_keys=True))
-        else:
-            print(render_gates(active, entries))
-        return 1 if any(entry.status == FAIL for entry in entries) else 0
     checks = run_checks(active)
     if args.json:
         print(json.dumps(to_json(active, checks), indent=2, sort_keys=True))

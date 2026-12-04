@@ -13,7 +13,6 @@ without ``cargo`` skips the class instead of inventing output.
 """
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -53,26 +52,12 @@ def _binary():
     return CRATE / "target" / "debug" / name
 
 
-def _ensure_binary():
-    binary = _binary()
-    if binary.is_file():
-        return binary
-    cargo = shutil.which("cargo")
-    if cargo is None:
-        return None
-    # Offline only: the crate has no dependencies, and a probe that needs a
-    # network fetch to be tested is not the probe this contract describes.
-    environment = dict(os.environ, CARGO_NET_OFFLINE="true")
-    try:
-        built = subprocess.run(
-            [cargo, "build", "--offline", "--quiet"],
-            cwd=str(CRATE), capture_output=True, timeout=180, check=False,
-            env=environment)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if built.returncode != 0 or not binary.is_file():
-        return None
-    return binary
+# The shipped binary is the subject of this test; it is never built here, and
+# nothing is fetched. Build it first (`cargo build` in rust/canopy-status) or
+# point CANOPY_STATUS_BIN at an existing one.
+BINARY = _binary()
+BUILD_HINT = (f"canopy-status is not built ({BINARY}); "
+              "run cargo build in rust/canopy-status")
 
 
 def _no_duplicates(pairs):
@@ -145,15 +130,15 @@ class _Tree:
         self._directory.cleanup()
 
 
-@unittest.skipUnless(_ensure_binary() is not None,
-                     "canopy-status is not built; run cargo build in "
-                     "rust/canopy-status")
+@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
 class StatusProbeContractTests(unittest.TestCase):
     binary = None
 
     @classmethod
     def setUpClass(cls):
-        cls.binary = _ensure_binary()
+        if not BINARY.is_file():
+            raise unittest.SkipTest(BUILD_HINT)
+        cls.binary = BINARY
 
     def tree(self):
         tree = _Tree()

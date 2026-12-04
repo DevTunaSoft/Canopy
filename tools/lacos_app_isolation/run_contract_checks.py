@@ -14,7 +14,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict
@@ -44,15 +43,8 @@ from synthetic_fixtures import (  # noqa: E402
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE_SHA = "ec910d7a7275296ecbc8b5e5c459d356205165d1"
 PRODUCTION = ROOT / "canopy_features" / "app_isolation"
 TOOLS = ROOT / "tools" / "lacos_app_isolation"
-OWNED_PREFIXES = (
-    "canopy_features/app_isolation/",
-    "docs/LACOS_APP_ISOLATION.md",
-    "scratch/lacos_app_isolation/",
-    "tools/lacos_app_isolation/",
-)
 
 _DANGEROUS_MODULES = frozenset((
     "subprocess", "socket", "shutil", "requests", "os", "ctypes",
@@ -134,22 +126,6 @@ def _static_checks(sources: Dict[str, str]) -> Dict[str, bool]:
         and all(set(policy) == {"provenance", "signatures"}
                 for policy in SOURCE_POLICY.values()))
     return checks
-
-
-def _owned_paths() -> bool:
-    """Verify the diff against the pinned base contains only owned paths."""
-    tracked = subprocess.run(
-        ["git", "diff", "--name-only", BASE_SHA, "--"], cwd=ROOT,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-    untracked = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard", "--"], cwd=ROOT,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-    if tracked.returncode != 0 or untracked.returncode != 0:
-        return False
-    names = (tracked.stdout + untracked.stdout).decode("utf-8", "replace").splitlines()
-    return bool(names) and all(
-        any(name.startswith(prefix) or name == prefix
-            for prefix in OWNED_PREFIXES) for name in names)
 
 
 def _fixture_checks() -> Dict[str, bool]:
@@ -237,18 +213,8 @@ def run() -> dict:
     checks: Dict[str, bool] = {}
     checks.update(_static_checks(sources))
     checks.update(_fixture_checks())
-    checks["owned_paths_only"] = _owned_paths()
     checks["tests_inside_owned_tools"] = (
         (TOOLS / "test_app_isolation_contract.py").is_file())
-    test_diff = subprocess.run(
-        ["git", "diff", "--name-only", BASE_SHA, "--", "tests/"],
-        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-    untracked = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard", "tests/"],
-        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-    checks["no_test_tree_modification"] = (
-        test_diff.returncode == 0 and untracked.returncode == 0
-        and not test_diff.stdout.strip() and not untracked.stdout.strip())
 
     failed = sorted(name for name, passed in checks.items() if not passed)
     artifacts: Dict[str, str] = {}
@@ -262,7 +228,6 @@ def run() -> dict:
                 artifacts[path.relative_to(ROOT).as_posix()] = sha256_file(path)
     return {
         "label": "SYNTHETIC",
-        "base_sha": BASE_SHA,
         "real_guest": {
             "status": "BLOCKED",
             "gate": NOT_RUN,

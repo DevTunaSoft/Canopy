@@ -693,10 +693,9 @@ FocusScope {
             }
         }
         var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        // Quick controls is host-registered, so it is not one of the files
-        // that walks this stack on its own; its rank is the number the host
-        // injected as overlayPriority, which it exposes as escapePrecedence.
-        // Nothing here names a rank, and 1000 fails closed.
+        // Quick controls shares the same stack and exposes the injected
+        // overlayPriority as escapePrecedence. Read its live opened state as
+        // well; nothing here names a rank, and 1000 fails closed.
         if (quick && quick.opened === true) {
             var quickPriority = quick.escapePrecedence
             if (quickPriority < bestPriority) {

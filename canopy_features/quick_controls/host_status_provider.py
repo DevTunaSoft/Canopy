@@ -44,9 +44,11 @@ What this module does NOT do:
 - It does not change anything: no write, rename, unlink, chmod, mkdir, mount,
   sysctl, D-Bus call, ioctl or device control. Every file is opened read-only
   with ``O_NOFOLLOW`` on the final component and a per-read byte cap.
-- It does not spawn a process, use a shell, open a socket, poll, sleep, cache,
+- It does not launch a process, use a shell, open a socket, poll, sleep, cache,
   start a thread or read the clock. There is no timer and no loop; one call
-  performs one bounded pass.
+  performs one bounded pass. :func:`read_document` may *ask* the optional
+  ``rust_status_adapter`` module once per read; that adapter owns the process
+  launch, and this module never builds a command line or runs one per field.
 - It reads no environment variable by itself. ``environ`` is an explicit
   argument, so a caller wires ``os.environ`` deliberately and a test can
   supply a fixed mapping.
@@ -68,6 +70,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import importlib
 import json
 import os
 import re
@@ -78,22 +81,37 @@ from typing import Optional
 from canopy_features.system.quick_controls_state import DOMAINS as STATE_DOMAINS
 
 __all__ = [
+    "ADAPTER_ABSENT",
+    "ADAPTER_ERROR",
+    "ATTEMPTS_PER_READ",
     "AVAILABLE",
+    "BINARY_TIMEOUT",
     "DEFAULT_PATHS",
     "DOMAINS",
+    "DOMAIN_MISSING",
+    "FACT_KEYS",
     "MAX_JSON_BYTES",
+    "MAX_RUST_TIMEOUT_SECONDS",
     "REASONS",
+    "RUST_TIMEOUT_SECONDS",
     "SCHEMA",
+    "SCHEMA_V1",
+    "SCHEMA_V2",
+    "SOURCE_PROVIDER",
+    "SOURCE_RUST",
     "UNAVAILABLE",
     "AudioValue",
     "DomainReading",
     "HostPaths",
     "HostStatus",
+    "HostStatusDocument",
     "HostStatusError",
     "NetworkValue",
     "PowerValue",
+    "Query",
     "SessionValue",
     "probe",
+    "read_document",
 ]
 
 SCHEMA = "canopy.quick-controls.host-status.v1"
@@ -153,6 +171,59 @@ NETWORK_SIGNALS = frozenset({"route", "operstate"})
 POWER_STATUSES = frozenset({"charging", "discharging", "unknown"})
 SESSION_TYPES = frozenset({"x11", "wayland", "tty", "mir", "unspecified"})
 LOCK_TOKENS = MappingProxyType({"locked": True, "unlocked": False})
+
+# ---------------------------------------------------------------------------
+# Source precedence. The Rust binary's v2 document outranks this provider's v1
+# read wholesale: one document, one source token, no field-level merge.
+# ---------------------------------------------------------------------------
+SCHEMA_V1 = SCHEMA
+SCHEMA_V2 = "canopy.quick-controls.host-status.v2"
+SOURCE_PROVIDER = "host-status-provider"
+SOURCE_RUST = "canopy-status"
+
+# The attempt is bounded once per read. Low seconds, no retry: a slow or absent
+# binary costs one bounded wait, never a per-domain or per-field launch.
+RUST_TIMEOUT_SECONDS = 3.0
+MAX_RUST_TIMEOUT_SECONDS = 5.0
+ATTEMPTS_PER_READ = 1
+
+# Adapter outcomes that are not one of the adapter's own named codes. A missing
+# adapter module is not a binary failure: it means this tree has no Rust lane
+# wired yet, and the v1 read answers exactly as it does today.
+ADAPTER_ABSENT = "adapter-absent"
+ADAPTER_ERROR = "adapter-error"
+ADAPTER_MODULE = "canopy_features.quick_controls.rust_status_adapter"
+BINARY_TIMEOUT = "binary-timeout"
+
+# v1 has no `state` field; the closed reason token decides the state so a
+# caller reading either source sees the same vocabulary.
+V1_STATE_BY_REASON = MappingProxyType({
+    "file-absent": "absent",
+    "file-unreadable": "unreadable",
+    "file-too-large": "truncated",
+    "malformed-content": "unrecognised",
+    "not-regular-file": "unreadable",
+    "out-of-range": "unrecognised",
+    "no-audio-cards": "absent",
+    "no-battery": "absent",
+    "no-default-sink": "unreadable",
+    "no-lock-signal": "unreadable",
+    "session-unset": "absent",
+})
+V2_STATES = frozenset({"present", "absent", "unreadable", "unrecognised",
+                       "truncated"})
+# A v2 document that lacks a domain (or carries an unreadable one) leaves that
+# domain unavailable; it is never filled from the v1 read.
+DOMAIN_MISSING = "missing-domain"
+
+# The factual keys each entry always carries. A key is present with `None` when
+# the winning source has no fact, so a caller never guesses from an absent key.
+FACT_KEYS = MappingProxyType({
+    "network": ("connected", "interface", "signal"),
+    "audio": ("card_index", "card_name", "default_sink"),
+    "power": ("percent", "status", "device", "detail"),
+    "session": ("session_type", "seat", "desktop", "locked"),
+})
 
 _INTERFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 _DEVICE = re.compile(r"[A-Za-z0-9_.:-]{1,32}\Z")
@@ -896,3 +967,256 @@ def probe(*, environ=None, paths=None):
         power=_guard("power", _probe_power, resolved),
         session=_guard("session", _probe_session, resolved, environ),
     )
+
+
+# ---------------------------------------------------------------------------
+# One document, one source.
+#
+# Two producers exist for the same four domains. The Rust binary's v2 document
+# outranks this provider's v1 read wholesale, so :func:`read_document` tries
+# the optional adapter once, serves the v2 document when it answered, and
+# falls back to the untouched :func:`probe` read. The document carries the
+# winning source token; a domain the winner cannot answer stays unavailable and
+# is never filled from the loser. The v1 fallback deliberately keeps every v1
+# gap (no seat, empty-string sentinels), which is why the source is visible.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Query:
+    """How one document was obtained: one bounded attempt, never a retry."""
+
+    code: str
+    attempts: int = ATTEMPTS_PER_READ
+    timeout_seconds: float = RUST_TIMEOUT_SECONDS
+
+    def __post_init__(self):
+        if type(self.code) is not str or not self.code:
+            raise HostStatusError("query code must be a bounded token")
+        if self.attempts != ATTEMPTS_PER_READ:
+            raise HostStatusError("a read performs exactly one attempt")
+        if type(self.timeout_seconds) not in (int, float) or not (
+                0 < self.timeout_seconds <= MAX_RUST_TIMEOUT_SECONDS):
+            raise HostStatusError("query timeout must be in the low seconds")
+
+    @property
+    def fell_back(self) -> bool:
+        return self.code != "ok"
+
+
+@dataclass(frozen=True)
+class HostStatusDocument:
+    """One validated document from exactly one producer.
+
+    ``source`` is the producer that answered (:data:`SOURCE_RUST` or
+    :data:`SOURCE_PROVIDER`); ``query`` says why the v2 attempt did or did not
+    win. Entries share one shape for both producers: ``state``, ``reason``,
+    ``notes`` and the factual keys in :data:`FACT_KEYS` (``None`` when the
+    winning source has no fact).
+    """
+
+    source: str
+    schema: str
+    query: Query
+    domains: MappingProxyType
+
+    def __post_init__(self):
+        expected = {SOURCE_RUST: SCHEMA_V2, SOURCE_PROVIDER: SCHEMA_V1}
+        if self.source not in expected:
+            raise HostStatusError("document source is not a known producer")
+        if self.schema != expected[self.source]:
+            raise HostStatusError("document schema does not match its source")
+        if type(self.query) is not Query:
+            raise HostStatusError("document query must be a Query")
+        if (type(self.domains) is not MappingProxyType
+                or tuple(self.domains) != DOMAINS):
+            raise HostStatusError(
+                "document must carry exactly the four contract domains")
+        for domain in DOMAINS:
+            entry = self.domains[domain]
+            if type(entry) is not MappingProxyType:
+                raise HostStatusError("domain entry must be immutable")
+            if set(entry) != frozenset(FACT_KEYS[domain]) | {
+                    "state", "reason", "notes"}:
+                raise HostStatusError("domain entry has an unexpected key set")
+            if (type(entry["state"]) is not str
+                    or entry["state"] not in V2_STATES):
+                raise HostStatusError("domain entry has an unknown state")
+            if type(entry["reason"]) is not str or not entry["reason"]:
+                raise HostStatusError("domain entry has no reason token")
+            if type(entry["notes"]) is not list:
+                raise HostStatusError("domain entry notes must be a list")
+
+    def entry(self, domain) -> Mapping:
+        if domain not in DOMAINS:
+            raise HostStatusError("unknown domain")
+        return self.domains[domain]
+
+    def fact(self, domain, key):
+        if domain not in DOMAINS or key not in FACT_KEYS[domain]:
+            raise HostStatusError("unknown domain fact")
+        return self.domains[domain][key]
+
+    def to_dict(self) -> Mapping:
+        """One immutable snapshot; ``source`` names the producer."""
+        return MappingProxyType({
+            "source": self.source,
+            "schema": self.schema,
+            "query": MappingProxyType({
+                "code": self.query.code,
+                "attempts": self.query.attempts,
+                "timeout_seconds": self.query.timeout_seconds,
+                "fell_back": self.query.fell_back,
+            }),
+            "domains": MappingProxyType({
+                domain: MappingProxyType(dict(self.domains[domain]))
+                for domain in DOMAINS
+            }),
+        })
+
+
+def _make_entry(domain, state, reason, notes, facts):
+    entry = {"state": state, "reason": reason, "notes": list(notes)}
+    for key in FACT_KEYS[domain]:
+        entry[key] = None if facts is None else facts.get(key)
+    return MappingProxyType(entry)
+
+
+def _v1_entry(domain, reading):
+    """v1 facts as-is. ``""`` sentinels are deliberately not repaired."""
+    reason = reading.reason or "ok"
+    if reading.available:
+        state = "present"
+        facts = dict(reading.value.to_dict())
+    else:
+        state = V1_STATE_BY_REASON.get(reason, "unreadable")
+        facts = None
+    return _make_entry(domain, state, reason, reading.notes, facts)
+
+
+def _bounded_fact(value):
+    """A v2 fact is bounded or the whole entry is refused; never coerced."""
+    if value is None or type(value) is bool or type(value) is int:
+        return True
+    if type(value) is not str or not value:
+        return False
+    try:
+        encoded = value.encode("ascii")
+    except UnicodeEncodeError:
+        return False
+    return len(encoded) <= 256 and all(
+        0x20 <= byte <= 0x7E for byte in encoded)
+
+
+def _v2_entry(domain, reading):
+    """One v2 domain entry, or an unavailable entry when it is absent."""
+    state = getattr(reading, "state", None)
+    reason = getattr(reading, "reason", None)
+    notes = getattr(reading, "notes", ())
+    usable = (
+        type(state) is str and state in V2_STATES
+        and type(reason) is str and bool(reason)
+        and type(notes) in (tuple, list) and len(notes) <= MAX_NOTES
+        and all(type(note) is str and note for note in notes)
+    )
+    if not usable:
+        return _make_entry(domain, "absent", DOMAIN_MISSING, (), None)
+    facts = None
+    if state == "present":
+        facts = {key: getattr(reading, key, None) for key in FACT_KEYS[domain]}
+        if not all(_bounded_fact(value) for value in facts.values()):
+            return _make_entry(domain, "absent", DOMAIN_MISSING, (), None)
+    return _make_entry(domain, state, reason, notes, facts)
+
+
+def _rust_document(result, timeout):
+    entries = {domain: _v2_entry(domain, getattr(result, domain, None))
+               for domain in DOMAINS}
+    return HostStatusDocument(
+        source=SOURCE_RUST, schema=SCHEMA_V2,
+        query=Query(code="ok", timeout_seconds=timeout),
+        domains=MappingProxyType(entries),
+    )
+
+
+def _provider_document(status, code, timeout):
+    entries = {domain: _v1_entry(domain, getattr(status, domain))
+               for domain in DOMAINS}
+    return HostStatusDocument(
+        source=SOURCE_PROVIDER, schema=SCHEMA_V1,
+        query=Query(code=code, timeout_seconds=timeout),
+        domains=MappingProxyType(entries),
+    )
+
+
+def _rust_adapter_module():
+    """The optional adapter module, or ``None`` when this tree has none.
+
+    A trunk without the Rust lane simply has no module. Any other import
+    failure is a broken adapter and is reported as ``adapter-error``.
+    """
+    try:
+        return importlib.import_module(ADAPTER_MODULE)
+    except ModuleNotFoundError as exc:
+        if exc.name == ADAPTER_MODULE:
+            return None
+        raise
+
+
+def _attempt_rust(module, timeout):
+    """One bounded attempt. Returns ``(document, code)``; never raises."""
+    loader = getattr(module, "load_status", None)
+    if getattr(module, "SCHEMA", None) != SCHEMA_V2 or not callable(loader):
+        return None, ADAPTER_ERROR
+    try:
+        result = loader(timeout=timeout)
+    except Exception as exc:  # a broken adapter must not take the shell down
+        if type(exc).__name__ == "TimeoutExpired":
+            return None, BINARY_TIMEOUT
+        return None, ADAPTER_ERROR
+    if getattr(result, "available", False) is not True:
+        code = getattr(result, "code", None)
+        if type(code) is str and code:
+            return None, code
+        return None, ADAPTER_ERROR
+    return result, "ok"
+
+
+def read_document(*, environ=None, paths=None, adapter=None,
+                  timeout=RUST_TIMEOUT_SECONDS):
+    """Serve the v2 document when the Rust adapter answered, else v1.
+
+    Exactly one adapter attempt and at most one v1 read happen per call; there
+    is no retry, and the adapter is asked once for the whole document, never
+    once per domain or per field. ``timeout`` bounds that single attempt to the
+    low seconds. ``adapter`` is an injection point for tests and packagers;
+    when
+    it is omitted the optional ``rust_status_adapter`` module is used if the
+    tree ships it.
+
+    The returned :class:`HostStatusDocument` names its producer. A v2 winner is
+    used whole: a domain the document cannot answer stays unavailable and is
+    never filled from the v1 read. On fallback the v1 read runs untouched, so
+    its known gaps remain visible next to ``source="host-status-provider"``.
+    """
+    if type(timeout) not in (int, float) or not (
+            0 < timeout <= MAX_RUST_TIMEOUT_SECONDS):
+        raise HostStatusError("adapter timeout must be in the low seconds")
+
+    if adapter is not None:
+        module, code = adapter, None
+    else:
+        try:
+            module = _rust_adapter_module()
+        except Exception:  # an unimportable adapter is not a broken shell
+            module, code = None, ADAPTER_ERROR
+        else:
+            code = ADAPTER_ABSENT if module is None else None
+
+    result = None
+    if module is not None:
+        result, code = _attempt_rust(module, timeout)
+    if result is not None:
+        return _rust_document(result, timeout)
+    status = probe(environ=environ, paths=paths)
+    return _provider_document(status, code, timeout)

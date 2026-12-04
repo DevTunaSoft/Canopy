@@ -42,7 +42,7 @@ Everything else in the shell is Python or C++/QML, with no Rust linkage: host co
 | Classic Qt host (`prototype/classic/`) | Own the `QGuiApplication` and `QQmlApplicationEngine`; render the Classic composition; launch through GIO behind `--enable-system-apps`; start the file manager and terminal with an argv list via `QProcess::startDetached`; model window activation; capture self-test screenshots. | Start or replace a compositor; run a second shell or plasmashell; install system-wide; claim visual, guest or release acceptance. | `classic-qt.yml` compiles and runs three ctest binaries (`canopy_single_instance_guard`, `canopy-safe-uri-open-test`, `canopy-file-manager-backend-test`), checks three screenshot sizes (1920x1080, 1200x750, 760x500) and a 300-second idle sample; `classic-launch-fixture.yml` runs the labelled fake-GIO fixture. |
 | Plasma package (`tools/native/build_baseline.py`) | Build a user-scope Plasma/Applet KPackage from source at the pinned commit `ec910d7a` (631 commits behind this snapshot, `git rev-list --count ec910d7a..HEAD`), with the compiled binary, a `PlasmoidItem` panel launcher whose compact and full representations paint the Canopy mark and label and launch that binary once per click, the approved mark, FOSS documents and `SHA256SUMS`; its `install.sh` installs at user scope, applies the approved wallpaper and backs up `plasma-org.kde.plasma.desktop-appletsrc`; it never uses `sudo`. | Change system files; replace the session or login manager; run a second shell; install a containment; claim native or visual acceptance. | `build_baseline.verify_applet_launcher` requires the binary token, the mark token and `engine: "executable"`, requires role `PANEL_LAUNCHER_APPLET`, and refuses a containment type; `tests/test_c100_plasmoid_launcher_contract.py` fails if the applet becomes a placeholder again. No CI job installs the package. |
 | Rust crates (`rust/`, workspace of `canopy-core` and `canopy-contracts`) | Provide pure decision kernels ported from Python contracts: `uri_gate` and `path_jail` in `canopy-core`, `focus_order`, `pinned_items` and `running_indicators` in `canopy-contracts`; build from `std` alone; forbid `unsafe` (both `lib.rs` files declare `#![forbid(unsafe_code)]`). | Perform I/O; take a third-party dependency; link into the Classic build or the package; observe a session. | `rust.yml` reads the channel from `rust/rust-toolchain.toml`, fails if `rustc` differs, asserts the dependency tree contains only the two workspace crates, then runs `fmt --check`, `clippy -D warnings`, `test --all-targets` and `test --doc`; it triggers only on `rust/**`. |
-| QA tools (`tools/`, `tools/qa/`) | Read bounded evidence records; recompute digests; emit fixed tokens; refuse on the first failure. | Build, launch, contact the network, approve or merge, or trust a self-reported `release_ready`. | 13 of the 84 tool scripts are run by a workflow, 49 more are imported by a `tests/` module that `foundation.yml` runs, and 22 are run by hand only. The full set is tabulated below. |
+| QA tools (`tools/`, `tools/qa/`) | Read bounded evidence records; recompute digests; emit fixed tokens; refuse on the first failure. | Build, launch, contact the network, approve or merge, or trust a self-reported `release_ready`. | `tools/doctor.py --json` names, for every gate under `tools/`, the file that runs it; a gate with no caller is a FAIL there, and the table below is that inventory. |
 
 Not every file under `canopy_features/` is pure policy. Besides the executor row, `settings/preferences_store.py` replaces one JSON document in the user's config tree, `settings/persisted_preferences.py` reads and writes one caller-supplied state file, and `dock/dock_pin_persistence.py` reads and writes one caller-supplied state file. The capability catalog is a fixed allowlist, and `capability_manifest.verify` rejects any entry that resolves to a visual target.
 
@@ -80,96 +80,118 @@ The two visual pins measure different halves. The projection strips accessibilit
 
 ## The tool set
 
-Every runnable script under `tools/`. The CI column reads: **job** when a workflow step runs the file (the job is named), **test** when a module under `tests/` imports or loads it and `foundation.yml` therefore runs it, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand.
+Every runnable script under `tools/`. The gate rows are not written by hand:
+`python tools/doctor.py --json` walks `tools/`, decides which files are gates,
+and reports for each one the file that calls it. The `Caller` column is that
+answer - `foundation` when `tools/check_foundation.py` runs it, `job:` when a
+workflow step runs it (job named), `tool:` when another tool runs it (tool
+named), `test` when only a module under `tests/` loads it, and `none` when
+nothing does. The `Doctor` column is the verdict that comes with it: `PASS`
+when a workflow is reached, `WARN` when only a test or a dead tool is, `FAIL`
+when there is no caller at all. A gate marked `none` proves nothing to anyone
+who is not running it by hand. Rows for scripts that are not gates -
+measurement and reporting helpers, the `tools/ci/` and `tools/perf/` runners -
+carry the class of the file that runs them and no doctor verdict.
 
-| Tool | What it proves | CI |
-|---|---|---|
-| `tools/audit_approved_icon_optics.py` | Approved PNG masters inspected without touching source pixels | test |
-| `tools/build/classic_release_build.py` | One deterministic Classic build/verification entry point (MSYS2 UCRT64) | **none** |
-| `tools/build/repro_build_helper.py` | Offline reproducibility helper for the Classic UCRT64 build | test |
-| `tools/check_art_asset.py` | Redistributable Canopy SVG artwork is valid, stdlib only | test |
-| `tools/check_authority_manifest.py` | In-repo Rev3 directive copy matches `docs/authority/MANIFEST.sha256` | test |
-| `tools/check_classic_icon_frame_diff.py` | Frozen dock is pixel-identical; only launcher icons change | test |
-| `tools/check_five_dock_centering.py` | Real-Qt five-dock gate: bounded frozen jitter, verified v3 pack activation | job: `classic-qt` |
-| `tools/check_foss_evidence.py` | FOSS license, NOTICE and SBOM evidence present and consistent | job: `foundation` |
-| `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve | job: `foundation` |
-| `tools/check_icon_set.py` | Original Canopy Classic SVG icons and the color Tux launcher | test |
-| `tools/check_provenance_links.py` | Provenance links and hashes in the restored records | test |
-| `tools/check_screenshot.py` | A captured PNG exists at the expected pixel size | job: `classic-qt` |
-| `tools/check_shell_pack.py` | Shell Pack v1 manifest shape and safety, without executing pack code | test |
-| `tools/check_visual_lock.py` | Visual-lock state of the Classic composition | test |
-| `tools/check_visual_region_identity.py` | Two 8-bit PNG captures are byte-identical in a region | test |
-| `tools/check_wallpaper.py` | The exact approved alpine wallpaper, fail closed | test |
-| `tools/ci/build_locked.sh` | A command holds the shared build lock for its whole run | test |
-| `tools/ci/run_qt_tests.sh` | Classic Qt test binaries compile, are newer than sources, and ctest passes with no skips | job: `classic-qt` |
-| `tools/ci/run_tests_sharded.py` | The unittest suite partitions into deterministic shards | test |
-| `tools/display_response/run_fixtures.py` | Synthetic display-response fixtures (synthetic only) | **none** |
-| `tools/install_approved_art_zip.py` | Exact Classic PNGs staged from the owner ZIP, nothing extra | test |
-| `tools/kinoite/fetch_sources.py` | Upstream Kinoite/ostree/Flatpak/systemd/KDE sources fetched to scratch | **none** |
-| `tools/kinoite/validate_evidence.py` | Kinoite foundation evidence is complete and deterministic | **none** |
-| `tools/lacos_app_isolation/generate_fixtures.py` | Deterministic synthetic app-isolation fixtures under scratch | **none** |
-| `tools/lacos_app_isolation/run_contract_checks.py` | Bounded synthetic app-isolation checks emit deterministic evidence | **none** |
-| `tools/lacos_app_isolation/synthetic_fixtures.py` | Bounded synthetic fixture reader, no guest I/O | **none** |
-| `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | **none** |
-| `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | **none** |
-| `tools/lacos_backup_recovery/synthetic_fixtures.py` | Deterministic synthetic backup/recovery fixtures | **none** |
-| `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | **none** |
-| `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test |
-| `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | **none** |
-| `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** |
-| `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample | job: `classic-qt` |
-| `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | test |
-| `tools/mint_classic_qt_smoke.py` | Non-destructive Classic Qt screenshots in a real Mint guest | test |
-| `tools/mint_guest_preflight.py` | Mint guest readiness, read-only; explicitly not acceptance | test |
-| `tools/native/artifact/build_dev_artifact.py` | One reproducible source+binary development artifact | test |
-| `tools/native/baseline_common.py` | Pure fail-closed helpers shared by the baseline build and smoke tools | test |
-| `tools/native/build_baseline.py` | The KPackage builds and packages deterministically | test |
-| `tools/native/guest_smoke.sh` | Guest-side smoke of the installed baseline (run over SSH) | **none** |
-| `tools/native/repack_baseline_archive.py` | The shipped KPackage rebuilds with the FOSS documents | test |
-| `tools/native/smoke_test.py` | Host driver: build, install, smoke, restore on the reference VM | **none** |
-| `tools/perf/native_env_probe.sh` | Guest environment and background services, read-only | **none** |
-| `tools/perf/native_idle_report.py` | Raw idle TSV summarised to measured JSON, no estimation | **none** |
-| `tools/perf/native_idle_sampler.sh` | Five-minute guest-side idle sampling from `/proc` | **none** |
-| `tools/perf/native_wakeup_probe.py` | Wakeup cadence as a frame-pacing proxy, not frame timestamps | **none** |
-| `tools/prepare_approved_art.py` | Approved artwork installed unchanged and hash-verified | test |
-| `tools/protected_asset_guard.py` | Owner-approved asset bytes match their SHA-256 and size pins | job: `foundation` |
-| `tools/qa/acceptance_bundle.py` | One acceptance run assembled into one record that refuses to overstate | test |
-| `tools/qa/canopy_release_gate.py` | Offline release readiness; grants no approval | test |
-| `tools/qa/capture_classic_acceptance.sh` | Acceptance states captured from an already-reachable guest | test |
-| `tools/qa/classic_build_gate.py` | Classic UCRT64 build evidence bundle is reproducible and complete | test |
-| `tools/qa/classic_keyboard_accessibility_gate.py` | Keyboard-only/accessibility gate on compiled Classic Qt offscreen | test |
-| `tools/qa/disk_pressure_fault.py` | Disk-pressure faults reproduce, with a synthetic replay mode | test |
-| `tools/qa/fake_gio_evidence_gate.py` | The fake-GIO fixture's evidence is deterministic and honestly labelled | job: `classic-launch-fixture` |
-| `tools/qa/fake_gio_launch_fixture/run_fixture.sh` | The synthetic fake-GIO launch path, from production sources only | job: `classic-launch-fixture` |
-| `tools/qa/integrator_lock.py` | A stale-safe atomic process lock for long-running tools | test |
-| `tools/qa/integrator_recovery.py` | A bounded, safe restart of the integrator daemon | test |
-| `tools/qa/linux_resource_probe.py` | Linux `/proc` resource measurement helpers, read-only | test |
-| `tools/qa/merge_train.py` | Parallel-CI, serial-merge train over PR heads | **none** |
-| `tools/qa/mint_acceptance_gate_type_tests.py` | Wrong-type evidence paths fail closed with `EvidenceError` | test |
-| `tools/qa/mint_guest_preflight_type_tests.py` | Wrong-type preflight inputs fail closed | test |
-| `tools/qa/mint_smoke_direct_invocation_tests.py` | The Mint evidence gate works when invoked as a script | test |
-| `tools/qa/mint_smoke_type_guard_tests.py` | Wrong-type caller inputs fail closed in the Mint gate | test |
-| `tools/qa/perf_artifact_bundle_gate.py` | A bundle of performance artifacts is complete and consistent | test |
-| `tools/qa/perf_evidence_gate.py` | Qt memory/CPU evidence is well-formed; it never benchmarks | test |
-| `tools/qa/perf_snapshot_artifact_validator.py` | A performance snapshot JSON is schema-valid | test |
-| `tools/qa/perf_snapshot_compare_gate.py` | Two validated snapshots compare within declared bounds | test |
-| `tools/qa/perf_snapshot_digest.py` | A validated snapshot has a content address | test |
-| `tools/qa/perf_snapshot_digest_verify.py` | A snapshot matches its pinned digest | test |
-| `tools/qa/pr_dependency_gate.py` | Merge order matches a stacked PR snapshot | test |
-| `tools/qa/stale_base_gate.py` | A PR head is not stale and siblings are covered | test |
-| `tools/qa/visual_gate.py` | Two PNG captures compare to one JSON verdict | test |
-| `tools/qa/visual_regression.py` | Screenshots match the visual baseline set | test |
-| `tools/qa/vm_preflight.py` | VirtualBox guest acceptance preconditions, read-only | test |
-| `tools/qt_smoke.py` | The compiled host starts offscreen and self-tests | job: `classic-qt` |
-| `tools/register_classic_preview.py` | A reversible per-user Classic menu entry, including uninstall residual states | job: `classic-user-menu` |
-| `tools/review_supervisor.py` | Read-only PR/CI supervision; never merges or executes PR code | job: `review-supervisor` |
-| `tools/shell_packs/roundtrip_harness.py` | A→B→A switching over eight built-in packs with inert presenters | **none** |
-| `tools/stability/native_soak_report.py` | A native-soak TSV summarised to JSON facts | test |
-| `tools/stability/native_soak_sampler.py` | A bounded guest-side stability sample set | test |
-| `tools/stability/run_native_soak.sh` | A bounded host-side native soak run | **none** |
-| `tools/validate_five_production_icons.py` | Immutable approved sources and the Qt-generated five-icon pack agree | job: `classic-qt` |
+A retired gate keeps its row, marked `retired (#PR)`, so the table records the
+disposition instead of letting the name disappear. Re-run the command before
+trusting a cell: a row that disagrees with it is the defect this table exists
+to prevent. At the commit that rebuilt it, doctor counted 42 gates and this
+table carries those 42 rows plus one retirement.
 
-The 22 rows marked **none** are the honest gap: they are maintained, documented and reviewed, but no job and no test executes them, so nothing in CI would notice if they rotted.
+| Tool | What it proves | Caller | Doctor |
+|---|---|---|---|
+| `tools/audit_approved_icon_optics.py` | Approved PNG masters inspected without touching source pixels | tool: `tools/check_classic_icon_frame_diff.py` | PASS |
+| `tools/build/classic_release_build.py` | One deterministic Classic build/verification entry point (MSYS2 UCRT64) | **none** | — |
+| `tools/build/repro_build_helper.py` | Offline reproducibility helper for the Classic UCRT64 build | test | — |
+| `tools/check_art_asset.py` | Redistributable Canopy SVG artwork is valid, stdlib only | test | WARN |
+| `tools/check_authority_manifest.py` | In-repo Rev3 directive copy matches `docs/authority/MANIFEST.sha256` | test | WARN |
+| `tools/check_classic_icon_frame_diff.py` | Frozen dock is pixel-identical; only launcher icons change | tool: `tools/check_five_dock_centering.py` | PASS |
+| `tools/check_five_dock_centering.py` | Real-Qt five-dock gate: bounded frozen jitter, verified v3 pack activation | job: `classic-qt` | PASS |
+| `tools/check_foss_evidence.py` | FOSS license, NOTICE and SBOM evidence present and consistent | job: `foundation` | PASS |
+| `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve | job: `foundation` | PASS |
+| `tools/check_icon_set.py` | Original Canopy Classic SVG icons and the color Tux launcher | test | WARN |
+| `tools/check_provenance_links.py` | Provenance links and hashes in the restored records | test | WARN |
+| `tools/check_screenshot.py` | A captured PNG exists at the expected pixel size | job: `classic-qt` | PASS |
+| `tools/check_shell_pack.py` | Shell Pack v1 manifest shape and safety, without executing pack code | test | WARN |
+| `tools/check_visual_lock.py` | Visual-lock state of the Classic composition | test | WARN |
+| `tools/check_visual_region_identity.py` | Two 8-bit PNG captures are byte-identical in a region | test | WARN |
+| `tools/check_wallpaper.py` | The exact approved alpine wallpaper, fail closed | tool: `tools/qa/pin_audit.py` | PASS |
+| `tools/ci/build_locked.sh` | A command holds the shared build lock for its whole run | test | — |
+| `tools/ci/run_qt_tests.sh` | Classic Qt test binaries compile, are newer than sources, and ctest passes with no skips | job: `classic-qt` | — |
+| `tools/ci/run_tests_sharded.py` | The unittest suite partitions into deterministic shards | test | — |
+| `tools/display_response/run_fixtures.py` | Synthetic display-response fixtures (synthetic only) | **none** | — |
+| `tools/install_approved_art_zip.py` | Exact Classic PNGs staged from the owner ZIP, nothing extra | test | — |
+| `tools/kinoite/fetch_sources.py` | Upstream Kinoite/ostree/Flatpak/systemd/KDE sources fetched to scratch | **none** | — |
+| `tools/kinoite/validate_evidence.py` | Retired in #1086. It asserted upstream quote fidelity for an archived `DO_NOT_USE_HISTORICAL_ONLY` document, and all 20 `sources.json` `text_path` values in its manifest were absolute paths into a deleted worktree; with those repaired by hand it ran 33.7 s and still failed E09. Its one user-visible claim - the install plan is a dry run that performs no change and needs no privilege - is asserted by `tests/test_mint_install_recovery_plan.py`. | retired (#1086) | retired |
+| `tools/lacos_app_isolation/generate_fixtures.py` | Deterministic synthetic app-isolation fixtures under scratch | **none** | — |
+| `tools/lacos_app_isolation/run_contract_checks.py` | Bounded synthetic app-isolation checks emit deterministic evidence | foundation | PASS |
+| `tools/lacos_app_isolation/synthetic_fixtures.py` | Bounded synthetic fixture reader, no guest I/O | **none** | — |
+| `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | foundation | PASS |
+| `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | foundation | PASS |
+| `tools/lacos_backup_recovery/synthetic_fixtures.py` | Deterministic synthetic backup/recovery fixtures | **none** | — |
+| `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | foundation | PASS |
+| `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test | WARN |
+| `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | foundation | PASS |
+| `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** | — |
+| `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample | job: `classic-qt` | — |
+| `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | tool: `tools/qa/mint_acceptance_gate_type_tests.py` | WARN |
+| `tools/mint_classic_qt_smoke.py` | Non-destructive Classic Qt screenshots in a real Mint guest | test | — |
+| `tools/mint_guest_preflight.py` | Mint guest readiness, read-only; explicitly not acceptance | test | — |
+| `tools/native/artifact/build_dev_artifact.py` | One reproducible source+binary development artifact | test | — |
+| `tools/native/baseline_common.py` | Pure fail-closed helpers shared by the baseline build and smoke tools | test | — |
+| `tools/native/build_baseline.py` | The KPackage builds and packages deterministically | test | — |
+| `tools/native/guest_smoke.sh` | Guest-side smoke of the installed baseline (run over SSH) | **none** | — |
+| `tools/native/repack_baseline_archive.py` | The shipped KPackage rebuilds with the FOSS documents | test | — |
+| `tools/native/smoke_test.py` | Host driver: build, install, smoke, restore on the reference VM | **none** | — |
+| `tools/native/templates/verify.sh` | An installed Classic KPackage verifies its checksums, plugin id, path and metadata | tool: `tools/native/build_baseline.py` | WARN |
+| `tools/perf/native_env_probe.sh` | Guest environment and background services, read-only | **none** | — |
+| `tools/perf/native_idle_report.py` | Raw idle TSV summarised to measured JSON, no estimation | **none** | — |
+| `tools/perf/native_idle_sampler.sh` | Five-minute guest-side idle sampling from `/proc` | **none** | — |
+| `tools/perf/native_wakeup_probe.py` | Wakeup cadence as a frame-pacing proxy, not frame timestamps | **none** | — |
+| `tools/prepare_approved_art.py` | Approved artwork installed unchanged and hash-verified | test | — |
+| `tools/protected_asset_guard.py` | Owner-approved asset bytes match their SHA-256 and size pins | job: `foundation` | PASS |
+| `tools/qa/acceptance_bundle.py` | One acceptance run assembled into one record that refuses to overstate | tool: `tools/qa/acceptance_run.sh` | WARN |
+| `tools/qa/canopy_release_gate.py` | Offline release readiness; grants no approval | test | WARN |
+| `tools/qa/capture_classic_acceptance.sh` | Acceptance states captured from an already-reachable guest | test | — |
+| `tools/qa/classic_build_gate.py` | Classic UCRT64 build evidence bundle is reproducible and complete | tool: `tools/build/classic_release_build.py` | WARN |
+| `tools/qa/classic_keyboard_accessibility_gate.py` | Keyboard-only/accessibility gate on compiled Classic Qt offscreen | test | WARN |
+| `tools/qa/disk_pressure_fault.py` | Disk-pressure faults reproduce, with a synthetic replay mode | test | — |
+| `tools/qa/fake_gio_evidence_gate.py` | The fake-GIO fixture's evidence is deterministic and honestly labelled | job: `classic-launch-fixture` | PASS |
+| `tools/qa/fake_gio_launch_fixture/run_fixture.sh` | The synthetic fake-GIO launch path, from production sources only | job: `classic-launch-fixture` | — |
+| `tools/qa/frame_measure.py` | Two PNGs measured over one stated rectangle with one delta rule | test | WARN |
+| `tools/qa/integrator_lock.py` | A stale-safe atomic process lock for long-running tools | test | — |
+| `tools/qa/integrator_recovery.py` | A bounded, safe restart of the integrator daemon | test | — |
+| `tools/qa/linux_resource_probe.py` | Linux `/proc` resource measurement helpers, read-only | test | — |
+| `tools/qa/merge_train.py` | Parallel-CI, serial-merge train over PR heads | **none** | — |
+| `tools/qa/mint_acceptance_gate_type_tests.py` | Wrong-type evidence paths fail closed with `EvidenceError` | test | WARN |
+| `tools/qa/mint_guest_preflight_type_tests.py` | Wrong-type preflight inputs fail closed | test | — |
+| `tools/qa/mint_smoke_direct_invocation_tests.py` | The Mint evidence gate works when invoked as a script | test | — |
+| `tools/qa/mint_smoke_type_guard_tests.py` | Wrong-type caller inputs fail closed in the Mint gate | test | WARN |
+| `tools/qa/perf_artifact_bundle_gate.py` | A bundle of performance artifacts is complete and consistent | test | WARN |
+| `tools/qa/perf_evidence_gate.py` | Qt memory/CPU evidence is well-formed; it never benchmarks | tool: `tools/qa/perf_artifact_bundle_gate.py` | WARN |
+| `tools/qa/perf_snapshot_artifact_validator.py` | A performance snapshot JSON is schema-valid | test | — |
+| `tools/qa/perf_snapshot_compare_gate.py` | Two validated snapshots compare within declared bounds | test | WARN |
+| `tools/qa/perf_snapshot_digest.py` | A validated snapshot has a content address | test | — |
+| `tools/qa/perf_snapshot_digest_verify.py` | A snapshot matches its pinned digest | test | WARN |
+| `tools/qa/pin_audit.py` | Every pin recomputed with the function its owning table uses | job: `pins` | PASS |
+| `tools/qa/pr_claim_check.py` | A PR body's claims compared with the PR GitHub reports | test | WARN |
+| `tools/qa/pr_dependency_gate.py` | Merge order matches a stacked PR snapshot | test | WARN |
+| `tools/qa/stale_base_gate.py` | A PR head is not stale and siblings are covered | test | WARN |
+| `tools/qa/state_matrix.py` | Every interactive state declared COVERED, MISSING or IMPOSSIBLE | test | WARN |
+| `tools/qa/visual_gate.py` | Two PNG captures compare to one JSON verdict | tool: `tools/qa/acceptance_bundle.py` | WARN |
+| `tools/qa/visual_regression.py` | Screenshots match the visual baseline set | test | — |
+| `tools/qa/vm_preflight.py` | VirtualBox guest acceptance preconditions, read-only | test | — |
+| `tools/qt_smoke.py` | The compiled host starts offscreen and self-tests | job: `classic-qt` | — |
+| `tools/register_classic_preview.py` | A reversible per-user Classic menu entry, including uninstall residual states | job: `classic-user-menu` | — |
+| `tools/review_supervisor.py` | Read-only PR/CI supervision; never merges or executes PR code | job: `review-supervisor` | — |
+| `tools/shell_packs/roundtrip_harness.py` | A→B→A switching over eight built-in packs with inert presenters | **none** | — |
+| `tools/stability/native_soak_report.py` | A native-soak TSV summarised to JSON facts | test | — |
+| `tools/stability/native_soak_sampler.py` | A bounded guest-side stability sample set | test | — |
+| `tools/stability/run_native_soak.sh` | A bounded host-side native soak run | **none** | — |
+| `tools/validate_five_production_icons.py` | Immutable approved sources and the Qt-generated five-icon pack agree | job: `classic-qt` | PASS |
+
+The 16 rows marked **none** are the honest gap: they are maintained, documented and reviewed, but no job and no test executes them, so nothing in CI would notice if they rotted.
 
 ## What is absent
 

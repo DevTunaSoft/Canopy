@@ -73,7 +73,8 @@ if __name__ == "__main__":
         print("FAIL:", issue, file=sys.stderr)
     if issues:
         sys.exit(1)
-    message = "PASS: foundation files, tagline, and local Markdown links"
+    print("PASS: foundation files, tagline, and local Markdown links")
     if state_summary:
-        message += "; " + state_summary
-    print(message)
+        # Keep the historical one-line PASS intact; the count rides on its own
+        # line so an old evidence log's exact string stays true.
+        print("STATE MATRIX: " + state_summary)

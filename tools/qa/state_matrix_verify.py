@@ -332,7 +332,7 @@ def foundation_report(
     errors.extend(docs_disagreements(matrix, quality))
     counts = measured_counts(matrix)
     summary = (
-        "state matrix {total} total, {reachable} reachable, {impossible} impossible, "
+        "{total} total, {reachable} reachable, {impossible} impossible, "
         "{covered} covered, {missing} missing".format(**counts)
     )
     return tuple(errors), summary

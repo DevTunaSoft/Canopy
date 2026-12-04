@@ -943,10 +943,6 @@ class GhClientTests(unittest.TestCase):
                 client.pull(1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TrainLockTests(unittest.TestCase):
     """Two trains on one trunk corrupt each other's heads; one lock prevents it."""
 
@@ -1389,3 +1385,122 @@ class ReadmissionTests(unittest.TestCase):
 
         self.assertEqual(outcome, SyncResult("MERGED", merge_commit))
         self.assertNotEqual(outcome.head, old_head)
+
+
+class StaleSyncedTrunkTests(unittest.TestCase):
+    """A branch synced against an older trunk must not merge on a stale CLEAN.
+
+    GitHub's mergeability answer lags a trunk advance, so a pull can still
+    read CLEAN for a moment after another pull merged. ``_Tracked.synced_trunk``
+    records the trunk the train last merged into the branch; it must be the
+    gate that turns that CLEAN into a re-sync instead of a merge.
+    """
+
+    def _scenario(self, *, guard_sync_conflicts: bool = False):
+        fake = FakeGitHub()
+        fake.add(101)
+        fake.add(102)
+        order: list[tuple] = []
+
+        def stale_clean(pull, count):
+            # GitHub keeps answering CLEAN for 102 after 101 moved the trunk,
+            # even though 102's branch does not contain that merge yet.
+            if pull.number == 102:
+                pull.state_override = "clean"
+
+        real_sync = fake.sync_branch
+
+        def syncing(number, *, expected_head, trunk_sha):
+            order.append(("sync", number, trunk_sha))
+            if (
+                guard_sync_conflicts
+                and number == 102
+                and fake.pulls[number].synced_trunk != trunk_sha
+            ):
+                return SyncResult("CONFLICT", fake.pulls[number].head)
+            return real_sync(number, expected_head=expected_head, trunk_sha=trunk_sha)
+
+        real_merge = fake.merge
+
+        def merging(number, *, expected_head):
+            order.append(
+                ("merge", number, fake.pulls[number].synced_trunk, fake.trunk_sha)
+            )
+            return real_merge(number, expected_head=expected_head)
+
+        fake.on_pull = stale_clean
+        fake.sync_branch = syncing
+        fake.merge = merging
+        return fake, Harness(fake), order
+
+    def test_stale_clean_is_resynced_before_it_can_merge(self):
+        fake, harness, order = self._scenario()
+        result, events = harness.run(101, 102)
+
+        self.assertEqual(merged_numbers(result), [101, 102])
+        self.assertEqual(refused_numbers(result), [])
+        stale = [entry for entry in order if entry[0] == "merge" and entry[2] != entry[3]]
+        self.assertEqual(stale, [])
+        self.assertTrue(
+            any(e[0] == "sync" and e[1] == 102 and e[2] == sha("trunk", 1) for e in order)
+        )
+
+    def test_stale_sync_event_names_both_trunks(self):
+        _fake, harness, _order = self._scenario()
+        _result, events = harness.run(101, 102)
+
+        stale_events = harness.named(events, "pr_stale_sync")
+        self.assertEqual(len(stale_events), 1)
+        self.assertEqual(stale_events[0]["pr"], 102)
+        self.assertEqual(stale_events[0]["synced_trunk"], sha("trunk", 0))
+        self.assertEqual(stale_events[0]["trunk_sha"], sha("trunk", 1))
+
+    def test_current_synced_trunk_does_not_re_sync(self):
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        result, events = harness.run(101)
+
+        self.assertEqual(merged_numbers(result), [101])
+        self.assertEqual(harness.named(events, "pr_stale_sync"), [])
+        self.assertEqual(len(fake.sync_calls), 1)
+
+    def test_failed_stale_resync_refuses_instead_of_merging(self):
+        fake, harness, _order = self._scenario(guard_sync_conflicts=True)
+        result, events = harness.run(101, 102)
+
+        self.assertEqual(merged_numbers(result), [101])
+        self.assertEqual(refused_numbers(result), [102])
+        self.assertEqual(
+            harness.named(events, "pr_refused")[-1]["reason"], "SYNC_CONFLICT"
+        )
+        self.assertNotIn(102, [number for number, _head in fake.merge_calls])
+
+
+class ScriptInvocationTests(unittest.TestCase):
+    """Classes below the ``__main__`` guard never run when the file is a script."""
+
+    def test_main_guard_is_the_last_top_level_statement(self):
+        import ast
+
+        tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        guard = tree.body[-1]
+        self.assertIsInstance(guard, ast.If)
+        assert isinstance(guard, ast.If)
+        self.assertIn("__main__", ast.unparse(guard.test))
+        classes = [
+            node.name for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name.endswith("Tests")
+        ]
+        self.assertGreaterEqual(len(classes), 15)
+        below = [
+            node.name for node in tree.body
+            if isinstance(node, ast.ClassDef)
+            and node.name.endswith("Tests")
+            and node.lineno > guard.lineno
+        ]
+        self.assertEqual(below, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

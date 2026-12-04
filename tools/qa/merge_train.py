@@ -584,6 +584,23 @@ class MergeTrain:
             )
             del active[tracked.number]
             return None
+        # The branch contains the trunk as of its last sync. If this train has
+        # merged something since then, the pull is behind that merge even
+        # while GitHub still answers CLEAN from its cached mergeability; a
+        # merge now would land a branch that predates the previous one, which
+        # is exactly the ordering the train exists to guarantee. Re-sync
+        # against the trunk this train knows about instead of merging.
+        if tracked.synced_trunk != self._trunk_sha:
+            self._events.emit(
+                "pr_stale_sync",
+                pr=tracked.number,
+                synced_trunk=tracked.synced_trunk,
+                trunk_sha=self._trunk_sha,
+            )
+            self._sync(result, tracked)
+            if tracked.phase == "FAILED":
+                del active[tracked.number]
+            return None
         if pull.merge_state != CLEAN:
             tracked.ready = False
             self._events.emit(

@@ -58,8 +58,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
         "00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1",
     "SettingsPanel.qml":
-        # Same non-visual overlay-order change; rendered half identical.
-        "24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127",
+        # Recomputed on the trunk rebase: the read-only host-status rows add a
+        # status line per row, and trunk's own panel bytes are newer than this
+        # branch's base. Computed from the rebased file with this module's
+        # visual_projection(); no colour, geometry, font or object name moved.
+        "312d174eda5c22208f321a113e47d2bd44d166fb36239006f39a65478d8a39b5",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

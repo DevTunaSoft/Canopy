@@ -28,7 +28,10 @@ OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 # colours, fonts, object names, labels and component order live in this half.
 RENDERED_VISUAL_SHA256 = {
     "SettingsPanel.qml":
-        "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b",
+        # Recomputed on the trunk rebase with rendered_visual_half(): the
+        # read-only host-status rows add lines below the boundary, and trunk's
+        # panel bytes are newer than this branch's base.
+        "5b7d2d9323255d9386864faea4e75a7e2e4e6f3b411320cc739820fae9046f08",
     "QuickControlsOverlay.qml":
         "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
 }

@@ -200,7 +200,7 @@ BINARY_SCHEMA_MISMATCH = "binary-schema-mismatch"
 # the version contract is refused, never silently replaced by a later source.
 RESOLUTION_ORDER = ("argument", "environment", "path")
 VERSION_PACKAGE = "canopy-status"
-VERSION_SCHEMA_PREFIX = "wire-schema "
+VERSION_SCHEMA_KEY = "wire-schema"
 # Sentinel: the default subprocess probe. ``None`` explicitly means "no probe".
 _DEFAULT_PROBE: Any = object()
 MAX_FIELD_BYTES = 256
@@ -783,7 +783,7 @@ def _version_contract(candidate, source, payload):
         return refuse(BINARY_VERSION_UNPARSEABLE,
                       "%d lines" % len(lines))
     version = _key_value(lines[0], VERSION_PACKAGE)
-    schema = _key_value(lines[1], "wire-schema")
+    schema = _key_value(lines[1], VERSION_SCHEMA_KEY)
     if version is None or schema is None:
         return refuse(BINARY_VERSION_UNPARSEABLE, "not key value")
     if schema != SCHEMA:

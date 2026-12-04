@@ -22,12 +22,12 @@
     {
       "name": "launch",
       "outcome": "passed",
-      "evidence": "overlay-capture.log"
+      "evidence": "trunk-run-c470bccf.log"
     },
     {
       "name": "capture",
       "outcome": "passed",
-      "evidence": "guest-03.png"
+      "evidence": "guest-08-trunk-desktop.png"
     },
     {
       "name": "bundle",
@@ -36,14 +36,14 @@
     }
   ],
   "not_observed": [
-    "the window body with no overlay open renders nothing: the 1200x750 surface is transparent by design, so the empty body in guest-03 is not evidence of a fault",
-    "quick controls overlay: no shortcut produced it and no dock affordance was located",
+    "the window background: pixels inside the 1200x750 window body read wallpaper colours (254,202,139 at 400,400), not the ApplicationWindow colour #eef2f8 (238,242,248); no source sets translucency, so this is an unresolved discrepancy, not a confirmed design choice",
+    "quick controls overlay: no shortcut was found and no dock affordance was located",
     "launcher overlay: not opened during this run",
     "menu overlay: not opened during this run",
     "dock tile hover, drag, keyboard focus on a tile",
     "locked-session state and active input method",
-    "any notification row: the centre reported its empty state because no service is connected",
-    "dock badge counts: the badge view is registered as absent and no producer is wired",
-    "that the installed build matches host_sha: the guest runs ./build/canopy-classic-spike of unknown provenance, and no install step was performed in this run"
+    "any notification row: the centre reports its empty state because no service is connected",
+    "dock badge counts: the badge view is registered absent and no producer is wired",
+    "that the guest build equals the trunk: two builds were run, the second cloned from integration/canopy-plasma6-20261127 at c470bcc and built in the guest (75/75 targets, exit 0), but no diff of the resulting binary against a CI artifact exists"
   ]
 }

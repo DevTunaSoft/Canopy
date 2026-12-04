@@ -363,13 +363,23 @@ ApplicationWindow {
         onClicked: root.openQuickControls()
         background: Rectangle {
             radius: canopyTheme.cornerRadius
-            color: canopyTheme.dockSurface
+            // The capsule sits beside the dock, so it must take the same
+            // surface the dock takes in the same mode. It previously used
+            // canopyTheme.dockSurface unconditionally, which is the dark
+            // non-approved token: in approved mode that put a near-black
+            // pill (26,40,49) next to the approved light dock (116,131,144),
+            // a 3.87:1 composite contrast that reads as a foreign element.
+            // These are the dock's own approved values, not new ones.
+            color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
             border.width: quickControlsAffordance.activeFocus ? 2 : 1
-            border.color: canopyTheme.dockBorder
+            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
         }
         contentItem: Label {
             text: "Controls"
-            color: "#f7f5eb"
+            // DockTile paints #2f4f69 on the approved light surface and the
+            // near-white tone on the dark one; the capsule follows it so the
+            // label is legible in both modes rather than only one.
+            color: canopyApprovedMode ? "#2f4f69" : "#f7f5eb"
             font.pixelSize: 13
             font.weight: Font.Medium
             verticalAlignment: Text.AlignVCenter

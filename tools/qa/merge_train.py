@@ -32,7 +32,10 @@ Refusals (checked before any write, so a refused branch is never touched):
 ``MERGE_CONFLICT``    GitHub reports the branch conflicting with its base;
 ``SYNC_CONFLICT``     merging trunk into the branch conflicts;
 ``HEAD_CHANGED``      the head moved after it was evaluated (also enforced by
-                      the merge API's ``sha`` parameter, which is atomic).
+                      the merge API's ``sha`` parameter, which is atomic); a
+                      head this run synced itself is re-admitted instead, but
+``HEAD_KEPT_MOVING``  it moved to a head this run created more than
+                      ``MAX_READMISSIONS`` times, so it is spinning.
 
 The train stops instead of merging anything further at the first of:
 
@@ -111,6 +114,11 @@ BEHIND = "behind"
 DIRTY = "dirty"
 WAITING_STATES = frozenset({"blocked", "unstable", "draft", "unknown"})
 
+#: How many times one pull may be re-admitted at a head this run created after
+#: it synced the branch. A third move means the branch is thrashing (its author
+#: or another writer keeps pushing), so the train refuses it instead of looping.
+MAX_READMISSIONS = 2
+
 REFUSAL_REASONS = frozenset({
     "DRAFT",
     "WRONG_BASE",
@@ -119,6 +127,7 @@ REFUSAL_REASONS = frozenset({
     "MERGE_CONFLICT",
     "SYNC_CONFLICT",
     "HEAD_CHANGED",
+    "HEAD_KEPT_MOVING",
 })
 
 STOP_REASONS = frozenset({
@@ -336,6 +345,7 @@ class _Tracked:
     admitted_at: float
     synced_trunk: str
     syncs: int = 0
+    readmits: int = 0
     ready: bool = False
     phase: str = "SYNC"
 
@@ -500,12 +510,17 @@ class MergeTrain:
                 del active[number]
                 continue
             if pull.head != tracked.head:
-                self._refuse(
-                    result, number, "HEAD_CHANGED",
-                    expected_head=tracked.head, observed_head=pull.head,
-                )
-                del active[number]
-                continue
+                if self._readmit(result, tracked, pull):
+                    if tracked.phase == "FAILED":
+                        del active[number]
+                        continue
+                else:
+                    self._refuse(
+                        result, number, "HEAD_CHANGED",
+                        expected_head=tracked.head, observed_head=pull.head,
+                    )
+                    del active[number]
+                    continue
 
             if pull.merge_state == CLEAN:
                 if not tracked.ready:
@@ -557,18 +572,11 @@ class MergeTrain:
         pull = self._read(tracked.number)
         if pull is None:
             return None
-        if (pull.head != tracked.head
-                and pull.head in self._sync_heads.get(tracked.number, ())):
-            # The trunk moved while this branch waited, so the train synced it
-            # again and the head is one we created. Its checks refer to the new
-            # head, so re-evaluate rather than refuse.
-            tracked.head = pull.head
-            tracked.ready = False
-            tracked.phase = "EVALUATE"
-            self._events.emit(
-                "pr_not_ready", pr=tracked.number, head=pull.head, state=pull.merge_state,
-            )
-            return None
+        if pull.state == "OPEN" and pull.head != tracked.head:
+            if self._readmit(result, tracked, pull):
+                if tracked.phase == "FAILED":
+                    del active[tracked.number]
+                return None
         if pull.state != "OPEN" or pull.head != tracked.head:
             self._refuse(
                 result, tracked.number, "HEAD_CHANGED",
@@ -656,12 +664,17 @@ class MergeTrain:
                 del active[number]
                 continue
             if pull.head != tracked.head:
-                self._refuse(
-                    result, number, "HEAD_CHANGED",
-                    expected_head=tracked.head, observed_head=pull.head,
-                )
-                del active[number]
-                continue
+                if self._readmit(result, tracked, pull):
+                    if tracked.phase == "FAILED":
+                        del active[number]
+                        continue
+                else:
+                    self._refuse(
+                        result, number, "HEAD_CHANGED",
+                        expected_head=tracked.head, observed_head=pull.head,
+                    )
+                    del active[number]
+                    continue
             if pull.merge_state != BEHIND:
                 continue
             self._events.emit("pr_behind", pr=number, head=tracked.head, trunk_sha=self._trunk_sha)
@@ -937,6 +950,45 @@ class MergeTrain:
         except ValueError:
             self._halt("AMBIGUOUS_STATE", pr=pr, detail="MALFORMED_RESPONSE")
         return None
+
+    def _readmit(self, result: TrainResult, tracked: _Tracked, pull: PullRequest) -> bool:
+        """Decide what a moved head means: ours, or someone else's.
+
+        A head this run created for *pull* is re-admitted at that head and
+        evaluated again -- CI ran at it, so refusing it throws away a green
+        branch for a move the train made itself. A head this run did not record
+        for the pull is not ours: return ``False`` and let the caller refuse
+        ``HEAD_CHANGED`` exactly as before.
+
+        Re-admission is bounded: after ``MAX_READMISSIONS`` moves the pull is
+        refused ``HEAD_KEPT_MOVING`` instead of spinning. Returns ``True``
+        whenever the caller must not refuse ``HEAD_CHANGED`` -- which includes
+        that budget refusal, signalled by ``tracked.phase == "FAILED"``.
+        """
+        if pull.head == tracked.head:
+            return False
+        if pull.head not in self._sync_heads.get(tracked.number, ()):
+            return False
+        tracked.readmits += 1
+        if tracked.readmits > MAX_READMISSIONS:
+            self._refuse(
+                result, tracked.number, "HEAD_KEPT_MOVING",
+                expected_head=tracked.head, observed_head=pull.head,
+                attempts=tracked.readmits,
+            )
+            tracked.phase = "FAILED"
+            return True
+        self._events.emit(
+            "pr_readmitted",
+            pr=tracked.number,
+            old_head=tracked.head,
+            new_head=pull.head,
+            attempt=tracked.readmits,
+        )
+        tracked.head = pull.head
+        tracked.ready = False
+        tracked.phase = "EVALUATE"
+        return True
 
     def _refuse(self, result: TrainResult, number: int, reason: str, **fields) -> None:
         assert reason in REFUSAL_REASONS
@@ -1260,8 +1312,12 @@ class GhClient:
         sha = data.get("sha") if isinstance(data, dict) else None
         if type(sha) is not str or not SHA40.fullmatch(sha):
             raise GitHubError("MALFORMED_MERGE_RESPONSE")
-        after = self.pull(number)
-        return SyncResult("MERGED", after.head)
+        # The merge API answers with the commit it created on the branch, and
+        # that commit is the branch's new head even while the branch index
+        # still reports the pre-merge head. Reading the pull here instead
+        # returned the head the sync had just replaced, so the train recorded
+        # a head the branch no longer had and then refused the real one.
+        return SyncResult("MERGED", sha)
 
     def merge(self, number: int, *, expected_head: str) -> MergeResult:
         args = [

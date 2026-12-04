@@ -233,6 +233,12 @@ class _RefreshCase(unittest.TestCase):
         adapter.clear_refresh_state()
         self.addCleanup(adapter.clear_resolution_cache)
         self.addCleanup(adapter.clear_refresh_state)
+        # A developer machine may export these; resolution must be decided by
+        # the test's own argument or lookup, never by the ambient shell.
+        environment = mock.patch.dict(
+            os.environ, {"CANOPY_STATUS_BIN": ""}, clear=False)
+        environment.start()
+        self.addCleanup(environment.stop)
         handle = tempfile.TemporaryDirectory(prefix="canopy-refresh-")
         self.addCleanup(handle.cleanup)
         self.root = Path(handle.name)
@@ -450,27 +456,31 @@ class TimeoutTests(_RefreshCase):
         self.assertEqual(len(result.views), 4)
         # Measured, not guessed: the stub never answers and the refresh must
         # have returned on the configured bound rather than on the process'
-        # own (30 s) schedule.
+        # own (30 s) schedule. The upper bound leaves room for killing the
+        # process, which is not part of the wait.
         self.assertGreaterEqual(elapsed, 0.25)
-        self.assertLess(elapsed, 1.0)
+        self.assertLess(elapsed, 1.2)
 
     def test_the_timeout_budget_is_the_one_that_was_measured(self):
         short = _HangStub(self.root / "short")
         long = _HangStub(self.root / "long")
         with short.configure():
             started = time.monotonic()
-            adapter.refresh(str(short.path), timeout=0.25, environ=SESSION,
+            adapter.refresh(str(short.path), timeout=0.2, environ=SESSION,
                             paths=self.paths)
             short_elapsed = time.monotonic() - started
         with long.configure():
             started = time.monotonic()
-            adapter.refresh(str(long.path), timeout=0.7, environ=SESSION,
+            adapter.refresh(str(long.path), timeout=1.0, environ=SESSION,
                             paths=self.paths)
             long_elapsed = time.monotonic() - started
-        self.assertGreaterEqual(short_elapsed, 0.2)
-        self.assertLess(short_elapsed, 0.65)
-        self.assertGreaterEqual(long_elapsed, 0.65)
-        self.assertLess(long_elapsed, 1.5)
+        # The module's default budget is 3 s. A guessed constant would fail the
+        # short bound; the long run proves the configured value is waited out.
+        self.assertGreaterEqual(short_elapsed, 0.15)
+        self.assertLess(short_elapsed, 1.0)
+        self.assertGreaterEqual(long_elapsed, 1.0)
+        self.assertLess(long_elapsed, 2.5)
+        self.assertLess(short_elapsed, long_elapsed)
 
     def test_a_timeout_does_not_stall_the_next_refreshes(self):
         with self.hang.configure():

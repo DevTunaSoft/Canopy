@@ -27,7 +27,9 @@ FROZEN_TEST = ROOT / "tests" / "test_classic_dock_frozen.py"
 # second, non-shared copy of the pin means one edited constant cannot silently
 # unlock both checks.
 DOCK_TILE_GIT_BLOB_SHA1 = "07dbf4f447eb0a67f8df5e15948d40559539cc6e"
-FROZEN_DOCK_FNV64 = "0x4ac162b6d0fd5d40"
+# Refreshed by the integrator with the frozen pin: the dock block gained the
+# badge child and per-tile app ids. Old value 0x4ac162b6d0fd5d40.
+FROZEN_DOCK_FNV64 = "0x3d31c921655c409d"
 
 APPROVED_ROWS = (
     ("Browser", "browser"),

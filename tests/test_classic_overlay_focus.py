@@ -8,9 +8,10 @@ Documented Escape precedence, topmost first:
 
     menu, launcher, quick controls, settings, notifications
 
-The menu and quick-controls components are owned elsewhere. Their ranks are
-fixed here so the three owned overlays agree with the same order, and so a
-future change cannot silently renumber one overlay without failing this file.
+The menu and quick-controls components are owned elsewhere. Quick controls'
+rank is no longer repeated here: the owned files read the priority the host
+injected, and the one ordering itself is read from main.cpp, so a future change
+cannot silently renumber one overlay without failing this file.
 """
 from __future__ import annotations
 
@@ -279,11 +280,14 @@ class EscapeActionTests(OverlaySources):
                     self.assertNotIn('"quick_controls"', top)
                     self.assertNotRegex(top, r"\d+\s*<\s*bestPriority")
                 else:
-                    # These two files are owned elsewhere; their literal must
-                    # still equal the one ordering rather than drift from it.
-                    rank = order.index("quick_controls") + 1
-                    self.assertIn(
-                        "quick.opened === true && %d < bestPriority" % rank, top)
+                    # These two files are owned elsewhere and used to repeat
+                    # quick controls' rank as a literal. They now read the
+                    # rank the host injected, which that overlay exposes as
+                    # escapePrecedence; a number here would be a second copy
+                    # of the ordering again.
+                    self.assertIn("quick.opened === true", top)
+                    self.assertIn("quick.escapePrecedence", top)
+                    self.assertNotRegex(top, r"\d+\s*<")
                 close = self.body(name, "closeTopmostOverlay")
                 # Menu is a Popup: it owns Escape first when anything is open.
                 menu = close.index("closeShellMenus()")

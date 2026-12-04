@@ -26,7 +26,7 @@ from .capabilities import (
     CapabilityError, describe as _describe_capability,
     load as _load_capability, names as _capability_names,
 )
-from .registry import PackScan
+from .shell_pack_registry import PackScan
 from .window_focus_adapter import WindowFocusAdapter, issue_host_authority
 
 

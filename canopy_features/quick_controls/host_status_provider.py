@@ -31,10 +31,11 @@ Contract (every domain is independent and optional):
     device exists. No battery is reported as unavailable, not as 0%. A battery
     that exists but whose capacity cannot be read is reported as present with
     ``percent=None``: presence is never traded for a missing number. The status
-    token stays inside the published vocabulary the compiled mapper already
-    renders (``charging``/``discharging``, plus ``unknown`` when no honest
-    token exists); the raw kernel status is preserved in ``detail`` so a
-    ``Full`` or ``Not charging`` battery is explained instead of dropped.
+    token is one of the five states the published vocabulary names
+    (``charging``, ``discharging``, ``full``, ``not_charging``, ``unknown``);
+    ``unknown`` means the kernel declined to say, never that it said something
+    the product could not repeat. The raw kernel status is preserved in
+    ``detail``.
 ``session``
     ``$XDG_SESSION_TYPE``, ``$XDG_CURRENT_DESKTOP`` and ``$XDG_SEAT`` from a
     mapping the caller supplies, plus a lock fact only when the caller declares
@@ -166,14 +167,14 @@ MAX_POWER_DEVICES = 8
 MAX_JSON_BYTES = 8192
 
 NETWORK_SIGNALS = frozenset({"route", "operstate"})
-# Published power vocabulary, exactly the tokens the compiled mapper and QML
-# understand: ``labelFor("charging")``/"Charging", ``labelFor("discharging")``/
-# "On battery", and ``unknown`` (rendered as "Battery present · N%" when a
-# percentage exists). ``full`` and ``not-charging`` are deliberately absent:
-# main.cpp recognises neither, so emitting them makes QML reject the whole view
-# and the row loses its detail. Raw kernel statuses that have no token are
-# decided in :func:`_battery_status` and preserved in ``PowerValue.detail``.
-POWER_STATUSES = frozenset({"charging", "discharging", "unknown"})
+# Published power vocabulary: the five states the kernel can name, spelled the
+# one way the contract spells them. ``full`` (plugged in, topped off) and
+# ``not_charging`` (plugged in, held below full) are observations, not
+# absences: collapsing them into ``unknown`` made the product say it did not
+# know a fact the kernel was stating plainly. The raw kernel word stays in
+# ``PowerValue.detail`` for the diagnostic line.
+POWER_STATUSES = frozenset({"charging", "discharging", "full", "not_charging",
+                            "unknown"})
 SESSION_TYPES = frozenset({"x11", "wayland", "tty", "mir", "unspecified"})
 LOCK_TOKENS = MappingProxyType({"locked": True, "unlocked": False})
 
@@ -281,10 +282,9 @@ class AudioValue:
 class PowerValue:
     """Battery charge fact; ``status`` uses the published token vocabulary.
 
-    ``detail`` preserves the raw kernel status (for example ``Full`` or
-    ``Not charging``) when that state has no published token, so the caller can
-    explain the reading without a new wire token. It is ``None`` when the
-    kernel said nothing usable.
+    ``detail`` keeps the raw kernel status (``Full``, ``Not charging``) next to
+    the token, so a diagnostic can quote the kernel verbatim. It is ``None``
+    when the kernel said nothing usable.
     """
 
     percent: Optional[int]
@@ -749,10 +749,9 @@ def _capacity_percent(raw):
 def _battery_status(base):
     """Decide the kernel ``status`` value for a person; return (token, detail).
 
-    ``token`` is always one of :data:`POWER_STATUSES`, the vocabulary the
-    compiled mapper and QML already understand. ``detail`` keeps the raw kernel
-    spelling when the state has no token, so nothing is dropped and no new
-    token is invented here.
+    ``token`` is always one of :data:`POWER_STATUSES`. ``detail`` keeps the raw
+    kernel spelling so a diagnostic can quote it. A word nobody has classified
+    stays ``unknown`` and keeps its raw text: it is not guessed at.
     """
     path = os.path.join(base, "status")
     if os.path.islink(path):
@@ -777,13 +776,13 @@ def _battery_status(base):
         return "discharging", raw
     if normalized == "full":
         # Plugged in and topped off: it is neither charging nor on battery.
-        # No published token exists, so keep the honest "unknown" and carry
-        # "Full" in detail; the row reads "Battery present · 100%".
-        return "unknown", raw
+        # "Fully charged" is the fact; "unknown" would be a refusal to repeat it.
+        return "full", raw
     if normalized == "not charging":
         # On mains but held below full (a charge threshold). "Charging" would
-        # be false and "On battery" would be false; unknown + "Not charging".
-        return "unknown", raw
+        # be false and "On battery" would be false; the kernel named a third
+        # state and the row says it.
+        return "not_charging", raw
     if normalized == "unknown":
         # The kernel itself declines to say; the published token is the same.
         return "unknown", raw

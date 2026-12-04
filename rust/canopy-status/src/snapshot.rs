@@ -118,6 +118,10 @@ pub enum Status {
     Charging,
     /// Power: the kernel said `Discharging`.
     Discharging,
+    /// Power: the kernel said `Full` — plugged in and topped off.
+    Full,
+    /// Power: the kernel said `Not charging` — on mains, held below full.
+    NotCharging,
     /// No trusted status token was observed.
     Unknown,
 }
@@ -132,6 +136,8 @@ impl Status {
             Status::Unmuted => "unmuted",
             Status::Charging => "charging",
             Status::Discharging => "discharging",
+            Status::Full => "full",
+            Status::NotCharging => "not_charging",
             Status::Unknown => "unknown",
         }
     }
@@ -145,6 +151,8 @@ impl Status {
             Status::Unmuted => "Sound on",
             Status::Charging => "Charging",
             Status::Discharging => "On battery",
+            Status::Full => "Fully charged",
+            Status::NotCharging => "Plugged in, not charging",
             Status::Unknown => "Unknown \u{2014} no host status",
         }
     }
@@ -169,10 +177,6 @@ pub enum Outcome {
     PendingVolume,
     /// Audio: the card list was read whole and names no card.
     NoCard,
-    /// Power: the kernel said `Full`, which the contract cannot express.
-    Full,
-    /// Power: the kernel said `Not charging`, which the contract cannot express.
-    NotCharging,
     /// Power: the kernel said `Unknown`.
     KernelUnknown,
 }
@@ -187,6 +191,8 @@ impl Outcome {
             Outcome::Status(Status::Unmuted) => "status=unmuted",
             Outcome::Status(Status::Charging) => "status=charging",
             Outcome::Status(Status::Discharging) => "status=discharging",
+            Outcome::Status(Status::Full) => "status=full",
+            Outcome::Status(Status::NotCharging) => "status=not_charging",
             Outcome::Status(Status::Unknown) => "unobserved=none",
             Outcome::Refused(Refusal::FileAbsent) => "refused=file-absent",
             Outcome::Refused(Refusal::Truncated) => "refused=truncated",
@@ -194,8 +200,6 @@ impl Outcome {
             Outcome::Refused(Refusal::Unparseable) => "refused=unparseable",
             Outcome::PendingVolume => "pending=volume",
             Outcome::NoCard => "unobserved=no-card",
-            Outcome::Full => "unobserved=full",
-            Outcome::NotCharging => "unobserved=not-charging",
             Outcome::KernelUnknown => "unobserved=kernel-unknown",
         }
     }
@@ -467,10 +471,10 @@ fn battery_reading(base: &Path) -> DomainReport {
             let outcome = match (state, note) {
                 (PowerState::Charging, _) => Outcome::Status(Status::Charging),
                 (PowerState::Discharging, _) => Outcome::Status(Status::Discharging),
-                // `Full` and `Not charging` are real kernel facts the contract
-                // vocabulary cannot express. They stay unknown and named.
-                (PowerState::Full, _) => Outcome::Full,
-                (PowerState::NotCharging, _) => Outcome::NotCharging,
+                // `Full` and `Not charging` are real kernel facts, so they
+                // are named on the wire rather than folded into `unknown`.
+                (PowerState::Full, _) => Outcome::Status(Status::Full),
+                (PowerState::NotCharging, _) => Outcome::Status(Status::NotCharging),
                 (PowerState::Unknown, None) => Outcome::KernelUnknown,
                 // An unlisted or unprintable word, or a malformed attribute.
                 (PowerState::Unknown, Some(_)) => Outcome::Refused(Refusal::Unparseable),
@@ -494,6 +498,8 @@ mod tests {
             (Status::Unmuted, "Sound on"),
             (Status::Charging, "Charging"),
             (Status::Discharging, "On battery"),
+            (Status::Full, "Fully charged"),
+            (Status::NotCharging, "Plugged in, not charging"),
             (Status::Unknown, "Unknown \u{2014} no host status"),
         ] {
             assert_eq!(status.label(), label);

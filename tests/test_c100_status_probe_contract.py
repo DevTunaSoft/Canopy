@@ -219,9 +219,10 @@ class StatusProbeContractTests(unittest.TestCase):
                     snapshot_from_probe(mutated)
 
     def test_an_out_of_vocabulary_status_is_refused_by_the_record(self):
-        # Even if the probe emitted it, the contract would not show "full".
+        # "full" is now a published token; the hyphenated spelling is not, and
+        # an unknown network word never becomes "offline".
         with self.assertRaises(StatusContractError):
-            StatusRecord("power", "full")
+            StatusRecord("power", "not-charging")
         with self.assertRaises(StatusContractError):
             StatusRecord("network", "offline")
 
@@ -296,14 +297,16 @@ class StatusProbeContractTests(unittest.TestCase):
         self.assertNotIn(audio["status"], ("muted", "unmuted"))
         self.assertIn("canopy-status: probe audio pending=volume", stderr)
 
-    def test_a_full_battery_is_unknown_and_named(self):
+    def test_a_full_battery_is_fully_charged_and_named(self):
         tree = self.tree()
         tree.file("sys/class/power_supply/BAT0/type", "Battery\n")
         tree.file("sys/class/power_supply/BAT0/status", "Full\n")
         body, stderr = self.probe(tree)
         power = self.row(json.loads(body.decode("ascii")), "power")
-        self.assertEqual(power["status"], "unknown")
-        self.assertIn("canopy-status: probe power unobserved=full", stderr)
+        self.assertEqual(power["status"], "full")
+        self.assertEqual(power["status_label"], "Fully charged")
+        self.assertTrue(power["observed"])
+        self.assertIn("canopy-status: probe power status=full", stderr)
 
     def test_a_complete_table_with_no_default_route_is_disconnected(self):
         tree = self.tree()

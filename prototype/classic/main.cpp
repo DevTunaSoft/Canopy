@@ -1979,6 +1979,8 @@ private:
         if (token == QStringLiteral("unmuted")) return QStringLiteral("Sound on");
         if (token == QStringLiteral("charging")) return QStringLiteral("Charging");
         if (token == QStringLiteral("discharging")) return QStringLiteral("On battery");
+        if (token == QStringLiteral("full")) return QStringLiteral("Fully charged");
+        if (token == QStringLiteral("not_charging")) return QStringLiteral("Plugged in, not charging");
         return QStringLiteral("Unknown — no host status");
     }
 
@@ -2356,10 +2358,19 @@ private:
                 base + QStringLiteral("/status"), 32,
                 &statusReason).trimmed().toLower().replace(
                     QLatin1Char(' '), QLatin1Char('-'));
-            if (statusReason.isEmpty()
-                    && (rawStatus == QStringLiteral("charging")
-                        || rawStatus == QStringLiteral("discharging")))
-                status = rawStatus;
+            // The kernel names five battery states. "full" and "not-charging"
+            // are observations the vocabulary and both panels now carry; only
+            // a word nobody has classified stays "unknown".
+            if (statusReason.isEmpty()) {
+                if (rawStatus == QStringLiteral("charging"))
+                    status = QStringLiteral("charging");
+                else if (rawStatus == QStringLiteral("discharging"))
+                    status = QStringLiteral("discharging");
+                else if (rawStatus == QStringLiteral("full"))
+                    status = QStringLiteral("full");
+                else if (rawStatus == QStringLiteral("not-charging"))
+                    status = QStringLiteral("not_charging");
+            }
             Reading reading;
             reading.available = true;
             reading.status = status;
@@ -2421,6 +2432,8 @@ private:
         if (token == QStringLiteral("unmuted")) return QStringLiteral("Sound on");
         if (token == QStringLiteral("charging")) return QStringLiteral("Charging");
         if (token == QStringLiteral("discharging")) return QStringLiteral("On battery");
+        if (token == QStringLiteral("full")) return QStringLiteral("Fully charged");
+        if (token == QStringLiteral("not_charging")) return QStringLiteral("Plugged in, not charging");
         if (token == QStringLiteral("active")) return QStringLiteral("Active");
         if (token == QStringLiteral("locked")) return QStringLiteral("Locked");
         if (token == QStringLiteral("suspended")) return QStringLiteral("Suspended");

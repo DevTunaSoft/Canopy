@@ -718,6 +718,8 @@ class HostStatusProviderContractTests(_ProviderFixture):
 POWER_LABELS = {
     "charging": "Charging",
     "discharging": "On battery",
+    "full": "Fully charged",
+    "not_charging": "Plugged in, not charging",
     "unknown": "Unknown — no host status",
 }
 POWER_UNAVAILABLE_SENTENCE = (
@@ -766,19 +768,20 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assertEqual(power.notes, ())
         self.assertEqual(power_sentence(power), "On battery · 87%")
 
-    def test_full_battery_is_present_with_the_honest_unknown_token(self):
+    def test_full_battery_is_fully_charged_not_unknown(self):
         self.battery(capacity="100\n", status="Full\n")
         power = self.probe_power()
-        self.assert_status(power, "unknown", "Full", 100)
-        # Neither "Charging" nor "On battery" is true for a topped-off pack.
-        self.assertEqual(power_sentence(power), "Battery present · 100%")
-        self.assertNotIn(power.value.status, {"full", "not-charging"})
+        self.assert_status(power, "full", "Full", 100)
+        # Neither "Charging" nor "On battery" is true for a topped-off pack;
+        # the third fact gets its own word instead of "no information".
+        self.assertEqual(power_sentence(power), "Fully charged · 100%")
 
-    def test_not_charging_battery_keeps_the_raw_detail(self):
+    def test_not_charging_battery_is_plugged_in_not_charging(self):
         self.battery(capacity="60\n", status="Not charging\n")
         power = self.probe_power()
-        self.assert_status(power, "unknown", "Not charging", 60)
-        self.assertEqual(power_sentence(power), "Battery present · 60%")
+        self.assert_status(power, "not_charging", "Not charging", 60)
+        self.assertEqual(power_sentence(power),
+                         "Plugged in, not charging · 60%")
 
     def test_kernel_unknown_is_reported_as_the_published_unknown_token(self):
         self.battery(capacity="50\n", status="Unknown\n")
@@ -825,10 +828,10 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assert_status(power, "discharging", "DISCHARGING", 31)
         self.assertEqual(power_sentence(power), "On battery · 31%")
 
-    def test_lowercase_full_is_still_decided_as_unknown(self):
+    def test_lowercase_full_is_the_same_state_as_capitalised_full(self):
         self.battery(capacity="100\n", status="full\n")
         power = self.probe_power()
-        self.assert_status(power, "unknown", "full", 100)
+        self.assert_status(power, "full", "full", 100)
 
     def test_ac_only_host_has_no_battery(self):
         self.write("sys/power_supply/AC/type", "Mains\n")
@@ -871,9 +874,9 @@ class PowerStatusMatrixTests(_ProviderFixture):
     def test_capacity_above_one_hundred_is_out_of_range_not_absent(self):
         self.battery(capacity="150\n", status="Full\n")
         power = self.probe_power()
-        self.assert_status(power, "unknown", "Full", None)
+        self.assert_status(power, "full", "Full", None)
         self.assertEqual(power.notes, ("out-of-range",))
-        self.assertEqual(power_sentence(power), "Battery present")
+        self.assertEqual(power_sentence(power), "Fully charged")
 
     def test_negative_capacity_is_out_of_range_not_absent(self):
         self.battery(capacity="-5\n", status="Discharging\n")
@@ -907,7 +910,7 @@ class PowerStatusMatrixTests(_ProviderFixture):
     def test_type_file_case_does_not_hide_the_battery(self):
         self.battery(kind="BATTERY\n", capacity="55\n", status="Full\n")
         power = self.probe_power()
-        self.assert_status(power, "unknown", "Full", 55)
+        self.assert_status(power, "full", "Full", 55)
 
     def test_mains_device_with_capacity_is_still_not_a_battery(self):
         self.battery(kind="Mains\n", capacity="100\n", status="Unknown\n")
@@ -1007,11 +1010,12 @@ class PowerStatusMatrixTests(_ProviderFixture):
                 power = self.probe_power()
                 self.assertTrue(power.available)
                 self.assertIn(power.value.status,
-                              {"charging", "discharging", "unknown"})
-                self.assertNotIn(power.value.status,
-                                 {"full", "not-charging"})
+                              {"charging", "discharging", "full",
+                               "not_charging", "unknown"})
+                self.assertNotIn(power.value.status, {"not-charging"})
                 self.assertTrue(power_sentence(power).startswith(
-                    ("Charging", "On battery", "Battery present")))
+                    ("Charging", "On battery", "Fully charged",
+                     "Plugged in, not charging", "Battery present")))
 
     def test_power_json_is_ascii_and_carries_the_raw_detail(self):
         self.battery(capacity="100\n", status="Full\n")
@@ -1020,7 +1024,7 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assertTrue(encoded.isascii())
         power = json.loads(encoded.decode("ascii"))["domains"]["power"]
         self.assertEqual(power["value"]["detail"], "Full")
-        self.assertEqual(power["value"]["status"], "unknown")
+        self.assertEqual(power["value"]["status"], "full")
         self.assertEqual(power["value"]["percent"], 100)
         self.assertTrue(power["available"])
         self.assertEqual(power["notes"], [])

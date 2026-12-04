@@ -116,10 +116,14 @@ jobs:
               # The tree records the sources hash it was built from and it
               # matches this checkout byte for byte, so this is the build of
               # exactly these sources. Its files still carry the mtimes of the
-              # run that produced them, older than this checkout's files;
-              # refresh them so Ninja and the --no-build freshness gate see an
-              # up-to-date tree instead of recompiling from scratch.
+              # run that produced them, older than this checkout's files, and
+              # Ninja's deps log remembers the mtimes that run saw - a fresh
+              # checkout makes every source look newer on both counts, so Ninja
+              # would rebuild all 86 steps anyway. Refresh the timestamps and
+              # drop the per-run dep log; provenance is the recorded hash, not
+              # either of those.
               find build/classic -exec touch {} +
+              rm -f build/classic/.ninja_deps build/classic/.ninja_log
             else
               echo "QT_CACHE_REBUILD: restored tree records sources '${recorded}', this checkout is '${QT_CACHE_SOURCES_HASH}'; discarding it and configuring once more" >&2
               rm -rf build/classic

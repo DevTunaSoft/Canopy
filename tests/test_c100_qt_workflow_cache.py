@@ -169,6 +169,12 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
         self.assertIn(
             "printf '%s\\n' \"${QT_CACHE_SOURCES_HASH}\" > build/classic/.qt-build-sources",
             compile_step)
+        # Ninja's dep log records the mtimes of the previous run's sources, so a
+        # fresh checkout makes every edge dirty even when the bytes match the
+        # key. It must be dropped before the build, or a hit does nothing.
+        deps_at = compile_step.index("rm -f build/classic/.ninja_deps")
+        self.assertLess(touch_at, deps_at)
+        self.assertLess(deps_at, build_at)
         self.assertIn("QT_CACHE_HIT: ", compile_step)
         self.assertIn("QT_CACHE_MISS: ", compile_step)
 

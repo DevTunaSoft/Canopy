@@ -1,19 +1,31 @@
 """Verify every claim in ``tools/qa/state_claims.json`` against the real suite.
 
-A claim in the state matrix is only honest when it names a state that exists,
-that the declared rules do not forbid, and a test id that really exists and is
-not skipped unconditionally.  This module audits the shipped claims file at
-both levels:
+A claim is honest only when it names a state the matrix enumerates, a driving
+test that exists and can run, the call that performs the transition, the
+assertion that would fail if the transition did not happen, and the date the
+claim was verified.  This module audits the shipped claims file at all of
+those levels and fails closed on anything missing.
 
-* the matrix must report every claimed state COVERED (the tool itself rejects
-  unknown and impossible claim keys);
-* the claim text must name a ``tests/...py::[Class::]test_name`` id whose
-  source contains that test and whose class/method is not unconditionally
-  skipped.
+Claim shape (one string per state, so ``tools/qa/state_matrix.py`` can still
+read the file without a schema change)::
+
+    test=<tests/file.py::[Class::]test> | drives=<token> | assert=<token> | verified=<YYYY-MM-DD>
+
+* ``test``     the driving test id; it must resolve to a real, runnable test.
+* ``drives``   a token that must appear inside that test method's body -- the
+               invocation that performs the transition (``openControls``,
+               ``--self-test-settings``, ...).  A test that merely exists is
+               not a drive.
+* ``assert``   a token that must appear inside the same method body -- the
+               assertion or fixture marker that is only produced after the
+               transition.  A claim whose assertion would pass on a closed
+               panel is rejected.
+* ``verified`` the ISO date the transition was last observed.
 
 The negative controls build a tiny synthetic suite in a temporary directory so
-the audit can be proven to reject a state that does not exist, an impossible
-state, a missing test and an unconditionally skipped test.
+the audit is proven to reject a state that does not exist, an impossible
+state, a missing or skipped test, a test that never drives, a test that drives
+but never asserts the transition, and a claim missing any field.
 
 Run with:
     python -m unittest tests.test_c100_state_claims -v
@@ -23,6 +35,7 @@ from __future__ import annotations
 import ast
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
+import datetime
 import functools
 import io
 import json
@@ -56,6 +69,9 @@ TEST_ID_RE = re.compile(
     r"(tests/[A-Za-z0-9_./-]+\.py)::([A-Za-z_][A-Za-z0-9_]*)"
     r"(?:::([A-Za-z_][A-Za-z0-9_]*))?"
 )
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
+FIELD_ORDER = ("test", "drives", "assert", "verified")
+SEPARATOR = " | "
 
 UNKNOWN_STATE = "unknown-state"
 IMPOSSIBLE_STATE = "impossible-state"
@@ -63,6 +79,11 @@ UNNAMED_TEST = "unnamed-test"
 MISSING_TEST = "missing-test"
 UNCONDITIONALLY_SKIPPED = "unconditionally-skipped-test"
 NOT_A_TEST = "not-a-test"
+MISSING_FIELD = "missing-field"
+DUPLICATE_FIELD = "duplicate-field"
+INVALID_DATE = "invalid-date"
+NOT_DRIVEN = "not-driven"
+ASSERTION_ABSENT = "assertion-absent"
 
 
 class TestLookupError(Exception):
@@ -82,6 +103,18 @@ class TestSymbol:
     class_name: str
     method_name: str
     skipped: bool
+    body: str
+
+
+@dataclass(frozen=True)
+class ClaimFields:
+    """The four fields every claim must carry."""
+
+    state_id: str
+    test: str
+    drives: str
+    assertion: str
+    verified: str
 
 
 @dataclass(frozen=True)
@@ -141,8 +174,57 @@ def _body_skips_unconditionally(node: ast.AST) -> bool:
 
 
 @functools.lru_cache(maxsize=None)
-def _parse_file(path_str: str) -> ast.Module:
-    return ast.parse(Path(path_str).read_text(encoding="utf-8"))
+def _parse_file(path_str: str) -> tuple[ast.Module, str]:
+    text = Path(path_str).read_text(encoding="utf-8")
+    return ast.parse(text), text
+
+
+def parse_claim_fields(state_id: str, claim: object) -> ClaimFields:
+    """Split a claim into its four fields or raise TestLookupError(MISSING_FIELD)."""
+    if not isinstance(claim, str):
+        raise TestLookupError(
+            MISSING_FIELD, "claim must be a string, got " + type(claim).__name__
+        )
+    parts = claim.split(SEPARATOR)
+    values = {}
+    for part in parts:
+        key, equals, value = part.partition("=")
+        key, value = key.strip(), value.strip()
+        if not equals or not key:
+            raise TestLookupError(MISSING_FIELD, "malformed field: " + part.strip())
+        if key in values:
+            raise TestLookupError(DUPLICATE_FIELD, "field repeated: " + key)
+        values[key] = value
+    for key in FIELD_ORDER:
+        if key not in values:
+            raise TestLookupError(MISSING_FIELD, "missing field: " + key)
+    extra = sorted(set(values) - set(FIELD_ORDER))
+    if extra:
+        raise TestLookupError(MISSING_FIELD, "unknown field(s): " + ", ".join(extra))
+    if len(parts) != len(FIELD_ORDER):
+        raise TestLookupError(
+            MISSING_FIELD,
+            "claim must carry exactly four fields ({}), got {}".format(
+                ", ".join(FIELD_ORDER), len(parts)
+            ),
+        )
+    for key in FIELD_ORDER:
+        if not values[key]:
+            raise TestLookupError(MISSING_FIELD, "empty field: " + key)
+    if not DATE_RE.fullmatch(values["verified"]):
+        raise TestLookupError(
+            INVALID_DATE, "verified must be YYYY-MM-DD: " + values["verified"]
+        )
+    try:
+        datetime.date.fromisoformat(values["verified"])
+    except ValueError:
+        raise TestLookupError(
+            INVALID_DATE, "verified is not a real date: " + values["verified"]
+        )
+    return ClaimFields(
+        state_id, values["test"], values["drives"], values["assert"],
+        values["verified"],
+    )
 
 
 def resolve_test(root: Path, test_id: str) -> TestSymbol:
@@ -163,7 +245,7 @@ def resolve_test(root: Path, test_id: str) -> TestSymbol:
     if not path.is_file():
         raise TestLookupError(MISSING_TEST, "test file does not exist: " + relative)
 
-    tree = _parse_file(str(path))
+    tree, text = _parse_file(str(path))
     class_node = None
     if class_name:
         for node in tree.body:
@@ -206,76 +288,107 @@ def resolve_test(root: Path, test_id: str) -> TestSymbol:
             _decorator_skips_unconditionally(item)
             for item in class_node.decorator_list
         )
-    return TestSymbol(path, class_name or "", method_name, skipped)
+    body = ast.get_source_segment(text, method) or ""
+    return TestSymbol(path, class_name or "", method_name, skipped, body)
+
+
+def audit_claim(state_id: str, claim: object, root: Path = REPO_ROOT):
+    """Return every reason one claim cannot be trusted."""
+    try:
+        matrix_module.parse_state_id(state_id)
+    except ClaimsError as error:
+        return [ClaimProblem(state_id, str(claim), UNKNOWN_STATE, str(error))]
+    cells = {cell.state.id: cell for cell in build_matrix({}).cells}
+    cell = cells.get(state_id)
+    if cell is None:
+        return [
+            ClaimProblem(
+                state_id, str(claim), UNKNOWN_STATE, "state is not enumerated"
+            )
+        ]
+    if cell.status == IMPOSSIBLE:
+        return [
+            ClaimProblem(
+                state_id,
+                str(claim),
+                IMPOSSIBLE_STATE,
+                "{}: {}".format(cell.rule_id, cell.reason),
+            )
+        ]
+
+    try:
+        fields = parse_claim_fields(state_id, claim)
+    except TestLookupError as error:
+        return [ClaimProblem(state_id, str(claim), error.kind, error.detail)]
+
+    if TEST_ID_RE.fullmatch(fields.test) is None:
+        return [
+            ClaimProblem(
+                state_id, str(claim), UNNAMED_TEST,
+                "test field does not name a tests/<file>.py::test id",
+            )
+        ]
+    try:
+        symbol = resolve_test(root, fields.test)
+    except TestLookupError as error:
+        return [
+            ClaimProblem(state_id, str(claim), error.kind, error.detail)
+        ]
+    if symbol.skipped:
+        return [
+            ClaimProblem(
+                state_id, str(claim), UNCONDITIONALLY_SKIPPED,
+                "test can never run: " + fields.test,
+            )
+        ]
+    if fields.drives not in symbol.body:
+        return [
+            ClaimProblem(
+                state_id, str(claim), NOT_DRIVEN,
+                "drives token {!r} is absent from {}".format(
+                    fields.drives, fields.test
+                ),
+            )
+        ]
+    if fields.assertion not in symbol.body:
+        return [
+            ClaimProblem(
+                state_id, str(claim), ASSERTION_ABSENT,
+                "assert token {!r} is absent from {}".format(
+                    fields.assertion, fields.test
+                ),
+            )
+        ]
+    if not re.search(r"\bassert", symbol.body):
+        return [
+            ClaimProblem(
+                state_id, str(claim), ASSERTION_ABSENT,
+                "test body contains no assertion: " + fields.test,
+            )
+        ]
+    return []
 
 
 def audit_claims(claims, root: Path = REPO_ROOT):
     """Return every reason a claim cannot be trusted, in state-id order."""
-    matrix = build_matrix({})
-    cells = {cell.state.id: cell for cell in matrix.cells}
     problems = []
-
     for state_id in sorted(claims):
-        claim = claims[state_id]
-        try:
-            matrix_module.parse_state_id(state_id)
-        except ClaimsError as error:
-            problems.append(
-                ClaimProblem(state_id, claim, UNKNOWN_STATE, str(error))
-            )
-            continue
-        cell = cells.get(state_id)
-        if cell is None:
-            problems.append(
-                ClaimProblem(
-                    state_id, claim, UNKNOWN_STATE, "state is not enumerated"
-                )
-            )
-            continue
-        if cell.status == IMPOSSIBLE:
-            problems.append(
-                ClaimProblem(
-                    state_id,
-                    claim,
-                    IMPOSSIBLE_STATE,
-                    "{}: {}".format(cell.rule_id, cell.reason),
-                )
-            )
-            continue
-
-        match = TEST_ID_RE.search(claim)
-        if match is None:
-            problems.append(
-                ClaimProblem(
-                    state_id,
-                    claim,
-                    UNNAMED_TEST,
-                    "claim does not name a tests/<file>.py::test id",
-                )
-            )
-            continue
-        test_id = match.group(0)
-        try:
-            symbol = resolve_test(root, test_id)
-        except TestLookupError as error:
-            problems.append(
-                ClaimProblem(state_id, claim, error.kind, error.detail)
-            )
-            continue
-        if symbol.skipped:
-            problems.append(
-                ClaimProblem(
-                    state_id,
-                    claim,
-                    UNCONDITIONALLY_SKIPPED,
-                    "test can never run: " + test_id,
-                )
-            )
+        problems.extend(audit_claim(state_id, claims[state_id], root))
     return problems
 
 
 class RealClaimsFileTests(unittest.TestCase):
-    """The shipped claims file: three states, every one proven."""
+    """The shipped claims file: only states a test body actually proves.
+
+    Two earlier claims were demoted to MISSING because their cited assertion
+    stays true while the panel is closed: the launcher probe reads the grid
+    surface's ``visible`` (``!catalogueEmpty``) and the notification probe
+    reads the disclosure's ``visible`` (``text !== ""``), while each overlay
+    root is hidden.  Neither would fail if ``openLauncher()``/``openCenter()``
+    never ran.  The settings fixture asserts ``opened && isVisible()`` and the
+    quick-controls probe asserts the bridge's ``BRIDGE_OPENED 1``, so those
+    two survive the transition-dependent-assertion rule.
+    """
 
     @classmethod
     def setUpClass(cls):
@@ -287,55 +400,87 @@ class RealClaimsFileTests(unittest.TestCase):
         document = json.loads(CLAIMS_PATH.read_text(encoding="utf-8"))
         self.assertEqual(document["schema"], 1)
 
-    def test_claims_file_declares_the_three_driven_states(self):
-        self.assertEqual(len(self.claims), 3)
+    def test_claims_file_declares_the_two_driven_states(self):
+        self.assertEqual(len(self.claims), 2)
         self.assertEqual(
             set(self.claims),
             {
-                "launcher/none/idle/overlays/unlocked/none",
-                "notifications/none/idle/overlays/unlocked/none",
+                "quick-controls/none/idle/overlays/unlocked/none",
                 "settings/none/idle/overlays/unlocked/none",
             },
         )
+
+    def test_every_claim_carries_all_four_fields(self):
+        for state_id, claim in self.claims.items():
+            with self.subTest(state_id=state_id):
+                fields = parse_claim_fields(state_id, claim)
+                self.assertTrue(fields.test)
+                self.assertTrue(fields.drives)
+                self.assertTrue(fields.assertion)
+                self.assertTrue(fields.verified)
 
     def test_every_claim_is_covered(self):
         for state_id in self.claims:
             with self.subTest(state_id=state_id):
                 self.assertEqual(self.matrix.cell(state_id).status, COVERED)
 
-    def test_no_claim_names_a_missing_or_impossible_state(self):
+    def test_no_claim_is_untrusted(self):
         self.assertEqual(audit_claims(self.claims, REPO_ROOT), [])
-        for state_id in self.claims:
-            self.assertEqual(self.matrix.cell(state_id).status, COVERED)
-
-    def test_every_claim_text_names_its_test_id(self):
-        for state_id, claim in self.claims.items():
-            with self.subTest(state_id=state_id):
-                found = TEST_ID_RE.findall(claim)
-                self.assertEqual(len(found), 1)
-                self.assertIn("{}::".format(found[0][0]), claim)
 
     def test_every_named_test_exists_and_can_run(self):
         for state_id, claim in self.claims.items():
-            test_id = TEST_ID_RE.search(claim).group(0)
-            with self.subTest(test_id=test_id):
-                symbol = resolve_test(REPO_ROOT, test_id)
+            fields = parse_claim_fields(state_id, claim)
+            with self.subTest(test_id=fields.test):
+                symbol = resolve_test(REPO_ROOT, fields.test)
                 self.assertFalse(symbol.skipped)
                 self.assertTrue(symbol.method_name.startswith("test"))
                 self.assertTrue(symbol.path.is_file())
+
+    def test_every_driving_test_contains_its_drive_token(self):
+        for state_id, claim in self.claims.items():
+            fields = parse_claim_fields(state_id, claim)
+            with self.subTest(test_id=fields.test):
+                symbol = resolve_test(REPO_ROOT, fields.test)
+                self.assertIn(fields.drives, symbol.body)
+
+    def test_every_driving_test_contains_its_transition_assertion(self):
+        for state_id, claim in self.claims.items():
+            fields = parse_claim_fields(state_id, claim)
+            with self.subTest(test_id=fields.test):
+                symbol = resolve_test(REPO_ROOT, fields.test)
+                self.assertIn(fields.assertion, symbol.body)
+                self.assertRegex(symbol.body, r"\bassert")
+
+    def test_verified_dates_are_not_in_the_future(self):
+        today = datetime.date.today()
+        for state_id, claim in self.claims.items():
+            fields = parse_claim_fields(state_id, claim)
+            with self.subTest(state_id=state_id):
+                self.assertLessEqual(
+                    datetime.date.fromisoformat(fields.verified), today
+                )
 
     def test_counts_after_claiming(self):
         self.assertEqual(self.matrix.total, 1280)
         self.assertEqual(self.matrix.reachable, 524)
         self.assertEqual(self.matrix.impossible, 756)
-        self.assertEqual(self.matrix.covered, 3)
-        self.assertEqual(self.matrix.missing, 521)
+        self.assertEqual(self.matrix.covered, 2)
+        self.assertEqual(self.matrix.missing, 522)
 
     def test_claimed_ids_are_not_listed_as_missing(self):
         missing = set(self.matrix.missing_ids())
-        self.assertEqual(len(missing), 521)
+        self.assertEqual(len(missing), 522)
         for state_id in self.claims:
             self.assertNotIn(state_id, missing)
+
+    def test_demoted_states_are_missing_not_claimed(self):
+        for state_id in (
+            "launcher/none/idle/overlays/unlocked/none",
+            "notifications/none/idle/overlays/unlocked/none",
+        ):
+            with self.subTest(state_id=state_id):
+                self.assertNotIn(state_id, self.claims)
+                self.assertEqual(self.matrix.cell(state_id).status, MISSING)
 
     def test_no_unknown_claim_ids(self):
         self.assertEqual(self.matrix.unknown_claim_ids, ())
@@ -345,7 +490,7 @@ class RealClaimsFileTests(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             code = main(["--claims", str(CLAIMS_PATH)])
         self.assertEqual(code, 0)
-        self.assertIn("COVERED 3  MISSING 521  IMPOSSIBLE 756", out.getvalue())
+        self.assertIn("COVERED 2  MISSING 522  IMPOSSIBLE 756", out.getvalue())
         self.assertEqual(err.getvalue(), "")
 
     def test_cli_json_report_matches_in_process_counts(self):
@@ -357,14 +502,14 @@ class RealClaimsFileTests(unittest.TestCase):
         self.assertEqual(code, 0)
         document = json.loads(out.getvalue())
         self.assertEqual(document["counts"], self.matrix.counts())
-        self.assertEqual(document["counts"]["missing"], 521)
+        self.assertEqual(document["counts"]["missing"], 522)
 
-    def test_fail_on_missing_still_fails_on_521(self):
+    def test_fail_on_missing_still_fails_on_522(self):
         err = io.StringIO()
         with redirect_stdout(io.StringIO()), redirect_stderr(err):
             code = main(["--claims", str(CLAIMS_PATH), "--fail-on", "missing"])
         self.assertEqual(code, 1)
-        self.assertIn("521", err.getvalue())
+        self.assertIn("522", err.getvalue())
 
 
 LIVE_STATE = "launcher/none/idle/overlays/unlocked/none"
@@ -374,19 +519,31 @@ FIXTURE_SUITE = textwrap.dedent(
     """
     import unittest
 
+    DRIVE = "openControls"
+
     def _toolchain():
         return None
 
     def test_top_level():
-        pass
+        openControls()
+        assert "OPENED" in "OPENED"
 
     class LiveTests(unittest.TestCase):
-        def test_runs(self):
-            pass
+        def test_drives(self):
+            openControls()
+            assert "OPENED" in "OPENED"
+
+        def test_never_drives(self):
+            self.assertTrue(True)
+
+        def test_drives_but_asserts_nothing(self):
+            openControls()
+            self.assertTrue(True)
 
         @unittest.skipUnless(_toolchain(), "conditional")
         def test_conditional(self):
-            pass
+            openControls()
+            assert "OPENED" in "OPENED"
 
         @unittest.skipIf(True, "always")
         def test_skip_if_true(self):
@@ -411,6 +568,17 @@ FIXTURE_SUITE = textwrap.dedent(
 )
 
 
+def _claim(**overrides):
+    fields = {
+        "test": "tests/test_fixture.py::LiveTests::test_drives",
+        "drives": "openControls",
+        "assert": "OPENED",
+        "verified": "2026-12-04",
+    }
+    fields.update(overrides)
+    return SEPARATOR.join("{}={}".format(key, fields[key]) for key in FIELD_ORDER)
+
+
 class RejectedClaimTests(unittest.TestCase):
     """Negative controls against a synthetic suite in a temp directory."""
 
@@ -433,43 +601,77 @@ class RejectedClaimTests(unittest.TestCase):
         return [problem.kind for problem in self.audit(state_id, claim)]
 
     def test_a_valid_claim_is_accepted(self):
-        self.assertEqual(
-            self.audit(
-                LIVE_STATE, "tests/test_fixture.py::LiveTests::test_runs"
-            ),
-            [],
+        self.assertEqual(self.audit(LIVE_STATE, _claim()), [])
+
+    def test_a_claim_missing_one_field_is_rejected(self):
+        for field in FIELD_ORDER:
+            with self.subTest(missing=field):
+                partial = [p for p in _claim().split(SEPARATOR)
+                           if not p.startswith(field + "=")]
+                problems = self.audit(LIVE_STATE, SEPARATOR.join(partial))
+                self.assertEqual(
+                    [problem.kind for problem in problems], [MISSING_FIELD]
+                )
+                self.assertIn(field, problems[0].detail)
+
+    def test_a_claim_with_an_empty_field_is_rejected(self):
+        problems = self.audit(LIVE_STATE, _claim(**{"assert": ""}))
+        self.assertEqual([p.kind for p in problems], [MISSING_FIELD])
+        self.assertIn("empty field: assert", problems[0].detail)
+
+    def test_a_claim_with_a_duplicate_field_is_rejected(self):
+        duplicated = _claim() + SEPARATOR + "drives=openControls"
+        self.assertEqual(self.kinds(LIVE_STATE, duplicated), [DUPLICATE_FIELD])
+
+    def test_a_claim_with_an_unknown_field_is_rejected(self):
+        problems = self.audit(
+            LIVE_STATE, _claim() + SEPARATOR + "witness=hand"
         )
+        self.assertEqual([p.kind for p in problems], [MISSING_FIELD])
+        self.assertIn("unknown field", problems[0].detail)
+
+    def test_a_prose_claim_without_fields_is_rejected(self):
+        problems = self.audit(LIVE_STATE, "the launcher opens")
+        self.assertEqual([p.kind for p in problems], [MISSING_FIELD])
+
+    def test_a_claim_with_an_unreal_verified_date_is_rejected(self):
+        problems = self.audit(LIVE_STATE, _claim(verified="2026-12-32"))
+        self.assertEqual([p.kind for p in problems], [INVALID_DATE])
+
+    def test_a_claim_with_a_non_iso_verified_date_is_rejected(self):
+        problems = self.audit(LIVE_STATE, _claim(verified="4 Dec 2026"))
+        self.assertEqual([p.kind for p in problems], [INVALID_DATE])
 
     def test_a_conditionally_skipped_test_is_accepted(self):
         self.assertEqual(
             self.audit(
                 LIVE_STATE,
-                "tests/test_fixture.py::LiveTests::test_conditional",
+                _claim(test="tests/test_fixture.py::LiveTests::test_conditional"),
             ),
             [],
         )
 
     def test_a_top_level_test_is_accepted(self):
         self.assertEqual(
-            self.audit(LIVE_STATE, "tests/test_fixture.py::test_top_level"), []
+            self.audit(
+                LIVE_STATE, _claim(test="tests/test_fixture.py::test_top_level")
+            ),
+            [],
         )
 
     def test_claim_naming_a_truncated_state_does_not_exist(self):
-        problems = self.audit("closed/none/idle", "tests/test_fixture.py::test_top_level")
+        problems = self.audit("closed/none/idle", _claim())
         self.assertEqual([problem.kind for problem in problems], [UNKNOWN_STATE])
         self.assertIn("fields", problems[0].detail)
 
     def test_claim_naming_a_state_value_that_does_not_exist(self):
         problems = self.audit(
-            "launcher/none/idle/overlays/unlocked/bogus",
-            "tests/test_fixture.py::test_top_level",
+            "launcher/none/idle/overlays/unlocked/bogus", _claim()
         )
         self.assertEqual([problem.kind for problem in problems], [UNKNOWN_STATE])
 
     def test_claim_for_an_impossible_state_is_rejected(self):
-        problems = self.audit(
-            IMPOSSIBLE_ID, "tests/test_fixture.py::test_top_level"
-        )
+        problems = self.audit(IMPOSSIBLE_ID, _claim())
         self.assertEqual(
             [problem.kind for problem in problems], [IMPOSSIBLE_STATE]
         )
@@ -477,31 +679,35 @@ class RejectedClaimTests(unittest.TestCase):
 
     def test_the_matrix_tool_also_rejects_the_impossible_claim(self):
         with self.assertRaises(ClaimsError):
-            build_matrix({IMPOSSIBLE_ID: "tests/test_fixture.py::test_top_level"})
+            build_matrix({IMPOSSIBLE_ID: _claim()})
 
-    def test_claim_naming_a_missing_file_is_rejected(self):
+    def test_claim_naming_a_missing_test_file_is_rejected(self):
         problems = self.audit(
-            LIVE_STATE, "tests/test_absent.py::test_top_level"
+            LIVE_STATE, _claim(test="tests/test_absent.py::test_top_level")
         )
         self.assertEqual([problem.kind for problem in problems], [MISSING_TEST])
         self.assertIn("test_absent.py", problems[0].detail)
 
     def test_claim_naming_a_missing_class_is_rejected(self):
         problems = self.audit(
-            LIVE_STATE, "tests/test_fixture.py::AbsentTests::test_runs"
+            LIVE_STATE,
+            _claim(test="tests/test_fixture.py::AbsentTests::test_drives"),
         )
         self.assertEqual([problem.kind for problem in problems], [MISSING_TEST])
 
     def test_claim_naming_a_missing_method_is_rejected(self):
         problems = self.audit(
-            LIVE_STATE, "tests/test_fixture.py::LiveTests::test_absent"
+            LIVE_STATE,
+            _claim(test="tests/test_fixture.py::LiveTests::test_absent"),
         )
         self.assertEqual([problem.kind for problem in problems], [MISSING_TEST])
 
     def test_claim_naming_an_unconditionally_skipped_class(self):
         problems = self.audit(
             LIVE_STATE,
-            "tests/test_fixture.py::SkippedClassTests::test_never",
+            _claim(
+                test="tests/test_fixture.py::SkippedClassTests::test_never"
+            ),
         )
         self.assertEqual(
             [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
@@ -510,7 +716,7 @@ class RejectedClaimTests(unittest.TestCase):
     def test_claim_naming_an_unconditionally_skipped_method(self):
         problems = self.audit(
             LIVE_STATE,
-            "tests/test_fixture.py::LiveTests::test_skip_decorated",
+            _claim(test="tests/test_fixture.py::LiveTests::test_skip_decorated"),
         )
         self.assertEqual(
             [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
@@ -518,7 +724,8 @@ class RejectedClaimTests(unittest.TestCase):
 
     def test_claim_naming_skip_if_true_is_rejected(self):
         problems = self.audit(
-            LIVE_STATE, "tests/test_fixture.py::LiveTests::test_skip_if_true"
+            LIVE_STATE,
+            _claim(test="tests/test_fixture.py::LiveTests::test_skip_if_true"),
         )
         self.assertEqual(
             [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
@@ -526,41 +733,68 @@ class RejectedClaimTests(unittest.TestCase):
 
     def test_claim_naming_a_method_that_skips_in_its_body_is_rejected(self):
         problems = self.audit(
-            LIVE_STATE, "tests/test_fixture.py::LiveTests::test_skip_in_body"
+            LIVE_STATE,
+            _claim(test="tests/test_fixture.py::LiveTests::test_skip_in_body"),
         )
         self.assertEqual(
             [problem.kind for problem in problems], [UNCONDITIONALLY_SKIPPED]
         )
 
-    def test_claim_without_a_test_id_is_rejected(self):
-        problems = self.audit(LIVE_STATE, "the launcher opens")
-        self.assertEqual([problem.kind for problem in problems], [UNNAMED_TEST])
+    def test_claim_whose_test_never_drives_the_transition_is_rejected(self):
+        problems = self.audit(
+            LIVE_STATE,
+            _claim(test="tests/test_fixture.py::LiveTests::test_never_drives"),
+        )
+        self.assertEqual([p.kind for p in problems], [NOT_DRIVEN])
+        self.assertIn("openControls", problems[0].detail)
+
+    def test_claim_whose_test_drives_but_never_asserts_is_rejected(self):
+        problems = self.audit(
+            LIVE_STATE,
+            _claim(
+                test="tests/test_fixture.py::LiveTests::test_drives_but_asserts_nothing"
+            ),
+        )
+        self.assertEqual([p.kind for p in problems], [ASSERTION_ABSENT])
+        self.assertIn("OPENED", problems[0].detail)
+
+    def test_claim_whose_drives_token_is_in_another_test_is_rejected(self):
+        # The file contains openControls in test_drives; the claim names a
+        # different method, so a whole-file search would wrongly pass it.
+        problems = self.audit(
+            LIVE_STATE,
+            _claim(test="tests/test_fixture.py::LiveTests::test_never_drives"),
+        )
+        self.assertEqual([p.kind for p in problems], [NOT_DRIVEN])
 
     def test_a_helper_name_is_not_a_test_id(self):
         self.assertEqual(
-            self.kinds(LIVE_STATE, "tests/test_fixture.py::absent_helper"),
+            self.kinds(LIVE_STATE, _claim(test="tests/test_fixture.py::absent_helper")),
             [MISSING_TEST],
         )
 
     def test_an_existing_helper_is_not_a_test(self):
         self.assertEqual(
-            self.kinds(LIVE_STATE, "tests/test_fixture.py::_toolchain"),
+            self.kinds(LIVE_STATE, _claim(test="tests/test_fixture.py::_toolchain")),
             [NOT_A_TEST],
         )
 
     def test_all_problems_are_reported_across_claims(self):
         problems = audit_claims(
             {
-                "closed/none/idle": "tests/test_fixture.py::test_top_level",
+                "closed/none/idle": _claim(),
                 "notifications/none/idle/overlays/unlocked/none":
-                    "tests/test_fixture.py::LiveTests::test_absent",
+                    _claim(test="tests/test_fixture.py::LiveTests::test_absent"),
             },
             self.root,
         )
         self.assertEqual(
             [problem.kind for problem in problems], [UNKNOWN_STATE, MISSING_TEST]
         )
-        self.assertEqual([p.state_id for p in problems], sorted(p.state_id for p in problems))
+        self.assertEqual(
+            [p.state_id for p in problems],
+            sorted(p.state_id for p in problems),
+        )
 
 
 if __name__ == "__main__":

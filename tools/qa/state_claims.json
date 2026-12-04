@@ -1,8 +1,7 @@
 {
   "schema": 1,
   "claims": {
-    "launcher/none/idle/overlays/unlocked/none": "tests/test_classic_launcher_apps.py::ClassicLauncherAppsTests::test_qml_shows_the_discovered_applications calls openLauncher() on the real QML and asserts the rendered grid surface is visible with both applications (needs the Qt 6 C++ toolchain)",
-    "notifications/none/idle/overlays/unlocked/none": "tests/test_classic_launcher_grid.py::LauncherGridCompiledTests::test_compiled_grid_arithmetic_geometry_and_status_line calls openCenter() on the real QML and asserts the visible unavailable-status disclosure (needs the Qt 6 C++ toolchain)",
-    "settings/none/idle/overlays/unlocked/none": "tests/test_classic_settings_reachability.py::CompiledFixtureTests::test_compiled_settings_shortcut_and_dock_paths fires the compiled Ctrl+Alt+S shortcut and asserts the settings panel reports opened and visible (needs CANOPY_CLASSIC_BINARY)"
+    "quick-controls/none/idle/overlays/unlocked/none": "test=tests/test_c100_state_claims_quick_controls.py::QuickControlsBridgeCompiledTests::test_bridge_open_transitions_the_real_overlay | drives=QuickControlsBridge | assert=BRIDGE_OPENED 1 | verified=2026-12-04",
+    "settings/none/idle/overlays/unlocked/none": "test=tests/test_classic_settings_reachability.py::CompiledFixtureTests::test_compiled_settings_shortcut_and_dock_paths | drives=--self-test-settings | assert=SETTINGS_SHORTCUT_FIXTURE_PASS | verified=2026-12-04"
   }
 }

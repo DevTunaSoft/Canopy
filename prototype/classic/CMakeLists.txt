@@ -17,6 +17,7 @@ qt_add_qml_module(canopy-classic-spike
     QML_FILES Main.qml Theme.qml ClockLabel.qml LauncherOverlay.qml DockTile.qml PreviewWindow.qml Wallpaper.qml FolderTile.qml ShellMenuBar.qml ShellMenuPopupSet.qml WindowActivationIndicators.qml QuickControlsOverlay.qml NotificationCenter.qml SettingsPanel.qml
     SOURCES FileModel.cpp FileModel.h
             NotificationBackend.cpp NotificationBackend.h
+            LauncherBackend.cpp LauncherBackend.h
 )
 # Classic notification stream: Qt DBus only (no Widgets, no shell, no process).
 # Qt6DBus is optional at configure time; without it NotificationBackend still

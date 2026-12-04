@@ -20,12 +20,30 @@ Contract (every domain is independent and optional):
     invented name.
 ``power``
     ``/sys/class/power_supply/*/capacity`` and ``status``, only when a battery
-    device exists. No battery is reported as unavailable, not as 0%.
+    device exists. No battery is reported as unavailable, not as 0%. A battery
+    that exists but whose capacity cannot be read is reported as present with
+    ``percent=None``: presence is never traded for a missing number. The status
+    token stays inside the published vocabulary the compiled mapper already
+    renders (``charging``/``discharging``, plus ``unknown`` when no honest
+    token exists); the raw kernel status is preserved in ``detail`` so a
+    ``Full`` or ``Not charging`` battery is explained instead of dropped.
 ``session``
-    ``$XDG_SESSION_TYPE`` and ``$XDG_CURRENT_DESKTOP`` from a mapping the
-    caller supplies, plus a lock fact only when the caller declares a lock
-    signal file; no cheap lock signal exists in stdlib without spawning a
-    process.
+    ``$XDG_SESSION_TYPE``, ``$XDG_CURRENT_DESKTOP`` and ``$XDG_SEAT`` from a
+    mapping the caller supplies, plus a lock fact only when the caller declares
+    a lock signal file; no cheap lock signal exists in stdlib without spawning a
+    process. The observed session type, the seat and the lock state are three
+    separate fields: an X11 session can never be labelled ``tty``, and a type
+    the environment did not supply is the explicit token ``unspecified``, never
+    an empty string a later consumer could mistake for a text console.
+
+Every row is total. For each source the module defines an output for present,
+absent, unreadable, unrecognised and truncated content; none of those outputs
+is an empty string and none is a fabricated negative fact. Reads are bounded by
+*bytes actually read* (one byte past the cap proves truncation). A bound is
+never taken from ``st_size``: on ``/proc`` and ``/sys`` the reported size is a
+page (4096) regardless of the few bytes the attribute returns, so a stat-size
+bound rejects every healthy attribute as ``file-too-large``. ``_read`` stats
+only to prove the target is a regular file.
 
 Each reading is either ``available`` with a frozen value object, or
 ``unavailable`` with a closed-vocabulary reason token (at most 24 ASCII
@@ -115,6 +133,9 @@ REASONS = frozenset({
     "no-default-sink",
     "no-lock-signal",
     "session-unset",
+    # A supplied session value longer than its byte cap: a truncated value is
+    # never silently cut down and presented as the real token.
+    "value-too-long",
 })
 MAX_REASON_BYTES = 24
 MAX_NOTES = 4
@@ -137,8 +158,14 @@ MAX_POWER_DEVICES = 8
 MAX_JSON_BYTES = 8192
 
 NETWORK_SIGNALS = frozenset({"route", "operstate"})
-POWER_STATUSES = frozenset(
-    {"charging", "discharging", "full", "not-charging", "unknown"})
+# Published power vocabulary, exactly the tokens the compiled mapper and QML
+# understand: ``labelFor("charging")``/"Charging", ``labelFor("discharging")``/
+# "On battery", and ``unknown`` (rendered as "Battery present · N%" when a
+# percentage exists). ``full`` and ``not-charging`` are deliberately absent:
+# main.cpp recognises neither, so emitting them makes QML reject the whole view
+# and the row loses its detail. Raw kernel statuses that have no token are
+# decided in :func:`_battery_status` and preserved in ``PowerValue.detail``.
+POWER_STATUSES = frozenset({"charging", "discharging", "unknown"})
 SESSION_TYPES = frozenset({"x11", "wayland", "tty", "mir", "unspecified"})
 LOCK_TOKENS = MappingProxyType({"locked": True, "unlocked": False})
 
@@ -146,8 +173,10 @@ _INTERFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 _DEVICE = re.compile(r"[A-Za-z0-9_.:-]{1,32}\Z")
 _SINK = re.compile(r"[A-Za-z0-9_.:-]{1,96}\Z")
 _DESKTOP = re.compile(r"[A-Za-z0-9_.-]{1,32}\Z")
+_SEAT = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 _CARD = re.compile(r"^\s*([0-9]{1,3})\s+\[([^\[\]]{1,64})\]\s*:")
 _HEX32 = re.compile(r"[0-9A-Fa-f]{8}\Z")
+_SIGNED_DIGITS = re.compile(r"-?[0-9]{1,3}\Z")
 
 
 class HostStatusError(ValueError):
@@ -242,44 +271,67 @@ class AudioValue:
 
 @dataclass(frozen=True)
 class PowerValue:
-    """Battery charge fact; ``status`` reuses the sysfs vocabulary."""
+    """Battery charge fact; ``status`` uses the published token vocabulary.
 
-    percent: int
+    ``detail`` preserves the raw kernel status (for example ``Full`` or
+    ``Not charging``) when that state has no published token, so the caller can
+    explain the reading without a new wire token. It is ``None`` when the
+    kernel said nothing usable.
+    """
+
+    percent: Optional[int]
     status: str
     device: str
+    detail: Optional[str] = None
 
     def __post_init__(self):
-        if type(self.percent) is not int or not 0 <= self.percent <= 100:
-            raise HostStatusError("power.percent must be an int in 0..100")
+        if self.percent is not None and (
+                type(self.percent) is not int or not 0 <= self.percent <= 100):
+            raise HostStatusError("power.percent must be an int in 0..100 or None")
         if type(self.status) is not str or self.status not in POWER_STATUSES:
             raise HostStatusError("power.status is not a known status")
         if type(self.device) is not str or not _DEVICE.fullmatch(self.device):
             raise HostStatusError("power.device is not a valid name")
+        if self.detail is not None:
+            _printable(self.detail, MAX_STATUS_BYTES, "power.detail")
 
     def to_dict(self):
         return MappingProxyType({
             "percent": self.percent,
             "status": self.status,
             "device": self.device,
+            "detail": self.detail,
         })
 
 
 @dataclass(frozen=True)
 class SessionValue:
-    """Session type and desktop; ``locked`` only with a declared signal."""
+    """Observed session type, seat and lock state as three separate facts.
+
+    ``session_type`` is the token the environment actually reported (or the
+    explicit ``unspecified`` when it reported none). It is never empty, so a
+    consumer with a ``tty`` fallback can never turn an X11 session into a text
+    console. ``seat`` is the seat name (``""`` when the environment supplied
+    none) and ``locked`` is only set from a declared lock signal, so no field
+    is inferred from another.
+    """
 
     session_type: str
     desktop: str
+    seat: str = ""
     locked: Optional[bool] = None
 
     def __post_init__(self):
         if type(self.session_type) is not str or (
-                self.session_type and self.session_type not in SESSION_TYPES):
+                self.session_type not in SESSION_TYPES):
             raise HostStatusError("session.session_type is not a known type")
         if self.desktop:
             if type(self.desktop) is not str or not _DESKTOP.fullmatch(
                     self.desktop):
                 raise HostStatusError("session.desktop is not a valid token")
+        if self.seat:
+            if type(self.seat) is not str or not _SEAT.fullmatch(self.seat):
+                raise HostStatusError("session.seat is not a valid token")
         if self.locked is not None and type(self.locked) is not bool:
             raise HostStatusError("session.locked must be a bool or None")
 
@@ -287,6 +339,7 @@ class SessionValue:
         return MappingProxyType({
             "session_type": self.session_type,
             "desktop": self.desktop,
+            "seat": self.seat,
             "locked": self.locked,
         })
 
@@ -473,6 +526,11 @@ def _read(path, limit):
             raise _Reason("file-unreadable") from None
         if not stat.S_ISREG(info.st_mode):
             raise _Reason("not-regular-file")
+        # Deliberately never consult ``info.st_size``. A /proc or /sys
+        # attribute reports one page (typically 4096) while returning a handful
+        # of bytes, so a bound taken from the stat size rejects every healthy
+        # attribute as file-too-large. The bound below counts bytes actually
+        # read and asks for one byte past it to prove truncation.
         chunks = []
         total = 0
         while total <= limit:
@@ -495,8 +553,13 @@ def _read(path, limit):
         raise _Reason("malformed-content") from None
 
 
-def _list_dir(path, limit):
-    """List at most ``limit`` entry names; a bounded, read-only scan."""
+def _list_dir_limited(path, limit):
+    """List at most ``limit + 1`` names and report whether the bound was hit.
+
+    ``(names, truncated)``. A bounded, read-only scan: callers that can still
+    answer from the entries they saw (the power probe) use ``truncated`` as a
+    gap note instead of discarding the whole domain.
+    """
     _check_path(path, "directory path")
     names = []
     try:
@@ -504,15 +567,21 @@ def _list_dir(path, limit):
             for entry in entries:
                 names.append(entry.name)
                 if len(names) > limit:
-                    raise _Reason("file-too-large")
+                    return names[:limit], True
     except FileNotFoundError:
         raise _Reason("file-absent") from None
     except NotADirectoryError:
         raise _Reason("file-unreadable") from None
-    except _Reason:
-        raise
     except OSError:
         raise _Reason("file-unreadable") from None
+    return names, False
+
+
+def _list_dir(path, limit):
+    """List at most ``limit`` entry names; a bounded, read-only scan."""
+    names, truncated = _list_dir_limited(path, limit)
+    if truncated:
+        raise _Reason("file-too-large")
     return names
 
 
@@ -569,22 +638,40 @@ def _probe_network(paths):
 
 def _network_from_operstate(paths):
     names = _list_dir(paths.sys_class_net, MAX_DIR_ENTRIES)
-    interface_count = 0
+    saw_down = False
+    unrecognised = False
+    failures = []
     for name in sorted(names)[:MAX_NET_INTERFACES]:
         if name == "lo" or not _INTERFACE.fullmatch(name):
             continue
         try:
             state = _read(os.path.join(paths.sys_class_net, name, "operstate"),
                           MAX_OPERSTATE_BYTES)
-        except _Reason:
+        except _Reason as exc:
+            failures.append(exc.reason)
             continue
-        interface_count += 1
-        if state.strip() == "up":
+        token = state.strip().lower()
+        if token == "up":
             return DomainReading("network",
                                  NetworkValue(True, name, "operstate"))
-    if interface_count == 0:
-        raise _Reason("file-unreadable")
-    return DomainReading("network", NetworkValue(False, "", "operstate"))
+        if token == "down":
+            saw_down = True
+        else:
+            # ``unknown``, ``dormant``, ``lowerlayerdown`` and vendor spellings
+            # are not a negative connectivity fact; remember the gap instead of
+            # reporting "Not connected" from bytes the module did not recognise.
+            unrecognised = True
+    if saw_down:
+        notes = ("malformed-content",) if unrecognised else ()
+        return DomainReading("network", NetworkValue(False, "", "operstate"),
+                             notes=notes)
+    if unrecognised:
+        raise _Reason("malformed-content")
+    if failures:
+        # An unreadable or truncated operstate is not "no interface": carry
+        # the first concrete failure so the row explains itself.
+        raise _Reason(failures[0])
+    raise _Reason("file-unreadable")
 
 
 def _probe_audio(paths):
@@ -594,6 +681,11 @@ def _probe_audio(paths):
         if exc.reason == "file-absent":
             raise _Reason("no-audio-cards") from None
         raise
+    stripped = text.strip()
+    if not stripped or stripped.lower() == "--- no soundcards ---":
+        # A present, empty list or the kernel's own no-cards marker is the
+        # kernel's "no cards" answer, not an unreadable file.
+        raise _Reason("no-audio-cards")
     card = None
     for line in text.splitlines():
         match = _CARD.match(line)
@@ -608,7 +700,9 @@ def _probe_audio(paths):
         card = (index, name)
         break
     if card is None:
-        raise _Reason("no-audio-cards")
+        # Bytes were supplied but no card line was understood: that is an
+        # unrecognised answer, not an absent sound card.
+        raise _Reason("malformed-content")
 
     notes = []
     sink = None
@@ -630,57 +724,151 @@ def _probe_audio(paths):
                          notes=tuple(notes))
 
 
+def _capacity_percent(raw):
+    """Return ``(percent, note)`` from a capacity file body.
+
+    A missing or hostile number never hides the battery: percent becomes
+    ``None`` and the gap is reported with one bounded reason token.
+    """
+    if not raw or len(raw) > 4 or _SIGNED_DIGITS.fullmatch(raw) is None:
+        return None, "malformed-content"
+    value = int(raw)
+    if not 0 <= value <= 100:
+        return None, "out-of-range"
+    return value, ""
+
+
+def _battery_status(base):
+    """Decide the kernel ``status`` value for a person; return (token, detail).
+
+    ``token`` is always one of :data:`POWER_STATUSES`, the vocabulary the
+    compiled mapper and QML already understand. ``detail`` keeps the raw kernel
+    spelling when the state has no token, so nothing is dropped and no new
+    token is invented here.
+    """
+    path = os.path.join(base, "status")
+    if os.path.islink(path):
+        return "unknown", None
+    try:
+        raw = _read(path, MAX_STATUS_BYTES)
+    except _Reason:
+        return "unknown", None
+    raw = raw.strip()
+    if not raw:
+        # An empty status file says nothing; do not invent "Charging".
+        return "unknown", None
+    if any(ord(char) < 0x20 or ord(char) > 0x7e for char in raw):
+        # Undecodable or control-bearing text cannot be shown truthfully.
+        return "unknown", None
+    normalized = " ".join(raw.lower().split())
+    if normalized == "charging":
+        # A user would understand "Charging · 87%".
+        return "charging", raw
+    if normalized == "discharging":
+        # A user would understand "On battery · 87%".
+        return "discharging", raw
+    if normalized == "full":
+        # Plugged in and topped off: it is neither charging nor on battery.
+        # No published token exists, so keep the honest "unknown" and carry
+        # "Full" in detail; the row reads "Battery present · 100%".
+        return "unknown", raw
+    if normalized == "not charging":
+        # On mains but held below full (a charge threshold). "Charging" would
+        # be false and "On battery" would be false; unknown + "Not charging".
+        return "unknown", raw
+    if normalized == "unknown":
+        # The kernel itself declines to say; the published token is the same.
+        return "unknown", raw
+    # Any other kernel/firmware spelling: report that it was not understood
+    # instead of guessing, and preserve the bounded raw value.
+    return "unknown", raw
+
+
+def _battery_reading(base, name):
+    """Build the available reading for one confirmed battery device."""
+    notes = []
+    percent = None
+    capacity = os.path.join(base, "capacity")
+    if os.path.islink(capacity):
+        notes.append("file-unreadable")
+    else:
+        try:
+            raw_capacity = _read(capacity, MAX_CAPACITY_BYTES).strip()
+        except _Reason as exc:
+            notes.append(exc.reason)
+        else:
+            percent, note = _capacity_percent(raw_capacity)
+            if note:
+                notes.append(note)
+    status, detail = _battery_status(base)
+    return DomainReading("power", PowerValue(percent, status, name, detail),
+                         notes=tuple(notes))
+
+
 def _probe_power(paths):
     try:
-        names = _list_dir(paths.sys_power_supply, MAX_DIR_ENTRIES)
+        names, truncated = _list_dir_limited(paths.sys_power_supply,
+                                             MAX_DIR_ENTRIES)
     except _Reason as exc:
         if exc.reason == "file-absent":
             raise _Reason("no-battery") from None
         raise
     candidates = [name for name in sorted(names)
-                  if _DEVICE.fullmatch(name)][:MAX_POWER_DEVICES]
-    for name in candidates:
+                  if _DEVICE.fullmatch(name)]
+    over_candidates = len(candidates) > MAX_POWER_DEVICES
+    type_failure = None
+    for name in candidates[:MAX_POWER_DEVICES]:
         base = os.path.join(paths.sys_power_supply, name)
+        type_path = os.path.join(base, "type")
+        # A symlinked device entry or type file can escape the declared tree;
+        # it is not trusted as a battery at all.
+        if os.path.islink(base) or os.path.islink(type_path):
+            continue
         try:
-            kind = _read(os.path.join(base, "type"), MAX_TYPE_BYTES).strip()
-        except _Reason:
+            kind = _read(type_path, MAX_TYPE_BYTES).strip()
+        except _Reason as exc:
+            # An unreadable type does not prove the device is not a battery.
+            # Remember the gap so the row cannot claim "no battery" instead of
+            # naming the read that failed.
+            if exc.reason != "file-absent" and type_failure is None:
+                type_failure = exc.reason
             continue
         if kind.lower() != "battery":
             continue
-        raw = _read(os.path.join(base, "capacity"), MAX_CAPACITY_BYTES).strip()
-        if not raw.isdigit() or len(raw) > 3:
-            raise _Reason("malformed-content")
-        percent = int(raw)
-        if not 0 <= percent <= 100:
-            raise _Reason("out-of-range")
-        status = "unknown"
-        try:
-            candidate = _read(os.path.join(base, "status"),
-                              MAX_STATUS_BYTES).strip().lower().replace(" ", "-")
-        except _Reason:
-            candidate = ""
-        if candidate in POWER_STATUSES:
-            status = candidate
-        return DomainReading("power", PowerValue(percent, status, name))
+        return _battery_reading(base, name)
+    if truncated or over_candidates:
+        # Entries exist beyond the bound, so "no battery" would be a guess.
+        raise _Reason("file-too-large")
+    if type_failure is not None:
+        raise _Reason(type_failure)
     raise _Reason("no-battery")
 
 
 def _env_value(environ, key):
+    """One declared environment value as ``(value, reason)``.
+
+    ``value`` is the verbatim string only when the variable is present and
+    within :data:`MAX_ENV_BYTES`; otherwise it is ``None`` and ``reason`` names
+    exactly why. ``(None, None)`` means the variable is absent. A value is
+    never stripped, truncated, echoed or reinterpreted.
+    """
     try:
         value = environ.get(key)
     except (KeyError, TypeError):
-        raise _Reason("session-unset") from None
+        return None, "malformed-content"
     if value is None:
-        return None
+        return None, None
     if type(value) is not str:
-        raise _Reason("malformed-content")
+        return None, "malformed-content"
     try:
         size = len(value.encode("utf-8", "strict"))
     except UnicodeError:
-        raise _Reason("malformed-content") from None
+        return None, "malformed-content"
+    if value == "":
+        return None, None
     if size > MAX_ENV_BYTES:
-        return ""
-    return value
+        return None, "value-too-long"
+    return value, None
 
 
 def _env_token(raw, limit):
@@ -694,10 +882,11 @@ def _env_token(raw, limit):
 
 
 def _probe_session(paths, environ):
-    raw_type = _env_value(environ, "XDG_SESSION_TYPE")
-    raw_desktop = _env_value(environ, "XDG_CURRENT_DESKTOP")
     notes = []
 
+    raw_type, type_reason = _env_value(environ, "XDG_SESSION_TYPE")
+    if type_reason is not None:
+        notes.append(type_reason)
     session_type = ""
     if raw_type is not None:
         candidate = _env_token(raw_type, 16)
@@ -706,6 +895,9 @@ def _probe_session(paths, environ):
         else:
             notes.append("malformed-content")
 
+    raw_desktop, desktop_reason = _env_value(environ, "XDG_CURRENT_DESKTOP")
+    if desktop_reason is not None:
+        notes.append(desktop_reason)
     desktop = ""
     if raw_desktop is not None:
         candidate = _env_token(raw_desktop, 64)
@@ -718,10 +910,30 @@ def _probe_session(paths, environ):
         else:
             notes.append("malformed-content")
 
-    if not session_type and not desktop:
-        if raw_type is None and raw_desktop is None:
-            raise _Reason("session-unset")
-        raise _Reason("malformed-content")
+    raw_seat, seat_reason = _env_value(environ, "XDG_SEAT")
+    if seat_reason is not None:
+        notes.append(seat_reason)
+    seat = ""
+    if raw_seat is not None:
+        candidate = _env_token(raw_seat, 64)
+        if candidate is not None and _SEAT.fullmatch(candidate):
+            seat = candidate
+        else:
+            notes.append("malformed-content")
+
+    if (raw_type is None and raw_desktop is None and raw_seat is None):
+        # Nothing at all was supplied; name the most specific failed value.
+        raise _Reason(type_reason or desktop_reason or seat_reason
+                      or "session-unset")
+
+    # The token reported by the environment is the only source of the session
+    # type. When it is absent or unrecognised the row says ``unspecified``:
+    # an empty string would let a consumer's "tty" fallback relabel an X11
+    # session, and guessing a type would be a fabricated fact.
+    if not session_type:
+        session_type = "unspecified"
+    if raw_type is None and type_reason is None:
+        notes.append("session-unset")
 
     locked = None
     if paths.lock_signal is None:
@@ -743,8 +955,10 @@ def _probe_session(paths, environ):
     for note in notes:
         if note not in ordered:
             ordered.append(note)
-    return DomainReading("session", SessionValue(session_type, desktop, locked),
-                         notes=tuple(ordered[:MAX_NOTES]))
+    return DomainReading(
+        "session",
+        SessionValue(session_type, desktop, seat, locked),
+        notes=tuple(ordered[:MAX_NOTES]))
 
 
 DEFAULT_PATHS = HostPaths()

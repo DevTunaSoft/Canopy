@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["canopy-contracts", "canopy-core"]
+members = ["canopy-contracts", "canopy-core", "canopy-evidence"]
 
 [workspace.package]
 version = "0.1.0"

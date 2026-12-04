@@ -38,6 +38,8 @@
 #include <QKeySequence>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QProcess>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QDir>
 #include <QJsonDocument>
@@ -2014,6 +2016,526 @@ private:
     QString m_source = QStringLiteral("host-events");
 };
 
+// BEGIN CANOPY_STATUS_PROBE_DOCUMENT
+// `canopy-status probe` emits one document, byte-identical to
+// `StatusSnapshot.to_dict()` from
+// canopy_features/quick_controls/status_contracts.py:
+//
+//   {"domains":{"audio":{...},"network":{...},"power":{...}},
+//    "source":"host-status-file"}
+//
+// Six keys per row -- detail_kind, detail_value, domain, observed, status,
+// status_label -- and nothing else. A field the contract lacks is refused by
+// name, never ignored: it would be a wire field no row reads.
+//
+// This block is deliberately Qt-free, I/O-free and allocation-free (fixed
+// buffers only), so a hostile document cannot make the shell grow and so the
+// regression test can compile these exact bytes and drive every refusal
+// (tests/test_c100_probe_consumption.py). Do not add a Qt type, a read, a
+// clock or an allocation inside the markers.
+static const int CANOPY_STATUS_MAX_BYTES = 4096;  // status_contracts.MAX_JSON_BYTES
+static const int CANOPY_STATUS_TEXT_BYTES = 64;   // one bounded wire string
+static const int CANOPY_PROBE_TIMEOUT_MS = 250;   // hard deadline for the whole child
+static const char *const CANOPY_STATUS_SOURCE = "host-status-file";
+
+// Every outcome a child run can have. `CANOPY_PROBE_OK` means the bytes were
+// the contract document; a row inside it may still be unobserved, which is the
+// probe's own refusal and not a process failure.
+enum CanopyProbeOutcome {
+    CANOPY_PROBE_OK = 0,
+    CANOPY_PROBE_BINARY_ABSENT,
+    CANOPY_PROBE_NONZERO_EXIT,
+    CANOPY_PROBE_TIMED_OUT,
+    CANOPY_PROBE_OVERSIZED,
+    CANOPY_PROBE_UNPARSABLE,
+    CANOPY_PROBE_CONTRACT_MISMATCH
+};
+
+static const char *canopy_probe_outcome_token(CanopyProbeOutcome outcome) {
+    switch (outcome) {
+    case CANOPY_PROBE_OK: return "probe-ok";
+    case CANOPY_PROBE_BINARY_ABSENT: return "probe-absent";
+    case CANOPY_PROBE_NONZERO_EXIT: return "probe-exit";
+    case CANOPY_PROBE_TIMED_OUT: return "probe-timeout";
+    case CANOPY_PROBE_OVERSIZED: return "probe-oversized";
+    case CANOPY_PROBE_UNPARSABLE: return "probe-unparsable";
+    case CANOPY_PROBE_CONTRACT_MISMATCH: return "probe-contract";
+    }
+    return "probe-contract";
+}
+
+// One row as the document carries it. `status` is a validated token, so the
+// shell never maps text it did not check.
+struct CanopyStatusRow {
+    char domain[8];
+    char status[16];
+    char detail_kind[16];
+    int detail_value;  // -1 when the row carries no detail
+    bool observed;
+};
+
+struct CanopyStatusDocument {
+    CanopyStatusRow audio;
+    CanopyStatusRow network;
+    CanopyStatusRow power;
+    char source[32];
+};
+
+// Raw facts of one child run, as the Qt caller observed them.
+struct CanopyProbeRun {
+    bool started;      // the child was created and began executing
+    bool timed_out;    // killed at the hard deadline
+    bool over_cap;     // stdout crossed the byte cap and was stopped
+    bool normal_exit;  // exited, rather than crashed by a signal
+    int exit_code;     // meaningful only when normal_exit
+};
+
+// Order matters: a run killed for time or size is named by the reason it was
+// stopped, not by whatever exit status the kill produced.
+static CanopyProbeOutcome canopy_classify_probe_run(const CanopyProbeRun *run) {
+    if (run == 0 || !run->started) return CANOPY_PROBE_BINARY_ABSENT;
+    if (run->timed_out) return CANOPY_PROBE_TIMED_OUT;
+    if (run->over_cap) return CANOPY_PROBE_OVERSIZED;
+    if (!run->normal_exit || run->exit_code != 0) return CANOPY_PROBE_NONZERO_EXIT;
+    return CANOPY_PROBE_OK;
+}
+
+static bool canopy_text_equal(const char *left, const char *right) {
+    if (left == 0 || right == 0) return false;
+    while (*left != '\0' && *right != '\0') {
+        if (*left != *right) return false;
+        ++left;
+        ++right;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+// Copy a validated field into its fixed slot. The sources are already bounded
+// by the parse buffers, so this can only ever copy whole text.
+static void canopy_copy_text(char *out, int cap, const char *text) {
+    int used = 0;
+    while (text[used] != '\0' && used < cap - 1) {
+        out[used] = text[used];
+        ++used;
+    }
+    out[used] = '\0';
+}
+
+struct CanopyCursor {
+    const char *at;
+    const char *end;
+};
+
+static void canopy_skip_space(CanopyCursor *cursor) {
+    while (cursor->at < cursor->end
+           && (*cursor->at == ' ' || *cursor->at == '\t'
+               || *cursor->at == '\n' || *cursor->at == '\r'))
+        ++cursor->at;
+}
+
+static bool canopy_take(CanopyCursor *cursor, char expected) {
+    canopy_skip_space(cursor);
+    if (cursor->at >= cursor->end || *cursor->at != expected) return false;
+    ++cursor->at;
+    return true;
+}
+
+// A literal token: true, false, null.
+static bool canopy_literal(CanopyCursor *cursor, const char *literal) {
+    canopy_skip_space(cursor);
+    const char *at = cursor->at;
+    const char *want = literal;
+    while (*want != '\0') {
+        if (at >= cursor->end || *at != *want) return false;
+        ++at;
+        ++want;
+    }
+    cursor->at = at;
+    return true;
+}
+
+// One JSON string into a fixed buffer. Over-long input is refused, never cut:
+// a truncated field presented as the real one is the defect this exists for.
+static bool canopy_read_string(CanopyCursor *cursor, char *out, int cap) {
+    canopy_skip_space(cursor);
+    if (cursor->at >= cursor->end || *cursor->at != '"') return false;
+    ++cursor->at;
+    int used = 0;
+    while (cursor->at < cursor->end) {
+        const unsigned char byte = static_cast<unsigned char>(*cursor->at);
+        ++cursor->at;
+        if (byte == '"') {
+            out[used] = '\0';
+            return true;
+        }
+        if (byte < 0x20) return false;
+        if (byte != '\\') {
+            if (used + 1 > cap - 1) return false;
+            out[used++] = static_cast<char>(byte);
+            continue;
+        }
+        if (cursor->at >= cursor->end) return false;
+        const char escape = *cursor->at;
+        ++cursor->at;
+        char decoded[4];
+        int length = 1;
+        switch (escape) {
+        case '"': decoded[0] = '"'; break;
+        case '\\': decoded[0] = '\\'; break;
+        case '/': decoded[0] = '/'; break;
+        case 'b': decoded[0] = '\b'; break;
+        case 'f': decoded[0] = '\f'; break;
+        case 'n': decoded[0] = '\n'; break;
+        case 'r': decoded[0] = '\r'; break;
+        case 't': decoded[0] = '\t'; break;
+        case 'u': {
+            unsigned code = 0;
+            if (cursor->end - cursor->at < 4) return false;
+            for (int index = 0; index < 4; ++index) {
+                const char digit = cursor->at[index];
+                unsigned value = 0;
+                if (digit >= '0' && digit <= '9') value = static_cast<unsigned>(digit - '0');
+                else if (digit >= 'a' && digit <= 'f') value = static_cast<unsigned>(digit - 'a' + 10);
+                else if (digit >= 'A' && digit <= 'F') value = static_cast<unsigned>(digit - 'A' + 10);
+                else return false;
+                code = code * 16 + value;
+            }
+            cursor->at += 4;
+            // No NUL smuggling and no lone surrogate: both would produce text
+            // no panel can render.
+            if (code == 0 || (code >= 0xD800 && code <= 0xDFFF)) return false;
+            if (code < 0x80) {
+                decoded[0] = static_cast<char>(code);
+            } else if (code < 0x800) {
+                decoded[0] = static_cast<char>(0xC0 | (code >> 6));
+                decoded[1] = static_cast<char>(0x80 | (code & 0x3F));
+                length = 2;
+            } else {
+                decoded[0] = static_cast<char>(0xE0 | (code >> 12));
+                decoded[1] = static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                decoded[2] = static_cast<char>(0x80 | (code & 0x3F));
+                length = 3;
+            }
+            break;
+        }
+        default:
+            return false;
+        }
+        if (used + length > cap - 1) return false;
+        for (int index = 0; index < length; ++index)
+            out[used++] = decoded[index];
+    }
+    return false;
+}
+
+// A decimal integer in 0..100, the only detail bound the contract has today.
+static bool canopy_read_bounded_int(CanopyCursor *cursor, int *out) {
+    canopy_skip_space(cursor);
+    int value = 0;
+    int digits = 0;
+    while (cursor->at < cursor->end && *cursor->at >= '0' && *cursor->at <= '9') {
+        if (digits == 3) return false;
+        value = value * 10 + (*cursor->at - '0');
+        ++digits;
+        ++cursor->at;
+    }
+    if (digits == 0) return false;
+    if (digits > 1 && value < 10) return false;  // no leading zeros
+    if (value > 100) return false;
+    *out = value;
+    return true;
+}
+
+static const char *canopy_status_label(const char *status) {
+    if (canopy_text_equal(status, "connected")) return "Connected";
+    if (canopy_text_equal(status, "disconnected")) return "Not connected";
+    if (canopy_text_equal(status, "muted")) return "Muted";
+    if (canopy_text_equal(status, "unmuted")) return "Sound on";
+    if (canopy_text_equal(status, "charging")) return "Charging";
+    if (canopy_text_equal(status, "discharging")) return "On battery";
+    // `STATUS_LABELS["unknown"]`, UTF-8 em dash escaped on the wire.
+    if (canopy_text_equal(status, "unknown"))
+        return "Unknown \xE2\x80\x94 no host status";
+    return 0;
+}
+
+// `status_contracts.KNOWN_STATUSES` per domain, plus `unknown`.
+static bool canopy_domain_allows(const char *domain, const char *status) {
+    if (canopy_text_equal(domain, "audio"))
+        return canopy_text_equal(status, "muted")
+            || canopy_text_equal(status, "unmuted")
+            || canopy_text_equal(status, "unknown");
+    if (canopy_text_equal(domain, "network"))
+        return canopy_text_equal(status, "connected")
+            || canopy_text_equal(status, "disconnected")
+            || canopy_text_equal(status, "unknown");
+    if (canopy_text_equal(domain, "power"))
+        return canopy_text_equal(status, "charging")
+            || canopy_text_equal(status, "discharging")
+            || canopy_text_equal(status, "unknown");
+    return false;
+}
+
+static const int CANOPY_SCAN_OK = 0;
+static const int CANOPY_SCAN_SYNTAX = 1;    // not JSON
+static const int CANOPY_SCAN_CONTRACT = 2;  // JSON, but not this document
+
+static int canopy_parse_row(CanopyCursor *cursor, const char *domain,
+                            CanopyStatusRow *row) {
+    char status[16] = {0};
+    char label[CANOPY_STATUS_TEXT_BYTES] = {0};
+    char kind[16] = {0};
+    int value = -1;
+    int observed = -1;
+    bool have_domain = false;
+    unsigned seen = 0;
+    const unsigned required = 0x3Fu;  // six keys
+
+    if (!canopy_take(cursor, '{')) return CANOPY_SCAN_SYNTAX;
+    for (;;) {
+        char key[24];
+        if (!canopy_read_string(cursor, key, static_cast<int>(sizeof(key))))
+            return CANOPY_SCAN_SYNTAX;
+        if (!canopy_take(cursor, ':')) return CANOPY_SCAN_SYNTAX;
+        unsigned bit = 0;
+        if (canopy_text_equal(key, "detail_kind")) bit = 1u << 0;
+        else if (canopy_text_equal(key, "detail_value")) bit = 1u << 1;
+        else if (canopy_text_equal(key, "domain")) bit = 1u << 2;
+        else if (canopy_text_equal(key, "observed")) bit = 1u << 3;
+        else if (canopy_text_equal(key, "status")) bit = 1u << 4;
+        else if (canopy_text_equal(key, "status_label")) bit = 1u << 5;
+        else return CANOPY_SCAN_CONTRACT;  // a field the contract lacks
+        if ((seen & bit) != 0) return CANOPY_SCAN_CONTRACT;
+        seen |= bit;
+        switch (bit) {
+        case 1u << 0:
+            if (!canopy_literal(cursor, "null")
+                    && !canopy_read_string(cursor, kind, static_cast<int>(sizeof(kind))))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 1:
+            if (!canopy_literal(cursor, "null") && !canopy_read_bounded_int(cursor, &value))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 2: {
+            char name[8];
+            if (!canopy_read_string(cursor, name, static_cast<int>(sizeof(name))))
+                return CANOPY_SCAN_SYNTAX;
+            if (!canopy_text_equal(name, domain)) return CANOPY_SCAN_CONTRACT;
+            have_domain = true;
+            break;
+        }
+        case 1u << 3:
+            if (canopy_literal(cursor, "true")) observed = 1;
+            else if (canopy_literal(cursor, "false")) observed = 0;
+            else return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 4:
+            if (!canopy_read_string(cursor, status, static_cast<int>(sizeof(status))))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 5:
+            if (!canopy_read_string(cursor, label, static_cast<int>(sizeof(label))))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        default:
+            return CANOPY_SCAN_CONTRACT;
+        }
+        canopy_skip_space(cursor);
+        if (cursor->at < cursor->end && *cursor->at == ',') {
+            ++cursor->at;
+            continue;
+        }
+        break;
+    }
+    if (!canopy_take(cursor, '}')) return CANOPY_SCAN_SYNTAX;
+
+    if (seen != required || !have_domain || observed < 0) return CANOPY_SCAN_CONTRACT;
+    if (!canopy_domain_allows(domain, status)) return CANOPY_SCAN_CONTRACT;
+    const char *expected = canopy_status_label(status);
+    if (expected == 0 || !canopy_text_equal(label, expected))
+        return CANOPY_SCAN_CONTRACT;
+    // `observed` is derived by the contract, never supplied independently.
+    if (observed != (canopy_text_equal(status, "unknown") ? 0 : 1))
+        return CANOPY_SCAN_CONTRACT;
+    if (kind[0] == '\0') {
+        if (value != -1) return CANOPY_SCAN_CONTRACT;  // a value without a kind
+    } else {
+        // `StatusRecord` permits exactly one detail: bounded volume on audio.
+        if (!canopy_text_equal(kind, "volume")) return CANOPY_SCAN_CONTRACT;
+        if (!canopy_text_equal(domain, "audio")) return CANOPY_SCAN_CONTRACT;
+        if (value < 0) return CANOPY_SCAN_CONTRACT;
+    }
+
+    canopy_copy_text(row->domain, static_cast<int>(sizeof(row->domain)), domain);
+    canopy_copy_text(row->status, static_cast<int>(sizeof(row->status)), status);
+    canopy_copy_text(row->detail_kind, static_cast<int>(sizeof(row->detail_kind)), kind);
+    row->detail_value = value;
+    row->observed = observed == 1;
+    return CANOPY_SCAN_OK;
+}
+
+// Parse one document. The caller names the run with the returned outcome: a
+// refused document is never parsed as a prefix or partially applied.
+static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::size_t size,
+                                                       CanopyStatusDocument *out) {
+    if (data == 0 || out == 0) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    if (size > static_cast<std::size_t>(CANOPY_STATUS_MAX_BYTES))
+        return CANOPY_PROBE_OVERSIZED;
+    if (size == 0) return CANOPY_PROBE_UNPARSABLE;
+    for (std::size_t index = 0; index < size; ++index)
+        if (data[index] == '\0') return CANOPY_PROBE_UNPARSABLE;
+
+    CanopyStatusDocument parsed;
+    CanopyStatusRow *rows[3] = {&parsed.audio, &parsed.network, &parsed.power};
+    const char *names[3] = {"audio", "network", "power"};
+    bool seen_row[3] = {false, false, false};
+    bool have_domains = false;
+    bool have_source = false;
+
+    CanopyCursor cursor;
+    cursor.at = data;
+    cursor.end = data + size;
+    if (!canopy_take(&cursor, '{')) return CANOPY_PROBE_UNPARSABLE;
+    for (;;) {
+        char key[16];
+        if (!canopy_read_string(&cursor, key, static_cast<int>(sizeof(key))))
+            return CANOPY_PROBE_UNPARSABLE;
+        if (!canopy_take(&cursor, ':')) return CANOPY_PROBE_UNPARSABLE;
+        if (canopy_text_equal(key, "domains")) {
+            if (have_domains) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_domains = true;
+            if (!canopy_take(&cursor, '{')) return CANOPY_PROBE_UNPARSABLE;
+            for (;;) {
+                char domain[16];
+                if (!canopy_read_string(&cursor, domain, static_cast<int>(sizeof(domain))))
+                    return CANOPY_PROBE_UNPARSABLE;
+                if (!canopy_take(&cursor, ':')) return CANOPY_PROBE_UNPARSABLE;
+                int slot = -1;
+                for (int index = 0; index < 3; ++index)
+                    if (canopy_text_equal(domain, names[index])) slot = index;
+                if (slot < 0) return CANOPY_PROBE_CONTRACT_MISMATCH;
+                if (seen_row[slot]) return CANOPY_PROBE_CONTRACT_MISMATCH;
+                seen_row[slot] = true;
+                const int scan = canopy_parse_row(&cursor, names[slot], rows[slot]);
+                if (scan != CANOPY_SCAN_OK)
+                    return scan == CANOPY_SCAN_CONTRACT ? CANOPY_PROBE_CONTRACT_MISMATCH
+                                                        : CANOPY_PROBE_UNPARSABLE;
+                canopy_skip_space(&cursor);
+                if (cursor.at < cursor.end && *cursor.at == ',') {
+                    ++cursor.at;
+                    continue;
+                }
+                break;
+            }
+            if (!canopy_take(&cursor, '}')) return CANOPY_PROBE_UNPARSABLE;
+        } else if (canopy_text_equal(key, "source")) {
+            if (have_source) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_source = true;
+            if (!canopy_read_string(&cursor, parsed.source,
+                                    static_cast<int>(sizeof(parsed.source))))
+                return CANOPY_PROBE_UNPARSABLE;
+        } else {
+            return CANOPY_PROBE_CONTRACT_MISMATCH;  // a field the contract lacks
+        }
+        canopy_skip_space(&cursor);
+        if (cursor.at < cursor.end && *cursor.at == ',') {
+            ++cursor.at;
+            continue;
+        }
+        break;
+    }
+    if (!canopy_take(&cursor, '}')) return CANOPY_PROBE_UNPARSABLE;
+    canopy_skip_space(&cursor);
+    if (cursor.at != cursor.end) return CANOPY_PROBE_UNPARSABLE;  // trailing bytes
+
+    if (!have_domains || !have_source) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    for (int index = 0; index < 3; ++index)
+        if (!seen_row[index]) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    // The document must name the producer that wrote it. A token the probe
+    // cannot emit is a different producer's claim, not this row's provenance.
+    if (!canopy_text_equal(parsed.source, CANOPY_STATUS_SOURCE))
+        return CANOPY_PROBE_CONTRACT_MISMATCH;
+
+    *out = parsed;
+    return CANOPY_PROBE_OK;
+}
+// END CANOPY_STATUS_PROBE_DOCUMENT
+
+// Runs `canopy-status probe` once and parses its document. The child is
+// addressed by argv, never by a shell string, and is read under one fixed byte
+// cap and one hard deadline: a runaway or hostile child is killed and named,
+// never drained. Its stderr is discarded -- the probe's own refusal names are
+// guest-log diagnostics, and no child text may reach a row.
+//
+// Cost, measured on the development host (Windows, release build): 32 ms
+// median per call, process creation included. The guest target is Linux, where
+// exec of the same binary is materially cheaper; refresh() runs once per
+// overlay open and on an explicit refresh, never per frame and never on a
+// timer, so this is a per-gesture cost and not a steady-state load. If the
+// guest measurement ever reaches a visible stall, the answer is one short-lived
+// single-flight cache beside this call -- not a faster refresh.
+static CanopyProbeOutcome readCanopyStatusDocument(CanopyStatusDocument *document) {
+    QProcess probe;
+    probe.setProgram(QStringLiteral("canopy-status"));
+    probe.setArguments({QStringLiteral("probe")});
+    probe.setProcessChannelMode(QProcess::SeparateChannels);
+    probe.setStandardErrorFile(QProcess::nullDevice());
+
+    QElapsedTimer clock;
+    clock.start();
+    probe.start();
+    CanopyProbeRun run;
+    run.started = probe.waitForStarted(CANOPY_PROBE_TIMEOUT_MS);
+    run.timed_out = false;
+    run.over_cap = false;
+    run.normal_exit = false;
+    run.exit_code = -1;
+    if (!run.started) {
+        // Absent, not executable, or refused by the loader: the same named
+        // outcome, because none of them produced a document.
+        probe.kill();
+        return canopy_classify_probe_run(&run);
+    }
+
+    QByteArray output;
+    for (;;) {
+        const qint64 left = CANOPY_PROBE_TIMEOUT_MS - clock.elapsed();
+        if (left <= 0) {
+            run.timed_out = true;
+            break;
+        }
+        if (!probe.waitForReadyRead(static_cast<int>(left))) {
+            if (probe.state() == QProcess::NotRunning)
+                break;
+            continue;
+        }
+        output += probe.readAllStandardOutput();
+        if (output.size() > CANOPY_STATUS_MAX_BYTES) {
+            run.over_cap = true;
+            break;
+        }
+    }
+    if (run.timed_out || run.over_cap) {
+        probe.kill();
+        probe.waitForFinished(200);
+        return canopy_classify_probe_run(&run);
+    }
+    output += probe.readAllStandardOutput();
+    if (output.size() > CANOPY_STATUS_MAX_BYTES) {
+        run.over_cap = true;
+        return canopy_classify_probe_run(&run);
+    }
+    run.normal_exit = probe.exitStatus() == QProcess::NormalExit;
+    run.exit_code = probe.exitCode();
+    const CanopyProbeOutcome outcome = canopy_classify_probe_run(&run);
+    if (outcome != CANOPY_PROBE_OK)
+        return outcome;
+    return canopy_parse_status_document(output.constData(),
+                                        static_cast<std::size_t>(output.size()),
+                                        document);
+}
+
 // Read-only host status backend for Classic quick controls. It is the compiled
 // consumer of canopy_features/quick_controls/host_status_provider.py: one
 // bounded snapshot of the facts Linux already exposes without root -- the
@@ -2021,13 +2543,22 @@ private:
 // battery's capacity/status and the session environment. Each domain is either
 // a bounded fact or one closed reason token; one domain never hides another.
 //
-// It is read-only by construction: every input is opened read-only with a byte
-// cap, nothing is written, and there is no shell, no process spawn, no
-// socket, thread, daemon or timer. The probe does not run on every frame:
-// view(domain) returns the cached snapshot, refresh() performs exactly one pass
-// and is called when the overlay opens plus on an explicit refresh. The
-// buttons stay exactly as they are -- control is always denied with the
-// existing disclosure reasons.
+// The facts now come from `canopy-status probe` (#1092), the Rust binary that
+// serializes `StatusSnapshot.to_dict()`: one argv exec per refresh, one hard
+// deadline, one byte cap, and a document that is refused by name rather than
+// partially applied. Only when that child cannot be used (absent binary,
+// non-zero exit, timeout, oversized or unparsable output, a field outside the
+// contract) does this class fall back to the in-process readers below, which
+// are kept unchanged and are the only /proc reader left here. Provenance
+// follows the row: a probe row says `host-status-file`, a fallback row says
+// `host-status`, and no row claims a path that did not produce it.
+//
+// Every input is opened read-only with a byte cap, nothing is written, and
+// there is no shell string, socket, thread, daemon or timer. The probe does not
+// run on every frame: view(domain) returns the cached snapshot, refresh()
+// performs exactly one pass and is called when the overlay opens plus on an
+// explicit refresh. The buttons stay exactly as they are -- control is always
+// denied with the existing disclosure reasons.
 class QuickControlsHostStatusBackend final : public QObject {
     Q_OBJECT
 public:
@@ -2036,15 +2567,35 @@ public:
 
     void setSettingsBridge(bool ready) { m_settingsBridge = ready; }
 
-    // One bounded pass. Every domain is probed independently and a failure
-    // downgrades only that domain to a closed reason.
+    // One bounded pass: one child probe, then the in-process readers only for
+    // what it did not answer. A refusal downgrades that row to `unknown` and
+    // never turns into a confident answer or a silent switch of producer.
     Q_INVOKABLE void refresh() {
-        m_network = probeNetwork();
-        m_audio = probeAudio();
-        m_power = probePower();
-        m_session = probeSession();
+        CanopyStatusDocument document;
+        const CanopyProbeOutcome outcome = readCanopyStatusDocument(&document);
+        m_probeOutcome = QString::fromLatin1(canopy_probe_outcome_token(outcome));
+        if (outcome == CANOPY_PROBE_OK) {
+            m_network = rowFromDocument(document.network, document.source);
+            m_audio = rowFromDocument(document.audio, document.source);
+            m_power = rowFromDocument(document.power, document.source);
+        } else {
+            m_network = inProcessRow(probeNetwork());
+            m_audio = inProcessRow(probeAudio());
+            m_power = inProcessRow(probePower());
+        }
+        // `status_contracts.DOMAINS` is audio, network and power: the document
+        // has no session row, so this one keeps the in-process environment
+        // read (it touches no /proc file) and its own provenance rather than
+        // borrowing the probe's.
+        m_session = inProcessRow(probeSession());
+        qInfo() << "CANOPY_STATUS_PROBE:" << qPrintable(m_probeOutcome);
         emit viewChanged();
     }
+
+    // Named outcome of the last child probe, one of the closed `probe-*`
+    // tokens. Diagnostic only: no row text is derived from it and it is never
+    // composed from child output. Empty before the first refresh.
+    Q_INVOKABLE QString probeOutcome() const { return m_probeOutcome; }
 
     // The same single read-only view() surface the host-state controller
     // implements, so QuickControlsOverlay.qml keeps one bounded contract.
@@ -2079,9 +2630,7 @@ public:
         result.insert(QStringLiteral("status_label"),
                       labelFor(reading.available ? reading.status
                                                  : QStringLiteral("unknown")));
-        result.insert(QStringLiteral("source"),
-                      reading.available ? QStringLiteral("host-status")
-                                        : QStringLiteral("none"));
+        result.insert(QStringLiteral("source"), reading.source);
         result.insert(QStringLiteral("observed"), reading.available);
         const bool privileged = domain == QStringLiteral("power")
                              || domain == QStringLiteral("session");
@@ -2114,12 +2663,44 @@ private:
         QString status = QStringLiteral("unknown");
         QString detailKind;
         QVariant detailValue;
+        // Provenance of this exact row: `none` until a producer answers, then
+        // the token of the producer that did (`host-status-file` for the Rust
+        // probe, `host-status` for the in-process readers).
+        QString source = QStringLiteral("none");
     };
 
     static Reading unavailable() {
         // The closed reason is diagnostic only; QML keeps its existing
         // disclosure and never renders provider text.
         return Reading();
+    }
+
+    // One row of the probe document. `available` is the document's own
+    // `observed`, so an unobserved row stays `unknown` with its provenance
+    // intact instead of being filled in from a weaker source.
+    static Reading rowFromDocument(const CanopyStatusRow &row, const char *source) {
+        Reading reading;
+        reading.available = row.observed;
+        reading.status = QString::fromLatin1(row.status);
+        reading.source = QString::fromLatin1(source);
+        // The contract permits one detail (bounded audio volume). It is mapped
+        // only alongside an observation: a detail without one would have to
+        // claim `observed` it does not have.
+        if (row.observed && row.detail_kind[0] != '\0') {
+            reading.detailKind = QString::fromLatin1(row.detail_kind);
+            reading.detailValue = row.detail_value;
+        }
+        return reading;
+    }
+
+    // The existing producer's provenance token, unchanged: a fallback row says
+    // `host-status` exactly as it did before the probe existed. Nothing else
+    // about the row is touched, so the fallback keeps today's rows byte for
+    // byte.
+    static Reading inProcessRow(Reading reading) {
+        if (reading.available)
+            reading.source = QStringLiteral("host-status");
+        return reading;
     }
 
     const Reading &readingFor(const QString &domain) const {
@@ -2451,6 +3032,8 @@ private:
     Reading m_audio;
     Reading m_power;
     Reading m_session;
+    // Closed `probe-*` token of the last refresh; empty until the first one.
+    QString m_probeOutcome;
     bool m_settingsBridge = false;
 };
 

@@ -10,6 +10,7 @@ canopy-status - bounded host status for Canopy quick controls
 
 USAGE:
     canopy-status [--json] [--root DIR] [--env-file FILE]
+    canopy-status probe [--root DIR]
     canopy-status --self-test
     canopy-status --help | --version
 
@@ -22,6 +23,12 @@ OPTIONS:
     --self-test         Run the built-in fixture check; needs no /sys or /proc.
     -h, --help          Show this help.
     -V, --version       Show version and schema.
+
+SUBCOMMANDS:
+    probe               Emit the StatusSnapshot document the panels read
+                        (source + audio/network/power rows), always as JSON.
+                        Refused reads are named on stderr; the exit code stays
+                        0 because a refusal is a valid document.
 
 ENVIRONMENT:
     CANOPY_STATUS_ROOT       Default for --root.
@@ -51,7 +58,16 @@ fn default_root() -> PathBuf {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The v2 `canopy.quick-controls.host-status.v2` document.
+    Status,
+    /// The `StatusSnapshot` contract document.
+    Probe,
+}
+
 struct Options {
+    mode: Mode,
     json: bool,
     root: PathBuf,
     env_file: Option<PathBuf>,
@@ -59,6 +75,12 @@ struct Options {
 }
 
 fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
+    let mut mode = Mode::Status;
+    let mut index = 0usize;
+    if args.first().map(String::as_str) == Some("probe") {
+        mode = Mode::Probe;
+        index = 1;
+    }
     let mut json = true;
     let mut root = std::env::var_os("CANOPY_STATUS_ROOT")
         .map(PathBuf::from)
@@ -66,7 +88,6 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
     let mut env_file = std::env::var_os("CANOPY_STATUS_ENV_FILE").map(PathBuf::from);
     let mut self_test = false;
 
-    let mut index = 0usize;
     while index < args.len() {
         let argument = args[index].as_str();
         match argument {
@@ -106,7 +127,21 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
         index += 1;
     }
 
+    if mode == Mode::Probe {
+        // `probe` emits one contract document and nothing else: a human line
+        // per domain or a fixture self-test would be a second, unread shape.
+        if !json {
+            return Err(
+                "probe emits the contract document only; --human is not accepted".to_string(),
+            );
+        }
+        if self_test {
+            return Err("probe does not run --self-test".to_string());
+        }
+    }
+
     Ok(Some(Options {
+        mode,
         json,
         root,
         env_file,
@@ -114,11 +149,29 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
     }))
 }
 
+fn run_probe(root: PathBuf) -> Result<ExitCode, String> {
+    let paths = HostPaths::rooted(root).map_err(|error| error.to_string())?;
+    let snapshot = canopy_status::snapshot::probe(&paths);
+    let document = snapshot.to_json();
+    if document.len() > canopy_status::snapshot::MAX_JSON_BYTES {
+        return Err("probe document exceeds its byte bound".to_string());
+    }
+    println!("{document}");
+    for line in snapshot.diagnostics() {
+        eprintln!("canopy-status: {line}");
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(options) = parse_args(&args)? else {
         return Ok(ExitCode::SUCCESS);
     };
+
+    if options.mode == Mode::Probe {
+        return run_probe(options.root);
+    }
 
     if options.self_test {
         let checks = canopy_status::self_test()?;

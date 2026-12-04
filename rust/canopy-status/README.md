@@ -13,11 +13,17 @@ read path that provider would delegate to.
 
 ```
 canopy-status [--json] [--root DIR] [--env-file FILE]
+canopy-status probe [--root DIR]
 canopy-status --self-test
 canopy-status --help | --version
 ```
 
 * Default output is one JSON document on stdout (`--json` is the explicit form).
+* `canopy-status probe` emits the **`StatusSnapshot` contract document** the
+  panels already read — `source` plus the `audio`/`network`/`power` rows — and
+  nothing else. It is always JSON; `--human` and `--self-test` are refused in
+  this mode. Refused reads are named on stderr (below) and the exit code stays
+  `0`, because a refusal is a valid document.
 * `--human` prints one line per domain for a terminal glance.
 * `--root DIR` roots every input under `DIR` instead of `/`; tests use it.
 * `--env-file FILE` reads `XDG_*` facts from `KEY=VALUE` lines instead of the
@@ -73,6 +79,72 @@ Power `status` is exactly one of `charging`, `discharging`, `full`,
 `not-charging`, `unknown` — the five kernel statuses — with the raw kernel
 spelling preserved in `detail`.
 
+## Probe document
+
+`canopy-status probe` answers the contract the panels already consume:
+`StatusSnapshot.to_dict()` from
+`canopy_features/quick_controls/status_contracts.py`. One compact, sorted,
+ASCII-only line, byte-identical to `StatusSnapshot.to_json_bytes()`:
+
+```json
+{"domains":{"audio":{"detail_kind":null,"detail_value":null,"domain":"audio","observed":false,"status":"unknown","status_label":"Unknown \u2014 no host status"},"network":{"detail_kind":null,"detail_value":null,"domain":"network","observed":true,"status":"connected","status_label":"Connected"},"power":{"detail_kind":null,"detail_value":null,"domain":"power","observed":true,"status":"discharging","status_label":"On battery"}},"source":"host-status-file"}
+```
+
+Each row has exactly the six keys `StatusRecord.to_dict()` serializes —
+`domain`, `status`, `status_label`, `observed`, `detail_kind`, `detail_value`.
+There is no `state`, `reason`, `notes` or `percent`: an extra key is a wire
+field no panel reads. `source` is the existing trusted token
+`host-status-file`; this change does not widen the Python allowlist.
+
+`detail_kind`/`detail_value` are always `null`. The only detail the contract
+admits is `volume` for `audio`, and this probe has no volume source; emitting a
+value no probe measured is the `#1078` defect.
+
+### Refusals are named, and never a wrong answer
+
+`/proc/net/route`, `/proc/net/dev`, `/proc/asound/cards` and battery sysfs are
+read **whole** under a byte ceiling. Four outcomes are named, and every one of
+them leaves the row at `status: unknown`, `observed: false`:
+
+| name | meaning |
+| --- | --- |
+| `file-absent` | nothing exists at the path |
+| `truncated` | the read returned more than its ceiling; the prefix was not parsed |
+| `unreadable` | the path exists but cannot be read, or is not a regular file |
+| `unparseable` | the bytes were read whole and do not match the shape |
+
+The name travels on stderr, one line per domain in contract order, because the
+JSON shape has no field for it:
+
+```
+canopy-status: probe audio pending=volume
+canopy-status: probe network status=connected
+canopy-status: probe power refused=truncated
+```
+
+`pending=volume` and `unobserved=full` / `not-charging` / `kernel-unknown` /
+`no-card` are the non-refusal gaps: the read succeeded, but the contract's
+vocabulary cannot express what the kernel said.
+
+**A truncated route table is refused, not decoded.** `#1070` was a prefix of a
+valid table read as "no default route", so the host showed offline. Here
+`truncated` is a refusal and the interface fallback is not consulted; only a
+table read *whole* with no default route is `disconnected`.
+
+### What is still missing
+
+* **Volume and mute** need an audio-server query (`pactl get-sink-volume` /
+  `pactl get-sink-mute`), which is a process spawn. It belongs in **Python**,
+  next to the existing trusted host adapter, not in this crate: the crate's
+  stated contract is no process, no socket, no clock. Until that exists the
+  audio row is `unknown` with `pending=volume`, which is the honest answer and
+  the one `#1078` checked.
+* **`Full` / `Not charging` batteries** are real kernel facts the contract
+  vocabulary (`charging`/`discharging`/`unknown`) cannot carry. They stay
+  `unknown` and named rather than being coerced into `charging`.
+* **Session** is not part of `status_contracts.DOMAINS`; the v2 document still
+  carries it, the probe does not.
+
 ## Decisions the Python provider did not make
 
 The port keeps the provider's decided semantics (independent domains, closed
@@ -114,16 +186,25 @@ was wrong:
   returned;
 * never compare `st_size`. sysfs reports 4096 bytes for a five-byte attribute,
   which is exactly the C++ defect this rule exists for.
+* a *device directory* may be a symlink (`/sys/class/power_supply/BAT0` is one
+  on a real host), so it is followed only while `canonicalize` keeps it inside
+  the declared root. A fixture link that escapes the root is skipped.
 
 ## Tests
 
 ```
 cd rust/canopy-status
-cargo test          # 45 tests: 4 unit, 35 contract, 6 CLI
+cargo test          # 89 tests: 8 unit, 35 v2 contract, 35 probe contract, 11 CLI
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 canopy-status --self-test
 ```
+
+`tests/probe_contract.rs` pins the probe document byte for byte and exercises
+every refusal by name. `tests/test_c100_status_probe_contract.py` (repo root)
+runs the real binary against a fixture tree and feeds its output to
+`StatusSnapshot`'s own parser: it fails on a missing field, on an unknown field
+and on any confident status for a refused read.
 
 All fixtures are throwaway directories passed with `--root`/`HostPaths::rooted`;
 no test reads a real `/sys` or `/proc`.

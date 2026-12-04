@@ -20,6 +20,10 @@ Required contexts, from the branch protection API (`strict: true`,
 “Superseded” is the subset of cancelled runs that had a newer run of the same
 workflow on the same branch: GitHub's `cancel-in-progress` killed them when a
 sync moved the head. For `qt-evidence` every cancellation is a supersession.
+The sample also contains 53 push-triggered runs per context (10.6%): post-merge
+verification on the trunk, occupying the same lanes. Counting one such run per
+merge moves the fan-out rate below from 0.57 to 0.56/h; it changes no
+conclusion.
 
 Read plainly:
 

@@ -550,11 +550,13 @@ class HostStatusProviderMalformedTests(_ProviderFixture):
         status = provider.probe(environ={}, paths=paths)
         self.assertUnavailable(status.audio, "not-regular-file")
 
-    def test_truncated_card_list_without_a_valid_card_is_unavailable(self):
+    def test_truncated_card_list_without_a_valid_card_is_malformed(self):
+        # Bytes were supplied but no card line was understood: this is an
+        # unrecognised answer, not the kernel's "no cards" answer.
         paths = self.paths(proc_asound_cards=self.write("proc/asound/broken",
                                                         " 0 [PCH"))
         status = provider.probe(environ={}, paths=paths)
-        self.assertUnavailable(status.audio, "no-audio-cards")
+        self.assertUnavailable(status.audio, "malformed-content")
 
     def test_non_ascii_card_bytes_are_not_echoed(self):
         paths = self.paths(proc_asound_cards=self.write(
@@ -585,7 +587,9 @@ class HostStatusProviderSessionTests(_ProviderFixture):
             environ={"XDG_SESSION_TYPE": "wayland\n", "XDG_CURRENT_DESKTOP":
                      "KDE"}, paths=self.paths())
         self.assertTrue(status.session.available)
-        self.assertEqual(status.session.value.session_type, "")
+        # An unrecognised value never becomes an empty type: the row says the
+        # type is unspecified instead of letting a consumer fall back to tty.
+        self.assertEqual(status.session.value.session_type, "unspecified")
         self.assertEqual(status.session.value.desktop, "KDE")
         self.assertEqual(status.session.notes, ("malformed-content",
                                                 "no-lock-signal"))
@@ -1030,6 +1034,407 @@ class PowerStatusMatrixTests(_ProviderFixture):
             provider.PowerValue(50, "unknown", "BAT0", "Full").detail, "Full")
         self.assertIsNone(
             provider.PowerValue(50, "unknown", "BAT0").detail)
+
+
+class _ProviderRowFixture(_ProviderFixture):
+    """Fixture helpers that lie about ``st_size`` or deny one open only.
+
+    The stat-size lie is the exact shape of the power-row incident: a /sys
+    attribute that reports one page (4096) while returning five bytes. A read
+    bound taken from that number rejects the value as ``file-too-large``.
+    """
+
+    def stat_size(self, path, size=4096):
+        real = provider.os.stat
+        wanted = os.path.normcase(str(path))
+
+        def lying(candidate, *args, **kwargs):
+            result = real(candidate, *args, **kwargs)
+            if os.path.normcase(str(candidate)) != wanted:
+                return result
+            return os.stat_result((
+                result.st_mode, result.st_ino, result.st_dev,
+                result.st_nlink, result.st_uid, result.st_gid, size,
+                result.st_atime, result.st_mtime, result.st_ctime))
+
+        return patch.object(provider.os, "stat", side_effect=lying)
+
+    def deny_open(self, path):
+        real = provider.os.open
+        wanted = os.path.normcase(str(path))
+
+        def denied(candidate, *args, **kwargs):
+            if os.path.normcase(str(candidate)) == wanted:
+                raise PermissionError(13, "denied")
+            return real(candidate, *args, **kwargs)
+
+        return patch.object(provider.os, "open", side_effect=denied)
+
+
+class ReadBoundAuditTests(_ProviderRowFixture):
+    """The bound must count bytes read, never the size reported by stat."""
+
+    def test_read_ignores_a_page_sized_stat_and_returns_five_bytes(self):
+        path = Path(self.write("sys/class/net/eth0/operstate", "up\n"))
+        with self.stat_size(path, 4096):
+            self.assertEqual(provider._read(str(path), 32), "up\n")
+
+    def test_power_capacity_with_page_sized_stat_still_reports_the_percent(self):
+        self.battery(capacity="87\n", status="Charging\n")
+        capacity = self.root / "sys" / "power_supply" / "BAT0" / "capacity"
+        with self.stat_size(capacity, 4096):
+            power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertTrue(power.available)
+        self.assertEqual(power.value.percent, 87)
+        self.assertEqual(power.value.status, "charging")
+        self.assertEqual(power.notes, ())
+
+    def test_power_status_with_page_sized_stat_still_reports_charging(self):
+        self.battery(capacity="87\n", status="Charging\n")
+        status = self.root / "sys" / "power_supply" / "BAT0" / "status"
+        with self.stat_size(status, 4096):
+            power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertEqual(power.value.status, "charging")
+        self.assertEqual(power.value.detail, "Charging")
+
+    def test_power_type_with_page_sized_stat_still_finds_the_battery(self):
+        self.battery(capacity="42\n", status="Discharging\n")
+        kind = self.root / "sys" / "power_supply" / "BAT0" / "type"
+        with self.stat_size(kind, 4096):
+            power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertTrue(power.available)
+        self.assertEqual(power.value.device, "BAT0")
+
+    def test_network_operstate_with_page_sized_stat_still_reports_up(self):
+        self.write("sys/class/net/wlan0/operstate", "up\n")
+        operstate = self.root / "sys" / "class" / "net" / "wlan0" / "operstate"
+        paths = self.paths(proc_route=str(self.root / "no-route"))
+        with self.stat_size(operstate, 4096):
+            network = provider.probe(environ={}, paths=paths).network
+        self.assertTrue(network.available)
+        self.assertIs(network.value.connected, True)
+        self.assertEqual(network.value.interface, "wlan0")
+
+    def test_audio_cards_with_page_sized_stat_still_reports_the_card(self):
+        cards = self.root / "proc" / "asound" / "cards"
+        with self.stat_size(cards, 4096):
+            audio = provider.probe(environ={}, paths=self.paths()).audio
+        self.assertTrue(audio.available)
+        self.assertEqual(audio.value.card_name, "PCH")
+
+
+class NetworkRowTotalityTests(_ProviderRowFixture):
+    def test_present_route_reports_connected_with_its_interface(self):
+        status = provider.probe(environ={}, paths=self.paths())
+        self.assertTrue(status.network.available)
+        self.assertIs(status.network.value.connected, True)
+        self.assertEqual(status.network.value.interface, "wlan0")
+        self.assertEqual(status.network.notes, ())
+
+    def test_absent_route_and_absent_net_directory_is_a_named_reason(self):
+        paths = self.paths(proc_route=str(self.root / "missing-route"),
+                           sys_class_net=str(self.root / "missing-net"))
+        network = provider.probe(environ={}, paths=paths).network
+        self.assertUnavailable(network, "file-absent")
+
+    def test_a_directory_where_the_route_belongs_falls_back_to_operstate(self):
+        directory = self.root / "route-is-a-directory"
+        directory.mkdir()
+        self.write("sys/class/net/eth0/operstate", "up\n")
+        paths = self.paths(proc_route=str(directory))
+        network = provider.probe(environ={}, paths=paths).network
+        self.assertTrue(network.available)
+        self.assertEqual(network.value.signal, "operstate")
+        self.assertEqual(network.value.interface, "eth0")
+
+    def test_unreadable_route_falls_back_to_operstate(self):
+        route = self.write("proc/net/route", ROUTE_CONNECTED)
+        self.write("sys/class/net/eth0/operstate", "down\n")
+        paths = self.paths(proc_route=route)
+        with self.deny_open(route):
+            network = provider.probe(environ={}, paths=paths).network
+        self.assertTrue(network.available)
+        self.assertEqual(network.value.signal, "operstate")
+        self.assertIs(network.value.connected, False)
+
+    def test_unrecognised_operstate_is_not_reported_as_disconnected(self):
+        # "dormant" never means "not connected"; the module did not understand
+        # the bytes, so it must say so instead of inventing a negative fact.
+        self.write("sys/class/net/eth0/operstate", "dormant\n")
+        paths = self.paths(proc_route=str(self.root / "missing-route"))
+        network = provider.probe(environ={}, paths=paths).network
+        self.assertUnavailable(network, "malformed-content")
+
+    def test_truncated_operstate_reports_the_byte_bound(self):
+        self.write("sys/class/net/eth0/operstate", "u" * 40)
+        paths = self.paths(proc_route=str(self.root / "missing-route"))
+        network = provider.probe(environ={}, paths=paths).network
+        self.assertUnavailable(network, "file-too-large")
+
+    def test_operstate_trailing_newline_and_case_are_understood(self):
+        self.write("sys/class/net/eth0/operstate", " Up \n")
+        paths = self.paths(proc_route=str(self.root / "missing-route"))
+        network = provider.probe(environ={}, paths=paths).network
+        self.assertTrue(network.available)
+        self.assertIs(network.value.connected, True)
+
+    def test_a_down_interface_plus_an_unrecognised_one_carries_a_note(self):
+        self.write("sys/class/net/eth0/operstate", "down\n")
+        self.write("sys/class/net/eth1/operstate", "dormant\n")
+        paths = self.paths(proc_route=str(self.root / "missing-route"))
+        network = provider.probe(environ={}, paths=paths).network
+        self.assertTrue(network.available)
+        self.assertIs(network.value.connected, False)
+        self.assertEqual(network.notes, ("malformed-content",))
+
+
+class AudioRowTotalityTests(_ProviderRowFixture):
+    def test_present_card_list_with_trailing_newline_is_available(self):
+        audio = provider.probe(environ={}, paths=self.paths()).audio
+        self.assertTrue(audio.available)
+        self.assertEqual(audio.value.card_index, 0)
+        self.assertEqual(audio.value.card_name, "PCH")
+
+    def test_absent_card_list_is_no_audio_cards(self):
+        paths = self.paths(proc_asound_cards=str(self.root / "no-cards"))
+        self.assertUnavailable(
+            provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
+
+    def test_empty_card_list_is_no_audio_cards(self):
+        paths = self.paths(proc_asound_cards=self.write("proc/asound/empty",
+                                                        ""))
+        self.assertUnavailable(
+            provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
+
+    def test_unrecognised_card_bytes_are_malformed_not_absent(self):
+        paths = self.paths(proc_asound_cards=self.write(
+            "proc/asound/junk", "nothing resembling a card\n"))
+        self.assertUnavailable(
+            provider.probe(environ={}, paths=paths).audio, "malformed-content")
+
+    def test_unreadable_card_list_is_a_named_reason(self):
+        cards = self.write("proc/asound/cards", CARDS_PRESENT)
+        paths = self.paths(proc_asound_cards=cards)
+        with self.deny_open(cards):
+            audio = provider.probe(environ={}, paths=paths).audio
+        self.assertUnavailable(audio, "file-unreadable")
+
+    def test_truncated_card_list_reports_the_byte_bound(self):
+        paths = self.paths(proc_asound_cards=self.write(
+            "proc/asound/huge", "x" * (provider.MAX_CARDS_BYTES + 1)))
+        self.assertUnavailable(
+            provider.probe(environ={}, paths=paths).audio, "file-too-large")
+
+    def test_a_directory_where_the_card_list_belongs_is_not_a_value(self):
+        directory = self.root / "cards-directory"
+        directory.mkdir()
+        paths = self.paths(proc_asound_cards=str(directory))
+        self.assertUnavailable(
+            provider.probe(environ={}, paths=paths).audio, "not-regular-file")
+
+    def test_sink_value_with_trailing_newline_is_the_sink(self):
+        sink = self.write("pulse/sink", SINK_NAME + "\n")
+        audio = provider.probe(environ={},
+                               paths=self.paths(default_sink=sink)).audio
+        self.assertEqual(audio.value.default_sink, SINK_NAME)
+        self.assertEqual(audio.notes, ())
+
+    def test_unreadable_sink_is_a_note_and_keeps_the_card(self):
+        sink = self.write("pulse/sink", SINK_NAME + "\n")
+        paths = self.paths(default_sink=sink)
+        with self.deny_open(sink):
+            audio = provider.probe(environ={}, paths=paths).audio
+        self.assertTrue(audio.available)
+        self.assertIsNone(audio.value.default_sink)
+        self.assertEqual(audio.notes, ("file-unreadable",))
+
+
+class PowerRowTotalityTests(_ProviderRowFixture):
+    def test_missing_capacity_is_present_without_a_percentage(self):
+        self.battery(capacity=None, status="Charging\n")
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertTrue(power.available)
+        self.assertIsNone(power.value.percent)
+        self.assertEqual(power.notes, ("file-absent",))
+
+    def test_capacity_directory_is_present_without_a_percentage(self):
+        self.battery(capacity=None, status="Charging\n")
+        (self.root / "sys" / "power_supply" / "BAT0" / "capacity").mkdir()
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertIsNone(power.value.percent)
+        self.assertEqual(power.notes, ("not-regular-file",))
+
+    def test_unreadable_capacity_is_present_without_a_percentage(self):
+        self.battery(capacity="55\n", status="Charging\n")
+        capacity = self.write("sys/power_supply/BAT0/capacity", "55\n")
+        paths = self.paths()
+        with self.deny_open(capacity):
+            power = provider.probe(environ={}, paths=paths).power
+        self.assertTrue(power.available)
+        self.assertIsNone(power.value.percent)
+        self.assertEqual(power.notes, ("file-unreadable",))
+
+    def test_truncated_capacity_reports_the_byte_bound(self):
+        self.battery(capacity="1" * (provider.MAX_CAPACITY_BYTES + 1),
+                     status="Charging\n")
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertTrue(power.available)
+        self.assertIsNone(power.value.percent)
+        self.assertEqual(power.notes, ("file-too-large",))
+
+    def test_unrecognised_capacity_is_malformed_not_absent(self):
+        self.battery(capacity="eighty\n", status="Charging\n")
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertTrue(power.available)
+        self.assertIsNone(power.value.percent)
+        self.assertEqual(power.notes, ("malformed-content",))
+
+    def test_status_value_with_trailing_newline_is_understood(self):
+        self.battery(capacity="60\n", status="Charging\n")
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertEqual(power.value.status, "charging")
+        self.assertEqual(power.value.detail, "Charging")
+
+    def test_unrecognised_status_keeps_the_battery_and_the_raw_detail(self):
+        self.battery(capacity="60\n", status="Melting\n")
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertTrue(power.available)
+        self.assertEqual(power.value.status, "unknown")
+        self.assertEqual(power.value.detail, "Melting")
+
+    def test_unreadable_type_is_not_reported_as_no_battery(self):
+        self.battery()
+        kind = self.write("sys/power_supply/BAT0/type", "Battery\n")
+        paths = self.paths()
+        with self.deny_open(kind):
+            power = provider.probe(environ={}, paths=paths).power
+        self.assertUnavailable(power, "file-unreadable")
+
+    def test_type_directory_is_not_reported_as_no_battery(self):
+        self.battery()
+        kind = self.root / "sys" / "power_supply" / "BAT0" / "type"
+        kind.unlink()
+        kind.mkdir()
+        power = provider.probe(environ={}, paths=self.paths()).power
+        self.assertUnavailable(power, "not-regular-file")
+
+
+class SessionRowTotalityTests(_ProviderRowFixture):
+    def test_x11_is_reported_as_x11_never_tty(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "x11"}, paths=self.paths()).session
+        self.assertTrue(session.available)
+        self.assertEqual(session.value.session_type, "x11")
+        self.assertNotEqual(session.value.session_type, "tty")
+        self.assertEqual(session.value.seat, "")
+        self.assertIsNone(session.value.locked)
+
+    def test_type_seat_and_lock_are_three_separate_facts(self):
+        paths = self.paths(lock_signal=self.write("lock", "locked\n"))
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0"},
+            paths=paths).session
+        self.assertEqual(session.value.session_type, "x11")
+        self.assertEqual(session.value.seat, "seat0")
+        self.assertIs(session.value.locked, True)
+        self.assertEqual(session.notes, ())
+
+    def test_wayland_is_reported_as_wayland(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "wayland"},
+            paths=self.paths()).session
+        self.assertEqual(session.value.session_type, "wayland")
+
+    def test_tty_is_reported_only_when_the_environment_says_tty(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "TTY"}, paths=self.paths()).session
+        self.assertEqual(session.value.session_type, "tty")
+
+    def test_missing_type_with_a_desktop_says_unspecified_not_tty(self):
+        session = provider.probe(
+            environ={"XDG_CURRENT_DESKTOP": "GNOME"},
+            paths=self.paths()).session
+        self.assertTrue(session.available)
+        self.assertEqual(session.value.session_type, "unspecified")
+        self.assertEqual(session.value.desktop, "GNOME")
+        self.assertNotEqual(session.value.session_type, "tty")
+        self.assertIn("session-unset", session.notes)
+
+    def test_unrecognised_type_says_unspecified_with_a_note(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "plasma"},
+            paths=self.paths()).session
+        self.assertTrue(session.available)
+        self.assertEqual(session.value.session_type, "unspecified")
+        self.assertIn("malformed-content", session.notes)
+
+    def test_overlong_type_is_value_too_long_not_truncated(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "x" * 65},
+            paths=self.paths()).session
+        # A truncated value is never cut down and presented as a token.
+        self.assertUnavailable(session, "value-too-long")
+
+    def test_seat_alone_still_produces_a_typed_row(self):
+        session = provider.probe(
+            environ={"XDG_SEAT": "seat0"}, paths=self.paths()).session
+        self.assertTrue(session.available)
+        self.assertEqual(session.value.session_type, "unspecified")
+        self.assertEqual(session.value.seat, "seat0")
+
+    def test_invalid_seat_degrades_to_a_note_and_keeps_the_type(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "bad seat"},
+            paths=self.paths()).session
+        self.assertTrue(session.available)
+        self.assertEqual(session.value.session_type, "x11")
+        self.assertEqual(session.value.seat, "")
+        self.assertIn("malformed-content", session.notes)
+
+    def test_no_session_inputs_at_all_is_a_named_unavailable_row(self):
+        session = provider.probe(environ={}, paths=self.paths()).session
+        self.assertUnavailable(session, "session-unset")
+
+    def test_non_string_type_cannot_claim_a_session(self):
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": 7}, paths=self.paths()).session
+        self.assertUnavailable(session, "malformed-content")
+
+    def test_lock_file_trailing_newline_is_the_lock_fact(self):
+        paths = self.paths(lock_signal=self.write("lock-state", "unlocked\n"))
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "wayland"}, paths=paths).session
+        self.assertIs(session.value.locked, False)
+
+    def test_unreadable_lock_file_is_a_note_not_a_guess(self):
+        lock = self.write("lock-state", "locked\n")
+        paths = self.paths(lock_signal=lock)
+        with self.deny_open(lock):
+            session = provider.probe(
+                environ={"XDG_SESSION_TYPE": "x11"}, paths=paths).session
+        self.assertTrue(session.available)
+        self.assertIsNone(session.value.locked)
+        self.assertIn("file-unreadable", session.notes)
+
+    def test_lock_directory_is_not_a_lock_state(self):
+        lock = self.root / "lock-dir"
+        lock.mkdir()
+        paths = self.paths(lock_signal=str(lock))
+        session = provider.probe(
+            environ={"XDG_SESSION_TYPE": "x11"}, paths=paths).session
+        self.assertIsNone(session.value.locked)
+        self.assertIn("not-regular-file", session.notes)
+
+    def test_session_json_carries_type_seat_and_lock_separately(self):
+        paths = self.paths(lock_signal=self.write("lock", "locked\n"))
+        record = provider.probe(
+            environ={"XDG_SESSION_TYPE": "x11", "XDG_SEAT": "seat0"},
+            paths=paths)
+        value = json.loads(record.to_json_bytes().decode("ascii"))[
+            "domains"]["session"]["value"]
+        self.assertEqual(value["session_type"], "x11")
+        self.assertEqual(value["seat"], "seat0")
+        self.assertIs(value["locked"], True)
 
 
 if __name__ == "__main__":

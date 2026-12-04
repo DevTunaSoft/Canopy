@@ -39,19 +39,137 @@ jobs:
           sudo sed -i 's@http://us-east-2.ec2.archive.ubuntu.com/ubuntu@http://archive.ubuntu.com/ubuntu@g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config xvfb \
+            build-essential ccache cmake ninja-build pkg-config xvfb \
             qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools libqt6svg6 libglib2.0-dev \
             qml6-module-qtquick qml6-module-qtquick-controls \
             qml6-module-qtquick-layouts qml6-module-qtquick-window \
             qml6-module-qtquick-templates qml6-module-qtqml \
             qml6-module-qtqml-workerscript
 
+      - name: Resolve incremental build cache identity
+        id: qt-build-cache-key
+        # The key names the exact build this cache may stand in for:
+        #   * the workflow file's own bytes, so editing step order or flags
+        #     cannot reuse a tree built by a different recipe;
+        #   * the compiler, CMake and installed Qt 6 package versions;
+        #   * every tracked byte under prototype/classic that the build reads
+        #     (C++, headers, QML, CMakeLists.txt, rcc assets). git ls-files
+        #     keeps the digest stable across runners and blind to build output.
+        # The runner image revision is included too: an image refresh can move
+        # libstdc++ headers without moving the compiler version.
+        #
+        # The sources digest is the exact-key suffix. The prefix above it is the
+        # restore-keys fallback: a branch whose sources differ still gets the
+        # previous build tree and compiler cache, and Ninja plus ccache decide
+        # per translation unit what actually has to be compiled again.
+        run: |
+          set -euo pipefail
+          workflow_hash=$(sha256sum .github/workflows/classic-qt.yml | cut -d' ' -f1)
+          sources_hash=$(git ls-files -z prototype/classic \
+            | sort -z \
+            | xargs -0 sha256sum \
+            | sha256sum | cut -d' ' -f1)
+          cmake_version=$(cmake --version | awk 'NR==1 {print $3}')
+          cc_version=$( (c++ -dumpfullversion 2>/dev/null \
+            || c++ -dumpversion 2>/dev/null || echo unknown) )
+          qt_version=$(dpkg-query -W -f='${Version}' qt6-base-dev 2>/dev/null || echo unknown)
+          prefix="qt-evidence-${RUNNER_OS}-img${ImageVersion:-unknown}-cmake${cmake_version}-cc${cc_version}-qt${qt_version}-wf${workflow_hash:0:16}"
+          key="${prefix}-src${sources_hash:0:16}"
+          {
+            echo "key=$key"
+            echo "prefix=$prefix"
+            echo "workflow_hash=$workflow_hash"
+            echo "sources_hash=$sources_hash"
+          } >> "$GITHUB_OUTPUT"
+          echo "QT_CACHE_KEY: $key"
+          echo "QT_CACHE_SOURCES_SHA256: $sources_hash"
+
+      - name: Restore incremental Qt build cache
+        # Restore and save are separate actions so that a hit is still followed
+        # by a save, and a miss can never skip the build below. Two paths, both
+        # inside build/: the CMake tree (CMakeCache.txt pins the Qt6 package
+        # paths and the generated QML/moc/rcc output) and the ccache directory
+        # that CMAKE_CXX_COMPILER_LAUNCHER writes to. Nothing else is archived,
+        # so no asserted evidence file and no secret can come from a cache.
+        id: qt-build-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            build/classic
+            build/ccache
+          key: ${{ steps.qt-build-cache-key.outputs.key }}
+          restore-keys: ${{ steps.qt-build-cache-key.outputs.prefix }}-
+          fail-on-cache-miss: false
+
       - name: Configure
-        run: cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/build/ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_MAXSIZE: 2G
+        run: cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Compile
+        # The restore only makes recompilation cheap, it never replaces it: the
+        # build always runs, and a failure on a restored tree falls back to one
+        # clean configure+build. Ninja still re-verifies every output against
+        # the sources, ccache only serves the translation units whose
+        # preprocessed input is byte-identical to one it has already compiled.
+        # The tests below run either way.
         timeout-minutes: 6
-        run: cmake --build build/classic --parallel 2
+        env:
+          QT_CACHE_KEY: ${{ steps.qt-build-cache-key.outputs.key }}
+          QT_CACHE_HIT: ${{ steps.qt-build-cache.outputs.cache-hit }}
+          CCACHE_DIR: ${{ github.workspace }}/build/ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_MAXSIZE: 2G
+        run: |
+          set -uo pipefail
+          restored=0
+          if [ "${QT_CACHE_HIT}" = "true" ]; then
+            restored=1
+            echo "QT_CACHE_HIT: ${QT_CACHE_KEY}"
+          else
+            echo "QT_CACHE_MISS: ${QT_CACHE_KEY} (clean build)"
+          fi
+          ccache --zero-stats >/dev/null 2>&1 || true
+
+          if cmake --build build/classic --parallel 2; then
+            echo "QT_BUILD_OK: first attempt (cache hit: ${restored})"
+            ccache --show-stats || true
+            exit 0
+          fi
+
+          if [ "${restored}" -ne 1 ]; then
+            echo "QT_BUILD_FAILED: build failed with no restored tree to repair" >&2
+            exit 1
+          fi
+
+          # Exactly one repair attempt: drop the restored tree (the ccache
+          # directory is content-addressed, so it is kept), configure once more
+          # from the same sources, build again. A second failure is fatal.
+          echo "QT_CACHE_REBUILD: restored build tree failed to build; deleting build/classic and configuring once more" >&2
+          rm -rf build/classic
+          cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          if cmake --build build/classic --parallel 2; then
+            echo "QT_CACHE_REBUILD_OK: clean rebuild after cache repair"
+            ccache --show-stats || true
+            exit 0
+          fi
+          echo "QT_CACHE_REBUILD_FAILED: clean rebuild after cache repair also failed" >&2
+          exit 1
+
+      - name: Save incremental Qt build cache
+        # Separate from the restore so a hit also saves (a no-op on an existing
+        # key) and a miss publishes what it just built. Only a successful build
+        # is published; a failed build must not be archived under a key that
+        # would restore it on later runs.
+        if: success()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.qt-build-cache-key.outputs.key }}
+          path: |
+            build/classic
+            build/ccache
 
       - name: Execute the compiled Qt tests and the SafeUriOpen behaviour matrix
         # Until now this job compiled canopy-safe-uri-open-test and

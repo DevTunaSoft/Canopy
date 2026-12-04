@@ -51,10 +51,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "LauncherOverlay.qml":
         "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
     "QuickControlsOverlay.qml":
-        # Pin refreshed for the overlay-order change: functions and properties
-        # only, no colour, geometry, font, elision or visible string. The
-        # rendered half (visible: opened -> EOF) is byte-identical to base.
-        "2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e",
+        # Pin refreshed after reconciling the quick-controls a11y change onto
+        # the overlay-order trunk: the projection now carries both the
+        # non-visual order helpers and the row-level Accessible.* annotations.
+        # No colour, geometry, font, elision or visible string changed.
+        "a09c3794f5417f7b308a008fba8747b2abe909629c164eafe92e4c7431bfc67a",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
         "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",

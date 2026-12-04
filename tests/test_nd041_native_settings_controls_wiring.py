@@ -30,7 +30,7 @@ RENDERED_VISUAL_SHA256 = {
     "SettingsPanel.qml":
         "adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7",
     "QuickControlsOverlay.qml":
-        "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
+        "a1da4f9af408511fdb92982c17a80921c69158385a2288dc8bf9e148c5040521",
 }
 
 FORBIDDEN = (

@@ -31,7 +31,9 @@ import unittest
 
 from tools.qa import acceptance_record as record
 
-SHA = "0cd706fcef8a936d44538da3b0217d2f2c582b9c"
+# The record's identity fixture: a commit id, not a recorded digest of
+# any file, so the pin inventory has nothing to audit here.
+HOST_COMMIT = "0cd706fcef8a936d44538da3b0217d2f2c582b9c"
 
 MARKER = "CLASSIC_OVERLAY_EVENT open overlay=settings"
 BANNER = "CANOPY_CLASSIC_WINDOW_READY"
@@ -138,7 +140,7 @@ class ClickFixture(unittest.TestCase):
             click_gate = gate
         payload = {
             "schema": record.SCHEMA,
-            "host_sha": SHA,
+            "host_sha": HOST_COMMIT,
             "installed_from": [889, 907],
             "guest": {
                 "name": "Canopy-Test-Plasma6",
@@ -524,7 +526,7 @@ class WriterCli(ClickFixture):
             gates.extend(["--gate", "%s=passed:%s" % (name, evidence.name)])
         return [
             "--write", str(path),
-            "--host-sha", SHA,
+            "--host-sha", HOST_COMMIT,
             "--guest-name", "Canopy-Test-Plasma6",
             "--guest-resolution", "1920x1080",
             "--guest-os", "Ubuntu 26.04 LTS",

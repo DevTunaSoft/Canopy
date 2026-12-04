@@ -420,21 +420,6 @@ INVENTORY = (
         note="Kept declared until an owner names the component responsible "
              "for propagating a QML-originated save to dependent policies.",
     ),
-    Intent(
-        name="dock_decision_mapper",
-        emitters=(),
-        handler="DockClickMapper.resolve()",
-        handler_proof=("canopy_features/dock/click_intents.py",
-                       "def resolve(self, activation):"),
-        connected=False,
-        click_test="tests/test_c100_dock_click_intents.py",
-        click_test_marker="DockClickMapper(",
-        guest_only=False,
-        covers=(),
-        known_gap="handler-with-no-emitter: the pure mapper is standalone and "
-                  "nothing in the compiled shell calls it",
-        note="Host-runnable 14-test unit suite, but no emitter reaches it.",
-    ),
 )
 
 BY_NAME = {intent.name: intent for intent in INVENTORY}
@@ -764,7 +749,7 @@ class DriftTests(unittest.TestCase):
 
 def fixture(*, emitters=None, handler: str | None = "fixture handler",
             connected=True, click_test: str | None =
-            "tests/test_c100_dock_click_intents.py",
+            "tests/test_c100_dock_intent_wiring.py",
             guest_only=False) -> Intent:
     return Intent(
         name="fixture",
@@ -772,7 +757,7 @@ def fixture(*, emitters=None, handler: str | None = "fixture handler",
         handler=handler,
         connected=connected,
         click_test=click_test,
-        click_test_marker="DockClickMapper(",
+        click_test_marker="class IntentTableTests",
         guest_only=guest_only,
         dock_expected=True,
     )
@@ -794,10 +779,16 @@ class ClassificationTests(unittest.TestCase):
         self.assertIn(Failure.NO_HANDLER, failures(fixture(handler=None)))
 
     def test_handler_without_emitter_is_reported(self):
-        real = BY_NAME["dock_decision_mapper"]
-        self.assertIn(Failure.NO_EMITTER, failures(real))
-        self.assertFalse(is_whole(real))
+        # No real row carries a handler with no emitter any more:
+        # ``dock_decision_mapper`` was deleted rather than wired, because the
+        # compiled shell already resolves the click (see
+        # tests/test_c100_dock_intent_wiring.py). The classifier must still
+        # report the class, so it is proven on a synthetic record.
+        self.assertNotIn("dock_decision_mapper", BY_NAME)
+        self.assertEqual([intent.name for intent in INVENTORY
+                          if Failure.NO_EMITTER in failures(intent)], [])
         self.assertIn(Failure.NO_EMITTER, failures(fixture(emitters=())))
+        self.assertFalse(is_whole(fixture(emitters=())))
 
     def test_emitter_and_handler_without_a_path_is_reported(self):
         broken = fixture(connected=False)
@@ -874,8 +865,7 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(set(report["whole"]).isdisjoint(report["incomplete"]))
         self.assertIn("launcher", report["dock_keyboard_only"])
         self.assertIn("music", report["by_failure"]["emitter-with-no-click-test"])
-        self.assertIn("dock_decision_mapper",
-                      report["by_failure"]["handler-with-no-emitter"])
+        self.assertNotIn("handler-with-no-emitter", report["by_failure"])
         self.assertIn("preference_change",
                       report["by_failure"]["declared-intent-with-no-handler"])
         self.assertIn("terminal", report["guest_complete"])

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.impl
 
 // Classic's opt-in application catalogue. Native launch goes through the
 // host-owned GIO bridge; no copied launch code, network or added art assets.
@@ -140,34 +141,14 @@ FocusScope {
                 { title: "Terminal" }, { title: "Trash" }
               ]
     }
-    // Bundled icon names. The resource bundle ships exactly these six SVGs
-    // under assets/icons/ (prototype/classic/CMakeLists.txt), and the
-    // catalogue is not closed: with the system-apps bridge it holds whatever
-    // desktop entries the host installed ("System Settings", "Startup Disk
-    // Creator", ...). A URL built from a title alone therefore asks qrc for a
-    // file that was never bundled, and Qt draws a blank tile with a "Cannot
-    // open" warning. Only a name in this list may become a qrc URL; every
-    // other title renders without artwork, which is what a failed load drew
-    // anyway, minus the failed load. tests/test_c100_qrc_asset_references.py
-    // gates this list against the bundle, and every reference built from it.
-    readonly property var bundledIconNames: [
-        "browser", "files", "photos", "settings", "terminal", "trash"
-    ]
-    // Titles that deliberately reuse a bundled glyph. "System Settings" is
-    // the same surface as the dock's Settings tile, so it shows the already
-    // approved settings.svg instead of a second, unapproved mark. No artwork
-    // is invented here: every value must also appear in bundledIconNames.
-    readonly property var bundledIconAliases: ({
-        "system settings": "settings"
-    })
-    function bundledIconUrl(title) {
-        var key = String(title).toLowerCase()
-        if (bundledIconAliases[key] !== undefined)
-            key = bundledIconAliases[key]
-        if (bundledIconNames.indexOf(key) < 0)
-            return ""
-        return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"
-    }
+    // Icon resolution chain for catalogue rows. The catalogue is not closed:
+    // with the discovery bridge it holds whatever desktop entries the host
+    // installed, so the tile can no longer build a qrc URL from its title.
+    // CatalogueIconResolver.qml states the order: a bundled asset when the row
+    // names one, the desktop icon theme by the row's Icon= value when it does
+    // not, and a label-only tile when neither resolves. Only the six bundled
+    // stems may become a qrc URL; every other name goes to the theme lookup.
+    CatalogueIconResolver { id: catalogueIcons }
     readonly property var filteredApps: {
         if (queryState === "browse") return applications.slice()
         if (queryState !== "search") return []
@@ -662,6 +643,23 @@ FocusScope {
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
                         onClicked: launcher.choose(modelData.title)
+                        // One resolution per row, in the stated order. The
+                        // approved catalogue keeps its frozen dock artwork;
+                        // a discovered row is bundled, themed by its own
+                        // Icon= value, or label-only. catalogued rows never
+                        // reach a qrc URL the bundle does not ship.
+                        readonly property var iconResolution: launcher.approvedMode
+                            ? {
+                                kind: "bundled",
+                                source: (launcher.framingReviewMode
+                                         ? "image://canopy-launcher-review/"
+                                         : "image://canopy-dock/")
+                                        + modelData.title.toLowerCase(),
+                                name: "",
+                                reason: "approved dock artwork"
+                              }
+                            : catalogueIcons.resolve(modelData.title,
+                                                     modelData.icon)
                         Keys.onTabPressed: function(event) {
                             launcher.focusCycleNext()
                             event.accepted = true
@@ -687,23 +685,58 @@ FocusScope {
                         contentItem: Column {
                             anchors.centerIn: parent
                             spacing: 7
-                            Image {
-                                objectName: "canopyLauncherIcon"
-                                readonly property bool imageReady: status === Image.Ready
-                                anchors.horizontalCenter: parent.horizontalCenter
+                            // The icon slot exists only while a real image is
+                            // ready, so a theme miss or a label-only row
+                            // collapses to the label instead of reserving an
+                            // empty 54px square. Qt Quick's Image draws
+                            // nothing on a failed load; it never substitutes a
+                            // broken-image placeholder.
+                            Item {
+                                id: iconSlot
                                 width: 54
-                                height: 54
-                                source: launcher.approvedMode
-                                        ? (launcher.framingReviewMode
-                                           ? "image://canopy-launcher-review/"
-                                           : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
-                                        : launcher.bundledIconUrl(
-                                              appButton.modelData.title)
-                                sourceSize: Qt.size(192, 192)
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: false
-                                smooth: true
-                                cache: true
+                                height: visible ? 54 : 0
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: bundledIconArt.visible
+                                         || themeIconArt.visible
+                                Image {
+                                    id: bundledIconArt
+                                    objectName: "canopyLauncherIcon"
+                                    readonly property bool imageReady: status === Image.Ready
+                                    readonly property var resolution: appButton.iconResolution
+                                    anchors.centerIn: parent
+                                    width: 54
+                                    height: 54
+                                    visible: resolution.kind === "bundled"
+                                             && imageReady
+                                    source: resolution.source
+                                    sourceSize: Qt.size(192, 192)
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: false
+                                    smooth: true
+                                    cache: true
+                                }
+                                // Desktop icon theme by name, through the
+                                // same Qt Quick Controls icon loader the
+                                // controls already use. A name the installed
+                                // theme does not provide stays Null and draws
+                                // nothing, so the label-only branch is the
+                                // visible degradation.
+                                IconImage {
+                                    id: themeIconArt
+                                    objectName: "canopyLauncherThemeIcon"
+                                    anchors.centerIn: parent
+                                    width: 54
+                                    height: 54
+                                    name: appButton.iconResolution.kind === "theme"
+                                          ? appButton.iconResolution.name : ""
+                                    visible: appButton.iconResolution.kind === "theme"
+                                             && status === Image.Ready
+                                    sourceSize: Qt.size(192, 192)
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: false
+                                    smooth: true
+                                    cache: true
+                                }
                             }
                             Label {
                                 width: appButton.width - 8

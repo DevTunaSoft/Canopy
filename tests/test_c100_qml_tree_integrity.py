@@ -123,6 +123,10 @@ QT_MODULE_TYPES = {
             "ToolTip",
         }
     ),
+    # The launcher asks Qt Quick Controls' own icon loader for a desktop
+    # theme icon by name (IconImage.name); it ships with Qt Quick Controls and
+    # adds no new image provider.
+    "QtQuick.Controls.impl": frozenset({"IconImage"}),
     "QtQuick.Layouts": frozenset(
         {"ColumnLayout", "GridLayout", "RowLayout", "StackLayout"}
     ),

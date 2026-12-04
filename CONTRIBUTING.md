@@ -74,10 +74,16 @@ merge. A green guard only proves the bytes are pinned; it is not approval of a
 replacement. Never add, replace, recompress, symlink or regenerate art, and the
 owner-icons manifest is a preview opt-in, not approval of the default UI.
 
-## Run the gates without the full suite
+## Run one gate at a time while you iterate
+
+These are partial runs for a tight loop. None of them is the foundation
+verdict, and none may be quoted as green CI. The full verdict is
+`python tools/check_foundation.py`, which runs the shape checks and then the
+same `python -m unittest discover -s tests -v` suite the `foundation` job
+runs, from the repository root.
 
 ```bash
-python tools/check_foundation.py
+python tools/check_foundation.py --shape-only
 python -m unittest tests.test_classic_status_a11y
 python -m unittest tests.test_nd041_native_settings_controls_wiring
 python -m unittest tests.test_safe_uri_open_gate_matrix

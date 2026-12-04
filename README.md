@@ -72,9 +72,14 @@ python3 tools/native/build_baseline.py \
 
 ## Tests and gates
 
+One command is the whole `foundation` verdict: shape checks, FOSS evidence,
+asset pins and the full unittest suite. It prints `PASS` only when every one
+of those passed; `--shape-only` prints `SHAPE PASS (suite not run)` and is not
+a green verdict, never a merge argument.
+
 ```sh
 python tools/check_foundation.py
-python -m unittest discover -s tests
+python tools/check_foundation.py --shape-only   # fast shape check, not a verdict
 python tools/protected_asset_guard.py verify --root .
 python tools/protected_asset_guard.py selftest
 tools/ci/run_qt_tests.sh --require-toolchain

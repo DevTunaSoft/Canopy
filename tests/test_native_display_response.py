@@ -55,7 +55,13 @@ MERGED_SHA256 = {
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
         # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
-        "d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0",
+        # Quick-controls pointer affordance: main.cpp gains one QPointer-backed
+        # bridge object registered as the canopyQuickControls context property
+        # and the Ctrl+Alt+Q shortcut is routed through it. The overlay still
+        # opens through its own openControls()/toggleControls(); no
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
+        "bbb802784b543797d7cf876cdb3491aa96f9ca15ac9ee9485a203ce50c297440",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

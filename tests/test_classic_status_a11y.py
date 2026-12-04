@@ -51,10 +51,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "LauncherOverlay.qml":
         "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
     "QuickControlsOverlay.qml":
-        # Pin refreshed for the overlay-order change: functions and properties
-        # only, no colour, geometry, font, elision or visible string. The
-        # rendered half (visible: opened -> EOF) is byte-identical to base.
-        "2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e",
+        # Pin refreshed by the integrator for the split session row: type, seat
+        # and lock are now separate statements, so a desktop name can no longer
+        # supply the session type and X11 can no longer print "tty". The
+        # rendered half is byte-identical to base.
+        # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
+        "b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
         "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",

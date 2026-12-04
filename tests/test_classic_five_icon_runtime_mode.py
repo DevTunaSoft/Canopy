@@ -214,7 +214,9 @@ class ClassicFiveIconRuntimeModeTests(unittest.TestCase):
         # in Foundation CI's shallow checkout.
         expected = {
             "verifyQuickControlsScene": 3,
-            "canopyQuickControlsOverlay": 1,
+            # 2 since the single overlay order: the scene table names the
+            # quick-controls item once, next to its QML object name.
+            "canopyQuickControlsOverlay": 2,
             "QUICK_CONTROLS_FIXTURE_PASS": 1,
             # 4 from PR #590's quick-controls shortcut, plus the one reviewed
             # window-scoped Ctrl+Alt+S dispatcher (its declaration and its

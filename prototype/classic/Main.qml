@@ -318,38 +318,24 @@ ApplicationWindow {
     }
 
     // ---- Quick controls pointer entry point -------------------------------
-    // The panel that reports network, sound, power and session is registered
-    // by the trusted host (main.cpp) as a child of this window's content item.
-    // It is resolved by its registered objectName, exactly as the overlays
-    // resolve each other; a shell without it fails closed rather than
-    // instantiating a second copy from QML.
-    function quickControlsOverlay() {
-        function find(item) {
-            if (!item)
-                return null
-            if (item.objectName === "canopyQuickControlsOverlay")
-                return item
-            var children = item.children || []
-            for (var i = 0; i < children.length; ++i) {
-                var found = find(children[i])
-                if (found)
-                    return found
-            }
-            return null
-        }
-        return find(root.contentItem)
-    }
-    // openControls() is the same call the Ctrl+Alt+Q shortcut ends in: it
-    // claims overlay focus and publishes this overlay's rank in the one
-    // shared focus stack. No z value, rank or priority is set here, so there
-    // stays exactly one stacking authority.
+    // The panel that reports network, sound, power and session is created by
+    // the trusted host (main.cpp) and parented to the window's content item,
+    // which is a different item from this window's own contentItem: the host's
+    // child is a sibling of ApplicationWindow's content control, so a search
+    // from here can never reach it.
+    //
+    // Measured in the guest at 7b6a29d: the window content item held
+    // ApplicationWindowContentControl, the overlay and the settings panel,
+    // while root.contentItem held eight named QML children and none of them
+    // was the overlay. The earlier tree walk therefore returned false on every
+    // click and the panel never opened. The host publishes a narrow bridge
+    // instead, and that bridge is the only opening path from this control.
     function openQuickControls() {
-        var overlay = root.quickControlsOverlay()
-        if (overlay && typeof overlay.openControls === "function") {
-            overlay.openControls()
+        if (typeof canopyQuickControls !== "undefined" && canopyQuickControls
+                && typeof canopyQuickControls.open === "function"
+                && canopyQuickControls.open())
             return true
-        }
-        console.warn("CANOPY_QUICK_CONTROLS_UNAVAILABLE: overlay not registered")
+        console.warn("CANOPY_QUICK_CONTROLS_UNAVAILABLE: host bridge not registered")
         return false
     }
 

@@ -87,20 +87,30 @@ class QuickControlsAffordanceTests(unittest.TestCase):
         self.assertNotIn("overlayPriority", self.main)
         self.assertNotIn("classicOverlayRank", self.main)
 
-    def test_open_call_reaches_the_registered_overlay_openControls(self):
+    def test_open_call_goes_through_the_host_bridge(self):
         body = self.main[self.main.index("    function openQuickControls()"):]
         body = body[:body.index("\n    }\n") + len("\n    }\n")]
-        self.assertIn("root.quickControlsOverlay()", body)
-        self.assertIn("overlay.openControls()", body)
+        self.assertIn("canopyQuickControls.open()", body)
         self.assertIn("CANOPY_QUICK_CONTROLS_UNAVAILABLE", body)
+        # The tree walk that could never succeed is gone: the overlay is a
+        # sibling of ApplicationWindow's content control, not a descendant of
+        # the item this window reaches as root.contentItem.
+        self.assertNotIn("root.contentItem", body)
+        self.assertNotIn("function quickControlsOverlay()", self.main)
 
-    def test_overlay_is_found_by_its_registered_object_name(self):
-        helper = self.main[self.main.index("    function quickControlsOverlay()"):]
-        helper = helper[:helper.index("\n    }\n") + len("\n    }\n")]
-        self.assertIn('item.objectName === "canopyQuickControlsOverlay"', helper)
-        self.assertIn("find(root.contentItem)", helper)
-        # The overlay's own openControls() is the ordering entry the shortcut
-        # ends in; it must still exist for this path to be the same one.
+    def test_host_bridge_is_wired_in_the_cpp_host(self):
+        cpp = MAIN_CPP.read_text(encoding="utf-8")
+        self.assertIn("class QuickControlsBridge final : public QObject", cpp)
+        self.assertIn("Q_INVOKABLE bool open()", cpp)
+        self.assertIn('QMetaObject::invokeMethod(m_overlay, "openControls"', cpp)
+        self.assertIn('QStringLiteral("canopyQuickControls"), &quickControlsBridge', cpp)
+        # Registration happens before the overlay exists; the attach is the
+        # only thing that makes open() able to succeed.
+        attach = cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
+        create = cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
+        self.assertGreater(attach, create)
+        # The bridge must not invent a second opener: it calls the same
+        # openControls() entry the shortcut path ends in.
         overlay = QUICK_CONTROLS.read_text(encoding="utf-8")
         self.assertIn("function openControls()", overlay)
         self.assertIn("property bool opened: false", overlay)

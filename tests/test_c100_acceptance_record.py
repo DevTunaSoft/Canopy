@@ -16,12 +16,145 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from tools.qa import acceptance_record as record
 
 SHA = "0cd706fcef8a936d44538da3b0217d2f2c582b9c"
+BUILT_FROM = "guest: cmake --build build --target canopy-classic (build.log, 00:48)"
 GATES = record.GATE_NAMES
 _MISSING = object()
+
+# The four committed versions of docs/evidence/accept-20261204/RECORD.json on
+# 2026-12-04, copied field-for-field from the commits that wrote them. All four
+# verified OK against the tool at 2b5b4079. They are fixtures, not history we
+# get to rewrite: the tests below must show which of their claims the schema
+# still cannot see.
+HISTORICAL_GUEST = {
+    "name": "Canopy-Test-Plasma6",
+    "resolution": "1920x1080",
+    "os": "Ubuntu 26.04 LTS (Kubuntu), kernel 7.0.0-44-generic, X11 session",
+}
+HISTORICAL = {
+    # 61140767, 00:51: host_sha names a trunk tip no guest ever built;
+    # guest-03.png predates the first guest build by 33 minutes; not_observed
+    # asserts the window is "transparent by design".
+    "61140767": {
+        "host_sha": "4ab27a5037187a8d57c6adafb493e83b173a17bf",
+        "launch": "overlay-capture.log",
+        "capture": "guest-03.png",
+        "not_observed": [
+            "the window body with no overlay open renders nothing: the 1200x750"
+            " surface is transparent by design, so the empty body in guest-03"
+            " is not evidence of a fault",
+            "quick controls overlay: no shortcut produced it and no dock"
+            " affordance was located",
+            "launcher overlay: not opened during this run",
+            "menu overlay: not opened during this run",
+            "dock tile hover, drag, keyboard focus on a tile",
+            "locked-session state and active input method",
+            "any notification row: the centre reported its empty state because"
+            " no service is connected",
+            "dock badge counts: the badge view is registered as absent and no"
+            " producer is wired",
+            "that the installed build matches host_sha: the guest runs"
+            " ./build/canopy-classic-spike of unknown provenance, and no"
+            " install step was performed in this run",
+        ],
+    },
+    # 3d38caf1, 00:56: evidence set replaced with the c470bcc build's frames,
+    # but host_sha left at the trunk tip; the frames still name a commit they
+    # postdate, not the one that produced them.
+    "3d38caf1": {
+        "host_sha": "4ab27a5037187a8d57c6adafb493e83b173a17bf",
+        "launch": "trunk-run-c470bccf.log",
+        "capture": "guest-08-trunk-desktop.png",
+        "not_observed": [
+            "the window background: pixels inside the 1200x750 window body read"
+            " wallpaper colours (254,202,139 at 400,400), not the"
+            " ApplicationWindow colour #eef2f8 (238,242,248); no source sets"
+            " translucency, so this is an unresolved discrepancy, not a"
+            " confirmed design choice",
+            "quick controls overlay: no shortcut was found and no dock"
+            " affordance was located",
+            "launcher overlay: not opened during this run",
+            "menu overlay: not opened during this run",
+            "dock tile hover, drag, keyboard focus on a tile",
+            "locked-session state and active input method",
+            "any notification row: the centre reports its empty state because"
+            " no service is connected",
+            "dock badge counts: the badge view is registered absent and no"
+            " producer is wired",
+            "that the guest build equals the trunk: two builds were run, the"
+            " second cloned from integration/canopy-plasma6-20261127 at"
+            " c470bcc and built in the guest (75/75 targets, exit 0), but no"
+            " diff of the resulting binary against a CI artifact exists",
+        ],
+    },
+    # ad8be8ed, 01:04: host_sha corrected to the built commit, still with no
+    # build command or record naming what produced the binary.
+    "ad8be8ed": {
+        "host_sha": "c470bccfdc31b7d9d9938b652d9d63cae6abdfd4",
+        "launch": "trunk-run-c470bccf.log",
+        "capture": "guest-08-trunk-desktop.png",
+        "not_observed": [
+            "the window background: pixels inside the 1200x750 window body read"
+            " wallpaper colours (254,202,139 at 400,400), not the"
+            " ApplicationWindow colour #eef2f8 (238,242,248); no source sets"
+            " translucency, so this is an unresolved discrepancy, not a"
+            " confirmed design choice",
+            "quick controls overlay: no shortcut was found and no dock"
+            " affordance was located",
+            "launcher overlay: not opened during this run",
+            "menu overlay: not opened during this run",
+            "dock tile hover, drag, keyboard focus on a tile",
+            "locked-session state and active input method",
+            "any notification row: the centre reports its empty state because"
+            " no service is connected",
+            "dock badge counts: the badge view is registered absent and no"
+            " producer is wired",
+            "that the guest build equals the trunk: two builds were run, the"
+            " second cloned from integration/canopy-plasma6-20261127 at"
+            " c470bcc and built in the guest (75/75 targets, exit 0), but no"
+            " diff of the resulting binary against a CI artifact exists",
+            "that the first run's binary had any known provenance: guest-01 to"
+            " guest-06 were captured before any build in the guest, and no"
+            " install or build step produced that binary",
+        ],
+    },
+    # 22edf3c3, 01:06: the design claim replaced by a source reading. The
+    # final version is the one a reviewer may rely on, and the only change it
+    # needs is the migrated built_from field.
+    "22edf3c3": {
+        "host_sha": "c470bccfdc31b7d9d9938b652d9d63cae6abdfd4",
+        "launch": "trunk-run-c470bccf.log",
+        "capture": "guest-08-trunk-desktop.png",
+        "not_observed": [
+            "quick controls overlay: no shortcut was found and no dock"
+            " affordance was located",
+            "launcher overlay: not opened during this run",
+            "menu overlay: not opened during this run",
+            "dock tile hover, drag, keyboard focus on a tile",
+            "locked-session state and active input method",
+            "any notification row: the centre reports its empty state because"
+            " no service is connected",
+            "dock badge counts: the badge view is registered absent and no"
+            " producer is wired",
+            "that the guest build equals the trunk: two builds were run, the"
+            " second cloned from integration/canopy-plasma6-20261127 at"
+            " c470bcc and built in the guest (75/75 targets, exit 0), but no"
+            " diff of the resulting binary against a CI artifact exists",
+            "that the first run's binary had any known provenance: guest-01 to"
+            " guest-06 were captured before any build in the guest, and no"
+            " install or build step produced that binary",
+            "that any observation here distinguishes the window from the"
+            " desktop it covers: the client area is a viewport into a"
+            " screen-sized wallpaper (Main.qml:32, Wallpaper.qml header), so"
+            " body pixels equal desktop pixels by construction and this run"
+            " cannot show the window's own colour",
+        ],
+    },
+}
 
 
 def run_cli(argv):
@@ -59,6 +192,7 @@ class RecordFixture(unittest.TestCase):
         payload = {
             "schema": record.SCHEMA,
             "host_sha": SHA,
+            "built_from": BUILT_FROM,
             "installed_from": [889, 907],
             "guest": {
                 "name": "Canopy-Test-Plasma6",
@@ -85,10 +219,35 @@ class RecordFixture(unittest.TestCase):
             path = Path(payload_or_path)
         return run_cli(["--verify", str(path)])
 
+    def historical(self, commit):
+        """The record committed at *commit*, with its cited files on disk."""
+        spec = HISTORICAL[commit]
+        for name in (spec["launch"], spec["capture"]):
+            target = self.path(name)
+            if not target.exists():
+                target.write_bytes(b"\x89PNG\r\n\x1a\nfixture-bytes")
+        return {
+            "schema": record.SCHEMA,
+            "host_sha": spec["host_sha"],
+            "installed_from": [],
+            "guest": dict(HISTORICAL_GUEST),
+            "window_seconds": 900,
+            "gates": [
+                {"name": "host_doctor", "outcome": "not-run", "evidence": None},
+                {"name": "vm_preflight", "outcome": "not-run", "evidence": None},
+                {"name": "launch", "outcome": "passed", "evidence": spec["launch"]},
+                {"name": "capture", "outcome": "passed", "evidence": spec["capture"]},
+                {"name": "bundle", "outcome": "not-run", "evidence": None},
+            ],
+            "not_observed": list(spec["not_observed"]),
+        }
+
     def write_argv(self, path, *, gates=None, sha=SHA, window=1800,
                    pulls=(889, 907), guest_name="Canopy-Test-Plasma6",
                    resolution="1920x1080", guest_os="Ubuntu 26.04 LTS",
-                   not_observed=("owner visual approval",), force=False):
+                   not_observed=("owner visual approval",), force=False,
+                   built_from: str | None = BUILT_FROM,
+                   not_observed_reviewed=False):
         if gates is None:
             parent = Path(path).parent
             parent.mkdir(parents=True, exist_ok=True)
@@ -105,12 +264,16 @@ class RecordFixture(unittest.TestCase):
             "--guest-os", guest_os,
             "--window-seconds", str(window),
         ]
+        if built_from is not None:
+            argv.extend(["--built-from", built_from])
         for pull in pulls:
             argv.extend(["--pull", str(pull)])
         for gate in gates:
             argv.extend(["--gate", gate])
         for claim in not_observed:
             argv.extend(["--not-observed", claim])
+        if not_observed_reviewed:
+            argv.append("--not-observed-reviewed")
         if force:
             argv.append("--force")
         return argv
@@ -521,6 +684,214 @@ class WriteCli(RecordFixture):
         self.assertEqual(code, 0, err)
         payload = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(payload["installed_from"], [])
+
+
+class ZeroByteEvidenceRefusals(RecordFixture):
+    def test_zero_byte_evidence_for_a_passed_gate_is_refused_with_its_size(self):
+        self.evidence("empty.png", content=b"")
+        gates = [self.gate(name) for name in GATES]
+        gates[3] = {"name": "capture", "outcome": "passed", "evidence": "empty.png"}
+        code, _, err = self.verify(self.make_record(gates=gates))
+        self.assertEqual(code, 1)
+        self.assertIn("gate 'capture' claims passed", err)
+        self.assertIn("evidence 'empty.png' is empty (0 bytes)", err)
+
+    def test_zero_byte_evidence_is_refused_on_the_write_path_and_no_file_is_written(self):
+        out = self.path("zero-write")
+        out.mkdir()
+        (out / "capture.png").write_bytes(b"")
+        gates = []
+        for name in GATES:
+            if name == "capture":
+                gates.append("capture=passed:capture.png")
+            else:
+                (out / ("%s.json" % name)).write_text("{}", encoding="utf-8")
+                gates.append("%s=passed:%s.json" % (name, name))
+        path = out / "record.json"
+        code, _, err = run_cli(self.write_argv(path, gates=gates))
+        self.assertEqual(code, 1)
+        self.assertFalse(path.exists())
+        self.assertIn("empty (0 bytes)", err)
+
+    def test_directory_evidence_names_its_size_in_the_refusal(self):
+        self.path("manifest-dir").mkdir()
+        gates = [self.gate(name) for name in GATES]
+        gates[3] = {
+            "name": "capture",
+            "outcome": "passed",
+            "evidence": "manifest-dir",
+        }
+        code, _, err = self.verify(self.make_record(gates=gates))
+        self.assertEqual(code, 1)
+        self.assertIn("not a regular file", err)
+        self.assertRegex(err, r"not a regular file \(size \d+ bytes\)")
+
+    def test_unreadable_evidence_is_refused_with_its_size(self):
+        gates = [self.gate(name) for name in GATES]
+        payload = self.make_record(gates=gates)
+        with mock.patch.object(record.os, "access", return_value=False):
+            code, _, err = self.verify(payload)
+        self.assertEqual(code, 1)
+        self.assertIn("gate 'host_doctor' claims passed", err)
+        self.assertIn("is not readable by this process (13 bytes)", err)
+
+    def test_one_byte_evidence_passes_because_the_rule_is_emptiness_not_smallness(self):
+        self.evidence("one-byte.log", content=b"x")
+        gates = [self.gate(name) for name in GATES]
+        gates[2] = {"name": "launch", "outcome": "passed", "evidence": "one-byte.log"}
+        code, _, err = self.verify(self.make_record(gates=gates))
+        self.assertEqual(code, 0, err)
+
+    def test_zero_byte_evidence_on_a_failed_gate_is_allowed_because_it_claims_nothing(self):
+        self.evidence("empty.log", content=b"")
+        gates = [self.gate(name) for name in GATES]
+        gates[2] = {"name": "launch", "outcome": "failed", "evidence": "empty.log"}
+        code, _, err = self.verify(self.make_record(gates=gates))
+        self.assertEqual(code, 0, err)
+
+
+class NotObservedReviewRefusals(RecordFixture):
+    def test_all_gates_passed_with_empty_not_observed_is_refused(self):
+        code, _, err = self.verify(self.make_record(not_observed=[]))
+        self.assertEqual(code, 1)
+        self.assertIn("every gate passed but not_observed is empty", err)
+        self.assertIn("not_observed_reviewed: true", err)
+
+    def test_all_gates_passed_with_empty_not_observed_and_reviewed_true_passes(self):
+        code, _, err = self.verify(
+            self.make_record(not_observed=[], not_observed_reviewed=True)
+        )
+        self.assertEqual(code, 0, err)
+
+    def test_not_observed_reviewed_must_be_boolean(self):
+        code, _, err = self.verify(
+            self.make_record(not_observed=[], not_observed_reviewed="yes")
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("not_observed_reviewed 'yes' must be true or false", err)
+
+    def test_reviewed_false_does_not_excuse_an_empty_list(self):
+        code, _, err = self.verify(
+            self.make_record(not_observed=[], not_observed_reviewed=False)
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("every gate passed but not_observed is empty", err)
+
+    def test_empty_not_observed_with_one_failed_gate_is_allowed_because_the_run_admits_a_gap(self):
+        gates = [self.gate(name) for name in GATES]
+        gates[2] = self.gate("launch", outcome="failed", evidence=None)
+        code, _, err = self.verify(self.make_record(gates=gates, not_observed=[]))
+        self.assertEqual(code, 0, err)
+
+    def test_empty_not_observed_on_an_all_not_run_record_is_allowed_because_nothing_passed(self):
+        gates = [self.gate(name, outcome="not-run") for name in GATES]
+        code, _, err = self.verify(self.make_record(gates=gates, not_observed=[]))
+        self.assertEqual(code, 0, err)
+
+    def test_reviewed_true_with_a_populated_not_observed_is_allowed(self):
+        code, _, err = self.verify(
+            self.make_record(not_observed_reviewed=True)
+        )
+        self.assertEqual(code, 0, err)
+
+
+class BuiltFromRefusals(RecordFixture):
+    def test_host_sha_without_built_from_is_refused(self):
+        payload = self.make_record()
+        del payload["built_from"]
+        code, _, err = self.verify(payload)
+        self.assertEqual(code, 1)
+        self.assertIn("host_sha %r is present but built_from is absent" % SHA, err)
+        self.assertIn("instead of assumed", err)
+
+    def test_explicit_null_built_from_is_treated_as_absent(self):
+        code, _, err = self.verify(self.make_record(built_from=None))
+        self.assertEqual(code, 1)
+        self.assertIn("built_from is absent", err)
+
+    def test_empty_built_from_is_refused(self):
+        code, _, err = self.verify(self.make_record(built_from="   "))
+        self.assertEqual(code, 1)
+        self.assertIn("built_from must be a non-empty string", err)
+
+    def test_built_from_without_host_sha_is_refused_as_unpaired(self):
+        payload = self.make_record()
+        del payload["host_sha"]
+        code, _, err = self.verify(payload)
+        self.assertEqual(code, 1)
+        self.assertIn("built_from is present but host_sha is absent", err)
+        self.assertIn("must appear together", err)
+
+    def test_write_without_built_from_is_refused_and_creates_no_file(self):
+        path = self.path("no-built-from.json")
+        code, _, err = run_cli(self.write_argv(path, built_from=None))
+        self.assertEqual(code, 1)
+        self.assertFalse(path.exists())
+        self.assertIn("built_from is absent", err)
+
+    def test_write_with_built_from_persists_it_and_verifies(self):
+        path = self.path("with-built-from.json")
+        code, _, err = run_cli(self.write_argv(path))
+        self.assertEqual(code, 0, err)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["built_from"], BUILT_FROM)
+        self.assertEqual(list(payload)[:3], ["schema", "host_sha", "built_from"])
+        code, _, err = run_cli(["--verify", str(path)])
+        self.assertEqual(code, 0, err)
+
+    def test_verify_reports_every_new_refusal_in_one_pass(self):
+        self.evidence("empty.png", content=b"")
+        gates = [self.gate(name) for name in GATES]
+        gates[3] = {"name": "capture", "outcome": "passed", "evidence": "empty.png"}
+        payload = self.make_record(gates=gates, not_observed=[])
+        del payload["built_from"]
+        code, _, err = self.verify(payload)
+        self.assertEqual(code, 1)
+        self.assertEqual(err.count("INVALID"), 3, err)
+        self.assertIn("empty (0 bytes)", err)
+        self.assertIn("every gate passed but not_observed is empty", err)
+        self.assertIn("built_from is absent", err)
+
+
+class HistoricalRecords(RecordFixture):
+    """The four versions of the 2026-12-04 record, against the new refusals.
+
+    Each one now fails, and it fails for the reason that made its false
+    statements possible: none of them names what produced the binary. The
+    historical lie itself stays invisible, so each test also asserts the
+    verifier produced exactly one error rather than pretending to catch it.
+    """
+
+    def assert_refused_only_for_built_from(self, commit):
+        code, _, err = self.verify(self.historical(commit))
+        self.assertEqual(code, 1, err)
+        self.assertEqual(err.count("INVALID"), 1, err)
+        self.assertIn("built_from is absent", err)
+
+    def test_historical_61140767_refused_for_missing_built_from_while_its_unbuilt_sha_stays_invisible(self):
+        self.assert_refused_only_for_built_from("61140767")
+
+    def test_historical_3d38caf1_refused_for_missing_built_from_while_its_predated_frames_stay_invisible(self):
+        self.assert_refused_only_for_built_from("3d38caf1")
+
+    def test_historical_ad8be8ed_refused_for_missing_built_from_although_its_sha_was_corrected(self):
+        self.assert_refused_only_for_built_from("ad8be8ed")
+
+    def test_historical_22edf3c3_refused_for_missing_built_from_although_it_is_the_corrected_version(self):
+        self.assert_refused_only_for_built_from("22edf3c3")
+
+    def test_historical_61140767_migrated_passes_because_artefact_relevance_is_still_unchecked(self):
+        payload = self.historical("61140767")
+        payload["built_from"] = BUILT_FROM
+        code, _, err = self.verify(payload)
+        self.assertEqual(code, 0, err)
+
+    def test_historical_22edf3c3_migrated_passes_because_it_already_states_what_it_saw(self):
+        payload = self.historical("22edf3c3")
+        payload["built_from"] = BUILT_FROM
+        code, out, err = self.verify(payload)
+        self.assertEqual(code, 0, err)
+        self.assertIn("passed=2", out)
 
 
 if __name__ == "__main__":

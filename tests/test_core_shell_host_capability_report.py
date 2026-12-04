@@ -190,8 +190,33 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(made.as_dict()["component_tokens"][0], "OK")
 
     def test_deterministic(self):
-        self.assertEqual(json.dumps(report(), sort_keys=True),
-                         json.dumps(report(), sort_keys=True))
+        self.assertEqual(
+            report(),
+            {'status': 'CAPABILITY_REPORT',
+             'schema': 1,
+             'has_active_pack': False,
+             'needs_recovery': False,
+             'component_count': 8,
+             'component_tokens': ['OK',
+                                  'READINESS_SNAPSHOT',
+                                  'SNAPSHOT',
+                                  'SUCCEEDED',
+                                  'OK',
+                                  'OK',
+                                  'OK',
+                                  'READY'],
+             'release_approved': False,
+             'linux_mint_acceptance_proven': False,
+             'owner_visual_approval': False,
+             'process_launched': False,
+             'io_performed': False,
+             'capability_activated': False,
+             'desktop_session_started': False,
+             'measurement_performed': False,
+             'real_hardware_measured': False,
+             'desktop_claim': False,
+             'window_geometry_read': False},
+        )
 
     def test_no_raw_value_echo(self):
         rendered = json.dumps(report(), sort_keys=True)

@@ -233,8 +233,7 @@ class ContractAndPurityTests(unittest.TestCase):
 
     def test_migration_plan_is_bounded_and_deterministic(self):
         self.assertEqual(source.migration_plan(1), ())
-        self.assertEqual(source.migration_plan(0),
-                         source.migration_plan(0))
+        self.assertEqual(source.migration_plan(0), ('flat_preferences_to_v1',))
         self.assertLessEqual(len(source.migration_plan(0)),
                              source.MAX_MIGRATION_HOPS)
         for version in (True, 2, -1, "0", None):

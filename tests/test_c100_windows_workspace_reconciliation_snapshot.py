@@ -115,7 +115,29 @@ class WorkspaceReconciliationSnapshotTests(unittest.TestCase):
             "decision_count", "window_ids", "statuses", "notes"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'ATTENTION',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'workspace': {'workspace_count': 2,
+                           'identifiers': ('alpha', 'beta'),
+                           'problem_count': 0,
+                           'problem_reasons': (),
+                           'added': ('beta',),
+                           'removed': (),
+                           'renamed': ('alpha',),
+                           'reordered': ()},
+             'display': {'sequence': 1,
+                         'monitor_count': 1,
+                         'action_kinds': ('resume', 'reanchor_primary', 'relayout'),
+                         'suspended': False},
+             'close': {'decision_count': 1,
+                       'window_ids': ('files.win',),
+                       'statuses': ('CLOSED',),
+                       'notes': ('window parked; state preserved',)}},
+        )
 
     def test_close_decision_cap(self):
         decisions = tuple(close.IntentResult("w%d.win" % i, close.CLOSED,

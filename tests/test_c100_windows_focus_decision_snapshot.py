@@ -117,7 +117,28 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
             "active", "current", "selected", "window_count", "order"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'ATTENTION',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'focus': {'live_windows': 1,
+                       'grant_count': 1,
+                       'decision_count': 1,
+                       'statuses': ('GRANTED',),
+                       'target_apps': ('files',),
+                       'reasons': ('',)},
+             'workspace': {'workspace_count': 2,
+                           'identifiers': ('alpha', 'beta'),
+                           'problem_count': 0,
+                           'problem_reasons': ()},
+             'switcher': {'active': True,
+                          'current': 10,
+                          'selected': 20,
+                          'window_count': 3,
+                          'order': (10, 20, 30)}},
+        )
 
     def test_decision_history_is_bounded(self):
         broker, policy = _focus(decisions=22)

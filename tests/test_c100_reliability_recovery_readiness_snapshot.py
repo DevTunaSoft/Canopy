@@ -110,7 +110,35 @@ class RecoveryReadinessSnapshotTests(unittest.TestCase):
             "last_policy"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'OK',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'startup': {'action': 'READY',
+                         'safe_to_start': True,
+                         'needs_rollback': False,
+                         'completed_count': 2,
+                         'unwind_count': 0,
+                         'reason': 'all startup steps are durable'},
+             'session': {'label': 'active',
+                         'suspended': False,
+                         'locked': False,
+                         'accepted': 0,
+                         'recent_statuses': ()},
+             'delivery': {'sent': 2,
+                          'received': 2,
+                          'delivered': 2,
+                          'duplicates': 0,
+                          'reordered': 0,
+                          'gaps': 0,
+                          'missed': 0,
+                          'dropped': 0,
+                          'rejected': 0,
+                          'notice_count': 0,
+                          'last_policy': None}},
+        )
 
     def test_notice_history_is_bounded(self):
         channel = delivery.BoundedDeliveryChannel(

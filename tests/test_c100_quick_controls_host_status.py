@@ -69,7 +69,9 @@ class TrustedWireTests(unittest.TestCase):
     def test_bytes_are_deterministic_bounded_and_ascii(self):
         first = _compose().to_json_bytes()
         self.assertIs(type(first), bytes)
-        self.assertEqual(first, _compose().to_json_bytes())
+        self.assertEqual(first,
+                         b'{"battery_charging":false,"network_connected":true,"source":"host-st'
+                         b'atus-file","topic":"capabilities.report","volume_percent":42}')
         self.assertLessEqual(len(first), 16 * 1024)
         self.assertTrue(first.isascii())
         self.assertIn(b'"capabilities.report"', first)
@@ -662,7 +664,17 @@ class HostStatusProviderContractTests(_ProviderFixture):
         self.battery()
         first = provider.probe(environ={"XDG_SESSION_TYPE": "wayland"},
                                paths=self.paths())
-        self.assertEqual(first.to_json_bytes(), first.to_json_bytes())
+        self.assertEqual(first.to_json_bytes(),
+                         b'{"domains":{"audio":{"available":true,"domain":"audio","notes":["no-'
+                         b'default-sink"],"reason":"","value":{"card_index":0,"card_name":"PCH"'
+                         b',"default_sink":null}},"network":{"available":true,"domain":"network'
+                         b'","notes":[],"reason":"","value":{"connected":true,"interface":"wlan'
+                         b'0","signal":"route"}},"power":{"available":true,"domain":"power","no'
+                         b'tes":[],"reason":"","value":{"detail":"Discharging","device":"BAT0",'
+                         b'"percent":87,"status":"discharging"}},"session":{"available":true,"d'
+                         b'omain":"session","notes":["no-lock-signal"],"reason":"","value":{"de'
+                         b'sktop":"","locked":null,"seat":"","session_type":"wayland"}}},"schem'
+                         b'a":"canopy.quick-controls.host-status.v1"}')
         self.assertLessEqual(len(first.to_json_bytes()),
                              provider.MAX_JSON_BYTES)
         self.assertTrue(first.to_json_bytes().isascii())

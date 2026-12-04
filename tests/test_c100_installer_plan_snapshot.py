@@ -143,8 +143,24 @@ class RealCompositionTests(unittest.TestCase):
 
     def test_deterministic_bytes(self):
         rec = record()
-        self.assertEqual(json.dumps(compose(rec), sort_keys=True),
-                         json.dumps(compose(rec), sort_keys=True))
+        self.assertEqual(
+            compose(rec),
+            {'status': 'PLAN_SNAPSHOT',
+             'schema': 1,
+             'icon_status': 'AVAILABLE',
+             'xdg_status': 'WITHIN_HOME',
+             'ownership_status': 'VALID',
+             'ownership_file_count': 1,
+             'session_status': 'VALID',
+             'filesystem_verified': False,
+             'binary_verified': False,
+             'uninstall_executed': False,
+             'session_registered': False,
+             'package_installed': False,
+             'release_approved': False,
+             'linux_mint_acceptance_proven': False,
+             'owner_visual_approval': False},
+        )
 
     def test_no_live_alias_to_caller_containers(self):
         rec = record()

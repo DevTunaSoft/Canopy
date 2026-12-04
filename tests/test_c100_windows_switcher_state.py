@@ -111,7 +111,15 @@ class SwitcherStateTests(unittest.TestCase):
                 results.append(state.snapshot())
             return results
 
-        self.assertEqual(run(), run())
+        self.assertEqual(
+            [(s.active, s.current, s.selected, s.order) for s in run()],
+            [(False, 'a', None, ('a', 'b', 'c')),
+             (True, 'a', 'a', ('a', 'b', 'c')),
+             (True, 'a', 'b', ('a', 'b', 'c')),
+             (True, 'a', 'c', ('a', 'b', 'c')),
+             (True, 'a', 'b', ('a', 'b', 'c')),
+             (False, 'b', None, ('a', 'b', 'c'))],
+        )
 
     def test_select_jump_and_validation(self):
         state = SwitcherState(["a", "b", "c"], current="a")

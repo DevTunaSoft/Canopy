@@ -49,6 +49,9 @@ ApplicationWindow {
         return "file:prototype/classic/assets/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png"
     }
     Component.onCompleted: {
+        // The dock's Settings tile is attached here, outside the frozen dock
+        // block, before the wallpaper probe below can return early.
+        root.attachSettingsTile()
         let wallpaperItem = null
         for (let i = 0; i < contentItem.children.length; ++i) {
             if (contentItem.children[i].objectName === "canopyWallpaper") {
@@ -319,6 +322,74 @@ ApplicationWindow {
         objectName: "canopyNotificationCenterShortcut"
         sequence: "Ctrl+Alt+N"
         onActivated: notificationCenter.toggleCenter()
+    }
+
+    // ---- Settings: the page target, and the tile that opens the panel ------
+    // The supervisor resolves the page for the row the user asked for
+    // (canopy_features.system.settings_targets) and publishes that decision as
+    // `canopySettingsTarget` before this window is built, the same way
+    // canopyNotificationSource and canopyApprovedMode are published. The value
+    // is handed to SettingsPanel unchanged. An absent property means "no
+    // target", and the panel's one action then means the control centre home.
+    // A supplied but unreadable target is refused by the panel itself; it is
+    // never retargeted to the home slot, which would open a different page
+    // than the row resolved (#1063's rule).
+    readonly property var settingsTarget: typeof canopySettingsTarget !== "undefined"
+                                          && canopySettingsTarget !== null
+                                          ? canopySettingsTarget : null
+
+    // The settings panel is created by the host and parented to the window's
+    // content item, like every other overlay, so it is found through the same
+    // root each panel already uses (QuickControlsOverlay.overlayHost(), and
+    // SettingsPanel's own overlayHost): Window.window.contentItem. The
+    // ApplicationWindow's root.contentItem is a different subtree and never
+    // contains it.
+    function findSettingsPanel(item) {
+        if (!item)
+            return null
+        if (item.objectName === "canopySettingsPanel")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findSettingsPanel(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    // The Settings dock tile's handler. It opens the in-process panel and never
+    // the systemsettings application: the resolved target is assigned first, so
+    // the panel's one action routes to that page, and the panel is opened
+    // second. The host's SettingsDockLaunchBridge still calls openPanel() for
+    // the --enable-system-apps path; openPanel() returns immediately when the
+    // panel is already open, so the two routes cannot open it twice.
+    function openSettingsPanel() {
+        var panel = findSettingsPanel(Window.window ? Window.window.contentItem : null)
+        if (!panel || typeof panel.openPanel !== "function") {
+            console.warn("CANOPY_SETTINGS_PANEL_UNAVAILABLE: no in-process panel")
+            return false
+        }
+        panel.settingsTarget = root.settingsTarget
+        panel.openPanel()
+        return true
+    }
+
+    // The dock block below is frozen byte for byte: tests/test_classic_dock_frozen.py
+    // pins its FNV1a64. The Settings tile is therefore attached from outside
+    // that block - one scan for the tile that names Settings, one connection -
+    // and nothing inside the dock changes.
+    function attachSettingsTile() {
+        var tiles = typeof dockRow !== "undefined" && dockRow ? dockRow.children : []
+        for (var i = 0; i < tiles.length; ++i) {
+            var tile = tiles[i]
+            if (tile.objectName === "canopyDockTile" && tile.iconName === "Settings") {
+                tile.activated.connect(root.openSettingsPanel)
+                return true
+            }
+        }
+        console.warn("CANOPY_SETTINGS_TILE_MISSING: dock has no Settings tile")
+        return false
     }
 
     // The Files dock tile toggles the preview; other tiles keep the approved

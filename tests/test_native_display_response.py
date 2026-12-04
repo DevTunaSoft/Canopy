@@ -55,7 +55,11 @@ MERGED_SHA256 = {
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
         # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
-        "d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0",
+        # Owner-icon size gate relaunch: readBoundedOwnerIcon replaces both
+        # pre-read st_size refusals with one bounded read, and the three
+        # refusals get distinct sentences. Refusal path only; no display,
+        # geometry, QML or approved-art bytes changed. d1b3f461… -> e9cb0ba9…
+        "e9cb0ba97649cf02ca83ea1af5902e5de169891341ee2ace68de294010eb4567",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

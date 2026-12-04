@@ -2,14 +2,50 @@
 
 These tests never touch a VM. They parse the script, run `bash -n`, invoke its
 argument validation in a sanitised environment, and drive one full capture
-against stub `ssh` and `VBoxManage` binaries that write real PNGs. The manifest
+from stub `ssh` and `VBoxManage` binaries that write real PNGs. The manifest
 from that stub capture is then checked with the script's own `--verify` mode.
+
+Exit statuses, and why 3840 appears on Windows
+----------------------------------------------
+An assertion in this module says what the script *did* -- "refused with its
+configuration error", "died from SIGTERM" -- never which number it printed.
+The same event is spelled differently by each host:
+
+  event                            POSIX (subprocess)   Windows
+  script `exit N`, 0 <= N <= 255          N                N
+  script dies from signal S              -S              S << 8
+  hard kill from outside                 -S        killer's code, e.g. 1
+
+Windows has no POSIX signals, so a Cygwin/MSYS `bash.exe` that dies from a
+signal raised inside its own runtime is reaped with the *raw POSIX wait
+status*, which packs the signal number into bits 8..15:
+
+    15 << 8 = 3840 = 0x0F00        SIGTERM
+     2 << 8 =  512 = 0x0200        SIGINT
+
+3840 is therefore not another spelling of "exit 2". A script-level status
+crosses the Win32 boundary unchanged and the runtime masks it to 0..255, so
+no refusal can produce it: a value above 255 whose low byte is zero always
+means "killed by that signal". 3840 in a failure message means a watchdog, a
+deadline or a hard kill stopped the shell before it could refuse -- an
+environment fault, not a contract violation.
+
+Measured on Windows 11 with Cygwin bash 5.3, per the arithmetic above:
+`bash -c 'exit 2'` reports 2 and `bash -c 'kill -TERM $$'` reports 3840. The
+one thing Windows cannot separate is an *external* TerminateProcess: the
+killer chooses the exit code and Python passes 1, so a hard kill is
+indistinguishable from `exit 1`. That case is skipped there with the reason
+instead of being asserted loosely.
+
+`acceptable_exit_codes` and `decode_exit` below are the only place those
+encodings appear. Pass `platform="posix"` or `"windows"` to check both.
 """
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -35,6 +71,137 @@ EXPECTED_STATES = 8
 HARNESS_VERSION = "canopy.classic.acceptance.capture/2"
 HELPER_OPEN = 'cat > "$1" <<\'GUEST_HELPER\'\n'
 HELPER_CLOSE = "\nGUEST_HELPER\n"
+
+# ---------------------------------------------------------------------------
+# Exit statuses across the Win32 boundary (see the module docstring).
+# ---------------------------------------------------------------------------
+PLATFORM_POSIX = "posix"
+PLATFORM_WINDOWS = "windows"
+THIS_PLATFORM = PLATFORM_WINDOWS if os.name == "nt" else PLATFORM_POSIX
+SIGNAL_BITS = 8
+EXIT_CODE_MAX = 255
+LOW_BYTE = 0xFF
+HARD_KILL_SKIP_REASON = (
+    "Windows TerminateProcess records the exit code its killer chose, and "
+    "Python passes 1, so a hard-killed script cannot be told apart from one "
+    "that exited 1; POSIX reports -SIGKILL and only there does this mean "
+    "anything")
+
+
+def platform_name(platform=None):
+    """The platform under test: the real host unless a caller simulates one."""
+    if platform is None:
+        return THIS_PLATFORM
+    if platform not in (PLATFORM_POSIX, PLATFORM_WINDOWS):
+        raise ValueError(f"unknown platform: {platform!r}")
+    return platform
+
+
+def signal_number(name):
+    """The number behind a signal name, e.g. ``"SIGTERM"`` -> 15."""
+    try:
+        return int(signal.Signals[name])
+    except KeyError:
+        raise ValueError(f"unknown signal: {name!r}") from None
+
+
+def signal_exit_code(signo, platform=None):
+    """The code an observer reports for a process that died from `signo`."""
+    if platform_name(platform) == PLATFORM_WINDOWS:
+        return int(signo) << SIGNAL_BITS
+    return -int(signo)
+
+
+def acceptable_exit_codes(expected, platform=None):
+    """Every observed code that satisfies `expected` on `platform`.
+
+    `expected` is a script-level exit status (0..255) or a signal name such
+    as ``"SIGTERM"``. A code outside the returned set is a different event
+    and must not be tolerated. A script-level status needs no translation:
+    the Win32 runtime masks it to 8 bits, so it can never collide with the
+    signal status of the same value, which always has bit 8 set.
+    """
+    platform = platform_name(platform)
+    if isinstance(expected, str):
+        return frozenset({signal_exit_code(signal_number(expected), platform)})
+    code = int(expected)
+    if not 0 <= code <= EXIT_CODE_MAX:
+        raise ValueError(
+            f"a script-level exit status is 0..{EXIT_CODE_MAX}, not {code}; "
+            "name the signal when that is what is expected")
+    return frozenset({code})
+
+
+def decode_exit(code, platform=None):
+    """What an observed return code means, as ``(kind, value)``.
+
+    kind is ``"exit"`` with the script-level status as value, or ``"signal"``
+    with the signal number. This decodes what `subprocess` reports on each
+    host. It is scoped to the Cygwin/MSYS shell, the only kind of child this
+    module spawns: a native Win32 program may legitimately exit with 0x0F00.
+    """
+    platform = platform_name(platform)
+    code = int(code)
+    if platform == PLATFORM_WINDOWS:
+        if code > EXIT_CODE_MAX and code & LOW_BYTE == 0:
+            return ("signal", code >> SIGNAL_BITS)
+        return ("exit", code)
+    if code < 0:
+        return ("signal", -code)
+    return ("exit", code)
+
+
+def describe_exit(code, platform=None):
+    """Name the event behind `code`, for an assertion message."""
+    kind, value = decode_exit(code, platform)
+    if kind == "signal":
+        try:
+            name = signal.Signals(value).name
+        except ValueError:
+            name = f"signal {value}"
+        return f"was killed by {name} ({value}), rc={code}"
+    return f"exited {value}, rc={code}"
+
+
+def _expected_phrase(expected):
+    if isinstance(expected, str):
+        return f"die from {expected}"
+    return f"exit {int(expected)}"
+
+
+class ExitContractAssertions:
+    """Assertions that name the event, not the number it happened to print.
+
+    Every observed code goes through `acceptable_exit_codes`, so a signal
+    death is reported as a signal death instead of as a wrong exit status,
+    and the same assertion means the same thing on Windows and on POSIX.
+    """
+
+    def assert_exit_status(self, result, expected, message=""):
+        codes = acceptable_exit_codes(expected)
+        if result.returncode in codes:
+            return
+        detail = [f"expected the script to {_expected_phrase(expected)} "
+                  f"(acceptable codes: {sorted(codes)}), but it "
+                  f"{describe_exit(result.returncode)}"]
+        if message:
+            detail.append(message)
+        if result.stderr:
+            detail.append(f"stderr:\n{result.stderr.rstrip()}")
+        self.fail("\n".join(detail))
+
+    def assert_succeeded(self, result):
+        self.assert_exit_status(result, 0)
+
+    def assert_refused(self, result):
+        """The script refused: its own configuration error, exit 2."""
+        self.assert_exit_status(result, 2)
+
+    def assert_failed(self, result):
+        """The script or helper failed rather than reporting success."""
+        self.assertNotEqual(result.returncode, 0,
+                            f"expected a failure, but it "
+                            f"{describe_exit(result.returncode)}")
 
 
 def _script_text():
@@ -239,14 +406,14 @@ def _write_manifest(path, data):
                     encoding="utf-8", newline="\n")
 
 
-class ScriptContractTests(unittest.TestCase):
+class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
     def test_bash_syntax_is_valid(self):
         if BASH is None:
             self.skipTest("bash is not available")
         result = subprocess.run(
             [BASH, "-n", SCRIPT.as_posix()],
             capture_output=True, text=True, timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_succeeded(result)
 
     def test_each_required_setting_has_flag_and_environment_variable(self):
         text = _script_text()
@@ -383,7 +550,7 @@ class ScriptContractTests(unittest.TestCase):
         self.assertLess(len(HOWTO.read_text(encoding="utf-8").splitlines()), 80)
 
 
-class FailClosedTests(unittest.TestCase):
+class FailClosedTests(ExitContractAssertions, unittest.TestCase):
     def _run_with_missing(self, omitted_flag):
         with tempfile.TemporaryDirectory() as tmp:
             sandbox = Path(tmp) / "bin"
@@ -405,7 +572,7 @@ class FailClosedTests(unittest.TestCase):
                     argv += [flag, value]
             result = subprocess.run(
                 argv, capture_output=True, text=True, timeout=30, env=env)
-            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assert_refused(result)
             self.assertIn("missing", result.stderr.lower())
             self.assertIn(omitted_flag, result.stderr)
             self.assertFalse(marker.exists(),
@@ -419,12 +586,12 @@ class FailClosedTests(unittest.TestCase):
         result = subprocess.run(
             [BASH, SCRIPT.as_posix(), "--help"],
             capture_output=True, text=True, timeout=30, env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_succeeded(result)
         self.assertIn("--ssh-host", result.stdout)
         self.assertIn("--verify", result.stdout)
 
 
-class StubCaptureTests(unittest.TestCase):
+class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
     """One full capture against stub binaries, then manifest mutations."""
 
     @classmethod
@@ -436,7 +603,8 @@ class StubCaptureTests(unittest.TestCase):
         result, out, env = _run_capture(cls.tmp)
         if result.returncode != 0:
             raise AssertionError(
-                f"stub capture failed rc={result.returncode}\n"
+                f"stub capture failed: it "
+                f"{describe_exit(result.returncode)}\n"
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
         cls.out = out
         cls.env = env
@@ -500,7 +668,7 @@ class StubCaptureTests(unittest.TestCase):
         if log.exists():
             log.unlink()
         result = _run_verify(self.out, self.env)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_succeeded(result)
         self.assertIn("verify: OK", result.stdout)
         self.assertIn("states=8", result.stdout)
         self.assertFalse(log.exists(),
@@ -511,15 +679,15 @@ class StubCaptureTests(unittest.TestCase):
         explicit = _run_verify(self.out, self.env,
                                ["--manifest",
                                 (self.out / "manifest.json").as_posix()])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(explicit.returncode, 0, explicit.stderr)
+        self.assert_succeeded(result)
+        self.assert_succeeded(explicit)
 
     def test_verify_rejects_a_wrong_hash(self):
         def mutate(data, _out):
             data["states"][2]["screenshot_sha256"] = "0" * 64
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=screenshot_sha256_mismatch", result.stderr)
         self.assertIn("state=03-menu-second", result.stderr)
 
@@ -528,7 +696,7 @@ class StubCaptureTests(unittest.TestCase):
             data["states"][0]["screenshot_bytes"] += 1
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=screenshot_size_mismatch", result.stderr)
         self.assertIn("state=01-default-desktop", result.stderr)
 
@@ -537,7 +705,7 @@ class StubCaptureTests(unittest.TestCase):
             (out / "04-launcher.png").unlink()
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=screenshot_missing", result.stderr)
         self.assertIn("state=04-launcher", result.stderr)
 
@@ -546,7 +714,7 @@ class StubCaptureTests(unittest.TestCase):
             (out / "05-settings.png").write_bytes(b"")
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=screenshot_size_mismatch", result.stderr)
         self.assertIn("state=05-settings", result.stderr)
 
@@ -562,7 +730,7 @@ class StubCaptureTests(unittest.TestCase):
             entry["screenshot_bytes"] = len(replacement)
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=screenshot_dimension_mismatch", result.stderr)
         self.assertIn("state=06-quick-controls", result.stderr)
 
@@ -571,7 +739,7 @@ class StubCaptureTests(unittest.TestCase):
             del data["states"][1]["screenshot_sha256"]
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=manifest_state_incomplete", result.stderr)
         self.assertIn("state=02-menu-first", result.stderr)
 
@@ -580,7 +748,7 @@ class StubCaptureTests(unittest.TestCase):
             data["states"][0]["screenshot"] = "../evil.png"
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=screenshot_path_unsafe", result.stderr)
 
     def test_verify_rejects_a_state_count_mismatch(self):
@@ -588,7 +756,7 @@ class StubCaptureTests(unittest.TestCase):
             data["state_count"] = EXPECTED_STATES + 1
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=state_count_mismatch", result.stderr)
 
     def test_verify_reports_missing_manifest_without_vm(self):
@@ -598,14 +766,146 @@ class StubCaptureTests(unittest.TestCase):
         if log.exists():
             log.unlink()
         result = _run_verify(empty, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assert_refused(result)
         self.assertIn("reason=manifest_missing", result.stderr)
         self.assertNotIn("--ssh-host", result.stderr)
         self.assertFalse(log.exists(),
                          "--verify reached ssh or VBoxManage")
 
 
-class GuestDispatchTests(unittest.TestCase):
+class ExitStatusMappingTests(unittest.TestCase):
+    """The exit-status algebra, checked on both platforms without spawning."""
+
+    def test_a_script_level_exit_keeps_its_number_on_both_platforms(self):
+        for platform in (PLATFORM_POSIX, PLATFORM_WINDOWS):
+            with self.subTest(platform=platform):
+                for code in (0, 1, 2, 15, 143, EXIT_CODE_MAX):
+                    self.assertEqual(
+                        acceptable_exit_codes(code, platform), {code})
+
+    def test_a_signal_death_is_encoded_per_platform(self):
+        self.assertEqual(acceptable_exit_codes("SIGTERM", PLATFORM_POSIX),
+                         {-15})
+        self.assertEqual(acceptable_exit_codes("SIGTERM", PLATFORM_WINDOWS),
+                         {3840})
+        self.assertEqual(acceptable_exit_codes("SIGINT", PLATFORM_WINDOWS),
+                         {512})
+        self.assertEqual(
+            signal_exit_code(signal.SIGTERM, PLATFORM_WINDOWS), 15 << 8)
+        self.assertEqual(
+            signal_exit_code(signal.SIGTERM, PLATFORM_POSIX), -15)
+
+    def test_3840_is_sigterm_shifted_not_another_spelling_of_two(self):
+        self.assertEqual(15 << SIGNAL_BITS, 3840)
+        self.assertEqual(3840 >> SIGNAL_BITS, 15)
+        self.assertEqual(3840 & LOW_BYTE, 0)
+        for platform in (PLATFORM_POSIX, PLATFORM_WINDOWS):
+            with self.subTest(platform=platform):
+                self.assertNotIn(3840, acceptable_exit_codes(2, platform))
+                self.assertNotIn(512, acceptable_exit_codes(2, platform))
+                self.assertNotIn(signal_exit_code(15, platform),
+                                 acceptable_exit_codes(2, platform))
+
+    def test_decode_names_what_each_status_means(self):
+        self.assertEqual(decode_exit(2, PLATFORM_WINDOWS), ("exit", 2))
+        self.assertEqual(decode_exit(3840, PLATFORM_WINDOWS), ("signal", 15))
+        self.assertEqual(decode_exit(2, PLATFORM_POSIX), ("exit", 2))
+        self.assertEqual(decode_exit(-15, PLATFORM_POSIX), ("signal", 15))
+        self.assertIn("SIGTERM", describe_exit(3840, PLATFORM_WINDOWS))
+        self.assertIn("3840", describe_exit(3840, PLATFORM_WINDOWS))
+
+    def test_the_host_maps_to_one_named_platform(self):
+        self.assertIn(THIS_PLATFORM, (PLATFORM_POSIX, PLATFORM_WINDOWS))
+        self.assertEqual(platform_name(), THIS_PLATFORM)
+        self.assertEqual(platform_name(PLATFORM_POSIX), PLATFORM_POSIX)
+
+    def test_an_impossible_exit_status_is_a_programming_error(self):
+        for bad in (-1, EXIT_CODE_MAX + 1, 3840):
+            with self.subTest(exit=bad):
+                with self.assertRaises(ValueError):
+                    acceptable_exit_codes(bad, PLATFORM_WINDOWS)
+        with self.assertRaises(ValueError):
+            acceptable_exit_codes("SIGNOTREAL", PLATFORM_POSIX)
+        with self.assertRaises(ValueError):
+            acceptable_exit_codes(2, "linux")
+
+
+class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
+    """Real processes: a success, a refusal, a signal death and a hard kill."""
+
+    @classmethod
+    def setUpClass(cls):
+        if BASH is None:
+            raise unittest.SkipTest("bash is not available")
+        cls._tmp = tempfile.TemporaryDirectory()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _env(self):
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("CANOPY_")}
+        env["HOME"] = self._tmp.name
+        return env
+
+    def _probe(self, body):
+        path = Path(self._tmp.name) / "probe.sh"
+        path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8",
+                        newline="\n")
+        return path
+
+    def _run(self, *argv):
+        return subprocess.run(
+            [BASH, *argv], capture_output=True, text=True, timeout=120,
+            env=self._env())
+
+    def test_a_genuine_success_is_exit_zero(self):
+        result = self._run(SCRIPT.as_posix(), "--help")
+        self.assert_succeeded(result)
+        self.assertEqual(decode_exit(result.returncode), ("exit", 0))
+
+    def test_a_genuine_configuration_failure_refuses_with_two(self):
+        result = self._run(SCRIPT.as_posix())
+        self.assert_refused(result)
+        self.assertEqual(decode_exit(result.returncode), ("exit", 2))
+        self.assertIn("error:", result.stderr)
+        self.assertIn("--ssh-host", result.stderr)
+
+    def test_a_signal_terminated_script_is_a_signal_not_a_refusal(self):
+        path = self._probe("kill -TERM $$\nsleep 5")
+        result = self._run(path.as_posix())
+        expected = acceptable_exit_codes("SIGTERM")
+        self.assertIn(result.returncode, expected,
+                      f"expected a SIGTERM death {sorted(expected)}, "
+                      f"observed rc={result.returncode}")
+        self.assertEqual(decode_exit(result.returncode),
+                         ("signal", signal.SIGTERM))
+        # The refusal assertion must never absorb a signal death.
+        self.assertNotIn(result.returncode, acceptable_exit_codes(2))
+
+    def test_a_hard_killed_script_is_a_signal_not_an_exit(self):
+        if THIS_PLATFORM == PLATFORM_WINDOWS:
+            self.skipTest(HARD_KILL_SKIP_REASON)
+        path = self._probe("printf 'READY\\n'\nexec sleep 30")
+        proc = subprocess.Popen([BASH, path.as_posix()],
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, env=self._env())
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), b"READY")
+            proc.kill()
+            code = proc.wait(timeout=60)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=60)
+            proc.stdout.close()
+            proc.stderr.close()
+        self.assertEqual(code, -signal.SIGKILL)
+        self.assertEqual(decode_exit(code), ("signal", signal.SIGKILL))
+
+
+class GuestDispatchTests(ExitContractAssertions, unittest.TestCase):
     """Runs the embedded guest helper exactly as the script uploads it."""
 
     @classmethod
@@ -641,7 +941,7 @@ class GuestDispatchTests(unittest.TestCase):
 
     def test_dispatch_table_covers_every_cmd_function(self):
         result = self._run("--verbs")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_succeeded(result)
         listed = set(result.stdout.split())
         expected = {name.replace("_", "-") for name in _helper_cmd_names()}
         self.assertTrue(expected, "no cmd_* functions found in the helper")
@@ -650,7 +950,7 @@ class GuestDispatchTests(unittest.TestCase):
 
     def test_unknown_verb_exits_non_zero(self):
         result = self._run("no-such-verb")
-        self.assertNotEqual(result.returncode, 0)
+        self.assert_failed(result)
         self.assertNotEqual(result.returncode, 99)
 
     def test_unknown_verb_error_names_the_verb(self):
@@ -665,29 +965,29 @@ class GuestDispatchTests(unittest.TestCase):
     def test_verb_that_exits_zero_without_output_is_a_failure(self):
         result = self._run("selftest-empty",
                            extra_env={"CANOPY_HELPER_SELFTEST": "1"})
-        self.assertNotEqual(result.returncode, 0)
+        self.assert_failed(result)
         self.assertIn("returned success with empty output", result.stderr)
 
     def test_known_verb_still_succeeds_and_prints(self):
         result = self._run("selftest-ok",
                            extra_env={"CANOPY_HELPER_SELFTEST": "1"})
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_succeeded(result)
         self.assertEqual(result.stdout.strip(), "SELFTEST_OK")
 
     def test_selftest_verbs_are_gated_out_of_production(self):
         result = self._run("selftest-ok")
-        self.assertNotEqual(result.returncode, 0)
+        self.assert_failed(result)
         self.assertIn("unknown verb: selftest-ok", result.stderr)
 
     def test_dispatch_forwards_arguments_to_the_named_command(self):
         missing = Path(self._tmp.name) / "definitely-not-a-checkout"
         result = self._run("inspect", missing.as_posix(), "build/app")
-        self.assertNotEqual(result.returncode, 0)
+        self.assert_failed(result)
         self.assertIn("working directory not found", result.stderr)
 
     def test_empty_verb_prints_usage_and_fails(self):
         result = self._run()
-        self.assertNotEqual(result.returncode, 0)
+        self.assert_failed(result)
         self.assertIn("usage:", result.stderr)
 
     def test_measurement_reads_the_window_accessibility_tree(self):
@@ -699,7 +999,7 @@ class GuestDispatchTests(unittest.TestCase):
         self.assertIn("cmd_measure_menu", text)
 
 
-class MeasurementAndSelfCheckTests(unittest.TestCase):
+class MeasurementAndSelfCheckTests(ExitContractAssertions, unittest.TestCase):
     """No VM: the stub window is a synthetic MENU_BUTTON table."""
 
     @classmethod
@@ -719,8 +1019,7 @@ class MeasurementAndSelfCheckTests(unittest.TestCase):
         cls._tmp.cleanup()
 
     def test_self_check_exits_zero(self):
-        self.assertEqual(self.result.returncode, 0,
-                         self.result.stdout + self.result.stderr)
+        self.assert_succeeded(self.result)
 
     def test_self_check_is_documented_in_usage(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -730,7 +1029,7 @@ class MeasurementAndSelfCheckTests(unittest.TestCase):
             result = subprocess.run(
                 [BASH, SCRIPT.as_posix(), "--help"],
                 capture_output=True, text=True, timeout=30, env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_succeeded(result)
         self.assertIn("--self-check", result.stdout)
         self.assertIn("stub window", result.stdout)
 
@@ -779,7 +1078,7 @@ class MeasurementAndSelfCheckTests(unittest.TestCase):
             result = subprocess.run(
                 [BASH, SCRIPT.as_posix(), "--self-check"],
                 capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_succeeded(result)
             self.assertFalse(marker.exists(),
                              "self-check called ssh or VBoxManage")
 

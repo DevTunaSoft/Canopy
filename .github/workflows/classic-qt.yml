@@ -280,7 +280,7 @@ jobs:
             test-artifacts/five-pack-runtime-1200x750.png 1200 750
 
       - name: Verify five-dock gates and CI pack contracts
-        run: python3 -m unittest tests.test_five_dock_centering tests.test_five_production_pack_version_gate tests.test_classic_five_icon_runtime_mode -v
+        run: python3 -m unittest tests.test_five_dock_centering tests.test_five_dock_centering_pixels tests.test_five_dock_centering_pack tests.test_five_production_pack_version_gate tests.test_classic_five_icon_runtime_mode -v
 
       - name: Headless startup smoke test
         timeout-minutes: 2

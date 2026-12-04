@@ -53,6 +53,7 @@
 #include <QStandardPaths>
 #include <QAccessible>
 #include <QThread>
+#include <QTimer>
 
 static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
@@ -834,12 +835,30 @@ public:
 // The host hands a document over by writing it atomically to one path in the
 // per-user runtime directory (CANOPY_NOTIFICATION_BADGES overrides the path).
 // A QFileSystemWatcher wakes this publisher on the change: event driven, never
-// a timer and never a poll. A document that cannot be built - missing,
-// oversized, non-ASCII, malformed, inconsistent or hostile - publishes
-// `absent` with a fixed reason, so the dock cannot keep a stale count.
+// a poll, and one atomic replace that delivers both the file and the
+// directory signal is read once.
+//
+// The reader is a reader: it never opens the document for writing, never
+// rewrites a refused one and never repairs one in place. The writer owns the
+// file. Every state a replace can expose has a named outcome - `valid`,
+// `file-absent`, `file-empty`, `truncated-document`, `read-raced`,
+// `wrong-schema`, `key-set`, `counts-do-not-sum` (per-app counts against the
+// declared total) and `breakdown-does-not-sum` (the declared total against its
+// rows) - and none of them is a silent zero.
+//
+// A failed read keeps the last valid count: the last accepted document is
+// republished as `stale` with the read fault as its reason, so the dock shows
+// the last number it can justify instead of a zero. A transient state (the
+// rename window, a partial write) is retried a bounded number of times;
+// a schema or arithmetic refusal is deterministic and is not retried.
 class NotificationBadgePublisher final {
 public:
     static constexpr qint64 kMaxDocumentBytes = 65536;
+    // Three reads resolve one transient failure: the initial attempt and two
+    // single-shot retries 15 ms apart. Enough to outlive an atomic rename,
+    // bounded so a hostile or permanently broken file cannot spin.
+    static constexpr int kReadAttempts = 3;
+    static constexpr int kRetryDelayMs = 15;
 
     explicit NotificationBadgePublisher(QQmlContext *context)
         : m_context(context) {}
@@ -884,11 +903,32 @@ public:
         return true;
     }
 
-    // Read the host document once and publish what it says. False means nothing
-    // usable was published; the refusal itself is published as `absent`, so the
-    // dock cannot keep the last good count.
+    // The watcher's only way in. One atomic replace can deliver both a file
+    // signal and a directory signal; when they land in the same event-loop
+    // turn they are one read, not two. A read already queued is not queued
+    // again, and a queued read that finds a whole valid document publishes it.
+    bool requestRefresh(const QString &path)
+    {
+        if (m_refreshPending)
+            return false;
+        m_refreshPending = true;
+        ++m_bursts;
+        QTimer::singleShot(0, m_context, [this, path]() {
+            m_refreshPending = false;
+            refresh(path);
+        });
+        return true;
+    }
+
+    // Read the host document once and publish what it says. The only thing
+    // that moves `counts` is a whole valid document; a failed read republishes
+    // the last valid count as `stale` with the fault as its reason, never a
+    // zero. A transient fault is retried up to kReadAttempts reads; a
+    // deterministic refusal is published once and not retried. False means
+    // this attempt accepted no document.
     bool refresh(const QString &path)
     {
+        ++m_reads;
         QString reason;
         QVariantMap document;
         if (!buildDocument(path, &document, &reason)) {
@@ -898,18 +938,42 @@ public:
                 m_refusal = reason;
                 qWarning() << "CANOPY_NOTIFICATION_BADGES_REFUSED" << reason;
             }
-            m_fromHost = false;
-            publish(refusedDocument(reason));
+            const bool retryable = isTransient(reason)
+                && m_attempt + 1 < kReadAttempts;
+            if (retryable) {
+                ++m_attempt;
+                ++m_retries;
+            } else {
+                m_attempt = 0;
+            }
+            // The last valid count is kept, not blanked; before any document
+            // was accepted the seed-shaped refusal is the only honest view.
+            if (m_haveValid)
+                publish(retainedDocument(reason));
+            else
+                publish(refusedDocument(reason));
+            if (retryable)
+                scheduleRetry(path);
             return false;
         }
+        m_attempt = 0;
         m_refusal.clear();
         m_fromHost = true;
+        m_lastValid = document;
+        m_haveValid = true;
         publish(document);
         return true;
     }
 
     // True once a host document, not the seed, is what the dock is showing.
     bool followsHost() const { return m_fromHost; }
+
+    // Counters for the read-cost contract: reads that reached the file,
+    // watcher bursts (one per coalesced event batch) and retries. A timer
+    // never adds a read of its own; only a burst does.
+    int reads() const { return m_reads; }
+    int bursts() const { return m_bursts; }
+    int retries() const { return m_retries; }
 
     // What a producer publishes when it could not build a document: `absent`
     // with the reason, never an empty `ok` and never the previous document.
@@ -930,6 +994,58 @@ public:
     }
 
 private:
+    // A read fault that a writer's atomic replace can expose for a moment:
+    // the old inode is gone and the new one is not linked yet, or a
+    // non-atomic writer is mid-write. Only these deserve another read. A
+    // schema or arithmetic refusal is deterministic; retrying it would only
+    // burn reads on a hostile or damaged file.
+    static bool isTransient(const QString &reason)
+    {
+        static const QSet<QString> kTransient = {
+            QStringLiteral("file-absent"),
+            QStringLiteral("file-unreadable"),
+            QStringLiteral("file-empty"),
+            QStringLiteral("read-raced"),
+            QStringLiteral("truncated-document"),
+            QStringLiteral("not-a-json-object"),
+        };
+        return kTransient.contains(reason);
+    }
+
+    // The last valid document with a read fault attached. `ok` becomes
+    // `stale` because the count is the last one this reader could justify;
+    // counts, total and breakdown are the accepted document's own values and
+    // nothing is recomputed. The file itself is never touched.
+    QVariantMap retainedDocument(const QString &reason) const
+    {
+        QVariantMap document = m_lastValid;
+        if (document.value(QStringLiteral("status")).toString()
+            == QStringLiteral("ok")) {
+            document.insert(QStringLiteral("status"), QStringLiteral("stale"));
+            document.insert(
+                QStringLiteral("status_line"),
+                QStringLiteral("Badges may be stale - the badge document could not be read"));
+        }
+        document.insert(QStringLiteral("reason"), reason);
+        document.insert(QStringLiteral("notices"), QVariantList{reason});
+        return document;
+    }
+
+    // One single-shot wake-up per failure streak. This is a retry, not a
+    // poll: it exists only after a failed read, it is bounded by
+    // kReadAttempts and it stops as soon as a document is accepted. The
+    // context object cancels a pending wake-up if the engine goes away.
+    void scheduleRetry(const QString &path)
+    {
+        if (m_retryPending)
+            return;
+        m_retryPending = true;
+        QTimer::singleShot(kRetryDelayMs, m_context, [this, path]() {
+            m_retryPending = false;
+            refresh(path);
+        });
+    }
+
     // An exact non-negative integer from a JSON number. Qt rounds a fractional
     // double during conversion, so integrality is checked before it is used.
     static bool exactCount(const QVariant &value, qint64 *out)
@@ -979,10 +1095,31 @@ private:
             *reason = QStringLiteral("file-unreadable");
             return QString();
         }
+        // Size from the open handle, not the earlier stat: if the file is
+        // written in place while it is read, the byte count must expose it.
+        const qint64 size = file.size();
+        if (size > kMaxDocumentBytes) {
+            file.close();
+            *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
         const QByteArray data = file.read(kMaxDocumentBytes + 1);
         file.close();
         if (data.size() > kMaxDocumentBytes) {
             *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
+        if (data.size() != size) {
+            // The document moved under the handle between its size and its
+            // bytes. Never parse a mix of two writers.
+            *reason = QStringLiteral("read-raced");
+            return QString();
+        }
+        if (data.isEmpty()) {
+            // A zero-byte document is a truncated write, not `absent`: the
+            // file exists and says nothing, and must not be read as zero
+            // unread.
+            *reason = QStringLiteral("file-empty");
             return QString();
         }
         for (const char byte : data) {
@@ -1004,8 +1141,23 @@ private:
             return false;
         QJsonParseError error;
         const QJsonDocument parsed = QJsonDocument::fromJson(text.toUtf8(), &error);
-        if (error.error != QJsonParseError::NoError || !parsed.isObject()) {
-            *reason = QStringLiteral("not-a-json-object");
+        if (error.error != QJsonParseError::NoError) {
+            // A document cut short mid-object is its own state: the bytes end
+            // before the JSON does. A malformed document that ends anywhere
+            // else is refused as not-JSON. Neither is a count.
+            const bool atEnd =
+                error.error == QJsonParseError::UnterminatedObject
+                || error.error == QJsonParseError::UnterminatedArray
+                || error.error == QJsonParseError::UnterminatedString
+                || error.offset >= text.size() - 1;
+            *reason = atEnd ? QStringLiteral("truncated-document")
+                           : QStringLiteral("not-a-json-object");
+            return false;
+        }
+        if (!parsed.isObject()) {
+            // Valid JSON, wrong schema: an array or a scalar is not a badge
+            // document, and its lack of counts is not zero unread.
+            *reason = QStringLiteral("wrong-schema");
             return false;
         }
         const QVariantMap source = parsed.object().toVariantMap();
@@ -1220,10 +1372,18 @@ private:
 
     QQmlContext *m_context;
     QVariantMap m_value;
+    QVariantMap m_lastValid;
     QString m_refusal;
     bool m_published = false;
     bool m_fromHost = false;
+    bool m_haveValid = false;
+    bool m_refreshPending = false;
+    bool m_retryPending = false;
+    int m_attempt = 0;
     int m_publications = 0;
+    int m_reads = 0;
+    int m_bursts = 0;
+    int m_retries = 0;
 };
 
 // Where the host writes the badge document. The per-user runtime directory is
@@ -4173,9 +4333,10 @@ int main(int argc, char *argv[]) {
                 badgeWatcher.addPath(badgeDocumentPath);
             // An unrelated event in the same directory is not news: only a
             // document that exists, or one that has just been removed after
-            // being published, changes the badge.
+            // being published, changes the badge. Both signals for one
+            // replace are coalesced into one read by requestRefresh().
             if (present || badgePublisher.followsHost())
-                badgePublisher.refresh(badgeDocumentPath);
+                badgePublisher.requestRefresh(badgeDocumentPath);
         };
         QObject::connect(&badgeWatcher, &QFileSystemWatcher::fileChanged,
                          &badgeWatcher, reread);

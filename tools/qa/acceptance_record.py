@@ -23,6 +23,55 @@ of a run that did not happen. It is a different artifact from no record: the
 file exists, it names the SHA and guest it would have exercised, and it says
 explicitly that nothing was observed.
 
+The optional click gate
+-----------------------
+``click`` is a sixth gate and the only optional one. The five above say a run
+happened; none of them can say that one control was clicked and that the click
+produced the state the frame shows. A panel can render four plausible rows
+while the control that should have opened it was never pressed, and a
+screenshot cannot tell that apart from success. So ``click`` records one row
+per verified control:
+
+``control``      the control's name, as the driver logged it;
+``marker``       the exact log text that must follow the click, for example
+                 ``CLASSIC_OVERLAY_EVENT open overlay=settings``;
+``click_line``   1-based line where the driver recorded the click; that line
+                 must name the control;
+``marker_line``  1-based line where the marker appears; it must follow
+                 ``click_line`` and the cited line must contain the marker;
+``marker_epoch`` when the marker appeared, seconds since the Unix epoch, taken
+                 from the log line when it is stamped and otherwise from the
+                 moment the runner saw that line;
+``frame``        the frame captured after the marker;
+``log_sha256``   SHA-256 of the log those line numbers refer to.
+
+The gate's own ``evidence`` is that log, shared by every row. The verifier
+refuses a row whose marker is missing, whose marker already appears before the
+click line (a startup banner such as ``CANOPY_CLASSIC_WINDOW_READY`` is not
+evidence of a later action), whose ``marker_line`` does not contain the marker,
+whose frame is older than the marker, whose log hash does not match, and whose
+control appears in more than one row. As written in a record::
+
+    {"name": "click", "outcome": "passed", "evidence": "trunk-run.log",
+     "checks": [
+       {"control": "settings-dock",
+        "marker": "CLASSIC_OVERLAY_EVENT open overlay=settings",
+        "click_line": 76,
+        "marker_line": 77,
+        "marker_epoch": 1796454077,
+        "frame": "guest-09.png",
+        "log_sha256": "<64 hex characters>"}]}
+
+What this gate still cannot see
+-------------------------------
+It sees that a line containing the marker follows the line the driver called
+the click, and that a frame file is newer than that line. It does not see
+whether the frame shows the state the marker named, and it does not see
+whether a human was watching. A frame can postdate a marker and still show the
+wrong window, and a marker is emitted whether or not anyone is in front of it.
+A record written before this gate existed is still valid: the verifier reports
+it as ``click=not-run`` rather than assuming a pass.
+
 What is refused
 ---------------
 * a ``passed`` gate with no evidence path, or a path that does not exist or is
@@ -64,10 +113,15 @@ Usage
         --gate capture=passed:manifest.json \
         --gate bundle=passed:bundle.json \
         --not-observed "owner visual approval"
+
+    python tools/qa/acceptance_record.py --write out/record.json ... \
+        --gate click=passed:run.log \
+        --click "control=settings-dock;marker=CLASSIC_OVERLAY_EVENT open overlay=settings;click-line=76;marker-line=77;marker-epoch=1796454077;frame=guest-09.png"
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -80,12 +134,24 @@ TOOL = "tools/qa/acceptance_record.py"
 
 GATE_NAMES = ("host_doctor", "vm_preflight", "launch", "capture", "bundle")
 GATE_COUNT = len(GATE_NAMES)
+CLICK_GATE = "click"
+ALL_GATE_NAMES = GATE_NAMES + (CLICK_GATE,)
 OUTCOMES = ("passed", "failed", "not-run")
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 RESOLUTION_RE = re.compile(r"^[0-9]{3,5}x[0-9]{3,5}$")
 
 GATE_LIST = ", ".join(GATE_NAMES)
+
+_CLICK_CLI_FIELDS = {
+    "control": "control",
+    "marker": "marker",
+    "click-line": "click_line",
+    "marker-line": "marker_line",
+    "marker-epoch": "marker_epoch",
+    "frame": "frame",
+}
 
 
 class UsageError(ValueError):
@@ -99,6 +165,229 @@ class UsageError(ValueError):
 
 def _is_nonempty_string(value) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _resolve_path(base_dir, value):
+    """Resolve an evidence path the same way for the writer and the verifier."""
+    path = Path(value)
+    if not path.is_absolute():
+        path = Path(base_dir) / path
+    return path
+
+
+def _sha256_bytes(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _click_errors(gate, outcome, base_dir, window_seconds):
+    """Return every false claim in one ``click`` gate's control rows.
+
+    A ``passed`` gate is read against its own evidence log: the marker must
+    appear after the click line, the click line must name the control, the
+    cited marker line must contain the marker, the log hash must match and the
+    frame must not be older than the marker. A ``failed`` or ``not-run`` gate
+    is only shape-checked, because a gate that did not observe a click cannot
+    be asked to prove one.
+    """
+    errors = []
+
+    rows = gate.get("checks")
+    if rows is None:
+        rows = []
+    if not isinstance(rows, list):
+        return ["gate 'click' checks must be a list of control rows"]
+    if outcome == "not-run" and rows:
+        errors.append(
+            "gate 'click' claims not-run but carries %d control row(s); a"
+            " gate that did not run saw no control" % len(rows)
+        )
+    if outcome == "passed" and not rows:
+        errors.append("gate 'click' claims passed but has no verified control row")
+
+    strict = outcome == "passed"
+    lines = []
+    digest = None
+    log_mtime = None
+    evidence = gate.get("evidence")
+    if strict and _is_nonempty_string(evidence):
+        log_path = _resolve_path(base_dir, evidence.strip())
+        try:
+            raw = log_path.read_bytes()
+        except OSError as exc:
+            errors.append(
+                "gate 'click' evidence %r cannot be read: %s"
+                % (evidence, exc.strerror or exc)
+            )
+        else:
+            digest = _sha256_bytes(raw)
+            lines = raw.decode("utf-8", "replace").splitlines()
+            try:
+                log_mtime = log_path.stat().st_mtime
+            except OSError:
+                log_mtime = None
+    has_log = digest is not None
+
+    seen_controls = set()
+
+    for index, row in enumerate(rows):
+        where = "click row %d" % (index + 1)
+        if not isinstance(row, dict):
+            errors.append("%s is not an object" % where)
+            continue
+
+        control = row.get("control")
+        if not _is_nonempty_string(control):
+            errors.append("%s has no control name" % where)
+            control = None
+        else:
+            control = control.strip()
+            where = "click row %d (%s)" % (index + 1, control)
+            if control in seen_controls:
+                errors.append(
+                    "control %r appears in more than one click row; one row"
+                    " per verified control" % control
+                )
+            seen_controls.add(control)
+
+        marker = row.get("marker")
+        if not _is_nonempty_string(marker):
+            errors.append("%s has no marker" % where)
+            marker = None
+        elif "\n" in marker or "\r" in marker:
+            errors.append("%s marker must be a single line of log text" % where)
+            marker = None
+
+        click_line = row.get("click_line")
+        marker_line = row.get("marker_line")
+        marker_epoch = row.get("marker_epoch")
+        if not _is_int(click_line) or click_line < 1:
+            errors.append(
+                "%s click_line %r is not a 1-based line number"
+                % (where, click_line)
+            )
+            click_line = None
+        if not _is_int(marker_line) or marker_line < 1:
+            errors.append(
+                "%s marker_line %r is not a 1-based line number"
+                % (where, marker_line)
+            )
+            marker_line = None
+        if not _is_int(marker_epoch) or marker_epoch < 0:
+            errors.append(
+                "%s marker_epoch %r is not a non-negative integer"
+                % (where, marker_epoch)
+            )
+            marker_epoch = None
+
+        frame = row.get("frame")
+        if not _is_nonempty_string(frame):
+            errors.append("%s has no frame path" % where)
+            frame = None
+
+        claimed = row.get("log_sha256")
+        if not _is_nonempty_string(claimed) or not SHA256_RE.match(claimed.strip()):
+            errors.append(
+                "%s log_sha256 %r is not 64 hex characters" % (where, claimed)
+            )
+            claimed = None
+
+        if not (strict and has_log):
+            continue
+        # Invalid fields were replaced with None above; Pyright needs the
+        # explicit isinstance narrowing to see the same thing the runtime does.
+        if not (
+            isinstance(control, str)
+            and isinstance(marker, str)
+            and isinstance(frame, str)
+            and isinstance(click_line, int)
+            and isinstance(marker_line, int)
+            and isinstance(marker_epoch, int)
+        ):
+            continue
+
+        if click_line > len(lines):
+            errors.append(
+                "%s click_line %d is beyond the %d-line log"
+                % (where, click_line, len(lines))
+            )
+        else:
+            click_text = lines[click_line - 1]
+            if control.lower() not in click_text.lower():
+                errors.append(
+                    "%s click_line %d does not name the control: %r"
+                    % (where, click_line, click_text.strip())
+                )
+            for number in range(1, click_line):
+                if marker in lines[number - 1]:
+                    errors.append(
+                        "%s marker %r already appears at line %d, before the"
+                        " click at line %d; a marker that precedes an action"
+                        " is not evidence of that action"
+                        % (where, marker, number, click_line)
+                    )
+                    break
+
+        if marker_line > len(lines):
+            errors.append(
+                "%s marker_line %d is beyond the %d-line log"
+                % (where, marker_line, len(lines))
+            )
+        elif marker_line <= click_line:
+            errors.append(
+                "%s marker_line %d does not follow click_line %d; a marker"
+                " before the click cannot be its effect"
+                % (where, marker_line, click_line)
+            )
+        elif marker not in lines[marker_line - 1]:
+            errors.append(
+                "%s marker_line %d does not contain the marker %r: %r"
+                % (where, marker_line, marker, lines[marker_line - 1].strip())
+            )
+
+        if claimed is not None and digest is not None:
+            if claimed.strip().lower() != digest:
+                errors.append(
+                    "%s log_sha256 %s does not match the %s of the gate's"
+                    " evidence" % (where, claimed.strip(), digest)
+                )
+
+        if log_mtime is not None:
+            if marker_epoch > log_mtime:
+                errors.append(
+                    "%s marker_epoch %d is after the log's last write (%d)"
+                    % (where, marker_epoch, int(log_mtime))
+                )
+            elif (
+                _is_int(window_seconds)
+                and window_seconds > 0
+                and marker_epoch < log_mtime - window_seconds
+            ):
+                errors.append(
+                    "%s marker_epoch %d lies outside the record's %d-second"
+                    " observation window"
+                    % (where, marker_epoch, window_seconds)
+                )
+
+        frame_path = _resolve_path(base_dir, frame)
+        if not frame_path.exists():
+            errors.append("%s frame %r does not exist" % (where, frame))
+        elif not frame_path.is_file():
+            errors.append("%s frame %r is not a regular file" % (where, frame))
+        else:
+            frame_mtime = frame_path.stat().st_mtime
+            if frame_mtime < marker_epoch:
+                errors.append(
+                    "%s frame %r predates the marker: frame written at %d,"
+                    " marker at %d"
+                    % (where, frame, int(frame_mtime), marker_epoch)
+                )
+
+    return errors
+
 
 
 def validate_record(record, base_dir: str | os.PathLike[str] = "."):
@@ -197,7 +486,7 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
         errors.append("gates must be a list of gate objects")
         gates = []
 
-    counts = {name: 0 for name in GATE_NAMES}
+    counts = {name: 0 for name in ALL_GATE_NAMES}
 
     for index, gate in enumerate(gates):
         if not isinstance(gate, dict):
@@ -212,7 +501,8 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
 
         if name not in counts:
             errors.append(
-                "gate %r is not one of the five gates: %s" % (name, GATE_LIST)
+                "gate %r is not one of the five gates: %s (or the optional"
+                " 'click' gate)" % (name, GATE_LIST)
             )
         else:
             counts[name] += 1
@@ -257,6 +547,11 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
                 % name
             )
 
+        if name == CLICK_GATE:
+            errors.extend(
+                _click_errors(gate, outcome, base_dir, window)
+            )
+
     for name in GATE_NAMES:
         if counts[name] == 0:
             errors.append(
@@ -268,6 +563,12 @@ def validate_record(record, base_dir: str | os.PathLike[str] = "."):
                 "gate %r appears %d times; each gate is reported once"
                 % (name, counts[name])
             )
+
+    if counts[CLICK_GATE] > 1:
+        errors.append(
+            "gate 'click' appears %d times; each gate is reported once"
+            % counts[CLICK_GATE]
+        )
 
     return errors
 
@@ -324,13 +625,109 @@ def _portable_path(value):
     return os.fspath(value).replace("\\", "/")
 
 
+def _parse_click(raw):
+    """Parse one ``--click`` row: KEY=VALUE pairs separated by semicolons."""
+    spec = (
+        "control=NAME;marker=TEXT;click-line=N;marker-line=N;"
+        "marker-epoch=SECONDS;frame=PATH"
+    )
+    if not _is_nonempty_string(raw):
+        raise UsageError("invalid --click %r; expected %s" % (raw, spec))
+
+    row = {}
+    for part in raw.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        key, separator, value = part.partition("=")
+        if not separator:
+            raise UsageError(
+                "invalid --click %r; %r is not KEY=VALUE" % (raw, part)
+            )
+        key = key.strip().lower().replace("_", "-")
+        field = _CLICK_CLI_FIELDS.get(key)
+        if field is None:
+            raise UsageError(
+                "invalid --click %r; unknown field %r (expected control,"
+                " marker, click-line, marker-line, marker-epoch, frame)"
+                % (raw, key)
+            )
+        if field in row:
+            raise UsageError(
+                "invalid --click %r; %s is given twice" % (raw, key)
+            )
+        value = value.strip()
+        if field in ("click_line", "marker_line", "marker_epoch"):
+            if not value.isdigit():
+                raise UsageError(
+                    "invalid --click %r; %s %r is not a non-negative integer"
+                    % (raw, key, value)
+                )
+            row[field] = int(value)
+        else:
+            row[field] = value
+
+    missing = [key for key, field in _CLICK_CLI_FIELDS.items() if field not in row]
+    if missing:
+        raise UsageError(
+            "invalid --click %r; missing %s" % (raw, ", ".join(sorted(missing)))
+        )
+    return row
+
+
+def _fill_click_hashes(record, base_dir):
+    """Attach the evidence log's SHA-256 to click rows that do not state one.
+
+    The writer hashes the log instead of trusting a typed-in digest, but an
+    explicit ``log_sha256`` is left untouched so a wrong one is refused rather
+    than silently corrected.
+    """
+    gates = record.get("gates")
+    if not isinstance(gates, list):
+        return
+    for gate in gates:
+        if not isinstance(gate, dict) or gate.get("name") != CLICK_GATE:
+            continue
+        rows = gate.get("checks")
+        evidence = gate.get("evidence")
+        if not isinstance(rows, list) or not _is_nonempty_string(evidence):
+            continue
+        try:
+            digest = _sha256_bytes(_resolve_path(base_dir, evidence).read_bytes())
+        except OSError:
+            continue
+        for row in rows:
+            if isinstance(row, dict) and not _is_nonempty_string(row.get("log_sha256")):
+                row["log_sha256"] = digest
+
+
 def build_record(args):
     gates = [_parse_gate(raw) for raw in (args.gate or [])]
-    order = {name: index for index, name in enumerate(GATE_NAMES)}
+    rows = [_parse_click(raw) for raw in (args.click or [])]
+
+    order = {name: index for index, name in enumerate(ALL_GATE_NAMES)}
     gates.sort(key=lambda gate: order.get(gate["name"], len(order)))
 
     for gate in gates:
         gate["evidence"] = _portable_path(gate["evidence"])
+
+    if rows:
+        click_gate = next(
+            (gate for gate in gates if gate["name"] == CLICK_GATE), None
+        )
+        if click_gate is None:
+            raise UsageError(
+                "--click rows need --gate click=passed:LOGFILE naming the log"
+                " their line numbers refer to"
+            )
+        if click_gate["outcome"] != "passed":
+            raise UsageError(
+                "--click rows need the click gate to be passed, not %r"
+                % click_gate["outcome"]
+            )
+        if click_gate["evidence"] is None:
+            raise UsageError("--click rows need the click gate to name its log")
+        click_gate["checks"] = rows
 
     return {
         "schema": SCHEMA,
@@ -350,6 +747,7 @@ def build_record(args):
 def write_record(path, record, *, force=False):
     """Validate then atomically write *record*. Returns a process exit code."""
     path = Path(path)
+    _fill_click_hashes(record, path.parent)
     errors = validate_record(record, path.parent)
     if errors:
         for error in errors:
@@ -394,11 +792,22 @@ def _summary(record):
     passed = sum(1 for gate in gates if gate.get("outcome") == "passed")
     failed = sum(1 for gate in gates if gate.get("outcome") == "failed")
     not_run = sum(1 for gate in gates if gate.get("outcome") == "not-run")
-    return "gates=%d passed=%d failed=%d not-run=%d" % (
+    click_outcome = "not-run"
+    controls = 0
+    for gate in gates:
+        if isinstance(gate, dict) and gate.get("name") == CLICK_GATE:
+            if gate.get("outcome") in OUTCOMES:
+                click_outcome = gate["outcome"]
+            rows = gate.get("checks")
+            if isinstance(rows, list):
+                controls = len(rows)
+    return "gates=%d passed=%d failed=%d not-run=%d click=%s controls=%d" % (
         len(gates),
         passed,
         failed,
         not_run,
+        click_outcome,
+        controls,
     )
 
 
@@ -409,6 +818,10 @@ def _verify(path):
         return 2
 
     base_dir = Path(path).parent
+    if not isinstance(record, dict):
+        print("INVALID record must be a JSON object", file=sys.stderr)
+        print("record refused: 1 invalid claim(s)", file=sys.stderr)
+        return 1
     errors = validate_record(record, base_dir)
     if errors:
         for item in errors:
@@ -420,11 +833,23 @@ def _verify(path):
         return 1
 
     print("OK record=%s %s" % (path, _summary(record)))
-    outcomes = [gate.get("outcome") for gate in record.get("gates", [])]
+    outcomes = [
+        gate.get("outcome")
+        for gate in record.get("gates", [])
+        if isinstance(gate, dict)
+    ]
     if outcomes and all(outcome == "not-run" for outcome in outcomes):
         print(
             "NOTE all five gates are not-run: this record documents a run"
             " that did not happen"
+        )
+    if not any(
+        isinstance(gate, dict) and gate.get("name") == CLICK_GATE
+        for gate in record.get("gates", [])
+    ):
+        print(
+            "NOTE no click gate: no control is evidenced as clicked"
+            " (click=not-run)"
         )
     return 0
 
@@ -472,8 +897,20 @@ def _parser():
         default=[],
         metavar="NAME=OUTCOME[:EVIDENCE]",
         help=(
-            "report one of the five gates; OUTCOME is passed, failed or"
-            " not-run; repeat once per gate"
+            "report one of the five gates, or the optional click gate;"
+            " OUTCOME is passed, failed or not-run; repeat once per gate"
+        ),
+    )
+    parser.add_argument(
+        "--click",
+        action="append",
+        default=[],
+        metavar="KEYS",
+        help=(
+            "add one verified control row to the click gate:"
+            " control=NAME;marker=TEXT;click-line=N;marker-line=N;"
+            "marker-epoch=SECONDS;frame=PATH (requires"
+            " --gate click=passed:LOGFILE)"
         ),
     )
     parser.add_argument(

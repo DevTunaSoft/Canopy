@@ -31,8 +31,20 @@ fails if any of them grows and fails on any file that is not in it. The table
 may only shrink -- normalise a file, delete its row, and the gate tightens.
 ``.sh`` is never debt: scripts are zero-tolerance because they are the kind a
 guest actually executes.
+
+Converting a file to LF changes its bytes, so the conversion itself is audited
+too. ``CONVERTED_FROM_CRLF`` pins, for every file this branch normalised, the
+old CRLF line count and the SHA-256 of the pre-conversion blob; the real-tree
+test re-inserts CR before every LF and requires that digest back, which proves
+the commit removed carriage returns and nothing else. ``PINNED_CRLF_EVIDENCE``
+names the files that must *not* be converted because another tracked file
+records their digest -- the raw soak evidence a test re-hashes, the
+``SHA256SUMS`` bundles and the digests quoted in review docs. Converting those
+would leave a digest that no longer describes the artifact it pins.
 """
+import hashlib
 import posixpath
+import re
 import shutil
 import subprocess
 import tempfile
@@ -65,8 +77,13 @@ ALLOWLIST: tuple = ()
 #: Pre-gate debt, not permission: a row may only be deleted, and a file may
 #: only lose CRLF lines. ``tools/qa/guest_launch.sh`` is deliberately absent --
 #: it is ``.sh`` and .sh is zero-tolerance (PR #957 normalises it).
+#:
+#: Most of what is left is *frozen* evidence: another tracked file records the
+#: SHA-256 of these exact bytes (see ``PINNED_CRLF_EVIDENCE`` below). Rewriting
+#: one would leave a committed digest that no longer describes the artifact it
+#: claims to pin -- a silent lie about what came off the guest -- so the bytes
+#: stay and the row stays. Only files nothing else hashes may be converted.
 LEGACY_CRLF_DEBT = {
-    "docs/ROADMAP.md": 121,
     "docs/evidence/classic-remaining-dock-launch-b3d2552/sha256.txt": 15,
     "prototype/classic/SettingsPanel.qml": 859,
     "prototype/classic/main.cpp": 5477,
@@ -74,13 +91,11 @@ LEGACY_CRLF_DEBT = {
     "scratch/native_a11y/native_a11y_verification.json": 445,
     "scratch/native_build_baseline/HOST_COMMANDS.json": 102,
     "scratch/native_build_baseline/SMOKE_RESULT.json": 66,
-    "scratch/native_dev_artifact/DEV_ARTIFACT.json": 85,
     "scratch/native_display/blocker_vbox_guestprops.txt": 7,
     "scratch/native_display/blocker_vbox_runningvms.txt": 1,
     "scratch/native_display/probe_result.json": 428,
     "scratch/native_display/probe_result_RED_base.json": 288,
     "scratch/native_dock_geometry/measurements/geometry.json": 346,
-    "scratch/native_host_events/evidence.json": 56,
     "scratch/native_launcher/plasma_launch_evidence.json": 374,
     "scratch/native_launcher/synthetic_verify_report.json": 11,
     "scratch/native_multimonitor/fixtures.json": 906,
@@ -98,6 +113,83 @@ LEGACY_CRLF_DEBT = {
     "scratch/native_suspend/evidence/runtime_verdicts.json": 104,
     "scratch/native_tasks_model/evidence/runtime_report.json": 254,
     "scratch/pr749_incident/vm/vbox_correlation.txt": 13,
+}
+
+#: Files this change converted from CRLF to LF, path -> (CRLF lines removed,
+#: SHA-256 of the blob as committed before the conversion). The rows are not a
+#: claim in a commit message: the real-tree test below re-derives them on every
+#: run. The committed blob must carry no CR, its line count must equal the
+#: pinned number, and re-inserting CR before every LF must reproduce the
+#: pre-conversion digest byte for byte. That is the whole proof -- the only
+#: difference between the two blobs is the removed carriage returns.
+CONVERTED_FROM_CRLF = {
+    "docs/ROADMAP.md": (
+        121, "a14596fd126d89122168fcd000750da6e69d6e23dffbfe7e658522574bb13b18"),
+    "scratch/native_dev_artifact/DEV_ARTIFACT.json": (
+        85, "99bf978efa77dbae8d80bf5a40d2e950c082691d2db3e1c0dc13c604b018803b"),
+    "scratch/native_host_events/evidence.json": (
+        56, "1a59f1b5783fd0b72af5f9a3c4ab1c4bfcca3f0606c1a095c700b6a7f76d501f"),
+}
+
+#: CRLF files this change deliberately left alone because a tracked file pins
+#: their bytes: path -> the file that records the digest. Converting one would
+#: invalidate that pin, and the pin is the evidence's provenance, so a stale
+#: digest is worse than the CRLF. ``tests/test_native_soak_remediation.py``
+#: re-hashes every name in ``scratch/native_stability/raw/SHA256SUMS.txt``, so
+#: those four are the sharpest case: a conversion there is a red test.
+PINNED_CRLF_EVIDENCE = {
+    "scratch/lacos_atomic_updates/evidence/fixture_gate_stdout.txt":
+        "scratch/lacos_atomic_updates/SHA256SUMS.txt",
+    "scratch/native_a11y/native_a11y_verification.json":
+        "docs/NATIVE_ACCESSIBILITY.md",
+    "scratch/native_build_baseline/HOST_COMMANDS.json":
+        "scratch/native_build_baseline/SHA256SUMS",
+    "scratch/native_build_baseline/SMOKE_RESULT.json":
+        "scratch/native_build_baseline/SHA256SUMS",
+    "scratch/native_display/blocker_vbox_guestprops.txt":
+        "scratch/native_display/SHA256SUMS.txt",
+    "scratch/native_display/blocker_vbox_runningvms.txt":
+        "scratch/native_display/SHA256SUMS.txt",
+    "scratch/native_display/probe_result.json":
+        "scratch/native_display/SHA256SUMS.txt",
+    "scratch/native_display/probe_result_RED_base.json":
+        "scratch/native_display/SHA256SUMS.txt",
+    "scratch/native_dock_geometry/measurements/geometry.json":
+        "scratch/native_dock_geometry/SHA256SUMS",
+    "scratch/native_launcher/plasma_launch_evidence.json":
+        "scratch/native_launcher/SHA256SUMS.sha256",
+    "scratch/native_launcher/synthetic_verify_report.json":
+        "scratch/native_launcher/SHA256SUMS.sha256",
+    "scratch/native_multimonitor/fixtures.json":
+        "scratch/native_multimonitor/SHA256SUMS.txt",
+    "scratch/native_notifications/evidence/m3_evidence.json":
+        "scratch/native_notifications/evidence/SHA256SUMS.txt",
+    "scratch/native_perf/raw/canopy_idle.json":
+        "scratch/native_perf/SHA256SUMS.txt",
+    "scratch/native_perf/raw/stock_idle.json":
+        "scratch/native_perf/SHA256SUMS.txt",
+    "scratch/native_quick_controls/evidence/runtime_verdicts.json":
+        "scratch/native_quick_controls/evidence/SHA256SUMS",
+    "scratch/native_stability/raw/pilot.json":
+        "scratch/native_stability/raw/SHA256SUMS.txt",
+    "scratch/native_stability/raw/pilot2.json":
+        "scratch/native_stability/raw/SHA256SUMS.txt",
+    "scratch/native_stability/raw/report_stdout.txt":
+        "scratch/native_stability/raw/SHA256SUMS.txt",
+    "scratch/native_stability/raw/soak.json":
+        "scratch/native_stability/raw/SHA256SUMS.txt",
+    "scratch/native_stability/raw/soak_remediated.json":
+        "scratch/native_stability/raw/SOAK_REMEDIATED_SHA256SUMS.txt",
+    "scratch/native_suspend/evidence/after_observe.txt":
+        "scratch/native_suspend/evidence/SHA256SUMS.txt",
+    "scratch/native_suspend/evidence/before_observe.txt":
+        "scratch/native_suspend/evidence/SHA256SUMS.txt",
+    "scratch/native_suspend/evidence/runtime_verdicts.json":
+        "scratch/native_suspend/evidence/SHA256SUMS.txt",
+    "scratch/native_tasks_model/evidence/runtime_report.json":
+        "scratch/native_tasks_model/evidence/SHA256SUMS",
+    "scratch/pr749_incident/vm/vbox_correlation.txt":
+        "scratch/native_stability/raw/soak_remediated.json",
 }
 
 #: Text kinds present in the tree with no eol=lf rule, audited at this branch
@@ -659,6 +751,75 @@ class RealTreeContractTests(unittest.TestCase):
             data = read_index_blobs(ROOT, [path])[path]
             self.assertTrue(data.startswith(UTF8_BOM))
             self.assertNotIn(b"\r\n", data, path)
+
+    def test_converted_files_are_byte_identical_modulo_crlf(self):
+        """Re-prove every conversion: only the CRs in front of LF went away."""
+        for path, (crlf_lines, before) in CONVERTED_FROM_CRLF.items():
+            with self.subTest(path=path):
+                blob = read_index_blobs(ROOT, [path])[path]
+                self.assertNotIn(b"\r", blob, f"{path}: a CR survived the conversion")
+                self.assertEqual(blob.count(b"\n"), crlf_lines,
+                                 f"{path}: the line count changed")
+                recovered = blob.replace(b"\n", b"\r\n")
+                self.assertEqual(
+                    hashlib.sha256(recovered).hexdigest(), before,
+                    f"{path}: re-inserting CR does not reproduce the pre-conversion "
+                    "bytes, so the commit changed more than the line endings")
+                self.assertEqual(len(recovered) - len(blob), crlf_lines,
+                                 f"{path}: the byte delta is not one CR per line")
+
+    def test_converted_files_are_retired_from_the_ledger(self):
+        violations = {v.path for v in self.result.violations}
+        for path, (crlf_lines, _) in CONVERTED_FROM_CRLF.items():
+            with self.subTest(path=path):
+                self.assertGreater(crlf_lines, 0)
+                self.assertIn(suffix_of(path), TEXT_KINDS)
+                self.assertNotIn(path, LEGACY_CRLF_DEBT)
+                self.assertNotIn(path, violations)
+
+    def test_converted_files_are_not_pinned_elsewhere(self):
+        """Nothing else in the tree records their CRLF bytes or wants CRLF."""
+        text = {p: b for p, b in read_index_blobs(
+            ROOT, [p for p in self.result.tracked if suffix_of(p) in TEXT_KINDS]
+        ).items()}
+        for path, (_, before) in CONVERTED_FROM_CRLF.items():
+            with self.subTest(path=path):
+                references = [
+                    p for p, blob in text.items()
+                    if path.encode() in blob
+                    and p not in (path, "tests/test_c100_line_endings.py")
+                ]
+                self.assertEqual(
+                    [p for p in references if before.encode() in text[p]], [],
+                    f"{path}: a tracked file pins the pre-conversion bytes; update "
+                    "the pin before converting")
+                offenders = [
+                    f"{p}: {line.strip()}"
+                    for p in references
+                    for line in text[p].decode("utf-8", "replace").splitlines()
+                    if path in line and re.search(r"crlf|\\r\\n", line, re.IGNORECASE)
+                ]
+                self.assertEqual(
+                    offenders, [],
+                    f"{path}: another file expects CRLF from it: {offenders}")
+
+    def test_pinned_evidence_rows_still_hold_their_pin(self):
+        """A skip reason is a fact about the tree, so it is re-checked."""
+        wanted = sorted(set(PINNED_CRLF_EVIDENCE.values()))
+        pins = read_index_blobs(ROOT, wanted)
+        violations = {v.path for v in self.result.violations}
+        hashes = {p: hashlib.sha256(b).hexdigest()
+                  for p, b in read_index_blobs(ROOT, list(PINNED_CRLF_EVIDENCE)).items()}
+        for path, pin in PINNED_CRLF_EVIDENCE.items():
+            with self.subTest(path=path, pin=pin):
+                self.assertIn(path, LEGACY_CRLF_DEBT,
+                              "a pinned file stays a ledger row, not a conversion")
+                self.assertIn(path, violations, f"{path} is already LF; drop the row")
+                self.assertNotIn(path, CONVERTED_FROM_CRLF)
+                self.assertIn(
+                    hashes[path], pins[pin].decode("utf-8", "replace"),
+                    f"{pin} no longer records the digest of {path}, so the reason "
+                    "to leave the CRLF alone is stale")
 
 
 if __name__ == "__main__":

@@ -383,14 +383,23 @@ FocusScope {
     }
 
     function openCenter() {
+        if (opened)
+            return
         notificationCenter.claimOverlayFocus()
         notificationCenter.reload()
     }
     function closeCenter() {
         return notificationCenter.closeTopmostOverlay()
     }
-    function dismissCenter() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissCenter(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
+        overlayStackEvent("close", overlayId, reason)
         notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
@@ -402,12 +411,19 @@ FocusScope {
 
     // ---- Explicit overlay focus stack ------------------------------------
     // Escape precedence, topmost first: menu, launcher, quick controls,
-    // settings, notifications. One owner is held by one shared stack
-    // object, so focus is decided by this state, never by z-order.
+    // settings, notifications. The order is declared exactly once, in
+    // main.cpp (classicOverlayOrder()); this file derives its rank from the
+    // number the host injects as overlayPriority and never declares a z value
+    // or a second rank of its own. 1000 is the fail-closed sentinel: an
+    // overlay the host did not register in the order can never be topmost.
     readonly property string overlayId: "notifications"
-    readonly property int escapePrecedence: 5
+    property int overlayPriority: 1000
+    readonly property int escapePrecedence: overlayPriority
     property Item previousFocusItem: null
     property bool siblingWatchConnected: false
+
+    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
+    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -503,6 +519,51 @@ FocusScope {
         })
     }
 
+    function overlayItem(id) {
+        if (id === "launcher")
+            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
+        if (id === "quick_controls")
+            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (id === "settings")
+            return findOverlayItem(overlayHost(), "canopySettingsPanel")
+        if (id === "notifications")
+            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
+        return null
+    }
+
+    // The dock tile that receives focus after an overlay closes. A tile is a
+    // Button, so the handoff is visible as its focus ring, not only as a log
+    // line. Returns null when the dock is absent.
+    function dockContains(item) {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        while (item && dock) {
+            if (item === dock)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+
+    function dockTile() {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        if (!dock)
+            return null
+        function firstTile(item) {
+            if (!item)
+                return null
+            if (item.objectName === "canopyDockTile")
+                return item
+            var children = item.children || []
+            for (var i = 0; i < children.length; ++i) {
+                var found = firstTile(children[i])
+                if (found)
+                    return found
+            }
+            return null
+        }
+        return firstTile(dock)
+    }
+
     function collectFocusTargets(item, out) {
         if (!item)
             return out
@@ -568,9 +629,11 @@ FocusScope {
             stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
+        // Capture the opener before taking focus, so the handoff has a target.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
+        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
     }
 
@@ -581,13 +644,39 @@ FocusScope {
             delete stack.meta[overlayId]
             if (stack.owner === overlayId) {
                 stack.owner = ""
-                stack.priority = 99
+                stack.priority = 1000
             }
         }
+        // Documented chain, one observable event per step: the overlay
+        // beneath, then the dock tile (a Button, so the step is visible),
+        // then no move at all. Focus never lands on the window root, because
+        // that is the same as landing nowhere.
+        var beneath = topmostOverlay()
+        if (beneath !== "") {
+            var item = overlayItem(beneath)
+            if (item) {
+                item.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, beneath)
+                return
+            }
+        }
+        // Prefer the dock tile the user came from; otherwise the first tile.
         if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true)
+                && previousFocusItem.enabled === true
+                && dockContains(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+            previousFocusItem = null
+            return
+        }
         previousFocusItem = null
+        var dock = dockTile()
+        if (dock) {
+            dock.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+        } else {
+            overlayStackEvent("focus", overlayId, "none")
+        }
     }
 
     function topmostOverlay() {
@@ -623,7 +712,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         if (top === "quick_controls") {
@@ -639,7 +728,7 @@ FocusScope {
             return true
         }
         if (notificationCenter.opened) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         return false

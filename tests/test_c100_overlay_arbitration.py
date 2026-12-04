@@ -21,7 +21,12 @@ R2  LAST-CLAIMANT OWNER.  ``stack.owner`` is one string, written by the last
     ``topmostOverlay()`` scans ``stack.meta`` for the lowest priority and
     never reads ``owner``.  The two agree only because peer-close leaves at
     most one meta entry; if two entries ever coexist, ``owner`` is the last
-    opener while ``topmostOverlay()`` is the highest-ranked one.
+    opener while ``topmostOverlay()`` is the highest-ranked one.  Two more
+    second authorities survive: ``Main.qml`` still creates the launcher at
+    ``z: 20`` and the notification centre at ``z: 101`` (the notification
+    centre is above the launcher at creation, the reverse of the order), and
+    the launcher/notification files ignore the injected ``overlayPriority``
+    in favour of literal ranks 2 and 5.
 
 R3  DOWNWARD, THEN DOCK, THEN ROOT.  Closing the top overlay gives focus to
     the overlay beneath, else the dock tile the user came from, else the
@@ -633,6 +638,73 @@ class Rule2OwnerTests(ArbitrationSource):
              for name, contract in self.contracts.items()},
             {"launcher": 99, "quick_controls": 1000,
              "settings": 1000, "notifications": 99})
+
+    def test_rule2_main_qml_creation_z_disagrees_with_the_one_order(self):
+        """At QML creation the notification centre is above the launcher.
+
+        Main.qml:289-292 creates LauncherOverlay at ``z: 20`` and
+        Main.qml:305-308 creates NotificationCenter at ``z: 101``.  The one
+        order derives 103 for the launcher and 100 for notifications, so the
+        two sources disagree until main.cpp:3076-3116 overwrites every item
+        and exits on failure (main.cpp:4001-4006).  This is why a QML-only
+        scene is not evidence of the shipped order.
+        """
+        qml = normalized(read("Main.qml"))
+        launcher = re.search(r"LauncherOverlay\s*\{[^}]*?\bz:\s*(\d+)",
+                             qml, re.S)
+        notifications = re.search(
+            r"NotificationCenter\s*\{[^}]*?\bz:\s*(\d+)", qml, re.S)
+        self.assertIsNotNone(launcher, "Main.qml:292")
+        self.assertIsNotNone(notifications, "Main.qml:308")
+        assert launcher is not None and notifications is not None
+        launcher_z = int(launcher.group(1))
+        notifications_z = int(notifications.group(1))
+        derived = {
+            name: 100 + (len(self.order) - self.order.index(name) - 1)
+            for name in self.ids
+        }
+        self.assertEqual(launcher_z, 20)
+        self.assertEqual(notifications_z, 101)
+        self.assertNotEqual(launcher_z, derived["launcher"])
+        self.assertNotEqual(notifications_z, derived["notifications"])
+        # At creation the QML order is notification above launcher; the one
+        # order is launcher above notification.
+        self.assertGreater(notifications_z, launcher_z)
+        self.assertGreater(derived["launcher"], derived["notifications"])
+        self.assertIn('item->setZ(z)', self.main)
+        self.assertIn('item->setProperty("overlayPriority", rank)', self.main)
+        self.assertIn("CLASSIC_OVERLAY_ORDER_FAIL", self.main)
+
+    def test_rule2_legacy_pair_ignores_the_injected_priority(self):
+        """The host injects a rank into all four; two files ignore it.
+
+        main.cpp:3103 writes ``overlayPriority`` for every scene entry.
+        QuickControlsOverlay.qml:607-608 and SettingsPanel.qml:267-268 read
+        it.  LauncherOverlay.qml:204 and NotificationCenter.qml:408 keep a
+        literal ``escapePrecedence`` and never mention ``overlayPriority``,
+        a second authority that agrees today only because the literals match
+        the current order.
+        """
+        self.assertIn('item->setProperty("overlayPriority", rank)', self.main)
+        for name in ("quick_controls", "settings"):
+            contract = self.contracts[name]
+            with self.subTest(overlay=name):
+                self.assertIn("escapePrecedence: overlayPriority",
+                              contract.code)
+                self.assertIn("property int overlayPriority: 1000",
+                              contract.code)
+        for name in ("launcher", "notifications"):
+            contract = self.contracts[name]
+            with self.subTest(overlay=name):
+                self.assertEqual(contract.code.count("overlayPriority"), 0)
+                match = re.search(
+                    r"readonly property int escapePrecedence: (\d+)",
+                    contract.code)
+                self.assertIsNotNone(
+                    match, contract.where("readonly property int "
+                                          "escapePrecedence"))
+                assert match is not None
+                self.assertEqual(int(match.group(1)), contract.rank)
 
     def test_rule2_one_visible_overlay_is_the_focus_binding(self):
         """``visible: opened`` and ``focus: opened`` in all four roots.

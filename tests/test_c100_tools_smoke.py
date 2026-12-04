@@ -12,7 +12,9 @@ This module is the check, and it is deliberately cheap:
   ``compile(source, path, "exec")`` -- never imported, never executed, so no
   side effect and no missing optional dependency can fail it;
 * every git-tracked ``.sh`` under ``tools/`` is parsed with ``bash -n`` --
-  never run;
+  never run.  A CRLF script is rejected outright: GNU bash (the Linux target)
+  cannot parse one, while MSYS bash quietly accepts it, so relying on the
+  host's bash would make the gate pass on Windows and fail in CI;
 * a Python tool is *guarded* when it has a top-level
   ``if __name__ == "__main__":`` block, and *imported* when a test module
   imports it.  A tool with neither is dead weight: nobody calls it and
@@ -178,7 +180,24 @@ def has_main_guard(source):
 
 
 def shell_parses(path):
-    """Return ``(True, "")`` when ``bash -n`` accepts the script."""
+    """Return ``(True, "")`` when GNU bash can parse the script.
+
+    ``bash -n`` runs on the bytes as committed and the script is never
+    executed.  A CRLF script is rejected outright: MSYS bash tolerates CRLF
+    and GNU bash does not, so without this check the gate would pass on a
+    Windows host and fail in Linux CI -- and the script would die on the
+    Linux guest it was written for with ``syntax error near unexpected token
+    `$'{\\r'``.
+    """
+    try:
+        raw = Path(path).read_bytes()
+    except OSError as error:
+        return False, f"unreadable: {error}"
+    if b"\r\n" in raw:
+        return False, (
+            "CRLF line endings: GNU bash cannot parse this script "
+            "(commit it with LF)"
+        )
     completed = subprocess.run(
         ["bash", "-n", Path(path).as_posix()],
         capture_output=True,
@@ -499,6 +518,12 @@ def _write(path, text):
     return path
 
 
+def _write_bytes(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
 class _FixtureTree(unittest.TestCase):
     """Temporary tree with the same ``tools/`` shape discovery expects."""
 
@@ -588,6 +613,29 @@ class ShellToolParsingTests(_FixtureTree):
         report = build_report(self.root, tracked=self.track("tools/never_run.sh"))
         self.assertEqual(report.shell_checked, 1)
         self.assertFalse(marker.exists(), "bash -n must not execute the script")
+
+    def test_crlf_shell_tool_is_rejected(self):
+        # MSYS bash tolerates CRLF and GNU bash does not; the gate must not
+        # depend on which host runs it, and the script would fail on the
+        # Linux target anyway.
+        _write_bytes(
+            self.root / "tools/crlf.sh", GOOD_SHELL.replace("\n", "\r\n").encode()
+        )
+        report = build_report(self.root, tracked=self.track("tools/crlf.sh"))
+        self.assertEqual(report.shell_checked, 0)
+        self.assertEqual(len(report.shell_failures), 1)
+        self.assertIn("CRLF", report.shell_failures[0][1])
+
+    def test_crlf_python_tool_still_compiles(self):
+        # Python accepts CRLF, so only the shell check rejects it.
+        _write_bytes(
+            self.root / "tools/crlf_tool.py",
+            GOOD_TOOL.replace("\n", "\r\n").encode(),
+        )
+        report = build_report(self.root, tracked=self.track("tools/crlf_tool.py"))
+        self.assertEqual(report.compiled, 1)
+        self.assertEqual(report.guarded, 1)
+        self.assertEqual(report.failures, ())
 
 
 class DiscoveryTests(_FixtureTree):
@@ -770,8 +818,14 @@ class RealTreeTests(unittest.TestCase):
         self.assertGreaterEqual(
             self.report.discovered_shell, 9, "shell tool discovery regressed"
         )
-        self.assertEqual(self.report.compiled, self.report.discovered_python)
-        self.assertEqual(self.report.shell_checked, self.report.discovered_shell)
+        self.assertEqual(
+            self.report.compiled + len(self.report.python_failures),
+            self.report.discovered_python,
+        )
+        self.assertEqual(
+            self.report.shell_checked + len(self.report.shell_failures),
+            self.report.discovered_shell,
+        )
 
     def test_real_tree_counts_are_internally_consistent(self):
         report = self.report

@@ -59,7 +59,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
-        "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
+        "7342df169c3d9e30ba8df4c7b89586bc1090aea241508c226c3d105a1866ed9d",  # integrator refresh, old c9f98b14...
     # Refreshed with the launcher grid fix: the launcher now positions tiles
     # from one fixed column count and the notification caption yields to the
     # single disclosure line. No colour, font, asset or dock input changed.

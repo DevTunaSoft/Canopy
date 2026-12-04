@@ -22,10 +22,14 @@ Contract (every domain is independent and optional):
     ``/sys/class/power_supply/*/capacity`` and ``status``, only when a battery
     device exists. No battery is reported as unavailable, not as 0%.
 ``session``
-    ``$XDG_SESSION_TYPE`` and ``$XDG_CURRENT_DESKTOP`` from a mapping the
-    caller supplies, plus a lock fact only when the caller declares a lock
-    signal file; no cheap lock signal exists in stdlib without spawning a
-    process.
+    ``XDG_SESSION_TYPE``, ``XDG_CURRENT_DESKTOP`` and ``XDG_SEAT`` from a
+    mapping the caller supplies, plus remote/local scope from the presence of
+    the SSH variables against ``DISPLAY``/``WAYLAND_DISPLAY`` (their values are
+    never returned) and a lock fact only when the caller declares a lock
+    signal file. ``SESSION_ENV_KEYS`` is the complete set of eight variables
+    this domain may read; nothing else is looked at. No portable, non-privileged
+    lock file exists, so ``lock_signal=None`` reports ``no-lock-signal`` and the
+    sentence says the lock state is unknown instead of guessing.
 
 Each reading is either ``available`` with a frozen value object, or
 ``unavailable`` with a closed-vocabulary reason token (at most 24 ASCII
@@ -46,7 +50,13 @@ What this module does NOT do:
   supply a fixed mapping.
 - It does not read or return credentials, keys, SSIDs, MAC addresses, IP
   addresses, process lists, user names or file contents beyond the declared
-  paths.
+  paths. The session domain never scans ``/proc`` or ``/run`` and never reads
+  another user's runtime directory: the only session file it may open is the
+  caller-declared lock signal, and the only environment keys it may look up
+  are :data:`SESSION_ENV_KEYS`.
+- It does not guess a lock state. No portable, non-privileged lock file exists,
+  so with ``lock_signal=None`` the answer is ``no-lock-signal`` and
+  :func:`describe_session` says the lock state is unknown.
 - It does not decide what the UI shows, grant a control action, or claim
   NetworkManager/PulseAudio/UPower/Plasma acceptance. A caller maps available
   values onto the existing quick-controls vocabulary; unavailable domains keep
@@ -76,8 +86,10 @@ __all__ = [
     "DEFAULT_PATHS",
     "DOMAINS",
     "MAX_JSON_BYTES",
+    "MAX_SESSION_VALUE_BYTES",
     "REASONS",
     "SCHEMA",
+    "SESSION_ENV_KEYS",
     "UNAVAILABLE",
     "AudioValue",
     "DomainReading",
@@ -87,6 +99,7 @@ __all__ = [
     "NetworkValue",
     "PowerValue",
     "SessionValue",
+    "describe_session",
     "probe",
 ]
 
@@ -115,9 +128,20 @@ REASONS = frozenset({
     "no-default-sink",
     "no-lock-signal",
     "session-unset",
+    # Session-domain gaps are named per failed value, never left blank: an
+    # absent variable, an over-bound value, a control character and a
+    # non-ASCII value are distinct, bounded tokens.
+    "seat-unset",
+    "scope-unset",
+    "value-too-long",
+    "control-characters",
+    "non-ascii",
 })
 MAX_REASON_BYTES = 24
-MAX_NOTES = 4
+# A session reading has at most five sub-facts (type, desktop, seat, scope,
+# lock); the cap still leaves room for every distinct note without dropping a
+# named reason.
+MAX_NOTES = 12
 
 # Every read has an absolute cap; a growing file cannot exceed it because the
 # read loop asks for at most one byte past the cap.
@@ -130,7 +154,23 @@ MAX_CAPACITY_BYTES = 16
 MAX_STATUS_BYTES = 32
 MAX_SINK_BYTES = 256
 MAX_LOCK_BYTES = 32
-MAX_ENV_BYTES = 64
+# Every session value read from the supplied environment is capped at 64 bytes,
+# and exactly these eight variables are the only environment keys this module
+# may look at. Nothing is read from another user's runtime directory.
+MAX_SESSION_VALUE_BYTES = 64
+MAX_ENV_BYTES = MAX_SESSION_VALUE_BYTES
+SESSION_ENV_KEYS = (
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SEAT",
+    "SSH_CONNECTION",
+    "SSH_CLIENT",
+    "SSH_TTY",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+)
+if len(SESSION_ENV_KEYS) != 8 or len(set(SESSION_ENV_KEYS)) != 8:
+    raise RuntimeError("session environment allowlist changed")  # pragma: no cover
 MAX_DIR_ENTRIES = 64
 MAX_NET_INTERFACES = 32
 MAX_POWER_DEVICES = 8
@@ -146,6 +186,7 @@ _INTERFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 _DEVICE = re.compile(r"[A-Za-z0-9_.:-]{1,32}\Z")
 _SINK = re.compile(r"[A-Za-z0-9_.:-]{1,96}\Z")
 _DESKTOP = re.compile(r"[A-Za-z0-9_.-]{1,32}\Z")
+_SEAT = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 _CARD = re.compile(r"^\s*([0-9]{1,3})\s+\[([^\[\]]{1,64})\]\s*:")
 _HEX32 = re.compile(r"[0-9A-Fa-f]{8}\Z")
 
@@ -266,10 +307,19 @@ class PowerValue:
 
 @dataclass(frozen=True)
 class SessionValue:
-    """Session type and desktop; ``locked`` only with a declared signal."""
+    """Session type, seat and scope; ``locked`` only with a declared signal.
+
+    ``remote`` is tri-state on purpose: ``True`` is remote over SSH, ``False``
+    is local with a display, and ``None`` means the bounded sources disagree
+    with nothing, so no claim is made. ``detail`` is the bounded, printable
+    string a row can show beside the type token; it never carries an
+    environment value that was rejected.
+    """
 
     session_type: str
-    desktop: str
+    desktop: str = ""
+    seat: str = ""
+    remote: Optional[bool] = None
     locked: Optional[bool] = None
 
     def __post_init__(self):
@@ -280,14 +330,40 @@ class SessionValue:
             if type(self.desktop) is not str or not _DESKTOP.fullmatch(
                     self.desktop):
                 raise HostStatusError("session.desktop is not a valid token")
+        if self.seat:
+            if type(self.seat) is not str or not _SEAT.fullmatch(self.seat):
+                raise HostStatusError("session.seat is not a valid token")
+        if self.remote is not None and type(self.remote) is not bool:
+            raise HostStatusError("session.remote must be a bool or None")
         if self.locked is not None and type(self.locked) is not bool:
             raise HostStatusError("session.locked must be a bool or None")
+
+    @property
+    def detail(self):
+        """Bounded printable-ASCII detail: seat, scope and lock state only."""
+        if self.remote is True:
+            scope = "remote"
+        elif self.remote is False:
+            scope = "local"
+        else:
+            scope = "unknown"
+        if self.locked is True:
+            lock = "locked"
+        elif self.locked is False:
+            lock = "unlocked"
+        else:
+            lock = "unknown"
+        text = "%s, %s, %s" % (self.seat or "unknown", scope, lock)
+        return text[:MAX_SESSION_VALUE_BYTES]
 
     def to_dict(self):
         return MappingProxyType({
             "session_type": self.session_type,
             "desktop": self.desktop,
+            "seat": self.seat,
+            "remote": self.remote,
             "locked": self.locked,
+            "detail": self.detail,
         })
 
 
@@ -665,63 +741,105 @@ def _probe_power(paths):
     raise _Reason("no-battery")
 
 
-def _env_value(environ, key):
+def _env_field(environ, key):
+    """One declared session variable as ``(value, reason)``.
+
+    ``value`` is the verbatim string only when it is present, non-empty, ASCII,
+    printable and within :data:`MAX_SESSION_VALUE_BYTES`; otherwise it is
+    ``None`` and ``reason`` names exactly why. ``(None, None)`` means the
+    variable is absent. A value is never stripped, echoed or reinterpreted.
+    """
     try:
-        value = environ.get(key)
+        raw = environ.get(key)
     except (KeyError, TypeError):
-        raise _Reason("session-unset") from None
-    if value is None:
-        return None
-    if type(value) is not str:
-        raise _Reason("malformed-content")
+        return None, "malformed-content"
+    if raw is None:
+        return None, None
+    if type(raw) is not str:
+        return None, "malformed-content"
     try:
-        size = len(value.encode("utf-8", "strict"))
+        size = len(raw.encode("utf-8", "strict"))
     except UnicodeError:
-        raise _Reason("malformed-content") from None
-    if size > MAX_ENV_BYTES:
-        return ""
-    return value
-
-
-def _env_token(raw, limit):
-    """A supplied environment value is used verbatim or not at all."""
-    if any(ord(char) < 0x20 or ord(char) == 0x7f for char in raw):
-        return None
-    candidate = raw.strip()
-    if not candidate or candidate != raw or len(candidate) > limit:
-        return None
-    return candidate
+        return None, "malformed-content"
+    if size > MAX_SESSION_VALUE_BYTES:
+        return None, "value-too-long"
+    if raw == "":
+        return None, None
+    if any(not char.isprintable() for char in raw):
+        return None, "control-characters"
+    try:
+        raw.encode("ascii", "strict")
+    except UnicodeError:
+        return None, "non-ascii"
+    return raw, None
 
 
 def _probe_session(paths, environ):
-    raw_type = _env_value(environ, "XDG_SESSION_TYPE")
-    raw_desktop = _env_value(environ, "XDG_CURRENT_DESKTOP")
     notes = []
 
+    raw_type, type_reason = _env_field(environ, "XDG_SESSION_TYPE")
+    if type_reason is not None:
+        notes.append(type_reason)
     session_type = ""
     if raw_type is not None:
-        candidate = _env_token(raw_type, 16)
-        if candidate is not None and candidate.lower() in SESSION_TYPES:
-            session_type = candidate.lower()
+        candidate = raw_type.lower()
+        if candidate in SESSION_TYPES:
+            session_type = candidate
         else:
             notes.append("malformed-content")
 
+    raw_desktop, reason = _env_field(environ, "XDG_CURRENT_DESKTOP")
+    if reason is not None:
+        notes.append(reason)
     desktop = ""
     if raw_desktop is not None:
-        candidate = _env_token(raw_desktop, 64)
-        if candidate is not None:
-            candidate = candidate.split(":")[0]
-            if _DESKTOP.fullmatch(candidate):
-                desktop = candidate
-            else:
-                notes.append("malformed-content")
+        candidate = raw_desktop.split(":")[0]
+        if _DESKTOP.fullmatch(candidate):
+            desktop = candidate
         else:
             notes.append("malformed-content")
 
-    if not session_type and not desktop:
-        if raw_type is None and raw_desktop is None:
-            raise _Reason("session-unset")
-        raise _Reason("malformed-content")
+    raw_seat, seat_reason = _env_field(environ, "XDG_SEAT")
+    if seat_reason is not None:
+        notes.append(seat_reason)
+    seat = ""
+    if raw_seat is not None:
+        if _SEAT.fullmatch(raw_seat):
+            seat = raw_seat
+        else:
+            notes.append("malformed-content")
+
+    # Scope uses presence only; an SSH or display value is never returned.
+    ssh_evidence = False
+    display_evidence = False
+    for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"):
+        raw, reason = _env_field(environ, key)
+        if reason is not None:
+            notes.append(reason)
+        elif raw is not None:
+            ssh_evidence = True
+    for key in ("DISPLAY", "WAYLAND_DISPLAY"):
+        raw, reason = _env_field(environ, key)
+        if reason is not None:
+            notes.append(reason)
+        elif raw is not None:
+            display_evidence = True
+    if ssh_evidence:
+        remote = True
+    elif display_evidence:
+        remote = False
+    else:
+        remote = None
+
+    if not session_type and not desktop and not seat and remote is None:
+        raise _Reason(notes[0] if notes else "session-unset")
+
+    if raw_type is None and type_reason is None:
+        notes.append("session-unset")
+    if raw_seat is None and seat_reason is None:
+        notes.append("seat-unset")
+    if remote is None:
+        notes.append("scope-unset")
 
     locked = None
     if paths.lock_signal is None:
@@ -730,12 +848,18 @@ def _probe_session(paths, environ):
         try:
             text = _read(paths.lock_signal, MAX_LOCK_BYTES)
         except _Reason as exc:
-            notes.append("no-lock-signal" if exc.reason == "file-absent"
-                         else exc.reason)
+            if exc.reason == "file-absent":
+                notes.append("no-lock-signal")
+            elif exc.reason == "file-too-large":
+                notes.append("value-too-long")
+            else:
+                notes.append(exc.reason)
         else:
-            token = text.strip().lower()
-            if token in LOCK_TOKENS:
-                locked = LOCK_TOKENS[token]
+            token = text.strip()
+            if any(not char.isprintable() for char in token):
+                notes.append("control-characters")
+            elif token.lower() in LOCK_TOKENS:
+                locked = LOCK_TOKENS[token.lower()]
             else:
                 notes.append("malformed-content")
 
@@ -743,8 +867,67 @@ def _probe_session(paths, environ):
     for note in notes:
         if note not in ordered:
             ordered.append(note)
-    return DomainReading("session", SessionValue(session_type, desktop, locked),
-                         notes=tuple(ordered[:MAX_NOTES]))
+    return DomainReading(
+        "session", SessionValue(session_type, desktop, seat, remote, locked),
+        notes=tuple(ordered[:MAX_NOTES]))
+
+
+_TYPE_LABELS = MappingProxyType({
+    "": "Unknown session type",
+    "x11": "X11",
+    "wayland": "Wayland",
+    "tty": "Text console",
+    "mir": "Mir",
+    "unspecified": "Unknown session type",
+})
+
+_REASON_SENTENCES = MappingProxyType({
+    "session-unset": "Session unavailable — no session variable",
+    "value-too-long":
+        "Session unavailable — a session value is longer than 64 bytes",
+    "control-characters":
+        "Session unavailable — a session value contains control characters",
+    "non-ascii": "Session unavailable — a session value is not ASCII",
+    "malformed-content": "Session unavailable — malformed session value",
+    "file-absent": "Session unavailable — session file absent",
+    "file-unreadable": "Session unavailable — session file unreadable",
+    "file-too-large":
+        "Session unavailable — session file is larger than the bound",
+    "not-regular-file":
+        "Session unavailable — session path is not a regular file",
+})
+
+
+def describe_session(reading):
+    """One exact, user-visible sentence for the session row.
+
+    An available reading names the display server, seat, scope and lock state;
+    an undetermined part says ``unknown`` rather than vanishing. An unavailable
+    reading names its bounded reason in fixed prose, so no environment value or
+    file content can reach the sentence.
+    """
+    if type(reading) is not DomainReading or reading.domain != "session":
+        raise HostStatusError("describe_session needs a session reading")
+    if not reading.available:
+        return _REASON_SENTENCES.get(
+            reading.reason,
+            "Session unavailable — session state could not be determined")
+    value = reading.value
+    label = _TYPE_LABELS[value.session_type]
+    seat = value.seat if value.seat else "an unknown seat"
+    if value.remote is True:
+        scope = "remote over SSH"
+    elif value.remote is False:
+        scope = "local"
+    else:
+        scope = "remote state unknown"
+    if value.locked is True:
+        lock = "locked"
+    elif value.locked is False:
+        lock = "unlocked"
+    else:
+        lock = "lock state unknown"
+    return "%s on %s, %s, %s" % (label, seat, scope, lock)
 
 
 DEFAULT_PATHS = HostPaths()

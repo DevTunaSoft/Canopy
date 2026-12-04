@@ -400,7 +400,7 @@ class HostStatusProviderHappyPathTests(_ProviderFixture):
         self.assertEqual(status.session.value.session_type, "wayland")
         self.assertEqual(status.session.value.desktop, "KDE")
         self.assertIs(status.session.value.locked, False)
-        self.assertEqual(status.session.notes, ())
+        self.assertEqual(status.session.notes, ("seat-unset", "scope-unset"))
 
     def test_network_falls_back_to_operstate_without_a_route_table(self):
         self.write("sys/class/net/lo/operstate", "unknown\n")
@@ -556,13 +556,15 @@ class HostStatusProviderSessionTests(_ProviderFixture):
                 status = provider.probe(
                     environ={"XDG_SESSION_TYPE": "x11"}, paths=paths)
                 self.assertIs(status.session.value.locked, expected)
-                self.assertEqual(status.session.notes, ())
+                self.assertEqual(status.session.notes,
+                                 ("seat-unset", "scope-unset"))
 
     def test_no_lock_signal_is_reported_as_a_note(self):
         status = provider.probe(
             environ={"XDG_SESSION_TYPE": "x11"}, paths=self.paths())
         self.assertIsNone(status.session.value.locked)
-        self.assertEqual(status.session.notes, ("no-lock-signal",))
+        self.assertEqual(status.session.notes,
+                         ("seat-unset", "scope-unset", "no-lock-signal"))
 
     def test_hostile_session_value_degrades_to_a_note(self):
         status = provider.probe(
@@ -571,7 +573,8 @@ class HostStatusProviderSessionTests(_ProviderFixture):
         self.assertTrue(status.session.available)
         self.assertEqual(status.session.value.session_type, "")
         self.assertEqual(status.session.value.desktop, "KDE")
-        self.assertEqual(status.session.notes, ("malformed-content",
+        self.assertEqual(status.session.notes, ("control-characters",
+                                                "seat-unset", "scope-unset",
                                                 "no-lock-signal"))
 
     def test_non_string_session_value_cannot_claim_a_session(self):

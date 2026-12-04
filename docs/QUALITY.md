@@ -1,153 +1,193 @@
 # Quality gates: what each one proves
 
-Fourteen gates can fail a Canopy change. Three are required contexts on a pull
-request: `foundation`, `qt-evidence` and `fake-gio-launch-fixture`. The rest run
-on a path filter, locally, in the acceptance harness, or not yet on the trunk.
-A gate is listed only where its command exists in this tree; the one exception
-is marked.
+This page is checked by `tests/test_c100_quality_page_truth.py`. Every figure
+in a table comes from the command in its own row; a cell that says
+`unmeasured` means no command in this tree produces that figure, and the page
+refuses to carry a remembered one. The gate inventory is generated from the
+`gates` array of `python tools/doctor.py --json`, not from prose.
 
-## Gate map
+## Measured inventory
 
-| Gate | What it runs | Failing means | Passing does not prove |
+| Measure | Value | Command |
+|---|---:|---|
+| gates under tools/ | 43 | `python tools/doctor.py --json` → `len(.gates)` |
+| gates reached from check_foundation.py | 0 | `python tools/doctor.py --json` → `gates` with a non-empty `foundation` list |
+| gates reached from a workflow | 8 | `python tools/doctor.py --json` → `gates` with a non-empty `workflow` list |
+| gates reached through a CI-run tool | 3 | `python tools/doctor.py --json` → `status=PASS` with no direct workflow or foundation caller |
+| gates reached only from tests | 20 | `python tools/doctor.py --json` → `status=WARN`, `tests` non-empty, `tools` empty |
+| gates reached only from a tool nothing runs | 6 | `python tools/doctor.py --json` → `status=WARN`, `tools` non-empty |
+| gates with no caller | 6 | `python tools/doctor.py --json` → `status=FAIL` |
+| reachable shell states | 524 | `python tools/qa/state_matrix.py --format matrix --only missing` → `rows` |
+| shell states with a claim | 0 | same command → `COVERED` |
+| shell states a command cannot reach | 756 | same command → `IMPOSSIBLE` |
+| required PR contexts | unmeasured | no command in this tree reads GitHub branch protection |
+
+`check_foundation.py` calls no gate: it is itself a gate, run by
+`foundation.yml`. "Reached from a workflow" counts gates a workflow invokes
+directly; "through a CI-run tool" counts gates whose only caller is a tool that
+a workflow runs.
+
+## What a verdict means
+
+| Verdict | Meaning | What it does not mean |
+|---|---|---|
+| PASS | `check_foundation.py`, a workflow, or a tool chain one of those runs references the gate | that the gate passes when executed, or that it covers the defect class it was written for. The doctor reads callers; it does not run them |
+| WARN | only tests reference the gate, or only a tool nothing runs does | that the gate is worthless. A test that invokes a gate does enforce it, but only on the tests' fixtures |
+| FAIL | no file in `check_foundation.py`, `.github/workflows/`, `tools/**` or `tests/**` references the gate | nothing. The gate is a comment with an exit code |
+
+## The gate inventory
+
+Caller counts come from reading files: an import or a command string. A
+mention in a docstring or in this page does not count, because documentation
+cannot run a gate.
+
+| Gate | `check_foundation.py` | Workflow | Tool callers | Test callers | Verdict |
+|---|---:|---:|---:|---:|---|
+| `tools/audit_approved_icon_optics.py` | 0 | 0 | 3 | 1 | PASS |
+| `tools/check_art_asset.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_authority_manifest.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_classic_icon_frame_diff.py` | 0 | 0 | 1 | 3 | PASS |
+| `tools/check_five_dock_centering.py` | 0 | 1 | 0 | 1 | PASS |
+| `tools/check_foss_evidence.py` | 0 | 1 | 0 | 2 | PASS |
+| `tools/check_foundation.py` | 0 | 1 | 0 | 3 | PASS |
+| `tools/check_icon_set.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_provenance_links.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_screenshot.py` | 0 | 1 | 0 | 1 | PASS |
+| `tools/check_shell_pack.py` | 0 | 0 | 0 | 12 | WARN |
+| `tools/check_visual_lock.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/check_visual_region_identity.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/check_wallpaper.py` | 0 | 0 | 1 | 3 | PASS |
+| `tools/mint_acceptance_report_gate.py` | 0 | 0 | 1 | 1 | WARN |
+| `tools/protected_asset_guard.py` | 0 | 1 | 1 | 4 | PASS |
+| `tools/validate_five_production_icons.py` | 0 | 1 | 1 | 2 | PASS |
+| `tools/kinoite/validate_evidence.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/lacos_app_isolation/run_contract_checks.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/lacos_atomic_updates/fixture_gate.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/lacos_backup_recovery/run_contract_checks.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/lacos_software_center/check_center.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/lacos_software_center/check_pointers.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/lacos_sources/check_sources.py` | 0 | 0 | 0 | 0 | FAIL |
+| `tools/native/templates/verify.sh` | 0 | 0 | 4 | 3 | WARN |
+| `tools/qa/acceptance_bundle.py` | 0 | 0 | 1 | 4 | WARN |
+| `tools/qa/canopy_release_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/classic_build_gate.py` | 0 | 0 | 1 | 0 | WARN |
+| `tools/qa/classic_keyboard_accessibility_gate.py` | 0 | 0 | 0 | 4 | WARN |
+| `tools/qa/fake_gio_evidence_gate.py` | 0 | 1 | 0 | 1 | PASS |
+| `tools/qa/frame_measure.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/mint_acceptance_gate_type_tests.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/mint_smoke_type_guard_tests.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/perf_artifact_bundle_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/perf_evidence_gate.py` | 0 | 0 | 1 | 3 | WARN |
+| `tools/qa/perf_snapshot_compare_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/perf_snapshot_digest_verify.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/pin_audit.py` | 0 | 1 | 0 | 3 | PASS |
+| `tools/qa/pr_claim_check.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/pr_dependency_gate.py` | 0 | 0 | 0 | 1 | WARN |
+| `tools/qa/stale_base_gate.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/state_matrix.py` | 0 | 0 | 0 | 2 | WARN |
+| `tools/qa/visual_gate.py` | 0 | 0 | 1 | 1 | WARN |
+
+## What the wired gates prove
+
+| Gate | What it proves | What it does not prove |
+|---|---|---|
+| `check_foundation.py` | the required documents exist and are non-empty, local Markdown links resolve, and the README tagline is present | that any code compiles or runs |
+| `check_foss_evidence.py` | the required licence and SBOM evidence files exist, are non-empty, and carry no `UNKNOWN` marker | that every dependency licence is known |
+| `protected_asset_guard.py` | the bytes and byte counts of the pinned Classic assets equal their recorded SHA-256 values | that the art is approved, original, licensed or good |
+| `check_wallpaper.py` | the default wallpaper bytes equal the pinned approved image | that the image looks right on a real panel |
+| `validate_five_production_icons.py` | exactly the five production icon names exist at three densities with pinned digests, and the three frozen names are absent | that a QML file which references an icon finds it |
+| `check_screenshot.py` | a capture has the expected dimensions and a valid PNG structure | that the frame shows the state it claims |
+| `check_five_dock_centering.py` | the five dock icons are pixel-identical to the frozen frames except where the v3 pack is allowed to differ | that a click on a dock tile launches anything |
+| `check_classic_icon_frame_diff.py` | the frozen dock is pixel-identical and the launcher changes only its icons | that the change is optically better |
+| `audit_approved_icon_optics.py` | an edge-energy heuristic over the approved PNG masters, recomputed from bytes | that the art is visually approved; the tool itself says it is a heuristic |
+| `pin_audit.py` | every discovered visual and asset pin recomputes to its recorded value, and stale pins are reported | why a pin moved, or that the new value was reviewed |
+| `fake_gio_evidence_gate.py` | the SYNTHETIC fake-GIO fixture logs match the contracted cases, mappings, refusals and production source hashes | that a real GIO launch, or any installed application, works |
+
+## Gates with no caller
+
+These gates present themselves as gates and nothing runs them. Most are LacOS /
+Kinoite contract checks whose product surface this trunk does not build. A
+reader who finds one of their names in a PR description has found a statement
+no CI job enforces.
+
+| Gate | What it claims to check |
+|---|---|
+| `tools/kinoite/validate_evidence.py` | Kinoite fetch digests and verbatim quote evidence |
+| `tools/lacos_app_isolation/run_contract_checks.py` | synthetic app-isolation contract and evidence file |
+| `tools/lacos_atomic_updates/fixture_gate.py` | atomic-update fixtures against the read-only contract |
+| `tools/lacos_backup_recovery/run_contract_checks.py` | synthetic backup and recovery contract checks |
+| `tools/lacos_software_center/check_center.py` | Software Center presentation and wiring checks |
+| `tools/lacos_sources/check_sources.py` | P0 source manifests and fixture pins |
+
+## Defect classes this project has shipped, and what catches each
+
+The classes below are the ones this tree actually produced, not a taxonomy.
+`nothing` means no gate on this trunk catches the class; the cost column says
+what a reader should assume is unchecked.
+
+| Defect class | Where it bit | Catcher on this trunk | Cost when nothing catches it |
 |---|---|---|---|
-| Foundation | `foundation.yml`: `python tools/check_foundation.py`; `python tools/check_foss_evidence.py`; `python -m unittest discover -s tests -p 'test_foss_evidence.py'`; `python tools/protected_asset_guard.py verify --root .` and `selftest`; `python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py'`; `python -m unittest discover -s tests -v` | a required file is missing or empty, a local Markdown link is broken, the tagline is gone, license or SBOM evidence drifted, an asset pin moved, or any Python test failed | Qt compiles, the app runs, a guest exists, a pixel is correct, or owner approval |
-| Classic Qt build | `classic-qt.yml`: `cmake -S prototype/classic -B build/classic -G Ninja`; `cmake --build build/classic --parallel 2`; `tools/ci/run_qt_tests.sh --no-configure --no-build --build-dir build/classic --require-toolchain` | configure, compile, a missing Qt6Test component, a stale test binary, an unregistered ctest name, a skipped ctest, or a failing test | the binary renders correctly, a real desktop session exists, or a click does anything |
-| Qt test execution | `tools/ci/run_qt_tests.sh`: `ctest -V -R '^(canopy-safe-uri-open-test\|canopy_single_instance_guard)$'` with JUnit parsing; then the SafeUriOpen behaviour matrix with zero skips | a registered test did not run, was skipped, failed, produced no JUnit, or the matrix skipped because the toolchain was absent | real GIO, a Plasma session, application launch, or visual behaviour |
-| Classic Qt runtime evidence | `classic-qt.yml`: export and validate the v3 five-icon pack; run the real-GIO launcher fixtures and require their marker files; `tools/qt_smoke.py`; three `--self-test-screenshot` captures at 1920x1080, 1200x750 and 760x500 checked by `tools/check_screenshot.py`; frozen-icon identity diff; `tools/measure_qt.py ... --seconds 300` | the pack falls back or mismatches, a launcher marker is absent, no window appears, a screenshot has the wrong size, the frozen pixels moved, or the idle sample fails | a Mint or Plasma desktop, a human-visible click, owner visual approval, real PSS, GPU use, or wakeups; this is Xvfb and a software renderer |
-| Fake-GIO launch fixture | `classic-launch-fixture.yml`: `tools/qa/fake_gio_launch_fixture/run_fixture.sh`, then `tools/qa/fake_gio_evidence_gate.py`; 11 cases plus the no-GIO fallback, six mappings, four refusals, and production source SHA-256 checks | a mapping or refusal changed, a case did not pass, the no-GIO build launched, or the tested production source is not the pinned source | real GLib or GIO, an installed application, an actual launch, a desktop, visual output, or screen-reader output. The workflow labels the evidence SYNTHETIC |
-| Rust workflow | `.github/workflows/rust.yml`: pinned `rust-toolchain.toml` channel, `cargo tree --workspace --locked`, `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked --all-targets`, `cargo test --locked --doc` | the compiler differs from the pin, a third-party dependency appears, formatting or a lint fails, or a test fails | Python, Qt, desktop or Shell Pack behaviour. It runs only when `rust/**` or the workflow changes, so a docs or Python PR gets no Rust result |
-| Protected asset guard | `tools/protected_asset_guard.py verify --root .` and `selftest`: 12 literal SHA-256 and byte-count pins for two wallpapers, eight icon masters, `DockTile.qml` and `Theme.qml`; rejects symlinks, missing files, wrong bytes and unexpected members | any pinned byte, byte count, file type or directory member differs | that the artwork is approved, original, correctly licensed, or visually good. It proves only that the bytes equal the pin |
-| Visual projection pins | `tests/test_classic_status_a11y.py`: `BASE_VISUAL_PROJECTION_SHA256` hashes five QML files after removing every `Accessible.*` line and the A11Y-ANNOUNCE block | a line outside the accessibility projection changed in one of those five files | that accessibility works, that a screen reader announces, or that a real render matches. An accessibility-only edit is deliberately invisible to this pin |
-| Rendered-half pins | `tests/test_nd041_native_settings_controls_wiring.py`: `RENDERED_VISUAL_SHA256` hashes `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF at base `7535c0e9` | any byte in the rendered half of either panel changed | runtime behaviour, a click, or the code above the boundary. The pin says the rendered half is byte-identical, not that it is correct |
-| Blob pins | `tests/test_classic_qt_source.py` and `tests/test_classic_dock_frozen.py`: `git show HEAD:<path>` then git blob SHA-1 for the approved manifest, eight approved PNGs, three wallpaper copies and `DockTile.qml`; also a dock FNV-1a hash | a committed blob changed or is missing, or the dock block changed | that the working tree matches HEAD, that replacement art is approved, or that the app renders. An uncommitted local edit still passes because the gate reads `HEAD:` |
-| Acceptance harness manifest | `tools/qa/capture_classic_acceptance.sh` drives a reachable guest over SSH and writes eight named states plus `manifest.json`; `tests/test_c100_acceptance_script_contract.py` checks `bash -n`, required flags, triggers and manifest keys | the script contract drifted, a required flag lost its fail-closed check, or a state trigger disappeared | that a capture ran, that the guest was reachable, that the frames show the named states, or that any image is the right image. No CI job runs the capture |
-| canopy-evidence verifier | Not on the trunk. PR #868 adds `rust/canopy-evidence`; on that branch `cargo test --locked -p canopy-evidence` exercises strict JSON, the closed manifest schema, state counts, complete-PNG checks, path containment and refusal of approval claims | on that branch, a verifier test fails. On this trunk it cannot fail because it is absent | that any real manifest was verified. It is a library with no CI step that consumes a capture; today's writer records no image digest, so a valid PNG swapped for another valid PNG passes, and metadata such as triggers and window lists is unbound |
-| Shell Pack metadata and trust checks | `tools/check_shell_pack.py` plus `tests/test_check_shell_pack.py` and `tests/test_c100_shellpack_loader.py`; the loader's `prepare`, `apply`, `verify` and `rollback` decisions | the manifest shape is wrong, a path escapes, a symlink appears, a digest or mode mismatches, an untrusted QML file is executable, or a rollback would delete unowned or modified content | that a pack is trusted, signed, installable or runnable. `trust` is a declaration, not proof; the checker never executes pack code and no signature is verified |
-| Classic user menu | `classic-user-menu.yml`: `tests/test_classic_preview_menu.py` plus `tools/register_classic_preview.py install`, `status`, `uninstall` in a disposable XDG home, `desktop-file-validate`, and a modified-file refusal | registration, validation, reversibility or the modified-file guard fails | that the application starts or that a menu entry appears in a real desktop. It is pull-request-only and path-filtered, and it executes no application |
+| A row sentence contradicting its own badge | quick-controls and settings status rows that read one state while the badge beside them showed another | `nothing` for the class. Each fixed row has its own regression test (for example `tests/test_pe099_quick_controls_status_contracts.py`); a new row gets none | the page a user trusts states the opposite of the badge next to it, and CI stays green |
+| A state unreachable in the product | #1066 demoted claims whose probe read a child of a hidden root, so the "covered" state never appeared | `nothing`. `tools/qa/state_matrix.py` enumerates declared dimensions; it cannot see that a claim's probe is true while the surface is hidden. The verifier that would demote such claims is in open PR #1066 | the coverage count includes states no user can reach, and their defects stay invisible |
+| A declared intent with no handler | top-bar buttons that highlighted on click and painted no menu (PR #889); tile actions whose click opens nothing | `nothing` enumerates declared intents. Tests cover intents that already have a test, not the intent declarations | the control is clickable and does nothing, while a green suite says it was exercised |
+| A gate with no caller | every FAIL row above | `tools/doctor.py` `gates` check. It is itself reached only by the acceptance script, which no workflow runs, so the class is caught when a human runs the doctor | a gate reads as enforced in review and fails nothing; every FAIL row above is in that state |
+| A test that cannot fail | assertions that restate source text, or read a flag that is true while the thing under test is hidden (#1066) | `nothing`. A tautology is syntactically a test | a green suite proves the code contains the string it contains |
+| A test that requires the bug | `tests/test_classic_quick_controls_state.py:730` asserts `return disclosureFor(domain)` is present, so removing the defect fails the suite (PR #1055) | `nothing`; the bug-pinning audit is in open PR #1050 | fixing the bug turns CI red, so the bug is preserved |
+| A pin repaired after CI failed | a visual or blob pin refreshed to match the author's own diff, turning the gate into a rubber stamp | `nothing` for provenance. `tools/qa/pin_audit.py check` recomputes every pin and reports drift, and a coordinated refresh passes it | an approved pixel or asset changes without review, and the pin records the new value as if it were the old one |
+| An asset referenced but not bundled | a QML `source:` or icon name pointing at a file absent from the built pack | `nothing`. `tools/validate_five_production_icons.py` verifies the PNGs that are present and rejects extras; it does not resolve every reference | a control renders blank at runtime and every asset gate is green |
 
-## The visual regression gate: what its thresholds miss
+## The visual gate: measured, and not wired to a workflow
 
-`tools/qa/visual_regression.py` compares a capture with an approved baseline by
-reducing both to a 64-column grid of mean luminance and mean alpha; rows follow
-the aspect ratio, so a 1920x1080 frame gives 64x36 (2304 cells) and a square
-64x64 frame gives 64x64 (4096 cells). It is not one of the fourteen gates above:
-no workflow or acceptance script runs it, so it fails nothing unless someone
-runs it by hand. Its decoder and comparison do run under Foundation through
-`tests/test_c100_visual_regression_gate.py`.
-
-### What each threshold measures
+`tools/qa/visual_gate.py` compares two PNG captures on a 64-column grid of mean
+luminance and alpha, then applies a thin-defect rule. Constants and fixture
+results below come from running it on this tree:
 
 | Constant | Value | What it measures |
-|---|---|---|
-| `CELL_DELTA` | 6.0 | Classifies a cell as changed when its mean luminance or alpha moves more than 6 units on a 0..255 scale. It fails nothing on its own; it feeds the ratio |
-| `MAX_MEAN_DELTA` | 1.0 | The mean absolute delta across all cells. A uniform one-unit drift over the whole grid passes exactly at the limit, because the test is greater-than; two units fail |
-| `MAX_CHANGED_RATIO` | 0.004 | The fraction of cells allowed to change. Of 2304 cells, nine pass (0.003906) and ten fail (0.004340) |
-| `HARD_CELL_DELTA` | 32.0 | Any single cell above 32 units fails, however few cells changed |
+|---|---:|---|
+| `cell_delta` | 6.0 | a cell changes when mean luminance or alpha moves more than 6 units on 0..255 |
+| `max_mean_delta` | 1.0 | mean absolute delta across all cells |
+| `max_changed_ratio` | 0.004 | fraction of cells allowed to change |
+| `hard_cell_delta` | 32.0 | any single cell above this fails, however few cells changed |
+| `min_changed_pixels` | 24 | changed pixels needed before the thin-defect rule fires |
+| `pixel_delta` | 8.0 | per-channel or alpha difference that counts a pixel as changed |
 
-### The measured gap
+| Fixture | Frame | Mean delta | Changed cells | Changed pixels | Verdict |
+|---|---|---:|---:|---:|---|
+| `thin_line_before/after.png` | 1920x1080 | 0.055556 | 8 | 480 | REGRESSED (`min_changed_pixels`) |
+| `block_before/after.png` | 320x180 | 24.479167 | 240 | 6000 | REGRESSED |
+| `alpha_before/after.png` | 64x64 | 7.9375 | 256 | 256 | REGRESSED |
+| `identical_before/after.png` | 320x180 | 0.0 | 0 | 0 | PASS |
 
-The fixture pairs are the generated PNGs in PR #909
-(`tests/fixtures/visual_gate/`, which is not on this trunk); the numbers are
-those pairs measured against the three thresholds above.
+The two-pixel-wide line passes the cell-ratio rule (eight cells of 2304 is
+0.003472, under 0.004), the mean limit and the hard-cell limit; only the
+thin-defect rule fails it. That rule lives in `visual_gate.py`, not in
+`visual_regression.py`, and the gate is invoked only by
+`tests/test_c100_visual_gate.py`. So the rule is real and the gate still fails
+nothing at merge time. The gate measures pixels, not meaning: it can say two
+frames differ, never that either one shows the state the run claimed.
 
-| Fixture | Frame | Mean delta | Changed cells | Ratio | Max cell delta | Pixels > 8 units | Result |
-|---|---|---|---|---|---|---|---|
-| 2x240 px line | 1920x1080 | 0.056 | 8 of 2304 | 0.003472 | 16 | 480 | passes all three |
-| 100x60 px block | 320x180 | 24.479 | 240 of 2304 | 0.104167 | 235 | 6000 | fails all three |
-| alpha-only 16x16, 255 to 128 | 64x64 | 7.938 | 256 of 4096 | 0.0625 | 127 | 256 | fails all three |
+## A green check is not approval
 
-The line is the defect that started this: a two-pixel-wide popup edge 240 pixels
-tall. Every one of the 480 pixels it changes differs by more than 8 units, and
-the frame still passes. The mean delta is 128/2304 = 0.055556 against 1.0 and the
-worst cell is 16 against 32, so those two rules are nowhere near firing. Only
-the cell count is close: eight cells changed, where nine would still pass and
-ten would fail. `Comparison` rounds `mean_delta` to three decimals, which is why
-the gate prints 0.056 while the exact value is 0.055556.
-
-**A small block is caught at one frame size and missed at another.** The
-100x60 block above measures 24.479 mean and 0.104167 changed ratio on a 320x180
-frame, but the acceptance frame is 1920x1080: the same block there measures
-0.738 mean and 0.003472 ratio, both under their thresholds, so only
-`HARD_CELL_DELTA` would fire. Area thresholds are frame-size dependent, and a
-fixture that fails on a quarter-screen frame does not prove the same defect
-fails on the frame we ship. `fails all three` in the table above describes the
-fixture as committed, not the defect on an acceptance frame.
-
-**A thin feature is missed by a cell-ratio rule by construction.** A cell
-averages 900 pixels (30x30 on a 1080p frame), so a two-pixel-wide line can only
-move the cells in the rows it crosses, and the number of cells it changes scales
-with its height rather than with how much of the frame it spoils.
-
-### The rule that catches it, proposed and not merged
-
-PR #909 proposes `min_changed_pixels = 24` in `tools/qa/visual_gate.py`: a
-comparison fails when at least 24 pixels differ from the baseline by more than 8
-units on any channel or on alpha (`pixel_delta = 8.0`). The line (480 pixels),
-the block (6000) and the alpha block (256) all fail it, while a single
-antialiased pixel counts as one changed pixel and still passes, so the rule
-costs the antialiasing tolerance nothing.
-
-That rule is proposed and is not a merged default. `tools/qa/visual_regression.py`
-has no pixel-count rule at all, so the gate on this trunk still passes the
-two-pixel line. Nothing here says the trunk catches this defect.
-
-### What is still not caught
-
-- A 2-pixel change confined to one cell of a uniform background is still missed
-  by a ratio rule: it changes one cell of 2304, and 1/2304 is far below 0.004.
-  It also stays under `min_changed_pixels`, because two pixels are fewer than
-  24, so that rule narrows the gap rather than closing it.
-- The gate measures pixels, not meaning. It can say two frames differ; it cannot
-  say which of them is the state the run claimed to capture.
-- A passing gate does not mean the frame showed the claimed state. It means this
-  capture is close to a baseline a human approved, and nothing about what the
-  frame is a picture of.
-
-### On 0.004
-
-I am not proposing a different `MAX_CHANGED_RATIO`, and I do not think one would
-fix this. Eight cells changed where nine still pass and ten fail, so area alone
-would have to fall below 8/2304 = 0.003472 to catch this fixture — and a
-one-pixel line changes fewer cells again, so the next value would miss that
-instead. The gap is structural, which is why the answer is a second, named rule
-and not a tighter ratio. If someone does want to re-tune a merged constant, that
-belongs in a pull request carrying fixtures and negative controls for the new
-value; it should not be settled by an edit to this page.
-
-## The discipline that keeps biting
-
-1. A green check is not approval. Only `foundation`, `qt-evidence` and
-   `fake-gio-launch-fixture` are required contexts, and green at a SHA says
-   those checks ran there. It does not say the change should merge, that a
-   visual is approved, or that a release is authorised.
+1. A green context says that check ran at that SHA. It does not say the change
+   should merge, that a visual is approved, or that a release is authorised.
+   Which contexts are required is a GitHub setting this tree cannot read, so
+   this page does not name a number of them.
 2. A passing offscreen self-test is not evidence that a click works.
    `--self-test-*` invokes the app's own code path under Xvfb; it does not
-   deliver a pointer event through the scene, and it cannot see a popup that
-   is painted at zero size.
+   deliver a pointer event through the scene, and it cannot see a popup painted
+   at zero size.
 3. A pin moving is a decision, not a chore. Each pin records a reviewed visual
-   input, asset or count. Updating it to match your own diff turns the gate into
-   a rubber stamp. The PR body names the pin, its file, the old value, the new
-   value and the reason.
+   input, asset or count; updating it to match your own diff turns the gate into
+   a rubber stamp. The PR body should name the pin, its file, the old value, the
+   new value and the reason. No gate checks that it did.
 
-The live example is the top-bar menus. On trunk `ef4c3b3`, all six buttons
-highlighted on a real click and painted nothing. PR #889 measured the cause: the
-popup was open at 2 px because `menuPopupSize()` skipped entries that stay
-`visible: false` until the popup is mapped. The offscreen self-test and the
-source contracts were green while the real click did nothing.
+## What changed on this page
 
-## Claims and the gate that would catch them
+The history is kept so a reader can tell a correction from a regression.
 
-| A reader might claim | Gate that catches it |
-|---|---|
-| My edit changed no rendered pixel. | The visual projection and rendered-half pins, except for code above `visible: opened` in unscanned panels and lines removed by the accessibility projection |
-| I did not replace approved art. | The protected asset guard and the blob pins, for committed bytes |
-| The code compiles and its tests pass. | Foundation and `qt-evidence` |
-| The app launches the application a tile names. | None. Fake-GIO proves a shim, the CI GIO fixture proves one desktop file's `Exec` under Xvfb, and neither is a real installed application on Mint |
-| A real click opens a top-bar menu. | None. No gate synthesises a pointer click; PR #889 adds a click-path test but it is unmerged and evaluates a size rule in node |
-| The acceptance screenshots are from this commit and show the eight states. | None today. Contract tests only parse the script, the canopy-evidence verifier is unmerged and not wired to a capture, and no image digest is written |
-| The Shell Pack is trusted or signed. | None. The checker and loader enforce policy over a declared `trust`; no signature check, install or execution |
-| Idle memory and CPU meet the 200 MiB and 1% budgets. | None. `measure_qt.py` records a 300 second synthetic Xvfb proxy; nothing asserts either budget |
-| Every dependency licence is known. | None. `check_foss_evidence.py` checks required files and SBOM `UNKNOWN` markers, not a dependency inventory |
-| Status changes are announced to a screen reader. | None. The accessibility gate is static; no AT-SPI or screen reader runs |
-| The Rust verifier checked my manifest. | None on a docs or Python PR. `rust.yml` runs only for `rust/**` changes, and PR #868 is not merged |
-| These docs links resolve. | `tools/check_foundation.py` |
+| Date | Change | PR |
+|---|---|---|
+| 2026-12-03 | Page rewritten as a hand-counted gate inventory; the count and several rows were prose, not commands | #1055 |
+| 2026-12-04 | Doctor gained the reachability audit and the `--json` `gates` array; the page still carried its own smaller list | #1077 |
+| 2026-12-04 | State-matrix coverage recounted with the verifier; the page's figure came from a document, not the enumerator | #1066 (open) |
+| 2026-12-04 | This rewrite: inventory generated from `doctor.py --json`, every figure carries its command, `unmeasured` where none exists, defect-class table added, and `tests/test_c100_quality_page_truth.py` now fails when a number drifts | this PR |

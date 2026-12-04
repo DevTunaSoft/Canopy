@@ -15,17 +15,26 @@ Five gates run, one line each:
   (``<<<<<<<`` / ``=======`` / ``>>>>>>>`` left in the text, #1059).
 * ``pin-freshness`` - every protected asset digest must still match the bytes
   in this tree, and the pin tip must still be in this history.
-* ``read-bound`` - ``readBounded`` in ``prototype/classic/main.cpp`` must decide
-  on the bytes it read, not on ``QFileInfo::size()`` (#1035).
+* ``read-bound`` - every ``readBounded``/``listBounded`` call site in
+  ``prototype/classic/main.cpp`` is audited against the truncation contract:
+  the helper must decide on the bytes it read (#1035), both repaired callers
+  must name the larger bound they retry at (#1070), and any caller that still
+  parses a truncated prefix is a FAIL with its line.
 * ``overlay-registry`` - the QML scene and ``kClassicOverlayItems`` must agree,
   and no second stacking authority may appear (#1019).
 
+The ``read-bound`` row proves a source shape, not a runtime result: it can say
+both callers detect ``truncated`` and re-read at 1 MiB / 64 KiB, but it cannot
+say the retry succeeds against a real procfs read.
+``tests/test_c100_truncated_probe_values.py`` covers every cut position by
+transliteration; only a Qt test against a padded file (or a guest run) would
+prove the syscall path.
+
 Severity follows consequence, the same rule ``tools/doctor.py`` uses. A FAIL
 means the train must not start: CI cannot parse a file, bytes moved under a pin,
-an overlay can be stacked by two owners, or a bound is gone. A WARN means a real
-defect that is named, located and tracked but does not make every downstream
-check unreliable - the current trunk's ``readBounded`` shape is that case until
-#1035 lands. WARN never changes the exit code.
+an overlay can be stacked by two owners, or a caller treats a truncated prefix
+as a whole file. There is no WARN for a defect this gate can name and locate:
+a WARN that stays true is a WARN nobody reads.
 
 Read-only: no installs, no network, no VM, no writes. Every subprocess is
 bounded, every scan has a size cap, and a gate that cannot run is a named FAIL
@@ -37,6 +46,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -58,6 +68,14 @@ DOCTOR_TIMEOUT = 240.0
 
 READ_BOUND_SOURCE = "prototype/classic/main.cpp"
 READ_BOUND_SIGNATURE = "static QString readBounded("
+READ_BOUND_TOOL = "tools/qa/read_bounded_callers.py"
+
+# The two repairs #1070 made, asserted by the tree rather than by the PR body:
+# function, path, first bound, larger bound used for the single re-read.
+EXPECTED_REPAIRS = (
+    ("probeNetwork", "/proc/net/route", 8192, 1024 * 1024),
+    ("probeAudio", "/proc/asound/cards", 4096, 64 * 1024),
+)
 PIN_MANIFEST = "tools/protected_asset_guard.py"
 DOCTOR = "tools/doctor.py"
 CLASSIC_DIR = "prototype/classic"
@@ -411,10 +429,45 @@ def _pin_tip_state(root: Path, tip: str) -> str:
 # --------------------------------------------------------------------- gate 3
 
 
+def _load_read_bound_audit(root: Path):
+    """Load the caller audit tool from the tree under test, not from ours.
+
+    The row must describe the tree it was pointed at. Loading the sibling
+    module by path keeps ``--root`` honest: a synthetic tree without the tool
+    fails rather than borrowing this checkout's copy.
+    """
+    path = root / READ_BOUND_TOOL
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(
+        "canopy_read_bounded_callers", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module      # dataclasses resolve __module__ here
+    spec.loader.exec_module(module)
+    return module
+
+
+def _call_site_label(site: Dict[str, Any]) -> str:
+    function = site.get("enclosing_function") or "unknown function"
+    return "%s:%d %s() %s(%s)" % (
+        READ_BOUND_SOURCE, site["line"], function, site["helper"],
+        site["path"])
+
+
 def check_read_bound(root: Path) -> GateResult:
+    """Audit each call site, not just the helper's own body.
+
+    The old row asked only whether ``readBounded`` had stopped refusing on
+    ``QFileInfo::size()``.  That made a true WARN permanent: #1035 landed and
+    the row kept describing the defect.  This row asks the question the
+    contract actually needs answered - does every *caller* honour a truncated
+    return - and fails closed on any site it can name.
+    """
     root = Path(root)
-    path = root / READ_BOUND_SOURCE
-    text = _read_text(path)
+    source_path = root / READ_BOUND_SOURCE
+    text = _read_text(source_path)
     if text is None:
         return GateResult(
             "read-bound", FAIL,
@@ -430,36 +483,100 @@ def check_read_bound(root: Path) -> GateResult:
         body, opening = _brace_body(code, start, READ_BOUND_SOURCE)
     except GateError as error:
         return GateResult("read-bound", FAIL, str(error))
-    signature_line = _line_at(code, start)
-
     unbounded = re.search(r"\bfile\.readAll\(\)|\bfile\.read\(\s*\)", body)
     if unbounded:
         return GateResult(
             "read-bound", FAIL,
-            "prototype/classic/main.cpp:%d reads the whole file with no limit"
-            % _line_at(code, opening + 1 + unbounded.start()))
-    stat_gate = re.search(r"\binfo\.size\(\)\s*>\s*limit", body)
-    if stat_gate:
-        return GateResult(
-            "read-bound", WARN,
-            "%s:%d refuses a file on QFileInfo::size() before opening it - a "
-            "5-byte sysfs row with st_size 4096 reads as unreadable (#1035)"
-            % (READ_BOUND_SOURCE,
-               _line_at(code, opening + 1 + stat_gate.start())))
-    if not re.search(r"\bdata\.size\(\)\s*>\s*limit", body):
+            "%s:%d reads the whole file with no limit" % (
+                READ_BOUND_SOURCE,
+                _line_at(code, opening + 1 + unbounded.start())))
+    try:
+        audit = _load_read_bound_audit(root)
+    except Exception as error:            # a broken tool is not a skip
         return GateResult(
             "read-bound", FAIL,
-            "%s:%d reads limit+1 bytes but never compares the bytes returned "
-            "with limit" % (READ_BOUND_SOURCE, signature_line))
-    if "file.read(limit + 1)" not in body:
+            "%s could not be loaded: %s" % (READ_BOUND_TOOL, error))
+    if audit is None:
         return GateResult(
             "read-bound", FAIL,
-            "%s:%d does not bound the read at limit + 1"
-            % (READ_BOUND_SOURCE, signature_line))
+            "%s missing - call sites cannot be audited" % READ_BOUND_TOOL)
+    try:
+        report = audit.analyze(source_path)
+    except (OSError, ValueError) as error:
+        return GateResult(
+            "read-bound", FAIL,
+            "the caller audit could not parse %s: %s" % (READ_BOUND_SOURCE, error))
+
+    code = scrub(text)
+    contract = report["contract"]
+    if contract["name"] != "truncation-prefix":
+        stat_gate = re.search(r"\binfo\.size\(\)\s*>\s*limit", code)
+        where = READ_BOUND_SOURCE
+        if stat_gate:
+            where = "%s:%d" % (READ_BOUND_SOURCE,
+                               _line_at(code, stat_gate.start()))
+        return GateResult(
+            "read-bound", FAIL,
+            "%s still does not return the truncated prefix (%s), so the "
+            "caller contract cannot be evaluated (#1035)" % (
+                where, contract["detail"]))
+
+    sites = report["sites"]
+    ignoring = [site for site in sites if not site["honours_truncation"]]
+    if ignoring:
+        evidence = tuple(
+            "%s -- %s: %s" % (_call_site_label(site), site["classification"],
+                              site["note"])
+            for site in ignoring)
+        first = ignoring[0]
+        return GateResult(
+            "read-bound", FAIL,
+            "%d of %d call site(s) ignore truncation: %s is %s - a truncated "
+            "prefix is parsed as a whole file" % (
+                len(ignoring), len(sites), _call_site_label(first),
+                first["classification"]),
+            evidence)
+
+    measured: List[Dict[str, Any]] = []
+    problems: List[str] = []
+    for function, expected_path, first_limit, retry_limit in EXPECTED_REPAIRS:
+        matches = [site for site in sites
+                   if site["enclosing_function"] == function
+                   and site["path"] == expected_path]
+        if not matches:
+            problems.append("%s() %s is not a call site" % (function, expected_path))
+            continue
+        site = sorted(matches, key=lambda entry: entry["line"])[0]
+        measured.append(site)
+        if site["classification"] != "repaired-retry":
+            problems.append("%s() %s is %s, not repaired-retry" % (
+                function, expected_path, site["classification"]))
+            continue
+        if site["limit"] != first_limit:
+            problems.append("%s() first bound is %s, expected %d" % (
+                function, site["retry_bound"] if site["limit"] is None
+                else "%d B" % site["limit"], first_limit))
+        if site["retry_limit"] != retry_limit:
+            problems.append("%s() retries at %s, expected %s" % (
+                function, site["retry_bound"] or "no bound",
+                audit.human_bytes(retry_limit)))
+    if problems:
+        return GateResult(
+            "read-bound", FAIL,
+            "the repaired call sites do not match the tree: " + "; ".join(problems),
+            tuple(problems))
+
+    counts = report["counts"]
+    repair_detail = ", ".join(
+        "%s() %s at %s" % (site["enclosing_function"], site["path"],
+                           site["retry_bound"])
+        for site in measured)
     return GateResult(
         "read-bound", PASS,
-        "readBounded at prototype/classic/main.cpp:%d bounds the read at "
-        "limit + 1 and decides on the bytes returned" % signature_line)
+        "%d call sites honour truncation: %d repaired-retry (%s), "
+        "%d reason-checked, %d unreachable, 0 ignoring" % (
+            report["call_sites"], counts["repaired-retry"], repair_detail,
+            counts["reason-checked"], counts["unreachable"]))
 
 
 # --------------------------------------------------------------------- gate 4

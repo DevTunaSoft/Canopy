@@ -27,6 +27,12 @@ Classification
     for ``truncated`` explicitly).  A truncated prefix never reaches the
     parse.  This is the only safe shape.
 
+``repaired-retry``
+    The caller sees ``truncated`` explicitly, re-reads the same path once at
+    a larger literal bound, and refuses a still-truncated second read before
+    parsing.  ``retry_limit`` carries the measured second bound, so a repair
+    cannot be claimed without naming the ceiling it relies on.
+
 ``truncation-ignored``
     The caller consults the reason *through* ``readFailed``, which is false
     for ``truncated``, and then parses the prefix as if it were the whole
@@ -51,13 +57,16 @@ truncation axis does not apply.
 Precedence when a site matches several classes: ``reason-ignored-entirely``
 first (it is a defect for every failure reason, not only truncation), then
 ``unreachable`` (no truncated return can exist), then ``truncation-ignored``,
-then ``reason-checked``.
+then ``repaired-retry`` (an explicit truncated branch with a larger gated
+re-read), then ``reason-checked``.  A retry whose second read is not gated is
+not a repair and stays in the class its first read earned.
 
 The tool never edits production code and always exits 0 in report mode.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
@@ -95,6 +104,7 @@ PROVEN_MAX_BYTES = (
 
 CLASSES = (
     "reason-checked",
+    "repaired-retry",
     "truncation-ignored",
     "reason-ignored-entirely",
     "unreachable",
@@ -121,6 +131,10 @@ class CallSite:
     note: str
     user_effect: str
     user_effect_quote: str
+    enclosing_function: str = ""
+    honours_truncation: bool = False
+    retry_limit: int | None = None
+    retry_bound: str = ""
 
 
 def normalize(source: str) -> str:
@@ -370,9 +384,82 @@ def path_template(expression: str, source: str,
     return template
 
 
-def limit_of(expression: str) -> int | None:
+def limit_of(expression: str, source: str | None = None,
+             offset: int | None = None) -> int | None:
+    """Resolve a call's limit to bytes, including a constexpr identifier.
+
+    ``readBounded(..., 8192, ...)`` is literal, but a repair names its
+    ceiling once (``constexpr qint64 kRouteRetryLimit = 1024 * 1024;``) and
+    passes the identifier.  A verdict that cannot name the second bound is
+    not a verdict about the repair, so resolve the declaration.
+    """
     expression = expression.strip()
-    return int(expression) if re.fullmatch(r"\d+", expression) else None
+    if re.fullmatch(r"\d+", expression):
+        return int(expression)
+    if source is None or offset is None or not re.fullmatch(
+            r"[A-Za-z_]\w*", expression):
+        return None
+    declarations = list(_NAMED_INTEGER.finditer(source, 0, offset))
+    for declaration in reversed(declarations):
+        if declaration.group(1) != expression:
+            continue
+        try:
+            return _evaluate_integer(declaration.group(2))
+        except ValueError:
+            return None
+    return None
+
+
+_NAMED_INTEGER = re.compile(
+    r"(?:static\s+)?constexpr\s+(?:qint64|qsizetype|int)\s+"
+    r"([A-Za-z_]\w*)\s*=\s*([^;]+);")
+
+
+def _evaluate_integer(expression: str) -> int:
+    """Evaluate a decimal/``*``/``+``/``-`` integer expression, nothing else."""
+    def walk(node: ast.AST) -> int:
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return node.value
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -walk(node.operand)
+        if isinstance(node, ast.BinOp):
+            left, right = walk(node.left), walk(node.right)
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+        raise ValueError("not an integer expression: %r" % expression)
+
+    return walk(ast.parse(expression.strip(), mode="eval"))
+
+
+def human_bytes(value: int | None) -> str:
+    if value is None:
+        return "unknown"
+    for unit, size in (("MiB", 1 << 20), ("KiB", 1 << 10)):
+        if value >= size and value % size == 0:
+            return "%d %s" % (value // size, unit)
+    return "%d B" % value
+
+
+def enclosing_function(source: str, offset: int, depth: int = 0) -> str:
+    """Name the method that contains ``offset``, walking out of control blocks."""
+    if depth > 8:
+        return ""
+    block_start, block_end = enclosing_block(source, offset)
+    if block_start == 0 and block_end == len(source):
+        return ""
+    prefix = source[max(0, block_start - 400):block_start]
+    match = re.search(
+        r"([A-Za-z_]\w*)\s*\([^(){};]*\)\s*(?:const\s*)?\s*$", prefix, re.S)
+    if match and match.group(1) not in (
+            "for", "if", "while", "switch", "catch"):
+        return match.group(1)
+    return enclosing_function(source, block_start, depth + 1)
 
 
 def reason_variable(expression: str) -> str:
@@ -414,14 +501,17 @@ def reason_check(source: str, variable: str, start: int,
                      r"QStringLiteral\s*\(\s*\"truncated\"\s*\)\s*\)"),
         ("emptiness", re.escape(variable) + r"\s*\.\s*isEmpty\s*\(\s*\)"),
     )
-    for kind, pattern in patterns:
+    found: list[tuple[int, int, str, str]] = []
+    for order, (kind, pattern) in enumerate(patterns):
         match = re.search(pattern, tail)
         if match:
             quote_line = tail.count("\n", 0, match.start()) + 1
-            lines = tail.split("\n")
-            quote = lines[quote_line - 1].strip()
-            return kind, quote
-    return "none", ""
+            quote = tail.split("\n")[quote_line - 1].strip()
+            found.append((match.start(), order, kind, quote))
+    if not found:
+        return "none", ""
+    _, _, kind, quote = min(found)
+    return kind, quote
 
 
 def parse_shape(source: str, variable: str, tail: str,
@@ -526,11 +616,9 @@ def classify(helper: str, reason_kind: str, limit: int | None,
     return "reason-checked", "a non-empty reason (including 'truncated') stops the parse"
 
 
-def analyze_source(source: str, filename: str = "main.cpp") -> dict:
-    source = normalize(source)
-    masked = mask_comments(source)
-    contract = contract_of(source)
-    sites: list[CallSite] = []
+def _collect_calls(masked: str) -> list[dict]:
+    """Every call expression of a bounded helper, in source order."""
+    records: list[dict] = []
     call = re.compile(r"\b(" + "|".join(READ_HELPERS) + r")\s*\(")
     for match in call.finditer(masked):
         helper = match.group(1)
@@ -551,20 +639,112 @@ def analyze_source(source: str, filename: str = "main.cpp") -> dict:
             if len(arguments) < 3:
                 continue
             path = path_template(arguments[0], masked, opening)
-            limit = limit_of(arguments[1])
+            limit = limit_of(arguments[1], masked, opening)
             reason = reason_variable(arguments[2])
         variable, return_use, chained = statement_return_use(
             masked, match.start(), closing)
-        _, block_end = enclosing_block(masked, match.start())
+        block_start, block_end = enclosing_block(masked, match.start())
         reason_kind, reason_quote = reason_check(
             masked, reason, closing + 1, block_end)
-        tail = masked[closing + 1:block_end]
-        shape, parse_quote = parse_shape(masked, variable, tail, chained)
+        records.append({
+            "start": match.start(), "closing": closing,
+            "helper": helper, "path": path, "limit": limit,
+            "reason": reason, "variable": variable,
+            "return_use": return_use, "chained": chained,
+            "block": (block_start, block_end),
+            "reason_kind": reason_kind, "reason_quote": reason_quote,
+        })
+    return records
+
+
+def _retry_pair(masked: str, records: list[dict],
+                index: int) -> tuple[int, int, str, str] | None:
+    """Pair a ``truncated`` branch with the one larger re-read it performs.
+
+    The repair contract is specific: the same path, the same reason
+    variable, a strictly larger resolved bound, and a post-retry gate that
+    refuses a still-truncated second read.  A retry that does not gate the
+    second result is not a repair.
+    """
+    first = records[index]
+    if first["helper"] != "readBounded" or first["reason_kind"] != "explicit":
+        return None
+    if first["limit"] is None or not first["reason"]:
+        return None
+    block_start, block_end = first["block"]
+    for later in range(index + 1, len(records)):
+        candidate = records[later]
+        if candidate["start"] >= block_end:
+            break
+        if candidate["start"] <= first["closing"]:
+            continue
+        if candidate.get("consumed"):
+            continue
+        if candidate["helper"] != "readBounded":
+            continue
+        if candidate["path"] != first["path"]:
+            continue
+        if candidate["reason"] != first["reason"]:
+            continue
+        if candidate["limit"] is None or candidate["limit"] <= first["limit"]:
+            continue
+        gate_kind, gate_quote = reason_check(
+            masked, first["reason"], candidate["closing"] + 1, block_end)
+        if gate_kind not in ("emptiness", "read_failed"):
+            return None
+        return later, candidate["limit"], gate_kind, gate_quote
+    return None
+
+
+def analyze_source(source: str, filename: str = "main.cpp") -> dict:
+    source = normalize(source)
+    masked = mask_comments(source)
+    contract = contract_of(source)
+    records = _collect_calls(masked)
+
+    repairs: dict[int, tuple[int, int, str, str]] = {}
+    consumed: set[int] = set()
+    for index in range(len(records)):
+        if records[index]["helper"] != "readBounded":
+            continue
+        pair = _retry_pair(masked, records, index)
+        if pair is not None:
+            repairs[index] = pair
+            consumed.add(pair[0])
+            records[pair[0]]["consumed"] = True
+
+    sites: list[CallSite] = []
+    for index, record in enumerate(records):
+        if index in consumed:
+            continue
+        helper = record["helper"]
+        path = record["path"]
+        limit = record["limit"]
+        reason = record["reason"]
+        reason_kind = record["reason_kind"]
+        reason_quote = record["reason_quote"]
+        variable = record["variable"]
+        return_use = record["return_use"]
+        block_start, block_end = record["block"]
+        tail = masked[record["closing"] + 1:block_end]
+        shape, parse_quote = parse_shape(
+            masked, variable, tail, record["chained"])
         maximum, maximum_why = proven_max(path)
-        classification, note = classify(
-            helper, reason_kind, limit, maximum, return_use,
-            contract["name"])
-        usable = reason_kind in ("read_failed", "none")
+        retry = repairs.get(index)
+        if retry is not None:
+            _, retry_limit, gate_kind, gate_quote = retry
+            classification = "repaired-retry"
+            note = ("detects 'truncated' and re-reads once at %s (%d bytes); "
+                    "a still-truncated second read is refused by %s"
+                    % (human_bytes(retry_limit), retry_limit, gate_kind))
+            usable = False
+        else:
+            classification, note = classify(
+                helper, reason_kind, limit, maximum, return_use,
+                contract["name"])
+            usable = reason_kind in ("read_failed", "none")
+        honours = classification in ("reason-checked", "repaired-retry",
+                                     "unreachable")
         effect, effect_quote = ("", "")
         if classification == "truncation-ignored":
             effect, effect_quote = user_effect(path, shape)
@@ -575,7 +755,7 @@ def analyze_source(source: str, filename: str = "main.cpp") -> dict:
         sites.append(CallSite(
             helper=helper,
             file=filename,
-            line=line_of(masked, match.start()),
+            line=line_of(masked, record["start"]),
             path=path,
             limit=limit,
             return_use=return_use,
@@ -591,6 +771,10 @@ def analyze_source(source: str, filename: str = "main.cpp") -> dict:
             note=note,
             user_effect=effect,
             user_effect_quote=effect_quote,
+            enclosing_function=enclosing_function(masked, record["start"]),
+            honours_truncation=honours,
+            retry_limit=retry[1] if retry is not None else None,
+            retry_bound=human_bytes(retry[1]) if retry is not None else "",
         ))
     sites.sort(key=lambda site: site.line)
     counts = {name: 0 for name in CLASSES}
@@ -605,6 +789,8 @@ def analyze_source(source: str, filename: str = "main.cpp") -> dict:
         "call_sites": len(sites),
         "by_helper": by_helper,
         "counts": counts,
+        "honoured": sum(1 for site in sites if site.honours_truncation),
+        "unhonoured": sum(1 for site in sites if not site.honours_truncation),
         "sites": [asdict(site) for site in sites],
     }
 
@@ -644,6 +830,12 @@ def render(report: dict) -> str:
             "  " + repr(site["reason_quote"]) if site["reason_quote"] else ""))
         lines.append("    truncated prefix usable: %s" % (
             "yes" if site["truncated_return_usable"] else "no"))
+        lines.append("    honours truncation: %s (%s)" % (
+            "yes" if site["honours_truncation"] else "NO",
+            site["enclosing_function"] or "unknown function"))
+        if site["retry_limit"] is not None:
+            lines.append("    retry:  %s (%d bytes)" % (
+                site["retry_bound"], site["retry_limit"]))
         lines.append("    class:  %s -- %s" % (
             site["classification"], site["note"]))
         if site["user_effect"]:
@@ -660,6 +852,8 @@ def summary(report: dict) -> dict:
         "call_sites": report["call_sites"],
         "by_helper": report["by_helper"],
         "counts": report["counts"],
+        "honoured": report["honoured"],
+        "unhonoured": report["unhonoured"],
     }
 
 

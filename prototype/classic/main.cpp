@@ -4091,6 +4091,19 @@ int main(int argc, char *argv[]) {
     NotificationHostSource notificationSource;
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyNotificationSource"), &notificationSource);
+    // Host-injected per-application unread badge view for the dock. The
+    // projection itself - one `status` plus `counts` keyed by dock app id - is
+    // produced outside C++ by the Python/Rust badge model; this only publishes
+    // it under the name the dock reads. Nothing is counted here. Until a
+    // producer hands a view over, the property stays exactly "absent" with no
+    // counts, which the dock renders as no badge at all: an absent view is
+    // never turned into a guessed count.
+    QVariantMap notificationBadges;
+    notificationBadges.insert(QStringLiteral("status"), QStringLiteral("absent"));
+    notificationBadges.insert(QStringLiteral("counts"), QVariantMap());
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyNotificationBadges"),
+        QVariant::fromValue(notificationBadges));
     // The read-only catalogue bridge is always registered so QML can use a
     // plain typeof guard; it reports active=false unless a valid opt-in
     // snapshot was loaded above.

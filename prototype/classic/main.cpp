@@ -3016,7 +3016,7 @@ const NativeDisplayFixtureCase kNativeDisplayCases[] = {
 // Topmost first. Both the stacking value (z) and the QML focus rank are
 // derived from this one list; no overlay may carry an independent z or rank.
 // "menu" is the popup layer: it has a rank but no item in the content scene,
-// so it never receives a stacking value.
+// so its stacking value is only the baseline the content items descend from.
 static const QStringList &classicOverlayOrder() {
     static const QStringList order{
         QStringLiteral("menu"),
@@ -3101,9 +3101,9 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
         previousZ = z;
         item->setZ(z);
         item->setProperty("overlayPriority", rank);
-        // Only the owned overlays declare the event signal; the launcher and
-        // the notification centre keep their own files and simply have no
-        // events to report.
+        // Every overlay declares the same handoff signal, including the
+        // launcher and the notification centre, so connect it wherever it is
+        // present and log each open, close and focus move.
         if (item->metaObject()->indexOfSignal(
                 "overlayStackEvent(QString,QString,QString)") >= 0) {
             static ClassicOverlayEventLogger eventLogger;
@@ -3993,9 +3993,9 @@ int main(int argc, char *argv[]) {
     }
 
     // One ordering for stacking, focus and Escape. The launcher and the
-    // notification centre are declared by Main.qml, so their QML z values are
-    // creation-order defaults only: the shipped shell always overwrites both
-    // items (and the two host-registered overlays above) from this table.
+    // notification centre are declared by Main.qml and declare no z of their
+    // own; applyClassicOverlayOrder() applies the stacking value to all four
+    // overlay items from this table.
     {
         QString orderReason;
         if (!applyClassicOverlayOrder(window, &orderReason)) {

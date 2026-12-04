@@ -34,6 +34,7 @@
 #include <QVector>
 #include <QQmlContext>
 #include <QQmlComponent>
+#include <QPointer>
 #include <QShortcut>
 #include <QKeySequence>
 #include <QCryptographicHash>
@@ -3118,6 +3119,43 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     return true;
 }
 
+// Narrow host bridge for the quick-controls pointer affordance in Main.qml.
+// The panel is created here and parented to the window's content item, which is
+// a sibling of the item Main.qml reaches as root.contentItem, so QML cannot
+// find it by walking its own subtree. The bridge is the only pointer opener and
+// it ends in the same overlay methods the Ctrl+Alt+Q shortcut uses; it declares
+// no rank, no stacking value and no second panel.
+class QuickControlsBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit QuickControlsBridge(QObject *parent = nullptr)
+        : QObject(parent) {}
+
+    void attach(QQuickItem *overlay) { m_overlay = overlay; }
+
+    // Pointer entry point: open, never toggle, so a click cannot close a panel
+    // the user just asked for.
+    Q_INVOKABLE bool open()
+    {
+        if (!m_overlay)
+            return false;
+        return QMetaObject::invokeMethod(m_overlay, "openControls",
+                                         Qt::DirectConnection);
+    }
+
+    // Keyboard entry point: the shortcut keeps its existing toggle semantics.
+    Q_INVOKABLE bool toggle()
+    {
+        if (!m_overlay)
+            return false;
+        return QMetaObject::invokeMethod(m_overlay, "toggleControls",
+                                         Qt::DirectConnection);
+    }
+
+private:
+    QPointer<QQuickItem> m_overlay;
+};
+
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     // Validate Qt-filtered arguments before any window, QML load or event
@@ -3512,7 +3550,11 @@ int main(int argc, char *argv[]) {
     }
     canopy_single_instance::ScopedInstanceLock singleInstanceLock(
         singleInstance, QCoreApplication::applicationPid());
+    // Declared before the engine so the context property never outlives it.
+    QuickControlsBridge quickControlsBridge;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyQuickControls"), &quickControlsBridge);
     if (approvedMode) {
         if (ownerIconsMode) {
             // Exact source bytes only. The approved renderer below is left
@@ -3882,6 +3924,9 @@ int main(int argc, char *argv[]) {
         auto *content = window->contentItem();
         quickControlsOverlay->setParent(content);
         quickControlsOverlay->setParentItem(content);
+        // QML cannot reach this item by walking the tree; the bridge is the
+        // only pointer path, and it holds the same instance the shortcut owns.
+        quickControlsBridge.attach(quickControlsOverlay);
         // Stacking value from the same order as the focus rank (was z=100).
         quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
         const auto syncGeometry = [quickControlsOverlay, content]() {
@@ -3917,13 +3962,14 @@ int main(int argc, char *argv[]) {
         });
         quickControlsShortcut = new QShortcut(
             QKeySequence(QStringLiteral("Ctrl+Alt+Q")), window);
+        // One bridge, two entry points: the shortcut toggles, the pointer
+        // affordance in Main.qml opens. Both end in the same overlay methods.
         QObject::connect(quickControlsShortcut, &QShortcut::activated,
-                         quickControlsOverlay, [quickControlsOverlay]() {
-            QMetaObject::invokeMethod(quickControlsOverlay, "toggleControls",
-                                      Qt::DirectConnection);
+                         &quickControlsBridge, [&quickControlsBridge]() {
+            quickControlsBridge.toggle();
         });
         qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, "
-                   "no host control bridge, no visual asset changes";
+                   "one narrow pointer bridge, no visual asset changes";
     }
 
     // Classic settings panel: host-side registration without editing any

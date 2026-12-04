@@ -186,6 +186,7 @@ def geometry(width, height, capsule_width=CAPSULE_WIDTH, spec=None, **overrides)
         "capsule_width": Fraction(capsule_width),
         "capsule_height": Fraction(spec["barHeight"]),
         "dock_size": Fraction(spec["dockSize"]),
+        "bottom_margin": Fraction(spec["bottomMargin"]),
         "gap": Fraction(spec["gap"]),
     }
 
@@ -241,6 +242,9 @@ class MeasuredFrameTests(unittest.TestCase):
         self.assertEqual(box["capsule_x1"], Fraction(954.5))
         self.assertEqual((box["capsule_y0"], box["capsule_y1"]),
                          (Fraction(664), Fraction(696)))
+        # the measured centre and the computed centre are the same number
+        self.assertEqual((frame["x"][0] + frame["x"][1]) / 2,
+                         (box["capsule_x0"] + box["capsule_x1"]) / 2)
 
     def test_1920x1080_matches_the_frame(self):
         box = geometry(1920, 1080)
@@ -258,7 +262,8 @@ class MeasuredFrameTests(unittest.TestCase):
             self.assertEqual((box["capsule_y0"] + box["capsule_y1"]) / 2,
                              box["dock_y"] + box["dock_size"] / 2)
             self.assertEqual(box["dock_y"],
-                             Fraction(height - 22 - 96))
+                             Fraction(height) - box["bottom_margin"]
+                             - box["dock_size"])
 
     def test_gap_is_8_px_and_the_capsule_clears_the_dock(self):
         for width, height in list(FRAMES) + list(ARITHMETIC_ONLY_SIZES):

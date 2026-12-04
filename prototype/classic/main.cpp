@@ -51,6 +51,14 @@
 #include <QSettings>
 #include <QAccessible>
 #include <QThread>
+#if CANOPY_HAVE_QT_DBUS
+// The notification transport is the only D-Bus consumer in this binary. The
+// include is guarded by the CMake-detected module so a build without it still
+// compiles (see NotificationBusBridge below).
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#endif
 
 static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
@@ -788,6 +796,382 @@ private:
     WindowActivationState &m_state;
     QObject *m_status;
 };
+
+// ---------------------------------------------------------------------------
+// Notification transport for the Classic centre.
+//
+// FINDING (the decision this section records): no transport this binary can
+// host can observe a `Notify` call, so none is registered. Proving that is the
+// content of this section; a subscription that silently never fires would be a
+// false claim in code.
+//
+//   * `Notify` is a *method call* on org.freedesktop.Notifications. The bus
+//     delivers it to the unique name that owns the service (plasmashell on
+//     Plasma 6) and to nobody else. QDBusConnection::connect() is a *signal*
+//     match; it can never fire for a method call.
+//   * Qt 6 removed the only hook that could see another peer's call:
+//     QDBusConnection::installEventFilter existed in Qt 5 and is absent from
+//     the Qt 6.4 and 6.12 headers. QtDBus exposes no eavesdrop/BecomeMonitor.
+//   * Requesting the name (registerService + registerObject) would race and
+//     displace the session's real notification service: refused, and pinned by
+//     a test.
+//   * An out-of-process helper meets the same wall unless it owns the name,
+//     which is the same refusal plus a process, a pipe and a supervisor in a
+//     binary that links no process class.
+//
+// What is honest and useful: a read-only probe of whether a session bus and a
+// notification owner exist, a bounded ingest every future producer must pass
+// through, a self-test that proves the bounds, and one marker line naming the
+// state and the reason.
+//
+// The panel contract adds a second, independent refusal:
+// NotificationCenter.qml accepts a controller only when controller.source() is
+// "host-events" and every record carries one of the four
+// canopy_core.host_events v2 topics, while a Notify call carries an application
+// name and a free-form category. Both refusals are recorded in the two
+// constants below; while either is false the centre keeps its truthful empty
+// state and nothing is injected.
+namespace canopy_notification_bridge {
+
+// Panel-model field bounds (canopy_features/notifications/panel_model.py).
+constexpr int kMaxAppChars = 64;
+constexpr int kMaxSummaryChars = 120;
+constexpr int kMaxBodyChars = 280;
+constexpr int kMaxTopicChars = 64;
+constexpr int kMaxIdChars = 64;
+
+// Hard resource bounds: a queue this shell cannot drain is a leak, and a batch
+// this shell cannot deliver in one turn is a stall.
+constexpr int kMaxQueued = 64;
+constexpr int kMaxBatchPerTick = 8;
+
+// The panel's controller/record contract. False means the panel admits
+// host-event topics only; see the block comment above.
+constexpr bool kPanelAcceptsNotifySource = false;
+
+// Whether a producer that observes `Notify` exists in this build. False: the
+// call is unicast to the service owner and Qt 6 exposes no message filter.
+constexpr bool kNotifyCallsObservable = false;
+
+enum class State { GuardedOut, Absent, Bound };
+
+enum class Refusal {
+    None,
+    InvalidArgument,
+    UnsafeText,
+    Oversized,
+    MissingText,
+    InvalidId,
+    QueueFull,
+    UnboundSink
+};
+
+inline QString refusalToken(Refusal refusal) {
+    switch (refusal) {
+    case Refusal::None: return QStringLiteral("none");
+    case Refusal::InvalidArgument: return QStringLiteral("invalid-argument");
+    case Refusal::UnsafeText: return QStringLiteral("unsafe-text");
+    case Refusal::Oversized: return QStringLiteral("oversized");
+    case Refusal::MissingText: return QStringLiteral("missing-text");
+    case Refusal::InvalidId: return QStringLiteral("invalid-id");
+    case Refusal::QueueFull: return QStringLiteral("queue-full");
+    case Refusal::UnboundSink: return QStringLiteral("unbound");
+    }
+    return QStringLiteral("unknown");
+}
+
+struct Row {
+    QString id;
+    QString title;
+    QString body;
+    QString source;
+    QString topic;
+};
+
+// Bounded text rules mirror the translator: a control character is refused,
+// never stripped, and an over-long field is refused, never truncated.
+inline Refusal checkField(const QString &text, int limit) {
+    if (text.size() > limit)
+        return Refusal::Oversized;
+    for (const QChar character : text) {
+        const ushort code = character.unicode();
+        if (code < 0x20 || code == 0x7f)
+            return Refusal::UnsafeText;
+    }
+    return Refusal::None;
+}
+
+// One Notify call -> one panel-model row, or one named refusal. No I/O.
+inline bool translate(const QString &appName, quint32 notificationId,
+                      const QString &summary, const QString &body,
+                      const QString &category, Row *row, Refusal *refusal) {
+    if (notificationId == 0
+        || QString::number(notificationId).size() > kMaxIdChars) {
+        *refusal = Refusal::InvalidId;
+        return false;
+    }
+    const Refusal sourceRefusal = checkField(appName, kMaxAppChars);
+    if (sourceRefusal != Refusal::None) {
+        *refusal = sourceRefusal;
+        return false;
+    }
+    const Refusal titleRefusal = checkField(summary, kMaxSummaryChars);
+    if (titleRefusal != Refusal::None) {
+        *refusal = titleRefusal;
+        return false;
+    }
+    const Refusal bodyRefusal = checkField(body, kMaxBodyChars);
+    if (bodyRefusal != Refusal::None) {
+        *refusal = bodyRefusal;
+        return false;
+    }
+    const Refusal topicRefusal = checkField(category, kMaxTopicChars);
+    if (topicRefusal != Refusal::None) {
+        *refusal = topicRefusal;
+        return false;
+    }
+    if (summary.trimmed().isEmpty() && body.trimmed().isEmpty()) {
+        *refusal = Refusal::MissingText;
+        return false;
+    }
+    row->id = QString::number(notificationId);
+    row->title = summary;
+    row->body = body;
+    row->source = appName;
+    row->topic = category;
+    *refusal = Refusal::None;
+    return true;
+}
+
+}  // namespace canopy_notification_bridge
+
+// Owns the registration state, the read-only probe and the bounded ingest.
+// It never emits a QML value: the panel is only told about a source it can
+// actually render, and today no such source exists.
+class NotificationBusBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit NotificationBusBridge(QObject *parent = nullptr) : QObject(parent) {}
+
+    // Fails closed on every path; never throws, never blocks, never asks the
+    // bus for a name.
+    void start() {
+#if !CANOPY_HAVE_QT_DBUS
+        m_state = canopy_notification_bridge::State::GuardedOut;
+        m_reason = QStringLiteral("qt6-dbus-module-absent");
+        return;
+#else
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected()) {
+            m_state = canopy_notification_bridge::State::Absent;
+            m_reason = QStringLiteral("no-session-bus");
+            return;
+        }
+        // Read-only: asks whether a notification owner exists. It does not
+        // subscribe, and it must not: Notify is a unicast method call, so a
+        // signal match would never fire.
+        QDBusConnectionInterface *iface = bus.interface();
+        m_ownerKnown = iface != nullptr;
+        m_ownerPresent = m_ownerKnown
+            && iface->isServiceRegistered(
+                   QStringLiteral("org.freedesktop.Notifications"));
+        if (!canopy_notification_bridge::kNotifyCallsObservable) {
+            m_state = canopy_notification_bridge::State::Absent;
+            m_reason = m_ownerPresent
+                ? QStringLiteral("notify-is-a-unicast-method-call")
+                : QStringLiteral("notification-service-absent");
+            return;
+        }
+        if (!canopy_notification_bridge::kPanelAcceptsNotifySource) {
+            m_state = canopy_notification_bridge::State::Absent;
+            m_reason = QStringLiteral("panel-record-contract-host-events-only");
+            return;
+        }
+        // The single place a real producer would attach. It reports false
+        // because no Qt 6 API can observe another peer's Notify call; the
+        // `bound=yes` state therefore cannot be reached by flipping a constant.
+        if (!attachProducer()) {
+            m_state = canopy_notification_bridge::State::Absent;
+            m_reason = QStringLiteral("no-observable-producer");
+            return;
+        }
+        m_state = canopy_notification_bridge::State::Bound;
+        m_reason = QStringLiteral("none");
+#endif
+    }
+
+    bool bound() const {
+        return m_state == canopy_notification_bridge::State::Bound;
+    }
+
+    QString stateToken() const {
+        switch (m_state) {
+        case canopy_notification_bridge::State::Bound:
+            return QStringLiteral("yes");
+        case canopy_notification_bridge::State::Absent:
+            return QStringLiteral("absent");
+        case canopy_notification_bridge::State::GuardedOut:
+            return QStringLiteral("guarded-out");
+        }
+        return QStringLiteral("absent");
+    }
+
+    QString transportToken() const {
+#if CANOPY_HAVE_QT_DBUS
+        return QStringLiteral("in-process-qdbus");
+#else
+        return QStringLiteral("none");
+#endif
+    }
+
+    // One line, on the qInfo channel the other CANOPY_*_REGISTERED markers
+    // use, naming the state, the reason, whether a notification owner exists,
+    // and the live queue bounds.
+    QString registrationMarker() const {
+        return QStringLiteral(
+                   "CANOPY_NOTIFICATION_SOURCE_REGISTERED: bound=%1 reason=%2 "
+                   "transport=%3 owner=%4 queue=%5/%6 batch=%7 delivered=%8 "
+                   "dropped=%9")
+            .arg(stateToken(), m_reason, transportToken(), ownerToken())
+            .arg(m_queue.size())
+            .arg(canopy_notification_bridge::kMaxQueued)
+            .arg(canopy_notification_bridge::kMaxBatchPerTick)
+            .arg(m_delivered)
+            .arg(droppedTotal());
+    }
+
+    int queued() const { return m_queue.size(); }
+    int delivered() const { return m_delivered; }
+    int droppedTotal() const { return m_droppedQueueFull + m_droppedUnbound; }
+
+    // "yes"/"no" when the session bus answered, "unknown" without a bus or
+    // when the build has no Qt6::DBus. Never a guess.
+    QString ownerToken() const {
+        if (!m_ownerKnown)
+            return QStringLiteral("unknown");
+        return m_ownerPresent ? QStringLiteral("yes") : QStringLiteral("no");
+    }
+
+    bool enqueue(const canopy_notification_bridge::Row &row) {
+        if (m_queue.size() >= canopy_notification_bridge::kMaxQueued) {
+            // Drop with a reason: the queue bound is the only thing that can
+            // bound a hostile producer.
+            ++m_droppedQueueFull;
+            return false;
+        }
+        m_queue.push_back(row);
+        return true;
+    }
+
+    // One tick: at most kMaxBatchPerTick rows leave the queue. Rows have no
+    // sink while the panel contract refuses this source, so they leave as
+    // `unbound` drops rather than being invented into the centre.
+    int drain() {
+        int handled = 0;
+        while (!m_queue.isEmpty()
+               && handled < canopy_notification_bridge::kMaxBatchPerTick) {
+            m_queue.takeFirst();
+            ++handled;
+            if (!bound()) {
+                ++m_droppedUnbound;
+                continue;
+            }
+            ++m_delivered;
+        }
+        return handled;
+    }
+
+private:
+    // The only place a producer could ever attach. Qt 6 has no API that
+    // observes another peer's method call, so this returns false today; a
+    // future transport must replace this function, not its callers.
+    static bool attachProducer() { return false; }
+
+    canopy_notification_bridge::State m_state =
+        canopy_notification_bridge::State::GuardedOut;
+    QString m_reason = QStringLiteral("not-started");
+    bool m_ownerKnown = false;
+    bool m_ownerPresent = false;
+    QVector<canopy_notification_bridge::Row> m_queue;
+    int m_delivered = 0;
+    int m_droppedQueueFull = 0;
+    int m_droppedUnbound = 0;
+};
+
+// Proves the ingest bounds on this build, with synthetic vectors only. Runs
+// inside --self-test-notification-center, so CI executes it; it touches no bus,
+// no QML and no durable state, and every value it uses is labelled SYNTHETIC.
+inline bool notificationIngestSelfTest(QString *reason) {
+    using namespace canopy_notification_bridge;
+    NotificationBusBridge bridge;
+    bridge.start();
+    if (bridge.bound()) {
+        *reason = QStringLiteral("a producer attached, contrary to the contract");
+        return false;
+    }
+    // 70 accepted rows into a 64-row queue: 64 kept, 6 dropped queue-full.
+    int accepted = 0;
+    for (quint32 id = 1; id <= 70; ++id) {
+        Row row;
+        Refusal refusal = Refusal::None;
+        if (!translate(QStringLiteral("canopy-selftest"), id,
+                       QStringLiteral("synthetic row"), QString(),
+                       QString(), &row, &refusal)) {
+            *reason = QStringLiteral("a bounded row was refused: ")
+                      + refusalToken(refusal);
+            return false;
+        }
+        if (bridge.enqueue(row))
+            ++accepted;
+    }
+    if (accepted != kMaxQueued || bridge.queued() != kMaxQueued) {
+        *reason = QStringLiteral("queue bound not enforced");
+        return false;
+    }
+    // One tick takes at most the batch bound, and eight ticks empty 64 rows.
+    int ticks = 0;
+    while (bridge.queued() > 0 && ticks < 16) {
+        const int handled = bridge.drain();
+        if (handled > kMaxBatchPerTick) {
+            *reason = QStringLiteral("batch bound not enforced");
+            return false;
+        }
+        ++ticks;
+    }
+    if (bridge.queued() != 0 || ticks != kMaxQueued / kMaxBatchPerTick) {
+        *reason = QStringLiteral("drain did not empty the queue in bounded ticks");
+        return false;
+    }
+    // 6 queue-full drops at enqueue + 64 unbound drops at drain, nothing else.
+    if (bridge.droppedTotal() != 6 + kMaxQueued) {
+        *reason = QStringLiteral("drop counters do not add up: %1")
+                      .arg(bridge.droppedTotal());
+        return false;
+    }
+    // Named refusals, not silent drops.
+    Row row;
+    Refusal refusal = Refusal::None;
+    if (translate(QStringLiteral("app"), 1, QStringLiteral("bad\nrow"),
+                  QString(), QString(), &row, &refusal)
+        || refusal != Refusal::UnsafeText) {
+        *reason = QStringLiteral("unsafe text was not refused");
+        return false;
+    }
+    if (translate(QStringLiteral("app"), 1, QString(121, QLatin1Char('x')),
+                  QString(), QString(), &row, &refusal)
+        || refusal != Refusal::Oversized) {
+        *reason = QStringLiteral("oversized title was not refused");
+        return false;
+    }
+    qInfo().noquote()
+        << QStringLiteral("NOTIFICATION_INGEST_SELFTEST_PASS: queued=%1/%2 "
+                          "batch=%3 ticks=%4 refused=unsafe-text,oversized")
+               .arg(accepted)
+               .arg(kMaxQueued)
+               .arg(kMaxBatchPerTick)
+               .arg(ticks);
+    return true;
+}
 
 // Trusted host boundary for the notification centre. The preview has NO
 // notification service: connected() is always false and snapshot() is always
@@ -3711,6 +4095,16 @@ int main(int argc, char *argv[]) {
     NotificationHostSource notificationSource;
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyNotificationSource"), &notificationSource);
+    // The notification bridge is registered here, before QML load, so its
+    // one-line state is always on the same channel as the other
+    // CANOPY_*_REGISTERED markers. It is deliberately NOT injected as
+    // canopyNotificationSource: no transport in this binary can observe a
+    // Notify call (unicast method call, no Qt 6 message filter) and the centre
+    // only accepts a "host-events" controller anyway. The disconnected source
+    // above stays bound, so the panel's empty-state sentence remains true.
+    NotificationBusBridge notificationBridge;
+    notificationBridge.start();
+    qInfo().noquote() << notificationBridge.registrationMarker();
     // The read-only catalogue bridge is always registered so QML can use a
     // plain typeof guard; it reports active=false unless a valid opt-in
     // snapshot was loaded above.
@@ -4429,6 +4823,14 @@ int main(int argc, char *argv[]) {
         QString reason;
         if (!verifyNotificationCenterScene(window->contentItem(), &reason)) {
             qCritical().noquote() << "NOTIFICATION_CENTER_FIXTURE_FAIL:" << reason;
+            return 1;
+        }
+        // The ingest bounds are proven here, with synthetic vectors, because
+        // no producer can exist: Notify is a unicast method call.
+        QString ingestReason;
+        if (!notificationIngestSelfTest(&ingestReason)) {
+            qCritical().noquote() << "NOTIFICATION_INGEST_SELFTEST_FAIL:"
+                                  << ingestReason;
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: notification centre registered in compiled shell";

@@ -12,7 +12,7 @@ Every count below is the output of the command next to it, run at `7265695`. Re-
 | `canopy_core/` | 12 Python files: 11 host modules plus `__init__.py` | `ls canopy_core/*.py \| wc -l` → `12` |
 | `prototype/classic/` | 14 QML files and 27 C++ sources and headers — the compiled Classic host | `ls prototype/classic/*.qml \| wc -l` → `14`; `ls prototype/classic/*.cpp prototype/classic/*.h \| wc -l` → `27` |
 | `rust/` | 2 workspace crates: `canopy-contracts`, `canopy-core` | `grep '^members' rust/Cargo.toml` → `members = ["canopy-contracts", "canopy-core"]` |
-| `tests/` | 465 test modules among 469 files | `ls tests/test_*.py \| wc -l` → `465` |
+| `tests/` | 465 test modules among 468 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `465` |
 | `tools/` | 84 tool scripts: 26 at the top level, 58 in subdirectories | `find tools -type f \( -name '*.py' -o -name '*.sh' \) ! -name '__init__.py' ! -name 'test_*.py' ! -path '*/templates/*' \| wc -l` → `84` |
 | `tools/qa/` | 25 gate and measurement modules, plus 4 wrong-type regression modules named `*_type_tests.py` | `ls tools/qa/*.py \| grep -v '/test_' \| wc -l` → `25` |
 

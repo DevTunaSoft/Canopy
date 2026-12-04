@@ -2132,6 +2132,12 @@ private:
         return m_network;
     }
 
+    // Bound the read by the bytes actually returned, never by the stat-reported
+    // size. A sysfs power-supply attribute reports a 4096-byte st_size and then
+    // yields five bytes ("Full\n"); gating the read on st_size refuses a file
+    // that is perfectly readable and empties the power row. A read longer than
+    // `limit` is truncation, not a refusal: the caller still receives the
+    // prefix that was read and learns the state from `reason`.
     static QString readBounded(const QString &path, qint64 limit,
                                QString *reason) {
         const QFileInfo info(path);
@@ -2143,10 +2149,6 @@ private:
             *reason = QStringLiteral("not-regular-file");
             return QString();
         }
-        if (info.size() > limit) {
-            *reason = QStringLiteral("file-too-large");
-            return QString();
-        }
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
             *reason = QStringLiteral("file-unreadable");
@@ -2154,17 +2156,26 @@ private:
         }
         const QByteArray data = file.read(limit + 1);
         file.close();
-        if (data.size() > limit) {
-            *reason = QStringLiteral("file-too-large");
-            return QString();
-        }
-        for (const char byte : data) {
+        const bool truncated = data.size() > limit;
+        const QByteArray kept =
+            truncated ? data.left(static_cast<qsizetype>(limit)) : data;
+        for (const char byte : kept) {
             if (static_cast<unsigned char>(byte) > 0x7e) {
                 *reason = QStringLiteral("malformed-content");
                 return QString();
             }
         }
-        return QString::fromLatin1(data);
+        reason->clear();
+        if (truncated)
+            *reason = QStringLiteral("truncated");
+        return QString::fromLatin1(kept);
+    }
+
+    // Truncation is a reported state, not a failure: the caller may still use
+    // the prefix it received. Every other reason means no usable bytes.
+    static bool readFailed(const QString &reason) {
+        return !reason.isEmpty()
+            && reason != QStringLiteral("truncated");
     }
 
     static QStringList listBounded(const QString &path, QString *reason) {
@@ -2187,7 +2198,7 @@ private:
         QString reason;
         const QString route = readBounded(
             QStringLiteral("/proc/net/route"), 8192, &reason);
-        if (!reason.isEmpty())
+        if (readFailed(reason))
             return unavailable();
         static const QRegularExpression hex32(
             QStringLiteral("\\A[0-9A-Fa-f]{8}\\z"));
@@ -2255,7 +2266,7 @@ private:
                 QStringLiteral("/sys/class/net/") + name
                     + QStringLiteral("/operstate"),
                 32, &stateReason);
-            if (!stateReason.isEmpty())
+            if (readFailed(stateReason))
                 continue;
             ++interfaceCount;
             if (state.trimmed() == QStringLiteral("up")) {
@@ -2279,7 +2290,7 @@ private:
         QString reason;
         const QString cards = readBounded(
             QStringLiteral("/proc/asound/cards"), 4096, &reason);
-        if (!reason.isEmpty())
+        if (readFailed(reason))
             return unavailable();
         static const QRegularExpression card(
             QStringLiteral("\\A\\s*([0-9]{1,3})\\s+\\[([^\\[\\]]{1,64})\\]\\s*:"));
@@ -2334,7 +2345,7 @@ private:
             QString typeReason;
             const QString kind = readBounded(
                 base + QStringLiteral("/type"), 32, &typeReason).trimmed();
-            if (!typeReason.isEmpty())
+            if (readFailed(typeReason))
                 continue;
             if (kind.toLower() != QStringLiteral("battery"))
                 continue;
@@ -2342,7 +2353,7 @@ private:
             const QString rawCapacity = readBounded(
                 base + QStringLiteral("/capacity"), 16,
                 &capacityReason).trimmed();
-            if (!capacityReason.isEmpty())
+            if (readFailed(capacityReason))
                 return unavailable();
             bool ok = false;
             const int percent = rawCapacity.toInt(&ok);
@@ -2356,7 +2367,7 @@ private:
                 base + QStringLiteral("/status"), 32,
                 &statusReason).trimmed().toLower().replace(
                     QLatin1Char(' '), QLatin1Char('-'));
-            if (statusReason.isEmpty()
+            if (!readFailed(statusReason)
                     && (rawStatus == QStringLiteral("charging")
                         || rawStatus == QStringLiteral("discharging")))
                 status = rawStatus;

@@ -1,3 +1,11 @@
+// GIO/GLib headers must be parsed BEFORE Qt defines its "signals" macro:
+// GLib's GDBus structs legitimately contain a member called "signals". Without
+// gio-unix-2.0 the launcher compiles as a disabled fallback.
+#ifdef CANOPY_HAVE_GIO
+#include <gio/gio.h>
+#include <glib.h>
+#endif
+
 #include "RoundedDockIconProvider.h"
 #include "FileManagerBackend.h"
 #include "TerminalBackend.h"
@@ -12,6 +20,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <cstring>
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -515,6 +524,243 @@ private:
     QQmlEngine &m_engine;
     QQuickItem *m_content;
     QQuickItem *m_card = nullptr;
+};
+
+// ---------------------------------------------------------------------------
+// Settings argv launch entry
+// ---------------------------------------------------------------------------
+//
+// The dock-label path above stays exactly as it is: one exact label, a fixed
+// desktop-id list, and one GIO launch call with a null file list. That call
+// cannot carry an argument, while the resolver in
+// canopy_features/system/settings_targets.py emits
+// `systemsettings kcm_pulseaudio`. The resolved page therefore had no executor
+// at all: the request was argv-shaped and the executor was single-label-shaped.
+// This section adds the one executor that can take that argv, and nothing else.
+//
+// Why the dock-label GIO call is not reused
+// -----------------------------------------
+// A desktop file cannot express this argv. The only payload GAppInfo accepts is
+// a GFile list, and GIO renders every element of that list as a path or URI
+// before the launch (gio/gdesktopappinfo.c, expand_application_parameters:
+// the list is appended to Exec, defaulting to %f when Exec carries no field
+// code). So that call can deliver a path such as
+// /home/user/kcm_pulseaudio; it cannot deliver the bare token kcm_pulseaudio.
+// systemsettings.desktop ships `Exec=systemsettings` with no field code, so a
+// GFile handed to it would be appended as a path the control centre cannot use.
+// Synthesising a keyfile (`Exec=systemsettings kcm_...`) was rejected as well:
+// that fabricates a desktop entry and hands an already validated token to a
+// second parser, GIO's shell-quoting rules.
+//
+// What is used instead, and why: g_spawn_async with an explicit NULL-terminated
+// argv vector and G_SPAWN_SEARCH_PATH. The child receives exactly the tokens
+// validated below. There is no command string for a shell to interpret and no
+// fork/exec of a shell; every API that takes one command string was rejected
+// for that reason, because it would reintroduce the quoting problem this entry
+// exists to remove.
+//
+// The allowlist is source, not configuration. One program, `systemsettings`.
+// Nothing here reads an environment variable, a config file, a QML value or a
+// command-line option to extend it, so a second program is a source change and
+// a review, not a config entry.
+
+// BEGIN CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
+namespace canopy_settings_argv {
+
+// The allowlist. Exactly one program, by source, for every caller.
+static const char *const kAllowedPrograms[] = {"systemsettings"};
+static const int kAllowedProgramCount = 1;
+
+// At most one argument: the control centre home (zero) or one module (one).
+static const int kMaxArguments = 1;
+// A KCM id is `kcm_` plus 1..60 lowercase/underscore/digit characters, the
+// same shape MODULE_ID_PATTERN enforces in settings_targets.py.
+static const char kModulePrefix[] = "kcm_";
+static const char kModuleAlphabet[] = "abcdefghijklmnopqrstuvwxyz0123456789_";
+static const int kMinModuleChars = 1;
+static const int kMaxModuleChars = 60;
+static const int kMaxArgumentChars =
+        static_cast<int>(sizeof(kModulePrefix) - 1) + kMaxModuleChars;
+
+// Stable refusal codes. Logs and tests name these, never the rejected text.
+static const int kAccepted = 0;
+static const int kProgramNotAllowed = 1;
+static const int kTooManyArguments = 2;
+static const int kArgumentEmpty = 3;
+static const int kArgumentTooLong = 4;
+static const int kSpaceOrPathSeparator = 5;
+static const int kShellMetacharacter = 6;
+static const int kNotAModuleId = 7;
+
+static inline const char *refusalReason(int code) {
+    switch (code) {
+    case kAccepted: return "accepted";
+    case kProgramNotAllowed: return "program-not-allowlisted";
+    case kTooManyArguments: return "too-many-arguments";
+    case kArgumentEmpty: return "argument-empty";
+    case kArgumentTooLong: return "argument-too-long";
+    case kSpaceOrPathSeparator: return "space-or-path-separator";
+    case kShellMetacharacter: return "shell-metacharacter";
+    case kNotAModuleId: return "not-a-module-id";
+    }
+    return "unknown-refusal";
+}
+
+static inline bool isAllowedProgram(const std::string &program) {
+    for (int i = 0; i < kAllowedProgramCount; ++i) {
+        if (program == kAllowedPrograms[i])
+            return true;
+    }
+    return false;
+}
+
+// Any byte a shell could act on, and any control byte. Rejected, never quoted:
+// a token this file cannot hand over verbatim is not launched at all.
+static inline bool hasShellMetacharacter(const std::string &token) {
+    static const char metacharacters[] = ";&|<>()$`\\\"'*?[]{}!~#";
+    for (std::string::size_type i = 0; i < token.size(); ++i) {
+        const unsigned char byte = static_cast<unsigned char>(token[i]);
+        if (byte < 0x20 || byte == 0x7f)
+            return true;
+        if (std::strchr(metacharacters, token[i]) != nullptr)
+            return true;
+    }
+    return false;
+}
+
+// A space would split one token into two arguments; a separator would make it
+// a path. Both are refused rather than folded or escaped.
+static inline bool hasSpaceOrPathSeparator(const std::string &token) {
+    for (std::string::size_type i = 0; i < token.size(); ++i) {
+        if (token[i] == ' ' || token[i] == '\t'
+                || token[i] == '/' || token[i] == '\\')
+            return true;
+    }
+    return false;
+}
+
+static inline bool isModuleId(const std::string &token) {
+    const std::string prefix(kModulePrefix);
+    if (token.size() <= prefix.size())
+        return false;
+    if (token.compare(0, prefix.size(), prefix) != 0)
+        return false;
+    const int rest = static_cast<int>(token.size() - prefix.size());
+    if (rest < kMinModuleChars || rest > kMaxModuleChars)
+        return false;
+    for (std::string::size_type i = prefix.size(); i < token.size(); ++i) {
+        if (std::strchr(kModuleAlphabet, token[i]) == nullptr)
+            return false;
+    }
+    return true;
+}
+
+// The whole decision, in one place. kAccepted or one stable refusal code.
+static inline int decide(const std::string &program,
+                         const std::vector<std::string> &arguments) {
+    if (!isAllowedProgram(program))
+        return kProgramNotAllowed;
+    if (static_cast<int>(arguments.size()) > kMaxArguments)
+        return kTooManyArguments;
+    for (std::string::size_type i = 0; i < arguments.size(); ++i) {
+        const std::string &argument = arguments[i];
+        if (argument.empty())
+            return kArgumentEmpty;
+        if (static_cast<int>(argument.size()) > kMaxArgumentChars)
+            return kArgumentTooLong;
+        if (hasSpaceOrPathSeparator(argument))
+            return kSpaceOrPathSeparator;
+        if (hasShellMetacharacter(argument))
+            return kShellMetacharacter;
+        if (!isModuleId(argument))
+            return kNotAModuleId;
+    }
+    return kAccepted;
+}
+
+}  // namespace canopy_settings_argv
+// END CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
+
+// The one argv-shaped launch entry in the shell.
+//
+// launchProgram() is the boundary: a program from the allowlist above and at
+// most one module argument. launchControlCentre() is the same program with no
+// argument, kept as its own slot so an argument cannot be attached to the home
+// request by accident. Neither takes a dock label, and no dock label is routed
+// here, so the existing labels keep their exact behaviour.
+class SettingsTargetLaunch final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsTargetLaunch(bool enabled, QObject *parent = nullptr)
+        : QObject(parent), m_enabled(enabled) {}
+
+    bool isEnabled() const { return m_enabled; }
+
+    // Control centre home: the allowlisted program and no argument at all.
+    Q_INVOKABLE bool launchControlCentre() const {
+        return launchProgram(QStringLiteral("systemsettings"), QStringList());
+    }
+
+    // The entry. Everything refused here was refused before any spawn.
+    Q_INVOKABLE bool launchProgram(const QString &program,
+                                   const QStringList &arguments) const {
+        std::string programText = program.toStdString();
+        std::vector<std::string> tokens;
+        tokens.reserve(static_cast<std::vector<std::string>::size_type>(
+            arguments.size()));
+        for (const QString &argument : arguments)
+            tokens.push_back(argument.toStdString());
+
+        const int decision = canopy_settings_argv::decide(programText, tokens);
+        if (decision != canopy_settings_argv::kAccepted) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED:"
+                       << canopy_settings_argv::refusalReason(decision);
+            return false;
+        }
+#ifdef CANOPY_HAVE_GIO
+        if (!m_enabled) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED: launcher-disabled";
+            return false;
+        }
+        return spawn(programText, tokens);
+#else
+        qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED: gio-unavailable";
+        return false;
+#endif
+    }
+
+private:
+#ifdef CANOPY_HAVE_GIO
+    bool spawn(const std::string &program,
+               const std::vector<std::string> &arguments) const {
+        // A NULL-terminated vector of pointers into the validated tokens.
+        // g_spawn_async executes exactly this vector: no command string exists,
+        // so no shell or quoting layer sits between decide() and the child.
+        std::vector<char *> argv;
+        argv.reserve(arguments.size() + 2);
+        argv.push_back(const_cast<char *>(program.c_str()));
+        for (std::vector<std::string>::size_type i = 0; i < arguments.size(); ++i)
+            argv.push_back(const_cast<char *>(arguments[i].c_str()));
+        argv.push_back(nullptr);
+
+        GError *error = nullptr;
+        const gboolean started = g_spawn_async(
+            nullptr, argv.data(), nullptr,
+            static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH
+                                     | G_SPAWN_STDOUT_TO_DEV_NULL
+                                     | G_SPAWN_STDERR_TO_DEV_NULL),
+            nullptr, nullptr, nullptr, &error);
+        if (error)
+            g_error_free(error);  // never expose paths or command lines
+        if (!started) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_FAILED";
+            return false;
+        }
+        qInfo() << "CANOPY_SETTINGS_LAUNCH_REQUESTED" << program.c_str();
+        return true;
+    }
+#endif
+    bool m_enabled;
 };
 
 // Host-side adapter for the Settings dock tile.
@@ -3171,6 +3417,10 @@ int main(int argc, char *argv[]) {
     // geometry and screenshot contracts are unchanged when the flag is absent.
     const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));
     SystemAppLauncher systemLauncher(enableSystemApps);
+    // The one argv-shaped launch entry: allowlisted program, at most one KCM
+    // module. Same opt-in flag as the dock-label launcher, so a default preview
+    // launches nothing through either path.
+    SettingsTargetLaunch settingsTargetLaunch(enableSystemApps);
     // Ordered fallback probe for a real file-manager backend. It covers the
     // sessions where the GIO desktop-entry allowlist resolves nothing (Plasma 6
     // Dolphin) without inventing availability: it starts no process while
@@ -3679,6 +3929,10 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopySystemLaunchEnabled"), enableSystemApps);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLauncher"), &systemLauncher);
+    // The argv-shaped settings entry, beside the dock-label launcher. QML reaches
+    // it only through launchProgram()/launchControlCentre(), both allowlisted.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopySettingsTargetLauncher"), &settingsTargetLaunch);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
     engine.rootContext()->setContextProperty(

@@ -86,14 +86,15 @@ exits `1` only when a row is FAIL. The verdict is `READY`, `WARNINGS` or
    | Row | PASS means |
    |---|---|
    | `vboxmanage` | `VirtualBox <version>` |
-   | `vm` | `registered, state=<state>` with the state you are about to start |
+   | `vm` | `registered, state=running` (when already running) |
    | `nat` | `tcp 127.0.0.1:2223 -> guest 127.0.0.1:22 (<rule name>)` |
    | `key` | `<key> mode 0600 (<n> bytes)` — on this host also `; Windows mode not enforced` |
    | `disk_host` | at least 10.0 GiB free on the host disk path |
 
-   A `vm` WARN of `registered, state=poweroff` (or `saved`) is tolerable here and
-   only here: starting it is the next step. An `aborted` or `gurumeditation`
-   state is a FAIL and needs repair before a run.
+   A powered-off VM cannot produce a `vm` PASS, so on this pass the row is a
+   WARN, `registered, state=poweroff` (or `saved`), and that WARN is tolerable
+   here and only here: starting it is the next step. An `aborted` or
+   `gurumeditation` state is a FAIL and needs repair before a run.
 
 7. Start the VM the way this guest is configured to start:
    `"C:/Program Files/Oracle/VirtualBox/VBoxManage.exe" startvm Canopy-Test-Plasma6`

@@ -10,7 +10,7 @@ is marked.
 
 | Gate | What it runs | Failing means | Passing does not prove |
 |---|---|---|---|
-| Foundation | `foundation.yml`: `python tools/check_foundation.py`; `python tools/check_foss_evidence.py`; `python -m unittest discover -s tests -p 'test_foss_evidence.py'`; `python tools/protected_asset_guard.py verify --root .` and `selftest`; `python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py'`; `python -m unittest discover -s tests -v` | a required file is missing or empty, a local Markdown link is broken, the tagline is gone, license or SBOM evidence drifted, an asset pin moved, or any Python test failed | Qt compiles, the app runs, a guest exists, a pixel is correct, or owner approval |
+| Foundation | `foundation.yml`: `python tools/check_foundation.py` (required files, tagline and local Markdown links, plus the state-matrix recount below); `python tools/check_foss_evidence.py`; `python -m unittest discover -s tests -p 'test_foss_evidence.py'`; `python tools/protected_asset_guard.py verify --root .` and `selftest`; `python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py'`; `python -m unittest discover -s tests -v` | a required file is missing or empty, a local Markdown link is broken, the tagline is gone, a state claim is not transition-dependent, the state-matrix docs figure disagrees with the tool, license or SBOM evidence drifted, an asset pin moved, or any Python test failed | Qt compiles, the app runs, a guest exists, a pixel is correct, or owner approval |
 | Classic Qt build | `classic-qt.yml`: `cmake -S prototype/classic -B build/classic -G Ninja`; `cmake --build build/classic --parallel 2`; `tools/ci/run_qt_tests.sh --no-configure --no-build --build-dir build/classic --require-toolchain` | configure, compile, a missing Qt6Test component, a stale test binary, an unregistered ctest name, a skipped ctest, or a failing test | the binary renders correctly, a real desktop session exists, or a click does anything |
 | Qt test execution | `tools/ci/run_qt_tests.sh`: `ctest -V -R '^(canopy-safe-uri-open-test\|canopy_single_instance_guard)$'` with JUnit parsing; then the SafeUriOpen behaviour matrix with zero skips | a registered test did not run, was skipped, failed, produced no JUnit, or the matrix skipped because the toolchain was absent | real GIO, a Plasma session, application launch, or visual behaviour |
 | Classic Qt runtime evidence | `classic-qt.yml`: export and validate the v3 five-icon pack; run the real-GIO launcher fixtures and require their marker files; `tools/qt_smoke.py`; three `--self-test-screenshot` captures at 1920x1080, 1200x750 and 760x500 checked by `tools/check_screenshot.py`; frozen-icon identity diff; `tools/measure_qt.py ... --seconds 300` | the pack falls back or mismatches, a launcher marker is absent, no window appears, a screenshot has the wrong size, the frozen pixels moved, or the idle sample fails | a Mint or Plasma desktop, a human-visible click, owner visual approval, real PSS, GPU use, or wakeups; this is Xvfb and a software renderer |
@@ -24,6 +24,32 @@ is marked.
 | canopy-evidence verifier | Not on the trunk. PR #868 adds `rust/canopy-evidence`; on that branch `cargo test --locked -p canopy-evidence` exercises strict JSON, the closed manifest schema, state counts, complete-PNG checks, path containment and refusal of approval claims | on that branch, a verifier test fails. On this trunk it cannot fail because it is absent | that any real manifest was verified. It is a library with no CI step that consumes a capture; today's writer records no image digest, so a valid PNG swapped for another valid PNG passes, and metadata such as triggers and window lists is unbound |
 | Shell Pack metadata and trust checks | `tools/check_shell_pack.py` plus `tests/test_check_shell_pack.py` and `tests/test_c100_shellpack_loader.py`; the loader's `prepare`, `apply`, `verify` and `rollback` decisions | the manifest shape is wrong, a path escapes, a symlink appears, a digest or mode mismatches, an untrusted QML file is executable, or a rollback would delete unowned or modified content | that a pack is trusted, signed, installable or runnable. `trust` is a declaration, not proof; the checker never executes pack code and no signature is verified |
 | Classic user menu | `classic-user-menu.yml`: `tests/test_classic_preview_menu.py` plus `tools/register_classic_preview.py install`, `status`, `uninstall` in a disposable XDG home, `desktop-file-validate`, and a modified-file refusal | registration, validation, reversibility or the modified-file guard fails | that the application starts or that a menu entry appears in a real desktop. It is pull-request-only and path-filtered, and it executes no application |
+
+## State matrix coverage
+
+The shell state matrix is enumerated by `tools/qa/state_matrix.py`; every claim
+in `tools/qa/state_claims.json` is audited by
+`tools/qa/state_matrix_verify.py`. The audit rejects a claim whose cited test is
+true while the state is off, so a covered state names a test that drives the
+transition, not a test that merely reads the QML text.
+
+`tools/check_foundation.py` runs this check in the `foundation` job and fails
+when the table below disagrees with the tool.
+
+| total | reachable | impossible | covered | missing | command |
+|---:|---:|---:|---:|---:|---|
+| 1280 | 524 | 756 | 1 | 523 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
+
+The one covered state is `settings/none/idle/overlays/unlocked/none`. The
+quick-controls state `quick-controls/none/idle/overlays/unlocked/none` is **not**
+covered at this trunk: #1009's claim cites a test against a
+`QuickControlsBridge` class that `prototype/classic/main.cpp` no longer
+declares, so the claim is rejected and the state stays missing. #1066 measured
+2 covered / 522 missing on its older base; on this trunk the honest reading is
+1 / 523.
+
+The cited test needs a compiled artifact; `--execute` reports `SKIP` with the
+missing artifact named and never reports `PASS` for a skipped run.
 
 ## The visual regression gate: what its thresholds miss
 

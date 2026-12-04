@@ -56,17 +56,27 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # status glyph. Visible text changes for a full, not-charging,
         # unrecognised or absent battery; layout, colour and fonts do not.
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
-        "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
+        # Refreshed again for a non-visual deletion (ADR-0007): the
+        # controlRequested/settingsLaunchFailed declarations and their emission
+        # calls are removed. No colour, geometry, font, label or rendered input
+        # changed.
+        "5ae5eb8bcdf08e1a454462cb9198984d2522796302a000ff722e99ae574681fb",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
-        "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
+        # Refreshed again for a non-visual deletion (ADR-0007): the unused
+        # settingsLaunchFailed declaration and its two emission calls are
+        # removed; a comment marks the open preferenceChanged decision.
+        "ed55952e83608673938c5755b5c3c29d25ef5a3626d3566751ab2e8483a22153",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
     "NotificationCenter.qml":
-        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
+        # Refreshed again for a non-visual deletion (ADR-0007): the never
+        # emitted notificationSelected declaration is removed. The row
+        # delegate, empty states, caption and badge are unchanged.
+        "4742481722212477377a6c41f5290fe3aa64e60195c93b863c441711f3e634f2",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

@@ -251,9 +251,6 @@ FocusScope {
         return "No host control backend · every control is unavailable"
     }
 
-    signal controlRequested(string domain, string action)
-    signal settingsLaunchFailed(string domain)
-
     // ND-041 state binding only. The compiled shell registers the read-only
     // host controller as `canopyHostState` and injects the same object as
     // `hostState`. Prefer the explicit injection, then the registered context
@@ -524,7 +521,6 @@ FocusScope {
         if (!canOpenSettings(domain)) {
             selectionMessage = titleFor(domain) + " settings "
                     + viewFor(domain).settings.disclosure
-            settingsLaunchFailed(domain)
             return
         }
         // Existing host bridge only. No process API, shell command or privilege.
@@ -534,7 +530,6 @@ FocusScope {
         } else {
             selectionMessage = "Settings bridge could not open "
                     + titleFor(domain).toLowerCase()
-            settingsLaunchFailed(domain)
         }
     }
 
@@ -545,7 +540,6 @@ FocusScope {
         }
         var action = actionFor(domain)
         var accepted = actionBridge.request(domain, action)
-        controlRequested(domain, action)
         selectionMessage = accepted
                 ? titleFor(domain) + " request accepted by host"
                 : titleFor(domain) + " request refused by host"

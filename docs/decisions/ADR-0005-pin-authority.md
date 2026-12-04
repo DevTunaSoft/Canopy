@@ -8,8 +8,8 @@ A pin is a literal digest recorded in a test or guard: a record of an approved
 state, not a cache to update until CI is green (`docs/PIN_WORKFLOW.md:3-5`).
 There are six kinds. Each is computed by a different function, and a correct
 digest from the wrong function is indistinguishable from a correct one by
-looking at it. At this branch's base (`dce70147`), the audit reports 48 pins in
-6 kinds, all matching.
+looking at it. Measured while writing this record at `40f5bceb`, `dce70147` and
+`f9571dbb`, the audit reports 48 pins in 6 kinds, all matching.
 
 | Kind | Table | Computed by | Pins |
 |---|---|---|---|
@@ -22,10 +22,10 @@ looking at it. At this branch's base (`dce70147`), the audit reports 48 pins in
 
 `tools/qa/pin_audit.py` is not on this trunk. It is open PR #890, and the
 workflow that would run it on every PR is open PR #904. The count above comes
-from running PR #890's commit `152b73eb` against `dce70147`; it is 48 audited
-table pins, not every digest literal in the tree. Two scalar git-blob pins
-(`tests/test_classic_dock_frozen.py:16-17`) and three scalar SHA-256 constants
-the audit lists by name are outside that discovery.
+from running PR #890's commit `152b73eb` against each of those tips; it is 48
+audited table pins, not every digest literal in the tree. Two scalar git-blob
+pins (`tests/test_classic_dock_frozen.py:16-17`) and three scalar SHA-256
+constants the audit lists by name are outside that discovery.
 
 The failure that started this record is PR #841 on 2026-12-03. Commit
 `c867b0ae` changed `prototype/classic/QuickControlsOverlay.qml` and

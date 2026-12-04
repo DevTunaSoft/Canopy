@@ -99,6 +99,58 @@ FocusScope {
                             adapterPresentFor(domain))
     }
 
+    // Total power row. The model exposes `power_state` (its total eight-state
+    // vocabulary) and the already-formatted `power_row`; the row text is the
+    // primary text and this mapping only chooses a bounded glyph for it. No
+    // percentage is built here: a state the model marks unobserved renders the
+    // model's presence/absence text and never a synthetic 0%.
+    function powerIconFor(state) {
+        switch (state) {
+        case "charging": return "↑"
+        case "discharging": return "↓"
+        case "full": return "■"
+        case "not-charging": return "‖"
+        case "unknown": return "?"
+        case "unrecognised": return "!"
+        case "absent": return "—"
+        case "unreadable": return "…"
+        default: return "?"
+        }
+    }
+
+    // The model's row is shown only when it is bounded printable text; the
+    // middle dot is the model's own separator. Anything else falls back to
+    // the previous token/label sentence below.
+    function boundedPowerText(value) {
+        return typeof value === "string"
+                && value.length > 0 && value.length <= 96
+                && /^[\x20-\x7e·]+$/.test(value)
+                ? value : ""
+    }
+
+    function powerSentence(view) {
+        var state = typeof view.power_state === "string" ? view.power_state : ""
+        var row = boundedPowerText(view.power_row)
+        // A missing battery is its own row, not a zero percentage and not the
+        // generic unavailable disclosure. It is shown even though the model
+        // correctly reports observed=false for it.
+        if (state === "absent")
+            return powerIconFor("absent") + " "
+                    + (row !== "" ? row : "No battery present")
+        // Every other state must be an observation. An unobserved state keeps
+        // the previous disclosure sentence, so no percentage is ever invented.
+        if (view.observed !== true)
+            return ""
+        if (row === "" && state === "unrecognised") {
+            var raw = boundedPowerText(view.power_raw_status)
+            if (raw !== "")
+                row = "Unknown battery status \"" + raw + "\""
+        }
+        if (row === "")
+            return ""
+        return powerIconFor(state) + " " + row
+    }
+
     // The row sentence and the badge are two outputs of one control state.
     // UNAVAILABLE keeps the bounded host disclosure for the reason, PENDING
     // says the host has not answered yet, and AVAILABLE reports the bounded
@@ -106,6 +158,13 @@ FocusScope {
     // "unknown" while its badge says UNAVAILABLE.
     function sentenceFor(state, domain) {
         var view = viewFor(domain)
+        if (domain === "power") {
+            // The total power row wins over the legacy token sentence,
+            // including the absent case which is unobserved by definition.
+            var power = powerSentence(view)
+            if (power !== "")
+                return power
+        }
         if (state === stateUnavailable) {
             // A trusted observation is still shown when the row's control is
             // denied: the badge names what the control may do, and the

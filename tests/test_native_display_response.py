@@ -48,7 +48,10 @@ MERGED_SHA256 = {
         # panel, and the Terminal intent goes to TerminalBackend. No display,
         # geometry, QML or approved-art byte changed and no new window is
         # created, so the display-response behavior is untouched.
-        "745f0e92b9bd3ebb6a013ac90332c45abac062c060cfd11fbbb9b919c812ae7f",
+        # Single overlay order: stacking z and the injected focus rank both
+        # come from classicOverlayOrder() in main.cpp. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        "9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

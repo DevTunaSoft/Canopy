@@ -10,6 +10,7 @@ created by the test itself, never ``/proc``, ``/sys`` or the real environment.
 import ast
 from dataclasses import FrozenInstanceError
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -352,8 +353,17 @@ class _ProviderFixture(unittest.TestCase):
     def battery(self, capacity="87\n", status="Discharging\n",
                 kind="Battery\n", device="BAT0"):
         self.write("sys/power_supply/%s/type" % device, kind)
-        self.write("sys/power_supply/%s/capacity" % device, capacity)
-        self.write("sys/power_supply/%s/status" % device, status)
+        if capacity is not None:
+            self.write("sys/power_supply/%s/capacity" % device, capacity)
+        if status is not None:
+            self.write("sys/power_supply/%s/status" % device, status)
+
+    def symlink(self, target, link):
+        try:
+            os.symlink(str(target), str(link),
+                       target_is_directory=Path(target).is_dir())
+        except (OSError, NotImplementedError):
+            self.skipTest("this host cannot create a symlink fixture")
 
     def paths(self, **overrides):
         defaults = dict(
@@ -441,6 +451,7 @@ class HostStatusProviderHappyPathTests(_ProviderFixture):
         self.assertTrue(status.power.available)
         self.assertEqual(status.power.value.percent, 87)
         self.assertEqual(status.power.value.status, "unknown")
+        self.assertEqual(status.power.value.detail, "garbled")
 
 
 class HostStatusProviderUnavailableTests(_ProviderFixture):
@@ -517,15 +528,20 @@ class HostStatusProviderMalformedTests(_ProviderFixture):
         status = provider.probe(environ={}, paths=paths)
         self.assertUnavailable(status.network, "file-too-large")
 
-    def test_battery_capacity_above_one_hundred_is_out_of_range(self):
+    def test_battery_capacity_above_one_hundred_keeps_the_battery_present(self):
         self.battery(capacity="150\n")
         status = provider.probe(environ={}, paths=self.paths())
-        self.assertUnavailable(status.power, "out-of-range")
+        self.assertTrue(status.power.available)
+        self.assertIsNone(status.power.value.percent)
+        self.assertEqual(status.power.notes, ("out-of-range",))
+        self.assertEqual(status.power.value.device, "BAT0")
 
-    def test_non_numeric_battery_capacity_is_malformed(self):
+    def test_non_numeric_battery_capacity_keeps_the_battery_present(self):
         self.battery(capacity="eighty\n")
         status = provider.probe(environ={}, paths=self.paths())
-        self.assertUnavailable(status.power, "malformed-content")
+        self.assertTrue(status.power.available)
+        self.assertIsNone(status.power.value.percent)
+        self.assertEqual(status.power.notes, ("malformed-content",))
 
     def test_a_directory_where_a_file_is_declared_is_not_read_as_a_value(self):
         directory = self.root / "cards-dir"
@@ -688,6 +704,332 @@ class HostStatusProviderContractTests(_ProviderFixture):
         status = provider.probe(environ={}, paths=paths)
         self.assertTrue(status.audio.available)
         self.assertNotIn('"', status.audio.value.card_name)
+
+
+# The row sentence a user sees for the power domain, mirroring
+# ``observedSentence``/``disclosureFor`` in QuickControlsOverlay.qml: a fixed
+# label per published token, the presence phrase for an unknown battery, and
+# the fixed control disclosure when no battery exists. Nothing here invents a
+# label: ``POWER_LABELS`` is the shipped vocabulary.
+POWER_LABELS = {
+    "charging": "Charging",
+    "discharging": "On battery",
+    "unknown": "Unknown — no host status",
+}
+POWER_UNAVAILABLE_SENTENCE = (
+    "Unavailable — privileged host changes are not performed")
+
+
+def power_sentence(reading):
+    if not reading.available:
+        return POWER_UNAVAILABLE_SENTENCE
+    value = reading.value
+    label = POWER_LABELS[value.status]
+    if value.percent is None:
+        return "Battery present" if value.status == "unknown" else label
+    if value.status == "unknown":
+        return "Battery present · %d%%" % value.percent
+    return "%s · %d%%" % (label, value.percent)
+
+
+class PowerStatusMatrixTests(_ProviderFixture):
+    """One sysfs fixture per kernel status plus every hostile shape the probe
+    must survive. Assertions are on the user-visible row sentence, not only on
+    the internal token, because the measured defect was an invisible row."""
+
+    def probe_power(self, **overrides):
+        return provider.probe(
+            environ={}, paths=self.paths(**overrides)).power
+
+    def assert_status(self, reading, token, detail, percent):
+        self.assertTrue(reading.available)
+        self.assertEqual(reading.value.status, token)
+        self.assertEqual(reading.value.detail, detail)
+        self.assertEqual(reading.value.percent, percent)
+        self.assertIn(reading.value.status, provider.POWER_STATUSES)
+
+    def test_charging_maps_to_the_published_charging_token(self):
+        self.battery(capacity="58\n", status="Charging\n")
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 58)
+        self.assertEqual(power.notes, ())
+        self.assertEqual(power_sentence(power), "Charging · 58%")
+
+    def test_discharging_maps_to_the_published_discharging_token(self):
+        self.battery(capacity="87\n", status="Discharging\n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "Discharging", 87)
+        self.assertEqual(power.notes, ())
+        self.assertEqual(power_sentence(power), "On battery · 87%")
+
+    def test_full_battery_is_present_with_the_honest_unknown_token(self):
+        self.battery(capacity="100\n", status="Full\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "Full", 100)
+        # Neither "Charging" nor "On battery" is true for a topped-off pack.
+        self.assertEqual(power_sentence(power), "Battery present · 100%")
+        self.assertNotIn(power.value.status, {"full", "not-charging"})
+
+    def test_not_charging_battery_keeps_the_raw_detail(self):
+        self.battery(capacity="60\n", status="Not charging\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "Not charging", 60)
+        self.assertEqual(power_sentence(power), "Battery present · 60%")
+
+    def test_kernel_unknown_is_reported_as_the_published_unknown_token(self):
+        self.battery(capacity="50\n", status="Unknown\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "Unknown", 50)
+        self.assertEqual(power_sentence(power), "Battery present · 50%")
+
+    def test_empty_status_file_is_unknown_without_invented_detail(self):
+        self.battery(capacity="42\n", status="")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", None, 42)
+        self.assertEqual(power_sentence(power), "Battery present · 42%")
+
+    def test_non_ascii_status_is_not_guessed_or_echoed(self):
+        self.battery(capacity="42\n")
+        self.write("sys/power_supply/BAT0/status", b"Voll\xff\n", binary=True)
+        power = self.probe_power()
+        self.assert_status(power, "unknown", None, 42)
+        self.assertEqual(power_sentence(power), "Battery present · 42%")
+        self.assertIsNone(power.value.detail)
+
+    def test_unrecognised_ascii_status_keeps_the_raw_value_in_detail(self):
+        self.battery(capacity="42\n", status="Melting\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "Melting", 42)
+        self.assertEqual(power_sentence(power), "Battery present · 42%")
+
+    def test_missing_status_file_still_reports_the_battery(self):
+        self.battery(status=None)
+        power = self.probe_power()
+        self.assert_status(power, "unknown", None, 87)
+
+    def test_status_file_that_is_a_directory_is_not_a_status(self):
+        self.battery()
+        status_path = self.root / "sys" / "power_supply" / "BAT0" / "status"
+        status_path.unlink()
+        status_path.mkdir()
+        power = self.probe_power()
+        self.assert_status(power, "unknown", None, 87)
+
+    def test_status_whitespace_and_case_are_normalised_for_the_token(self):
+        self.battery(capacity="31\n", status="  DISCHARGING \n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "DISCHARGING", 31)
+        self.assertEqual(power_sentence(power), "On battery · 31%")
+
+    def test_lowercase_full_is_still_decided_as_unknown(self):
+        self.battery(capacity="100\n", status="full\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "full", 100)
+
+    def test_ac_only_host_has_no_battery(self):
+        self.write("sys/power_supply/AC/type", "Mains\n")
+        self.write("sys/power_supply/AC/capacity", "100\n")
+        self.write("sys/power_supply/AC/status", "Unknown\n")
+        power = self.probe_power()
+        self.assertUnavailable(power, "no-battery")
+        self.assertEqual(power_sentence(power), POWER_UNAVAILABLE_SENTENCE)
+
+    def test_battery_plus_ac_prefers_the_battery(self):
+        self.write("sys/power_supply/AC/type", "Mains\n")
+        self.write("sys/power_supply/AC/capacity", "100\n")
+        self.battery(capacity="77\n", status="Discharging\n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "Discharging", 77)
+        self.assertEqual(power.value.device, "BAT0")
+
+    def test_battery_sorted_after_mains_is_still_found(self):
+        self.write("sys/power_supply/AC0/type", "Mains\n")
+        self.battery(capacity="64\n", status="Charging\n")
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 64)
+        self.assertEqual(power.value.device, "BAT0")
+
+    def test_unreadable_capacity_reports_presence_without_a_percentage(self):
+        self.battery(capacity=None, status="Charging\n")
+        (self.root / "sys" / "power_supply" / "BAT0" / "capacity").mkdir()
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", None)
+        self.assertEqual(power.notes, ("not-regular-file",))
+        self.assertEqual(power_sentence(power), "Charging")
+
+    def test_missing_capacity_file_reports_presence_without_a_percentage(self):
+        self.battery(capacity=None, status="Discharging\n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "Discharging", None)
+        self.assertEqual(power.notes, ("file-absent",))
+        self.assertEqual(power_sentence(power), "On battery")
+
+    def test_capacity_above_one_hundred_is_out_of_range_not_absent(self):
+        self.battery(capacity="150\n", status="Full\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "Full", None)
+        self.assertEqual(power.notes, ("out-of-range",))
+        self.assertEqual(power_sentence(power), "Battery present")
+
+    def test_negative_capacity_is_out_of_range_not_absent(self):
+        self.battery(capacity="-5\n", status="Discharging\n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "Discharging", None)
+        self.assertEqual(power.notes, ("out-of-range",))
+
+    def test_non_numeric_capacity_is_malformed_not_absent(self):
+        self.battery(capacity="eighty\n", status="Discharging\n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "Discharging", None)
+        self.assertEqual(power.notes, ("malformed-content",))
+
+    def test_zero_capacity_is_a_real_zero(self):
+        self.battery(capacity="0\n", status="Discharging\n")
+        power = self.probe_power()
+        self.assert_status(power, "discharging", "Discharging", 0)
+        self.assertEqual(power_sentence(power), "On battery · 0%")
+
+    def test_one_hundred_capacity_is_a_real_hundred(self):
+        self.battery(capacity="100\n", status="Charging\n")
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 100)
+        self.assertEqual(power_sentence(power), "Charging · 100%")
+
+    def test_type_file_with_trailing_whitespace_is_a_battery(self):
+        self.battery(kind="Battery \t\n", capacity="55\n", status="Charging\n")
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 55)
+
+    def test_type_file_case_does_not_hide_the_battery(self):
+        self.battery(kind="BATTERY\n", capacity="55\n", status="Full\n")
+        power = self.probe_power()
+        self.assert_status(power, "unknown", "Full", 55)
+
+    def test_mains_device_with_capacity_is_still_not_a_battery(self):
+        self.battery(kind="Mains\n", capacity="100\n", status="Unknown\n")
+        power = self.probe_power()
+        self.assertUnavailable(power, "no-battery")
+
+    def test_symlinked_battery_directory_is_not_followed(self):
+        outside = self.root / "outside-battery"
+        outside.mkdir()
+        (outside / "type").write_text("Battery\n", encoding="ascii")
+        (outside / "capacity").write_text("99\n", encoding="ascii")
+        (outside / "status").write_text("Charging\n", encoding="ascii")
+        supply = self.root / "sys" / "power_supply"
+        supply.mkdir(parents=True)
+        self.symlink(outside, supply / "BAT0")
+        power = self.probe_power()
+        self.assertUnavailable(power, "no-battery")
+        self.assertNotIn(b"99", provider.probe(
+            environ={}, paths=self.paths()).to_json_bytes())
+
+    def test_symlinked_status_file_is_not_followed(self):
+        self.battery(capacity="66\n", status="Charging\n")
+        outside = self.root / "outside-status"
+        outside.write_text("Discharging\n", encoding="ascii")
+        status_path = self.root / "sys" / "power_supply" / "BAT0" / "status"
+        status_path.unlink()
+        self.symlink(outside, status_path)
+        power = self.probe_power()
+        self.assert_status(power, "unknown", None, 66)
+        self.assertIsNone(power.value.detail)
+
+    def test_symlinked_capacity_file_is_not_followed(self):
+        self.battery(capacity="66\n", status="Charging\n")
+        outside = self.root / "outside-capacity"
+        outside.write_text("1\n", encoding="ascii")
+        capacity_path = self.root / "sys" / "power_supply" / "BAT0" / "capacity"
+        capacity_path.unlink()
+        self.symlink(outside, capacity_path)
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", None)
+        self.assertEqual(power.notes, ("file-unreadable",))
+
+    def test_a_file_where_the_supply_directory_is_declared_is_unreadable(self):
+        path = self.root / "power-not-a-directory"
+        path.write_text("x", encoding="ascii")
+        power = self.probe_power(sys_power_supply=str(path))
+        self.assertUnavailable(power, "file-unreadable")
+
+    def test_a_directory_that_cannot_be_listed_is_bounded(self):
+        with patch.object(provider.os, "scandir",
+                          side_effect=PermissionError("denied")):
+            power = self.probe_power()
+        self.assertUnavailable(power, "file-unreadable")
+        self.assertEqual(power_sentence(power), POWER_UNAVAILABLE_SENTENCE)
+
+    def test_overfull_directory_still_finds_a_battery_within_the_bound(self):
+        self.battery(capacity="73\n", status="Charging\n")
+        for index in range(70):
+            self.write("sys/power_supply/z%03d/type" % index, "Mains\n")
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 73)
+        self.assertEqual(power.value.device, "BAT0")
+
+    def test_overfull_directory_without_a_battery_is_not_called_absent(self):
+        for index in range(70):
+            self.write("sys/power_supply/z%03d/type" % index, "Mains\n")
+        power = self.probe_power()
+        self.assertUnavailable(power, "file-too-large")
+
+    def test_battery_past_the_candidate_bound_is_not_called_absent(self):
+        for index in range(9):
+            self.write("sys/power_supply/Aaa%d/type" % index, "Mains\n")
+        self.battery(capacity="80\n", status="Charging\n")
+        power = self.probe_power()
+        self.assertUnavailable(power, "file-too-large")
+
+    def test_battery_at_the_candidate_bound_is_still_found(self):
+        for index in range(7):
+            self.write("sys/power_supply/Aaa%d/type" % index, "Mains\n")
+        self.battery(capacity="80\n", status="Charging\n")
+        power = self.probe_power()
+        self.assert_status(power, "charging", "Charging", 80)
+        self.assertEqual(power.value.device, "BAT0")
+
+    def test_status_longer_than_its_byte_cap_degrades_to_unknown(self):
+        self.battery(capacity="44\n")
+        self.write("sys/power_supply/BAT0/status", "A" * 40)
+        power = self.probe_power()
+        self.assert_status(power, "unknown", None, 44)
+
+    def test_every_kernel_status_stays_inside_the_published_vocabulary(self):
+        cases = ("Charging", "Discharging", "Full", "Not charging",
+                 "Unknown", "", "Melting", "FULL")
+        for status in cases:
+            with self.subTest(status=status):
+                self.battery(capacity="100\n", status=status + "\n")
+                power = self.probe_power()
+                self.assertTrue(power.available)
+                self.assertIn(power.value.status,
+                              {"charging", "discharging", "unknown"})
+                self.assertNotIn(power.value.status,
+                                 {"full", "not-charging"})
+                self.assertTrue(power_sentence(power).startswith(
+                    ("Charging", "On battery", "Battery present")))
+
+    def test_power_json_is_ascii_and_carries_the_raw_detail(self):
+        self.battery(capacity="100\n", status="Full\n")
+        payload = provider.probe(environ={}, paths=self.paths())
+        encoded = payload.to_json_bytes()
+        self.assertTrue(encoded.isascii())
+        power = json.loads(encoded.decode("ascii"))["domains"]["power"]
+        self.assertEqual(power["value"]["detail"], "Full")
+        self.assertEqual(power["value"]["status"], "unknown")
+        self.assertEqual(power["value"]["percent"], 100)
+        self.assertTrue(power["available"])
+        self.assertEqual(power["notes"], [])
+
+    def test_detail_is_bounded_at_construction(self):
+        for detail in ("F\u00fcll", "x" * 33, "tab\there", ""):
+            with self.subTest(detail=repr(detail)):
+                with self.assertRaises(provider.HostStatusError):
+                    provider.PowerValue(50, "unknown", "BAT0", detail)
+        self.assertEqual(
+            provider.PowerValue(50, "unknown", "BAT0", "Full").detail, "Full")
+        self.assertIsNone(
+            provider.PowerValue(50, "unknown", "BAT0").detail)
 
 
 if __name__ == "__main__":

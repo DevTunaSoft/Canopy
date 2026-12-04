@@ -1,242 +1,21 @@
-"""Contract tests for tools/qa/capture_classic_acceptance.sh.
-
-These tests never touch a VM. They parse the script, run `bash -n`, invoke its
-argument validation in a sanitised environment, and drive one full capture
-against stub `ssh` and `VBoxManage` binaries that write real PNGs. The manifest
-from that stub capture is then checked with the script's own `--verify` mode.
-"""
-import hashlib
-import json
+"""Contract tests for the acceptance capture script's source text."""
 import os
 import re
-import shutil
-import struct
 import subprocess
 import tempfile
 import unittest
-import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "tools" / "qa" / "capture_classic_acceptance.sh"
-HOWTO = ROOT / "docs" / "evidence" / "ACCEPTANCE_HOWTO.md"
-BASH = shutil.which("bash")
-
-REQUIRED = (
-    ("--ssh-host", "CANOPY_SSH_HOST", "127.0.0.1"),
-    ("--ssh-port", "CANOPY_SSH_PORT", "2223"),
-    ("--ssh-key", "CANOPY_SSH_KEY", "/home/canopy/.ssh/id_ed25519"),
-    ("--vboxmanage", "CANOPY_VBOXMANAGE", "VBoxManage"),
-    ("--vm-name", "CANOPY_VM_NAME", "Canopy-Test-Plasma6"),
-    ("--out-dir", "CANOPY_OUT_DIR", "/tmp/canopy-acceptance-out"),
-    ("--workdir", "CANOPY_GUEST_WORKDIR", "/home/canopy/canopy-native"),
+from tests.acceptance_script_contract_support import (
+    BASH,
+    EXPECTED_STATES,
+    HOWTO,
+    REQUIRED,
+    SCRIPT,
+    _function_body,
+    _script_text,
+    _states,
 )
-EXPECTED_STATES = 8
-HARNESS_VERSION = "canopy.classic.acceptance.capture/2"
-HELPER_OPEN = 'cat > "$1" <<\'GUEST_HELPER\'\n'
-HELPER_CLOSE = "\nGUEST_HELPER\n"
-
-
-def _script_text():
-    return SCRIPT.read_text(encoding="utf-8")
-
-
-def _states():
-    block = re.search(r"^STATES=\(\n(.*?)^\)$", _script_text(), re.S | re.M)
-    if block is None:
-        raise AssertionError("STATES array not found")
-    return re.findall(
-        r'^"([0-9]{2}-[a-z0-9-]+)\|([^"|]+)"$', block.group(1), re.M)
-
-
-def _function_body(name):
-    text = _script_text()
-    start = text.index(f"{name}() {{")
-    start = text.index("\n", start) + 1
-    end = text.index("\n}\n", start)
-    return text[start:end]
-
-
-def _guest_helper_text():
-    """The helper exactly as the script uploads it (no dispatcher, no guest)."""
-    text = _script_text()
-    if HELPER_OPEN not in text:
-        raise AssertionError("embedded guest helper not found")
-    start = text.index(HELPER_OPEN) + len(HELPER_OPEN)
-    end = text.index(HELPER_CLOSE, start)
-    return text[start:end] + "\n"
-
-
-def _helper_cmd_names():
-    return re.findall(r"^cmd_([a-z_]+)\(\)", _guest_helper_text(), re.M)
-
-
-def _png(width, height, rgb=(40, 80, 120)):
-    """A real, decodable PNG with the requested IHDR dimensions."""
-    raw = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
-
-    def chunk(tag, payload):
-        return (struct.pack(">I", len(payload)) + tag + payload
-                + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF))
-
-    return (b"\x89PNG\r\n\x1a\n"
-            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9))
-            + chunk(b"IEND", b""))
-
-
-def _write_tool(path, body):
-    path.write_text(body, encoding="utf-8", newline="\n")
-    path.chmod(0o755)
-
-
-SSH_STUB = r"""#!/bin/sh
-printf 'ssh\n' >> "$STUB_CALL_LOG" 2>/dev/null || true
-host_seen=0
-cmd=""
-for arg in "$@"; do
-    if [ "$host_seen" = 1 ]; then
-        if [ -z "$cmd" ]; then cmd=$arg; else cmd="$cmd $arg"; fi
-    fi
-    case "$arg" in *@*) host_seen=1 ;; esac
-done
-case "$cmd" in
-    true) exit 0 ;;
-    *"cat > "*) cat >/dev/null; exit 0 ;;
-    *"chmod 700"*) exit 0 ;;
-    "id -u") printf '1000\n'; exit 0 ;;
-    *xauth*) printf '/tmp/.Xauthority\n'; exit 0 ;;
-    *inspect*)
-        printf 'WORKDIR=/home/canopy/canopy-native\n'
-        printf 'BIN=/home/canopy/canopy-native/build/canopy-classic-spike\n'
-        printf 'BIN_SHA256=%s\n' "$STUB_BIN_SHA"
-        printf 'GIT_SHA=%s\n' "$STUB_GIT_SHA"
-        exit 0 ;;
-    *preflight*) printf 'PREFLIGHT_OK\n'; exit 0 ;;
-    *unlock*) printf 'UNLOCKED vt=1 session=2\n'; exit 0 ;;
-    *inhibit-start*) printf 'INHIBIT=none\n'; exit 0 ;;
-    *inhibit-stop*) exit 0 ;;
-    *clear-lock*) printf 'LOCK=absent\n'; exit 0 ;;
-    *launch*) printf 'PID=4242\n'; exit 0 ;;
-    *wait-window*) printf 'WIN=123 X=10 Y=20 WIDTH=800 HEIGHT=600\n'; exit 0 ;;
-    *windows) printf '0x03 0 0 800 600 Canopy Classic\n'; exit 0 ;;
-    *alive*) printf 'ALIVE=4242\n'; exit 0 ;;
-    # The two menu states click a measured rectangle, so the stub window has a
-    # top bar whose buttons lie inside X=10 Y=20 800x600 and its top quarter.
-    *measure-menu*)
-        printf 'MENU_BUTTON name=File x=46 y=30 w=31 h=21\n'
-        printf 'MENU_BUTTON name=Edit x=95 y=30 w=36 h=21\n'
-        exit 0 ;;
-    *click-at*) printf 'CLICKED=61,40 source=measured\n'; exit 0 ;;
-    # Verbs that only acknowledge an action must still print something: the
-    # host rejects a successful verb with no output.
-    *activate*) printf 'ACTIVATED=123\n'; exit 0 ;;
-    *" key "*) printf 'KEY=sent\n'; exit 0 ;;
-    *" move "*) printf 'MOVED=0,0\n'; exit 0 ;;
-    *read-log*) printf 'stub run log\n'; exit 0 ;;
-    *kill*) printf 'KILLED=4242\n'; exit 0 ;;
-    *"rm -f "*) exit 0 ;;
-esac
-exit 0
-"""
-
-VBOX_STUB = r"""#!/bin/sh
-printf 'vbox\n' >> "$STUB_CALL_LOG" 2>/dev/null || true
-case "$1" in
-    --version) printf '7.0.0\n'; exit 0 ;;
-    showvminfo) exit 0 ;;
-    controlvm)
-        if [ "$3" = "screenshotpng" ]; then
-            name=$(basename "$4")
-            cp "$STUB_PNG_DIR/$name" "$4" || exit 1
-            exit 0
-        fi ;;
-esac
-exit 1
-"""
-
-
-def _stub_env(tmp, bin_dir, png_dir):
-    env = {key: value for key, value in os.environ.items()
-           if not key.startswith("CANOPY_")}
-    env["HOME"] = str(tmp)
-    env["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
-    env["TMPDIR"] = str(tmp / "tmp")
-    (tmp / "tmp").mkdir(exist_ok=True)
-    env["STUB_PNG_DIR"] = str(png_dir)
-    env["STUB_CALL_LOG"] = str(tmp / "stub-calls.log")
-    env["STUB_BIN_SHA"] = "b" * 64
-    env["STUB_GIT_SHA"] = "a" * 40
-    return env
-
-
-def _prepare(tmp):
-    tmp = Path(tmp)
-    bin_dir = tmp / "bin"
-    png_dir = tmp / "pngs"
-    bin_dir.mkdir()
-    png_dir.mkdir()
-    _write_tool(bin_dir / "ssh", SSH_STUB)
-    _write_tool(bin_dir / "VBoxManage", VBOX_STUB)
-    for index, (name, _trigger) in enumerate(_states()):
-        (png_dir / f"{name}.png").write_bytes(_png(320 + index, 200 + index))
-    key = tmp / "id_ed25519"
-    key.write_text("stub key\n", encoding="utf-8", newline="\n")
-    key.chmod(0o600)
-    env = _stub_env(tmp, bin_dir, png_dir)
-    return bin_dir, png_dir, key, env
-
-
-def _capture_argv(out_dir, key, vbox):
-    argv = [BASH, SCRIPT.as_posix()]
-    for flag, _env, value in REQUIRED:
-        if flag == "--out-dir":
-            value = Path(out_dir).as_posix()
-        elif flag == "--ssh-key":
-            value = Path(key).as_posix()
-        elif flag == "--vboxmanage":
-            value = Path(vbox).as_posix()
-        argv += [flag, value]
-    argv += ["--settle", "0"]
-    return argv
-
-
-def _run_capture(tmp):
-    tmp = Path(tmp)
-    bin_dir, _png_dir, key, env = _prepare(tmp)
-    out = tmp / "out"
-    result = subprocess.run(
-        _capture_argv(out, key, bin_dir / "VBoxManage"),
-        capture_output=True, text=True, timeout=180, env=env)
-    return result, out, env
-
-
-def _run_verify(out_dir, env, extra=()):
-    argv = [BASH, SCRIPT.as_posix(), "--verify", "--out-dir",
-            Path(out_dir).as_posix()]
-    argv.extend(extra)
-    return subprocess.run(argv, capture_output=True, text=True,
-                          timeout=60, env=env)
-
-
-def _write_manifest(path, data):
-    """Serialize in the script's one-state-per-line style."""
-    parts = []
-    for key, value in data.items():
-        if key == "states":
-            if value:
-                body = ",\n".join(
-                    "    " + json.dumps(entry, sort_keys=False)
-                    for entry in value)
-                parts.append(f'  "states": [\n{body}\n  ]')
-            else:
-                parts.append('  "states": []')
-        else:
-            rendered = json.dumps(value, indent=2, sort_keys=False)
-            rendered = rendered.replace("\n", "\n  ")
-            parts.append(f'  "{key}": {rendered}')
-    path.write_text("{\n" + ",\n".join(parts) + "\n}\n",
-                    encoding="utf-8", newline="\n")
 
 
 class ScriptContractTests(unittest.TestCase):
@@ -383,407 +162,6 @@ class ScriptContractTests(unittest.TestCase):
         self.assertLess(len(HOWTO.read_text(encoding="utf-8").splitlines()), 80)
 
 
-class FailClosedTests(unittest.TestCase):
-    def _run_with_missing(self, omitted_flag):
-        with tempfile.TemporaryDirectory() as tmp:
-            sandbox = Path(tmp) / "bin"
-            sandbox.mkdir()
-            marker = Path(tmp) / "external-tool-called"
-            for tool in ("ssh", "VBoxManage"):
-                stub = sandbox / tool
-                stub.write_text(
-                    "#!/bin/sh\nprintf '%s\\n' \"$0\" >> '" + marker.as_posix()
-                    + "'\nexit 99\n", encoding="utf-8", newline="\n")
-                stub.chmod(0o755)
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("CANOPY_")}
-            env["HOME"] = tmp
-            env["PATH"] = str(sandbox)
-            argv = [BASH, SCRIPT.as_posix()]
-            for flag, _env, value in REQUIRED:
-                if flag != omitted_flag:
-                    argv += [flag, value]
-            result = subprocess.run(
-                argv, capture_output=True, text=True, timeout=30, env=env)
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn("missing", result.stderr.lower())
-            self.assertIn(omitted_flag, result.stderr)
-            self.assertFalse(marker.exists(),
-                             "external tool ran before validation finished")
-
-    def test_help_exits_zero_without_any_settings(self):
-        if BASH is None:
-            self.skipTest("bash is not available")
-        env = {key: value for key, value in os.environ.items()
-               if not key.startswith("CANOPY_")}
-        result = subprocess.run(
-            [BASH, SCRIPT.as_posix(), "--help"],
-            capture_output=True, text=True, timeout=30, env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--ssh-host", result.stdout)
-        self.assertIn("--verify", result.stdout)
-
-
-class StubCaptureTests(unittest.TestCase):
-    """One full capture against stub binaries, then manifest mutations."""
-
-    @classmethod
-    def setUpClass(cls):
-        if BASH is None:
-            raise unittest.SkipTest("bash is not available")
-        cls.tmp = tempfile.mkdtemp(prefix="canopy-acceptance-contract-")
-        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
-        result, out, env = _run_capture(cls.tmp)
-        if result.returncode != 0:
-            raise AssertionError(
-                f"stub capture failed rc={result.returncode}\n"
-                f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
-        cls.out = out
-        cls.env = env
-        cls.manifest = json.loads(
-            (out / "manifest.json").read_text(encoding="utf-8"))
-
-    def _copy_out(self):
-        holder = tempfile.mkdtemp(prefix="canopy-acceptance-mut-")
-        self.addCleanup(shutil.rmtree, holder, True)
-        out = Path(holder) / "out"
-        shutil.copytree(self.out, out)
-        return out
-
-    def _mutated(self, mutate):
-        out = self._copy_out()
-        data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-        mutate(data, out)
-        _write_manifest(out / "manifest.json", data)
-        return out
-
-    def test_stub_capture_is_complete_and_has_eight_states(self):
-        self.assertTrue(self.manifest["complete"])
-        self.assertEqual(self.manifest["state_count"], EXPECTED_STATES)
-        self.assertEqual([entry["name"] for entry in self.manifest["states"]],
-                         [name for name, _ in _states()])
-        for entry in self.manifest["states"]:
-            with self.subTest(state=entry["name"]):
-                self.assertEqual(entry["screenshot"], entry["name"] + ".png")
-
-    def test_stub_capture_records_valid_image_metadata(self):
-        for entry in self.manifest["states"]:
-            path = self.out / entry["screenshot"]
-            raw = path.read_bytes()
-            with self.subTest(state=entry["name"]):
-                self.assertRegex(entry["screenshot_sha256"], r"^[0-9a-f]{64}$")
-                self.assertEqual(entry["screenshot_sha256"],
-                                 hashlib.sha256(raw).hexdigest())
-                self.assertEqual(entry["screenshot_bytes"], len(raw))
-                self.assertGreater(entry["screenshot_bytes"], 0)
-                self.assertGreater(entry["screenshot_width"], 0)
-                self.assertGreater(entry["screenshot_height"], 0)
-                self.assertEqual((entry["screenshot_width"],
-                                  entry["screenshot_height"]),
-                                 tuple(struct.unpack(">II", raw[16:24])))
-
-    def test_stub_capture_names_the_script_and_harness_version(self):
-        self.assertEqual(self.manifest["harness_version"], HARNESS_VERSION)
-        self.assertEqual(self.manifest["capture_script_sha256"],
-                         hashlib.sha256(SCRIPT.read_bytes()).hexdigest())
-
-    def test_stub_capture_records_measured_menu_click(self):
-        entry = self.manifest["states"][1]
-        self.assertEqual(entry["name"], "02-menu-first")
-        self.assertEqual(entry["click_button"], "File")
-        self.assertEqual(entry["click_source"], "atspi")
-        # Centre of the stub rect x=46 y=30 w=31 h=21.
-        self.assertEqual((entry["click_x"], entry["click_y"]), (61, 40))
-
-    def test_verify_passes_on_the_script_own_capture(self):
-        log = Path(self.env["STUB_CALL_LOG"])
-        if log.exists():
-            log.unlink()
-        result = _run_verify(self.out, self.env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("verify: OK", result.stdout)
-        self.assertIn("states=8", result.stdout)
-        self.assertFalse(log.exists(),
-                         "--verify reached ssh or VBoxManage")
-
-    def test_verify_accepts_an_explicit_manifest_path(self):
-        result = _run_verify(self.out, self.env)
-        explicit = _run_verify(self.out, self.env,
-                               ["--manifest",
-                                (self.out / "manifest.json").as_posix()])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(explicit.returncode, 0, explicit.stderr)
-
-    def test_verify_rejects_a_wrong_hash(self):
-        def mutate(data, _out):
-            data["states"][2]["screenshot_sha256"] = "0" * 64
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=screenshot_sha256_mismatch", result.stderr)
-        self.assertIn("state=03-menu-second", result.stderr)
-
-    def test_verify_rejects_a_wrong_size(self):
-        def mutate(data, _out):
-            data["states"][0]["screenshot_bytes"] += 1
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=screenshot_size_mismatch", result.stderr)
-        self.assertIn("state=01-default-desktop", result.stderr)
-
-    def test_verify_rejects_a_missing_screenshot(self):
-        def mutate(_data, out):
-            (out / "04-launcher.png").unlink()
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=screenshot_missing", result.stderr)
-        self.assertIn("state=04-launcher", result.stderr)
-
-    def test_verify_rejects_a_zero_byte_screenshot(self):
-        def mutate(_data, out):
-            (out / "05-settings.png").write_bytes(b"")
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=screenshot_size_mismatch", result.stderr)
-        self.assertIn("state=05-settings", result.stderr)
-
-    def test_verify_rejects_a_dimension_mismatch(self):
-        def mutate(data, out):
-            entry = data["states"][5]
-            replacement = _png(entry["screenshot_width"] + 7,
-                               entry["screenshot_height"] + 3,
-                               (200, 10, 30))
-            (out / entry["screenshot"]).write_bytes(replacement)
-            entry["screenshot_sha256"] = hashlib.sha256(
-                replacement).hexdigest()
-            entry["screenshot_bytes"] = len(replacement)
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=screenshot_dimension_mismatch", result.stderr)
-        self.assertIn("state=06-quick-controls", result.stderr)
-
-    def test_verify_rejects_a_missing_metadata_field(self):
-        def mutate(data, _out):
-            del data["states"][1]["screenshot_sha256"]
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=manifest_state_incomplete", result.stderr)
-        self.assertIn("state=02-menu-first", result.stderr)
-
-    def test_verify_rejects_an_unsafe_screenshot_path(self):
-        def mutate(data, _out):
-            data["states"][0]["screenshot"] = "../evil.png"
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=screenshot_path_unsafe", result.stderr)
-
-    def test_verify_rejects_a_state_count_mismatch(self):
-        def mutate(data, _out):
-            data["state_count"] = EXPECTED_STATES + 1
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=state_count_mismatch", result.stderr)
-
-    def test_verify_reports_missing_manifest_without_vm(self):
-        empty = Path(tempfile.mkdtemp(prefix="canopy-acceptance-empty-"))
-        self.addCleanup(shutil.rmtree, empty, True)
-        log = Path(self.env["STUB_CALL_LOG"])
-        if log.exists():
-            log.unlink()
-        result = _run_verify(empty, self.env)
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("reason=manifest_missing", result.stderr)
-        self.assertNotIn("--ssh-host", result.stderr)
-        self.assertFalse(log.exists(),
-                         "--verify reached ssh or VBoxManage")
-
-
-class GuestDispatchTests(unittest.TestCase):
-    """Runs the embedded guest helper exactly as the script uploads it."""
-
-    @classmethod
-    def setUpClass(cls):
-        if BASH is None:
-            raise unittest.SkipTest("bash is not available")
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls.helper = Path(cls._tmp.name) / "helper.sh"
-        cls.helper.write_text(_guest_helper_text(), encoding="utf-8",
-                              newline="\n")
-        cls.env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("CANOPY_")}
-        cls.env["DISPLAY"] = ":0"
-        cls.env["XDG_RUNTIME_DIR"] = cls._tmp.name
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._tmp.cleanup()
-
-    def _run(self, *args, extra_env=None):
-        env = dict(self.env)
-        env.update(extra_env or {})
-        return subprocess.run(
-            [BASH, self.helper.as_posix(), *args],
-            capture_output=True, text=True, timeout=30, env=env)
-
-    def test_helper_defines_and_calls_a_dispatcher(self):
-        text = _guest_helper_text()
-        self.assertIn("dispatch() {", text)
-        self.assertIn('dispatch "$@"', text)
-        self.assertNotRegex(text.rstrip().splitlines()[-1], r"^cmd_",
-                            "helper must end by dispatching, not by defining only")
-
-    def test_dispatch_table_covers_every_cmd_function(self):
-        result = self._run("--verbs")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        listed = set(result.stdout.split())
-        expected = {name.replace("_", "-") for name in _helper_cmd_names()}
-        self.assertTrue(expected, "no cmd_* functions found in the helper")
-        self.assertEqual(sorted(expected - listed), [],
-                         "cmd_* functions missing from the dispatch table")
-
-    def test_unknown_verb_exits_non_zero(self):
-        result = self._run("no-such-verb")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotEqual(result.returncode, 99)
-
-    def test_unknown_verb_error_names_the_verb(self):
-        result = self._run("no-such-verb")
-        self.assertIn("unknown verb: no-such-verb", result.stderr)
-
-    def test_unknown_verb_lists_the_known_verbs(self):
-        result = self._run("no-such-verb")
-        self.assertIn("known verbs:", result.stderr)
-        self.assertIn("inspect", result.stderr)
-
-    def test_verb_that_exits_zero_without_output_is_a_failure(self):
-        result = self._run("selftest-empty",
-                           extra_env={"CANOPY_HELPER_SELFTEST": "1"})
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("returned success with empty output", result.stderr)
-
-    def test_known_verb_still_succeeds_and_prints(self):
-        result = self._run("selftest-ok",
-                           extra_env={"CANOPY_HELPER_SELFTEST": "1"})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "SELFTEST_OK")
-
-    def test_selftest_verbs_are_gated_out_of_production(self):
-        result = self._run("selftest-ok")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("unknown verb: selftest-ok", result.stderr)
-
-    def test_dispatch_forwards_arguments_to_the_named_command(self):
-        missing = Path(self._tmp.name) / "definitely-not-a-checkout"
-        result = self._run("inspect", missing.as_posix(), "build/app")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("working directory not found", result.stderr)
-
-    def test_empty_verb_prints_usage_and_fails(self):
-        result = self._run()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("usage:", result.stderr)
-
-    def test_measurement_reads_the_window_accessibility_tree(self):
-        text = _guest_helper_text()
-        self.assertIn("MENU_BUTTON name=", text)
-        self.assertIn("Atspi", text)
-        self.assertIn("no_atspi_client", text)
-        self.assertIn("atspi_unavailable", text)
-        self.assertIn("cmd_measure_menu", text)
-
-
-class MeasurementAndSelfCheckTests(unittest.TestCase):
-    """No VM: the stub window is a synthetic MENU_BUTTON table."""
-
-    @classmethod
-    def setUpClass(cls):
-        if BASH is None:
-            raise unittest.SkipTest("bash is not available")
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls.env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("CANOPY_")}
-        cls.env["HOME"] = cls._tmp.name
-        cls.result = subprocess.run(
-            [BASH, SCRIPT.as_posix(), "--self-check"],
-            capture_output=True, text=True, timeout=120, env=cls.env)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls._tmp.cleanup()
-
-    def test_self_check_exits_zero(self):
-        self.assertEqual(self.result.returncode, 0,
-                         self.result.stdout + self.result.stderr)
-
-    def test_self_check_is_documented_in_usage(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("CANOPY_")}
-            env["HOME"] = tmp
-            result = subprocess.run(
-                [BASH, SCRIPT.as_posix(), "--help"],
-                capture_output=True, text=True, timeout=30, env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--self-check", result.stdout)
-        self.assertIn("stub window", result.stdout)
-
-    def test_self_check_reports_all_nine_checks(self):
-        self.assertEqual(self.result.stdout.count("self-check: PASS"), 9,
-                         self.result.stdout)
-
-    def test_self_check_proves_unknown_verb_fails(self):
-        self.assertIn("PASS unknown_verb_fails", self.result.stdout)
-
-    def test_self_check_proves_empty_output_fails(self):
-        self.assertIn("PASS empty_output_fails", self.result.stdout)
-
-    def test_self_check_proves_the_dispatch_table_is_complete(self):
-        self.assertIn("PASS dispatch_covers_every_verb", self.result.stdout)
-
-    def test_self_check_derives_button_centres_from_the_stub_window(self):
-        self.assertIn("PASS derive_centre_file=287,116", self.result.stdout)
-        self.assertIn("PASS derive_centre_edit=339,116", self.result.stdout)
-
-    def test_self_check_fails_a_missing_button_by_name(self):
-        self.assertIn("PASS missing_button_fails reason=button_unmeasured",
-                      self.result.stdout)
-
-    def test_self_check_fails_the_state_with_exit_two_when_unmeasured(self):
-        self.assertIn("PASS state_fails_by_name rc=2 reason=button_unmeasured",
-                      self.result.stdout)
-
-    def test_self_check_rejects_a_rectangle_outside_the_menu_bar(self):
-        self.assertIn("PASS offbar_button_fails reason=button_outside_menu_bar",
-                      self.result.stdout)
-
-    def test_self_check_needs_no_external_tool(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            sandbox = Path(tmp) / "bin"
-            sandbox.mkdir()
-            marker = Path(tmp) / "external-tool-called"
-            for tool in ("ssh", "VBoxManage"):
-                _write_tool(sandbox / tool,
-                            "#!/bin/sh\nprintf '%s\\n' \"$0\" >> '"
-                            + marker.as_posix() + "'\nexit 99\n")
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("CANOPY_")}
-            env["HOME"] = tmp
-            env["PATH"] = str(sandbox) + os.pathsep + os.environ.get("PATH", "")
-            result = subprocess.run(
-                [BASH, SCRIPT.as_posix(), "--self-check"],
-                capture_output=True, text=True, timeout=120, env=env)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertFalse(marker.exists(),
-                             "self-check called ssh or VBoxManage")
-
-
 class MenuGeometryTests(unittest.TestCase):
     """The menu states must measure, never carry a pixel offset."""
 
@@ -837,6 +215,47 @@ class MenuGeometryTests(unittest.TestCase):
 
     def test_host_guest_wrapper_rejects_empty_output(self):
         self.assertIn("exited 0 with empty output", _script_text())
+
+
+class FailClosedTests(unittest.TestCase):
+    def _run_with_missing(self, omitted_flag):
+        with tempfile.TemporaryDirectory() as tmp:
+            sandbox = Path(tmp) / "bin"
+            sandbox.mkdir()
+            marker = Path(tmp) / "external-tool-called"
+            for tool in ("ssh", "VBoxManage"):
+                stub = sandbox / tool
+                stub.write_text(
+                    "#!/bin/sh\nprintf '%s\\n' \"$0\" >> '" + marker.as_posix()
+                    + "'\nexit 99\n", encoding="utf-8", newline="\n")
+                stub.chmod(0o755)
+            env = {key: value for key, value in os.environ.items()
+                   if not key.startswith("CANOPY_")}
+            env["HOME"] = tmp
+            env["PATH"] = str(sandbox)
+            argv = [BASH, SCRIPT.as_posix()]
+            for flag, _env, value in REQUIRED:
+                if flag != omitted_flag:
+                    argv += [flag, value]
+            result = subprocess.run(
+                argv, capture_output=True, text=True, timeout=30, env=env)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("missing", result.stderr.lower())
+            self.assertIn(omitted_flag, result.stderr)
+            self.assertFalse(marker.exists(),
+                             "external tool ran before validation finished")
+
+    def test_help_exits_zero_without_any_settings(self):
+        if BASH is None:
+            self.skipTest("bash is not available")
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("CANOPY_")}
+        result = subprocess.run(
+            [BASH, SCRIPT.as_posix(), "--help"],
+            capture_output=True, text=True, timeout=30, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--ssh-host", result.stdout)
+        self.assertIn("--verify", result.stdout)
 
 
 def _missing_test(flag):

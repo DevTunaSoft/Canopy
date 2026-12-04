@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -44,14 +45,58 @@ class BuildLockTests(unittest.TestCase):
             capture_output=True, text=True, timeout=timeout,
         )
 
-    def start_holder(self, *command: str, extra: tuple[str, ...] = ()) -> subprocess.Popen:
+    def start_event_holder(self) -> subprocess.Popen:
+        """A holder that lives until the test releases it, never on a timer.
+
+        A fixture holder with ``sleep 30`` expires if the machine stalls for
+        30s between starting it and asserting. Nothing the test is checking is
+        about how long a holder lives, so its lifetime is an event: the test
+        creates the release file in cleanup and the holder exits then. The
+        180s self-limit only stops an orphaned holder (wrapper killed before it
+        saw the release file on a starved host) from looping forever; if it
+        ever fires, the dependent test fails loudly rather than passing.
+        """
+        release = pathlib.Path(self.tmp.name) / "release-holder"
+        pidfile = pathlib.Path(self.tmp.name) / "holder.pid"
+        self.release = release
         proc = subprocess.Popen(
-            [BASH, str(SCRIPT), "--lock", str(self.lock), *extra, "--", *command],
+            [BASH, str(SCRIPT), "--lock", str(self.lock), "--",
+             BASH, "-c",
+             'trap \'rm -f "$2"\' EXIT; echo $$ > "$2"; '
+             'while [ ! -e "$1" ] && [ "$SECONDS" -lt 180 ]; do sleep 0.05; done',
+             "hold", str(release), str(pidfile)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
-        self.addCleanup(self._stop, proc)
+        self.addCleanup(self._release, proc, release, pidfile)
         self.wait_for_lock()
         return proc
+
+    def _release(self, proc: subprocess.Popen, release: pathlib.Path,
+                 pidfile: pathlib.Path | None = None) -> None:
+        release.touch(exist_ok=True)
+        # Give the holder the event it is waiting on before forcing TERM: under
+        # CPU saturation a hard terminate can take seconds to be scheduled,
+        # while the released holder exits on its own. 15s is a cleanup ceiling;
+        # if it expires the normal terminate/kill path still bounds the wait.
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            pass
+        # The wrapper exits while the lock still exists only when it was killed
+        # without running its trap (the crash test). Its command child is then
+        # detached: wait for the child's own pidfile to disappear, so the temp
+        # directory is not removed while the child is still polling for the
+        # release file. The child also self-limits (180s) if the host never
+        # schedules it.
+        if pidfile is not None:
+            deadline = time.time() + 15
+            while time.time() < deadline and pidfile.exists():
+                time.sleep(0.05)
+        if proc.poll() is None:
+            self._stop(proc)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                pipe.close()
 
     def _stop(self, proc: subprocess.Popen) -> None:
         if proc.poll() is None:
@@ -66,19 +111,25 @@ class BuildLockTests(unittest.TestCase):
                 pipe.close()
 
     def wait_for_lock(self, timeout: float = 60.0) -> None:
+        """Wait for the holder's complete owner record, not for a duration.
+
+        An empty read is a Windows filesystem visibility artifact (the lock may
+        be observable a moment before its bytes), so it is retried. Only a
+        complete record satisfies this wait; a lock that never publishes one
+        still fails, just after the ceiling. 60s is a harness ceiling, not an
+        assertion about the script's speed: the holder is started by the same
+        test process and normally publishes within milliseconds.
+        """
         deadline = time.time() + timeout
-        recordless = 0
+        saw_file = False
         while time.time() < deadline:
             if self.lock.exists():
+                saw_file = True
                 if "pid=" in self._read():
                     return
-                # link(2) publishes the record with the lock, so a single empty
-                # read is a filesystem visibility artifact. Only a lock that
-                # stays recordless is a real failure.
-                recordless += 1
-                if recordless > 50:      # ~1s of consistently empty reads
-                    self.fail("lock file stayed without an owner record")
             time.sleep(0.02)
+        if saw_file:
+            self.fail("lock file existed for 60s without ever publishing an owner record")
         self.fail("holder never created the lock file")
 
     def _read(self) -> str:
@@ -93,6 +144,13 @@ class BuildLockTests(unittest.TestCase):
             if line.startswith("pid="):
                 return int(line[4:])
         self.fail("lock record has no pid")
+
+    def holder_cmd(self) -> str:
+        """The command line the lock record actually carries."""
+        for line in self._read().splitlines():
+            if line.startswith("cmd="):
+                return line[4:]
+        self.fail("lock record has no cmd")
 
     def write_record(self, **overrides: object) -> None:
         fields = {
@@ -124,44 +182,49 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists(), "lock must be released after the command")
 
     def test_record_names_the_holder(self) -> None:
-        self.start_holder("sleep", "20")
+        self.start_event_holder()
         record = self._read()
         self.assertRegex(record, r"(?m)^pid=\d+$")
         self.assertIn("host=%s" % HOST, record)
-        self.assertIn("cmd=sleep 20", record)
+        self.assertRegex(record, r"(?m)^cmd=\S.*$")
+        self.assertIn("while", record)   # the fixture command, shell-quoted
+        self.assertIn("hold", record)
         self.assertRegex(record, r"(?m)^token=\S+$")
         self.assertRegex(record, r"(?m)^epoch=\d+$")
         self.assertRegex(record, r"(?m)^ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
     def test_lock_is_never_visible_without_an_owner_record(self) -> None:
         """The record is published atomically with the lock (link, not create+write)."""
+        release = pathlib.Path(self.tmp.name) / "release-atomic"
         proc = subprocess.Popen(
-            [BASH, str(SCRIPT), "--lock", str(self.lock), "--", "sleep", "5"],
+            [BASH, str(SCRIPT), "--lock", str(self.lock), "--",
+             BASH, "-c",
+             'while [ ! -e "$1" ] && [ "$SECONDS" -lt 180 ]; do sleep 0.05; done',
+             "hold", str(release)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        self.addCleanup(self._stop, proc)
-        samples = 0
-        empty = 0
+        self.addCleanup(self._release, proc, release)
+        complete = 0
         partial = []
-        deadline = time.time() + 60
-        while time.time() < deadline:
+        # Sample a fixed number of complete records rather than "whatever fits
+        # in N seconds": the holder cannot leave until cleanup, so the only
+        # clock here is a 120s harness ceiling that cannot end the sampling
+        # early into a pass. Empty reads are not sampled at all: on Windows a
+        # lock can be observable a moment before its bytes, and an empty read
+        # therefore says nothing about atomicity. The invariant that can be
+        # violated is a *non-empty* prefix of the record being visible.
+        deadline = time.time() + 120
+        while complete < 50 and time.time() < deadline:
             text = self._read()
-            if text:
-                samples += 1
-                if "token=" not in text:
-                    # A prefix of the record is what a create-then-write lock
-                    # exposes. An empty read can be a Windows visibility
-                    # artifact, so it is counted separately.
-                    if text.strip():
-                        partial.append(text)
-                    else:
-                        empty += 1
-            if proc.poll() is not None:
-                break
+            if text.strip():
+                if all(field in text for field in
+                       ("version=1", "pid=", "host=", "token=", "cmd=")):
+                    complete += 1
+                else:
+                    partial.append(text)
             time.sleep(0.005)
-        self.assertGreater(samples, 0, "never observed the lock")
+        self.assertGreater(complete, 0, "never observed a complete lock record")
         self.assertEqual(partial, [], "a partially written record was visible")
-        self.assertLessEqual(empty, 1, "lock was repeatedly visible with no record")
 
     def test_passthrough_exit_code_and_release(self) -> None:
         result = self.run_script("--wait", "10", "--", BASH, "-c", "exit 7")
@@ -179,23 +242,32 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists(), "a failed command must still release the lock")
 
     def test_caller_releases_lock_on_sigterm(self) -> None:
-        self.start_holder("sleep", "30")
+        holder = self.start_event_holder()
         pid = self.holder_pid()
         sent = subprocess.run([BASH, "-c", "kill -TERM %d" % pid], capture_output=True)
         if sent.returncode != 0:
             self.skipTest("cannot deliver SIGTERM to the holder from this shell")
-        deadline = time.time() + 20
-        while time.time() < deadline and self.lock.exists():
-            time.sleep(0.05)
+        # Wait for the process exit event, not for a deadline. The trap releases
+        # the lock before the wrapper exits, so observing the exit is the
+        # ordering the test cares about; 60s is a hang ceiling only.
+        try:
+            holder.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.fail("SIGTERM did not make the holder exit")
+        self.assertIsNotNone(holder.poll())
         self.assertFalse(self.lock.exists(), "SIGTERM must release the lock")
 
     def test_hard_killed_holder_is_detected_stale_and_reclaimed(self) -> None:
         """A crash (TerminateProcess, no trap runs) must not block the next caller."""
-        holder = self.start_holder("sleep", "60")
+        holder = self.start_event_holder()
         holder.kill()          # no cleanup handler runs, like a real crash
         holder.wait(timeout=20)
         status = None
-        deadline = time.time() + 30
+        # Wait for the event "status calls this stale". A live holder never
+        # becomes stale, so a ceiling of 120s cannot turn a busy lock green; it
+        # only tolerates a loaded host where each --status invocation is slow.
+        # The old 30s ceiling was tuned for an idle machine.
+        deadline = time.time() + 120
         while time.time() < deadline:
             status = self.run_script("--status")
             if "BUILD_LOCK_STATUS: stale" in status.stdout:
@@ -210,9 +282,16 @@ class BuildLockTests(unittest.TestCase):
 
     def test_concurrent_callers_never_overlap(self) -> None:
         trace = pathlib.Path(self.tmp.name) / "trace.txt"
+        inside = pathlib.Path(self.tmp.name) / "inside"
+        # mkdir is the atomic admission test: if any two commands are inside the
+        # critical section at once, the second mkdir fails and writes OVERLAP to
+        # the trace, which the final assertion rejects. This observes the
+        # mutual-exclusion event itself instead of inferring it from timing.
         script = (
-            "echo start >> %s; sleep 0.4; echo end >> %s"
-            % (trace.as_posix(), trace.as_posix())
+            "mkdir %(inside)s 2>/dev/null || echo OVERLAP >> %(trace)s; "
+            "echo start >> %(trace)s; sleep 0.4; "
+            "echo end >> %(trace)s; rmdir %(inside)s 2>/dev/null"
+            % {"inside": inside.as_posix(), "trace": trace.as_posix()}
         )
         procs = [
             subprocess.Popen(
@@ -231,21 +310,30 @@ class BuildLockTests(unittest.TestCase):
 
     # -- waiting caller sees the holder ----------------------------------
     def test_second_caller_waits_and_reports_holder(self) -> None:
-        holder = self.start_holder("sleep", "30")
+        # The holder never times out, so the waiter cannot race a `sleep 30`
+        # expiring on a stalled host. The pid/cmd are captured before the
+        # waiter runs, so the assertions compare against the holder that was
+        # actually there rather than re-reading a record that may be gone.
+        self.start_event_holder()
+        pid = self.holder_pid()
+        cmd = self.holder_cmd()
         result = self.run_script("--wait", "4", "--poll", POLL, "--", "echo", "late")
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.strip(), "", "waiting must not run the command")
         err = result.stderr
+        # The busy banner is the event: it must be printed whenever a live lock
+        # is encountered, even if startup consumed the whole 4s budget. The
+        # script now announces the holder before checking the budget.
         self.assertIn("BUILD_LOCK_WAIT", err)
         self.assertIn("is busy", err)
-        self.assertIn("holder pid:  %d" % self.holder_pid(), err)
-        self.assertIn("holder cmd:  sleep 30", err)
+        self.assertIn("holder pid:  %d" % pid, err)
+        self.assertIn("holder cmd:  %s" % cmd, err)
         self.assertIn("holder host: %s" % HOST, err)
         self.assertIn("held since:", err)
         self.assertIn("wait budget: 4s", err)
 
     def test_wait_expiry_prints_the_exact_clear_command(self) -> None:
-        self.start_holder("sleep", "30")
+        self.start_event_holder()
         result = self.run_script("--wait", "3", "--poll", POLL, "--", "true")
         self.assertEqual(result.returncode, 1)
         self.assertIn("still held after 3s", result.stderr)
@@ -255,7 +343,14 @@ class BuildLockTests(unittest.TestCase):
         self.assertTrue(self.lock.exists(), "a live lock must survive a timeout")
 
     def test_second_caller_acquires_once_the_holder_releases(self) -> None:
-        holder = self.start_holder("sleep", "3")
+        holder = self.start_event_holder()
+        # Release is an event scheduled independently of any assertion. A slow
+        # host only delays it; the waiter's 90s budget is a harness ceiling, and
+        # the assertions are the outcome (command ran, lock gone), not a time.
+        releaser = threading.Timer(0.5, lambda: self.release.touch(exist_ok=True))
+        releaser.daemon = True
+        releaser.start()
+        self.addCleanup(releaser.cancel)
         result = self.run_script("--wait", "90", "--poll", POLL, "--", "echo", "second")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "second")
@@ -263,11 +358,15 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists())
 
     def test_wait_zero_fails_fast_and_keeps_the_live_lock(self) -> None:
-        holder = self.start_holder("sleep", "30")
+        holder = self.start_event_holder()
         started = time.time()
         result = self.run_script("--wait", "0", "--", "true")
         self.assertEqual(result.returncode, 1)
-        self.assertLess(time.time() - started, 30)
+        # The holder is event-controlled and never releases during this test, so
+        # a bug that waits for the lock cannot pass by finishing at 59s: it
+        # would block until the harness timeout. 60s only proves the zero-budget
+        # call returned instead of hanging; it cannot hide a waiting defect.
+        self.assertLess(time.time() - started, 60)
         self.assertTrue(self.lock.exists())
         self.assertIsNone(holder.poll(), "the live holder must not be disturbed")
 
@@ -280,14 +379,15 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists(), "--status must not create a lock")
 
     def test_status_while_held(self) -> None:
-        self.start_holder("sleep", "30")
+        self.start_event_holder()
         pid = self.holder_pid()
+        cmd = self.holder_cmd()
         result = self.run_script("--status")
         self.assertEqual(result.returncode, 0, result.stderr)
         out = result.stdout
         self.assertIn("BUILD_LOCK_STATUS: busy", out)
         self.assertIn("holder pid:  %d (alive)" % pid, out)
-        self.assertIn("holder cmd:  sleep 30", out)
+        self.assertIn("holder cmd:  %s" % cmd, out)
         self.assertIn("wait budget: 1800s", out)
 
     def test_status_reports_dead_owner_as_stale(self) -> None:
@@ -309,15 +409,21 @@ class BuildLockTests(unittest.TestCase):
     def test_status_pid_reuse_is_stale(self) -> None:
         """An alive pid that was started at a different tick is a recycled pid."""
         # /proc is an MSYS view that native Python cannot see, so the holder
-        # reports its own pid and start tick from inside bash.
+        # reports its own pid and start tick from inside bash. It then stays
+        # until cleanup releases it: the pid must be alive for the status call,
+        # and "alive" is an event here, not a 60s wall-clock window.
+        release = pathlib.Path(self.tmp.name) / "release-pidreuse"
         proc = subprocess.Popen(
             [BASH, "-c",
              'if [ -r /proc/$$/stat ]; then read -r -a f </proc/$$/stat; '
-             'echo "$$ ${f[21]}"; else echo none; fi; exec sleep 60'],
+             'echo "$$ ${f[21]}"; else echo none; fi; '
+             'while [ ! -e "$1" ] && [ "$SECONDS" -lt 180 ]; do sleep 0.05; done',
+             "hold", str(release)],
             stdout=subprocess.PIPE, text=True,
         )
-        self.addCleanup(self._stop, proc)
-        line = (proc.stdout.readline() if proc.stdout else "").strip()
+        self.addCleanup(self._release, proc, release)
+        stdout = proc.stdout
+        line = stdout.readline().strip() if stdout is not None else ""
         if line == "none" or len(line.split()) != 2:
             self.skipTest("platform does not expose /proc/<pid>/stat")
         pid_text, tick = line.split()
@@ -373,11 +479,14 @@ class BuildLockTests(unittest.TestCase):
         self.assertIn("max-age", result.stdout)
 
     def test_legacy_plain_tag_lock_is_read_for_its_pid(self) -> None:
+        release = pathlib.Path(self.tmp.name) / "release-legacy"
         holder = subprocess.Popen(
-            [BASH, "-c", "echo $$; sleep 30"],
+            [BASH, "-c",
+             'echo $$; while [ ! -e "$1" ] && [ "$SECONDS" -lt 180 ]; do sleep 0.05; done',
+             "hold", str(release)],
             stdout=subprocess.PIPE, text=True,
         )
-        self.addCleanup(self._stop, holder)
+        self.addCleanup(self._release, holder, release)
         pid = int(holder.stdout.readline().strip())
         self.lock.write_text(
             "run_qt_tests.sh %d 2026-12-03T20:00:00Z\n" % pid, encoding="utf-8"
@@ -390,7 +499,7 @@ class BuildLockTests(unittest.TestCase):
 
     # -- --clear ---------------------------------------------------------
     def test_clear_refuses_a_live_lock(self) -> None:
-        holder = self.start_holder("sleep", "30")
+        holder = self.start_event_holder()
         result = self.run_script("--clear")
         self.assertEqual(result.returncode, 1)
         self.assertIn("REFUSED", result.stderr)

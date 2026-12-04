@@ -1,0 +1,278 @@
+{
+  "schema": 1,
+  "matrix": {
+    "id_order": [
+      "panel",
+      "menu",
+      "pointer",
+      "focus",
+      "session",
+      "input-method"
+    ],
+    "counts": {
+      "total": 1280,
+      "reachable": 524,
+      "covered": 3,
+      "missing": 521,
+      "impossible": 756
+    },
+    "impossible_by_rule": {
+      "LOCK_FOCUS": 4,
+      "LOCK_MENU": 96,
+      "LOCK_PANEL": 512,
+      "LOCK_POINTER": 24,
+      "MENU_FOCUS": 120
+    }
+  },
+  "entries": [
+    {
+      "id": "closed/open-focused/idle/overlays/unlocked/none",
+      "label": "menu open with an item focused",
+      "requires": [
+        "the Files preview window is open and visible; ShellMenuPopupSet only exists inside it",
+        "no menu is open and the Files window content owns keyboard focus",
+        "the File popup can open and take its own focus scope"
+      ],
+      "driver": {
+        "kind": "key",
+        "steps": [
+          "open the Files window with Ctrl+Shift+F (canopyFilesOpenShortcut) and wait until canopyPreviewWindow.visible is true",
+          "click the canopyMenuFile button in the menu bar to open the File popup",
+          "press Down once so the popup moves its own highlight onto the first item"
+        ]
+      },
+      "observable": {
+        "target": "canopyMenuFileOpen",
+        "probe": "highlighted",
+        "equals": true,
+        "note": "MenuItem.highlighted is true only while the open popup's focus scope owns the item; the harness also checks canopyMenuFile.visible in the same frame."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "quick-controls/none/idle/overlays/unlocked/none",
+      "label": "quick controls open",
+      "requires": [
+        "the compiled shell is running with the registered canopyQuickControlsOverlay",
+        "the overlay starts hidden: opened is false and visible is false",
+        "no other overlay (launcher, notifications, settings) is open"
+      ],
+      "driver": {
+        "kind": "none",
+        "steps": [
+          "run the compiled shell with --self-test-quick-controls, or call QMetaObject::invokeMethod(canopyQuickControlsOverlay, \"openControls\") from the harness",
+          "process events until opened flips to true"
+        ]
+      },
+      "observable": {
+        "target": "canopyQuickControlsOverlay",
+        "probe": "opened",
+        "equals": true,
+        "note": "opened is set by openControls() and already read by verifyQuickControlsScene() in prototype/classic/main.cpp; the overlay must also be visible."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "closed/none/hover-dock/none/unlocked/none",
+      "label": "dock tile hovered",
+      "requires": [
+        "the dock is visible at rest with at least one canopyDockTile",
+        "no overlay or panel is open",
+        "the pointer starts outside the dock so entering the tile is a real hover transition"
+      ],
+      "driver": {
+        "kind": "pointer",
+        "steps": [
+          "park the pointer at the window centre and process one mouse move so no tile owns hover",
+          "QTest::mouseMove to canopyDockTile.mapToScene(centre) for the Files tile",
+          "process one frame before reading the observable"
+        ]
+      },
+      "observable": {
+        "target": "canopyDockTile",
+        "probe": "hovered",
+        "equals": true,
+        "note": "DockTile is a Button with hoverEnabled: true, so hovered is true only while the pointer is inside the tile."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "closed/none/hover-dock/dock-tile/unlocked/none",
+      "label": "dock hover with keyboard focus",
+      "requires": [
+        "the dock is visible at rest",
+        "the Files canopyDockTile can take keyboard focus (forceActiveFocus succeeds)",
+        "no overlay or panel is open"
+      ],
+      "driver": {
+        "kind": "pointer",
+        "steps": [
+          "move the pointer over the Files canopyDockTile so hovered is true",
+          "call forceActiveFocus() on that same tile while the pointer stays on it",
+          "process one frame without moving the pointer"
+        ]
+      },
+      "observable": {
+        "target": "canopyDockTile",
+        "probe": "activeFocus",
+        "equals": true,
+        "note": "read together with hovered === true in the same frame; activeFocus on the tile proves keyboard focus is on the dock and not in window content."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "closed/none/idle/window-content/unlocked/none",
+      "label": "a window focused",
+      "requires": [
+        "the Files preview window is visible",
+        "no overlay or panel is open",
+        "the window content contains a focusable control (canopyPreviewSearch)"
+      ],
+      "driver": {
+        "kind": "pointer",
+        "steps": [
+          "open the Files window with Ctrl+Shift+F and wait for canopyPreviewWindow.visible",
+          "QTest::mouseClick on canopyPreviewSearch (or call forceActiveFocus() on it)",
+          "process events until activeFocus settles"
+        ]
+      },
+      "observable": {
+        "target": "canopyPreviewSearch",
+        "probe": "activeFocus",
+        "equals": true,
+        "note": "QQuickWindow::activeFocusItem is this item, so the window content owns keyboard focus; the harness also checks canopyPreviewWindow.visible."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "closed/none/dragging/window-content/unlocked/none",
+      "label": "a drag in progress",
+      "requires": [
+        "the dock is visible with a canopyDockTile to press",
+        "the pointer can press and move without releasing",
+        "the press point is inside the tile so down becomes true"
+      ],
+      "driver": {
+        "kind": "pointer",
+        "steps": [
+          "press and hold the left button at the centre of the Files canopyDockTile",
+          "move the pointer 16 px horizontally with the button still held (QTest::mouseMove), which exceeds QGuiApplication::startDragDistance()",
+          "do not release; read the observable before the button-up event"
+        ]
+      },
+      "observable": {
+        "target": "canopyDockTile",
+        "probe": "down",
+        "equals": true,
+        "note": "read while the left button is still held after the move; the harness also asserts the tile's activated signal did not fire, so the gesture is a drag and not a click."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "closed/none/idle/overlays/locked/none",
+      "label": "a locked session",
+      "requires": [
+        "a real Mint session with systemd-logind on the system bus",
+        "the shell's session status controller is bound and reports session status",
+        "no panel or menu is open; the lock screen replaces every shell surface"
+      ],
+      "driver": {
+        "kind": "dbus",
+        "steps": [
+          "on the guest, run gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1/session/auto --method org.freedesktop.login1.Session.Lock (equivalently loginctl lock-session)",
+          "wait for LockedHint to become true and for the host status bridge to deliver status \"locked\"",
+          "read the overlay's session status without opening the panel"
+        ]
+      },
+      "observable": {
+        "target": "canopyQuickControlsOverlay",
+        "probe": "statusFor(\"session\")",
+        "equals": "Locked",
+        "note": "labelForStatus() maps session status \"locked\" to the exact string \"Locked\"; statusFor() is callable while the overlay is still hidden, so panel stays closed."
+      },
+      "guest_only": true,
+      "guest_reason": "needs a real logind session: org.freedesktop.login1.Session.Lock and its LockedHint signal exist only on the Mint guest. This Windows host has no system DBus/logind, so the state can be described but not produced here."
+    },
+    {
+      "id": "closed/none/idle/window-content/unlocked/active",
+      "label": "an active input method",
+      "requires": [
+        "a running IBus daemon and a Qt platform input context (QT_IM_MODULE=ibus)",
+        "the launcher is open with canopyLauncherSearch focused",
+        "the input method engine can compose a preedit"
+      ],
+      "driver": {
+        "kind": "key",
+        "steps": [
+          "launch the shell on the guest with QT_IM_MODULE=ibus and an ibus daemon running",
+          "click canopyLauncher to open the launcher, then click canopyLauncherSearch",
+          "run ibus engine pinyin and type \"ni\" with QTest::keyClicks so a preedit is composed"
+        ]
+      },
+      "observable": {
+        "target": "canopyLauncherSearch",
+        "probe": "inputMethodComposing",
+        "equals": true,
+        "note": "TextInput.inputMethodComposing is true only while a platform input context owns an uncommitted preedit; a plain key event leaves it false."
+      },
+      "guest_only": true,
+      "guest_reason": "needs IBus and a Qt platform input context on a running display session. This host runs no IBus daemon and no input context, so no composing preedit can exist; only the guest can drive it."
+    },
+    {
+      "id": "quick-controls/none/hover-panel/overlays/unlocked/none",
+      "label": "pointer over the quick-controls panel",
+      "requires": [
+        "quick controls are open (panel=quick-controls)",
+        "the panel is the topmost surface, so the pointer is not captured by the scrim",
+        "the pointer enters the panel rectangle"
+      ],
+      "driver": {
+        "kind": "pointer",
+        "steps": [
+          "open quick controls with --self-test-quick-controls or openControls() and wait until opened is true",
+          "QTest::mouseMove to canopyQuickControlsPanel.mapToScene(centre)",
+          "process one frame before reading the observable"
+        ]
+      },
+      "observable": {
+        "target": "canopyQuickControlsPanel",
+        "probe": "HoverHandler.hovered",
+        "equals": true,
+        "note": "the harness attaches a HoverHandler to the Rectangle named canopyQuickControlsPanel; Rectangle has no hover property of its own, so the handler is the instrumented observable."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    },
+    {
+      "id": "notifications/none/hover-panel/overlays/unlocked/none",
+      "label": "pointer over the notification centre panel",
+      "requires": [
+        "the notification centre is open (panel=notifications)",
+        "the panel is the topmost surface",
+        "the pointer enters the panel rectangle"
+      ],
+      "driver": {
+        "kind": "pointer",
+        "steps": [
+          "toggle the notification centre with Ctrl+Alt+N (canopyNotificationCenterShortcut) and wait until it is visible",
+          "QTest::mouseMove to canopyNotificationCenterPanel.mapToScene(centre)",
+          "process one frame before reading the observable"
+        ]
+      },
+      "observable": {
+        "target": "canopyNotificationCenterPanel",
+        "probe": "HoverHandler.hovered",
+        "equals": true,
+        "note": "the harness attaches a HoverHandler to the Rectangle named canopyNotificationCenterPanel; the surrounding scrim MouseArea must not consume the move."
+      },
+      "guest_only": false,
+      "guest_reason": null
+    }
+  ]
+}

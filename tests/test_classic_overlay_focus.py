@@ -137,24 +137,25 @@ class EscapePrecedenceTests(OverlaySources):
         order = host_overlay_order()
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
-                rank = order.index(spec["id"]) + 1
+                self.assertIn(spec["id"], order)
                 literals = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*(\d+)",
                     self.code[name])
                 derived = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*overlayPriority",
                     self.code[name])
-                if name == "SettingsPanel.qml":
-                    self.assertEqual(literals, [])
-                    self.assertEqual(len(derived), 1)
-                    self.assertIn("property int overlayPriority: 1000",
-                                  self.code[name])
-                    self.assertIn(
-                        'classicOverlayRank(QStringLiteral("settings"))',
-                        code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
-                else:
-                    self.assertEqual(derived, [])
-                    self.assertEqual(literals, [str(rank)])
+                # Widened from the SettingsPanel-only branch: every parsed
+                # overlay now derives its rank from the host-injected
+                # priority, so a reintroduced literal or a missing derivation
+                # fails for any of them. Quick controls is one of the four
+                # and is covered by the registry gate, which parses all four.
+                self.assertEqual(literals, [])
+                self.assertEqual(len(derived), 1)
+                self.assertIn("property int overlayPriority: 1000",
+                              self.code[name])
+        self.assertIn(
+            'classicOverlayRank(QStringLiteral("settings"))',
+            code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
 
     def test_every_overlay_declares_a_stable_overlay_id(self):
         for name, spec in OVERLAYS.items():

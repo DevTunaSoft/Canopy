@@ -218,11 +218,13 @@ which overlay owns Escape while two are open.
 ## The log contract
 
 All four overlays emit `overlayStackEvent(action, overlay, detail)` and the host
-connects all four. Only settings and quick controls declare the signal today
-[C5:271, C8:611]; the launcher and notification centre declare none [C9, C10],
-so the `target=peer` line names a rule only half the stack reports [M2], and
-`applyClassicOverlayOrder()` connects only when the signal happens to exist
-[C2:3107-3115].
+connects all four. The signal's third argument is named `target` today; this
+record calls it `detail` because on `close` it carries a reason, not a target,
+and no other signature change is implied [C5:271, C8:611]. Only settings and
+quick controls declare the signal today; the launcher and notification centre
+declare none [C9, C10], so the `target=peer` line names a rule only half the
+stack reports [M2], and `applyClassicOverlayOrder()` connects only when the
+signal happens to exist [C2:3107-3115].
 
 | action | `overlay` | `detail` | when |
 |---|---|---|---|

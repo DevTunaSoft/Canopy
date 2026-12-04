@@ -3118,6 +3118,37 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     return true;
 }
 
+// Narrow host bridge for the quick-controls pointer affordance in Main.qml.
+// The overlay is created here and parented to the window's content item, which
+// is not the item Main.qml reaches as `root.contentItem` -- that one is
+// ApplicationWindow's own content control, a sibling of this overlay. Measured
+// in the guest at 7b6a29d: the window content item held
+// ApplicationWindowContentControl, the overlay and the settings panel, while
+// root.contentItem held eight named QML children and none of them was the
+// overlay, so a tree walk from QML could never find it. QML therefore asks this
+// object instead of searching a tree it cannot see.
+class QuickControlsBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit QuickControlsBridge(QObject *parent = nullptr)
+        : QObject(parent) {}
+
+    void attach(QQuickItem *overlay) { m_overlay = overlay; }
+
+    Q_INVOKABLE bool open()
+    {
+        if (!m_overlay)
+            return false;
+        // Same entry point the Ctrl+Alt+Q shortcut uses: the overlay claims
+        // focus and publishes its rank in the one shared focus stack.
+        return QMetaObject::invokeMethod(m_overlay, "openControls",
+                                         Qt::DirectConnection);
+    }
+
+private:
+    QPointer<QQuickItem> m_overlay;
+};
+
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     // Validate Qt-filtered arguments before any window, QML load or event
@@ -3512,7 +3543,11 @@ int main(int argc, char *argv[]) {
     }
     canopy_single_instance::ScopedInstanceLock singleInstanceLock(
         singleInstance, QCoreApplication::applicationPid());
+    // Declared before the engine so the context property never outlives it.
+    QuickControlsBridge quickControlsBridge;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyQuickControls"), &quickControlsBridge);
     if (approvedMode) {
         if (ownerIconsMode) {
             // Exact source bytes only. The approved renderer below is left
@@ -3884,6 +3919,9 @@ int main(int argc, char *argv[]) {
         quickControlsOverlay->setParentItem(content);
         // Stacking value from the same order as the focus rank (was z=100).
         quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
+        // The QML affordance cannot reach this item by walking the tree, so the
+        // bridge is the only way it opens the panel.
+        quickControlsBridge.attach(quickControlsOverlay);
         const auto syncGeometry = [quickControlsOverlay, content]() {
             quickControlsOverlay->setWidth(content->width());
             quickControlsOverlay->setHeight(content->height());

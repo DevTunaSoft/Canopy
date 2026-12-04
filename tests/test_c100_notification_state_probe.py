@@ -520,6 +520,8 @@ class NotificationCentreCompiledTests(unittest.TestCase):
     # -- the claim -------------------------------------------------------
     def test_open_moves_opened_and_effective_visibility_false_to_true(self):
         _, scalars = self.run_probe("open")
+        # drives=openCenter(); the claim cites assert=AFTER_OPENED 1 and
+        # assert=AFTER_EFFECTIVE_VISIBLE 1, both read after the drive.
         self.assertEqual(scalars["BEFORE_OPENED"], "0")
         self.assertEqual(scalars["BEFORE_EFFECTIVE_VISIBLE"], "0")
         self.assertEqual(scalars["OPEN_CALLED"], "1")

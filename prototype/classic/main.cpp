@@ -2196,9 +2196,28 @@ private:
 
     Reading probeNetwork() const {
         QString reason;
-        const QString route = readBounded(
+        QString route = readBounded(
             QStringLiteral("/proc/net/route"), 8192, &reason);
-        if (readFailed(reason))
+        // 8192 bytes is roughly sixty-four route rows, which a host with VPN,
+        // container or multipath routes can exceed. /proc/net/route is a
+        // seq_file regenerated whole on every open, so one re-read at a bound
+        // above any real table is a fresh complete snapshot, not a
+        // continuation of a stream. 1 MiB is about eight thousand 127-byte
+        // rows: enough for every table this shell can meet, and still a single
+        // bounded read that never grows.
+        constexpr qint64 kRouteRetryLimit = 1024 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            route = readBounded(
+                QStringLiteral("/proc/net/route"), kRouteRetryLimit, &reason);
+        }
+        // A prefix is not a route table. A cut inside the default-route row
+        // leaves ten fields, so that row is skipped and `found` stays false --
+        // which used to render "disconnected" on a host that is online and
+        // typing. A cut before that row would do the same. Anything not read
+        // whole, including a still-truncated retry, is unobserved: never a
+        // confident status, and never a route that was not in the file.
+        if (!reason.isEmpty())
             return unavailable();
         static const QRegularExpression hex32(
             QStringLiteral("\\A[0-9A-Fa-f]{8}\\z"));
@@ -2288,9 +2307,22 @@ private:
 
     Reading probeAudio() const {
         QString reason;
-        const QString cards = readBounded(
+        QString cards = readBounded(
             QStringLiteral("/proc/asound/cards"), 4096, &reason);
-        if (readFailed(reason))
+        // Same rule as the route table. A cut inside a card header fails the
+        // header pattern, so the card list used to disappear -- or, on a host
+        // with several cards, stop at an earlier one. The file is regenerated
+        // whole on open and 64 KiB holds 256 card blocks, the kernel's index
+        // maximum, so one re-read settles it; only a still-truncated retry is
+        // unobserved rather than an empty observation.
+        constexpr qint64 kCardsRetryLimit = 64 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            cards = readBounded(
+                QStringLiteral("/proc/asound/cards"), kCardsRetryLimit,
+                &reason);
+        }
+        if (!reason.isEmpty())
             return unavailable();
         static const QRegularExpression card(
             QStringLiteral("\\A\\s*([0-9]{1,3})\\s+\\[([^\\[\\]]{1,64})\\]\\s*:"));

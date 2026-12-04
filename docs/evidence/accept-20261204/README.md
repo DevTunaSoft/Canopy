@@ -17,6 +17,23 @@ one exists. The first run executed `./build/canopy-classic-spike` already
 present in the guest and performed no install step (`installed_from` is `[]`),
 so `guest-01`–`guest-06` show that a shell rendered, not what produced it.
 
+
+## The window body, and two wrong readings of it
+
+Every frame shows wallpaper in the client area of the Canopy window. That is not
+transparency and not a rendering defect: `Main.qml:32` places
+`Wallpaper { anchors.fill: parent }` as the first full-size child, and
+`Wallpaper.qml`'s header states that the artwork is screen-sized and drawn at
+the window's global position so the client area is "a viewport into the same
+continuous picture". `ApplicationWindow.color: "#eef2f8"` sits behind that item
+and is never visible.
+
+Two readings were tried on this run and both were wrong. Reading the screenshot
+alone concludes "the window is transparent". Reading a pixel sample alone
+concludes "the declared background does not paint". The source settles it, and
+only the source could: an opaque window painting a screen-aligned wallpaper is
+pixel-indistinguishable from a transparent window at a screenshot.
+
 `host_sha` in the record is `c470bccfdc31b7d9d9938b652d9d63cae6abdfd4` — the
 commit the guest actually built and ran for the frames the record's two passing
 gates cite (`trunk-run-c470bccf.log`, `guest-08-trunk-desktop.png`). The earlier

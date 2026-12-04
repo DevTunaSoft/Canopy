@@ -298,6 +298,52 @@ ApplicationWindow {
         }
     }
 
+    // Per-application unread badges for the dock. The view is the notification
+    // badge model's own frozen projection
+    // (canopy_features.notifications.badge_model.build_badge -> BadgeView):
+    // a `status` plus `counts` keyed by dock app id. The host injects it, the
+    // same way it injects canopyNotificationSource; this file never counts
+    // rows itself. No host, `stale` or `absent` all yield zero - and zero
+    // renders no badge at all - so the dock can never show a count that the
+    // notification centre does not actually render.
+    readonly property var notificationBadgeView:
+        typeof canopyNotificationBadges !== "undefined" && canopyNotificationBadges !== null
+        ? canopyNotificationBadges : null
+
+    // Only the model's own `ok` status may produce a badge. `stale` (the two
+    // views describe different snapshots) and `absent` (no rendered list) are
+    // deliberately not distinguished: both mean "show nothing", never a raw
+    // count of the whole inbox.
+    readonly property string notificationBadgeStatus:
+        notificationBadgeView !== null && typeof notificationBadgeView.status === "string"
+        ? notificationBadgeView.status : "absent"
+
+    // Unread count for one dock app id, read from the model's `counts` map.
+    // Anything that is not a positive finite number is zero, so a malformed or
+    // hostile value cannot paint a badge.
+    function badgeCountForApp(appId) {
+        if (notificationBadgeStatus !== "ok")
+            return 0
+        if (typeof appId !== "string" || appId === "")
+            return 0
+        const counts = notificationBadgeView.counts
+        if (!counts || typeof counts !== "object")
+            return 0
+        const value = counts[appId]
+        if (typeof value !== "number" || !isFinite(value) || value < 1)
+            return 0
+        return Math.floor(value)
+    }
+
+    // The badge label: empty means "no badge item at all". Above 99 the label
+    // saturates at "99+", so the badge keeps a fixed three-character width.
+    function badgeLabelForApp(appId) {
+        const count = badgeCountForApp(appId)
+        if (count < 1)
+            return ""
+        return count > 99 ? "99+" : String(count)
+    }
+
     // Notification centre is registered in the compiled shell but starts
     // hidden, so the approved resting desktop is byte-for-byte unchanged.
     // The controller is a trusted host boundary; the preview host reports
@@ -340,30 +386,64 @@ ApplicationWindow {
             Repeater {
                 model: canopyApprovedMode
                     ? [
-                        { title: "Browser" },
-                        { title: "Mail" },
-                        { title: "Files" },
-                        { title: "Calendar" },
-                        { title: "Photos" },
-                        { title: "Music" },
-                        { title: "Terminal" },
-                        { title: "Settings" }
+                        { title: "Browser", appId: "browser" },
+                        { title: "Mail", appId: "mail" },
+                        { title: "Files", appId: "files" },
+                        { title: "Calendar", appId: "calendar" },
+                        { title: "Photos", appId: "photos" },
+                        { title: "Music", appId: "music" },
+                        { title: "Terminal", appId: "terminal" },
+                        { title: "Settings", appId: "settings" }
                     ]
                     : [
-                        { title: "Files" },
-                        { title: "Browser" },
-                        { title: "Settings" },
-                        { title: "Photos" },
-                        { title: "Terminal" },
-                        { title: "Trash" }
+                        { title: "Files", appId: "files" },
+                        { title: "Browser", appId: "browser" },
+                        { title: "Settings", appId: "settings" },
+                        { title: "Photos", appId: "photos" },
+                        { title: "Terminal", appId: "terminal" },
+                        { title: "Trash", appId: "trash" }
                     ]
                 delegate: DockTile {
+                    id: dockTile
                     required property var modelData
+                    // The dock app id is declared by the pinned row, so the
+                    // badge lookup can never be guessed from a display title
+                    // and an app without a row here can never get a badge.
+                    readonly property string appId: modelData.appId
+                    readonly property string unreadLabel: root.badgeLabelForApp(appId)
                     iconName: modelData.title
                     previewActive: modelData.title === "Files" && filesPreview.visible
                     onActivated: function(applicationName) {
                         if (applicationName === "Files") {
                             filesPreview.visible = !filesPreview.visible
+                        }
+                    }
+                    // Unread badge. It is a child of the frozen tile, drawn
+                    // inside the tile's own 58x70 box: the delegate keeps its
+                    // implicit size, so neither the Row nor the dock widens,
+                    // and an empty label hides the item completely.
+                    Rectangle {
+                        objectName: "canopyDockBadge"
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.topMargin: 3
+                        anchors.rightMargin: 3
+                        width: Math.min(24, badgeText.implicitWidth + 8)
+                        height: 14
+                        radius: 7
+                        color: "#c0392b"
+                        border.color: "#f7f5eb"
+                        border.width: 1
+                        visible: dockTile.unreadLabel !== ""
+                        Text {
+                            id: badgeText
+                            anchors.centerIn: parent
+                            text: dockTile.unreadLabel
+                            color: "#f7f5eb"
+                            font.pixelSize: 9
+                            font.bold: true
+                            font.family: "Sans Serif"
+                            maximumLineCount: 1
                         }
                     }
                 }

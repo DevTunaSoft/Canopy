@@ -440,6 +440,11 @@ class DismissalStore:
         except FileNotFoundError:
             self._status = STATUS_MISSING
             return
+        except NotADirectoryError:
+            # An ancestor is a regular file: nothing can exist here, and the
+            # writability probe names the real failure.
+            self._status = STATUS_MISSING
+            return
         except OSError as exc:
             self._degrade(STATUS_UNREADABLE, CODE_UNREADABLE,
                           "dismissal file could not be read (%s)"

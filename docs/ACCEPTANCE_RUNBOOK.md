@@ -79,8 +79,10 @@ needs from it.
 
    Expected: `VM PREFLIGHT (read-only)  VM=Canopy-Test-Plasma6
    target=canopy@127.0.0.1:2223`, one row per check, and a final
-   `VERDICT  READY  pass=<n> warn=<n> fail=0 skipped=<n>` line. Exit `1` means
-   at least one `FAIL` row.
+   `VERDICT` line: `WARNINGS  pass=<n> warn=<n> fail=0 skipped=<n>` on the
+   powered-off pass (step 6), `READY  pass=<n> warn=0 fail=0 skipped=0` on Pass
+   B (step 8) or `WARNINGS` whose only WARN is step 10's stale lock. Exit `1`
+   means at least one `FAIL` row.
 
    Flags: `--json`, `--vm-name`, `--vboxmanage`, `--ssh-host`, `--ssh-port`,
    `--ssh-user`, `--key`, `--ssh-timeout`, `--command-timeout`,
@@ -134,8 +136,9 @@ exits `1` only when a row is FAIL. The verdict is `READY`, `WARNINGS` or
    must produce evidence. Pass A's host rows must still hold; now the guest
    rows are read.
 
-   Expected: `VERDICT  READY  pass=<n> warn=<n> fail=0 skipped=0`; a `WARNINGS`
-   verdict is not ready by itself (step 11).
+   Expected: `VERDICT  READY  pass=<n> warn=0 fail=0 skipped=0`, or
+   `WARNINGS` whose only WARN is step 10's stale lock; any other WARN is not
+   ready by itself (step 11).
 
 The rows that **must be PASS before continuing**:
 
@@ -159,8 +162,8 @@ The rows that **must be PASS before continuing**:
    Wayland session that renders black, or truncated by a full disk.
 
    Command: step 8. Expected: `session <id> on <seat> (<tty>)`,
-   `unlocked, active`, `XDG_SESSION_TYPE=x11` and `>= 3.0 GiB free on
-   /home/canopy`.
+   `unlocked, active`, `XDG_SESSION_TYPE=x11` and
+   `<n.n> GiB free on /home/canopy (min 3.0 GiB)`.
 
 10. **The one WARN-tolerable row is `lock` in the form `stale lock <path> (no
     canopy process); remove before launch`.** It is tolerable only because step
@@ -276,8 +279,9 @@ cannot state either has nothing to compare against.
     for that file, and no `pkill -f` on a remote command line either — both are
     how a run kills its own session.
 
-    Command: step 23. Expected: `LOCK=cleared stale_pid=<pid> path=<lock>`, or
-    the named refusal line above; any other lock output stops the run.
+    Command: step 23. Expected: `LOCK=cleared stale_pid=<pid> path=<lock>` or
+    `LOCK=absent path=<lock>`, or the named refusal line above; any other lock
+    output stops the run.
 
 #### The X11 requirement, and why Wayland renders black
 

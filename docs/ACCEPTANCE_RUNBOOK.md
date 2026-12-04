@@ -268,13 +268,13 @@ cannot state either has nothing to compare against.
 
 #### The stale-lock rule
 
-24. `STEP 2/5 clear-stale-lock` reads the pid out of the lock file and removes
-    the file **only when two probes both say no process matches**: no
-    `/proc/<pid>` directory, and no `pgrep -f -- <process-pattern>` match. A
-    lock whose pid is live stops the run with `single-instance lock is held by
-    live pid <pid>; refusing to clear it`; a lock with no readable pid stops it
-    with `single-instance lock is malformed (no pid)`. When it does clear, it
-    removes `<lock>` and `<lock>.guard` and prints
+24. **Guest only:** `STEP 2/5 clear-stale-lock` reads the pid out of the lock
+    file and removes the file **only when two probes both say no process
+    matches**: no `/proc/<pid>` directory, and no `pgrep -f -- <process-pattern>`
+    match. A lock whose pid is live stops the run with `single-instance lock is
+    held by live pid <pid>; refusing to clear it`; a lock with no readable pid
+    stops it with `single-instance lock is malformed (no pid)`. When it does
+    clear, it removes `<lock>` and `<lock>.guard` and prints
     `LOCK=cleared stale_pid=<pid> path=<lock>`. There is no `rm` in this runbook
     for that file, and no `pkill -f` on a remote command line either — both are
     how a run kills its own session.

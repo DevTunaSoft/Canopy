@@ -51,7 +51,11 @@ MERGED_SHA256 = {
         # Single overlay order: stacking z and the injected focus rank both
         # come from classicOverlayOrder() in main.cpp. No display-response,
         # geometry, QML art or approved-dock byte changed.
-        "9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17",
+        # Preferences store wiring (PR #863 follow-up): main.cpp gains the
+        # in-process JSON adapter, its context property and the panel's
+        # injected controller. Disjoint from the display-response path: no
+        # display contract, geometry constant, QML or approved-art byte moved.
+        "9bc4d2f3674e59792ed7364c688b7632fc6eb00091408dcccabbe9050b0f95e9",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

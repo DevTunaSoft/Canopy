@@ -17,11 +17,13 @@ one exists. The first run executed `./build/canopy-classic-spike` already
 present in the guest and performed no install step (`installed_from` is `[]`),
 so `guest-01`–`guest-06` show that a shell rendered, not what produced it.
 
-`host_sha` in the record is `4ab27a5037187a8d57c6adafb493e83b173a17bf`,
-while the second build was from `c470bcc`, a later commit on the same
-integration branch. The record
-carries both values without reconciling them, so neither should be read as the
-binary's identity in the absence of the missing artifact diff.
+`host_sha` in the record is `c470bccfdc31b7d9d9938b652d9d63cae6abdfd4` — the
+commit the guest actually built and ran for the frames the record's two passing
+gates cite (`trunk-run-c470bccf.log`, `guest-08-trunk-desktop.png`). The earlier
+commit `4ab27a50` no longer appears as the record's identity: it was the trunk
+tip when the record was first written, not the code that produced the captured
+frames. The first run's binary remains unidentified, and the record says so in
+its `not_observed` list rather than inheriting either SHA.
 
 ## `RECORD.json`, field by field
 
@@ -31,7 +33,7 @@ values below are the file's own, unedited.
 | Field | Value |
 |---|---|
 | `schema` | `canopy.acceptance-record/1` |
-| `host_sha` | `4ab27a5037187a8d57c6adafb493e83b173a17bf` |
+| `host_sha` | `c470bccfdc31b7d9d9938b652d9d63cae6abdfd4` |
 | `installed_from` | `[]` — nothing was installed from a pull request |
 | `guest.name` | `Canopy-Test-Plasma6` |
 | `guest.resolution` | `1920x1080` |

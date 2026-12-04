@@ -67,6 +67,14 @@ rust/
         ├── tools/generate_vectors.py  # regenerates vectors from Python
         ├── no_panic_corpus.rs         # 2,048 manifest mutants
         └── known_divergences.rs       # named, pinned differences
+└── canopy-status/            # host status binary: bounded reads, total wire
+    ├── Cargo.toml            # empty [dependencies]: std only
+    ├── src/                  # main.rs is the CLI; lib.rs is probe()
+    │   ├── model.rs          # five states, closed reason tokens, four domains
+    │   ├── read.rs           # limit + 1, never st_size
+    │   └── selftest.rs       # the fixture tree --self-test builds
+    ├── tests/                # status_contract.rs, cli_contract.rs
+    └── README.md             # wire example, reason list, deliberate differences
 ```
 
 ## What `canopy-core` is
@@ -347,6 +355,26 @@ this crate.
 `rust/canopy-shellpack/README.md` (lone surrogates, depth bound, Unicode
 format-category roots, unrepresentable ill-typed inputs, message quoting and
 input container types).
+
+## What `canopy-status` is
+
+The first product-shaped binary in the lane: it reads host state and prints one
+document, and it is the read path
+`canopy_features/quick_controls/host_status_provider.py` would delegate to, not
+a replacement for it. `schema` is `canopy.quick-controls.host-status.v2`; the
+wire example, the closed reason vocabulary and the deliberate differences from
+the provider live in `canopy-status/README.md`.
+
+Three rules hold across the whole crate:
+
+* A read is bounded by the bytes it actually read. `src/read.rs` asks for
+  `limit + 1` bytes and fails only when more than `limit` arrive; `st_size` is
+  never consulted, because sysfs reports 4 KiB for a five-byte attribute.
+* Every field is total. An unknown value is `null`, never `""`, and every
+  domain carries a `state` plus a token from the closed `reason` vocabulary.
+* `truncated` is never collapsed into `absent`: when a bound is hit and no
+  reading was possible, the domain is `truncated` with `file-too-large`, not
+  `absent`. "Could not see all of it" is not "it is not there".
 
 ## Adding to this lane
 

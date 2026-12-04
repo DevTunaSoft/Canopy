@@ -420,6 +420,10 @@ FocusScope {
     property int overlayPriority: 1000
     readonly property int escapePrecedence: overlayPriority
     property Item previousFocusItem: null
+    // Optional host handoff: the dock tile focus falls back to when the centre
+    // was not opened from a dock tile. The host knows the dock; when it injects
+    // this, the handback never looks inside the dock for a tile.
+    property Item dockFocusTarget: null
     property bool siblingWatchConnected: false
 
     // Observable handoff: "open"/"close"/"focus" plus overlay and target.
@@ -544,24 +548,31 @@ FocusScope {
         return false
     }
 
+    // The first tile of the dock, decided by the dock's own content order.
+    // The dock repeats its tiles from one delegate, so its first entry is the
+    // first tile: this file names no tile type and compares no objectName to
+    // find it. A host that injects dockFocusTarget supplies the tile directly
+    // and the dock is never entered at all.
     function dockTile() {
+        if (dockFocusTarget)
+            return dockFocusTarget
         var dock = findOverlayItem(overlayHost(), "canopyDock")
         if (!dock)
             return null
-        function firstTile(item) {
+        function firstRepeated(item) {
             if (!item)
                 return null
-            if (item.objectName === "canopyDockTile")
-                return item
+            if (typeof item.itemAt === "function" && item.count > 0)
+                return item.itemAt(0)
             var children = item.children || []
             for (var i = 0; i < children.length; ++i) {
-                var found = firstTile(children[i])
+                var found = firstRepeated(children[i])
                 if (found)
                     return found
             }
             return null
         }
-        return firstTile(dock)
+        return firstRepeated(dock)
     }
 
     function collectFocusTargets(item, out) {

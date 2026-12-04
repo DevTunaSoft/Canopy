@@ -26,11 +26,15 @@ OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 # SHA-256 of every byte from the first `visible: opened` line to EOF at the
 # exact base tip 7535c0e9bc030d8fdf500967e56e385530bede96. All geometry,
 # colours, fonts, object names, labels and component order live in this half.
+# Refreshed by the cross-panel sentence reconciliation: the settings row's
+# status line no longer repeats the badge word and the sound row carries its
+# bounded volume detail, so the rendered text of both halves changed. No
+# colour, geometry, font, object name or component order changed.
 RENDERED_VISUAL_SHA256 = {
     "SettingsPanel.qml":
-        "adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7",
+        "2e096295ded70c10a963ce27170c6a40926cbe468f0f8611e0090700cbdd954b",
     "QuickControlsOverlay.qml":
-        "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
+        "d2b7547e759e50b11854a7835d1cd868edd419bd42806999383773259e531025",
 }
 
 FORBIDDEN = (

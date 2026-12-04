@@ -73,9 +73,9 @@ state.
   Remaining: feed the centre from the daemon interop contract and bind the model above.
 - **IN PROGRESS — A durable dismissal store.** `panel_model.py:179` defines the five-member
   `DismissalStoreHandle` protocol (`is_dismissed`, `dismiss`, `prune`, `status`, `writable`) and a
-  closed set of degraded-store reasons, but no implementation exists at this head: only fake handles
-  in `tests/test_c100_notification_panel_model.py` satisfy it. Remaining: the store, then wire it
-  into the centre.
+  closed set of degraded-store reasons, but no implementation exists at this head: only the
+  `FakeStore` classes in the notification test modules satisfy it. Remaining: the store, then wire
+  it into the centre.
 - **IN PROGRESS — A pointer entry point for quick controls.** #992 is open and adds a 28 px
   `Controls` tab in `prototype/classic/Main.qml` that resolves the overlay and calls
   `openControls()`. Its guest measurement of 2026-12-04 records that Settings opens from its dock
@@ -191,8 +191,8 @@ repeated switches; third-party code stays refused.
   an authenticated `gh`. #966 (open) records why it refuses what it refuses.
 - **DONE — State matrix.** #942 (merged `d22e7bec`) adds `tools/qa/state_matrix.py`: six declared
   dimensions give 1280 combinations, five named rules exclude 756, leaving 524 reachable states,
-  and every one is COVERED, MISSING or IMPOSSIBLE with the claim named. Claims are data, and no
-  claims file is committed at this head, so all 524 report MISSING. #967 (open) adds the first
+  each COVERED, MISSING or IMPOSSIBLE; a COVERED state always carries the claim that names it.
+  Claims are data, and no claims file is committed at this head, so all 524 report MISSING. #967 (open) adds the first
   three — launcher, notifications and settings open over the window — and #976 (open) turns the ten
   acceptance-critical gaps into a driver plan without claiming them. Remaining: merge #967 and
   #976, then grow the claims file.
@@ -216,9 +216,9 @@ repeated switches; third-party code stays refused.
   menu taller than the window, and offscreen tests that cannot observe stacking or focus transfer.
 - **IN PROGRESS — One acceptance command in a fixed order.** #940 is open and adds
   `tools/qa/acceptance_run.sh` and `tests/test_c100_acceptance_run_script.py`, which refuses to skip
-  a step. #932 (merged `c470bccf`) now gates the runbook's flag inventory against its tools, but the
-  order still exists only as prose and the doctor it starts with is still open (#903). Remaining:
-  merge #940 and #903.
+  a step. #941 (merged `70a88f55`) gates the runbook's flag inventory against its tools, and #932
+  (merged `c470bccf`) states the five gates in order, but the order still exists only as prose and
+  the doctor it starts with is still open (#903). Remaining: merge #940 and #903.
 - **BLOCKED — Guest acceptance at an exact SHA.** The last recorded run is acceptance report 5,
   2026-12-03, at `ef4c3b3d` plus PR #889, covering the menu click path and overlay stacking only;
   its §6 names what it could not see. The last six-claim run is report 4, 2026-12-03, at `f1fa1785`,

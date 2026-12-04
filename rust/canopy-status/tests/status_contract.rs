@@ -296,6 +296,33 @@ fn session_unknown_type_is_unrecognised() {
 }
 
 #[test]
+fn audio_unreadable_input_is_unreadable() {
+    let fixture = Fixture::new("audio-unreadable");
+    // A directory where the card list belongs: unreadable as a file on every
+    // platform (open failure or non-regular target), but always a defined state.
+    fixture.dir("proc/asound/cards");
+    let status = fixture.probe();
+    assert_eq!(status.audio.state, State::Unreadable);
+    assert!(matches!(
+        status.audio.reason,
+        Reason::FileUnreadable | Reason::NotRegularFile
+    ));
+    assert_eq!(status.audio.card_name, None);
+}
+
+#[test]
+fn session_missing_env_file_is_reported_and_still_total() {
+    let fixture = Fixture::new("session-env-missing");
+    let environment = Environment::from_file(&fixture.path("run/canopy/env"));
+    let paths = HostPaths::rooted(fixture.path("")).expect("root");
+    let status = probe(&paths, &environment);
+    assert_eq!(status.session.state, State::Absent);
+    assert_eq!(status.session.reason, Reason::SessionUnset);
+    assert!(status.session.notes.contains(&Reason::FileAbsent));
+    assert!(!status.to_json().contains("\"\""));
+}
+
+#[test]
 fn session_reads_a_declared_env_file() {
     let fixture = Fixture::new("session-env-file");
     fixture.file(

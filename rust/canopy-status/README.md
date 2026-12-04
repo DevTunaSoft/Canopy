@@ -119,7 +119,7 @@ was wrong:
 
 ```
 cd rust/canopy-status
-cargo test          # 42 tests: 4 unit, 33 contract, 5 CLI
+cargo test          # 45 tests: 4 unit, 35 contract, 6 CLI
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 canopy-status --self-test

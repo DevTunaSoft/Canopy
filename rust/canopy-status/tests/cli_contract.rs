@@ -76,6 +76,19 @@ fn cli_human_output_has_one_line_per_domain() {
 }
 
 #[test]
+fn cli_root_env_var_is_honoured() {
+    let fixture = Fixture::new("cli-root-env");
+    fixture.file("proc/net/route", &default_route("env0"));
+    let output = binary()
+        .env("CANOPY_STATUS_ROOT", fixture.path(""))
+        .output()
+        .expect("run status");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"interface\":\"env0\""));
+}
+
+#[test]
 fn cli_rejects_an_unknown_argument() {
     let output = binary().arg("--nonsense").output().expect("run status");
     assert!(!output.status.success());

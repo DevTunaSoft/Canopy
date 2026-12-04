@@ -430,6 +430,9 @@ class PowerStatusMatrixTests(unittest.TestCase):
             "On battery · 87%")
 
     def test_self_test_path_reports_every_case_passing(self):
+        if _CompiledMapping.binary is None:
+            raise unittest.SkipTest(
+                "power mapping harness not compiled: %s" % _CompiledMapping.error)
         completed = subprocess.run(
             [str(_CompiledMapping.binary), "--selftest"],
             capture_output=True, text=True, env=_environment())

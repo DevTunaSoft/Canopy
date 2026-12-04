@@ -28,7 +28,7 @@ OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 # colours, fonts, object names, labels and component order live in this half.
 RENDERED_VISUAL_SHA256 = {
     "SettingsPanel.qml":
-        "adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7",
+        "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b",
     "QuickControlsOverlay.qml":
         "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
 }

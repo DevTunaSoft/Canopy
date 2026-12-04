@@ -18,6 +18,7 @@
 #include <cmath>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QWindow>
 #include <QQuickItem>
 #include <QtMath>
 #include <QDebug>
@@ -243,6 +244,99 @@ private:
     QString m_user;
 };
 
+// Window raising for a dock app that is already running.
+//
+// Ownership, as the tree actually decides it: the shell creates exactly one
+// QQuickWindow -- the QQmlApplicationEngine root object -- and no other. Every
+// dock app is started by SystemAppLauncher through GIO
+// (`g_app_info_launch`, SystemAppLauncher.cpp:104), so the app's top-level
+// window belongs to ANOTHER process: it is a foreign X11 window, not a
+// QQuickWindow this shell owns and not something this process can call
+// raise() on directly. The only stable address the shell has for it is the
+// window id published in the trusted host snapshot (WindowActivationState's
+// PR #688 `windowRefs`), and the only operation it can request is the EWMH
+// `_NET_ACTIVE_WINDOW` client message -- exactly the activation the reviewed,
+// pure planner in canopy_features/windows/native_window_management.py
+// (plan_activation) describes and verifies by reading `_NET_ACTIVE_WINDOW`
+// back. No new daemon, socket, helper binary or process is introduced here.
+//
+// Qt already speaks that protocol. QWindow::fromWinId() creates a local
+// wrapper for a window created by another process; raise() restacks it and
+// requestActivate() sends the pager-sourced `_NET_ACTIVE_WINDOW` message. Qt
+// does not take ownership of the foreign window
+// (QPlatformWindow::isForeignWindow), so destroying the wrapper never
+// destroys the app's window.
+//
+// The send is a REQUEST. This file cannot read `_NET_ACTIVE_WINDOW` back
+// without a display, so success is logged as "requested", never claimed as
+// observed focus, and every unactuated click still discloses in the footer.
+class ForeignWindowRaiser : public QObject {
+public:
+    explicit ForeignWindowRaiser(QObject *parent = nullptr) : QObject(parent) {}
+    // True only when an activation request was actually handed to the window
+    // system for this window id. False means nothing was sent.
+    virtual bool requestRaise(int windowId) = 0;
+};
+
+class X11ForeignWindowRaiser final : public ForeignWindowRaiser {
+public:
+    explicit X11ForeignWindowRaiser(QObject *parent = nullptr)
+        : ForeignWindowRaiser(parent) {}
+    bool requestRaise(int windowId) override
+    {
+        if (windowId < 1)
+            return false;
+        // EWMH activation is an X11 concept. Under Wayland no client may
+        // address another client's surface: that path needs the
+        // org.freedesktop.portal.Activation portal, which this tree does not
+        // have, so it refuses instead of pretending.
+        if (!QGuiApplication::platformName().toLower()
+                    .contains(QStringLiteral("xcb"))) {
+            return false;
+        }
+        QWindow *foreign = QWindow::fromWinId(static_cast<WId>(windowId));
+        if (!foreign)
+            return false;  // no display / wrapper refused: nothing was sent
+        foreign->raise();
+        foreign->requestActivate();
+        delete foreign;  // wrapper only; the app's window is foreign-owned
+        return true;
+    }
+};
+
+// Shared tail for every approved dock tile. The intent has already been
+// decided by WindowActivationState; this only reports or actuates it, so the
+// four #1084 decisions keep their exact meaning:
+//   LAUNCH          -- never reaches here; the caller keeps the GIO path.
+//   FOCUS           -- raise the app's live window when the trusted snapshot
+//                      names one and the backend can carry the request;
+//                      otherwise keep the existing disclosure. Never silence.
+//   REJECT / IGNORE -- unchanged disclosure sentences.
+static void reportDockIntent(WindowActivationState &state,
+                             ForeignWindowRaiser *raiser, QObject *status,
+                             const QString &name, const QString &intent,
+                             const QString &logTag)
+{
+    if (intent == QStringLiteral("FOCUS")) {
+        const int windowId = state.liveWindowFor(name);
+        if (windowId > 0 && raiser && raiser->requestRaise(windowId)) {
+            // The request reached the window system; the app window coming
+            // forward is the feedback, so no footer is opened for a request.
+            qInfo() << "CANOPY_DOCK_FOCUS_RAISE_REQUESTED" << name << windowId;
+            return;
+        }
+        qWarning() << "CANOPY_DOCK_FOCUS_RAISE_FAILED" << name
+                   << (windowId > 0
+                           ? (raiser ? QStringLiteral("request-refused")
+                                     : QStringLiteral("no-raise-backend"))
+                           : QStringLiteral("no-live-window"));
+        showActivationStatus(status, activationRefusal(state, name, intent));
+        return;
+    }
+    qWarning() << logTag << name << intent;
+    showActivationStatus(status, activationRefusal(state, name, intent));
+}
+
 // Host-side adapter for the single frozen Files dock interaction. It owns
 // no launcher logic: it forwards only the exact dock label to the existing
 // SystemAppLauncher and reports a refusal in the existing launcher footer.
@@ -250,8 +344,10 @@ class FilesDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     FilesDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                          QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
+                          ForeignWindowRaiser *raiser, QObject *statusOverlay,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_status(statusOverlay) {}
 
 public slots:
     void activate(const QString &name) {
@@ -262,8 +358,8 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
-            showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+            reportDockIntent(m_state, m_raiser, m_status, name, intent,
+                             QStringLiteral("CANOPY_FILES_DOCK_INTENT_REFUSED"));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -288,6 +384,7 @@ public slots:
 private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
     QObject *m_status;
 };
 
@@ -301,8 +398,10 @@ class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                            QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
+                            ForeignWindowRaiser *raiser, QObject *statusOverlay,
+                            QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_status(statusOverlay) {}
 
 public slots:
     void activate(const QString &name) {
@@ -313,8 +412,8 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
-            showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+            reportDockIntent(m_state, m_raiser, m_status, name, intent,
+                             QStringLiteral("CANOPY_BROWSER_DOCK_INTENT_REFUSED"));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -339,6 +438,7 @@ public slots:
 private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
     QObject *m_status;
 };
 
@@ -352,8 +452,10 @@ class MailDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     MailDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                         QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
+                         ForeignWindowRaiser *raiser, QObject *statusOverlay,
+                         QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_status(statusOverlay) {}
 
 public slots:
     void activate(const QString &name) {
@@ -364,8 +466,8 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
-            showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+            reportDockIntent(m_state, m_raiser, m_status, name, intent,
+                             QStringLiteral("CANOPY_MAIL_DOCK_INTENT_REFUSED"));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -390,6 +492,7 @@ public slots:
 private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
     QObject *m_status;
 };
 
@@ -757,15 +860,18 @@ static QString activationRefusal(const WindowActivationState &state,
 }
 
 // The remaining approved dock tiles use the same fail-closed intent gate.
-// FOCUS is disclosed rather than actuated: Classic owns no window-focus
-// backend, so claiming focus would be a false success.
+// FOCUS is actuated when the trusted snapshot names a live window the target
+// app owns (see ForeignWindowRaiser above); when it cannot be actuated the
+// pre-existing disclosure is shown instead of claiming a focus that did not
+// happen. Silence is never an outcome.
 class IntentDockBridge final : public QObject {
     Q_OBJECT
 public:
     IntentDockBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                     QObject *statusOverlay, QObject *parent = nullptr)
+                     ForeignWindowRaiser *raiser, QObject *statusOverlay,
+                     QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_status(statusOverlay) {}
+          m_raiser(raiser), m_status(statusOverlay) {}
 
 public slots:
     void activate(const QString &name) {
@@ -779,13 +885,15 @@ public slots:
                                          m_state, name, QStringLiteral("REJECT")));
             return;
         }
-        qWarning() << "CANOPY_INTENT_DOCK_REFUSED" << name << intent;
-        showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+        // FOCUS / REJECT / IGNORE: never reaches the GIO service.
+        reportDockIntent(m_state, m_raiser, m_status, name, intent,
+                         QStringLiteral("CANOPY_INTENT_DOCK_REFUSED"));
     }
 
 private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
     QObject *m_status;
 };
 
@@ -4038,13 +4146,18 @@ int main(int argc, char *argv[]) {
         // `activated("Files")` signal) to real desktop behavior. No QML,
         // artwork, dock geometry or color is changed: this is a host-side
         // adapter over the single SystemAppLauncher service.
+        //
+        // One raiser for every approved tile: the app windows are foreign X11
+        // windows (see ForeignWindowRaiser above), so a running app's click
+        // requests `_NET_ACTIVE_WINDOW` instead of being dropped.
+        auto *windowRaiser = new X11ForeignWindowRaiser(&app);
         auto *filesLaunchTile = findDockTile(window->contentItem(),
                                               QStringLiteral("Files"));
         auto *filesStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         if (filesLaunchTile) {
             auto *filesBridge = new FilesDockLaunchBridge(
-                systemLauncher, activationState,
+                systemLauncher, activationState, windowRaiser,
                 filesStatusOverlay, &app);
             QObject::connect(filesLaunchTile, SIGNAL(activated(QString)),
                              filesBridge, SLOT(activate(QString)));
@@ -4060,7 +4173,7 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         if (browserLaunchTile) {
             auto *browserBridge = new BrowserDockLaunchBridge(
-                systemLauncher, activationState,
+                systemLauncher, activationState, windowRaiser,
                 browserStatusOverlay, &app);
             QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),
                              browserBridge, SLOT(activate(QString)));
@@ -4077,7 +4190,7 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         if (mailLaunchTile) {
             auto *mailBridge = new MailDockLaunchBridge(
-                systemLauncher, activationState,
+                systemLauncher, activationState, windowRaiser,
                 mailStatusOverlay, &app);
             QObject::connect(mailLaunchTile, SIGNAL(activated(QString)),
                              mailBridge, SLOT(activate(QString)));
@@ -4087,7 +4200,8 @@ int main(int argc, char *argv[]) {
         auto *intentStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *intentBridge = new IntentDockBridge(
-            systemLauncher, activationState, intentStatusOverlay, &app);
+            systemLauncher, activationState, windowRaiser,
+            intentStatusOverlay, &app);
         // Terminal has its own backend and its own disclosure. The card is
         // created on first use, so startup composition is untouched.
         DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
@@ -4240,8 +4354,156 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: untrusted snapshot clears all indicators";
+
+        // Dock focus actuation seam. A recording raiser proves which window id
+        // a click on a running app targets, that an uninstalled app and an
+        // untrusted id never raise anything, and that a refused request keeps
+        // the disclosure sentence. No display and no window are touched: the
+        // raiser records the id it was handed instead of sending EWMH.
+        class RecordingRaiser final : public ForeignWindowRaiser {
+        public:
+            using ForeignWindowRaiser::ForeignWindowRaiser;
+            int calls = 0;
+            int lastWindowId = 0;
+            bool succeed = true;
+            bool requestRaise(int windowId) override
+            {
+                ++calls;
+                lastWindowId = windowId;
+                return succeed;
+            }
+        };
+        RecordingRaiser recording;
+        auto *focusOverlay = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
+        if (!focusOverlay) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: launcher overlay missing";
+            return 1;
+        }
+        auto *focusBridge = new IntentDockBridge(
+            systemLauncher, activationState, &recording,
+            focusOverlay, &app);
+
+        // 1. Running app with a live, owned window: the click raises THAT id.
+        const QByteArray runningWithWindow = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 13, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]],
+          "windowRefs": [{"window_id": 7, "serial": 1, "owner": "Files"}]
+        })JSON";
+        const QString beforeRaise = status->property("text").toString();
+        if (!applyActivationJson(activationState, runningWithWindow)
+                || activationState.liveWindowFor(QStringLiteral("Files")) != 7) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: live window ref not published";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != 1 || recording.lastWindowId != 7) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: running app did not raise"
+                        << recording.calls << recording.lastWindowId;
+            return 1;
+        }
+        if (status->property("text").toString() != beforeRaise) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: successful raise disclosed"
+                        << status->property("text").toString();
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: running dock app raises its live window id";
+
+        // 2. Running app, but no live window in the trusted snapshot: no send,
+        //    and the original disclosure is still shown.
+        const QByteArray runningNoWindow = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 14, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]]
+        })JSON";
+        if (!applyActivationJson(activationState, runningNoWindow)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: no-window snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != 1
+                || !status->property("text").toString().contains(
+                       QStringLiteral("is running; focus is unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: unaddressable window not disclosed";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: no live window keeps the focus disclosure";
+
+        // 3. The raiser refused the request: report the failure, never silence.
+        const QByteArray runningAgain = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 15, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]],
+          "windowRefs": [{"window_id": 9, "serial": 2, "owner": "Files"}]
+        })JSON";
+        recording.succeed = false;
+        if (!applyActivationJson(activationState, runningAgain)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: refused-raise snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.lastWindowId != 9
+                || !status->property("text").toString().contains(
+                       QStringLiteral("is running; focus is unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: raise failure not reported";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: refused raise reports the disclosure";
+
+        // 4. Uninstalled: REJECT, and the raiser is never reached.
+        const QByteArray uninstalled = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 16, "launcherEnabled": true,
+          "installed": [], "owners": [], "grants": []
+        })JSON";
+        const int callsBeforeUninstalled = recording.calls;
+        if (!applyActivationJson(activationState, uninstalled)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: uninstalled snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != callsBeforeUninstalled) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: uninstalled app raised";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: uninstalled app never raises";
+
+        // 5. Untrusted id: REJECT, and the raiser is never reached.
+        if (applyActivationJson(activationState, QByteArray("{not json"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: hostile snapshot accepted";
+            return 1;
+        }
+        const int callsBeforeUntrusted = recording.calls;
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != callsBeforeUntrusted
+                || !status->property("text").toString().contains(
+                       QStringLiteral("window activation state unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: untrusted app raised";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: untrusted id never raises";
+
         qInfo() << "WINDOW_ACTIVATION_HOST_SELF_TEST_PASS"
-                << "running=ok active=ok closed=ok fail_closed=ok";
+                << "running=ok active=ok closed=ok fail_closed=ok"
+                << "focus=raised no_window=disclosed refused=disclosed"
+                << "uninstalled=no_raise untrusted=no_raise";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-quick-controls"))) {

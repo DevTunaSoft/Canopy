@@ -51,18 +51,22 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "LauncherOverlay.qml":
         "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
     "QuickControlsOverlay.qml":
-        # Pin refreshed for the overlay-order change: functions and properties
-        # only, no colour, geometry, font, elision or visible string. The
-        # rendered half (visible: opened -> EOF) is byte-identical to base.
-        "2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e",
+        # Pin refreshed by the integrator for the eight-state power row:
+        # sentenceFor() now prefers power_row and powerIconFor() prefixes the
+        # status glyph. Visible text changes for a full, not-charging,
+        # unrecognised or absent battery; layout, colour and fonts do not.
+        # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
+        "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
         "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
-    # Refreshed with the launcher grid fix: the launcher now positions tiles
-    # from one fixed column count and the notification caption yields to the
-    # single disclosure line. No colour, font, asset or dock input changed.
+    # Refreshed by the integrator for the model-driven centre: the panel now
+    # draws the rows its model renders, so the caption, the two empty states
+    # and the badge count come from the model rather than from an embedded JS
+    # store. Geometry, colours, fonts and the row delegate are unchanged.
+    # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
     "NotificationCenter.qml":
-        "9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be",
+        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

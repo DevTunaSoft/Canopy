@@ -642,6 +642,23 @@ while :; do
         continue
     fi
 
+    # Busy. Report the holder in full the first time and whenever it changes.
+    # This happens before the budget check on purpose: a caller whose startup
+    # already consumed the whole budget is still entitled to see who holds the
+    # lock, and which holder it saw must not depend on how long this process
+    # took to get here.
+    if [ "$ANNOUNCED" = 0 ] || [ "$REC_TOKEN" != "$LAST_TOKEN" ]; then
+        printf 'BUILD_LOCK_WAIT: %s is busy\n' "$LOCK_PATH" >&2
+        print_holder_block "$left"
+        ANNOUNCED=1
+        LAST_TOKEN=$REC_TOKEN
+        LAST_NOTICE=$now
+    elif [ $(( now - LAST_NOTICE )) -ge 60 ]; then
+        printf 'BUILD_LOCK_WAIT: still waiting on pid %s (%s held, %ss left)\n' \
+            "${REC_PID:-?}" "$(fmt_duration "$LOCK_AGE")" "$left" >&2
+        LAST_NOTICE=$now
+    fi
+
     if [ "$left" -le 0 ]; then
         printf 'FAIL: build lock %s is still held after %ss\n' "$LOCK_PATH" "$WAIT_SECS" >&2
         print_holder_block 0
@@ -653,19 +670,6 @@ while :; do
         printf 'If the holder is gone, clear it with:\n' >&2
         clear_hint
         exit 1
-    fi
-
-    # Busy. Report the holder in full the first time and whenever it changes.
-    if [ "$ANNOUNCED" = 0 ] || [ "$REC_TOKEN" != "$LAST_TOKEN" ]; then
-        printf 'BUILD_LOCK_WAIT: %s is busy\n' "$LOCK_PATH" >&2
-        print_holder_block "$left"
-        ANNOUNCED=1
-        LAST_TOKEN=$REC_TOKEN
-        LAST_NOTICE=$now
-    elif [ $(( now - LAST_NOTICE )) -ge 60 ]; then
-        printf 'BUILD_LOCK_WAIT: still waiting on pid %s (%s held, %ss left)\n' \
-            "${REC_PID:-?}" "$(fmt_duration "$LOCK_AGE")" "$left" >&2
-        LAST_NOTICE=$now
     fi
 
     # Never oversleep the deadline by more than a second.

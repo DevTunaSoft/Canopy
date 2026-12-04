@@ -48,8 +48,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+    # Refreshed for #1033's arbitration change: the launcher now reads the
+    # host-injected overlayPriority, guards re-entry, emits overlay stack
+    # events and drops the literal rank 2. Rendered text, geometry, colours,
+    # fonts and assets are unchanged; the projection moved only because the
+    # behavioural half above the rendered boundary changed.
+    # Old pin: 84bdf4de0cf78aadb4fe4167c1f4262b66593898e11fd946d4a3d77094a55f7c
     "LauncherOverlay.qml":
-        "84bdf4de0cf78aadb4fe4167c1f4262b66593898e11fd946d4a3d77094a55f7c",
+        "32347c252f1cc7098a96eb7cb1d28b4ce2d2a61962c0664cca3c42e892cbc355",
     "QuickControlsOverlay.qml":
         # Pin refreshed by the integrator for the eight-state power row:
         # sentenceFor() now prefers power_row and powerIconFor() prefixes the
@@ -65,8 +71,13 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
+    # Same #1033 arbitration change as the launcher: re-entry guard, stack
+    # events and the injected rank instead of the literal 5. The model-driven
+    # rows, geometry, colours and fonts above the rendered boundary are
+    # unchanged. Old pin:
+    # 102fb3f1e71e8d8f9d8963b07cd7c7a09f788e143c27b8781ff613c4641eedf4
     "NotificationCenter.qml":
-        "102fb3f1e71e8d8f9d8963b07cd7c7a09f788e143c27b8781ff613c4641eedf4",
+        "020b56b1b976a422d5e2c9a7293d6b916b79516d4378badd10b15769cdd9e8f3",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

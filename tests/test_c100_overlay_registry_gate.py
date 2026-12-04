@@ -42,10 +42,12 @@ Known limits, stated so the gate cannot overclaim:
 * ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` no longer special-case
   quick controls at the numeric rank 3 in ``topmostOverlay()``: they read the
   priority the host injected, which quick controls exposes as
-  ``escapePrecedence`` (derived from ``overlayPriority``).  ``LEGACY_RANK_LITERALS``
+  ``escapePrecedence`` (derived from ``overlayPriority``). ``LEGACY_RANK_LITERALS``
   is the closed ledger of hardcoded rank comparisons and is now empty.
-  Both files still declare a literal ``escapePrecedence`` (2 and 5); that is a
-  separate contract this gate does not own and does not license a new one of.
+  All four overlays declare the fail-closed ``overlayPriority`` sentinel and
+  derive ``escapePrecedence`` from it; the sentinel test fails when any one of
+  them keeps a literal, drifts from the sentinel or stops deriving, and when a
+  file outside the registry declares the property.
 * A stacking declaration hidden inside a JS object literal or a
   ``PropertyChanges`` block on the root is outside this scan's shape; frames
   and the compiled behaviour are evidence of a different kind.
@@ -550,28 +552,34 @@ class OverlayRegistryGate(unittest.TestCase):
             self.fail("a QML file claims the rank instead of receiving it: "
                       + "; ".join(problems))
 
-    def test_settings_and_quick_controls_keep_the_fail_closed_sentinel(self):
+    def test_every_overlay_keeps_the_fail_closed_sentinel(self):
+        # Widened from the settings/quick-controls pair: after #1033 all four
+        # host-injected overlays declare the sentinel and derive their rank
+        # from it, so leaving any one of them out of this check would license
+        # a second rank silently.
         problems = []
-        for relative, info in sorted(self.overlays.items()):
+        for relative in sorted(self.overlays):
             text = code_of(self.files[relative])
             declarations = re.findall(
                 r"property\s+int\s+overlayPriority\s*:\s*(-?\d+)", text)
-            if info["id"] in ("settings", "quick_controls"):
-                if declarations != [str(SENTINEL_RANK)]:
-                    problems.append(
-                        "prototype/classic/%s declares overlayPriority %r, not "
-                        "the single fail-closed sentinel %d"
-                        % (relative, declarations, SENTINEL_RANK))
-                if not re.search(r"readonly\s+property\s+int\s+"
-                                 r"escapePrecedence\s*:\s*overlayPriority", text):
-                    problems.append(
-                        "prototype/classic/%s does not derive escapePrecedence "
-                        "from the host-injected overlayPriority" % relative)
-            elif declarations:
+            if declarations != [str(SENTINEL_RANK)]:
                 problems.append(
-                    "prototype/classic/%s declares overlayPriority %r but is "
-                    "not one of the host-injected overlays"
-                    % (relative, declarations))
+                    "prototype/classic/%s declares overlayPriority %r, not "
+                    "the single fail-closed sentinel %d"
+                    % (relative, declarations, SENTINEL_RANK))
+            if not re.search(r"readonly\s+property\s+int\s+"
+                             r"escapePrecedence\s*:\s*overlayPriority", text):
+                problems.append(
+                    "prototype/classic/%s does not derive escapePrecedence "
+                    "from the host-injected overlayPriority" % relative)
+        declaring = {
+            relative for relative, text in self.files.items()
+            if re.search(r"property\s+int\s+overlayPriority\s*:", code_of(text))
+        }
+        if declaring - set(self.overlays):
+            problems.append(
+                "files outside the overlay registry declare overlayPriority: %r"
+                % sorted(declaring - set(self.overlays)))
         if problems:
             self.fail("overlay rank property drifted: " + "; ".join(problems))
 

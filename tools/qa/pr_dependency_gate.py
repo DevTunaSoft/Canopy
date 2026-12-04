@@ -52,7 +52,12 @@ PULL_KEYS = frozenset({
 })
 CHECK_KEYS = frozenset({"name", "state", "conclusion", "headSha"})
 
-ALLOWED_BASES = frozenset({"integration/canopy-classic-20261123"})
+ALLOWED_BASES = frozenset({
+    # Active trunk after the 2026-11-27 Plasma 6 pivot.
+    "integration/canopy-plasma6-20261127",
+    # Retained legacy Classic base, so historical snapshots stay evaluable.
+    "integration/canopy-classic-20261123",
+})
 PR_STATES = frozenset({"OPEN", "CLOSED", "MERGED"})
 CHECK_STATES = frozenset({"PENDING", "COMPLETED"})
 CHECK_CONCLUSIONS = frozenset({

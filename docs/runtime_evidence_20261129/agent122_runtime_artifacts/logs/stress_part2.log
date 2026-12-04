@@ -1,0 +1,64 @@
+=== STRESS_PART2_START 2026-11-29T03:48:20+00:00
+BEFORE pid=153004 PSS_kib=139336
+BEFORE pid=153036 PSS_kib=311468
+BEFORE pid=151263 PSS_kib=141376
+DF_BEFORE=tmpfs           2.0G  205M  1.8G  11% /tmp
+=== S4_DISPLAY_DISCONNECT_RECONNECT 2026-11-29T03:48:20+00:00
+MODE_BEFORE=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+SCROT_BEFORE_RC=0
+XRANDR_OFF_RC=0
+XRANDR_DURING=VGA-1 connected primary (normal left inverted right x axis y axis)
+XRANDR_AUTO_RC=0
+XRANDR_MODE_RC=0
+MODE_AFTER=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+APP_ALIVE=151263
+SCROT_AFTER_RC=0
+=== S5_LOCK_UNLOCK 2026-11-29T03:48:31+00:00
+SS_ACTIVE_BEFORE=(false,)
+LOCK_RC=0
+SS_ACTIVE_LOCKED=(true,)
+UNLOCK_RC=0
+SS_ACTIVE_AFTER=(true,)
+SCROT_UNLOCK_RC=0
+()
+=== S6_REPEATED_LAUNCH_FAILURES 2026-11-29T03:48:46+00:00
+BASEPID=151263
+BASEWID=54525966
+FAIL_LAUNCH=1 RC=124 OUT_LAST=CANOPY_INTENT_DOCK_CONNECTED "Settings"
+FAIL_LAUNCH=2 RC=124 OUT_LAST=CANOPY_INTENT_DOCK_CONNECTED "Settings"
+FAIL_LAUNCH=3 RC=124 OUT_LAST=CANOPY_INTENT_DOCK_CONNECTED "Settings"
+FAIL_LAUNCH=4 RC=124 OUT_LAST=CANOPY_INTENT_DOCK_CONNECTED "Settings"
+FAIL_LAUNCH=5 RC=124 OUT_LAST=qt.qml.context: qrc:/Canopy/Classic/PreviewWindow.qml:677:17 Parameter "text" is not declared. Injection of parameters i
+FAIL_LAUNCH=6 RC=124 OUT_LAST=qt.qml.context: qrc:/Canopy/Classic/PreviewWindow.qml:677:17 Parameter "text" is not declared. Injection of parameters i
+FAIL_LAUNCH=7 RC=124 OUT_LAST=qt.qml.context: qrc:/Canopy/Classic/PreviewWindow.qml:677:17 Parameter "text" is not declared. Injection of parameters i
+FAIL_LAUNCH=8 RC=124 OUT_LAST=qt.qml.context: qrc:/Canopy/Classic/PreviewWindow.qml:677:17 Parameter "text" is not declared. Injection of parameters i
+BASE_AFTER_FAILURES=151263 WID=54525966
+SCROT_FAILURES_RC=0
+=== S7_BOUNDED_DISK_PRESSURE 2026-11-29T03:49:47+00:00
+AVAIL_KIB=1792804
+DISK_PRESSURE_SKIPPED_INSUFFICIENT_FREE_SPACE
+DF_AFTER=tmpfs           2.0G  205M  1.8G  11% /tmp
+=== S8_SHELL_HOST_KILL_RESTART 2026-11-29T03:49:50+00:00
+OLDPID=151263
+AFTER_KILL_ALIVE=NO
+NEWPID=153436 ALIVE=YES
+NEW_WID=54525970
+SCROT_RESTART_RC=0
+=== S9_IDLE_RECOVERY 2026-11-29T03:50:03+00:00
+RECOVERY_WID=54525970
+ACTIVATION_RC=0
+FINAL_DBUS_RC=0
+PART2_SAMPLE_RC=0
+canopy-classic-	samples=35	pids=153436	rss_mean_kib=243451.3	rss_peak_kib=245676	vsz_peak_kib=1319140	cpu_mean_pct_of_one_core=3.48	cpu_peak_pct=44.97	threads_peak=12
+kwin_x11	samples=35	pids=153004	rss_mean_kib=253110.3	rss_peak_kib=253220	vsz_peak_kib=1500404	cpu_mean_pct_of_one_core=4.80	cpu_peak_pct=43.01	threads_peak=12
+plasmashell	samples=35	pids=153036	rss_mean_kib=429308.0	rss_peak_kib=429308	vsz_peak_kib=1999704	cpu_mean_pct_of_one_core=0.20	cpu_peak_pct=0.99	threads_peak=17
+SCROT_FINAL_RC=0
+FINAL pid=153004 PSS_kib=137899
+FINAL pid=153036 PSS_kib=307505
+FINAL pid=153436 PSS_kib=139004
+FINAL_MODE=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+FINAL_PROCS
+153004 /usr/bin/kwin_x11 --replace
+153036 /usr/bin/plasmashell --no-respawn
+153436 /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+=== STRESS_PART2_END 2026-11-29T03:50:44+00:00

@@ -10,6 +10,9 @@ import hashlib
 import unittest
 from pathlib import Path
 
+from tests.cmake_target_membership import (
+    REQUIRED_CLASSIC_SOURCES, classic_target_membership)
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN = CLASSIC / "main.cpp"
@@ -45,12 +48,10 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
                                  expected)
 
     def test_shell_build_registers_component_and_qml_adapter(self):
-        self.assertIn(
-            "qt_add_executable(canopy-classic-spike main.cpp "
-            "LauncherModel.cpp LauncherModel.h WindowActivationState.cpp "
-            "WindowActivationState.h "
-            "RoundedDockIconProvider.cpp RoundedDockIconProvider.h "
-            "SystemAppLauncher.cpp SystemAppLauncher.h)", self.cmake)
+        members, commands = classic_target_membership()
+        self.assertIn("qt_add_executable", commands)
+        self.assertEqual(sorted(set(REQUIRED_CLASSIC_SOURCES) - members), [],
+                         "not members of canopy-classic-spike")
         self.assertIn("ShellMenuPopupSet.qml WindowActivationIndicators.qml",
                       self.cmake)
         self.assertIn('qrc:/Canopy/Classic/WindowActivationIndicators.qml',

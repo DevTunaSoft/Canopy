@@ -1,0 +1,28 @@
+{
+  "artifact": "native_display_host_parity_gate",
+  "classification": "SYNTHETIC",
+  "forbidden_bridge_tokens": [],
+  "mismatches": [],
+  "missing_wiring_markers": [],
+  "note": "Compiled offscreen self-test and source inspection only. NOT_RUN: real Plasma compositor, real monitor/DPI change, screenshots, screen reader and owner visual acceptance.",
+  "observed_vector_count": 15,
+  "self_test_pass_marker": true,
+  "sha256": {
+    "canonical_vectors.json": "0898e5748a54238244561e176300ee52d564ce8baae88dd704683adebc424d97",
+    "compiled_self_test.log": "28333dd578ba267e5243e2842e1515471ea874236e66eeca2397679947c99a0d",
+    "main.cpp": "c6063e8187ca17b009f8f6f134e0d1ba33420d7ae41b89e867134cd916abb598"
+  },
+  "vector_count": 15,
+  "vector_provenance": {
+    "classification": "EMBEDDED_SYNTHETIC_GENERATED_FIXTURES",
+    "compiled_location": "prototype/classic/main.cpp :: kNativeDisplaySteps / kNativeDisplayCases",
+    "external_mirrors": [
+      "scratch/native_host_wiring/canonical_vectors.json",
+      "scratch/native_host_wiring/canonical_vectors_cpp.txt"
+    ],
+    "generator": "scratch/native_host_wiring/generate_vectors.py",
+    "note": "The compiled offscreen self-test uses vectors frozen in the translation unit, not an external fixture file. The mirrors are generated offline from the Python contract; this gate compares the compiled log rows with those canonical expectations. It is a synthetic equivalence check, not a runtime observation."
+  },
+  "verdict": "PASS",
+  "visual_paths_changed": []
+}

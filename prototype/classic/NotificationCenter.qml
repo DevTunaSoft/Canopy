@@ -13,6 +13,23 @@ import QtQuick.Layouts
 // controller: every row then comes from a HostEvent delivered by the existing
 // canopy_core.host_events bus. Opening, refreshing and closing are real local
 // actions; no row claims an action Classic cannot perform.
+//
+// RENDERING IS THE MODEL'S DECISION. The host also injects
+// canopy_features.notifications.panel_model.NotificationPanelModel as
+// `panelModel`. Its render() joins the trusted snapshot with the persisted
+// dismissals and returns the only rows this file will draw, in the model's
+// order. QML never filters, reorders or invents a row: a row the model did not
+// return is not drawn, and the count in the caption is the model's rendered
+// count, not the raw host list length. The two empty states are distinct and
+// the model's own counts choose between them:
+//   empty          nothing was delivered at all; the panel says there is
+//                  nothing to show
+//   all-dismissed  rows were delivered but the model rendered none of them
+//                  because every one is dismissed; the panel says so
+// Dismissal is asked of the model (dismiss(identity)) and the centre is then
+// re-rendered from it; QML never removes a row from a list by itself. A
+// degraded dismissal store is reported through the model's own status line,
+// never hidden.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -37,14 +54,73 @@ FocusScope {
         "Unavailable — no host notification source"
     readonly property string invalidSourceDisclosure:
         "Unavailable — invalid host notification source"
+    readonly property string noPanelModelDisclosure:
+        "Unavailable — no notification panel model"
+    readonly property string invalidPanelModelDisclosure:
+        "Unavailable — invalid notification panel model"
 
-    property var records: []
-    property string reason: "no-host-notification-source"
-    readonly property int itemCount: records.length
-    readonly property bool sourceConnected: reason === "ok"
     readonly property bool controllerPresent:
         controller !== null && typeof controller !== "undefined"
         && typeof controller.snapshot === "function"
+    // The model is the row authority, so its absence fails closed before the
+    // host snapshot is even read.
+    readonly property bool panelModelPresent:
+        panelModel !== null && typeof panelModel !== "undefined"
+        && typeof panelModel.render === "function"
+        && typeof panelModel.dismiss === "function"
+    // Only an "ok" read means a connected source; every refusal keeps the
+    // refresh control disabled.
+    readonly property bool sourceConnected: reason === "ok"
+
+    // The empty state has to say why it is empty. With no host notification
+    // service connected yet, that is the missing piece, stated once, without
+    // an apology and without claiming a service exists.
+    readonly property string emptyStateMessage:
+        "No notifications — Classic has no notification service connected yet"
+
+    // Optional notification panel-model adapter. The ONLY source of the rows
+    // this centre draws is
+    // canopy_features.notifications.panel_model.NotificationPanelModel: it
+    // decides the order, which rows are dismissed and how many are rendered.
+    // Its contract is exactly the rendered view it returns:
+    //   render(rows) -> { rows, status, status_line, degraded, truncated }
+    //   dismiss(identity) -> bool
+    // QML never filters, reorders or invents a row. A row the model does not
+    // return is never drawn, whatever the host snapshot contained.
+    property var panelModel: null
+
+    // Rows exactly as the model rendered them, in the model's order. This is
+    // the ListView model and the only row source in this file.
+    property var panelRows: []
+    // Host rows handed to the model on the last read. This is not a render
+    // decision: it exists only to tell the two empty states apart.
+    property int deliveredCount: 0
+    property string panelStatus: "unavailable"
+    property string panelStatusLine: ""
+
+    // The badge count the centre displays is the model's rendered count, never
+    // the length of the raw host list. A dismissed row is not counted, because
+    // the model did not render it.
+    readonly property int itemCount: panelRows.length
+    // Dismissals are the model's, so the only count derivable here is what
+    // the model withheld.
+    readonly property int dismissedCount: Math.max(0, deliveredCount - itemCount)
+
+    // The model's view decides the state; no local predicate does:
+    //   rows rendered                     -> has-items
+    //   nothing rendered, something delivered -> all-dismissed
+    //   nothing delivered at all          -> empty
+    readonly property string notificationState: {
+        if (reason !== "ok")
+            return "empty"
+        if (itemCount > 0)
+            return "has-items"
+        if (deliveredCount > 0)
+            return "all-dismissed"
+        return "empty"
+    }
+
+    property string reason: "no-host-notification-source"
 
     signal notificationSelected(string identifier)
 
@@ -114,13 +190,101 @@ FocusScope {
         return true
     }
 
+    // Two empty states, two different sentences. Which one is shown is the
+    // model's call: it renders no rows either way, and only the delivered
+    // count separates "everything is dismissed" from "nothing was delivered".
+    function emptyStateLine() {
+        if (reason === "invalid-host-notification-source")
+            return "No notifications — the notification service rejected its last report"
+        if (reason === "invalid-notification-panel-model")
+            return "No notifications — the notification panel model rejected its last view"
+        if (reason === "ok")
+            return "No notifications — the connected notification service has delivered none"
+        return emptyStateMessage
+    }
+
+    // Spoken form of the empty state; it names the same one reason the
+    // visible line names, never a second, different claim.
+    function emptyStateDescription() {
+        if (reason === "ok")
+            return "The connected notification service has delivered nothing"
+        if (reason === "no-host-notification-source")
+            return "No host notification source — nothing is shown"
+        return emptyMessage()
+    }
+
+    // One honest line per state. The count is the model's rendered count, so
+    // the caption and the list can never disagree.
+    function composeStateLine() {
+        if (notificationState === "has-items") {
+            if (itemCount === 1)
+                return "1 notification — newest first"
+            return itemCount + " notifications — newest first"
+        }
+        if (notificationState === "all-dismissed")
+            return "No current notifications — " + dismissedCount + " dismissed"
+        return emptyStateLine()
+    }
+    readonly property string stateText: composeStateLine()
+
+    // The model's rendered view is accepted whole or rejected whole. A row the
+    // model did not return is never added back, and a malformed row rejects
+    // the view instead of being dropped here.
+    function validPanelRow(row) {
+        if (!row || typeof row !== "object")
+            return false
+        if (row.identity !== null && (typeof row.identity !== "string"
+                || row.identity.length !== 64))
+            return false
+        if (typeof row.app !== "string" || typeof row.summary !== "string"
+                || typeof row.body !== "string" || typeof row.topic !== "string"
+                || typeof row.reason !== "string")
+            return false
+        if (typeof row.dismiss_available !== "boolean")
+            return false
+        var text = row.app + row.summary + row.body + row.topic
+        for (var i = 0; i < text.length; ++i) {
+            var code = text.charCodeAt(i)
+            if (code < 32 || code === 127)
+                return false
+        }
+        return true
+    }
+
+    function validPanelView(view) {
+        if (!view || typeof view !== "object" || !Array.isArray(view.rows))
+            return false
+        if (view.rows.length > maxItems)
+            return false
+        for (var i = 0; i < view.rows.length; ++i) {
+            if (!validPanelRow(view.rows[i]))
+                return false
+        }
+        return true
+    }
+
+    // Fail closed: no source, no panel model, bad input or a bad view leaves
+    // zero rows on screen and names the one reason once.
+    function clearPanel() {
+        panelRows = []
+        deliveredCount = 0
+        panelStatus = "unavailable"
+        panelStatusLine = ""
+        return false
+    }
+
     // One bounded read; never called on a timer. Any malformed record rejects
     // the whole snapshot instead of showing a partial, plausible-looking list.
+    // Snapshot ingestion re-renders the model, so a disconnected source leaves
+    // nothing stale on screen.
     function reload() {
         if (!connectedFromController() || !contractMatchesController()) {
-            records = []
             reason = "no-host-notification-source"
-            return false
+            return clearPanel()
+        }
+        if (!panelModelPresent) {
+            reason = "no-notification-panel-model"
+            return clearPanel()
         }
         var supplied
         try {
@@ -129,18 +293,16 @@ FocusScope {
             supplied = null
         }
         if (!Array.isArray(supplied) || supplied.length > maxItems) {
-            records = []
             reason = "invalid-host-notification-source"
-            return false
+            return clearPanel()
         }
         var accepted = []
         var seenIds = Object.create(null)
         for (var i = 0; i < supplied.length; ++i) {
             var record = supplied[i]
             if (!validRecord(record) || seenIds[record.id] === true) {
-                records = []
                 reason = "invalid-host-notification-source"
-                return false
+                return clearPanel()
             }
             seenIds[record.id] = true
             accepted.push({
@@ -151,8 +313,56 @@ FocusScope {
                 topic: record.topic
             })
         }
-        records = accepted
+        var view = null
+        try {
+            view = panelModel.render(accepted)
+        } catch (error) {
+            view = null
+        }
+        if (!validPanelView(view)) {
+            reason = "invalid-notification-panel-model"
+            return clearPanel()
+        }
+        // The model's rows are bound as-is; the model's count is the count.
+        panelRows = view.rows
+        deliveredCount = accepted.length
+        panelStatus = typeof view.status === "string" ? view.status : ""
+        panelStatusLine = typeof view.status_line === "string"
+                         ? view.status_line : ""
         reason = "ok"
+        return true
+    }
+
+    // Dismissal is the model's decision. QML asks the model once and re-reads
+    // it; it never removes a row from a list by itself.
+    function dismissNotification(identity) {
+        if (!panelModelPresent || typeof identity !== "string")
+            return false
+        var dismissed = false
+        try {
+            dismissed = panelModel.dismiss(identity) === true
+        } catch (error) {
+            return false
+        }
+        if (!dismissed)
+            return false
+        notificationCenter.reload()
+        return true
+    }
+
+    function dismissAllNotifications() {
+        if (!panelModelPresent)
+            return false
+        for (var i = 0; i < panelRows.length; ++i) {
+            if (typeof panelRows[i].identity !== "string")
+                continue
+            try {
+                panelModel.dismiss(panelRows[i].identity)
+            } catch (error) {
+                return false
+            }
+        }
+        notificationCenter.reload()
         return true
     }
 
@@ -161,18 +371,27 @@ FocusScope {
             return noSourceDisclosure
         if (reason === "invalid-host-notification-source")
             return invalidSourceDisclosure
-        if (records.length === 0)
-            return "No notifications reported by the host"
+        if (reason === "no-notification-panel-model")
+            return noPanelModelDisclosure
+        if (reason === "invalid-notification-panel-model")
+            return invalidPanelModelDisclosure
+        // A degraded dismissal store is the model's own status line, shown
+        // verbatim rather than paraphrased.
+        if (reason === "ok" && panelStatusLine !== "")
+            return panelStatusLine
         return ""
     }
 
     function openCenter() {
-        opened = true
-        reload()
-        notificationCenter.forceActiveFocus()
+        notificationCenter.claimOverlayFocus()
+        notificationCenter.reload()
     }
     function closeCenter() {
+        return notificationCenter.closeTopmostOverlay()
+    }
+    function dismissCenter() {
         opened = false
+        notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
         if (opened)
@@ -181,9 +400,255 @@ FocusScope {
             openCenter()
     }
 
+    // ---- Explicit overlay focus stack ------------------------------------
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
+    readonly property string overlayId: "notifications"
+    readonly property int escapePrecedence: 5
+    property Item previousFocusItem: null
+    property bool siblingWatchConnected: false
+
+    Theme { id: focusTheme }
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property int priority: 99
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function closeUnownedOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick !== notificationCenter && quick.opened === true
+                && typeof quick.closeControls === "function")
+            quick.closeControls()
+        closeShellMenus()
+    }
+
+    function watchSiblingOverlays() {
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (!quick || siblingWatchConnected)
+            return
+        siblingWatchConnected = true
+        quick.openedChanged.connect(function() {
+            if (quick.opened && notificationCenter.opened)
+                notificationCenter.dismissCenter()
+        })
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== notificationCenter && item.visible === true
+                && item.enabled === true && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(notificationCenter, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            notificationCenter.forceActiveFocus()
+    }
+
+    function focusCycle(step) {
+        var targets = focusTargets()
+        if (targets.length === 0)
+            return false
+        var current = Window.window ? Window.window.activeFocusItem : null
+        var index = targets.indexOf(current)
+        if (index < 0)
+            index = step > 0 ? -1 : 0
+        var next = (index + step + targets.length) % targets.length
+        targets[next].forceActiveFocus()
+        return true
+    }
+
+    function focusCycleNext() {
+        return focusCycle(1)
+    }
+
+    function focusCyclePrevious() {
+        return focusCycle(-1)
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                notificationCenter.dismissCenter()
+            }
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.owner = overlayId
+            stack.priority = escapePrecedence
+        }
+        closeUnownedOverlays()
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        watchSiblingOverlays()
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
+            }
+        }
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true)
+            previousFocusItem.forceActiveFocus()
+        previousFocusItem = null
+    }
+
+    function topmostOverlay() {
+        var best = ""
+        var bestPriority = 1000
+        var stack = overlayStack()
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
+    }
+
+    function closeTopmostOverlay() {
+        if (closeShellMenus())
+            return true
+        var top = topmostOverlay()
+        if (top === overlayId) {
+            notificationCenter.dismissCenter()
+            return true
+        }
+        if (top === "quick_controls") {
+            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+            if (quick && typeof quick.closeControls === "function") {
+                quick.closeControls()
+                return true
+            }
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        if (notificationCenter.opened) {
+            notificationCenter.dismissCenter()
+            return true
+        }
+        return false
+    }
+
     visible: opened
     focus: opened
     Keys.onEscapePressed: notificationCenter.closeCenter()
+    Keys.onTabPressed: function(event) {
+        notificationCenter.focusCycleNext()
+        event.accepted = true
+    }
+    Keys.onBacktabPressed: function(event) {
+        notificationCenter.focusCyclePrevious()
+        event.accepted = true
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -220,13 +685,16 @@ FocusScope {
         }
         Label {
             id: subheading
+            objectName: "canopyNotificationCaption"
             anchors.top: heading.bottom
             anchors.topMargin: 4
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 40
-            text: notificationCenter.emptyMessage() !== ""
-                  ? notificationCenter.emptyMessage()
-                  : "Host-reported events only; no local notification generation"
+            text: notificationCenter.stateText
+            // The empty state below owns the empty sentence and the
+            // disclosure owns the unavailable status, so the caption only
+            // speaks for filled and all-dismissed states.
+            visible: notificationCenter.notificationState !== "empty"
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -252,7 +720,7 @@ FocusScope {
             // A11Y-ANNOUNCE-BEGIN
             property bool a11yAnnounceReady: false
             Component.onCompleted: a11yAnnounceReady = true
-            onTextChanged: {
+            onTextChanged: function(text) {
                 if (text === "" || !a11yAnnounceReady)
                     return;
                 if (canopyStatusAnnouncer.nativeAnnounceAvailable)
@@ -275,74 +743,136 @@ FocusScope {
             color: "#e6eef5"
             border.width: 1
             border.color: "#cbdbe8"
-            visible: notificationCenter.itemCount === 0
+            visible: notificationCenter.notificationState === "empty"
             Label {
+                objectName: "canopyNotificationEmptyStateLine"
                 anchors.centerIn: parent
                 width: parent.width - 28
-                text: notificationCenter.reason === "ok"
-                      ? "No notifications reported by the host"
-                      : "No host notification source — nothing is shown"
+                text: notificationCenter.stateText
                 color: "#546b80"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 Accessible.name: text
+                // The exact fail-closed reason, for assistive tech, without
+                // repeating it as a second visible sentence.
+                Accessible.description:
+                    notificationCenter.emptyStateDescription()
             }
         }
 
-        Column {
+        Rectangle {
+            id: allDismissedState
+            objectName: "canopyNotificationAllDismissedState"
+            anchors.top: disclosure.bottom
+            anchors.topMargin: 12
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: panel.width - 40
+            height: 180
+            radius: 14
+            color: "#e6eef5"
+            border.width: 1
+            border.color: "#cbdbe8"
+            visible: notificationCenter.notificationState === "all-dismissed"
+            Column {
+                anchors.centerIn: parent
+                width: parent.width - 28
+                spacing: 10
+                Label {
+                    objectName: "canopyNotificationAllDismissedLine"
+                    width: parent.width
+                    text: notificationCenter.stateText
+                    color: "#546b80"
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    Accessible.name: text
+                }
+            }
+        }
+
+        ListView {
             id: rows
+            objectName: "canopyNotificationRows"
             anchors.top: disclosure.bottom
             anchors.topMargin: 12
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 18
             anchors.rightMargin: 18
+            anchors.bottom: footerRow.top
+            anchors.bottomMargin: 8
+            clip: true
             spacing: 8
-            visible: notificationCenter.itemCount > 0
+            visible: notificationCenter.notificationState === "has-items"
+            // The model's rendered rows are the model's order. Nothing here
+            // filters, reorders or adds a row.
+            model: notificationCenter.panelRows
+            ScrollBar.vertical: ScrollBar { }
 
-            Repeater {
-                model: notificationCenter.records
-                delegate: Rectangle {
-                    id: notificationRow
-                    objectName: "canopyNotificationRow"
-                    required property var modelData
-                    width: rows.width
-                    height: 52
-                    radius: 12
-                    color: "#ffffff"
-                    border.width: 1
-                    border.color: "#d6e4ee"
-                    Column {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 12
-                        anchors.right: parent.right
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Label {
-                            width: parent.width
-                            text: notificationRow.modelData.title
-                            color: "#2b3e52"
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            elide: Text.ElideRight
-                            Accessible.name: text
-                        }
-                        Label {
-                            width: parent.width
-                            text: notificationRow.modelData.body
-                            color: "#69798b"
-                            font.pixelSize: 11
-                            elide: Text.ElideRight
-                            Accessible.name: text
-                        }
+            delegate: Rectangle {
+                id: notificationRow
+                objectName: "canopyNotificationRow"
+                required property var modelData
+                width: rows.width - 6
+                height: 66
+                radius: 12
+                color: "#ffffff"
+                border.width: 1
+                border.color: "#d6e4ee"
+
+                Column {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 12
+                    anchors.right: dismissButton.left
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Label {
+                        width: parent.width
+                        text: notificationRow.modelData.app
+                        color: "#5687b3"
+                        font.pixelSize: 10
+                        elide: Text.ElideRight
+                        Accessible.name: text
                     }
+                    Label {
+                        width: parent.width
+                        text: notificationRow.modelData.summary
+                        color: "#2b3e52"
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        elide: Text.ElideRight
+                        Accessible.name: text
+                    }
+                    Label {
+                        width: parent.width
+                        text: notificationRow.modelData.body
+                        color: "#69798b"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                        Accessible.name: text
+                    }
+                }
+                Button {
+                    id: dismissButton
+                    objectName: "canopyNotificationDismissButton"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Dismiss"
+                    // The model decides whether a row can be dismissed at all.
+                    visible: notificationRow.modelData.dismiss_available
+                    Accessible.name: "Dismiss "
+                        + notificationRow.modelData.summary
+                    onClicked: notificationCenter.dismissNotification(
+                        notificationRow.modelData.identity)
                 }
             }
         }
 
         RowLayout {
+            id: footerRow
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 16
             anchors.horizontalCenter: parent.horizontalCenter
@@ -352,17 +882,59 @@ FocusScope {
                 objectName: "canopyNotificationRefreshButton"
                 text: "Refresh"
                 enabled: notificationCenter.sourceConnected
+                activeFocusOnTab: true
                 Accessible.name: "Refresh notifications"
                 Accessible.description: enabled ? "Read the trusted host source once"
                                                : notificationCenter.noSourceDisclosure
                 onClicked: notificationCenter.reload()
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: refreshButton.activeFocus ? focusTheme.tileHover
+                                                     : focusTheme.tile
+                    border.width: refreshButton.activeFocus ? 2 : 1
+                    border.color: refreshButton.activeFocus ? focusTheme.accent
+                                                            : "#b7d0dce8"
+                }
+            }
+            Button {
+                id: dismissAllButton
+                objectName: "canopyNotificationDismissAllButton"
+                text: "Dismiss all"
+                enabled: notificationCenter.notificationState === "has-items"
+                Accessible.name: "Dismiss all notifications"
+                onClicked: notificationCenter.dismissAllNotifications()
             }
             Button {
                 id: closeButton
                 objectName: "canopyNotificationCloseButton"
                 text: "Close"
+                activeFocusOnTab: true
                 Accessible.name: "Close notification centre"
                 onClicked: notificationCenter.closeCenter()
+                Keys.onTabPressed: function(event) {
+                    notificationCenter.focusCycleNext()
+                    event.accepted = true
+                }
+                Keys.onBacktabPressed: function(event) {
+                    notificationCenter.focusCyclePrevious()
+                    event.accepted = true
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: closeButton.activeFocus ? focusTheme.tileHover
+                                                   : focusTheme.tile
+                    border.width: closeButton.activeFocus ? 2 : 1
+                    border.color: closeButton.activeFocus ? focusTheme.accent
+                                                          : "#b7d0dce8"
+                }
             }
         }
     }

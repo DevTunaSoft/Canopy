@@ -1,0 +1,22 @@
+X11_READY ts=1795923723.851259 pid=152569 display=:0 window=58720257
+XEVENT ts=1795923723.897039 pid=152569 type=ConfigureNotify window=58720257 x=320 y=240 total=1
+XEVENT ts=1795923723.897081 pid=152569 type=Other window=58720257 x=0 y=0 total=2
+XEVENT ts=1795923724.181778 pid=152569 type=MapNotify window=58720257 x=0 y=0 total=3
+XEVENT ts=1795923724.181836 pid=152569 type=Expose window=58720257 x=0 y=0 total=4
+XEVENT ts=1795923724.181844 pid=152569 type=Expose window=58720257 x=0 y=0 total=5
+XEVENT ts=1795923724.181849 pid=152569 type=Expose window=58720257 x=0 y=0 total=6
+XEVENT ts=1795923724.181851 pid=152569 type=ConfigureNotify window=58720257 x=320 y=240 total=7
+XEVENT ts=1795923725.283855 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=8
+XEVENT ts=1795923725.283923 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=9
+XEVENT ts=1795923725.311788 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=10
+XEVENT ts=1795923725.333175 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=11
+XEVENT ts=1795923725.388625 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=12
+XEVENT ts=1795923725.409595 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=13
+XEVENT ts=1795923725.480596 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=14
+XEVENT ts=1795923725.502496 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=15
+XEVENT ts=1795923725.582242 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=16
+XEVENT ts=1795923725.608792 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=17
+XEVENT ts=1795923725.693368 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=18
+XEVENT ts=1795923725.713868 pid=152569 type=KeyRelease window=58720257 x=-387 y=-95 total=19
+XEVENT ts=1795923725.777208 pid=152569 type=KeyPress window=58720257 x=-387 y=-95 total=20
+X11_RESULT ts=1795923725.777281 pid=152569 events=20 status=PASS_REAL_X11_DELIVERY

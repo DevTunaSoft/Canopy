@@ -32,20 +32,41 @@ STATUS_LABELS = (
 
 # SHA-256 of the visual projection (every Accessible.* line and the
 # A11Y-ANNOUNCE block removed) of the current blobs. ND-041 added only
-# state-binding logic above `visible: opened` in the two owned panels; the
-# rendered visual half is still byte-frozen and separately pinned by
-# tests/test_nd041_native_settings_controls_wiring.py.
+# tests/test_nd041_native_settings_controls_wiring.py. The PR #732 fix
+# added four fail-closed disclosure strings to disclosureForReason above
+# that boundary; at that time the pin change was test-only and no rendered
+# visual input changed.
+# Agent55 regenerated ONLY the PreviewWindow.qml key from the actual edited
+# file bytes (visual_projection defined below): the Home status label now
+# reports the eight rendered sampleFolders tiles instead of the real
+# directory entry count, freeing enough width for the full recovery hint at
+# 1200x750 and 760x500. Old pin:
+# 741091d6324db4193b2c4300c438a502631ed550604c271405e9d2e56d2eaeec
 BASE_VISUAL_PROJECTION_SHA256 = {
+    # Pin refreshed for a non-visual Files change: the ordered file-manager
+    # probe adds properties/functions and an Accessible.description only. No
+    # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
-        "741091d6324db4193b2c4300c438a502631ed550604c271405e9d2e56d2eaeec",
+        "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        "e5e1f3169fe9abca57744e8a5dc45f2a8d338fa05d0d719ea731f5633c43b6ce",
+        "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
     "QuickControlsOverlay.qml":
-        "ff384289b67c4bdb235258d8294ef28d668d42064c8a753bfebbef885d99c6d1",
+        # Pin refreshed by the integrator for the eight-state power row:
+        # sentenceFor() now prefers power_row and powerIconFor() prefixes the
+        # status glyph. Visible text changes for a full, not-charging,
+        # unrecognised or absent battery; layout, colour and fonts do not.
+        # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
+        "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
-        "1cf64ea493b1a291a8d2049bc7575c3938922ac9a13727dc7728ec433617c2d7",
+        # Same non-visual overlay-order change; rendered half identical.
+        "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
+    # Refreshed by the integrator for the model-driven centre: the panel now
+    # draws the rows its model renders, so the caption, the two empty states
+    # and the badge count come from the model rather than from an embedded JS
+    # store. Geometry, colours, fonts and the row delegate are unchanged.
+    # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
     "NotificationCenter.qml":
-        "d686ed2654ea0a7a1139253da533976a7264451c26f2da9bd9b6f8bc650b1189",
+        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

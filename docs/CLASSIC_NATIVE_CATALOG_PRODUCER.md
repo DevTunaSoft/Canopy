@@ -80,7 +80,7 @@ hidden-entry filtering, first-wins duplicate handling and fixed negative
 claims. It does not reimplement either contract and does not modify
 `prototype/classic/LauncherModel.*`. Wiring an emitted file into the compiled
 host remains the separate, owner-locked integration step already documented
-in `CLASSIC_LAUNCHER_RUNTIME_CATALOG.md`.
+in `docs/CLASSIC_LAUNCHER_RUNTIME_CATALOG.md`.
 
 ## Verification and labels
 
@@ -120,7 +120,7 @@ and `9d11aad5913c34f2d0bb0f446c09638186d1702640acec4be991d2353971ec01`.
 - `SYNTHETIC` — unittest evidence from synthetic temp directories only,
   including byte-for-byte TSV assertions, bounds at their edges, symlink
   refusal, hostile-name/content negative controls and no-write snapshots.
-- `NOT_RUN` — real Mint desktop session, real host desktop-entry discovery,
+- `NOT_RUN` — real KDE Plasma 6/KWin desktop session, real host desktop-entry discovery,
   compiled Qt bridge wiring at this head, real PSS/CPU profile, screen-reader
   session and owner visual acceptance. No acceptance verdict is claimed for
   any of them.

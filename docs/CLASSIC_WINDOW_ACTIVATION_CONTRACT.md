@@ -64,10 +64,10 @@ The adapter never starts a window manager, activates/minimizes/restores a real
 window, polls a compositor, sleeps, launches a process, reads the environment
 or observes a desktop. `wm_requests` is 0, `polling` is false, `acceptance` is
 `NOT_ESTABLISHED`, `observation` is `NOT_PERFORMED`, screen-reader behavior is
-`NOT_RUN`, `mint_acceptance_proven` and `owner_visual_approval` are false on
+`NOT_RUN`; owner visual approval is false on
 every record.
 
-Real X11/Wayland/Mint behavior, compiled Qt wiring, screen-reader announcements
+Real X11/Wayland/KDE Plasma 6/KWin behavior, compiled Qt wiring, screen-reader announcements
 and owner visual approval are all **NOT_RUN** here. This is a policy boundary
 for a later reviewed host adapter, not evidence that activation works.
 
@@ -75,5 +75,5 @@ for a later reviewed host adapter, not evidence that activation works.
 existing-bus integration, capability offers and fallbacks, contradiction
 guards, hostile inputs, queue/history bounds, stale-sequence rejection,
 lifecycle cleanup and the fixed negative claims. Tests use inert in-process
-records and must not be represented as Mint guest, compositor or visual
+records and must not be represented as KDE Plasma 6/KWin guest, compositor or visual
 acceptance.

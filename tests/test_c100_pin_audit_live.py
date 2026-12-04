@@ -1,0 +1,653 @@
+"""C100 live inventory: the pin audit must see every pin the tree carries.
+
+``tools/qa/pin_audit.py`` recomputes the pin tables it knows about, but nothing
+checks that its inventory *is* the tree's inventory, so a pin table added
+tomorrow would be audited by nobody.  This module rebuilds the inventory with
+an independent reader -- ``ast`` for Python tables and ``json`` for the
+approved manifest -- and holds the tool to it:
+
+* no invented pins: every pin the audit reports must exist in the tree, with
+  the same recorded digest, in the same table, under the same key;
+* no silent misses: every pin the tree carries must be either reported by the
+  audit or named in ``GAP`` with the reason it is not;
+* the entries must add up, not merely the set of tables;
+* every gap pin whose source is determinable is recomputed with the same
+  projection its owning test uses, and the rest are reported as unverified
+  with the reason, never assumed.
+
+``GAP`` is the freeze.  A new pin table -- or a new entry in an existing table
+-- lands in neither the audit's report nor ``GAP``, and
+``closure_failure_text`` names it.
+"""
+from __future__ import annotations
+
+import ast
+import hashlib
+import json
+import re
+import subprocess
+import tempfile
+import unittest
+from dataclasses import dataclass
+from pathlib import Path
+
+from tools.qa import pin_audit
+
+REPO = Path(__file__).resolve().parents[1]
+
+HEX40 = re.compile(r"^[0-9a-f]{40}$")
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+# The discovery rule: a constant is a pin candidate when its name says so, or
+# when its literal value is a table of digests keyed by string.
+PIN_NAME = re.compile(r"SHA256|SHA1|(?:^|_)SHA$")
+# Cheap pre-filter so 461 test modules are not all parsed: a pin table must
+# contain a 40/64-digit hex run, and a named digest constant must be assigned.
+HEX_RUN = re.compile(r"[0-9a-f]{40,64}")
+SHA_ASSIGN = re.compile(
+    r"(?m)^[A-Za-z0-9_]*(?:SHA256|SHA1|SHA)[^=\n]*=")
+
+# Where pin tables live.  ``tools/`` is not scanned wholesale: those modules
+# carry build and licence digests that are not visual/asset pins.  The two
+# tool modules listed here are scanned because the audit reports one of them
+# (``PROTECTED_FILES``) and discloses the other (``check_wallpaper``).
+TESTS_DIR = "tests"
+TOOL_TABLES = (
+    "tools/check_wallpaper.py",
+    "tools/protected_asset_guard.py",
+)
+MANIFEST = "prototype/classic/assets/approved/manifest.json"
+MANIFEST_TABLE = "manifest.json"
+
+
+@dataclass(frozen=True)
+class Gap:
+    """One pin the audit does not recompute, and why it is not."""
+
+    module: str
+    table: str
+    entry: str
+    how: str            # projection key; see ``projection``
+    reason: str = ""
+    declared: bool = False  # named in pin_audit.NOT_AUDITED
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return (self.module, self.table, self.entry)
+
+
+# ---------------------------------------------------------------------------
+# The audit's disclosed omissions, mirrored so drift is visible.
+# ---------------------------------------------------------------------------
+
+_GAP = (
+    # tests/test_classic_dock_frozen.py: scalar git-blob pins of the settled
+    # dock, read through ``git show HEAD:<path>``.
+    Gap("tests/test_classic_dock_frozen.py", "DOCK_TILE_GIT_BLOB_SHA1", "",
+        "git-blob:prototype/classic/DockTile.qml"),
+    Gap("tests/test_classic_dock_frozen.py", "APPROVED_MANIFEST_GIT_BLOB_SHA1", "",
+        "git-blob:prototype/classic/assets/approved/manifest.json"),
+    # tests/test_classic_default_owner_icons_optin_128c973.py: the eight owner
+    # preview icons are hashed by the owning test and recorded in the manifest.
+    *(
+        Gap("tests/test_classic_default_owner_icons_optin_128c973.py",
+            "EXPECTED_HASHES", name,
+            "sha256:prototype/classic/assets/owner_icons_20261126/icons/"
+            + name + ".png")
+        for name in ("Browser", "Mail", "Files", "Calendar", "Photos",
+                     "Music", "Terminal", "Settings")
+    ),
+    # The owner-icon source ZIP was delivered out of tree; only its digest is
+    # committed, so the bytes cannot be re-derived here.
+    Gap("tests/test_classic_default_owner_icons_optin_128c973.py",
+        "SOURCE_ZIP_SHA256", "",
+        "unverified",
+        "the owner-icon source ZIP is not committed; the digest is recorded "
+        "in manifest.json source_zip_sha256 and copied into main.cpp"),
+    # tests/test_classic_wallpaper_path.py: the approved master wallpaper.
+    Gap("tests/test_classic_wallpaper_path.py", "APPROVED_SHA256", "",
+        "sha256:prototype/classic/assets/approved/wallpaper/"
+        "Canopy_Classic_Master_Wallpaper_1920x1080.png"),
+    # tests/test_classic_window_activation_host.py: LF-normalised whole-file
+    # digests of the PR #573 state component.
+    Gap("tests/test_classic_window_activation_host.py", "PR573_HEADER_SHA", "",
+        "text-sha256:prototype/classic/WindowActivationState.h"),
+    Gap("tests/test_classic_window_activation_host.py", "PR573_SOURCE_SHA", "",
+        "text-sha256:prototype/classic/WindowActivationState.cpp"),
+    # tests/test_classic_five_icon_runtime_mode.py: byte identity of the merged
+    # PR #580 renderer.
+    Gap("tests/test_classic_five_icon_runtime_mode.py",
+        "PROVIDER_SHA256_AT_A3714EF", "",
+        "sha256:prototype/classic/RoundedDockIconProvider.cpp",
+        declared=True),
+    # tests/test_five_dock_centering.py: the constant is only asserted to
+    # appear in the acceptance document; the normalised pack it names is a Qt
+    # export that is not in the tree.
+    Gap("tests/test_five_dock_centering.py", "V3_PACK_MANIFEST_SHA256", "",
+        "unverified",
+        "digest of a normalised v3 render pack produced by "
+        "tools/check_five_dock_centering from a Qt export; the pack is not "
+        "committed and the constant is only cross-checked against "
+        "docs/CLASSIC_FIVE_DOCK_PRODUCTION_ACCEPTANCE.md"),
+    # tests/test_native_archive_rebuild.py: the four shipped legal documents.
+    *(
+        Gap("tests/test_native_archive_rebuild.py", "LEGAL_PINS", name,
+            "sha256:" + name)
+        for name in ("LICENSE", "LICENSE.GPL-3.0", "NOTICE", "SBOM.json")
+    ),
+    # ...and the built package itself, which the gate builds from scratch/.
+    Gap("tests/test_native_archive_rebuild.py", "KPKG_SHA256", "",
+        "unverified",
+        "sha256 of the built .kpackage under "
+        "scratch/native_build_baseline/dist; that artifact is not committed"),
+    # tests/test_wallpaper_selection.py: the approved preview wallpaper.
+    Gap("tests/test_wallpaper_selection.py", "MANIFEST_WALLPAPER_SHA256", "",
+        "sha256:prototype/classic/assets/approved/wallpaper/"
+        "canopy-wave-preview.png",
+        declared=True),
+    # tools/check_wallpaper.py: the same master wallpaper, pinned again in the
+    # checker that the wallpaper tests import.
+    Gap("tools/check_wallpaper.py", "APPROVED_SHA256", "",
+        "sha256:prototype/classic/assets/approved/wallpaper/"
+        "Canopy_Classic_Master_Wallpaper_1920x1080.png",
+        declared=True),
+)
+
+GAP: dict[tuple[str, str, str], Gap] = {gap.key: gap for gap in _GAP}
+
+# Name-matching constants that are not pins of a file.  Frozen so a new one
+# cannot slip in unexamined: either it is a placeholder fixture, which this
+# test refuses to treat as a pin, or it is a real pin and belongs in GAP.
+NON_PINS: dict[tuple[str, str], str] = {
+    ("tests/test_c100_classic_keyboard_accessibility.py", "SHA"):
+        "synthetic placeholder digest ('a' * 40) for gate fixtures",
+    ("tests/test_c100_performance_cold_warm_benchmark.py", "SOURCE_SHA"):
+        "synthetic placeholder digest ('1' * 40) for benchmark fixtures",
+    ("tests/test_c100_performance_cold_warm_benchmark.py", "BINARY_SHA"):
+        "synthetic placeholder digest ('2' * 64) for benchmark fixtures",
+    ("tests/test_c100_performance_launch_latency.py", "SHA"):
+        "synthetic placeholder digest ('a' * 64) for latency fixtures",
+    ("tests/test_classic_keyboard_accessibility_gate.py", "SHA"):
+        "synthetic placeholder digest ('a' * 40) for gate fixtures",
+    ("tests/test_keyboard_gate_contention.py", "SHA"):
+        "synthetic placeholder digest ('a' * 40) for contention fixtures",
+    ("tests/test_five_dock_centering.py", "HISTORICAL_CI_EXPORT_SHA256S"):
+        "historical exported-manifest digests, documented as not the gate "
+        "because software antialiasing makes them runner-dependent",
+    ("tools/protected_asset_guard.py", "SHA256_RE"):
+        "compiled validation pattern, not a digest",
+}
+
+UNVERIFIED = frozenset(gap.key for gap in _GAP if gap.how == "unverified")
+
+
+# ---------------------------------------------------------------------------
+# Independent discovery
+# ---------------------------------------------------------------------------
+
+def _python_sources(root: Path):
+    """Yield ``(module, text)`` for files that could carry a pin.
+
+    A recorded pin is a literal digest, so a file without a 40- or 64-digit
+    hex run cannot carry one; parsing the other 430 test modules would only
+    cost time.
+    """
+
+    candidates = []
+    tests = root / TESTS_DIR
+    if tests.is_dir():
+        candidates.extend(sorted(tests.rglob("*.py")))
+    candidates.extend(root / relative for relative in TOOL_TABLES
+                      if (root / relative).is_file())
+    for path in candidates:
+        text = path.read_text(encoding="utf-8-sig")
+        if not (HEX_RUN.search(text) or SHA_ASSIGN.search(text)):
+            continue
+        yield path.relative_to(root).as_posix(), text
+
+
+def _digest_table(value) -> str | None:
+    """Return the table's digest shape, or None when it is not a pin table."""
+
+    if not isinstance(value, dict) or not value:
+        return None
+    shapes = set()
+    for key, entry in value.items():
+        if not isinstance(key, str):
+            return None
+        if isinstance(entry, str) and HEX64.match(entry):
+            shapes.add("sha256")
+        elif isinstance(entry, str) and HEX40.match(entry):
+            shapes.add("sha1")
+        elif (isinstance(entry, tuple) and len(entry) == 2
+              and isinstance(entry[0], str) and HEX64.match(entry[0])
+              and isinstance(entry[1], int)):
+            shapes.add("sha256+bytes")
+        else:
+            return None
+    return "+".join(sorted(shapes))
+
+
+def _scalar_digest(value) -> str | None:
+    if isinstance(value, str) and HEX64.match(value):
+        return "sha256"
+    if isinstance(value, str) and HEX40.match(value):
+        return "sha1"
+    return None
+
+
+def _assignments(tree: ast.Module):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                yield target.id, node.value
+
+
+def discover(root: Path = REPO
+             ) -> tuple[dict[tuple[str, str], tuple[str, dict]], list]:
+    """Read every pin table out of ``root`` without importing anything.
+
+    Returns ``(pins, non_pins)`` where ``pins`` maps
+    ``(module, table) -> (shape, {entry: recorded})`` and ``non_pins`` lists
+    ``(module, name)`` for name-matching constants that are not pins.
+    """
+
+    pins: dict[tuple[str, str], tuple[str, dict]] = {}
+    non_pins: list[tuple[str, str]] = []
+    for module, text in _python_sources(root):
+        try:
+            tree = ast.parse(text)
+        except SyntaxError as error:
+            raise AssertionError("cannot parse %s: %s" % (module, error))
+        for name, value_node in _assignments(tree):
+            named = bool(PIN_NAME.search(name))
+            is_table_literal = isinstance(value_node, ast.Dict)
+            if not named and not is_table_literal:
+                continue
+            try:
+                value = ast.literal_eval(value_node)
+            except (ValueError, TypeError, SyntaxError):
+                if named:
+                    non_pins.append((module, name))
+                continue
+            table = _digest_table(value) if isinstance(value, dict) else None
+            if table is not None:
+                pins[(module, name)] = (table, dict(value))
+                continue
+            scalar = _scalar_digest(value)
+            if scalar is not None and named:
+                pins[(module, name)] = (scalar, {"": value})
+            elif named:
+                non_pins.append((module, name))
+    return pins, non_pins
+
+
+def manifest_pins(root: Path = REPO) -> dict[tuple[str, str], tuple[str, dict]]:
+    """Read the approved asset manifest the same way ``check_exact`` does."""
+
+    path = root / MANIFEST
+    if not path.is_file():
+        raise AssertionError("approved manifest missing: " + MANIFEST)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    icons = document.get("icons") or []
+    entries = {"icons[%d]" % index: icon for index, icon in enumerate(icons)}
+    entries["wallpaper"] = document.get("wallpaper") or {}
+    table = {}
+    for label, entry in entries.items():
+        digest = entry.get("sha256") if isinstance(entry, dict) else None
+        if not isinstance(digest, str) or not HEX64.match(digest):
+            raise AssertionError("%s %s has no sha256" % (MANIFEST, label))
+        table[label] = digest
+    return {(MANIFEST, MANIFEST_TABLE): ("sha256", table)}
+
+
+def flatten(pins: dict[tuple[str, str], tuple[str, dict]]
+            ) -> dict[tuple[str, str, str], str]:
+    """``{(module, table, entry): digest}`` for comparison with the audit.
+
+    Byte-counted tables record ``(digest, bytes)``; the digest is what the
+    audit compares, so only that half is flattened.
+    """
+
+    flat = {}
+    for (module, table), (_, entries) in pins.items():
+        for entry, recorded in entries.items():
+            flat[(module, table, entry)] = (
+                recorded[0] if isinstance(recorded, tuple) else recorded)
+    return flat
+
+
+def audit_pins(report: pin_audit.AuditReport
+               ) -> dict[tuple[str, str, str], str]:
+    """The audit's inventory, with its JSON table normalised to a stable name.
+
+    ``PinKind.table`` for the manifest is a display label ("icons[] +
+    wallpaper"); this module keys the manifest by its file name instead so the
+    comparison does not depend on the tool's prose.
+    """
+
+    pins = {}
+    for pin in report.pins:
+        table = MANIFEST_TABLE if pin.module == MANIFEST else pin.table
+        pins[(pin.module, table, pin.entry)] = pin.recorded
+    return pins
+
+
+def closure_failure_text(discovered, audited, roster) -> str | None:
+    """Name every pin either side had that the other lacked.
+
+    ``discovered`` is the tree's inventory, ``audited`` the tool's, ``roster``
+    the frozen ``GAP`` keys.  Returns None when the three close exactly.
+    """
+
+    unknown = set(discovered) - set(audited) - set(roster)
+    invented = set(audited) - set(discovered)
+    stale = set(roster) - set(discovered)
+    if not (unknown or invented or stale):
+        return None
+    lines = ["pin inventory does not close: %d discovered, %d audited, %d "
+             "roster" % (len(discovered), len(audited), len(roster))]
+    if unknown:
+        lines.append("  in the tree but neither audited nor rostered (%d):"
+                     % len(unknown))
+        lines.extend("    %s:%s[%s]" % key for key in sorted(unknown))
+    if invented:
+        lines.append("  audited but absent from the tree (%d):"
+                     % len(invented))
+        lines.extend("    %s:%s[%s]" % key for key in sorted(invented))
+    if stale:
+        lines.append("  rostered but absent from the tree (%d):"
+                     % len(stale))
+        lines.extend("    %s:%s[%s]" % key for key in sorted(stale))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Recomputing a gap pin the way its owning test does
+# ---------------------------------------------------------------------------
+
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _sha256_text(path: Path) -> str:
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _git_blob(relative: str) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(REPO), "show", "HEAD:" + relative],
+        capture_output=True, check=False)
+    if completed.returncode != 0:
+        raise LookupError(completed.stderr.decode("utf-8", "replace").strip())
+    raw = completed.stdout
+    return hashlib.sha1(
+        b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+
+
+def projection(how: str) -> str | None:
+    """Compute a recorded digest; None when the source is not in the tree."""
+
+    if how == "unverified":
+        return None
+    kind, _, target = how.partition(":")
+    if kind == "sha256":
+        path = REPO / target
+        return _sha256_file(path) if path.is_file() else None
+    if kind == "text-sha256":
+        path = REPO / target
+        return _sha256_text(path) if path.is_file() else None
+    if kind == "git-blob":
+        try:
+            return _git_blob(target)
+        except LookupError:
+            return None
+    raise AssertionError("unknown projection %r" % how)
+
+
+# ---------------------------------------------------------------------------
+# The comparison
+# ---------------------------------------------------------------------------
+
+_TREE: "tuple[dict, dict] | None" = None
+_REPORT: "pin_audit.AuditReport | None" = None
+
+
+def tree() -> tuple[dict, dict]:
+    """The tree's own inventory, read once per test module."""
+
+    global _TREE
+    if _TREE is None:
+        pins, non_pins = discover(REPO)
+        pins.update(manifest_pins(REPO))
+        _TREE = (pins, non_pins)
+    return _TREE
+
+
+def report() -> pin_audit.AuditReport:
+    """The audit's inventory, run once per test module."""
+
+    global _REPORT
+    if _REPORT is None:
+        _REPORT = pin_audit.audit(REPO)
+    return _REPORT
+
+
+class InventoryTests(unittest.TestCase):
+    """The audit's inventory must equal the tree's, entry for entry."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pins, cls.non_pins = tree()
+        cls.mine = flatten(cls.pins)
+        cls.report = report()
+        cls.theirs = audit_pins(cls.report)
+        cls.roster = set(GAP)
+
+    def test_audit_completed_without_errors(self):
+        self.assertEqual(self.report.errors, [])
+
+    def test_audit_recomputes_every_pin_it_reports(self):
+        self.assertEqual(self.report.stale, [])
+        self.assertEqual(self.report.missing, [])
+        self.assertEqual(len(self.report.matched), len(self.report.pins))
+
+    def test_tool_invents_no_pin(self):
+        """Every reported pin must exist in the tree, under the same key."""
+
+        invented = sorted(set(self.theirs) - set(self.mine))
+        self.assertEqual(invented, [], "audit reports pins that do not exist: "
+                         + repr(invented))
+        for key, recorded in sorted(self.theirs.items()):
+            with self.subTest(pin=key):
+                self.assertIn(key, self.mine)
+                self.assertEqual(recorded, self.mine[key],
+                                 "recorded digest differs from the tree")
+
+    def test_tool_audits_every_entry_of_the_tables_it_claims(self):
+        """A table reported by the audit must be reported completely."""
+
+        audited_tables = sorted({(key[0], key[1]) for key in self.theirs})
+        self.assertTrue(audited_tables)
+        for module, table in audited_tables:
+            with self.subTest(table=(module, table)):
+                self.assertIn((module, table), self.pins)
+                mine = {entry for (mod, tab, entry) in self.mine
+                        if (mod, tab) == (module, table)}
+                theirs = {entry for (mod, tab, entry) in self.theirs
+                          if (mod, tab) == (module, table)}
+                self.assertEqual(theirs, mine,
+                                 "%s:%s audited %d of %d entries"
+                                 % (module, table, len(theirs), len(mine)))
+
+    def test_inventory_closes_exactly(self):
+        text = closure_failure_text(self.mine, self.theirs, self.roster)
+        self.assertIsNone(text, text)
+
+    def test_counts_match_not_just_the_tables(self):
+        self.assertEqual(len(self.mine), 71)
+        self.assertEqual(len(self.theirs), 48)
+        self.assertEqual(len(self.roster), 23)
+        self.assertEqual(len(self.mine) - len(self.theirs), len(self.roster))
+        # 18 Python tables/constants plus the JSON manifest table, in 15 files.
+        self.assertEqual(len(self.pins), 19)
+        self.assertEqual(len({module for module, _ in self.pins}), 15)
+
+    def test_gap_is_exactly_what_the_audit_does_not_recompute(self):
+        missed = set(self.mine) - set(self.theirs)
+        self.assertEqual(sorted(missed), sorted(self.roster))
+        self.assertEqual(len(missed), 23)
+
+    def test_gap_entries_carry_a_reason_or_a_projection(self):
+        for gap in GAP.values():
+            with self.subTest(pin=gap.key):
+                if gap.how == "unverified":
+                    self.assertTrue(gap.reason.strip(),
+                                    "unverified pin needs a reason")
+                else:
+                    self.assertNotEqual(gap.how, "")
+
+    def test_tool_disclosure_names_the_same_declared_pins(self):
+        """``NOT_AUDITED`` must not drift from what this test calls declared."""
+
+        declared = {(module, constant)
+                    for module, constant, *_ in pin_audit.NOT_AUDITED}
+        mine = {(gap.module, gap.table) for gap in GAP.values()
+                if gap.declared}
+        self.assertEqual(declared, mine)
+
+    def test_manifest_table_is_audited_completely(self):
+        mine = {entry for (module, table, entry) in self.mine
+                if module == MANIFEST}
+        theirs = {entry for (module, table, entry) in self.theirs
+                  if module == MANIFEST}
+        self.assertEqual(len(mine), 9)
+        self.assertEqual(theirs, mine)
+
+    def test_name_matching_non_pins_are_frozen(self):
+        found = set(self.non_pins)
+        self.assertEqual(found, set(NON_PINS),
+                         "name-matching constants that are not pins changed: "
+                         "added %s, removed %s"
+                         % (sorted(found - set(NON_PINS)),
+                            sorted(set(NON_PINS) - found)))
+        for key, reason in sorted(NON_PINS.items()):
+            with self.subTest(constant=key):
+                self.assertTrue(reason.strip())
+
+
+class RecomputeTests(unittest.TestCase):
+    """Every gap pin is recomputed with its owning test's projection."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pins, _ = tree()
+        cls.mine = flatten(cls.pins)
+
+    def test_every_gap_pin_is_recomputed_or_reported_unverified(self):
+        unverified = set()
+        for key, gap in sorted(GAP.items()):
+            with self.subTest(pin=key):
+                self.assertIn(key, self.mine, "rostered pin is not in the tree")
+                recorded = self.mine[key]
+                computed = projection(gap.how)
+                if computed is None:
+                    unverified.add(key)
+                    self.assertIn(key, UNVERIFIED,
+                                  "pin lost its source but is not declared "
+                                  "unverified: " + repr(gap.reason))
+                    self.assertTrue(gap.reason.strip())
+                else:
+                    self.assertNotIn(key, UNVERIFIED)
+                    self.assertEqual(computed, recorded,
+                                     "recorded pin is stale: " + gap.how)
+        self.assertEqual(unverified, set(UNVERIFIED))
+
+    def test_unverified_set_is_exactly_the_three_out_of_tree_sources(self):
+        self.assertEqual(
+            sorted(UNVERIFIED),
+            [("tests/test_classic_default_owner_icons_optin_128c973.py",
+              "SOURCE_ZIP_SHA256", ""),
+             ("tests/test_five_dock_centering.py",
+              "V3_PACK_MANIFEST_SHA256", ""),
+             ("tests/test_native_archive_rebuild.py", "KPKG_SHA256", "")])
+
+    def test_dock_blob_pins_recompute_from_committed_bytes(self):
+        """The two pins the audit omits are real and current."""
+
+        for table, relative in (
+                ("DOCK_TILE_GIT_BLOB_SHA1", "prototype/classic/DockTile.qml"),
+                ("APPROVED_MANIFEST_GIT_BLOB_SHA1",
+                 "prototype/classic/assets/approved/manifest.json")):
+            with self.subTest(table=table):
+                gap = GAP[("tests/test_classic_dock_frozen.py", table, "")]
+                self.assertEqual(projection(gap.how),
+                                 self.mine[("tests/test_classic_dock_frozen.py",
+                                            table, "")])
+
+
+class NewTableTests(unittest.TestCase):
+    """A pin table added tomorrow must be caught, by name."""
+
+    def _copy_with(self, extra: str):
+        directory = tempfile.mkdtemp(prefix="pin-audit-live-")
+        target = Path(directory) / "tests" / "test_classic_status_a11y.py"
+        target.parent.mkdir(parents=True)
+        source = (REPO / "tests" / "test_classic_status_a11y.py").read_text(
+            encoding="utf-8")
+        target.write_text(source + extra, encoding="utf-8")
+        return Path(directory)
+
+    def test_new_table_in_a_copied_test_file_is_named(self):
+        tomorrow = ("\nTOMORROW_VISUAL_SHA256 = {\n"
+                    "    'Tomorrow.qml': '" + "0" * 64 + "',\n}\n")
+        root = self._copy_with(tomorrow)
+        pins, _ = discover(root)
+        found = {(module, table, entry) for (module, table), (_, entries)
+                 in pins.items() for entry in entries}
+        self.assertIn(("tests/test_classic_status_a11y.py",
+                       "TOMORROW_VISUAL_SHA256", "Tomorrow.qml"), found)
+
+        # Against the real inventory the new table is unknown to both the
+        # audit and the roster, so the closure check fails and names it.
+        mine, _ = tree()
+        audited = audit_pins(report())
+        text = closure_failure_text(set(flatten(mine)) | found, audited,
+                                    set(GAP))
+        self.assertIsNotNone(text)
+        self.assertIn("TOMORROW_VISUAL_SHA256", text)
+        self.assertIn("Tomorrow.qml", text)
+        self.assertIn("test_classic_status_a11y.py", text)
+
+    def test_new_entry_in_a_known_table_shifts_the_count(self):
+        """One extra key in an audited table is a count mismatch, not a match."""
+
+        real, _ = tree()
+        _, table = real[("tests/test_classic_status_a11y.py",
+                         "BASE_VISUAL_PROJECTION_SHA256")]
+        grown = dict(table, **{"Tomorrow.qml": "0" * 64})
+        tomorrow = ("\nBASE_VISUAL_PROJECTION_SHA256 = "
+                    + repr(grown) + "\n")
+        root = self._copy_with(tomorrow)
+        pins, _ = discover(root)
+        discovered = pins[("tests/test_classic_status_a11y.py",
+                           "BASE_VISUAL_PROJECTION_SHA256")][1]
+        self.assertEqual(len(discovered), 6)
+        self.assertIn("Tomorrow.qml", discovered)
+
+        audited = audit_pins(report())
+        text = closure_failure_text(set(flatten(real)) | set(flatten(pins)),
+                                    audited, set(GAP))
+        self.assertIsNotNone(text)
+        self.assertIn("Tomorrow.qml", text)
+        self.assertNotIn("TOMORROW_VISUAL_SHA256", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

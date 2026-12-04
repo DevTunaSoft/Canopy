@@ -1,75 +1,35 @@
-# Agent workforce and integration policy
+# Agent workforce policy
 
-Authoritative source (external to this repository): the composer-pasted master
-supplemental directive, preserved on disk at
-`C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_master_supplemental_directive_20261126.md`
-with SHA-256 `f3ec49fba9317c01354dbd34cf1c5cfedb2625b604f25117c720ae0f44781eae`
-(recomputed from on-disk bytes at verification). The bare filename
-`canopy_master_supplemental_directive_20261126.md` is **NOT in the tree** at exact
-tip `20fb694f2b4a0ea44e2f3032f316ac8c7e65a23a` (`git cat-file -e` fails in this isolated worktree); the same
-citation was previously checked and recorded `MISSING` at archived tip
-`84684a0f77c81cb0e84d9a679ec57a429dc5c1db` in
-`C:/Users/X1/AppData/Local/hermes/cache/scratch/final_git_tree_provenance_84684a0.json`;
-no repository blob backs this citation. This file is a concise repository-facing
-summary; where wording elsewhere conflicts, the external directive governs. It
-does not grant a merge or visual approval.
+**Scope:** Canopy/LacOS only. This policy does not change Hermes or agent settings for other projects.
 
-Newer owner directive (received after the external source above, 2026-11-26):
-the authorized ceiling is **up to 12 concurrent engineering subagents plus
-Hermes as lead orchestrator** when productive, independent, non-overlapping
-work exists. This owner directive is newer than the external directive cited
-above and supersedes only its 10-agent ceiling; all other requirements and
-acceptance gates in that external directive remain in force. It grants no
-merge, visual or release approval.
+**Controlling directive:** Rev3 `1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a` (short `1fba4b1e`), with the 2026-11-28 correction `32ed075e`. **Named owner holds #279, #151 and #278 remain binding;** general integration authorization does not waive them.
 
-## Workforce
+## Concurrency and ownership
 
-- Authorized ceiling: **up to 12 concurrent engineering subagents plus Hermes as
-  lead orchestrator** under the newer owner directive (superseding the earlier
-  10-agent ceiling in the external directive above, and all earlier 15-, nine-,
-  seven- and four-agent configurations). This is a ceiling, not a quota: assign
-  work only when independent, productive, non-overlapping and
-  resource-permitting, and do not manufacture assignments to fill slots.
-- Indicative initial allocation: 3 core/runtime integration, 2 GUI/usability, 2
-  Mint/session/installation, 1 performance/clean code, 1 independent QA,
-  1 GitHub/release (10 initially allocated within the 12-agent ceiling);
-  redistribute by actual need.
-- Isolated worktrees, exact backticked file ownership, disjoint branches and
-  dependency-aware assignment remain mandatory. No agent approves its own
-  implementation; independent review is required. Throttle heavy builds,
-  suites and VM work to keep Hermes and the host responsive.
+- Maximum **8 active Canopy/LacOS subagents plus Hermes**. This is a ceiling, not a quota. Use fewer when host resources, VM contention or available independent work require it.
+- Count active Canopy workers only. Do not start replacements above the cap. Let valid in-flight tasks finish; do not interrupt them merely to reshuffle assignments.
+- Hermes must keep one persistent, prioritized queue and work autonomously. When a task finishes, start the next eligible task without waiting for the owner to say “continue.” Recover the queue after restarts using durable GitHub records and verified checkpoints.
+- Assign one bounded task and explicit file ownership to each agent. Check existing branches, PRs, issues and code before assigning work. No duplicate assignments or overlapping edits.
+- A blocked worker records the exact blocker and evidence, parks that task, and resumes other eligible work. Ask the owner only for decisions requiring their authority.
+- Heavy builds and VM operations must be serialized when they contend for the host. Keep logs, checkpoints and remote commits recoverable.
 
-## PR lifecycle and integration
+## Delegation
 
-- DEVELOP → TEST → INDEPENDENT REVIEW → READY → INTEGRATE → VERIFY. Draft PRs
-  are temporary working states, not permanent storage.
-- Pre-merge: exact head SHA tested, dependencies/ancestry/conflicts checked,
-  applicable required checks green, substantive independent review, and any
-  owner approval required for the scope. Green CI alone is never authorization.
-- Routine independently verified engineering and authorized bounded GUI
-  refinements integrate incrementally into
-  `integration/canopy-classic-20261123`; record them as **AGENT REVIEWED**,
-  never as human approval.
-- Post-merge regression is required **after** each merge. There is no circular
-  gate requiring post-merge results before the merge that produces them.
-- Final visual acceptance, substantial identity changes, high-risk security
-  decisions, final release acceptance and any merge to `main` are owner-gated.
-  Classic Qt final integration stays draft until real Linux Mint acceptance and
-  owner visual approval are recorded. Pending visual acceptance never blocks
-  unrelated engineering.
-- Named owner holds on **#279**, **#151** and **#278** are preserved. This
-  policy reconciliation does not promote, approve, close or merge them.
+- Hermes identifies independent tasks and prepares a handoff packet: objective, base SHA, owned paths, off-limits paths, dependencies, tests, acceptance criteria and return procedure.
+- The owner assigns the separate coding agent. Once assigned, the task is **exclusive**: Hermes must not edit its files, branch, tests or PR, duplicate the implementation, or cherry-pick it without an explicit return handoff.
+- Agents must not silently reassign work or expand scope into another agent's ownership.
 
-## Reconciliation scope and residuals
+## Pull requests and integration
 
-- This change edits only `README.md`, `CONTRIBUTING.md`, `docs/QUALITY.md`,
-  `docs/ARCHITECTURE.md`, `.github/PULL_REQUEST_TEMPLATE.md` and this file.
-  `AGENTS.md`, `docs/ROADMAP.md`, workflow, test, visual-asset and source paths
-  are outside its ownership and were not edited here.
-- Known residual wording outside this scope: `AGENTS.md` and `docs/ROADMAP.md`
-  still contain a "at least four active subagents" floor alongside the 12-agent
-  ceiling in `docs/ROADMAP.md`. Their owners must reconcile that text; this
-  file (including the newer owner ceiling) and the cited external directive
-  remain authoritative until then.
-- No new visual, security or release approval is claimed by this documentation
-  change.
+- **Do not create draft PRs or progress-only PRs.** Maintain work in the task queue and owned branches. Propose one coherent, reviewable PR only when the change is verified and the owner authorizes opening it.
+- Never merge, mass-close PRs, delete branches, force-push or bypass protections without explicit authorization.
+- Before proposing integration, verify the exact base/head SHAs, changed paths, dependencies, independent review, required checks and regression results.
+- Commit and push coherent verified checkpoints. Report exact SHAs, commands, exit codes, test counts, evidence and remaining limitations.
+- A green unit-test suite does not prove desktop integration, visual acceptance, security or release readiness. Use actual KDE Plasma 6/KWin runtime evidence for claims about desktop behavior.
+
+## Project target and safeguards
+
+- New work targets KDE Plasma 6/KWin, Qt 6 and KF6 only.
+- Preserve approved artwork and GUI appearance. Visual changes require explicit owner authorization.
+- Read `AGENTS.md`, the master owner directive, the Plasma pivot and the single execution handoff before beginning work.
+- Do not modify global Hermes settings or workforce limits for unrelated projects.

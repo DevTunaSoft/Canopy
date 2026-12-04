@@ -56,7 +56,7 @@ but not modified.
 
 Labels: source tests and the scratch harness are `SYNTHETIC`; the local Qt
 build is a real compile on Windows UCRT64 with GIO disabled. Full suite,
-Mint VM and real screen-reader behaviour are `NOT_RUN` for this bounded task
+KDE Plasma 6/KWin VM and real screen-reader behaviour are `NOT_RUN` for this bounded task
 because QA owns those serialized gates. Resource impact: bounded history and
 bounded listing add no timers or background wakeups; incremental RAM is
 capped by `kMaxHistory` and `kMaxEntries`. No stability, accessibility,
@@ -67,5 +67,5 @@ security or approved-visual trade-off was made for a minor gain.
 - A visible Forward button would require editing `PreviewWindow.qml`, which is
   outside this task's ownership and inside the frozen visual contract; the
   model exposes the property and method for a separately approved UI change.
-- Native file-manager action in Mint needs an observed native transcript;
+- Native file-manager action in KDE Plasma 6/KWin needs an observed native transcript;
   guest SSH/credentials and visual sign-off remain owner-controlled.

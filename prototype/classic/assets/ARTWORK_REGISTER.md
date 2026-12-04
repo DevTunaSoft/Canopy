@@ -1,6 +1,9 @@
 # Canopy Classic artwork register — source-trace experiment
 
-**Status: NOT DESIGN-APPROVED.** See [visual provenance](../../../docs/VISUAL_REFERENCE_PROVENANCE.md).
+**Status: NOT DESIGN-APPROVED.** See [restored visual provenance](../../../docs/VISUAL_REFERENCE_PROVENANCE.md)
+and its tracked [normalization record](../../../docs/normalization_square.json).
+The provenance record documents the SHA-locked eight-master chain; it does not
+grant a redistribution license or owner visual approval.
 The screenshot icon set from PR #72 was rejected by the user because it was
 presented as supplied artwork when it was an invented reinterpretation.
 

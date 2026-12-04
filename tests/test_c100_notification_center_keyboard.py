@@ -128,6 +128,11 @@ class TabOrderTests(NotificationKeyboardSources):
         self.assertIn("item.activeFocusOnTab === true", collect)
         self.assertIn("item.visible === true", collect)
         self.assertIn("item.enabled === true", collect)
+        # A container is pushed before its children are visited, so reading
+        # order is source order: row, then its dismiss action, then the next
+        # row.
+        self.assertLess(collect.index("out.push(item)"),
+                        collect.index("collectFocusTargets(children[i], out)"))
         # No name whitelist: a row cannot be skipped or reordered by objectName.
         self.assertNotIn("objectName", collect)
 

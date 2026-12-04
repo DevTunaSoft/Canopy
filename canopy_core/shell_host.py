@@ -6,9 +6,18 @@ Important limits:
 - This is an in-process orchestration primitive tested with dummy adapters.
   It does NOT integrate with Qt, compositor/window state, Mint sessions,
   signatures, sandboxing, or a live desktop switcher.
+- The process lifecycle at the end of this module is driven entirely through
+  injected adapters (runner, child handle, lock store, clock, pause, liveness
+  probe). It imports no clock, sleeps on nothing and spawns nothing by
+  itself, and every wait, poll loop and captured buffer is bounded by an
+  explicit caller limit.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from collections import deque
+import json
+import os
+from pathlib import Path
 from threading import Lock
 from typing import Callable, FrozenSet, Mapping, Optional, Protocol
 
@@ -106,6 +115,9 @@ class ShellHost:
         # Single bounded slot for the most recently issued decision-only
         # focus adapter; replaced on each make_focus_adapter call.
         self._focus_adapter: Optional[WindowFocusAdapter] = None
+        # Lazily created, one per host instance, so a second start is refused
+        # while this host's process is live.
+        self._process_lifecycle = None
 
     @property
     def active_id(self) -> Optional[str]:
@@ -150,6 +162,19 @@ class ShellHost:
         # referenced by the host and become collectable by the caller.
         self._focus_adapter = adapter
         return adapter
+
+    def process_lifecycle(self, **options):
+        """Return this host's single bounded app-process lifecycle.
+
+        The lifecycle is created once per host, so a second ``start`` on the
+        same host is refused while its process is still live. ``options`` are
+        forwarded to :class:`HostProcessLifecycle` and ignored on later calls;
+        ``clock`` and ``pause`` are required there and are never imported.
+        """
+        if self._process_lifecycle is None:
+            self._process_lifecycle = HostProcessLifecycle(
+                "shell-host-" + format(id(self), "x"), **options)
+        return self._process_lifecycle
 
     def audit_snapshot(self) -> HostAuditSnapshot:
         """Return one frozen, side-effect-free view of host coordination state.
@@ -695,4 +720,674 @@ def _compose_capability_report(records, has_active_pack, needs_recovery):
                           launch_token, focus_token, session_token,
                           recovery_token, desktop_token),
     )
+
+
+# ---------------------------------------------------------------------------
+# Bounded, observable host process lifecycle.
+#
+# The host starts the trusted desktop process, waits for one readiness marker
+# in the child's output, and stops it. Every wait has a caller-supplied
+# deadline, every captured line and buffer has a hard cap, and every call
+# returns a frozen record of what was actually observed. Nothing in this
+# section spawns, signals or probes by itself: the runner, child handle, lock
+# store, clock and liveness probe are injected, so the tests exercise every
+# path with fakes and execute no process.
+# ---------------------------------------------------------------------------
+
+STARTED = "STARTED"
+ALREADY_RUNNING = "ALREADY_RUNNING"
+LIVE_LOCK = "LIVE_LOCK"
+START_FAILED = "START_FAILED"
+READY = "READY"
+NOT_READY = "NOT_READY"
+EXITED = "EXITED"
+CANCELLED = "CANCELLED"
+NO_PROCESS = "NO_PROCESS"
+STOPPED_GRACEFUL = "STOPPED_GRACEFUL"
+STOPPED_KILLED = "STOPPED_KILLED"
+ALREADY_GONE = "ALREADY_GONE"
+
+START_STATUSES = frozenset({STARTED, ALREADY_RUNNING, LIVE_LOCK, START_FAILED})
+READY_STATUSES = frozenset({READY, NOT_READY, EXITED, CANCELLED, NO_PROCESS})
+STOP_STATUSES = frozenset({STOPPED_GRACEFUL, STOPPED_KILLED, ALREADY_GONE})
+LIFECYCLE_STATUSES = START_STATUSES | READY_STATUSES | STOP_STATUSES
+
+MAX_PID = 2_147_483_647
+MAX_HOST_ID_BYTES = 64
+MAX_MARKER_BYTES = 128
+MAX_NOTE_BYTES = 256
+MAX_OUTPUT_BYTES = 16 * 1024
+MAX_OUTPUT_LINES = 128
+MAX_OUTPUT_LINE_BYTES = 2048
+MAX_LINES_PER_DRAIN = 256
+MAX_LOCK_BYTES = 4096
+
+
+class LifecycleError(ValueError):
+    """Invalid lifecycle input or record (fail closed, never guessed)."""
+
+
+def _valid_pid(value):
+    if type(value) is not int or not 1 <= value <= MAX_PID:
+        raise LifecycleError("pid must be an int in 1.." + str(MAX_PID))
+    return value
+
+
+def _seconds(value, label, *, allow_zero=True):
+    """Return a finite non-negative float, rejecting bools and NaN."""
+    if type(value) not in (int, float) or type(value) is bool:
+        raise LifecycleError(label + " must be a number of seconds")
+    seconds = float(value)
+    if seconds != seconds or seconds in (float("inf"), float("-inf")):
+        raise LifecycleError(label + " must be finite")
+    if seconds < 0 or (seconds == 0 and not allow_zero):
+        raise LifecycleError(label + " must be a positive number of seconds")
+    return seconds
+
+
+def _bounded_text(value, label, limit):
+    if type(value) is not str or len(value.encode("utf-8")) > limit:
+        raise LifecycleError(label + " must be a bounded string")
+    return value
+
+
+class HostChild(Protocol):
+    """Non-blocking adapter for one started host process.
+
+    ``read_line`` must never block: it returns one line without its newline
+    when data is available and ``None`` when it is not (or the pipe closed).
+    ``poll`` never waits, ``wait`` always honours its timeout, ``terminate``
+    is the platform's graceful request (SIGTERM on POSIX) and ``kill`` is the
+    unconditional last resort.
+    """
+
+    @property
+    def pid(self) -> int: ...
+
+    def read_line(self) -> Optional[str]: ...
+
+    def poll(self) -> Optional[int]: ...
+
+    def wait(self, timeout: float) -> Optional[int]: ...
+
+    def terminate(self) -> None: ...
+
+    def kill(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class HostLockStore(Protocol):
+    """Bounded read and removal of one advisory lock file."""
+
+    def read(self) -> Optional[bytes]: ...
+
+    def remove(self) -> None: ...
+
+
+class _NullLockStore:
+    """No lock file configured: the pre-start check has nothing to read."""
+
+    def read(self):
+        return None
+
+    def remove(self):
+        return None
+
+
+class FileLockStore:
+    """Single advisory lock file, read at most MAX_LOCK_BYTES bytes.
+
+    The lock body is an implementation detail of whoever writes it; this
+    adapter only reads bytes and removes the file, and it swallows a missing
+    file so a concurrent removal is not an error. It performs no locking,
+    no atomic replace and no write.
+    """
+
+    def __init__(self, path):
+        self._path = Path(path)
+
+    def read(self):
+        try:
+            with open(self._path, "rb") as handle:
+                return handle.read(MAX_LOCK_BYTES + 1)
+        except OSError:
+            return None
+
+    def remove(self):
+        try:
+            self._path.unlink()
+        except OSError:
+            return None
+
+
+def _windows_pid_alive(pid):
+    import ctypes
+    from ctypes import wintypes
+
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    ERROR_ACCESS_DENIED = 5
+    STILL_ACTIVE = 259
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL,
+                                     wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE,
+                                            ctypes.POINTER(wintypes.DWORD))
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        # Access denied still means the process table entry exists.
+        return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def process_is_alive(pid):
+    """Best-effort liveness probe for one recorded PID.
+
+    Never signals the process: POSIX uses signal 0, Windows opens a query-only
+    handle. Access-denied is reported as alive so a lock owned by another user
+    is never reclaimed. A recycled PID is indistinguishable from the original
+    owner, which is exactly why a live PID is always reported as competing.
+    """
+    _valid_pid(pid)
+    if os.name == "nt":
+        return _windows_pid_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _lock_pid(raw):
+    """Return the PID a lock body names, or None for an unreadable lock.
+
+    Accepts a bare decimal PID or a JSON object with an integer ``pid``.
+    Oversized, non-UTF-8, wrong-typed or out-of-range bodies are unreadable.
+    """
+    if isinstance(raw, (bytes, bytearray)):
+        if len(raw) > MAX_LOCK_BYTES:
+            return None
+        try:
+            text = bytes(raw).decode("utf-8", "strict")
+        except UnicodeError:
+            return None
+    elif type(raw) is str:
+        if len(raw.encode("utf-8")) > MAX_LOCK_BYTES:
+            return None
+        text = raw
+    else:
+        return None
+    text = text.strip()
+    if not text:
+        return None
+    if text.isdigit():
+        value = int(text)
+    else:
+        try:
+            payload = json.loads(text)
+        except ValueError:
+            return None
+        if type(payload) is not dict or "pid" not in payload:
+            return None
+        value = payload["pid"]
+    if type(value) is not int or not 1 <= value <= MAX_PID:
+        return None
+    return value
+
+
+class BoundedOutput:
+    """Rolling tail of a child's output with hard byte and line bounds.
+
+    Only the most recent lines are retained, so a child that prints without
+    limit cannot grow host memory. ``total_lines`` still counts every line
+    fed, and ``dropped_lines`` records how many left the window.
+    """
+
+    def __init__(self, max_bytes=MAX_OUTPUT_BYTES, max_lines=MAX_OUTPUT_LINES):
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise LifecycleError("max_bytes must be a positive int")
+        if type(max_lines) is not int or max_lines < 1:
+            raise LifecycleError("max_lines must be a positive int")
+        self._max_bytes = max_bytes
+        self._max_lines = max_lines
+        self._lines = deque()
+        self._bytes = 0
+        self.total_lines = 0
+        self.dropped_lines = 0
+        self.truncated = False
+        self.last_line = ""
+
+    @property
+    def byte_size(self):
+        return self._bytes
+
+    def feed(self, line):
+        """Append one line, trimming the oldest until both bounds hold."""
+        if isinstance(line, (bytes, bytearray)):
+            line = bytes(line).decode("utf-8", "replace")
+        elif type(line) is not str:
+            line = str(line)
+        line = line.rstrip()
+        encoded = line.encode("utf-8", "replace")
+        if len(encoded) > MAX_OUTPUT_LINE_BYTES:
+            line = encoded[:MAX_OUTPUT_LINE_BYTES].decode("utf-8", "ignore")
+            encoded = line.encode("utf-8", "replace")
+            self.truncated = True
+        if len(encoded) > self._max_bytes:
+            line = encoded[:self._max_bytes].decode("utf-8", "ignore")
+            encoded = line.encode("utf-8", "replace")
+            self.truncated = True
+        size = len(encoded)
+        self.total_lines += 1
+        self.last_line = line
+        while self._lines and (self._bytes + size > self._max_bytes
+                               or len(self._lines) >= self._max_lines):
+            old = self._lines.popleft()
+            self._bytes -= len(old.encode("utf-8", "replace"))
+            self.dropped_lines += 1
+            self.truncated = True
+        self._lines.append(line)
+        self._bytes += size
+
+    def contains(self, marker):
+        return any(marker in line for line in self._lines)
+
+    def text(self):
+        return "\n".join(self._lines)
+
+
+@dataclass(frozen=True)
+class LaunchHandle:
+    """What one start or readiness call actually observed.
+
+    ``marker`` stays empty until a readiness wait reads that exact marker in
+    the child's own output, so the handle can never claim readiness it did
+    not see. ``elapsed`` is measured with the injected clock and is bounded
+    by the caller's deadline on the readiness path. ``polls`` counts the
+    observation cycles that produced this record.
+    """
+
+    status: str
+    pid: Optional[int] = None
+    marker: str = ""
+    elapsed: float = 0.0
+    polls: int = 0
+    last_line: str = ""
+    stale_lock_removed: bool = False
+    previous_lock_pid: Optional[int] = None
+    exit_code: Optional[int] = None
+    note: str = ""
+
+    def __post_init__(self):
+        if type(self.status) is not str or self.status not in LIFECYCLE_STATUSES:
+            raise LifecycleError("unknown lifecycle status")
+        if self.pid is not None:
+            _valid_pid(self.pid)
+        _bounded_text(self.marker, "marker", MAX_MARKER_BYTES)
+        if (type(self.elapsed) not in (int, float) or type(self.elapsed) is bool
+                or not self.elapsed >= 0 or self.elapsed != self.elapsed):
+            raise LifecycleError("elapsed must be a finite non-negative number")
+        if type(self.polls) is not int or self.polls < 0:
+            raise LifecycleError("polls must be a non-negative int")
+        _bounded_text(self.last_line, "last line", MAX_OUTPUT_LINE_BYTES)
+        if type(self.stale_lock_removed) is not bool:
+            raise LifecycleError("stale lock flag must be a bool")
+        if self.previous_lock_pid is not None:
+            _valid_pid(self.previous_lock_pid)
+        if self.exit_code is not None and type(self.exit_code) is not int:
+            raise LifecycleError("exit code must be an int or None")
+        _bounded_text(self.note, "note", MAX_NOTE_BYTES)
+
+    @property
+    def started(self):
+        return self.status == STARTED
+
+    @property
+    def ready(self):
+        return self.status == READY
+
+
+@dataclass(frozen=True)
+class StopResult:
+    """Which stop path ran and what the process did under it."""
+
+    status: str
+    pid: Optional[int] = None
+    elapsed: float = 0.0
+    exit_code: Optional[int] = None
+    exited: bool = False
+    note: str = ""
+
+    def __post_init__(self):
+        if type(self.status) is not str or self.status not in STOP_STATUSES:
+            raise LifecycleError("unknown stop status")
+        if self.pid is not None:
+            _valid_pid(self.pid)
+        if (type(self.elapsed) not in (int, float) or type(self.elapsed) is bool
+                or not self.elapsed >= 0 or self.elapsed != self.elapsed):
+            raise LifecycleError("elapsed must be a finite non-negative number")
+        if self.exit_code is not None and type(self.exit_code) is not int:
+            raise LifecycleError("exit code must be an int or None")
+        if type(self.exited) is not bool:
+            raise LifecycleError("exited flag must be a bool")
+        _bounded_text(self.note, "note", MAX_NOTE_BYTES)
+
+    @property
+    def stopped(self):
+        return self.status in (STOPPED_GRACEFUL, STOPPED_KILLED)
+
+
+def _poll(child):
+    """Never wait; a broken adapter reads as still running until the deadline."""
+    try:
+        return child.poll()
+    except Exception:
+        return None
+
+
+def _wait(child, timeout):
+    """One bounded wait; a broken adapter reads as not yet exited."""
+    try:
+        return child.wait(timeout)
+    except Exception:
+        return None
+
+
+def _close_quietly(child):
+    try:
+        child.close()
+    except Exception:
+        return None
+
+
+class HostProcessLifecycle:
+    """One host's bounded, observable app-process lifecycle.
+
+    A host owns at most one started process at a time: ``start`` refuses a
+    second start while that process is still live, and ``stop`` releases the
+    slot. Without an injected ``lock_store`` there is no lock file, so the
+    pre-start check has nothing to read; ``ShellHost.process_lifecycle``
+    forwards whatever adapters the host supplies.
+
+    ``clock`` and ``pause`` are required and always injected: this module
+    imports no clock and never sleeps on its own, so a test can drive
+    deadlines and poll counts deterministically while the host runtime
+    supplies ``time.monotonic`` and ``time.sleep``.
+    """
+
+    def __init__(self, host_id, *, clock, pause, lock_store=None,
+                 pid_alive=None, max_output_bytes=MAX_OUTPUT_BYTES,
+                 max_output_lines=MAX_OUTPUT_LINES):
+        _bounded_text(host_id, "host_id", MAX_HOST_ID_BYTES)
+        if not host_id.strip():
+            raise LifecycleError("host_id must not be blank")
+        store = lock_store if lock_store is not None else _NullLockStore()
+        if not callable(getattr(store, "read", None)) or not callable(
+                getattr(store, "remove", None)):
+            raise LifecycleError("lock store must support read and remove")
+        if not callable(clock) or not callable(pause):
+            raise LifecycleError("clock and pause must be callable")
+        self.host_id = host_id
+        self._lock_store = store
+        self._pid_alive = pid_alive if pid_alive is not None else process_is_alive
+        self._clock = clock
+        self._pause = pause
+        if not callable(self._pid_alive):
+            raise LifecycleError("pid_alive must be callable")
+        self._max_output_bytes = max_output_bytes
+        self._max_output_lines = max_output_lines
+        self._output = BoundedOutput(max_output_bytes, max_output_lines)
+        self._guard = Lock()
+        self._child = None
+        self._handle = None
+        self._exit_code = None
+
+    @property
+    def handle(self):
+        """Most recent observed handle, or None before the first start."""
+        return self._handle
+
+    @property
+    def output(self):
+        """Bounded captured output text (a copy, never the live buffer)."""
+        return self._output.text()
+
+    @property
+    def last_line(self):
+        return self._output.last_line
+
+    @property
+    def captured_lines(self):
+        """Every line the child produced, including ones dropped from the tail."""
+        return self._output.total_lines
+
+    @property
+    def dropped_lines(self):
+        """Lines that left the bounded window and are no longer retained."""
+        return self._output.dropped_lines
+
+    @property
+    def output_truncated(self):
+        """True when any line or byte was dropped from the captured tail."""
+        return self._output.truncated
+
+    def _inspect_lock(self):
+        """Return (live_pid, removed, previous_pid, note) for the lock file."""
+        raw = self._lock_store.read()
+        if raw is None:
+            return None, False, None, ""
+        pid = _lock_pid(raw)
+        if pid is not None and self._pid_alive(pid):
+            return pid, False, pid, "lock names a live pid"
+        if pid is not None:
+            self._lock_store.remove()
+            return None, True, pid, "removed stale lock for dead pid"
+        self._lock_store.remove()
+        return None, True, None, "removed unreadable lock"
+
+    def start(self, runner, argv=()):
+        """Start one child through ``runner`` and return the observed handle.
+
+        Refuses with ALREADY_RUNNING while this host's previous child is still
+        live, and with LIVE_LOCK when the lock file names a live PID. A stale
+        lock is removed first and that removal is recorded on the handle.
+        """
+        if not callable(runner):
+            raise LifecycleError("runner must be callable")
+        if type(argv) not in (tuple, list) or any(type(arg) is not str for arg in argv):
+            raise LifecycleError("argv must be a sequence of strings")
+        with self._guard:
+            if self._child is not None:
+                if _poll(self._child) is None:
+                    pid = self._handle.pid if self._handle is not None else None
+                    return LaunchHandle(ALREADY_RUNNING, pid,
+                                        note="this host already started a live process")
+                self._release_child()
+            began = self._clock()
+            live, removed, previous, lock_note = self._inspect_lock()
+            if live is not None:
+                return LaunchHandle(
+                    LIVE_LOCK, None, elapsed=self._clock() - began,
+                    previous_lock_pid=live,
+                    note="refused: lock names live pid " + str(live))
+            self._output = BoundedOutput(self._max_output_bytes,
+                                         self._max_output_lines)
+            self._exit_code = None
+            try:
+                child = runner(tuple(argv))
+            except Exception as exc:
+                return LaunchHandle(
+                    START_FAILED, None, elapsed=self._clock() - began,
+                    stale_lock_removed=removed, previous_lock_pid=previous,
+                    note="runner failed: " + type(exc).__name__)
+            pid = getattr(child, "pid", None)
+            if type(pid) is not int or not 1 <= pid <= MAX_PID:
+                _close_quietly(child)
+                return LaunchHandle(
+                    START_FAILED, None, elapsed=self._clock() - began,
+                    stale_lock_removed=removed, previous_lock_pid=previous,
+                    note="runner returned no valid pid")
+            code = _poll(child)
+            if code is not None:
+                _close_quietly(child)
+                return LaunchHandle(
+                    START_FAILED, pid, elapsed=self._clock() - began,
+                    stale_lock_removed=removed, previous_lock_pid=previous,
+                    exit_code=code, note="process exited during launch")
+            self._child = child
+            self._handle = LaunchHandle(
+                STARTED, pid, elapsed=self._clock() - began,
+                stale_lock_removed=removed, previous_lock_pid=previous,
+                note=lock_note)
+            return self._handle
+
+    def wait_ready(self, marker, deadline, poll_interval, *, cancel=None):
+        """Poll for ``marker`` until ``deadline`` seconds elapse.
+
+        One poll runs immediately, then every ``poll_interval`` seconds. On
+        expiry the result is NOT_READY and carries the last captured line and
+        the number of polls that ran. Ready is returned only after the marker
+        was read from the child's output and the child was still running.
+        """
+        _bounded_text(marker, "marker", MAX_MARKER_BYTES)
+        if not marker:
+            raise LifecycleError("marker must not be empty")
+        deadline = _seconds(deadline, "deadline", allow_zero=False)
+        poll_interval = _seconds(poll_interval, "poll interval", allow_zero=False)
+        if cancel is not None and not callable(cancel):
+            raise LifecycleError("cancel must be callable or None")
+        with self._guard:
+            if self._child is None or self._handle is None:
+                return LaunchHandle(NO_PROCESS, None,
+                                    note="no process to observe")
+            pid = self._handle.pid
+            began = self._clock()
+            limit = began + deadline
+            polls = 0
+            while True:
+                polls += 1
+                if cancel is not None and self._cancelled(cancel):
+                    return self._record(LaunchHandle(
+                        CANCELLED, pid, elapsed=self._clock() - began,
+                        polls=polls, last_line=self._output.last_line,
+                        note="readiness wait cancelled"))
+                self._drain()
+                marker_seen = self._output.contains(marker)
+                code = _poll(self._child)
+                if marker_seen and code is None:
+                    return self._record(LaunchHandle(
+                        READY, pid, marker=marker,
+                        elapsed=self._clock() - began, polls=polls,
+                        last_line=self._output.last_line))
+                if code is not None:
+                    self._exit_code = code
+                    marker = marker if marker_seen else ""
+                    note = ("marker seen but process had already exited"
+                            if marker_seen
+                            else "process exited before the readiness marker")
+                    self._release_child()
+                    return self._record(LaunchHandle(
+                        EXITED, pid, marker=marker,
+                        elapsed=self._clock() - began, polls=polls,
+                        last_line=self._output.last_line, exit_code=code,
+                        note=note))
+                now = self._clock()
+                if now >= limit:
+                    return self._record(LaunchHandle(
+                        NOT_READY, pid, elapsed=now - began, polls=polls,
+                        last_line=self._output.last_line,
+                        note="deadline expired before the readiness marker"))
+                self._pause(min(poll_interval, max(0.0, limit - now)))
+
+    def stop(self, *, grace=2.0, kill_wait=2.0):
+        """Stop the child gracefully, then kill it if ``grace`` expires.
+
+        ALREADY_GONE is returned when no child is owned or the child had
+        already exited; it is never reported as a successful stop.
+        """
+        grace = _seconds(grace, "grace")
+        kill_wait = _seconds(kill_wait, "kill wait")
+        with self._guard:
+            began = self._clock()
+            child = self._child
+            if child is None:
+                pid = self._handle.pid if self._handle is not None else None
+                return StopResult(ALREADY_GONE, pid, elapsed=self._clock() - began,
+                                  exit_code=self._exit_code,
+                                  note="no process to stop")
+            pid = self._handle.pid if self._handle is not None else None
+            code = self._exit_code if self._exit_code is not None else _poll(child)
+            if code is not None:
+                self._exit_code = code
+                self._release_child()
+                return StopResult(ALREADY_GONE, pid, elapsed=self._clock() - began,
+                                  exit_code=code,
+                                  note="process had already exited")
+            note = ""
+            try:
+                child.terminate()
+            except Exception as exc:
+                note = "terminate failed: " + type(exc).__name__
+            code = _wait(child, grace)
+            if code is not None:
+                self._exit_code = code
+                self._release_child()
+                return StopResult(STOPPED_GRACEFUL, pid,
+                                  elapsed=self._clock() - began, exit_code=code,
+                                  exited=True, note=note)
+            try:
+                child.kill()
+            except Exception as exc:
+                note = (note + "; " if note else "") + "kill failed: " + type(exc).__name__
+            code = _wait(child, kill_wait)
+            self._exit_code = code
+            self._release_child()
+            return StopResult(STOPPED_KILLED, pid, elapsed=self._clock() - began,
+                              exit_code=code, exited=code is not None, note=note)
+
+    def _cancelled(self, cancel):
+        # A cancel callback that raises is treated as a cancellation request,
+        # so a broken predicate can never turn into an unbounded wait.
+        try:
+            return bool(cancel())
+        except Exception:
+            return True
+
+    def _drain(self):
+        for _ in range(MAX_LINES_PER_DRAIN):
+            try:
+                line = self._child.read_line()
+            except Exception:
+                return
+            if line is None:
+                return
+            self._output.feed(line)
+
+    def _record(self, handle):
+        if self._handle is not None:
+            handle = replace(handle,
+                             stale_lock_removed=self._handle.stale_lock_removed,
+                             previous_lock_pid=self._handle.previous_lock_pid)
+        self._handle = handle
+        return handle
+
+    def _release_child(self):
+        child = self._child
+        self._child = None
+        if child is not None:
+            _close_quietly(child)
 

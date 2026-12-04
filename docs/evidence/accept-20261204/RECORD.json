@@ -1,0 +1,49 @@
+{
+  "schema": "canopy.acceptance-record/1",
+  "host_sha": "4ab27a5037187a8d57c6adafb493e83b173a17bf",
+  "installed_from": [],
+  "guest": {
+    "name": "Canopy-Test-Plasma6",
+    "resolution": "1920x1080",
+    "os": "Ubuntu 26.04 LTS (Kubuntu), kernel 7.0.0-44-generic, X11 session"
+  },
+  "window_seconds": 900,
+  "gates": [
+    {
+      "name": "host_doctor",
+      "outcome": "not-run",
+      "evidence": null
+    },
+    {
+      "name": "vm_preflight",
+      "outcome": "not-run",
+      "evidence": null
+    },
+    {
+      "name": "launch",
+      "outcome": "passed",
+      "evidence": "overlay-capture.log"
+    },
+    {
+      "name": "capture",
+      "outcome": "passed",
+      "evidence": "guest-03.png"
+    },
+    {
+      "name": "bundle",
+      "outcome": "not-run",
+      "evidence": null
+    }
+  ],
+  "not_observed": [
+    "the window body with no overlay open renders nothing: the 1200x750 surface is transparent by design, so the empty body in guest-03 is not evidence of a fault",
+    "quick controls overlay: no shortcut produced it and no dock affordance was located",
+    "launcher overlay: not opened during this run",
+    "menu overlay: not opened during this run",
+    "dock tile hover, drag, keyboard focus on a tile",
+    "locked-session state and active input method",
+    "any notification row: the centre reported its empty state because no service is connected",
+    "dock badge counts: the badge view is registered as absent and no producer is wired",
+    "that the installed build matches host_sha: the guest runs ./build/canopy-classic-spike of unknown provenance, and no install step was performed in this run"
+  ]
+}

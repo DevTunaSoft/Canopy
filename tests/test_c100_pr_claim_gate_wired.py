@@ -52,7 +52,7 @@ class ClaimGateTests(unittest.TestCase):
         return {"GITHUB_EVENT_PATH": str(path)}
 
     def check(self, environ):
-        return cf.check_pr_claims(environ=environ, root=ROOT)
+        return cf.check_pr_claims(environ=environ)
 
     def invoke(self, environ):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -204,6 +204,17 @@ class ClaimGateTests(unittest.TestCase):
         result = self.check({"PR_CLAIM_CHECK_BODY_FILE": str(body)})
         self.assertEqual(result["outcome"], "SKIP")
         self.assertIn("PR_CLAIM_CHECK_PR", result["line"])
+
+    def test_body_file_without_a_head_sha_is_a_skip(self):
+        body = self.root / "body.md"
+        body.write_text("Commit tested: `%s`" % HEAD, encoding="utf-8")
+        result = self.check({
+            "PR_CLAIM_CHECK_BODY_FILE": str(body),
+            "PR_CLAIM_CHECK_PR": str(PR_NUMBER),
+        })
+        self.assertEqual(result["outcome"], "SKIP")
+        self.assertIn("PR_CLAIM_CHECK_HEAD_SHA", result["line"])
+        self.assertNotIn("FAIL", result["line"])
 
     # ---- process-level behaviour -------------------------------------
 

@@ -5,7 +5,8 @@ Besides the required files and local Markdown links, one check wires the
 read-only PR claim checker (``tools/qa/pr_claim_check.py``) to a pull request.
 The body is read from ``GITHUB_EVENT_PATH`` (the file GitHub Actions writes for
 every ``pull_request`` event), or from ``PR_CLAIM_CHECK_BODY`` /
-``PR_CLAIM_CHECK_BODY_FILE`` when a CI job supplies it directly.  A local run
+``PR_CLAIM_CHECK_BODY_FILE`` plus ``PR_CLAIM_CHECK_PR`` and
+``PR_CLAIM_CHECK_HEAD_SHA`` when a CI job supplies it directly.  A local run
 has no PR body, so that check reports SKIP instead of a silent PASS.  The
 checker's own semantics are untouched: only a claim the observed head
 contradicts (for example a commit SHA that is not the head, or a merge claim
@@ -147,20 +148,6 @@ def _valid_head(value):
     return value.lower()
 
 
-def _local_head(root):
-    import subprocess
-    try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=str(root),
-            capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise _ClaimInputError("git HEAD is unavailable (%s)"
-                               % exc.__class__.__name__) from exc
-    if completed.returncode != 0:
-        raise _ClaimInputError("git HEAD is unavailable")
-    return completed.stdout.strip()
-
-
 def _from_event(env):
     path = env.get("GITHUB_EVENT_PATH")
     if not path:
@@ -213,7 +200,7 @@ def _from_event(env):
     }
 
 
-def _from_environment(env, root):
+def _from_environment(env):
     body = env.get(CLAIM_BODY_ENV)
     if body is not None:
         if not body.strip():
@@ -233,8 +220,10 @@ def _from_environment(env, root):
     if not 1 <= number <= 10_000_000:
         raise _ClaimInputError("%s is not a pull request number"
                                % CLAIM_PR_ENV)
-    head = (env.get(CLAIM_HEAD_ENV) or env.get("GITHUB_SHA")
-            or _local_head(root))
+    head = env.get(CLAIM_HEAD_ENV)
+    if not head:
+        raise _ClaimInputError(
+            "%s is required with %s" % (CLAIM_HEAD_ENV, source))
     state = env.get(CLAIM_STATE_ENV, "OPEN")
     if state not in ("OPEN", "CLOSED", "MERGED"):
         raise _ClaimInputError("%s must be OPEN, CLOSED or MERGED"
@@ -273,7 +262,7 @@ def _observations(pull, note):
     }
 
 
-def check_pr_claims(environ=None, root=ROOT):
+def check_pr_claims(environ=None):
     """Run the read-only claim checker when a PR body is available.
 
     Returns a dict with ``outcome`` in PASS/SKIP/FAIL and the exact ``line``
@@ -281,7 +270,7 @@ def check_pr_claims(environ=None, root=ROOT):
     """
     env = os.environ if environ is None else environ
     try:
-        pull = _from_environment(env, root)
+        pull = _from_environment(env)
         if pull is None:
             pull = _from_event(env)
     except _ClaimInputError as exc:
@@ -323,7 +312,7 @@ def check_pr_claims(environ=None, root=ROOT):
 
 def main(environ=None, root=ROOT):
     issues = validate(root)
-    claim = check_pr_claims(environ=environ, root=root)
+    claim = check_pr_claims(environ=environ)
     if claim["outcome"] == "SKIP":
         print(claim["line"])
     for issue in issues:

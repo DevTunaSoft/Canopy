@@ -16,7 +16,7 @@ rust/
 ├── rust-toolchain.toml       # pinned channel: 1.100.1 (+ rustfmt, clippy)
 ├── Cargo.lock                # committed; CI runs with --locked
 ├── .gitignore
-├── canopy-core/
+├── canopy-core/              # URI gate and path jail: pure decisions
     ├── Cargo.toml            # empty [dependencies]: std only
     ├── src/
     │   ├── lib.rs            # forbid(unsafe_code), deny(missing_docs)
@@ -28,7 +28,7 @@ rust/
         ├── path_jail_contract.rs
         └── no_panic_corpus.rs          # generator-driven hostile input
 
-└── canopy-contracts/
+├── canopy-contracts/         # focus, pins and indicators: pure state machines
     ├── Cargo.toml            # empty [dependencies]: std only
     ├── src/
     │   ├── lib.rs            # forbid(unsafe_code), deny(missing_docs)
@@ -43,6 +43,15 @@ rust/
         ├── purity.rs                    # the purity claim, checked in source
         ├── support/mod.rs               # fixture parser
         └── vectors/*.tsv                # Python-produced expectations
+
+└── canopy-status/            # host status binary: bounded reads, total wire
+    ├── Cargo.toml            # empty [dependencies]: std only
+    ├── src/                  # main.rs is the CLI; lib.rs is probe()
+    │   ├── model.rs          # five states, closed reason tokens, four domains
+    │   ├── read.rs           # limit + 1, never st_size
+    │   └── selftest.rs       # the fixture tree --self-test builds
+    ├── tests/                # status_contract.rs, cli_contract.rs
+    └── README.md             # wire example, reason list, deliberate differences
 ```
 
 ## What `canopy-core` is
@@ -88,14 +97,51 @@ error. `tests/purity.rs` scans the sources for `panic!`, `.unwrap()`,
 `.expect(`, `std::fs`, `std::time` and friends, and checks the manifest has an
 empty `[dependencies]`.
 
+## What `canopy-status` is
+
+The first product-shaped binary in the lane: it reads host state and prints one
+document, and it is the read path
+`canopy_features/quick_controls/host_status_provider.py` would delegate to, not
+a replacement for it. `schema` is `canopy.quick-controls.host-status.v2`; the
+wire example, the closed reason vocabulary and the deliberate differences from
+the provider live in `canopy-status/README.md`.
+
+Three rules hold across the whole crate:
+
+* A read is bounded by the bytes it actually read. `src/read.rs` asks for
+  `limit + 1` bytes and fails only when more than `limit` arrive; `st_size` is
+  never consulted, because sysfs reports 4 KiB for a five-byte attribute.
+* Every field is total. An unknown value is `null`, never `""`, and every
+  domain carries a `state` plus a token from the closed `reason` vocabulary.
+* `truncated` is never collapsed into `absent`: when a bound is hit and no
+  reading was possible, the domain is `truncated` with `file-too-large`, not
+  `absent`. "Could not see all of it" is not "it is not there".
+
 ## Running it
 
 ```bash
 cd rust
-cargo test --locked --all-targets   # matrices, contracts, corpora, doc tests
+cargo test --locked --all-targets   # matrices, contracts, corpora, status, doc tests
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 ```
+
+The binary runs from the same workspace root:
+
+```bash
+cargo run -p canopy-status --locked                  # one JSON document
+cargo run -p canopy-status --locked -- --human       # one line per domain
+cargo run -p canopy-status --locked -- --self-test   # fixture check
+```
+
+It answers four domains in fixed order — `network`, `audio`, `power`,
+`session` — each read independently, so a missing route table downgrades
+`network` alone. `--root DIR` reads every filesystem input under `DIR` instead
+of `/`.
+`--self-test` builds a complete fixture tree under the system temp directory,
+probes it, verifies the wire invariants and deletes it; it never opens `/sys`
+or `/proc`. The tests do the same through `HostPaths::rooted`: fixtures replace
+`/sys` and `/proc`, so no test reads the host.
 
 The toolchain is pinned in `rust-toolchain.toml`; `rustup` installs it on first
 use. CI (`.github/workflows/rust.yml`) verifies the running compiler equals the

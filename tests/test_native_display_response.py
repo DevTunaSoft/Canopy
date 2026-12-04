@@ -48,7 +48,11 @@ MERGED_SHA256 = {
         # panel, and the Terminal intent goes to TerminalBackend. No display,
         # geometry, QML or approved-art byte changed and no new window is
         # created, so the display-response behavior is untouched.
-        "745f0e92b9bd3ebb6a013ac90332c45abac062c060cfd11fbbb9b919c812ae7f",
+        # Preferences store wiring (PR #863 follow-up): main.cpp gains the
+        # in-process JSON adapter, its context property and the panel's
+        # injected controller. Disjoint from the display-response path: no
+        # display contract, geometry constant, QML or approved-art byte moved.
+        "d2dd73b1456611cbcf0e633c43087812561649903905ee44820f8dea87d27efe",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -47,6 +47,12 @@ Design rules
   only the first occurrence is rendered. The first occurrence keeps its
   position, which also preserves the snapshot's newest-first ordering.
 
+* **Optional store.** The handle is optional. ``NotificationPanelModel()``
+  still renders every row the snapshot carries, marks Dismiss unavailable and
+  never hides anything; it simply keeps no decision. Passing a handle is what
+  makes a dismissal outlive the process, so a caller that has nowhere durable
+  to write can omit it instead of losing rows.
+
 * **Degraded store.** If the handle reports ``corrupt``, ``oversized``,
   ``unreadable``, ``unsupported_version`` or ``writable=False``, every row is
   still rendered, every row's Dismiss is unavailable, and the view carries one
@@ -55,6 +61,17 @@ Design rules
   An unrecognised state, a handle missing a required member or a handle that
   raises is treated the same way, with the state reported as ``error``: the
   panel degrades loudly instead of failing quietly.
+
+* **A refusal is never a disappearance.**
+  :meth:`NotificationPanelModel.dismiss` keeps no optimistic state: a
+  dismissal only hides a row once the store says it remembers it. When the
+  store names why it refused (``store_full``,
+  ``corrupt_document``, ``write_failed``, ``path_unwritable``, ...), the model
+  raises :class:`PanelDismissalRefused` with that code instead of returning a
+  bare ``False``, and the row stays visible, because silently hiding a
+  notification the user did not clear is worse than showing it again. An
+  invalid identity, an absent handle and an unnamed handle failure still
+  return ``False``.
 
 * **Bounded.** At most :data:`MAX_ROWS` (200) input rows are considered, in
   snapshot order, and at most that many are returned. Display strings are
@@ -77,7 +94,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 __all__ = [
     "IDENTITY_DOMAIN",
@@ -105,6 +122,7 @@ __all__ = [
     "STATUS_UNSUPPORTED_VERSION",
     "DismissalStoreHandle",
     "NotificationPanelModel",
+    "PanelDismissalRefused",
     "PanelModelError",
     "PanelRow",
     "PanelView",
@@ -174,6 +192,38 @@ _UNSAFE_CODES = frozenset(range(0, 32)) | {127}
 
 class PanelModelError(ValueError):
     """A constructor argument is not a valid panel-model argument."""
+
+
+class PanelDismissalRefused(PanelModelError):
+    """The store named why it refused a dismissal.
+
+    ``code`` is the store's own machine-readable code (``store_full``,
+    ``corrupt_document``, ``write_failed``, ``path_unwritable``, ...). The
+    refusal is raised rather than returned so a click that did not clear the
+    row cannot be mistaken for one that did; the row itself stays visible.
+    """
+
+    def __init__(self, code, detail=""):
+        self.code = code
+        self.detail = detail
+        super().__init__(detail or code)
+
+
+# Named codes are short lowercase tokens; anything else is treated as unnamed.
+_CODE_RE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}\Z")
+
+
+def _named_code(value):
+    """Return a store-provided failure code, or ``""`` when it is unnamed."""
+    if value is None:
+        return ""
+    try:
+        code = getattr(value, "code", "")
+    except Exception:
+        return ""
+    if type(code) is not str or _CODE_RE.fullmatch(code) is None:
+        return ""
+    return code
 
 
 class DismissalStoreHandle(Protocol):
@@ -368,16 +418,28 @@ def _snapshot_rows(snapshot):
 class NotificationPanelModel:
     """Join one host snapshot with one dismissal store, purely.
 
-    Construction performs the single ``prune`` call. :meth:`render` is
-    repeatable and stateless: a later snapshot re-reads the store, so a new
-    dismissal observed through :meth:`dismiss` disappears on the next render.
+    The store is optional: without one the model still renders every row and
+    offers no dismissal, so a caller with no durable handle loses no rows.
+    Construction performs the single ``prune`` call when a store is present.
+    :meth:`render` is repeatable and stateless: a later snapshot re-reads the
+    store, so a new dismissal observed through :meth:`dismiss` disappears on
+    the next render, and a refused one does not.
     """
 
-    def __init__(self, store, *, prune_horizon=0):
+    def __init__(self, store: Any = None, *, prune_horizon=0):
         self._store = store
         self._prune_horizon = _validate_horizon(prune_horizon)
         self._init_state = None
         self._prune_once()
+
+    @property
+    def store(self):
+        """The handle this model reads and writes, or ``None``.
+
+        It is the same object the badge should take as ``read_state``, so the
+        panel's visible rows and the dock count are answered by one store.
+        """
+        return self._store
 
     # -- construction ----------------------------------------------------
     def _prune_once(self):
@@ -456,12 +518,15 @@ class NotificationPanelModel:
 
         probe = self._probe()
         dismissed = set()
+        store = self._store
+        if probe.usable and store is None:
+            probe = _StoreProbe(STATUS_UNAVAILABLE, False)
         if probe.usable:
             try:
                 for candidate in candidates:
                     if candidate.identity is None:
                         continue
-                    if self._store.is_dismissed(candidate.identity) is True:
+                    if store.is_dismissed(candidate.identity) is True:
                         dismissed.add(candidate.identity)
             except Exception:
                 # A store that raises is not trustworthy: show everything.
@@ -497,21 +562,58 @@ class NotificationPanelModel:
             truncated=truncated)
 
     # -- dismissal -------------------------------------------------------
-    def dismiss(self, identity):
-        """Ask the store to remember one decision; never raise.
+    def visible_rows(self, snapshot):
+        """The rows the centre may draw, as :meth:`render` decides them."""
+        return self.render(snapshot).rows
 
-        ``False`` covers an invalid identity, a degraded store and a handle
-        that fails to persist. The model keeps no cache, so the next
-        :meth:`render` observes the store's own answer.
+    def _store_code(self):
+        """The handle's named failure code, or ``""`` when it names none."""
+        if self._store is None:
+            return ""
+        try:
+            code = getattr(self._store, "last_error_code", "")
+        except Exception:
+            return ""
+        if type(code) is not str or _CODE_RE.fullmatch(code) is None:
+            return ""
+        return code
+
+    def dismiss(self, identity):
+        """Ask the store to remember one decision.
+
+        ``True`` means the store confirmed it remembers this identity and the
+        next render will omit the row. ``False`` covers an invalid identity,
+        an absent handle and a handle that failed without naming a reason.
+
+        When the store names a failure code, :class:`PanelDismissalRefused` is
+        raised with that code. Nothing is hidden before the store confirms it,
+        so a refused click leaves the row visible instead of pretending the
+        notification was cleared.
         """
         if not _is_identity(identity):
             return False
         if not self._probe().usable:
+            code = self._store_code()
+            if code:
+                raise PanelDismissalRefused(
+                    code, "dismissal refused; the store reports %s" % code)
             return False
         try:
             dismiss = getattr(self._store, "dismiss", None)
             if not callable(dismiss):
                 return False
-            return dismiss(identity) is True
-        except Exception:
+            stored = dismiss(identity)
+        except Exception as exc:
+            code = _named_code(exc)
+            if code:
+                raise PanelDismissalRefused(
+                    code,
+                    "dismissal refused; the store reports %s" % code) from exc
             return False
+        if stored is True:
+            return True
+        code = self._store_code()
+        if code:
+            raise PanelDismissalRefused(
+                code, "dismissal refused; the store reports %s" % code)
+        return False

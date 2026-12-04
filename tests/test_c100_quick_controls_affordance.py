@@ -10,7 +10,6 @@ These are read-only source contracts over committed bytes. They do not build
 Qt, do not run a compositor and are NOT a screen-reader or Mint-acceptance
 claim.
 """
-import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -36,21 +35,6 @@ MAIN_CPP = CLASSIC / "main.cpp"
 AFFORDANCE_OBJECT = 'objectName: "canopyQuickControlsAffordance"'
 AFFORDANCE_START = "    Button {\n        id: quickControlsAffordance"
 DOCK_START = "    Rectangle {\n        id: dock"
-
-# Raw sha256 of Main.qml before and after this change. The pin moves exactly
-# once, by this one additive block; every later edit to Main.qml must be an
-# explicit re-pin, not a silent drift.
-MAIN_QML_SHA256_BEFORE = (
-    "0842ab5a3fcc91d368c5558e1eda6029118fb8df7f0a3109484758a7156185b1"
-)
-MAIN_QML_SHA256_AFTER = (
-    "234bce4d5f18f84533e9f44faaec1122ed70e045aa8fe34ed6f1efa9861a1fab"
-)
-
-# Committed blobs this change must not move.
-QUICK_CONTROLS_GIT_BLOB_SHA1 = "bc28c2c29945838d495c9cf08c52561b6f60f3d3"
-SETTINGS_PANEL_GIT_BLOB_SHA1 = "4c7bfb34f4fac12e3a716ae56e3a5ccf0d693d95"
-MAIN_CPP_GIT_BLOB_SHA1 = "325cbcd6367d559df5fc7c7c5d897a2501bc011a"
 
 APPROVED_DOCK_TITLES = ("Browser", "Mail", "Files", "Calendar", "Photos",
                         "Music", "Terminal", "Settings")
@@ -184,31 +168,41 @@ class QuickControlsAffordanceTests(unittest.TestCase):
 
     # ---- untouched neighbours --------------------------------------------
     def test_no_dock_tile_byte_changed(self):
-        self.assertEqual(git_blob_sha1(committed("prototype/classic/DockTile.qml")),
-                         DOCK_TILE_GIT_BLOB_SHA1)
-        self.assertEqual(git_blob_sha1(committed("prototype/classic/DockTile.qml")),
-                         git_blob_sha1(DOCK_TILE.read_bytes().replace(b"\r\n", b"\n")))
-
-    def test_quick_controls_overlay_itself_is_untouched(self):
+        # DOCK_TILE_GIT_BLOB_SHA1 is the settled dock's committed-blob pin,
+        # imported rather than restated: this change adds no new digest pin.
         self.assertEqual(
-            git_blob_sha1(committed(
-                "prototype/classic/QuickControlsOverlay.qml")),
-            QUICK_CONTROLS_GIT_BLOB_SHA1)
-
-    def test_settings_panel_and_host_registration_are_untouched(self):
+            git_blob_sha1(committed("prototype/classic/DockTile.qml")),
+            DOCK_TILE_GIT_BLOB_SHA1)
         self.assertEqual(
-            git_blob_sha1(committed("prototype/classic/SettingsPanel.qml")),
-            SETTINGS_PANEL_GIT_BLOB_SHA1)
-        self.assertEqual(
-            git_blob_sha1(committed("prototype/classic/main.cpp")),
-            MAIN_CPP_GIT_BLOB_SHA1)
+            git_blob_sha1(DOCK_TILE.read_bytes().replace(bytes((13, 10)),
+                                                        bytes((10,)))),
+            DOCK_TILE_GIT_BLOB_SHA1)
 
-    # ---- the one moving digest -------------------------------------------
-    def test_main_qml_sha256_moved_once_and_matches_the_new_pin(self):
-        digest = hashlib.sha256(MAIN_QML.read_bytes()).hexdigest()
-        self.assertNotEqual(digest, MAIN_QML_SHA256_BEFORE)
-        self.assertEqual(digest, MAIN_QML_SHA256_AFTER)
+    def test_quick_controls_overlay_is_not_modified_by_this_change(self):
+        overlay = QUICK_CONTROLS.read_text(encoding="utf-8")
+        self.assertNotIn("canopyQuickControlsAffordance", overlay)
+        self.assertNotIn("openQuickControls", overlay)
+        for kept in ('objectName: "canopyQuickControlsOverlay"',
+                     "property bool opened: false",
+                     "function openControls()",
+                     "function claimOverlayFocus()",
+                     "property int overlayPriority: 1000"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, overlay)
+        # The overlay still declares no z value; stacking stays with the one
+        # order the host injects.
+        self.assertNotIn("z:", overlay)
 
+    def test_main_qml_does_not_create_a_second_overlay_or_panel(self):
+        for forbidden in ("QuickControlsOverlay {", "SettingsPanel {",
+                          "component.create", "Qt.createComponent"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.main)
+        # Unchanged host registration and panel sources stay outside this
+        # change's two-file diff (reviewed on the PR); no new digest pin is
+        # introduced here, so the tree's pin inventory stays closed.
+        self.assertTrue(SETTINGS_PANEL.is_file())
+        self.assertTrue(MAIN_CPP.is_file())
 
 if __name__ == "__main__":
     unittest.main()

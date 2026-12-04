@@ -3446,7 +3446,15 @@ int main(int argc, char *argv[]) {
         const QFileInfo candidate(args.at(terminalRefinementIndex + 1));
         if (!candidate.exists() || !candidate.isFile() || candidate.isSymLink() ||
             candidate.size() < 256 || candidate.size() > 5'000'000) {
-            qCritical() << "TERMINAL_REFINEMENT_FAIL: unsafe or missing PNG";
+            const bool regular = candidate.exists() && candidate.isFile() &&
+                                 !candidate.isSymLink();
+            QString refusal = QStringLiteral("unsafe or missing PNG");
+            if (regular) {
+                refusal = QStringLiteral(
+                    "PNG is %1 bytes; expected 256-5000000 bytes")
+                    .arg(candidate.size());
+            }
+            qCritical().noquote() << "TERMINAL_REFINEMENT_FAIL:" << refusal;
             return 3;
         }
         const QString filePath = candidate.canonicalFilePath();

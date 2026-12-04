@@ -586,8 +586,10 @@ def verify_plan_file(path):
     try:
         menu._require_real_path_components(file_path, "unsafe plan file")
         info = file_path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PLAN_BYTES:
+        if not stat.S_ISREG(info.st_mode):
             return {"verdict": "FAIL", "reasons": ["unsafe_plan_file"]}
+        if info.st_size > MAX_PLAN_BYTES:
+            return {"verdict": "FAIL", "reasons": ["plan_file_too_large"]}
         with open(file_path, "rb") as handle:
             data = handle.read(MAX_PLAN_BYTES + 1)
         if len(data) > MAX_PLAN_BYTES:

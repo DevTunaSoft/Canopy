@@ -126,19 +126,17 @@ drives the state.
 
 | state added tonight | source | matrix lists? | owning cell | cited test | drive kind | values | reachable | not reachable (declared) |
 |---|---|---|---|---|---|---|---|---|
-| `stateReadOnly` | #1012 | no | quick-controls cell | `test_c100_quick_controls_row_semantics.py::RowSemanticsTests::test_a_row_with_a_status_reads_read_only_with_the_status_as_detail` | static (parses QML, calls the pure map) | 1 | **1** (`read-only`) | 0 |
+| `stateReadOnly` | #1012 | no | quick-controls cell | `test_c100_quick_controls_row_semantics.py::RowSemanticsTests::test_a_row_with_a_status_reads_read_only_with_the_status_as_detail` | static (parses QML, calls the pure map) | 1 (same as the row's `read-only`) | **1** (`read-only`) | 0 |
 | three-state network row | #1012 | no | quick-controls cell | same static test | static | 3 | **2** (`read-only`, `unavailable`) | **1** (`available`) |
 | settings host-status rows | #1042 | no | settings cell | `test_c100_settings_host_status_rows.py::SettingsHostStatusRowsTests::test_read_only_marker_exists_and_is_unambiguous` | static | 4 | **1** (`absent`) | **3** (`observed`, `unreadable`, `unreported`) |
 | volume detail (`· Volume N%`) | #1013 | no | quick-controls cell | `test_classic_quick_controls_state.py::RowTextAgreesWithBadgeTests::test_available_pending_and_unavailable_rows_read_one_state` | static (pure mirror) | 1 | 0 | **1** (`volume`) |
 
 The `control` row also has a `PENDING` value that #1012 does not put in its
-three-state table. It is the ninth value: `PENDING` is **not reachable** (no
-compiled path emits `no-host-observation`), so the totals are nine values,
-three reachable, six declared unreachable.
+three-state table. The four named additions are **eight distinct values**: the
+`stateReadOnly` row and the network row's `READ_ONLY` are the same value seen
+twice (named state and its place in the row). Adding `PENDING` makes nine.
 
-`stateReadOnly` and the network row's `READ_ONLY` are the same value seen twice:
-the first is the named state, the second is its place in the row. The roster
-counts it once.
+So the totals are nine values, three reachable, six declared unreachable.
 
 Summary: **3 of 9 row values are reachable** (`READ_ONLY`, `UNAVAILABLE`,
 settings `absent`); **6 are unreachable and are not counted as missing coverage**

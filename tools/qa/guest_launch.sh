@@ -18,7 +18,7 @@
 # Settings (flags with defaults; --help prints this list):
 #   --ssh-host HOST         127.0.0.1
 #   --ssh-port PORT         2223
-#   --ssh-key PATH          /home/canopy/.ssh/id_ed25519
+#   --ssh-key PATH          $HOME/.ssh/canopy_plasma6_ed25519 (host key, not a guest path)
 #   --ssh-user USER         canopy
 #   --connect-timeout SEC   5
 #   --guest-home PATH       /home/canopy
@@ -40,7 +40,7 @@ PROG=guest-launch
 
 SSH_HOST=127.0.0.1
 SSH_PORT=2223
-SSH_KEY=/home/canopy/.ssh/id_ed25519
+SSH_KEY=$HOME/.ssh/canopy_plasma6_ed25519
 SSH_USER=canopy
 CONNECT_TIMEOUT=5
 GUEST_HOME=/home/canopy

@@ -19,7 +19,7 @@ SCRIPT = ROOT / "tools" / "qa" / "guest_launch.sh"
 DEFAULTS = (
     ("--ssh-host", "SSH_HOST", "127.0.0.1"),
     ("--ssh-port", "SSH_PORT", "2223"),
-    ("--ssh-key", "SSH_KEY", "/home/canopy/.ssh/id_ed25519"),
+    ("--ssh-key", "SSH_KEY", "$HOME/.ssh/canopy_plasma6_ed25519"),
     ("--ssh-user", "SSH_USER", "canopy"),
     ("--connect-timeout", "CONNECT_TIMEOUT", "5"),
     ("--guest-home", "GUEST_HOME", "/home/canopy"),

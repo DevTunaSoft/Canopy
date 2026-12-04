@@ -51,7 +51,11 @@ MERGED_SHA256 = {
         # Single overlay order: stacking z and the injected focus rank both
         # come from classicOverlayOrder() in main.cpp. No display-response,
         # geometry, QML art or approved-dock byte changed.
-        "9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17",
+        # Refreshed by the integrator for one context property, registered
+        # after canopyNotificationSource and before the launcher catalog, so
+        # the dock reads an explicitly absent badge view rather than nothing.
+        # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
+        "d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -99,6 +99,58 @@ FocusScope {
                             adapterPresentFor(domain))
     }
 
+    // Total power row. The model exposes `power_state` (its total eight-state
+    // vocabulary) and the already-formatted `power_row`; the row text is the
+    // primary text and this mapping only chooses a bounded glyph for it. No
+    // percentage is built here: a state the model marks unobserved renders the
+    // model's presence/absence text and never a synthetic 0%.
+    function powerIconFor(state) {
+        switch (state) {
+        case "charging": return "↑"
+        case "discharging": return "↓"
+        case "full": return "■"
+        case "not-charging": return "‖"
+        case "unknown": return "?"
+        case "unrecognised": return "!"
+        case "absent": return "—"
+        case "unreadable": return "…"
+        default: return "?"
+        }
+    }
+
+    // The model's row is shown only when it is bounded printable text; the
+    // middle dot is the model's own separator. Anything else falls back to
+    // the previous token/label sentence below.
+    function boundedPowerText(value) {
+        return typeof value === "string"
+                && value.length > 0 && value.length <= 96
+                && /^[\x20-\x7e·]+$/.test(value)
+                ? value : ""
+    }
+
+    function powerSentence(view) {
+        var state = typeof view.power_state === "string" ? view.power_state : ""
+        var row = boundedPowerText(view.power_row)
+        // A missing battery is its own row, not a zero percentage and not the
+        // generic unavailable disclosure. It is shown even though the model
+        // correctly reports observed=false for it.
+        if (state === "absent")
+            return powerIconFor("absent") + " "
+                    + (row !== "" ? row : "No battery present")
+        // Every other state must be an observation. An unobserved state keeps
+        // the previous disclosure sentence, so no percentage is ever invented.
+        if (view.observed !== true)
+            return ""
+        if (row === "" && state === "unrecognised") {
+            var raw = boundedPowerText(view.power_raw_status)
+            if (raw !== "")
+                row = "Unknown battery status \"" + raw + "\""
+        }
+        if (row === "")
+            return ""
+        return powerIconFor(state) + " " + row
+    }
+
     // The row sentence and the badge are two outputs of one control state.
     // UNAVAILABLE keeps the bounded host disclosure for the reason, PENDING
     // says the host has not answered yet, and AVAILABLE reports the bounded
@@ -106,6 +158,13 @@ FocusScope {
     // "unknown" while its badge says UNAVAILABLE.
     function sentenceFor(state, domain) {
         var view = viewFor(domain)
+        if (domain === "power") {
+            // The total power row wins over the legacy token sentence,
+            // including the absent case which is unobserved by definition.
+            var power = powerSentence(view)
+            if (power !== "")
+                return power
+        }
         if (state === stateUnavailable) {
             // A trusted observation is still shown when the row's control is
             // denied: the badge names what the control may do, and the
@@ -504,18 +563,323 @@ FocusScope {
     }
 
     function openControls() {
+        if (opened)
+            return
         refreshHostStatus()
         opened = true
         selectionMessage = ""
-        quickControls.forceActiveFocus()
+        quickControls.claimOverlayFocus()
     }
     function closeControls() {
+        // Escape arrives only on the focused overlay, so a topmost this overlay
+        // takes the shared walk (menu first, then exactly one close). When a
+        // peer is closing this overlay it is not topmost: dismiss directly and
+        // never re-enter the walk, or the peer would close itself.
+        if (quickControls.topmostOverlay() === quickControls.overlayId)
+            return quickControls.closeTopmostOverlay()
+        return quickControls.dismissControls()
+    }
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissControls(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         selectionMessage = ""
+        overlayStackEvent("close", overlayId, reason)
+        quickControls.releaseOverlayFocus()
     }
     function toggleControls() {
         if (opened) closeControls()
         else openControls()
+    }
+
+    // ---- One overlay order, one focus owner ------------------------------
+    // Same rule as SettingsPanel.qml: the order is declared once, in
+    // main.cpp (classicOverlayOrder()). This overlay derives its rank from the
+    // number the host injects as overlayPriority and declares no z value and
+    // no second rank. 1000 fails closed: an unregistered copy is never
+    // topmost, so it can never swallow Escape.
+    readonly property string overlayId: "quick_controls"
+    property Item previousFocusItem: null
+    property int overlayPriority: 1000
+    readonly property int escapePrecedence: overlayPriority
+
+    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
+    signal overlayStackEvent(string action, string overlay, string target)
+
+    // One explicit stack object is shared by every Classic overlay. Any
+    // overlay may be the first to open; the carrier is discovered by
+    // objectName, never by z-order.
+    QtObject {
+        id: localOverlayFocusStack
+        property string owner: ""
+        property int priority: 1000
+        property var handlers: ({})
+        property var meta: ({})
+    }
+    readonly property QtObject focusStackCarrier: localOverlayFocusStack
+
+    function overlayHost() {
+        return Window.window ? Window.window.contentItem : null
+    }
+
+    function overlayStack() {
+        var host = overlayHost()
+        var names = ["canopyApplicationLauncher", "canopySettingsPanel",
+                     "canopyNotificationCenterOverlay", "canopyQuickControlsOverlay"]
+        for (var i = 0; i < names.length; ++i) {
+            var item = findOverlayItem(host, names[i])
+            if (item && item.focusStackCarrier)
+                return item.focusStackCarrier
+        }
+        return localOverlayFocusStack
+    }
+
+    function findOverlayItem(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = findOverlayItem(children[i], name)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function menusOwner(item) {
+        if (!item)
+            return null
+        if (typeof item.menuFor === "function")
+            return item
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i) {
+            var found = menusOwner(children[i])
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function closeShellMenus() {
+        var bar = findOverlayItem(overlayHost(), "canopyShellMenuBar")
+        var owner = menusOwner(bar)
+        if (!owner)
+            return false
+        var names = ["File", "Edit", "View", "Go", "Window", "Help"]
+        var closed = false
+        for (var i = 0; i < names.length; ++i) {
+            var menu = owner.menuFor(names[i])
+            if (menu && menu.visible) {
+                menu.close()
+                closed = true
+            }
+        }
+        return closed
+    }
+
+    function overlayItem(id) {
+        if (id === "launcher")
+            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
+        if (id === "quick_controls")
+            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (id === "settings")
+            return findOverlayItem(overlayHost(), "canopySettingsPanel")
+        if (id === "notifications")
+            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
+        return null
+    }
+
+    // The dock tile that receives focus after an overlay closes. A tile is a
+    // Button, so the handoff is visible as its focus ring, not only as a log
+    // line. Returns null when the dock is absent (fail closed to the window).
+    // True when item lives inside the dock, so the handoff can focus the tile
+    // the user came from instead of an arbitrary one.
+    function dockContains(item) {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        while (item && dock) {
+            if (item === dock)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+
+    function dockTile() {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        if (!dock)
+            return null
+        function firstTile(item) {
+            if (!item)
+                return null
+            if (item.objectName === "canopyDockTile")
+                return item
+            var children = item.children || []
+            for (var i = 0; i < children.length; ++i) {
+                var found = firstTile(children[i])
+                if (found)
+                    return found
+            }
+            return null
+        }
+        return firstTile(dock)
+    }
+
+    function collectFocusTargets(item, out) {
+        if (!item)
+            return out
+        if (item !== quickControls && item.visible === true
+                && item.enabled === true && item.activeFocusOnTab === true)
+            out.push(item)
+        var children = item.children || []
+        for (var i = 0; i < children.length; ++i)
+            collectFocusTargets(children[i], out)
+        return out
+    }
+
+    function focusTargets() {
+        return collectFocusTargets(quickControls, [])
+    }
+
+    function focusFirst() {
+        var targets = focusTargets()
+        if (targets.length > 0)
+            targets[0].forceActiveFocus()
+        else
+            quickControls.forceActiveFocus()
+    }
+
+    function claimOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            var keys = []
+            for (var key in stack.handlers)
+                keys.push(key)
+            for (var i = 0; i < keys.length; ++i) {
+                if (keys[i] !== overlayId
+                        && typeof stack.handlers[keys[i]] === "function")
+                    stack.handlers[keys[i]]()
+            }
+            delete stack.meta[overlayId]
+            stack.handlers[overlayId] = function() {
+                quickControls.dismissControls()
+            }
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.owner = overlayId
+            stack.priority = escapePrecedence
+        }
+        closeShellMenus()
+        // Capture the opener before taking focus, so the handoff has a target.
+        previousFocusItem = Window.window ? Window.window.activeFocusItem : null
+        opened = true
+        focusFirst()
+        overlayStackEvent("open", overlayId, "")
+    }
+
+    function releaseOverlayFocus() {
+        var stack = overlayStack()
+        if (stack) {
+            delete stack.handlers[overlayId]
+            delete stack.meta[overlayId]
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 1000
+            }
+        }
+        // Documented chain, one observable event per step: the overlay
+        // beneath, then the dock tile (a Button, so the step is visible),
+        // then nothing.
+        var beneath = topmostOverlay()
+        if (beneath !== "") {
+            var item = overlayItem(beneath)
+            if (item) {
+                item.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, beneath)
+                return
+            }
+        }
+        // Prefer the dock tile the user came from; otherwise the first tile.
+        if (previousFocusItem && previousFocusItem.visible === true
+                && previousFocusItem.enabled === true
+                && dockContains(previousFocusItem)) {
+            previousFocusItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+            previousFocusItem = null
+            return
+        }
+        previousFocusItem = null
+        var dock = dockTile()
+        if (dock) {
+            dock.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+        } else {
+            if (Window.window)
+                Window.window.contentItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "none")
+        }
+    }
+
+    function topmostOverlay() {
+        var best = ""
+        var bestPriority = 1000
+        var stack = overlayStack()
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        return best
+    }
+
+    function closeTopmostOverlay() {
+        // A shell menu is the topmost popup: it consumes Escape first.
+        if (closeShellMenus()) {
+            overlayStackEvent("close", "menu", "")
+            return true
+        }
+        var top = topmostOverlay()
+        if (top === "") {
+            // Nothing open: the first Escape returns focus to the dock, the
+            // next one clears it. Escape never closes the window.
+            var dock = dockTile()
+            if (dock && Window.window
+                    && Window.window.activeFocusItem !== dock) {
+                dock.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, "dock")
+                return true
+            }
+            if (dock && Window.window) {
+                Window.window.contentItem.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, "none")
+                return true
+            }
+            return false
+        }
+        if (top === overlayId) {
+            quickControls.dismissControls("topmost")
+            return true
+        }
+        var stack = overlayStack()
+        if (stack && typeof stack.handlers[top] === "function") {
+            stack.handlers[top]()
+            return true
+        }
+        // Last resort when the shared handler is missing: close this overlay
+        // rather than strand the focus stack.
+        if (quickControls.opened) {
+            quickControls.dismissControls("topmost")
+            return true
+        }
+        return false
     }
 
     visible: opened

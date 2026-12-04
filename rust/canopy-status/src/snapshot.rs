@@ -20,10 +20,14 @@
 //! stderr ([`Snapshot::diagnostics`]) because the JSON shape has no field for
 //! it and this module will not invent one.
 //!
-//! Audio is card presence only. `status_contracts.KNOWN_STATUSES["audio"]` is
-//! `{muted, unmuted, unknown}`, and neither mute state can be observed by
-//! reading kernel files, so the probe reports `unknown` with
-//! `pending=volume` — the same refusal to invent a state `#1078` recorded.
+//! Audio is the card presence plus the default sink's mixer reading.
+//! `status_contracts.KNOWN_STATUSES["audio"]` is `{muted, unmuted, unknown}`;
+//! `muted` and `unmuted` can only come from a live mixer client, which is why
+//! [`crate::volume::MixerClient`] is consulted exactly once per refresh, and
+//! only when a card exists. The row's `detail_kind`/`detail_value` are the
+//! `volume`/percentage pair the panels already render (`Muted · Volume 42%`);
+//! a mixer that did not answer publishes no percentage at all, so the row can
+//! never claim a volume it did not read.
 
 use std::path::Path;
 
@@ -31,6 +35,7 @@ use crate::model::PowerState;
 use crate::parse::{parse_card, parse_power_status, parse_route, RouteParse};
 use crate::read::{self, ListError, ReadError};
 use crate::serialize::escape;
+use crate::volume::{MixerClient, VolumeState};
 use crate::{
     HostPaths, MAX_CARDS_BYTES, MAX_DIR_ENTRIES, MAX_NET_INTERFACES, MAX_OPERSTATE_BYTES,
     MAX_POWER_DEVICES, MAX_ROUTE_BYTES, MAX_STATUS_BYTES, MAX_TYPE_BYTES,
@@ -165,10 +170,9 @@ pub enum Outcome {
     Status(Status),
     /// The read was refused; the status is `unknown`.
     Refused(Refusal),
-    /// Audio: a card exists, but mute/volume is not observable from a file.
-    PendingVolume,
-    /// Audio: the card list was read whole and names no card.
-    NoCard,
+    /// Audio: the mixer's named outcome. `muted`/`unmuted` carry a percentage;
+    /// every other token is a gap and carries none.
+    Volume(VolumeState),
     /// Power: the kernel said `Full`, which the contract cannot express.
     Full,
     /// Power: the kernel said `Not charging`, which the contract cannot express.
@@ -179,41 +183,49 @@ pub enum Outcome {
 
 impl Outcome {
     /// The `class=token` half of this domain's stderr diagnostic line.
-    pub const fn diagnostic(self) -> &'static str {
+    ///
+    /// Audio reports the mixer's own outcome token (`volume=muted`,
+    /// `volume=no-mixer`, …), which is the vocabulary `#1093` published, so a
+    /// gap is named by the same word on both implementations.
+    pub fn diagnostic(self) -> String {
         match self {
-            Outcome::Status(Status::Connected) => "status=connected",
-            Outcome::Status(Status::Disconnected) => "status=disconnected",
-            Outcome::Status(Status::Muted) => "status=muted",
-            Outcome::Status(Status::Unmuted) => "status=unmuted",
-            Outcome::Status(Status::Charging) => "status=charging",
-            Outcome::Status(Status::Discharging) => "status=discharging",
-            Outcome::Status(Status::Unknown) => "unobserved=none",
-            Outcome::Refused(Refusal::FileAbsent) => "refused=file-absent",
-            Outcome::Refused(Refusal::Truncated) => "refused=truncated",
-            Outcome::Refused(Refusal::Unreadable) => "refused=unreadable",
-            Outcome::Refused(Refusal::Unparseable) => "refused=unparseable",
-            Outcome::PendingVolume => "pending=volume",
-            Outcome::NoCard => "unobserved=no-card",
-            Outcome::Full => "unobserved=full",
-            Outcome::NotCharging => "unobserved=not-charging",
-            Outcome::KernelUnknown => "unobserved=kernel-unknown",
+            Outcome::Status(Status::Connected) => "status=connected".to_string(),
+            Outcome::Status(Status::Disconnected) => "status=disconnected".to_string(),
+            Outcome::Status(Status::Muted) => "status=muted".to_string(),
+            Outcome::Status(Status::Unmuted) => "status=unmuted".to_string(),
+            Outcome::Status(Status::Charging) => "status=charging".to_string(),
+            Outcome::Status(Status::Discharging) => "status=discharging".to_string(),
+            Outcome::Status(Status::Unknown) => "unobserved=none".to_string(),
+            Outcome::Refused(Refusal::FileAbsent) => "refused=file-absent".to_string(),
+            Outcome::Refused(Refusal::Truncated) => "refused=truncated".to_string(),
+            Outcome::Refused(Refusal::Unreadable) => "refused=unreadable".to_string(),
+            Outcome::Refused(Refusal::Unparseable) => "refused=unparseable".to_string(),
+            Outcome::Volume(state) => format!("volume={}", state.as_str()),
+            Outcome::Full => "unobserved=full".to_string(),
+            Outcome::NotCharging => "unobserved=not-charging".to_string(),
+            Outcome::KernelUnknown => "unobserved=kernel-unknown".to_string(),
         }
     }
 
     const fn status(self) -> Status {
         match self {
             Outcome::Status(status) => status,
+            Outcome::Volume(VolumeState::Muted) => Status::Muted,
+            Outcome::Volume(VolumeState::Unmuted) => Status::Unmuted,
             _ => Status::Unknown,
         }
     }
 }
 
-/// One domain row: its name, the status the contract sees, and why.
+/// One domain row: its name, the status the contract sees, why, and the one
+/// detail pair the contract allows (`volume` plus a 0..=100 percentage).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DomainReport {
     domain: &'static str,
     status: Status,
     outcome: Outcome,
+    detail_kind: Option<&'static str>,
+    detail_value: Option<u8>,
 }
 
 impl DomainReport {
@@ -222,6 +234,24 @@ impl DomainReport {
             domain,
             status: outcome.status(),
             outcome,
+            detail_kind: None,
+            detail_value: None,
+        }
+    }
+
+    /// An audio row carrying a measured volume.
+    ///
+    /// The detail fields are set only for `muted`/`unmuted`, where the mixer
+    /// actually reported a percentage; every gap leaves both `null`, so the
+    /// row degrades to the card fact instead of inventing `Volume 0%`.
+    fn audio(reading: crate::volume::VolumeReading) -> Self {
+        let outcome = Outcome::Volume(reading.state);
+        DomainReport {
+            domain: "audio",
+            status: outcome.status(),
+            outcome,
+            detail_kind: reading.detail_kind(),
+            detail_value: reading.detail_value(),
         }
     }
 
@@ -238,6 +268,16 @@ impl DomainReport {
     /// Why the row carries that status.
     pub const fn outcome(&self) -> Outcome {
         self.outcome
+    }
+
+    /// `Some("volume")` exactly when [`detail_value`](Self::detail_value) is real.
+    pub const fn detail_kind(&self) -> Option<&'static str> {
+        self.detail_kind
+    }
+
+    /// The measured percentage, or `None`.
+    pub const fn detail_value(&self) -> Option<u8> {
+        self.detail_value
     }
 }
 
@@ -284,12 +324,15 @@ impl Snapshot {
                 out.push(',');
             }
             // Sorted key order: detail_kind, detail_value, domain, observed,
-            // status, status_label. Both detail fields are literal null: this
-            // probe has no volume source, and a value no probe measured is the
-            // `#1078` defect.
+            // status, status_label. A detail is written only when a probe
+            // measured it: an unread volume is `null`, never `Volume 0%`.
             out.push('"');
             out.push_str(record.domain);
-            out.push_str("\":{\"detail_kind\":null,\"detail_value\":null,\"domain\":\"");
+            out.push_str("\":{\"detail_kind\":");
+            out.push_str(&detail_kind(record.detail_kind));
+            out.push_str(",\"detail_value\":");
+            out.push_str(&detail_value(record.detail_value));
+            out.push_str(",\"domain\":\"");
             out.push_str(record.domain);
             out.push_str("\",\"observed\":");
             out.push_str(if record.status.observed() {
@@ -321,22 +364,61 @@ impl Snapshot {
     }
 }
 
-/// Read audio, network and power once each, independently.
-pub fn probe(paths: &HostPaths) -> Snapshot {
-    Snapshot::new(probe_audio(paths), probe_network(paths), probe_power(paths))
+/// The `detail_kind` JSON value: a quoted token, or `null`.
+fn detail_kind(kind: Option<&'static str>) -> String {
+    match kind {
+        Some(kind) => format!("\"{}\"", escape(kind)),
+        None => "null".to_string(),
+    }
 }
 
-fn probe_audio(paths: &HostPaths) -> DomainReport {
+/// The `detail_value` JSON value: a bare integer, or `null`.
+fn detail_value(value: Option<u8>) -> String {
+    match value {
+        Some(value) => value.to_string(),
+        None => "null".to_string(),
+    }
+}
+
+/// Read audio, network and power once each, independently.
+///
+/// The mixer is consulted at most once, and only when a card exists. A caller
+/// that must not touch the host passes a [`MixerClient::fixture`] client; a
+/// caller on the live host passes [`MixerClient::live`].
+pub fn probe(paths: &HostPaths, mixer: &mut MixerClient) -> Snapshot {
+    Snapshot::new(
+        probe_audio(paths, mixer),
+        probe_network(paths),
+        probe_power(paths),
+    )
+}
+
+/// Read all three domains with the live `PATH` mixer.
+pub fn probe_live(paths: &HostPaths) -> Snapshot {
+    let mut mixer = MixerClient::live();
+    probe(paths, &mut mixer)
+}
+
+fn probe_audio(paths: &HostPaths, mixer: &mut MixerClient) -> DomainReport {
     match read::read_bounded(&paths.proc_asound_cards(), MAX_CARDS_BYTES) {
         Ok(text) => {
-            if text.trim().is_empty() {
-                // A real, empty card list: no sound hardware, no mute fact.
-                DomainReport::new("audio", Outcome::NoCard)
-            } else if parse_card(&text).is_some() {
-                DomainReport::new("audio", Outcome::PendingVolume)
+            let stripped = text.trim();
+            // A real, empty list or the kernel's own no-cards marker is the
+            // kernel's "no cards" answer, not a broken file. Both are
+            // `no-audio-cards`, which is the name `#1093` published.
+            if stripped.is_empty() || stripped.eq_ignore_ascii_case("--- no soundcards ---") {
+                return DomainReport::new("audio", Outcome::Volume(VolumeState::NoAudioCards));
+            }
+            if parse_card(&text).is_some() {
+                DomainReport::audio(mixer.read())
             } else {
                 DomainReport::new("audio", Outcome::Refused(Refusal::Unparseable))
             }
+        }
+        Err(ReadError::Absent) => {
+            // No kernel card list at all is still "this host has no cards",
+            // which is the same row state and the same published name.
+            DomainReport::new("audio", Outcome::Volume(VolumeState::NoAudioCards))
         }
         Err(error) => DomainReport::new("audio", Outcome::Refused(Refusal::from(error))),
     }

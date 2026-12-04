@@ -58,6 +58,13 @@ class AppSearchRankingTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual([m.name for m in first], ["Fire", "fire", "FIRE", "fire"])
         self.assertTrue(all(m.tier == EXACT for m in first))
+        # Tier, score and original index as literals: equal folded titles keep
+        # catalog order, so the last duplicate is index 4, not 3.
+        self.assertEqual(
+            [(m.name, m.tier, m.score, m.index) for m in first],
+            [("Fire", "exact", 4, 0), ("fire", "exact", 4, 1),
+             ("FIRE", "exact", 4, 2), ("fire", "exact", 4, 4)],
+        )
 
     def test_prefix_ties_are_deterministic(self):
         apps = ["Firebird", "Firefox", "Firefly"]

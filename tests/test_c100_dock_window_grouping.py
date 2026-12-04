@@ -66,6 +66,14 @@ class CoreGroupingTests(unittest.TestCase):
         first = group_windows_by_desktop_id(windows, TRUSTED)
         second = group_windows_by_desktop_id(windows, TRUSTED)
         self.assertEqual(first, second)
+        # First-seen order, one group per trusted desktop id, ids ascending
+        # within a group: the literal grouping the contract defines.
+        self.assertEqual(first.groups, (
+            WindowGroup("firefox.desktop", "Browser", (1,)),
+            WindowGroup("org.gnome.Nautilus.desktop", "Files", (2,)),
+        ))
+        self.assertEqual(first.unmapped, ())
+        self.assertEqual(first.duplicates, ())
 
 
 class MissingMappingTests(unittest.TestCase):

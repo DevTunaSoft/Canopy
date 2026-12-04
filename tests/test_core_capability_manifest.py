@@ -181,6 +181,11 @@ class SyntheticCatalogTests(unittest.TestCase):
         self.assertEqual(first, second)
         names = [p.name for p in first.problems]
         self.assertEqual(names, sorted(names))
+        # Literal findings: the missing module sorts first, then the present
+        # module without the declared callable.
+        self.assertEqual([(p.name, p.reason) for p in first.problems],
+                         [("dummy.aaa", "module file missing"),
+                          ("dummy.zzz", "callable missing")])
 
 
 class MalformedKeyTests(unittest.TestCase):

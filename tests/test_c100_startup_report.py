@@ -419,6 +419,21 @@ class RecordShapeTests(StartupReportTestCase):
         first = json.dumps(gate.build_record(str(path)), sort_keys=True)
         second = json.dumps(gate.build_record(str(path)), sort_keys=True)
         self.assertEqual(first, second)
+        # Literal record for one marker line and one deprecation warning; the
+        # log digest is recomputed here rather than read back from the record.
+        record = json.loads(first)
+        log_bytes = (MARKER + "\n" + WARN_LINE + "\n").encode("utf-8")
+        self.assertEqual(record["schema"], "canopy.startup-report")
+        self.assertEqual(record["verdict"], "warnings")
+        self.assertEqual(record["completeness"], "complete")
+        self.assertEqual(record["window_ready"]["line"], 1)
+        self.assertEqual(record["counts"]["qml_warning"], 1)
+        self.assertEqual(record["counts"]["warning_classes"],
+                         {"parameter_injection_deprecated": 1})
+        self.assertEqual(record["findings"][0]["line"], 2)
+        self.assertEqual(record["findings"][0]["kind"], "qml_warning")
+        self.assertEqual(record["source"]["sha256"],
+                         hashlib.sha256(log_bytes).hexdigest())
 
     def test_json_output_has_no_crlf_and_matches_the_record(self):
         target = self.dir / "record.json"

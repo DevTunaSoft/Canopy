@@ -212,6 +212,17 @@ class DeterminismTests(unittest.TestCase):
         first = contract.deterministic_trace(contract.classic_focus_views(), commands)
         second = contract.deterministic_trace(contract.classic_focus_views(), commands)
         self.assertEqual(first, second)
+        # The full replay, spelled out from the declared menu-bar order
+        # (File, Edit, View, Go, Window, Help) and the menu_file item names.
+        self.assertEqual(first, (
+            ("menu_bar", "File menu"),
+            ("menu_bar", "Edit menu"),
+            ("menu_bar", "View menu"),
+            ("menu_bar", "Edit menu"),
+            ("menu_file", "canopyMenuFileOpen"),
+            ("menu_file", "canopyMenuFileClose"),
+            ("menu_bar", "Edit menu"),
+        ))
         self.assertEqual(first[0], ("menu_bar", "File menu"))
         self.assertEqual(first[1], ("menu_bar", "Edit menu"))
         self.assertEqual(first[3], ("menu_bar", "Edit menu"))

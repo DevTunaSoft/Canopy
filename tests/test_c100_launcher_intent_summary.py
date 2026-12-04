@@ -140,6 +140,18 @@ class LauncherIntentSummaryTests(unittest.TestCase):
         second = summarize_launcher_intent("g", CATALOG,
                                            favorites=("org.kde.konsole.desktop",))
         self.assertEqual(first, second)
+        # Literal decision: only the GNU entry matches "g" (prefix, score 3,
+        # catalog index 3); the installed favorite is carried but not selected
+        # for a non-blank query.
+        self.assertEqual(first.to_dict(), {
+            "query": "g",
+            "matches": [{"name": "GNU Image Manipulation Program",
+                         "tier": "prefix", "score": 3, "index": 3}],
+            "favorites": ["org.kde.konsole.desktop"],
+            "selected_app_id": "org.gimp.GIMP.desktop",
+            "argv": ["gio", "launch", "--", "org.gimp.GIMP.desktop"],
+            "status": "READY",
+        })
 
     def test_title_never_becomes_an_argv_token(self):
         hostile = (("safe.desktop", "Firefox $(rm -rf /); `id`"),)

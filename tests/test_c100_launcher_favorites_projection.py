@@ -97,6 +97,19 @@ class ProjectionBasicTests(unittest.TestCase):
         b = proj.project_results("fire", CATALOG,
                                  favorites=["org.example.Firebird"])
         self.assertEqual(a.to_dict(), b.to_dict())
+        # Literal projection: both entries are prefix matches (score 2), the
+        # favorite leads, and positions are the display order.
+        self.assertEqual(a.to_dict(), {
+            "key": "fire",
+            "rows": [
+                {"app_id": "org.example.Firebird", "title": "Firebird",
+                 "score": 2, "favorite": True, "position": 0},
+                {"app_id": "org.mozilla.firefox", "title": "Firefox",
+                 "score": 2, "favorite": False, "position": 1},
+            ],
+            "favorite_count": 1,
+            "status": "READY",
+        })
 
 
 class FavoritesTests(unittest.TestCase):

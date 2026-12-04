@@ -95,6 +95,15 @@ class RealArtifactTests(unittest.TestCase):
         a = json.dumps(gate.digest_artifact(payload).as_dict(), sort_keys=True)
         b = json.dumps(gate.digest_artifact(payload).as_dict(), sort_keys=True)
         self.assertEqual(a, b)
+        # Independent canonical address: sorted-key, compact, ASCII JSON of
+        # the artifact bytes, hashed here with hashlib rather than by the gate.
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("utf-8")
+        first = json.loads(a)
+        self.assertEqual(first["status"], "VALID")
+        self.assertEqual(first["schema"], 1)
+        self.assertEqual(first["sha256"], hashlib.sha256(canonical).hexdigest())
+        self.assertEqual(first["byte_length"], len(canonical))
 
 
 class ValidatorCompositionTests(unittest.TestCase):

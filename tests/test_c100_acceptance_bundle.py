@@ -551,10 +551,25 @@ class OverallRuleTests(BundleFixture):
 
     def test_serialized_record_is_deterministic(self):
         arguments = self.standard()
-        first = bundle.serialize(bundle.assemble(**arguments))
+        record = bundle.assemble(**arguments)
+        first = bundle.serialize(record)
         second = bundle.serialize(bundle.assemble(**arguments))
         self.assertEqual(first, second)
         self.assertTrue(first.endswith(b"\n"))
+        # Literal pins from the bundle contract, not from a second call: the
+        # standard fixture is a fully present, clean bundle and the wire form
+        # is canonical ASCII JSON with a trailing newline.
+        payload = json.loads(first)
+        self.assertEqual(payload["schema"], "canopy.acceptance-bundle/1")
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(payload["tool"], "tools/qa/acceptance_bundle.py")
+        self.assertEqual(payload["verdict"], "clean")
+        self.assertEqual(payload["missing"], [])
+        self.assertEqual(
+            first,
+            (json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True,
+                        allow_nan=False) + "\n").encode("ascii"),
+        )
 
     def test_json_flag_writes_the_same_bytes_as_stdout(self):
         arguments = self.standard()

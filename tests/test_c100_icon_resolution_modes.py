@@ -26,15 +26,21 @@ shipped stem  approved pack PNG, else the      the bundled SVG for that
 alias         same artwork as the stem it      same artwork as the stem it
 ``System      aliases: the approved settings   aliases: ``settings.svg``
 Settings``    PNG
-theme name    refused: label only, with a      asked of the desktop icon
-``Dolphin``   stated reason                   theme by the row's ``Icon=``
+theme name    asked of the desktop icon        asked of the desktop icon
+``Dolphin``   theme by the row's ``Icon=``,    theme by the row's ``Icon=``
+              recorded as the host's art and
+              therefore not digest-pinned
+theme miss    label only, reason ``theme has   label only, reason
+              no such icon``                  ``theme has no such icon``
 absent name   label only                      label only
 ============  ==============================  ==========================
 
-Both modes agree on the *name* a row means. They differ in exactly one place:
-approved mode refuses host theme art, because a theme name resolves against
-whatever icon theme the rendering machine installed, so the same approved
-frame would differ between hosts and could not be pinned by a digest.
+Both modes agree on the *name* a row means, and both ask the theme for a name
+the packs do not ship. Approved mode used to refuse that branch outright so a
+frame could be reproduced from pinned bytes; it now accepts the host's art for
+*catalogue rows* and records that the art is unpinned, because a launcher that
+draws no icon for an installed application is broken. Everything the shipped
+packs supply stays pinned. The dock's eight tiles never call the resolver.
 
 ``QtDecisionTests`` evaluates the real QML component through the Qt ``qml``
 runtime (no window) and is skipped when that runtime is absent.
@@ -193,13 +199,16 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn(mapping["system settings"],
                       declared_names(self.resolver, "bundledIconNames"))
 
-    def test_refused_theme_name_is_named_and_used(self):
-        reason = declared_string(self.resolver, "approvedRefusalReason")
+    def test_approved_theme_exception_is_named_and_used(self):
+        reason = declared_string(self.resolver, "approvedThemeReason")
         self.assertTrue(reason)
-        self.assertIn("reason: approvedRefusalReason", self.resolver)
-        # The refusal is stated, not inherited from branch order: the approved
-        # early return names the shipped-art policy in the source.
-        self.assertIn("draws only artwork that ships", self.resolver)
+        self.assertIn("reason: approvedThemeReason", self.resolver)
+        # The exception is stated, not left implied: an approved frame drawing
+        # the host's icon says so, and says the art is not pinned.
+        self.assertIn("not digest-pinned", reason)
+        self.assertIn("deliberately not digest-pinned", self.resolver)
+        # The old blanket refusal is gone from the shipping path.
+        self.assertNotIn('"approved mode draws shipped art only"', self.resolver)
 
     def test_one_key_function_serves_both_modes(self):
         self.assertEqual(self.resolver.count("function artworkKey("), 1)
@@ -352,10 +361,13 @@ class QtDecisionTests(unittest.TestCase):
         self.assertIn(stem_of(self.decision("approved", "alias")[1]),
                       approved_ids())
 
-    def test_theme_name_is_refused_in_approved_mode(self):
+    def test_theme_name_is_drawn_in_approved_mode(self):
+        # The shipping mode draws the host's icon for a catalogue row rather
+        # than nothing, and says the artwork is not digest-pinned.
         kind, source, name, reason = self.decision("approved", "theme")
-        self.assertEqual((kind, source, name), ("label", "", ""))
-        self.assertEqual(reason, "approved mode draws shipped art only")
+        self.assertEqual((kind, source), ("theme", ""))
+        self.assertEqual(name, "dolphin")
+        self.assertEqual(reason, "host icon theme, not digest-pinned")
 
     def test_theme_name_is_looked_up_in_legacy_mode(self):
         kind, source, name, reason = self.decision("legacy", "theme")

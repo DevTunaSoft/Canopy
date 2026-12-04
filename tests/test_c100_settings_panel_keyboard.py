@@ -288,8 +288,13 @@ class AnnouncementTests(SettingsKeyboardSources):
         self.assertIn("var parts = [titleFor(key), rowBadgeText(key)]", name)
         self.assertIn("var sentence = rowSentence(key)", name)
         self.assertIn("parts.push(sentence)", name)
-        self.assertIn('parts.join(", ")', name)
-        # One comma-separated phrase, not three nodes joined by newlines.
+        # One separator for the whole row, and the same one the quick-controls
+        # badge uses between its word and its domain. The cross-panel gate
+        # (tests/test_c100_cross_panel_sentences.py) requires the two panels to
+        # join a row's parts identically, so the separator is the em dash and
+        # not a comma.
+        self.assertIn('parts.join(" — ")', name)
+        # One phrase, not three nodes joined by newlines.
         self.assertNotIn('"\\n"', name)
 
     def test_a_read_only_row_states_its_badge(self):

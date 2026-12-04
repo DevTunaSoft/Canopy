@@ -277,11 +277,19 @@ FocusScope {
         return "Battery present"
     }
 
+    // The probe publishes volume as ``detail_kind``/``detail_value`` for the
+    // audio domain exactly as it does for battery and interface. Quick
+    // controls already reads it; this panel must quote the same detail or the
+    // two rows disagree about one muted device ("Muted · Volume 42%" against
+    // "Muted"). The value is bounded here, never rendered raw.
     function audioStatusLabel(view) {
+        var volume = ""
+        if (view.detail_kind === "volume" && boundedPercent(view.detail_value))
+            volume = " · Volume " + view.detail_value + "%"
         if (view.status === "muted")
-            return "Muted"
+            return "Muted" + volume
         if (view.status === "unmuted")
-            return "Sound on"
+            return "Sound on" + volume
         if (view.detail_kind === "audio_card"
                 && typeof view.detail_value === "string")
             return "Sound card present · " + view.detail_value
@@ -317,6 +325,10 @@ FocusScope {
         }
     }
 
+    // The row's status line is the observation, not the badge: a read-only row
+    // already prints "Read-only" in its own badge, so repeating it here would
+    // say it twice. Quick controls keeps the badge and the sentence apart and
+    // this panel now quotes the same sentence verbatim.
     function hostStateSentence(key) {
         var reading = hostReading(key)
         if (reading.state === hostStateAbsent)
@@ -341,7 +353,7 @@ FocusScope {
         } else if (key === "session") {
             state = sessionStatusLabel(view)
         }
-        return readonlyMarker + " — " + state
+        return state
     }
 
     // One bounded read-only pass per open, exactly like the quick-controls
@@ -760,10 +772,13 @@ FocusScope {
     // ---- One announcement per row ----------------------------------------
     // A row is one announced node, not three: the domain, the badge and the
     // status sentence are composed here so a screen reader hears
-    // "Network, Read-only, Connected · eth0" from the row itself instead of
+    // "Network — Read-only — Connected · eth0" from the row itself instead of
     // having to visit the title, the badge and the disclosure separately.
     // The badge and the sentence are read from the row's own bounded view, so
-    // this adds no second state source and no second preference store.
+    // this adds no second state source and no second preference store. The
+    // ordering (title, badge, sentence) and the single em-dash separator are
+    // the shape QuickControlsOverlay.qml also uses, so one row is announced
+    // one way in both panels.
     function rowBadgeText(key) {
         var view = viewFor(key)
         // A read-only host-status row says so; a row the adapter may write is
@@ -786,7 +801,7 @@ FocusScope {
         var sentence = rowSentence(key)
         if (sentence.length > 0)
             parts.push(sentence)
-        return parts.join(", ")
+        return parts.join(" — ")
     }
 
     function claimOverlayFocus() {
@@ -1091,6 +1106,9 @@ FocusScope {
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight
+                                    // The row already announces the domain in
+                                    // its composed name.
+                                    Accessible.ignored: true
                                 }
                                 Label {
                                     id: disclosureLabel

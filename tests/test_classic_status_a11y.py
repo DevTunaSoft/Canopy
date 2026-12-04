@@ -51,23 +51,21 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "LauncherOverlay.qml":
         "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
     "QuickControlsOverlay.qml":
-        # Pin refreshed by the integrator for the eight-state power row:
-        # sentenceFor() now prefers power_row and powerIconFor() prefixes the
-        # status glyph. Visible text changes for a full, not-charging,
-        # unrecognised or absent battery; layout, colour and fonts do not.
-        # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
-        "00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1",
+        # Refreshed first for the eight-state power row, then for the
+        # cross-panel sentence reconciliation: the row now composes one
+        # accessible name (domain — badge — status sentence) and its plain text
+        # children are ignored, so the rendered text changes while layout,
+        # colour and fonts do not.
+        # Old pins: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
+        #           00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
+        "1b87d04d48bb422538b67bbaf9d6bde7dac059c031aad50f1b8929aade17dc7c",
     "SettingsPanel.qml":
-        # Recomputed on the trunk rebase: the read-only host-status rows add a
-        # status line per row, and trunk's own panel bytes are newer than this
-        # branch's base. Computed from the rebased file with this module's
-        # visual_projection(); no colour, geometry, font or object name moved.
-        "312d174eda5c22208f321a113e47d2bd44d166fb36239006f39a65478d8a39b5",
-    # Refreshed by the integrator for the model-driven centre: the panel now
-    # draws the rows its model renders, so the caption, the two empty states
-    # and the badge count come from the model rather than from an embedded JS
-    # store. Geometry, colours, fonts and the row delegate are unchanged.
-    # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
+        # Refreshed by the cross-panel sentence reconciliation: the row's
+        # status line drops the repeated "Read-only — " prefix and the sound
+        # row appends its bounded volume detail. Rendered text only; geometry,
+        # colours, fonts and the row delegate are unchanged.
+        # Old pin (merged row work): 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
+        "654c8197f322638e86c5121aca929a6b580aab064a97fac025ef71d373401e85",
     "NotificationCenter.qml":
         "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
 }

@@ -274,6 +274,19 @@ FocusScope {
         return sentenceFor(state, domain)
     }
 
+    // The row's one announcement: the domain, the badge and the status
+    // sentence, in that order, joined by one separator. SettingsPanel.qml's
+    // rowAccessibleName() composes the same three parts in the same order with
+    // the same separator, so one host row is announced one way in both panels.
+    // The row's plain text children are ignored so the composed name is read
+    // once instead of once per label; the badge keeps its own contextual name
+    // ("Read-only — Network"), which says something the row name compresses.
+    function rowAccessibleName(domain) {
+        var parts = [titleFor(domain), stateLabel(stateFor(domain)),
+                     statusFor(domain)]
+        return parts.join(" — ")
+    }
+
     // Panel-level summary of the same mapping: one sentence that explains
     // what the whole panel currently means instead of leaving four identical
     // "unknown" rows to look broken.
@@ -1031,8 +1044,12 @@ FocusScope {
                     color: "#ffffff"
                     border.width: 1
                     border.color: "#d5e1ec"
-                    Accessible.name: quickControls.titleFor(modelData)
-                            + " quick control"
+                    // One announced node per row: domain, badge and status
+                    // sentence composed once by the panel (see
+                    // rowAccessibleName). The plain text children below are
+                    // ignored so the row is announced once, not three times.
+                    Accessible.name:
+                        quickControls.rowAccessibleName(modelData)
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -1046,6 +1063,7 @@ FocusScope {
                                 color: "#273345"
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
+                                Accessible.ignored: true
                             }
                             Label {
                                 objectName: "canopyQuickState"
@@ -1073,6 +1091,9 @@ FocusScope {
                                 text: quickControls.statusFor(modelData)
                                 color: "#537da4"
                                 font.pixelSize: 12
+                                // The row already announces this sentence
+                                // inside its composed name.
+                                Accessible.ignored: true
                             }
                         }
                         Label {

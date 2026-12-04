@@ -81,6 +81,24 @@ def code_only(source: str) -> str:
                      if not line.lstrip().startswith("//"))
 
 
+MAIN_SOURCE = CLASSIC / "main.cpp"
+
+
+def host_overlay_order() -> list[str]:
+    """The one ordering, read from main.cpp, never re-declared in a test."""
+    source = code_only(MAIN_SOURCE.read_text(encoding="utf-8"))
+    match = re.search(
+        r"static\s+const\s+QStringList\s*&\s*classicOverlayOrder\(\)\s*\{(.*?)\}",
+        source, re.S)
+    if not match:
+        raise AssertionError("main.cpp has no classicOverlayOrder()")
+    block = match.group(1)
+    order = re.findall(r'QStringLiteral\("([a-z_]+)"\)', block)
+    if not order:
+        raise AssertionError("classicOverlayOrder() names no overlays")
+    return order
+
+
 def function_body(source: str, name: str) -> str:
     """Return the balanced-brace body of one QML function declaration."""
     match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
@@ -111,12 +129,31 @@ class OverlaySources(unittest.TestCase):
 
 class EscapePrecedenceTests(OverlaySources):
     def test_every_overlay_declares_its_escape_rank(self):
+        # A ranked overlay either derives escapePrecedence from the rank the
+        # host injects, or — where the file is owned elsewhere — keeps a
+        # literal that must equal the one host ordering. A literal that
+        # disagrees with main.cpp fails here instead of splitting the stack.
+        order = host_overlay_order()
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
-                found = re.findall(
+                rank = order.index(spec["id"]) + 1
+                literals = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*(\d+)",
                     self.code[name])
-                self.assertEqual(found, [str(spec["rank"])])
+                derived = re.findall(
+                    r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*overlayPriority",
+                    self.code[name])
+                if name == "SettingsPanel.qml":
+                    self.assertEqual(literals, [])
+                    self.assertEqual(len(derived), 1)
+                    self.assertIn("property int overlayPriority: 1000",
+                                  self.code[name])
+                    self.assertIn(
+                        'classicOverlayRank(QStringLiteral("settings"))',
+                        code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                else:
+                    self.assertEqual(derived, [])
+                    self.assertEqual(literals, [str(rank)])
 
     def test_every_overlay_declares_a_stable_overlay_id(self):
         for name, spec in OVERLAYS.items():
@@ -137,13 +174,16 @@ class EscapePrecedenceTests(OverlaySources):
                 self.assertEqual(positions, sorted(positions), block)
 
     def test_declared_ranks_match_the_documented_order(self):
-        ranks = {"launcher": 2, "settings": 4, "notifications": 5}
-        ranks.update(FIXED_RANKS)
-        ordered = [ranks[name] for name in ESCAPE_ORDER]
-        self.assertEqual(ordered, [1, 2, 3, 4, 5])
+        order = host_overlay_order()
+        self.assertEqual(
+            order,
+            ["menu", "launcher", "quick_controls", "settings", "notifications"])
+        ranks = [order.index(name) + 1 for name in (
+            "menu", "launcher", "quick_controls", "settings", "notifications")]
+        self.assertEqual(ranks, [1, 2, 3, 4, 5])
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
-                self.assertEqual(ranks[spec["id"]], spec["rank"])
+                self.assertEqual(order.index(spec["id"]) + 1, spec["rank"])
 
     def test_every_overlay_uses_the_documented_rank_in_its_stack(self):
         for name, spec in OVERLAYS.items():
@@ -228,18 +268,28 @@ class EscapeActionTests(OverlaySources):
                 self.assertIn("closeTopmostOverlay()", close)
 
     def test_topmost_selection_walks_the_documented_priority(self):
+        order = host_overlay_order()
         for name in OVERLAYS:
             with self.subTest(file=name):
                 top = self.body(name, "topmostOverlay")
                 self.assertIn("meta.priority < bestPriority", top)
-                self.assertIn("quick.opened === true && 3 < bestPriority", top)
+                if name == "SettingsPanel.qml":
+                    # The rank is read from the shared meta table, never
+                    # repeated as a number or as a special case.
+                    self.assertNotIn('"quick_controls"', top)
+                    self.assertNotRegex(top, r"\d+\s*<\s*bestPriority")
+                else:
+                    # These two files are owned elsewhere; their literal must
+                    # still equal the one ordering rather than drift from it.
+                    rank = order.index("quick_controls") + 1
+                    self.assertIn(
+                        "quick.opened === true && %d < bestPriority" % rank, top)
                 close = self.body(name, "closeTopmostOverlay")
                 # Menu is a Popup: it owns Escape first when anything is open.
                 menu = close.index("closeShellMenus()")
                 top_call = close.index("topmostOverlay()")
                 self.assertLess(menu, top_call)
                 self.assertIn("top === overlayId", close)
-                self.assertIn('top === "quick_controls"', close)
                 self.assertIn("stack.handlers[top]()", close)
 
     def test_escape_never_closes_the_window(self):

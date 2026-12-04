@@ -60,11 +60,13 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
         "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
-    # Refreshed with the launcher grid fix: the launcher now positions tiles
-    # from one fixed column count and the notification caption yields to the
-    # single disclosure line. No colour, font, asset or dock input changed.
+    # Refreshed by the integrator for the model-driven centre: the panel now
+    # draws the rows its model renders, so the caption, the two empty states
+    # and the badge count come from the model rather than from an embedded JS
+    # store. Geometry, colours, fonts and the row delegate are unchanged.
+    # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
     "NotificationCenter.qml":
-        "9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be",
+        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

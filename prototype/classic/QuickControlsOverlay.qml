@@ -793,7 +793,8 @@ FocusScope {
         }
         // Documented chain, one observable event per step: the overlay
         // beneath, then the dock tile (a Button, so the step is visible),
-        // then nothing.
+        // then no move at all. Focus never lands on the window root, because
+        // that is the same as landing nowhere.
         var beneath = topmostOverlay()
         if (beneath !== "") {
             var item = overlayItem(beneath)
@@ -818,8 +819,9 @@ FocusScope {
             dock.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "dock")
         } else {
-            if (Window.window)
-                Window.window.contentItem.forceActiveFocus()
+            // No dock tile to hand off to: move no focus at all and say so.
+            // The window root is not a destination; focusing it is landing
+            // focus nowhere.
             overlayStackEvent("focus", overlayId, "none")
         }
     }
@@ -858,7 +860,8 @@ FocusScope {
                 return true
             }
             if (dock && Window.window) {
-                Window.window.contentItem.forceActiveFocus()
+                // Already on the dock: the second Escape clears the handoff
+                // without moving focus onto the window root.
                 overlayStackEvent("focus", overlayId, "none")
                 return true
             }

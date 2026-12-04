@@ -4,7 +4,7 @@ Status: proposed, 2026-12-04
 
 The normative tool for this decision is `tools/qa/acceptance_record.py` at
 commit `2b5b4079` (PR #979), the head of this branch. The first committed
-record it was written for is `docs/evidence/accept-20261204/RECORD.json` at
+record written with it is `docs/evidence/accept-20261204/RECORD.json` at
 commit `22edf3c3` (PR #987). That record is not on this branch; the commit and
 path are given so every claim below can be read without depending on either PR
 being merged. Line numbers refer to the tool at `2b5b4079`.
@@ -112,11 +112,13 @@ could not test.
 (`61140767`, `3d38caf1`). The 00:51 README called it "the integration trunk
 commit this evidence is committed on top of".
 
-*What was true:* the frames gated by the record were produced by a binary the
-guest built from `c470bccfdc31b7d9d9938b652d9d63cae6abdfd4` at 00:48.
-`4ab27a50` was the trunk tip at 00:51 and was never checked out or built in
-the guest. The 00:56 README already admitted that the record "carries both
-values without reconciling them".
+*What was true:* in the 00:56 version the gated frames were produced by a
+binary the guest built from `c470bccfdc31b7d9d9938b652d9d63cae6abdfd4` at
+00:48; `4ab27a50` was the trunk tip at 00:51 and was never checked out or
+built in the guest. In the 00:51 version the gated frames came from a
+pre-existing binary whose provenance was unknown, so neither version's
+`host_sha` named an observed commit. The 00:56 README already admitted that
+the record "carries both values without reconciling them".
 
 *Rule that now prevents it:* R2. `host_sha` must equal the commit named by the
 build log or capture manifest, not the tip at write time.
@@ -301,8 +303,8 @@ After the run:
 - **Omit `not_observed` and record only what passed.** That converts every
   untested claim into an implied pass. The all-`not-run` record exists
   precisely so that a run that observed nothing can still be written down.
-- **Trust `--verify` as proof of the run.** The four versions of the 00:51
-  record all pass; three of them contain a false statement. Verification is
+- **Trust `--verify` as proof of the run.** All four versions of the 00:51
+  record pass; the first three contain a false statement. Verification is
   necessary and not sufficient.
 - **Refuse all-`not-run` records.** It would make the honest record of a
   failed attempt impossible, and the next best option — no record — is

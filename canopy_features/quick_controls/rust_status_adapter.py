@@ -47,6 +47,16 @@ the binary cannot be found or run (``binary-absent``, ``binary-not-executable``,
 ``output-too-large``) or when the document is rejected. It never invents a
 status; a caller that received ``StatusUnavailable`` keeps whatever it renders
 today.
+
+Refresh entry
+-------------
+:func:`refresh` is the caller the rest of this module was missing. One call
+serves all four domains from the installed binary when it resolves and speaks
+this schema, and from the file-by-file reader
+(:mod:`canopy_features.quick_controls.host_status_provider`) when it does not,
+with the refusal named on the result. The section at the end of this module
+states the per-refresh fork budget, the bounded backoff for a misbehaving
+binary and exactly what a user sees differently between the two sources.
 """
 from __future__ import annotations
 
@@ -82,6 +92,12 @@ __all__ = [
     "SessionStatus",
     "load_status",
     "parse_document",
+    "BACKOFF_REFRESHES",
+    "PATH_SOURCE",
+    "RUST_SOURCE",
+    "RefreshResult",
+    "clear_refresh_state",
+    "refresh",
 ]
 
 SCHEMA = "canopy.quick-controls.host-status.v2"
@@ -888,3 +904,415 @@ def resolve_binary(binary: Optional[str] = None, *,
             _RESOLUTION_STATS["misses"] += 1
             _RESOLUTION_CACHE[key] = (resolution, stamp)
     return resolution
+
+
+# ---------------------------------------------------------------------------
+# The one refresh entry
+# ---------------------------------------------------------------------------
+#
+# ``refresh()`` is the caller the rest of this module was missing: the quick
+# controls panel asks for a reading, and gets one from the installed binary when
+# that binary proves the version contract, otherwise from the file-by-file path
+# reader (``host_status_provider.probe``). It is deliberately a *single* entry
+# point -- one call, four domains, one decision about which source served them.
+# Mixing sources inside one refresh is impossible by construction, which is what
+# keeps a row from claiming a fact the other source contradicts in the same
+# paint.
+#
+# Cost
+# ----
+# A refresh performs exactly one document launch (``--json``). No domain, row,
+# detail or note triggers another process: the four views are projected from the
+# one document that was read. On top of that, a *cold* resolution costs one
+# ``--version`` launch; the resolution cache in :func:`resolve_binary` keeps that
+# to once per binary identity, so N refreshes of an installed binary cost N + 1
+# launches in total, and the steady state is one fork per refresh. A refresh
+# that falls back because no binary is installed forks nothing at all after the
+# first refusal is cached.
+#
+# Degradation
+# -----------
+# Every refusal keeps its own name. ``refresh().reason`` is ``"ok"`` only when
+# the Rust document served the refresh; otherwise it is the exact adapter or
+# rejection code (``binary-absent``, ``binary-schema-mismatch``,
+# ``binary-timeout``, ``wrong-schema``, ``bad-json``, ...) and ``detail`` is the
+# refusal's detail. The fallback is a *reported* degradation, never a silent
+# one: a caller can log, count or display the reason, and the four rows still
+# render.
+#
+# A binary that misbehaves is not re-probed on every refresh. A refused schema
+# (either the ``--version`` contract or the document itself), an unparseable
+# version or a timeout arms a bounded backoff: the next ``BACKOFF_REFRESHES``
+# refreshes serve the fallback immediately, without a fork, and the refresh
+# after that tries the binary again. The backoff is keyed on the candidate's
+# identity, so replacing the file (an upgrade) retries at once instead of
+# waiting out a window that described a different binary. A timeout is included
+# because retrying a hung binary every refresh would spend the whole timeout
+# budget on every paint; the bounded retry still recovers when the stall clears.
+#
+# What the user sees
+# ------------------
+# Both sources render through the same shell keys, so a row looks the same when
+# it is served by either: same ``status`` token, same ``status_label``, same
+# ``detail_kind``/``detail_value`` and the same denied ``control``/``settings``
+# decisions. The differences that remain are the ones a user can actually
+# notice:
+#
+# * on the Rust path the four readings come from one process reading the host
+#   once, so a battery percentage and a route cannot be a second apart; on the
+#   fallback they are four independent file reads;
+# * the fallback has no ``truncated`` state (its reader refuses an oversized
+#   file as ``file-too-large``/``value-too-long``), which maps to the Rust
+#   ``truncated`` state, so the two agree that such a domain is unobserved even
+#   though their reason tokens differ;
+# * ``session_type`` is never empty in the fallback (it says ``unspecified``)
+#   while the Rust document can carry ``None``; both render the same row, but
+#   only the extra ``session_type`` key distinguishes them.
+#
+# The two sources *can* disagree about a value: they are separate readers of a
+# host that changes, and they map a few edge cases differently (an ALSA card
+# name the Rust parser rejects but the Python one accepts, or a route flag
+# change between the two reads). When they disagree the user sees whichever
+# source won this refresh -- never a blend -- and ``RefreshResult.source`` plus
+# ``.reason`` say which one it was, so a disagreement is attributable rather
+# than mysterious.
+
+RUST_SOURCE = "rust"
+PATH_SOURCE = "path"
+
+# How many refreshes serve the fallback without touching a refused binary
+# before one refresh is allowed to try it again. Five is short enough that a
+# corrected install is picked up within seconds of normal panel use and long
+# enough that a permanently wrong binary costs one probe per six refreshes
+# instead of one per refresh.
+BACKOFF_REFRESHES = 5
+
+# Refusals that describe *this installed file* rather than a transient launch
+# problem, plus the timeout whose retry would otherwise be paid on every paint.
+_BACKOFF_CODES = frozenset({
+    BINARY_SCHEMA_MISMATCH,
+    BINARY_VERSION_UNPARSEABLE,
+    WRONG_SCHEMA,
+    BINARY_TIMEOUT,
+})
+
+_BACKOFF = {}
+_BACKOFF_LOCK = threading.Lock()
+
+
+@dataclass(frozen=True)
+class RefreshResult:
+    """One refresh: which source served it, why, and the four shell views.
+
+    ``document`` is the validated Rust document when the binary served the
+    refresh and ``None`` otherwise; ``fallback`` is the path reader's immutable
+    snapshot in the other case. ``views`` is always the four-domain mapping the
+    compiled shell consumes, built from exactly one of the two sources.
+    ``backoff_remaining`` is non-zero only while a refused binary is being
+    skipped, and names how many more refreshes will skip it.
+    """
+
+    source: str
+    reason: str
+    views: dict
+    detail: str = ""
+    binary: Optional[str] = None
+    version: Optional[str] = None
+    document: Optional[RustStatusDocument] = None
+    fallback: Optional[object] = None
+    backoff_remaining: int = 0
+
+    @property
+    def fell_back(self) -> bool:
+        return self.source != RUST_SOURCE
+
+    def view(self, domain: str) -> dict:
+        return self.views.get(domain, _invalid_domain_view())
+
+    def as_consumer_mapping(self) -> dict:
+        return dict(self.views)
+
+
+@dataclass(frozen=True)
+class _Backoff:
+    remaining: int
+    code: str
+    detail: str
+
+
+def _bounded_probe(timeout: float):
+    """A ``--version`` probe bounded by the refresh timeout, not a default."""
+
+    def probe(binary):
+        completed = subprocess.run(
+            [binary, "--version"], stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+        if completed.returncode != 0:
+            raise _BinaryProblem(BINARY_VERSION_FAILED,
+                                 "exit status %d" % completed.returncode)
+        return completed.stdout
+
+    return probe
+
+
+def _refresh_key(binary, which):
+    """Identity of the candidate this refresh would probe.
+
+    The path and environment strings alone would keep a backoff armed after the
+    file was replaced; the identity of the file on disk ends it at once, so an
+    upgrade is retried on the next refresh instead of after the window.
+    """
+    env_binary = os.environ.get(BINARY_ENV) or None
+    path_env = os.environ.get("PATH") or ""
+    if binary is not None:
+        candidate = binary
+    elif env_binary is not None:
+        candidate = env_binary
+    else:
+        lookup = shutil.which if which is None else which
+        candidate = lookup(BINARY_NAME)
+    return (binary, env_binary, path_env, which, _identity(candidate))
+
+
+def _arm_backoff(key, code, detail):
+    with _BACKOFF_LOCK:
+        _BACKOFF[key] = _Backoff(BACKOFF_REFRESHES, code, detail)
+    return BACKOFF_REFRESHES
+
+
+def _disarm_backoff(key):
+    with _BACKOFF_LOCK:
+        _BACKOFF.pop(key, None)
+
+
+def _take_backoff(key):
+    """Spend one skipped refresh, or return ``None`` when the binary is due.
+
+    When the last skip is spent the stored refusal is cleared and the
+    resolution cache is dropped, so the next refresh performs one real probe
+    instead of reading back the refusal it cached the first time.
+    """
+    with _BACKOFF_LOCK:
+        entry = _BACKOFF.get(key)
+        if entry is None:
+            return None
+        left = entry.remaining - 1
+        if left > 0:
+            _BACKOFF[key] = _Backoff(left, entry.code, entry.detail)
+        else:
+            _BACKOFF.pop(key, None)
+    if left == 0:
+        clear_resolution_cache()
+    detail = entry.detail
+    if left:
+        detail = "%s; %d refresh(es) left before retry" % (detail or entry.code,
+                                                           left)
+    else:
+        detail = "%s; retrying next refresh" % (detail or entry.code)
+    return _Backoff(left, entry.code, detail)
+
+
+def clear_refresh_state():
+    """Forget every backoff window (used by tests and after an upgrade)."""
+    with _BACKOFF_LOCK:
+        _BACKOFF.clear()
+
+
+# The path reader's closed reason vocabulary mapped onto the Rust document's
+# state names. ``value-too-long`` is the v1 reader's refusal to present a
+# truncated value; the Rust document calls that same condition ``truncated``.
+_PATH_STATES = {
+    "file-absent": ABSENT,
+    "no-audio-cards": ABSENT,
+    "no-battery": ABSENT,
+    "session-unset": ABSENT,
+    "file-unreadable": UNREADABLE,
+    "not-regular-file": UNREADABLE,
+    "no-default-sink": UNREADABLE,
+    "no-lock-signal": UNREADABLE,
+    "seat-unset": UNREADABLE,
+    "malformed-content": UNRECOGNISED,
+    "out-of-range": UNRECOGNISED,
+    "file-too-large": TRUNCATED,
+    "value-too-long": TRUNCATED,
+}
+
+_EMPTY_EXTRA = {
+    "network": {"connected": None, "interface": None, "signal": None},
+    "audio": {"card_index": None, "card_name": None, "default_sink": None},
+    "power": {"power_status": None, "power_detail": None, "percent": None,
+              "device": None},
+    "session": {"session_type": None, "seat": None, "desktop": None,
+                "locked": None},
+}
+
+
+def _path_status_detail(domain: str, value) -> tuple:
+    """The same status/detail decision :meth:`RustStatusDocument.view` makes."""
+    if domain == "network":
+        if value.connected is True:
+            if value.interface:
+                return "connected", "interface", value.interface
+            return "connected", "", None
+        return "disconnected", "", None
+    if domain == "audio":
+        if value.card_name:
+            return "unknown", "audio_card", value.card_name
+        return "unknown", "", None
+    if domain == "power":
+        status = POWER_CONSUMER_STATUS.get(value.status, "unknown")
+        if value.percent is not None:
+            return status, "battery", value.percent
+        return status, "", None
+    status = "locked" if value.locked is True else "active"
+    if value.desktop:
+        return status, "desktop", value.desktop
+    if value.session_type:
+        return status, "session_type", value.session_type
+    return status, "", None
+
+
+def _path_extra(domain: str, value) -> dict:
+    if value is None:
+        return dict(_EMPTY_EXTRA[domain])
+    if domain == "network":
+        return {"connected": value.connected,
+                "interface": value.interface or None,
+                "signal": value.signal}
+    if domain == "audio":
+        return {"card_index": value.card_index, "card_name": value.card_name,
+                "default_sink": value.default_sink}
+    if domain == "power":
+        return {"power_status": value.status, "power_detail": value.detail,
+                "percent": value.percent, "device": value.device}
+    return {"session_type": value.session_type,
+            "seat": value.seat or None,
+            "desktop": value.desktop or None,
+            "locked": value.locked}
+
+
+def _path_view(reading) -> dict:
+    """Project one path-reader reading into the shell's consumer mapping.
+
+    The ten keys ``trustedView`` checks are produced exactly as the compiled
+    backend produces them, so a row does not change shape when the Rust path is
+    unavailable. ``state`` is the Rust document's vocabulary so the two sources
+    are comparable; the fallback's own ``reason`` token is kept verbatim.
+    """
+    domain = reading.domain
+    privileged = domain in ("power", "session")
+    result = {
+        "domain": domain,
+        "availability": "UNAVAILABLE",
+        "control": _decision(
+            False,
+            "privileged-host-change" if privileged else "no-host-interface"),
+        "settings": _decision(False, "bridge-disabled"),
+        "notes": list(reading.notes),
+    }
+    if reading.available:
+        status, detail_kind, detail_value = _path_status_detail(
+            domain, reading.value)
+        result.update({
+            "status": status,
+            "status_label": LABELS.get(status, LABELS["unknown"]),
+            "source": "host-status",
+            "observed": True,
+            "detail_kind": detail_kind,
+            "detail_value": detail_value,
+            "state": PRESENT,
+            "reason": "ok",
+        })
+        result.update(_path_extra(domain, reading.value))
+        return result
+    result.update({
+        "status": "unknown",
+        "status_label": LABELS["unknown"],
+        "source": "none",
+        "observed": False,
+        "detail_kind": "",
+        "detail_value": None,
+        "state": _PATH_STATES.get(reading.reason, UNRECOGNISED),
+        "reason": reading.reason,
+    })
+    result.update(_path_extra(domain, None))
+    return result
+
+
+def _read_paths(environ, paths):
+    """One bounded pass of the file-by-file reader, plus its four views."""
+    from canopy_features.quick_controls import host_status_provider as provider
+
+    if environ is None:
+        environ = os.environ
+    snapshot = provider.probe(environ=environ, paths=paths)
+    views = {domain: _path_view(getattr(snapshot, domain))
+             for domain in DOMAINS}
+    return snapshot, views
+
+
+def _fallback(reason, detail, environ, paths, *, backoff_remaining=0):
+    snapshot, views = _read_paths(environ, paths)
+    return RefreshResult(
+        source=PATH_SOURCE, reason=reason, detail=detail, views=views,
+        fallback=snapshot, backoff_remaining=backoff_remaining)
+
+
+def refresh(binary: Optional[str] = None, *, timeout: float = DEFAULT_TIMEOUT,
+            environ=None, paths=None,
+            probe: Optional[Callable[[str], bytes]] = None,
+            which: Optional[Callable[[str], Optional[str]]] = None,
+            runner: Optional[Callable[[list, float], bytes]] = None
+            ) -> RefreshResult:
+    """Serve one refresh from the Rust binary, or from the path reader.
+
+    The binary is resolved in the documented order (``binary`` argument,
+    ``CANOPY_STATUS_BIN``, ``PATH``) and must answer ``--version`` with this
+    module's wire schema. When it does, its single ``--json`` document supplies
+    all four domains and :attr:`RefreshResult.document` holds it; when it does
+    not, the file-by-file reader supplies all four domains and the refusal is
+    recorded in :attr:`RefreshResult.reason`/``.detail`` rather than swallowed.
+
+    ``timeout`` bounds both launches (the ``--version`` probe and the document
+    read), so a hung binary costs at most that long and then degrades to the
+    fallback with ``binary-timeout``. ``environ`` is the mapping handed to the
+    path reader (``os.environ`` by default, the same source the compiled panel
+    reads); ``paths`` is a ``HostPaths`` fixture for tests. ``probe``, ``which``
+    and ``runner`` are injection seams for those same two launches.
+
+    A refused schema, an unparseable version or a timeout arms
+    :data:`BACKOFF_REFRESHES` skipped refreshes; see the module section above
+    for the cost, degradation and user-visible consequences.
+    """
+    key = _refresh_key(binary, which)
+    skipped = _take_backoff(key)
+    if skipped is not None:
+        return _fallback(skipped.code, skipped.detail, environ, paths,
+                         backoff_remaining=skipped.remaining)
+
+    resolution = resolve_binary(
+        binary, probe=_bounded_probe(timeout) if probe is None else probe,
+        which=which)
+    if resolution.binary is None:
+        reason = resolution.reason or BINARY_ABSENT
+        remaining = 0
+        if reason in _BACKOFF_CODES:
+            remaining = _arm_backoff(key, reason, resolution.detail)
+        return _fallback(reason, resolution.detail, environ, paths,
+                         backoff_remaining=remaining)
+
+    status = load_status(resolution.binary, runner=runner, probe=None,
+                         timeout=timeout)
+    if isinstance(status, RustStatusDocument):
+        _disarm_backoff(key)
+        return RefreshResult(
+            source=RUST_SOURCE, reason="ok", views=status.as_consumer_mapping(),
+            binary=resolution.binary, version=resolution.version,
+            document=status)
+    reason = getattr(status, "code", BINARY_FAILED)
+    detail = getattr(status, "detail", "")
+    remaining = 0
+    if reason in _BACKOFF_CODES:
+        remaining = _arm_backoff(key, reason, detail)
+    return _fallback(reason, detail, environ, paths,
+                     backoff_remaining=remaining)

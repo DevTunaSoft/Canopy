@@ -55,10 +55,19 @@ import json
 import os
 import shutil
 import subprocess
-from typing import Callable, NoReturn, Optional
+import threading
+from typing import Any, Callable, NoReturn, Optional
 
 __all__ = [
     "BINARY_ABSENT",
+    "BINARY_SCHEMA_MISMATCH",
+    "BINARY_VERSION_FAILED",
+    "BINARY_VERSION_UNPARSEABLE",
+    "BinaryResolution",
+    "RESOLUTION_ORDER",
+    "clear_resolution_cache",
+    "resolution_cache_stats",
+    "resolve_binary",
     "DOMAINS",
     "POWER_STATUSES",
     "REASONS",
@@ -177,6 +186,23 @@ OUTPUT_TOO_LARGE = "output-too-large"
 
 BINARY_NAME = "canopy-status"
 BINARY_ENV = "CANOPY_STATUS_BIN"
+
+# Resolution refusals. ``binary-absent``/``binary-not-executable`` already
+# exist for the document read; these name the version-contract checks so an
+# operator can tell "not installed" from "installed, but not the binary this
+# adapter speaks to".
+BINARY_VERSION_FAILED = "binary-version-failed"
+BINARY_VERSION_UNPARSEABLE = "binary-version-unparseable"
+BINARY_SCHEMA_MISMATCH = "binary-schema-mismatch"
+
+# The order documented in rust/canopy-status/README.md. A source is consulted
+# only when every earlier source is absent; a candidate that exists but fails
+# the version contract is refused, never silently replaced by a later source.
+RESOLUTION_ORDER = ("argument", "environment", "path")
+VERSION_PACKAGE = "canopy-status"
+VERSION_SCHEMA_PREFIX = "wire-schema "
+# Sentinel: the default subprocess probe. ``None`` explicitly means "no probe".
+_DEFAULT_PROBE: Any = object()
 MAX_FIELD_BYTES = 256
 MAX_NOTES = 4
 MAX_OUTPUT_BYTES = 64 * 1024
@@ -605,6 +631,24 @@ class _BinaryProblem(Exception):
         self.detail = detail
 
 
+@dataclass(frozen=True)
+class BinaryResolution:
+    """One resolution attempt, accepted or refused, with its source named.
+
+    ``binary`` is set only when the candidate exists, is executable and
+    answered ``--version`` with this module's wire schema. ``source`` is one of
+    :data:`RESOLUTION_ORDER`, or ``"none"`` when no source held a candidate at
+    all. ``reason`` is the named refusal code; ``detail`` never carries a
+    reading.
+    """
+
+    binary: Optional[str]
+    source: str
+    reason: Optional[str] = None
+    detail: str = ""
+    version: Optional[str] = None
+
+
 def _run_binary(argv, timeout: float) -> bytes:
     completed = subprocess.run(
         argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -617,20 +661,33 @@ def _run_binary(argv, timeout: float) -> bytes:
 
 def load_status(binary: Optional[str] = None, *,
                 runner: Optional[Callable[[list, float], bytes]] = None,
+                probe: Optional[Callable[[str], bytes]] = _DEFAULT_PROBE,
                 timeout: float = DEFAULT_TIMEOUT,
                 max_output_bytes: int = MAX_OUTPUT_BYTES):
     """Load the document from the binary, or report a named unavailability.
 
     ``binary`` is an injection point for tests and packagers. When it is
-    omitted, ``CANOPY_STATUS_BIN`` is consulted and then ``PATH``. A missing
-    binary is ``StatusUnavailable(BINARY_ABSENT)``, never a fabricated status.
-    A rejected document becomes ``StatusUnavailable(<rejection code>)`` so the
-    shell keeps whatever it renders today.
+    omitted, ``CANOPY_STATUS_BIN`` is consulted and then ``PATH`` (see
+    :func:`resolve_binary`). A candidate is accepted only when the same
+    executable answers ``--version`` with ``canopy-status <version>`` and
+    ``wire-schema canopy.quick-controls.host-status.v2``; a binary that answers
+    otherwise is refused with a named code and is not replaced by a later
+    source. A missing binary is ``StatusUnavailable(BINARY_ABSENT)``, never a
+    fabricated status. A rejected document becomes
+    ``StatusUnavailable(<rejection code>)`` so the shell keeps whatever it
+    renders today.
+
+    ``runner`` overrides the ``--json`` launch. Because that seam owns process
+    launch for a test or packager fixture, supplying it also suppresses the
+    ``--version`` probe; a caller that keeps the real launch channel gets the
+    contract check. ``probe`` replaces only the ``--version`` probe.
     """
-    if binary is None:
-        binary = os.environ.get(BINARY_ENV) or shutil.which(BINARY_NAME)
-    if not binary:
-        return StatusUnavailable(BINARY_ABSENT, "canopy-status not found")
+    resolution = resolve_binary(
+        binary, probe=None if runner is not None else probe)
+    if resolution.binary is None:
+        return StatusUnavailable(resolution.reason or BINARY_ABSENT,
+                                 resolution.detail)
+    binary = resolution.binary
     if not os.path.isfile(binary):
         return StatusUnavailable(BINARY_ABSENT, binary)
     if not os.access(binary, os.X_OK):
@@ -653,3 +710,181 @@ def load_status(binary: Optional[str] = None, *,
         return parse_document(payload)
     except RustStatusRejected as exc:
         return StatusUnavailable(exc.code, exc.detail)
+
+
+def _identity(path):
+    """Identity of one file, or ``None`` when it is not there.
+
+    A cached resolution is reused only while this marker is unchanged, so a
+    replaced binary at the same path is probed again instead of trusted.
+    """
+    if not path:
+        return None
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+
+
+def _path_stamp(path_env):
+    """Filesystem fingerprint of every ``PATH`` entry; no process is spawned.
+
+    An install or an uninstall inside a directory that is already on ``PATH``
+    changes this fingerprint even though the ``PATH`` string did not move, so
+    the cached decision cannot outlive the file it described.
+    """
+    marks = []
+    for entry in path_env.split(os.pathsep):
+        if not entry:
+            continue
+        candidate = os.path.join(entry, BINARY_NAME)
+        marks.append((entry, _identity(candidate)))
+        if os.name == "nt":
+            marks.append((entry, _identity(candidate + ".exe")))
+    return tuple(marks)
+
+
+def _version_probe(binary: str) -> bytes:
+    """Run ``--version`` and return its stdout; a non-zero exit is named."""
+    completed = subprocess.run(
+        [binary, "--version"], stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, timeout=DEFAULT_TIMEOUT, check=False)
+    if completed.returncode != 0:
+        raise _BinaryProblem(BINARY_VERSION_FAILED,
+                             "exit status %d" % completed.returncode)
+    return completed.stdout
+
+
+def _key_value(line, key):
+    """Return the single token after ``key``, or ``None`` for any other shape."""
+    prefix = key + " "
+    if not line.startswith(prefix):
+        return None
+    value = line[len(prefix):]
+    if not value or any(char.isspace() for char in value):
+        return None
+    return value
+
+
+def _version_contract(candidate, source, payload):
+    """Accept exactly the two-line contract, or refuse it by name."""
+    def refuse(reason, detail):
+        return BinaryResolution(None, source, reason, detail or candidate)
+
+    if type(payload) is not bytes:
+        return refuse(BINARY_VERSION_UNPARSEABLE, "not bytes")
+    try:
+        text = payload.decode("ascii")
+    except UnicodeDecodeError:
+        return refuse(BINARY_VERSION_UNPARSEABLE, "not ascii")
+    lines = text.splitlines()
+    if len(lines) != 2:
+        return refuse(BINARY_VERSION_UNPARSEABLE,
+                      "%d lines" % len(lines))
+    version = _key_value(lines[0], VERSION_PACKAGE)
+    schema = _key_value(lines[1], "wire-schema")
+    if version is None or schema is None:
+        return refuse(BINARY_VERSION_UNPARSEABLE, "not key value")
+    if schema != SCHEMA:
+        # A binary of another schema is documented proof of a mismatch, not a
+        # missing binary, so it keeps its own code and is never substituted.
+        return BinaryResolution(None, source, BINARY_SCHEMA_MISMATCH, schema)
+    return BinaryResolution(candidate, source, None, "", version)
+
+
+def _gate(candidate, source, probe):
+    """Accept one candidate only when it is executable and speaks the schema."""
+    if not candidate:
+        return BinaryResolution(None, source, BINARY_ABSENT,
+                                "canopy-status not found")
+    if not os.path.isfile(candidate):
+        return BinaryResolution(None, source, BINARY_ABSENT, candidate)
+    if not os.access(candidate, os.X_OK):
+        return BinaryResolution(None, source, BINARY_NOT_EXECUTABLE, candidate)
+    if probe is None:
+        return BinaryResolution(candidate, source)
+    try:
+        payload = probe(candidate)
+    except _BinaryProblem as exc:
+        return BinaryResolution(None, source, exc.code,
+                                exc.detail or candidate)
+    except subprocess.TimeoutExpired:
+        return BinaryResolution(None, source, BINARY_TIMEOUT, candidate)
+    except OSError as exc:
+        return BinaryResolution(None, source, BINARY_UNLAUNCHABLE, str(exc))
+    return _version_contract(candidate, source, payload)
+
+
+_RESOLUTION_CACHE = {}
+_RESOLUTION_LOCK = threading.Lock()
+_RESOLUTION_STATS = {"hits": 0, "misses": 0}
+
+
+def clear_resolution_cache():
+    """Forget every cached decision (used by tests and after an upgrade)."""
+    with _RESOLUTION_LOCK:
+        _RESOLUTION_CACHE.clear()
+        _RESOLUTION_STATS["hits"] = 0
+        _RESOLUTION_STATS["misses"] = 0
+
+
+def resolution_cache_stats():
+    """Return a copy of the hit/miss counters; a hit forks nothing."""
+    with _RESOLUTION_LOCK:
+        stats = dict(_RESOLUTION_STATS)
+        stats["entries"] = len(_RESOLUTION_CACHE)
+    return stats
+
+
+def resolve_binary(binary: Optional[str] = None, *,
+                   probe: Optional[Callable[[str], bytes]] = _DEFAULT_PROBE,
+                   which: Optional[Callable[[str], Optional[str]]] = None
+                   ) -> BinaryResolution:
+    """Resolve the status binary in the documented order and prove its schema.
+
+    Order (``RESOLUTION_ORDER``): the ``binary`` argument, then
+    ``CANOPY_STATUS_BIN``, then ``PATH`` through ``shutil.which``. The first
+    source that holds anything decides: a candidate that exists but answers
+    ``--version`` with another package, another wire schema or an unparseable
+    shape is refused with that named code, and a later source is not consulted,
+    so a wrong binary is never silently replaced. Only a source that is empty
+    falls through to the next one.
+
+    ``probe`` runs ``--version`` for one candidate; the default runs the real
+    executable. ``None`` means the caller owns process launch (a test runner
+    seam) and the contract is not checked; such a decision is never cached.
+
+    Decisions are cached per (argument, environment value, ``PATH``, lookup
+    callable) and invalidated when the argument/environment file identity or
+    any ``PATH`` candidate's identity changes, so a refresh that renders many
+    rows forks ``--version`` once per binary, not once per row.
+    """
+    requested = binary
+    if binary is None:
+        binary = os.environ.get(BINARY_ENV) or None
+        if binary is not None:
+            source = "environment"
+        else:
+            binary = (shutil.which(BINARY_NAME) if which is None
+                      else which(BINARY_NAME))
+            source = "path"
+    else:
+        source = "argument"
+    env_binary = os.environ.get(BINARY_ENV) or None
+    path_env = os.environ.get("PATH") or ""
+    key = (requested, env_binary, path_env, which)
+    stamp = (_identity(requested), _identity(env_binary),
+             _path_stamp(path_env))
+    with _RESOLUTION_LOCK:
+        cached = _RESOLUTION_CACHE.get(key)
+        if cached is not None and cached[1] == stamp:
+            _RESOLUTION_STATS["hits"] += 1
+            return cached[0]
+    effective = _version_probe if probe is _DEFAULT_PROBE else probe
+    resolution = _gate(binary, source, effective)
+    if probe is not None:
+        with _RESOLUTION_LOCK:
+            _RESOLUTION_STATS["misses"] += 1
+            _RESOLUTION_CACHE[key] = (resolution, stamp)
+    return resolution

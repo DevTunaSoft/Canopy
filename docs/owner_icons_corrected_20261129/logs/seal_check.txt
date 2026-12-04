@@ -1,0 +1,26 @@
+evidence/app.pid: OK
+evidence/capture.log: OK
+evidence/dock_crops/dock_zoom_1200x750.png: OK
+evidence/dock_crops/dock_zoom_1920x1080.png: OK
+evidence/dock_crops/dock_zoom_760x500.png: OK
+evidence/runtime.log: OK
+evidence/screenshots/canopy_owner_icons_1200x750.png: OK
+evidence/screenshots/canopy_owner_icons_1920x1080.png: OK
+evidence/screenshots/canopy_owner_icons_760x500.png: OK
+evidence/verification.json: OK
+evidence/window_geometry.txt: OK
+final_git_head.txt: OK
+final_configure.log: OK
+final_build.log: OK
+final_build/canopy-classic-spike: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/manifest.json: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Browser.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Calendar.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Files.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Mail.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Music.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Photos.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Settings.png: OK
+repo/prototype/classic/assets/owner_icons_corrected_20261129/icons/Terminal.png: OK
+SHA256SUMS_CHECK_RC=0
+SHA256SUMS_LINES=24

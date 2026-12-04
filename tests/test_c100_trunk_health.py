@@ -23,9 +23,10 @@ Design constraints:
 * At most one ``gh`` API call per test process. The check-run view is a mirror
   of branch protection and can drift, so the live assertions skip cleanly when
   ``gh``, auth, the network or the local remote-tracking ref is unavailable,
-  and the skip message says so. On a GitHub runner without ``GH_TOKEN`` in the
-  step environment this half skips; the structural assertions still run, and
-  the live half is the local pre-merge gate (``gh auth status`` then this file).
+  and the skip message says so. A GitHub runner checks out shallowly, so the
+  live half skips there on the missing ``origin/<branch>`` ref as well as on
+  missing ``GH_TOKEN``; the structural assertions still run, and the live half
+  is the local pre-merge gate (``gh auth status``, then this file).
 * The parsers/auditors are pure functions so fixture YAML can exercise every
   branch without touching ``.github``.
 """
@@ -463,7 +464,8 @@ def trunk_check_runs(root=ROOT, branch=INTEGRATION_BRANCH, which=None, run=None)
     code, out, err = run(["git", "rev-parse", "--verify", f"origin/{branch}"], root)
     if code != 0 or not out.strip():
         result["reason"] = (
-            f"cannot resolve origin/{branch} locally ({err.strip()[:120]}); {DRIFT_NOTE}"
+            f"no local origin/{branch} ref ({err.strip()[:120] or 'git rev-parse failed'}); "
+            f"a shallow checkout needs `git fetch origin {branch}`; {DRIFT_NOTE}"
         )
         return result
     sha = out.strip().splitlines()[0]
@@ -803,7 +805,9 @@ class TrunkCheckRunTests(unittest.TestCase):
         runner, _ = self._run_factory(git_rc=128)
         result = trunk_check_runs(which=lambda name: "/usr/bin/gh", run=runner)
         self.assertEqual(result["status"], "skip")
-        self.assertIn("cannot resolve", result["reason"])
+        self.assertIn("no local origin/", result["reason"])
+        self.assertIn("shallow checkout", result["reason"])
+        self.assertIn("drift", result["reason"])
 
     def test_check_runs_are_parsed_and_named(self):
         payload = {"total_count": 3, "check_runs": [

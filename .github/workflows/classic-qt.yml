@@ -46,12 +46,127 @@ jobs:
             qml6-module-qtquick-templates qml6-module-qtqml \
             qml6-module-qtqml-workerscript
 
+      - name: Resolve incremental build cache identity
+        id: qt-build-cache-key
+        # The key names the exact build this cache may stand in for:
+        #   * the workflow file's own bytes, so editing step order or flags
+        #     cannot reuse a tree built by a different recipe;
+        #   * the compiler, CMake and installed Qt 6 package versions;
+        #   * every tracked byte under prototype/classic that the build reads
+        #     (C++, headers, QML, CMakeLists.txt, rcc assets). git ls-files
+        #     keeps the digest stable across runners and blind to build output.
+        # The runner image revision is included too: an image refresh can move
+        # libstdc++ headers without moving the compiler version.
+        run: |
+          set -euo pipefail
+          workflow_hash=$(sha256sum .github/workflows/classic-qt.yml | cut -d' ' -f1)
+          sources_hash=$(git ls-files -z prototype/classic \
+            | sort -z \
+            | xargs -0 sha256sum \
+            | sha256sum | cut -d' ' -f1)
+          cmake_version=$(cmake --version | awk 'NR==1 {print $3}')
+          cc_version=$( (c++ -dumpfullversion 2>/dev/null \
+            || c++ -dumpversion 2>/dev/null || echo unknown) )
+          qt_version=$(dpkg-query -W -f='${Version}' qt6-base-dev 2>/dev/null || echo unknown)
+          key="qt-evidence-${RUNNER_OS}-img${ImageVersion:-unknown}-cmake${cmake_version}-cc${cc_version}-qt${qt_version}-wf${workflow_hash:0:16}-src${sources_hash:0:16}"
+          {
+            echo "key=$key"
+            echo "workflow_hash=$workflow_hash"
+            echo "sources_hash=$sources_hash"
+          } >> "$GITHUB_OUTPUT"
+          echo "QT_CACHE_KEY: $key"
+          echo "QT_CACHE_SOURCES_SHA256: $sources_hash"
+
+      - name: Restore incremental Qt build cache
+        # Restore and save are separate actions so that a hit is still followed
+        # by a save, and a miss can never skip the build below. No restore-keys:
+        # a near-miss tree holds objects older than this checkout's sources, so
+        # Ninja would recompile every unit and the job would only pay for the
+        # download. Only an exact key may be restored.
+        id: qt-build-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/classic
+          key: ${{ steps.qt-build-cache-key.outputs.key }}
+          fail-on-cache-miss: false
+
       - name: Configure
         run: cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Compile
+        # A restored tree is refreshed but never trusted blindly: it must build,
+        # and a build failure on it falls back to one clean configure+build.
+        # Tests below are unaffected either way - they always run.
         timeout-minutes: 6
-        run: cmake --build build/classic --parallel 2
+        env:
+          QT_CACHE_KEY: ${{ steps.qt-build-cache-key.outputs.key }}
+          QT_CACHE_HIT: ${{ steps.qt-build-cache.outputs.cache-hit }}
+          QT_CACHE_SOURCES_HASH: ${{ steps.qt-build-cache-key.outputs.sources_hash }}
+        run: |
+          set -uo pipefail
+          restored=0
+          if [ "${QT_CACHE_HIT}" = "true" ]; then
+            recorded=""
+            if [ -f build/classic/.qt-build-sources ]; then
+              recorded=$(cat build/classic/.qt-build-sources)
+            fi
+            if [ "${recorded}" = "${QT_CACHE_SOURCES_HASH}" ]; then
+              restored=1
+              echo "QT_CACHE_HIT: ${QT_CACHE_KEY}"
+              # The tree records the sources hash it was built from and it
+              # matches this checkout byte for byte, so this is the build of
+              # exactly these sources. Its files still carry the mtimes of the
+              # run that produced them, older than this checkout's files;
+              # refresh them so Ninja and the --no-build freshness gate see an
+              # up-to-date tree instead of recompiling from scratch.
+              find build/classic -exec touch {} +
+            else
+              echo "QT_CACHE_REBUILD: restored tree records sources '${recorded}', this checkout is '${QT_CACHE_SOURCES_HASH}'; discarding it and configuring once more" >&2
+              rm -rf build/classic
+              cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release
+            fi
+          else
+            echo "QT_CACHE_MISS: ${QT_CACHE_KEY} (clean build)"
+          fi
+
+          if cmake --build build/classic --parallel 2; then
+            mkdir -p build/classic
+            printf '%s\n' "${QT_CACHE_SOURCES_HASH}" > build/classic/.qt-build-sources
+            echo "QT_BUILD_OK: first attempt (cache hit: ${restored})"
+            exit 0
+          fi
+
+          if [ "${restored}" -ne 1 ]; then
+            echo "QT_BUILD_FAILED: build failed with no restored tree to repair" >&2
+            exit 1
+          fi
+
+          # Exactly one repair attempt: drop the restored tree, configure once
+          # more from the same sources, build again. A second failure is fatal.
+          echo "QT_CACHE_REBUILD: restored build tree failed to build; deleting build/classic and configuring once more" >&2
+          rm -rf build/classic
+          cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if cmake --build build/classic --parallel 2; then
+            mkdir -p build/classic
+            printf '%s\n' "${QT_CACHE_SOURCES_HASH}" > build/classic/.qt-build-sources
+            echo "QT_CACHE_REBUILD_OK: clean rebuild after cache repair"
+            exit 0
+          fi
+          echo "QT_CACHE_REBUILD_FAILED: clean rebuild after cache repair also failed" >&2
+          exit 1
+
+      - name: Save incremental Qt build cache
+        # Separate from the restore so a hit also saves (a no-op on an existing
+        # key) and a miss publishes the tree it just built. Only a successful
+        # build is published; a failed build must not be archived under an
+        # exact key that would restore it on every later run. The only cached
+        # path is the build directory - never test-artifacts/, so no asserted
+        # evidence file can come from a cache, and never a secret.
+        if: success()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          key: ${{ steps.qt-build-cache-key.outputs.key }}
+          path: build/classic
 
       - name: Execute the compiled Qt tests and the SafeUriOpen behaviour matrix
         # Until now this job compiled canopy-safe-uri-open-test and

@@ -56,7 +56,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # status glyph. Visible text changes for a full, not-charging,
         # unrecognised or absent battery; layout, colour and fonts do not.
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
-        "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
+        "00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
         "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",

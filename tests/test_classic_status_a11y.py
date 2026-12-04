@@ -63,7 +63,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # knownStatus() accepts both. No geometry, colour, font or elision
         # changed.
         # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
-        "573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391",
+        # Refreshed again by ADR-0007 for a non-visual deletion: the
+        # controlRequested/settingsLaunchFailed declarations and their three
+        # emission calls are removed. No label, colour, geometry or font moved.
+        "ed5053107a1a16eb988adf6d01d0054bcb916d61f3eba511fcbb052eaac50dac",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -76,7 +79,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
         # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
-        "dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9",
+        # Refreshed again by ADR-0007 for a non-visual deletion: the unused
+        # settingsLaunchFailed declaration and its two emission calls are
+        # removed; a comment marks the open preferenceChanged owner decision.
+        "cc726bdbb254ca963aec21740f3b789ab8a4637a06e1a95779f366051922e393",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -98,7 +104,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
     "NotificationCenter.qml":
-        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
+        # Old pin (pre-ADR-0007): a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+        # Refreshed for a non-visual deletion (ADR-0007): the never emitted
+        # notificationSelected declaration is removed. The row delegate, empty
+        # states, caption and badge are unchanged.
+        "2ec5d643f6e8b2652734adbec7cabb1b1b03c05214de3410e03bd20a60900bb2",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

@@ -30,9 +30,14 @@ FocusScope {
     ]
     readonly property int rowCount: keys.length
 
+    // UNHANDLED-INTENT: preference_change — no consumer in this tree. The
+    // save itself is performed above by setValue(); which component owns
+    // propagating a QML-originated save to dependent policies is an open
+    // owner decision, recorded in
+    // docs/decisions/ADR-0007-unhandled-intents.md#preference_change.
+    // Do not add a handler here without that decision.
     signal preferenceChanged(string key, string value)
     signal preferenceSaveFailed(string key, string value)
-    signal settingsLaunchFailed(string key)
 
     // ND-041 state binding only. The compiled shell registers the same
     // read-only preference bridge as `canopySettingsPreferences` and injects it
@@ -305,16 +310,13 @@ FocusScope {
         if (!bridgeReady()) {
             selectionMessage = "System Settings — "
                     + "Unavailable — host control bridge disabled"
-            settingsLaunchFailed("system_settings")
             return
         }
         // Existing opt-in host bridge only: no process API or shell command.
         if (canopySystemLauncher.launch(settingsApp))
             selectionMessage = "Opened system Settings through the host bridge"
-        else {
+        else
             selectionMessage = "Settings bridge could not open system Settings"
-            settingsLaunchFailed("system_settings")
-        }
     }
 
     function openPanel() {

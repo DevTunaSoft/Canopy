@@ -66,7 +66,6 @@ ALLOWLIST: tuple = ()
 #: only lose CRLF lines. ``tools/qa/guest_launch.sh`` is deliberately absent --
 #: it is ``.sh`` and .sh is zero-tolerance (PR #957 normalises it).
 LEGACY_CRLF_DEBT = {
-    ".github/workflows/rust.yml": 82,
     "docs/ROADMAP.md": 121,
     "docs/evidence/classic-remaining-dock-launch-b3d2552/sha256.txt": 15,
     "prototype/classic/SettingsPanel.qml": 859,

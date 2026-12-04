@@ -85,12 +85,16 @@ Item {
     // Popup size for the clamp. The popup's own implicit size is only
     // populated once its window has been laid out, which can be after open(),
     // so the size is derived from the item metrics the menu is built from.
+    // A Menu also keeps every entry hidden until the popup is mapped, so the
+    // measurement must not filter on entry.visible: doing that measured all
+    // entries as zero before the first open, sized the popup to its 2 px
+    // frame, and made a click look like a no-op.
     function menuPopupSize(menu) {
         let width = 0
         let height = 0
         for (let i = 0; i < menu.count; ++i) {
             const entry = menu.itemAt(i)
-            if (!entry || !entry.visible)
+            if (!entry)
                 continue
             width = Math.max(width, entry.implicitWidth)
             height += entry.implicitHeight
@@ -128,20 +132,32 @@ Item {
         const screen = { x: Screen.virtualX - spaceOrigin.x, y: Screen.virtualY - spaceOrigin.y, width: Screen.width, height: Screen.height }
         let size = menuPopupSize(menu)
         let position = menuPopupPosition(anchor, size, screen)
+        // A Menu's own implicit width stays at its frame width until the
+        // content item is laid out, and that layout happens after the popup
+        // window is mapped. Give the popup the measured width first, so the
+        // first painted frame is the real menu rather than a 2 px sliver.
+        // The height is left to the popup: a disclosure line's height depends
+        // on the width it is laid out at, so it is settled below instead.
+        menu.width = size.width
         if (space)
             menu.popup(space, Qt.point(position.x, position.y))
         else
             menu.popup(Qt.point(position.x, position.y))
         // Menu content is instantiated on open, so the first size can be a
-        // placeholder. Re-apply the rule with the settled size: on a screen
-        // edge this is the difference between a clamped and an off-screen
-        // popup, and it happens before the popup is painted.
-        const settled = menuPopupSize(menu)
-        if (settled.width !== size.width || settled.height !== size.height) {
+        // placeholder: a disclosure line's height only settles once the
+        // popup's width is laid out. Re-apply the rule with the settled size;
+        // on a screen edge this is the difference between a clamped and an
+        // off-screen popup, and it happens on the next event-loop turn, before
+        // the popup is painted.
+        Qt.callLater(function() {
+            const settled = menuPopupSize(menu)
+            if (!menu.visible)
+                return
             position = menuPopupPosition(anchor, settled, screen)
+            menu.height = settled.height
             menu.x = position.x
             menu.y = position.y
-        }
+        })
         return true
     }
 

@@ -185,10 +185,14 @@ REMOTE
 ) || die "cannot read the single-instance lock: $LOCK_PATH"
     [ -n "$pid" ] || die "single-instance lock is malformed (no pid): $LOCK_PATH"
     if probe remote test -d "/proc/$pid"; then
-        die "single-instance lock is held by live pid $pid; refusing to clear it"
+        printf '%s: error: single-instance lock is held by live pid %s; refusing to clear it
+'             "$PROG" "$pid" >&2
+        exit 4
     fi
     if probe remote pgrep -f -- "$PROCESS_PATTERN"; then
-        die "a process still matches '$PROCESS_PATTERN'; refusing to clear the lock"
+        printf "%s: error: a process still matches '%s'; refusing to clear the lock
+"             "$PROG" "$PROCESS_PATTERN" >&2
+        exit 4
     fi
     require_under_guest_home "$LOCK_PATH"
     remote rm -f -- "$LOCK_PATH" "$LOCK_PATH.guard" \

@@ -333,3 +333,23 @@ class FlagContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LiveLockExitCodeTests(unittest.TestCase):
+    """The header advertises exit 4 for a live lock; both refusal paths must use it."""
+
+    def setUp(self):
+        self.text = SCRIPT.read_text(encoding="utf-8")
+
+    def branch_after(self, needle):
+        index = self.text.index(needle)
+        return self.text[index:index + 600]
+
+    def test_live_pid_refusal_exits_four(self):
+        branch = self.branch_after("held by live pid")
+        self.assertIn("exit 4", branch)
+        self.assertNotIn("die ", branch.split("exit 4")[0])
+
+    def test_process_match_refusal_exits_four(self):
+        branch = self.branch_after("still matches")
+        self.assertIn("exit 4", branch)
+        self.assertNotIn("die ", branch.split("exit 4")[0])

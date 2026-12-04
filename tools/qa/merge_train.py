@@ -32,7 +32,10 @@ Refusals (checked before any write, so a refused branch is never touched):
 ``MERGE_CONFLICT``    GitHub reports the branch conflicting with its base;
 ``SYNC_CONFLICT``     merging trunk into the branch conflicts;
 ``HEAD_CHANGED``      the head moved after it was evaluated (also enforced by
-                      the merge API's ``sha`` parameter, which is atomic).
+                      the merge API's ``sha`` parameter, which is atomic); a
+                      head this run synced itself is re-admitted instead, but
+``HEAD_KEPT_MOVING``  it moved to a head this run created more than
+                      ``MAX_READMISSIONS`` times, so it is spinning.
 
 The train stops instead of merging anything further at the first of:
 
@@ -56,12 +59,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable, Iterable, Protocol, Sequence
 
 SCHEMA = 1
@@ -107,6 +114,11 @@ BEHIND = "behind"
 DIRTY = "dirty"
 WAITING_STATES = frozenset({"blocked", "unstable", "draft", "unknown"})
 
+#: How many times one pull may be re-admitted at a head this run created after
+#: it synced the branch. A third move means the branch is thrashing (its author
+#: or another writer keeps pushing), so the train refuses it instead of looping.
+MAX_READMISSIONS = 2
+
 REFUSAL_REASONS = frozenset({
     "DRAFT",
     "WRONG_BASE",
@@ -115,6 +127,7 @@ REFUSAL_REASONS = frozenset({
     "MERGE_CONFLICT",
     "SYNC_CONFLICT",
     "HEAD_CHANGED",
+    "HEAD_KEPT_MOVING",
 })
 
 STOP_REASONS = frozenset({
@@ -212,6 +225,7 @@ class TrainLimits:
     max_merges: int = 20
     poll_interval_s: float = 15.0
     max_poll_rounds: int = 5000
+    confirm_seconds: float = 180.0
 
     def validate(self) -> None:
         if type(self.max_concurrent) is not int or not 1 <= self.max_concurrent <= MAX_CONCURRENT_CEILING:
@@ -222,6 +236,7 @@ class TrainLimits:
             ("per_pr_deadline_s", self.per_pr_deadline_s),
             ("global_deadline_s", self.global_deadline_s),
             ("poll_interval_s", self.poll_interval_s),
+            ("confirm_seconds", self.confirm_seconds),
         ):
             if type(value) not in (int, float) or not 0 <= value <= 7 * 24 * 3600:
                 raise TrainConfigError("%s must be a number of seconds in [0, 604800]" % name)
@@ -242,6 +257,7 @@ class TrainLimits:
             "max_merges": self.max_merges,
             "poll_interval_s": self.poll_interval_s,
             "max_poll_rounds": self.max_poll_rounds,
+            "confirm_seconds": self.confirm_seconds,
         }
 
 
@@ -329,6 +345,7 @@ class _Tracked:
     admitted_at: float
     synced_trunk: str
     syncs: int = 0
+    readmits: int = 0
     ready: bool = False
     phase: str = "SYNC"
 
@@ -373,6 +390,7 @@ class MergeTrain:
         self._clock = clock
         self._sleep = sleep
         self._halted = False
+        self._sync_heads: dict[int, set[str]] = {}
         self._halt_reason = ""
         self._trunk_sha = ""
 
@@ -492,12 +510,17 @@ class MergeTrain:
                 del active[number]
                 continue
             if pull.head != tracked.head:
-                self._refuse(
-                    result, number, "HEAD_CHANGED",
-                    expected_head=tracked.head, observed_head=pull.head,
-                )
-                del active[number]
-                continue
+                if self._readmit(result, tracked, pull):
+                    if tracked.phase == "FAILED":
+                        del active[number]
+                        continue
+                else:
+                    self._refuse(
+                        result, number, "HEAD_CHANGED",
+                        expected_head=tracked.head, observed_head=pull.head,
+                    )
+                    del active[number]
+                    continue
 
             if pull.merge_state == CLEAN:
                 if not tracked.ready:
@@ -549,12 +572,34 @@ class MergeTrain:
         pull = self._read(tracked.number)
         if pull is None:
             return None
+        if pull.state == "OPEN" and pull.head != tracked.head:
+            if self._readmit(result, tracked, pull):
+                if tracked.phase == "FAILED":
+                    del active[tracked.number]
+                return None
         if pull.state != "OPEN" or pull.head != tracked.head:
             self._refuse(
                 result, tracked.number, "HEAD_CHANGED",
                 expected_head=tracked.head, observed_head=pull.head,
             )
             del active[tracked.number]
+            return None
+        # The branch contains the trunk as of its last sync. If this train has
+        # merged something since then, the pull is behind that merge even
+        # while GitHub still answers CLEAN from its cached mergeability; a
+        # merge now would land a branch that predates the previous one, which
+        # is exactly the ordering the train exists to guarantee. Re-sync
+        # against the trunk this train knows about instead of merging.
+        if tracked.synced_trunk != self._trunk_sha:
+            self._events.emit(
+                "pr_stale_sync",
+                pr=tracked.number,
+                synced_trunk=tracked.synced_trunk,
+                trunk_sha=self._trunk_sha,
+            )
+            self._sync(result, tracked)
+            if tracked.phase == "FAILED":
+                del active[tracked.number]
             return None
         if pull.merge_state != CLEAN:
             tracked.ready = False
@@ -570,6 +615,7 @@ class MergeTrain:
         outcome = self._call(
             lambda: self._client.merge(tracked.number, expected_head=tracked.head),
             pr=tracked.number,
+            result=result,
         )
         if outcome is None:
             return None
@@ -592,13 +638,13 @@ class MergeTrain:
                 self._halt("AMBIGUOUS_STATE", pr=tracked.number, merge_reason=outcome.reason)
             return None
 
-        confirmed = self._read(tracked.number)
+        confirmed = self._await_merge(tracked.number, tracked.head)
         if confirmed is None:
             return None
         if confirmed.state != "MERGED" or confirmed.head != tracked.head:
             self._halt("MERGE_UNCONFIRMED", pr=tracked.number, expected_head=tracked.head)
             return None
-        new_trunk = self._read_trunk()
+        new_trunk = self._await_trunk(tracked.number)
         if self._halted:
             return None
         if new_trunk == self._trunk_sha:
@@ -635,12 +681,17 @@ class MergeTrain:
                 del active[number]
                 continue
             if pull.head != tracked.head:
-                self._refuse(
-                    result, number, "HEAD_CHANGED",
-                    expected_head=tracked.head, observed_head=pull.head,
-                )
-                del active[number]
-                continue
+                if self._readmit(result, tracked, pull):
+                    if tracked.phase == "FAILED":
+                        del active[number]
+                        continue
+                else:
+                    self._refuse(
+                        result, number, "HEAD_CHANGED",
+                        expected_head=tracked.head, observed_head=pull.head,
+                    )
+                    del active[number]
+                    continue
             if pull.merge_state != BEHIND:
                 continue
             self._events.emit("pr_behind", pr=number, head=tracked.head, trunk_sha=self._trunk_sha)
@@ -695,6 +746,7 @@ class MergeTrain:
                 tracked.number, expected_head=before, trunk_sha=self._trunk_sha,
             ),
             pr=tracked.number,
+            result=result,
         )
         if outcome is None:
             tracked.phase = "FAILED"
@@ -727,10 +779,23 @@ class MergeTrain:
             tracked.phase = "FAILED"
             return
         if outcome.head == before:
-            self._halt("AMBIGUOUS_STATE", pr=tracked.number, sync_kind="MERGED_SAME_HEAD")
-            tracked.phase = "FAILED"
+            # GitHub reports a sync merge as merged with an unchanged head when
+            # the branch already contains the trunk. That is up to date, not an
+            # ambiguity: the live run halted every admitted branch on it.
+            tracked.synced_trunk = self._trunk_sha
+            tracked.phase = "EVALUATE"
+            tracked.ready = False
+            self._events.emit(
+                "pr_uptodate", pr=tracked.number, head=before, trunk_sha=self._trunk_sha,
+            )
             return
-        tracked.head = outcome.head
+        # The merge API answers with the merge commit before the branch index
+        # reflects it, so adopt the head the pull request actually reports now
+        # rather than the head the sync call named. Otherwise the merge phase
+        # compares against a head GitHub never published and refuses a branch
+        # nobody touched.
+        tracked.head = self._adopt_head(tracked.number, outcome.head)
+        self._sync_heads.setdefault(tracked.number, set()).add(tracked.head)
         tracked.synced_trunk = self._trunk_sha
         tracked.syncs += 1
         tracked.phase = "EVALUATE"
@@ -808,6 +873,58 @@ class MergeTrain:
             return ""
         return sha
 
+    def _adopt_head(self, number: int, reported: str) -> str:
+        """Wait for the branch index to publish the head the sync created.
+
+        A sync merge answers with the commit it made before the branch index
+        publishes it. Reading too early returns the pre-sync head; adopting that
+        made the merge phase refuse every synced branch as HEAD_CHANGED. The
+        reported head is authoritative, so this waits for the read to agree with
+        it and falls back to it when the index never catches up.
+        """
+        for _ in range(12):
+            pull = self._read(number)
+            if pull is not None and pull.head == reported:
+                return reported
+            self._sleep(1.0)
+        return reported
+
+    def _await_merge(self, number: int, head: str) -> PullRequest | None:
+        """Poll until the merge is visible.
+
+        A successful merge call is not proof: GitHub answers before the branch
+        index reflects it, so an immediate read still reports OPEN and the run
+        halts as unconfirmed after a real merge. Poll within the confirmation
+        budget instead, and give up only when the budget expires.
+        """
+        deadline = self._clock() + self._limits.confirm_seconds
+        pull = None
+        while True:
+            pull = self._read(number)
+            if pull is None:
+                return None
+            if pull.state == "MERGED" and pull.head == head:
+                return pull
+            if pull.state not in ("OPEN", "MERGED"):
+                return pull
+            if self._clock() >= deadline:
+                return pull
+            self._sleep(min(2.0, self._limits.poll_interval_s))
+
+    def _await_trunk(self, number: int) -> str:
+        """Poll until the trunk moves past the SHA recorded before the merge."""
+        deadline = self._clock() + self._limits.confirm_seconds
+        while True:
+            sha = self._read_trunk()
+            if self._halted:
+                return ""
+            if sha and sha != self._trunk_sha:
+                return sha
+            if self._clock() >= deadline:
+                self._halt("MERGE_UNCONFIRMED", pr=number, trunk_sha=sha)
+                return ""
+            self._sleep(min(2.0, self._limits.poll_interval_s))
+
     def _read(self, number: int) -> PullRequest | None:
         pull = self._call(lambda: self._client.pull(number), pr=number)
         if pull is None:
@@ -830,17 +947,65 @@ class MergeTrain:
             return None
         return pull
 
-    def _call(self, fn, pr: int | None = None):
-        """Run a client call; any failure is ambiguous and halts the train."""
+    def _call(self, fn, pr: int | None = None, result=None):
+        """Run a client call, separating a verdict about one pull from a failure.
+
+        A 409 or a 405 from GitHub is a statement about the pull request -- it
+        conflicts, or it may not be merged -- not a sign that the client is
+        broken. Halting a batch on one is how eighteen queued pulls were lost.
+        """
         try:
             return fn()
         except GitHubError as exc:
+            verdict = VERDICT_TOKENS.get(str(exc))
+            if verdict and pr is not None and result is not None:
+                self._refuse(result, pr, verdict)
+                return None
             self._halt("CLIENT_ERROR", pr=pr, detail=str(exc)[:120] or "GITHUB_ERROR")
         except (OSError, subprocess.SubprocessError):
             self._halt("CLIENT_ERROR", pr=pr, detail="TRANSPORT")
         except ValueError:
             self._halt("AMBIGUOUS_STATE", pr=pr, detail="MALFORMED_RESPONSE")
         return None
+
+    def _readmit(self, result: TrainResult, tracked: _Tracked, pull: PullRequest) -> bool:
+        """Decide what a moved head means: ours, or someone else's.
+
+        A head this run created for *pull* is re-admitted at that head and
+        evaluated again -- CI ran at it, so refusing it throws away a green
+        branch for a move the train made itself. A head this run did not record
+        for the pull is not ours: return ``False`` and let the caller refuse
+        ``HEAD_CHANGED`` exactly as before.
+
+        Re-admission is bounded: after ``MAX_READMISSIONS`` moves the pull is
+        refused ``HEAD_KEPT_MOVING`` instead of spinning. Returns ``True``
+        whenever the caller must not refuse ``HEAD_CHANGED`` -- which includes
+        that budget refusal, signalled by ``tracked.phase == "FAILED"``.
+        """
+        if pull.head == tracked.head:
+            return False
+        if pull.head not in self._sync_heads.get(tracked.number, ()):
+            return False
+        tracked.readmits += 1
+        if tracked.readmits > MAX_READMISSIONS:
+            self._refuse(
+                result, tracked.number, "HEAD_KEPT_MOVING",
+                expected_head=tracked.head, observed_head=pull.head,
+                attempts=tracked.readmits,
+            )
+            tracked.phase = "FAILED"
+            return True
+        self._events.emit(
+            "pr_readmitted",
+            pr=tracked.number,
+            old_head=tracked.head,
+            new_head=pull.head,
+            attempt=tracked.readmits,
+        )
+        tracked.head = pull.head
+        tracked.ready = False
+        tracked.phase = "EVALUATE"
+        return True
 
     def _refuse(self, result: TrainResult, number: int, reason: str, **fields) -> None:
         assert reason in REFUSAL_REASONS
@@ -961,6 +1126,14 @@ MAX_FILE_PAGES = 10
 PER_PAGE = 100
 HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
 
+#: A 4xx that is a statement about one pull request, not about the client.
+VERDICT_TOKENS = {
+    "HTTP_409": "MERGE_CONFLICT",
+    "HTTP_405": "NOT_CLEAN",
+    "HTTP_422": "CONFLICT",
+    "HTTP_404": "NOT_OPEN",
+}
+
 
 class GhClient:
     """Thin, fail-closed wrapper over ``gh api`` for the five capabilities.
@@ -983,18 +1156,50 @@ class GhClient:
 
     # -- raw ---------------------------------------------------------------
 
+    RETRY_ATTEMPTS = 3
+    RETRY_BACKOFF_S = 0.5
+
     def _run(self, args: list[str]) -> tuple[int, str, str]:
-        try:
-            proc = subprocess.run(
-                [self._gh, *args],
-                capture_output=True,
-                text=True,
-                timeout=self._timeout,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise GitHubError("GH_TRANSPORT") from exc
-        return proc.returncode, proc.stdout, proc.stderr
+        """Run one gh invocation, retrying the failures that are worth retrying.
+
+        A single `gh` exit 1 with no HTTP status in its output is the CLI or the
+        network hiccuping, not a verdict about the pull request. Halting a whole
+        batch on it threw away sixteen queued pull requests in one night.
+        """
+        last: GitHubError | None = None
+        for attempt in range(self.RETRY_ATTEMPTS):
+            try:
+                proc = subprocess.run(
+                    [self._gh, *args],
+                    capture_output=True,
+                    text=True,
+                    timeout=self._timeout,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                last = GitHubError("GH_TRANSPORT")
+                last.transient = True
+            else:
+                if proc.returncode == 0:
+                    return proc.returncode, proc.stdout, proc.stderr
+                token = self._error_token(proc.returncode, proc.stderr)
+                if not self._is_transient(token):
+                    raise GitHubError(token)
+                last = GitHubError(token)
+                last.transient = True
+            if attempt + 1 < self.RETRY_ATTEMPTS:
+                time.sleep(self.RETRY_BACKOFF_S * (2 ** attempt))
+        raise last if last else GitHubError("GH_TRANSPORT")
+
+    @staticmethod
+    def _is_transient(token: str) -> bool:
+        if token in {"GH_TRANSPORT", "EMPTY_RESPONSE"}:
+            return True
+        if token.startswith("GH_EXIT_"):
+            return True
+        if token.startswith("HTTP_"):
+            return token[5:6] == "5" or token[5:] in {"429", "408"}
+        return False
 
     def _json(self, args: list[str], *, allow_empty: bool = False):
         code, out, err = self._run(args)
@@ -1041,10 +1246,13 @@ class GhClient:
             raise GitHubError("MALFORMED_PULL")
         base = data.get("base") or {}
         head = data.get("head") or {}
-        # REST returns "open"/"closed"; GraphQL returns "OPEN". Normalise.
+        # REST returns "open"/"closed" and never "merged": a merged pull is
+        # "closed" with a merged_at timestamp. GraphQL returns "MERGED".
         state = data.get("state")
         if type(state) is not str or state.upper() not in PR_STATES:
             raise GitHubError("MALFORMED_PULL")
+        if state.upper() == "CLOSED" and data.get("merged_at"):
+            state = "MERGED"
         merge_state = data.get("mergeable_state")
         if data.get("mergeable") is None:
             merge_state = "unknown"
@@ -1121,8 +1329,12 @@ class GhClient:
         sha = data.get("sha") if isinstance(data, dict) else None
         if type(sha) is not str or not SHA40.fullmatch(sha):
             raise GitHubError("MALFORMED_MERGE_RESPONSE")
-        after = self.pull(number)
-        return SyncResult("MERGED", after.head)
+        # The merge API answers with the commit it created on the branch, and
+        # that commit is the branch's new head even while the branch index
+        # still reports the pre-merge head. Reading the pull here instead
+        # returned the head the sync had just replaced, so the train recorded
+        # a head the branch no longer had and then refused the real one.
+        return SyncResult("MERGED", sha)
 
     def merge(self, number: int, *, expected_head: str) -> MergeResult:
         args = [
@@ -1179,12 +1391,16 @@ def build_parser() -> argparse.ArgumentParser:
                         help="wall-clock budget for the whole run (default 14400)")
     parser.add_argument("--max-merges", type=int, default=20,
                         help="hard cap on merges in one run (default 20)")
+    parser.add_argument("--confirm-seconds", type=float, default=180.0, metavar="SECONDS",
+                        help="budget for the merge to become visible before halting"),
     parser.add_argument("--poll-interval", type=float, default=15.0, metavar="SECONDS",
                         help="sleep between poll rounds (default 15)")
     parser.add_argument("--max-poll-rounds", type=int, default=5000,
                         help="poll-round ceiling (default 5000)")
     parser.add_argument("--events", default=None, metavar="PATH",
                         help="write JSONL events here as well as to stdout")
+    parser.add_argument("--lock-path", default=None, metavar="PATH",
+                        help="one train per trunk; default is a temp file named for the trunk")
     parser.add_argument("--dry-run", action="store_true",
                         help="read-only plan: no branch update, no merge")
     return parser
@@ -1205,6 +1421,64 @@ def resolve_slug(explicit: str | None) -> str:
         raise TrainConfigError("could not resolve repo slug; pass --repo-slug")
     return slug
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+class TrainLockError(RuntimeError):
+    """Another live train holds this trunk's lock."""
+
+
+@contextmanager
+def train_lock(path: str, *, pid: int | None = None):
+    """One train per trunk: two interleaved trains corrupt each other's heads.
+
+    A lock held by a dead process is reclaimed. The lock names its holder so the
+    person who finds it knows what to look at.
+    """
+    pid = os.getpid() if pid is None else pid
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    for attempt in (0, 1):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                held = int(Path(path).read_text(encoding="ascii").strip() or "0")
+            except (OSError, ValueError):
+                held = 0
+            if attempt == 1 or _pid_alive(held):
+                raise TrainLockError(
+                    f"another merge train is running on this trunk (pid {held}); "
+                    f"remove {path} only if that process is gone"
+                )
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    else:
+        raise TrainLockError(f"cannot take the train lock at {path}")
+    try:
+        os.write(fd, str(pid).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def _default_lock_path(trunk: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", trunk).strip("-") or "trunk"
+    return os.path.join(tempfile.gettempdir(), "canopy-merge-train-%s.lock" % slug)
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
@@ -1216,6 +1490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             global_deadline_s=args.global_deadline,
             max_merges=args.max_merges,
             poll_interval_s=args.poll_interval,
+            confirm_seconds=args.confirm_seconds,
             max_poll_rounds=args.max_poll_rounds,
         )
         limits.validate()
@@ -1233,10 +1508,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         except OSError as exc:
             print("merge-train: cannot open events file (%s)" % type(exc).__name__, file=sys.stderr)
             return 1
+    lock_path = args.lock_path or _default_lock_path(args.trunk)
     try:
-        events = EventLog(stream=event_stream)
-        train = MergeTrain(client, args.trunk, limits, events=events, dry_run=args.dry_run)
-        result = train.run(pulls)
+        with train_lock(lock_path):
+            events = EventLog(stream=event_stream)
+            train = MergeTrain(client, args.trunk, limits, events=events, dry_run=args.dry_run)
+            result = train.run(pulls)
+    except TrainLockError as exc:
+        print("merge-train: %s" % exc, file=sys.stderr)
+        return 3
     except TrainConfigError as exc:
         print("merge-train: %s" % exc, file=sys.stderr)
         return 1

@@ -7,11 +7,12 @@ the cache contract:
   * the cache is restored before the build and saved after it, as two separate
     actions, using a key bounded to the workflow bytes, the toolchain and the
     C++/QML sources;
-  * a cache hit never replaces a test run - the compiled test step stays
+  * the restore only makes recompilation cheap - the build still runs, and a
+    cache hit never replaces a test run: the compiled test step stays
     unconditional and its result is the job result;
   * a corrupt or partial restore degrades to one clean configure+build with a
     QT_CACHE_REBUILD: marker instead of failing the job;
-  * only the build directory is cached, never asserted evidence, never secrets;
+  * only build/ paths are cached, never asserted evidence, never secrets;
   * the job id and trigger events are unchanged.
 
 A green build is still only build/runtime evidence; see the workflow header.
@@ -25,6 +26,7 @@ WORKFLOW = ROOT / ".github" / "workflows" / "classic-qt.yml"
 
 STEP_START = re.compile(r"^      - (?:name|uses):", re.MULTILINE)
 TEST_STEP_NAME = "Execute the compiled Qt tests and the SafeUriOpen behaviour matrix"
+CACHE_PATHS = ["build/classic", "build/ccache"]
 
 
 def split_steps(text):
@@ -43,6 +45,23 @@ def directives(text):
         line for line in text.splitlines()
         if not line.strip().startswith("#")
     )
+
+
+def cache_paths(step):
+    """Read the ``path: |`` block of a cache step as a list of paths."""
+    lines = directives(step).splitlines()
+    for index, line in enumerate(lines):
+        if re.match(r"^\s+path: \|$", line):
+            indent = len(line) - len(line.lstrip())
+            found = []
+            for entry in lines[index + 1:]:
+                if not entry.strip():
+                    continue
+                if len(entry) - len(entry.lstrip()) <= indent:
+                    break
+                found.append(entry.strip())
+            return found
+    return []
 
 
 def only_step(steps, needle):
@@ -103,25 +122,32 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
         self.assertNotIn("uses: actions/cache@", self.text)
         restore = only_step(self.steps, "actions/cache/restore@")
         save = only_step(self.steps, "actions/cache/save@")
-        self.assertIn("path: build/classic", restore)
-        self.assertIn("key: ${{ steps.qt-build-cache-key.outputs.key }}", restore)
-        self.assertIn("path: build/classic", save)
-        self.assertIn("key: ${{ steps.qt-build-cache-key.outputs.key }}", save)
-        # A near-miss tree would only pay for its own download before a full
-        # recompile, so the restore must stay exact-key only.
-        self.assertNotIn("restore-keys:", directives(restore))
+        for step in (restore, save):
+            self.assertIn("key: ${{ steps.qt-build-cache-key.outputs.key }}", step)
+        # A near-miss may only reuse the toolchain-scoped prefix; it may never
+        # claim a key that was built from these exact sources.
+        self.assertIn(
+            "restore-keys: ${{ steps.qt-build-cache-key.outputs.prefix }}-",
+            restore,
+        )
 
     def test_cache_key_binds_workflow_toolchain_and_sources(self):
+        prefix_line = next(
+            line for line in self.text.splitlines()
+            if 'prefix="qt-evidence-' in line
+        )
         key_line = next(
             line for line in self.text.splitlines()
-            if 'key="qt-evidence-' in line
+            if 'key="${prefix}-src${sources_hash' in line
         )
-        self.assertIn("workflow_hash", key_line)
-        self.assertIn("sources_hash", key_line)
-        self.assertIn("cmake${cmake_version}", key_line)
-        self.assertIn("cc${cc_version}", key_line)
-        self.assertIn("qt${qt_version}", key_line)
+        self.assertIn("workflow_hash", prefix_line)
+        self.assertIn("cmake${cmake_version}", prefix_line)
+        self.assertIn("cc${cc_version}", prefix_line)
+        self.assertIn("qt${qt_version}", prefix_line)
         self.assertIn("src${sources_hash", key_line)
+        # The prefix must not encode the sources, or the fallback could never
+        # reach a tree that was built from different ones.
+        self.assertNotIn("sources_hash", prefix_line)
         # Every key component is actually computed from the checkout.
         self.assertIn("sha256sum .github/workflows/classic-qt.yml", self.text)
         self.assertIn("git ls-files -z prototype/classic", self.text)
@@ -135,8 +161,10 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
         self.assertEqual(len(cache_steps), 2)
         for step in cache_steps:
             body = directives(step)
-            paths = re.findall(r"^\s+path: (.+)$", body, re.MULTILINE)
-            self.assertEqual(paths, ["build/classic"])
+            paths = cache_paths(step)
+            self.assertEqual(paths, CACHE_PATHS)
+            for path in paths:
+                self.assertTrue(path.startswith("build/"))
             self.assertNotIn("test-artifacts", body)
             self.assertNotIn("production-icons", body)
         self.assertNotIn("secrets.", self.text)
@@ -157,26 +185,30 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
         self.assertNotIn("cache-hit", save)
         self.assertIn("if: success()", save)
 
-    def test_cache_hit_refreshes_mtimes_so_the_build_is_incremental(self):
+    def test_compiler_cache_is_installed_and_wired_into_configure(self):
+        install = only_step(self.steps, "Install Qt 6.4+ build and headless")
+        self.assertRegex(install, r"build-essential\s+ccache\s+cmake")
+        configure = only_step(self.steps, "      - name: Configure\n")
+        self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", configure)
+        build_step = only_step(self.steps, "      - name: Compile\n")
+        for step in (configure, build_step):
+            self.assertIn("CCACHE_DIR: ${{ github.workspace }}/build/ccache", step)
+            self.assertIn("CCACHE_MAXSIZE:", step)
+        # The compiler cache is written inside the build directory that is
+        # cached, so no cache path escapes the workspace.
+        self.assertIn("build/ccache", CACHE_PATHS)
+
+    def test_cache_hit_still_runs_the_build(self):
         compile_step = only_step(self.steps, "cmake --build build/classic")
-        record_at = compile_step.index("build/classic/.qt-build-sources")
-        touch_at = compile_step.index("find build/classic -exec touch")
+        hit_at = compile_step.index("QT_CACHE_HIT: ")
         build_at = compile_step.index("cmake --build build/classic")
-        self.assertLess(record_at, touch_at)
-        self.assertLess(touch_at, build_at)
-        self.assertIn(
-            'if [ "${recorded}" = "${QT_CACHE_SOURCES_HASH}" ]', compile_step)
-        self.assertIn(
-            "printf '%s\\n' \"${QT_CACHE_SOURCES_HASH}\" > build/classic/.qt-build-sources",
-            compile_step)
-        # Ninja's dep log records the mtimes of the previous run's sources, so a
-        # fresh checkout makes every edge dirty even when the bytes match the
-        # key. It must be dropped before the build, or a hit does nothing.
-        deps_at = compile_step.index("rm -f build/classic/.ninja_deps")
-        self.assertLess(touch_at, deps_at)
-        self.assertLess(deps_at, build_at)
-        self.assertIn("QT_CACHE_HIT: ", compile_step)
+        self.assertLess(hit_at, build_at)
         self.assertIn("QT_CACHE_MISS: ", compile_step)
+        self.assertIn("ccache --show-stats", compile_step)
+        # No mtime trick and no early exit: a hit changes how long the build
+        # takes, never whether it happens.
+        self.assertNotIn("find build/classic -exec touch", compile_step)
+        self.assertNotIn("build/classic/.qt-build-sources", compile_step)
 
     def test_corrupt_cache_degrades_to_one_clean_rebuild(self):
         compile_step = only_step(self.steps, "QT_CACHE_REBUILD:")
@@ -190,21 +222,11 @@ class QtWorkflowCacheContractTests(unittest.TestCase):
         self.assertEqual(compile_step.count("cmake --build build/classic"), 2)
         self.assertTrue(compile_step.rstrip().endswith("exit 1"))
         self.assertIn("QT_CACHE_REBUILD_FAILED", compile_step)
+        # Only the CMake tree is dropped; the content-addressed compiler cache
+        # survives the repair.
+        self.assertNotIn("rm -rf build/ccache", compile_step)
         # Bounded by construction: no loop, exactly one retry build.
         self.assertIsNone(re.search(r"(?m)^\s+(for|while|until)\s", compile_step))
-
-    def test_mismatched_source_record_is_discarded_before_use(self):
-        compile_step = only_step(self.steps, "QT_CACHE_REBUILD:")
-        check_at = compile_step.index(
-            'if [ "${recorded}" = "${QT_CACHE_SOURCES_HASH}" ]')
-        touch_at = compile_step.index("find build/classic -exec touch")
-        mismatch_at = compile_step.index("records sources")
-        discard_at = compile_step.index("rm -rf build/classic", mismatch_at)
-        build_at = compile_step.index("cmake --build build/classic")
-        self.assertLess(check_at, touch_at)
-        self.assertLess(touch_at, mismatch_at)
-        self.assertLess(mismatch_at, discard_at)
-        self.assertLess(discard_at, build_at)
 
     def test_compile_refuses_to_retry_a_cold_build(self):
         compile_step = only_step(self.steps, "QT_BUILD_FAILED")

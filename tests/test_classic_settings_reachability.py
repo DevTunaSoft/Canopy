@@ -356,12 +356,36 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
         self.assertIn("TerminalBackend.h", CMAKE)
 
     def test_the_launch_site_inventory_still_covers_the_new_spawn(self):
-        matrix = (ROOT / "tests" / "test_safe_uri_open_gate_matrix.py").read_text(
-            encoding="utf-8")
-        self.assertIn('("TerminalBackend.cpp", "QProcess"): 2', matrix)
-        self.assertIn('("TerminalBackend.cpp", "startDetached("): 1', matrix)
+        # The reviewed inventory lives in the safe-URI gate matrix, but its
+        # subject is production code. Scan the same sources with the same
+        # patterns and require the inventory to account for the terminal spawn
+        # at the counts the source carries; quoting the other test's table
+        # would certify a copy that can go stale without any code changing.
+        import importlib.util
+
+        matrix_path = ROOT / "tests" / "test_safe_uri_open_gate_matrix.py"
+        spec = importlib.util.spec_from_file_location(
+            "safe_uri_open_gate_matrix_under_reachability", matrix_path)
+        matrix = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(matrix)
+
+        found = {}
+        for path in matrix._production_sources():
+            code = matrix._strip_comments(
+                path.read_text(encoding="utf-8", errors="replace"))
+            for pattern in matrix.URI_LAUNCH_PATTERNS:
+                for match in pattern.finditer(code):
+                    key = (path.name, re.sub(r"\s+", "", match.group(0)))
+                    found[key] = found.get(key, 0) + 1
+
+        for token in ("QProcess", "startDetached("):
+            key = ("TerminalBackend.cpp", token)
+            self.assertIn(key, matrix.REVIEWED_LAUNCH_SITES)
+            self.assertEqual(found.get(key), matrix.REVIEWED_LAUNCH_SITES[key])
         # The launcher keeps its reviewed GIO sites and gains no spawn.
-        self.assertNotIn('("SystemAppLauncher.cpp", "QProcess")', matrix)
+        self.assertNotIn(("SystemAppLauncher.cpp", "QProcess"),
+                         matrix.REVIEWED_LAUNCH_SITES)
+        self.assertNotIn(("SystemAppLauncher.cpp", "QProcess"), found)
 
 
 class CompiledFixtureTests(unittest.TestCase):

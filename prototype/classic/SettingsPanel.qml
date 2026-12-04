@@ -89,6 +89,275 @@ FocusScope {
         return []
     }
 
+    // ---- Read-only host status -------------------------------------------
+    // The compiled shell registers the bounded host-status probe as
+    // `canopyHostStatus`. It answers one read-only view() per domain and is
+    // shared with the quick-controls overlay. This panel reads it only to
+    // describe the host: no row gains a control, and a view that offers one is
+    // refused outright, so a read-only row can never become an action.
+    property var hostStatus: null
+    readonly property var statusDomains: [
+        "network", "audio", "power", "session"
+    ]
+    readonly property string readonlyMarker: "Read-only"
+    // Two different failures, two different sentences: nothing is registered
+    // (absent) versus a registered probe that threw or answered out of bounds
+    // (unreadable). Neither is ever dressed up as a state.
+    readonly property string hostStatusAbsent:
+        "Unavailable — no host status source is connected"
+    readonly property string hostStatusUnreadable:
+        "Unavailable — host status could not be read"
+
+    readonly property string hostStateObserved: "observed"
+    readonly property string hostStateAbsent: "absent"
+    readonly property string hostStateUnreadable: "unreadable"
+    readonly property string hostStateUnreported: "unreported"
+
+    function isStatusDomain(key) {
+        return statusDomains.indexOf(key) >= 0
+    }
+
+    function trustedHostStatus(candidate) {
+        return candidate !== null
+                && typeof candidate === "object"
+                && typeof candidate.view === "function"
+                ? candidate : null
+    }
+
+    function hostStatusAdapter() {
+        var injected = trustedHostStatus(hostStatus)
+        if (injected)
+            return injected
+        if (typeof canopyHostStatus !== "undefined")
+            return trustedHostStatus(canopyHostStatus)
+        return null
+    }
+
+    function hostStatusLabel(status) {
+        switch (status) {
+        case "connected": return "Connected"
+        case "disconnected": return "Not connected"
+        case "muted": return "Muted"
+        case "unmuted": return "Sound on"
+        case "charging": return "Charging"
+        case "discharging": return "On battery"
+        case "active": return "Active"
+        case "locked": return "Locked"
+        case "suspended": return "Suspended"
+        default: return "Unknown — no host status"
+        }
+    }
+
+    function knownStatus(domain, status) {
+        if (typeof status !== "string")
+            return false
+        if (status === "unknown")
+            return true
+        if (hostStatusLabel(status) === "Unknown — no host status")
+            return false
+        switch (domain) {
+        case "network":
+            return status === "connected" || status === "disconnected"
+        case "audio":
+            return status === "muted" || status === "unmuted"
+        case "power":
+            return status === "charging" || status === "discharging"
+        case "session":
+            return status === "active" || status === "locked"
+                    || status === "suspended"
+        default:
+            return false
+        }
+    }
+
+    // Optional fields are accepted only inside the bound the compiled probe
+    // and canopy_features/quick_controls/host_status_provider.py publish. A
+    // value outside its own bound drops the whole view rather than rendering
+    // text the host did not bound.
+    function boundedDetail(kind, value) {
+        if (kind === undefined || kind === null || kind === "")
+            return value === undefined || value === null || value === ""
+        if (kind === "interface")
+            return typeof value === "string"
+                    && /^[A-Za-z0-9_.:-]{1,15}$/.test(value)
+        if (kind === "audio_card")
+            return typeof value === "string"
+                    && /^[\x20-\x7e]{1,64}$/.test(value)
+        if (kind === "battery")
+            return typeof value === "number" && value >= 0 && value <= 100
+                    && Math.floor(value) === value
+        if (kind === "desktop")
+            return typeof value === "string"
+                    && /^[A-Za-z0-9_.-]{1,32}$/.test(value)
+        if (kind === "session_type")
+            return typeof value === "string"
+                    && /^[A-Za-z0-9_.:-]{1,16}$/.test(value)
+        if (kind === "volume" || kind === "brightness")
+            return typeof value === "number" && value >= 0 && value <= 100
+                    && Math.floor(value) === value
+        return false
+    }
+
+    function boundedDecision(decision) {
+        return !!decision && typeof decision === "object"
+                && typeof decision.allowed === "boolean"
+                && typeof decision.reason === "string"
+                && decision.reason.length <= 32
+                && typeof decision.disclosure === "string"
+                && decision.disclosure.length <= 128
+    }
+
+    // Reading is not changing. A host view is accepted only when its control
+    // decision is present and explicitly denies every action; the settings
+    // decision is shape-checked but never rendered, because this panel owns no
+    // per-domain settings action either.
+    function trustedHostView(key, adapter) {
+        var supplied = null
+        try {
+            supplied = adapter.view(key)
+        } catch (error) {
+            return null
+        }
+        if (!supplied || typeof supplied !== "object"
+                || supplied.domain !== key
+                || !knownStatus(key, supplied.status)
+                || typeof supplied.status_label !== "string"
+                || supplied.status_label !== hostStatusLabel(supplied.status)
+                || typeof supplied.source !== "string"
+                || supplied.source.length > 64
+                || !/^[a-z0-9_.:-]*$/.test(supplied.source)
+                || typeof supplied.observed !== "boolean"
+                || (supplied.availability !== "AVAILABLE"
+                    && supplied.availability !== "UNAVAILABLE")
+                || !boundedDecision(supplied.control)
+                || supplied.control.allowed !== false
+                || !boundedDecision(supplied.settings)
+                || !boundedDetail(supplied.detail_kind, supplied.detail_value)
+                || (supplied.detail !== undefined
+                    && (typeof supplied.detail !== "string"
+                        || supplied.detail.length > 32
+                        || !/^[\x20-\x7e]*$/.test(supplied.detail))))
+            return null
+        return supplied
+    }
+
+    function hostReading(key) {
+        var adapter = hostStatusAdapter()
+        if (adapter === null)
+            return { state: hostStateAbsent }
+        var supplied = trustedHostView(key, adapter)
+        if (supplied === null)
+            return { state: hostStateUnreadable }
+        if (supplied.observed !== true)
+            return { state: hostStateUnreported }
+        return { state: hostStateObserved, view: supplied }
+    }
+
+    function boundedPercent(value) {
+        return typeof value === "number" && value >= 0 && value <= 100
+                && Math.floor(value) === value
+    }
+
+    // The five kernel battery states get five distinct sentences. Charging
+    // and discharging arrive as tokens; "Full" and "Not charging" arrive as
+    // the bounded raw kernel detail, because neither is charging and neither
+    // is on battery. Anything else keeps the honest "Battery present" plus the
+    // percentage the probe actually read.
+    function powerStatusLabel(view) {
+        var detail = typeof view.detail === "string"
+                ? view.detail.trim().toLowerCase() : ""
+        if (detail === "full")
+            return "Full"
+        if (detail === "not charging")
+            return "Not charging"
+        if (view.status === "charging")
+            return "Charging"
+        if (view.status === "discharging")
+            return "On battery"
+        return "Battery present"
+    }
+
+    function audioStatusLabel(view) {
+        if (view.status === "muted")
+            return "Muted"
+        if (view.status === "unmuted")
+            return "Sound on"
+        if (view.detail_kind === "audio_card"
+                && typeof view.detail_value === "string")
+            return "Sound card present · " + view.detail_value
+        return "Sound card present"
+    }
+
+    function sessionStatusLabel(view) {
+        var label = hostStatusLabel(view.status)
+        if (view.detail_kind === "desktop"
+                && typeof view.detail_value === "string")
+            return label + " · " + view.detail_value
+        if (view.detail_kind === "session_type"
+                && typeof view.detail_value === "string")
+            return label + " · " + view.detail_value
+        return label
+    }
+
+    // The probe answered, but it observed nothing for this domain. Naming the
+    // domain is the honest sentence: "could not be read" would blame the read,
+    // and "not connected" would invent a state from an empty reading.
+    function hostUnreportedSentence(key) {
+        switch (key) {
+        case "network":
+            return "Unavailable — no network status was observed"
+        case "audio":
+            return "Unavailable — no sound device was observed"
+        case "power":
+            return "Unavailable — no battery was observed"
+        case "session":
+            return "Unavailable — no session status was observed"
+        default:
+            return hostStatusUnreadable
+        }
+    }
+
+    function hostStateSentence(key) {
+        var reading = hostReading(key)
+        if (reading.state === hostStateAbsent)
+            return hostStatusAbsent
+        if (reading.state === hostStateUnreadable)
+            return hostStatusUnreadable
+        if (reading.state !== hostStateObserved)
+            return hostUnreportedSentence(key)
+        var view = reading.view
+        var state = ""
+        if (key === "network") {
+            state = hostStatusLabel(view.status)
+            if (view.status === "connected"
+                    && view.detail_kind === "interface")
+                state += " · " + view.detail_value
+        } else if (key === "audio") {
+            state = audioStatusLabel(view)
+        } else if (key === "power") {
+            state = powerStatusLabel(view)
+            if (boundedPercent(view.detail_value))
+                state += " · " + view.detail_value + "%"
+        } else if (key === "session") {
+            state = sessionStatusLabel(view)
+        }
+        return readonlyMarker + " — " + state
+    }
+
+    // One bounded read-only pass per open, exactly like the quick-controls
+    // overlay: no timer, no poll, no socket, no privileged call. refresh()
+    // re-reads the declared kernel files and never changes host state.
+    function refreshHostStatus() {
+        var adapter = hostStatusAdapter()
+        if (adapter && typeof adapter.refresh === "function") {
+            try {
+                adapter.refresh()
+            } catch (error) {
+                selectionMessage = hostStatusUnreadable
+            }
+        }
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state or writing any durable value.
     function fallbackView(key) {
@@ -106,9 +375,39 @@ FocusScope {
     function viewFor(key) {
         // Deliberate dependency on storeRevision: after a save (or a refused
         // save) every row re-reads the adapter, so the check mark reflects the
-        // durable value rather than the last click.
+        // durable value rather than the last click. refreshStore() bumps it
+        // after refreshHostStatus(), so the four read-only rows re-read the
+        // one bounded probe pass too.
         if (storeRevision < 0)
             return fallbackView(key)
+        if (isStatusDomain(key))
+            return hostStatusRow(key)
+        return preferenceViewFor(key)
+    }
+
+    // A read-only row. The host's observation replaces the preferences
+    // disclosure, and the row still carries no value and offers no control.
+    // `readOnly` is this panel's own marker: the badge reads it, so a row that
+    // shows a real host state can never be painted "Unavailable".
+    function hostStatusRow(key) {
+        var reading = hostReading(key)
+        return {
+            key: key,
+            title: titleFor(key),
+            value: "",
+            available: false,
+            disclosure: hostStateSentence(key),
+            readOnly: reading.state === hostStateObserved,
+            source: reading.state === hostStateObserved
+                    ? "host-status" : "none"
+        }
+    }
+
+    function rowBadgeFor(key) {
+        return viewFor(key).readOnly === true ? readonlyMarker : "Unavailable"
+    }
+
+    function preferenceViewFor(key) {
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -232,6 +531,8 @@ FocusScope {
         if (opened)
             return
         selectionMessage = ""
+        // Read first, then bump the revision: one bounded probe pass, no timer.
+        refreshHostStatus()
         refreshStore()
         settingsPanel.claimOverlayFocus()
     }
@@ -880,10 +1181,11 @@ FocusScope {
                                 objectName: "canopySettingsUnavailableButton"
                                 visible: optionButtons.count === 0
                                 Layout.preferredHeight: 24
-                                text: "Unavailable"
+                                text: settingsPanel.rowBadgeFor(modelData)
                                 enabled: false
                                 Accessible.name: settingsPanel.titleFor(modelData)
-                                        + " unavailable"
+                                        + " "
+                                        + settingsPanel.rowBadgeFor(modelData)
                                 Accessible.description: disclosureLabel.text
                                 background: Rectangle {
                                     radius: 8

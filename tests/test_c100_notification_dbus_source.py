@@ -200,6 +200,10 @@ class ReplacesIdentityTests(unittest.TestCase):
         self.assertIsInstance(row, NotifyRow)
         self.assertEqual(row.id, "7")
 
+    def test_replacement_refuses_a_bool_assigned_id(self):
+        self.assertEqual(notify(replaces_id=1, assigned_id=True).code,
+                         INVALID_NOTIFICATION_ID)
+
     def test_replacement_with_a_different_assigned_id_is_refused(self):
         refusal = notify(replaces_id=7, assigned_id=9,
                          known_id=lambda value: True)

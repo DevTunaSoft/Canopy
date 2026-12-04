@@ -265,9 +265,12 @@ def _resolve_identity(replaces_id, assigned_id, known_id):
             return NotifyRefusal(INVALID_NOTIFICATION_ID)
         return str(assigned_id)
 
-    if assigned_id is not None and assigned_id != replaces_id:
-        # Two ids for one notification would fork the dismissal identity.
-        return NotifyRefusal(REPLACES_ID_MISMATCH)
+    if assigned_id is not None:
+        if type(assigned_id) is not int:
+            return NotifyRefusal(INVALID_NOTIFICATION_ID)
+        if assigned_id != replaces_id:
+            # Two ids for one notification would fork the dismissal identity.
+            return NotifyRefusal(REPLACES_ID_MISMATCH)
     if not callable(known_id):
         return NotifyRefusal(UNKNOWN_REPLACES_ID)
     try:

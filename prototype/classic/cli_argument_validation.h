@@ -32,7 +32,7 @@ inline constexpr std::array<std::string_view, 10> kValueOptions = {
     "--self-test-launcher-screenshot",
 };
 
-inline constexpr std::array<std::string_view, 39> kFlagOptions = {
+inline constexpr std::array<std::string_view, 40> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",
@@ -57,6 +57,7 @@ inline constexpr std::array<std::string_view, 39> kFlagOptions = {
     "--self-test-window-activation-fixture",
     "--self-test-quick-controls",
     "--self-test-quick-controls-host",
+    "--self-test-quick-controls-power-matrix",
     "--self-test-notification-center",
     "--self-test-settings",
     "--self-test-settings-open",

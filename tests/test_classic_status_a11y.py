@@ -56,7 +56,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # visible string are unchanged; the rendered delta is that discovered
         # applications no longer draw a failed qrc load. Old pin:
         # abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568
-        "663e6935c8174761902c125b903fe6bd188914189802e1ff30d821cbb0f1dfc9",
+        "57b16ad9678cc95e50c4bdeea3d50b85d63307a5a553d4172cf56a03d8b98de4",
     "QuickControlsOverlay.qml":
         # Pin refreshed by the integrator for the eight-state power row:
         # sentenceFor() now prefers power_row and powerIconFor() prefixes the

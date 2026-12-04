@@ -160,17 +160,28 @@ class TileContractTests(unittest.TestCase):
 
     def test_bundled_and_themed_images_are_both_gated_on_ready(self):
         self.assertIn("visible: resolution.kind === \"bundled\"\n"
-                      "                                             && imageReady",
+                      "                                             && artReady",
                       self.launcher)
         self.assertIn("visible: appButton.iconResolution.kind === \"theme\"\n"
-                      "                                             && status === Image.Ready",
+                      "                                             && artReady",
                       self.launcher)
+
+    def test_readiness_is_assigned_after_a_synchronous_load(self):
+        # A qrc/provider image can reach Ready during construction, before a
+        # `status === Image.Ready` binding has connected. Both images assign
+        # readiness explicitly so visibility cannot miss that first change.
+        self.assertEqual(
+            self.launcher.count(
+                "Component.onCompleted: artReady = status === Image.Ready"), 2)
+        self.assertEqual(
+            self.launcher.count(
+                "onStatusChanged: artReady = status === Image.Ready"), 2)
 
     def test_icon_slot_collapses_when_no_image_is_ready(self):
         self.assertIn("id: iconSlot", self.launcher)
         self.assertIn("height: visible ? 54 : 0", self.launcher)
-        self.assertIn("visible: bundledIconArt.visible\n"
-                      "                                         || themeIconArt.visible",
+        self.assertIn("visible: bundledIconArt.artReady\n"
+                      "                                         || themeIconArt.artReady",
                       self.launcher)
         self.assertIn("IconImage", self.launcher)
 

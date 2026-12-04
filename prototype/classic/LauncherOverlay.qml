@@ -696,18 +696,25 @@ FocusScope {
                                 width: 54
                                 height: visible ? 54 : 0
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                visible: bundledIconArt.visible
-                                         || themeIconArt.visible
+                                visible: bundledIconArt.artReady
+                                         || themeIconArt.artReady
                                 Image {
                                     id: bundledIconArt
                                     objectName: "canopyLauncherIcon"
+                                    // Query-only mirror for the compiled self-test;
+                                    // visibility uses artReady, which is assigned
+                                    // after the (sometimes synchronous) load so a
+                                    // binding cannot miss the initial status change.
                                     readonly property bool imageReady: status === Image.Ready
                                     readonly property var resolution: appButton.iconResolution
+                                    property bool artReady: false
+                                    onStatusChanged: artReady = status === Image.Ready
+                                    Component.onCompleted: artReady = status === Image.Ready
                                     anchors.centerIn: parent
                                     width: 54
                                     height: 54
                                     visible: resolution.kind === "bundled"
-                                             && imageReady
+                                             && artReady
                                     source: resolution.source
                                     sourceSize: Qt.size(192, 192)
                                     fillMode: Image.PreserveAspectFit
@@ -724,13 +731,16 @@ FocusScope {
                                 IconImage {
                                     id: themeIconArt
                                     objectName: "canopyLauncherThemeIcon"
+                                    property bool artReady: false
+                                    onStatusChanged: artReady = status === Image.Ready
+                                    Component.onCompleted: artReady = status === Image.Ready
                                     anchors.centerIn: parent
                                     width: 54
                                     height: 54
                                     name: appButton.iconResolution.kind === "theme"
                                           ? appButton.iconResolution.name : ""
                                     visible: appButton.iconResolution.kind === "theme"
-                                             && status === Image.Ready
+                                             && artReady
                                     sourceSize: Qt.size(192, 192)
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: false

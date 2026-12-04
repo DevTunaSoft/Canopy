@@ -54,11 +54,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "543c699ea13f2bf7978f6b42581c422e955fb215c86de5811a0478beb56c7fdf",
     "SettingsPanel.qml":
         "578ea5471fcf67ee7b147289744878ec8f2ddd11a0fe71dadbd5db1d45e0539b",
-    # Refreshed with the launcher grid fix: the launcher now positions tiles
-    # from one fixed column count and the notification caption yields to the
-    # single disclosure line. No colour, font, asset or dock input changed.
+    # Refreshed when the session-bus probe was folded into the three-state
+    # centre: the empty state now names the bus reason, the second host/bus
+    # caption pair is gone and no two sentences say the same thing. The
+    # rendered tree keeps the trunk geometry, colours, fonts and component
+    # order; only board wording, properties and functions moved.
+    # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
     "NotificationCenter.qml":
-        "9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be",
+        "d6fe47cdd05afe9aab8da9a753b41f2a8a5734dd7387236e1bafb2cd33bf8625",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

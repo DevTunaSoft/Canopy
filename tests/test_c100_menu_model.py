@@ -31,6 +31,7 @@ from canopy_features.menus.menu_model import (
     SEPARATOR,
     Separator,
     Submenu,
+    measure_items,
     menu_size,
     normalize_accelerator,
 )
@@ -43,6 +44,60 @@ def _code(callable_, *args, **kwargs):
     except MenuModelError as error:
         return error.code
     raise AssertionError("expected MenuModelError from %r" % (callable_,))
+
+
+class PaintedPopup:
+    """A popup laid out from the drawing side, independent of the model.
+
+    It walks the declared items once and appends one band per row it can draw
+    and one band per rule that has a visible row on *both* sides. A rule with a
+    hidden neighbour is simply never appended: there is nothing for the popup
+    to paint between. Summing the bands gives the height a popup actually
+    occupies, which is what ``measure_items`` must agree with.
+    """
+
+    def __init__(self, items, visible=None, row_height=24, separator_height=9):
+        self.items = tuple(items)
+        self.visible = (lambda item: True) if visible is None else visible
+        self.row_height = row_height
+        self.separator_height = separator_height
+
+    def shown(self, index):
+        """True when the item at ``index`` is a visible, drawable row."""
+        if index < 0 or index >= len(self.items):
+            return False
+        item = self.items[index]
+        if isinstance(item, Separator):
+            return False
+        return bool(self.visible(item))
+
+    def bands(self):
+        painted = []
+        for index, item in enumerate(self.items):
+            if isinstance(item, Separator):
+                if self.shown(index - 1) and self.shown(index + 1):
+                    painted.append(self.separator_height)
+            elif self.shown(index):
+                painted.append(self.row_height)
+        return tuple(painted)
+
+    @property
+    def height(self):
+        return sum(self.bands())
+
+    @property
+    def rows(self):
+        return sum(1 for index in range(len(self.items)) if self.shown(index))
+
+    @property
+    def separators(self):
+        return sum(
+            1
+            for index, item in enumerate(self.items)
+            if isinstance(item, Separator)
+            and self.shown(index - 1)
+            and self.shown(index + 1)
+        )
 
 
 class RejectionCodeTests(unittest.TestCase):
@@ -334,13 +389,20 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(geometry.separators, 0)
         self.assertEqual(geometry.height, self.ROW)
 
-    def test_separator_next_to_a_visible_item_is_drawn(self):
+    def test_separator_with_only_one_visible_neighbour_is_not_drawn(self):
+        """A rule cannot be painted beside a single visible row.
+
+        This previously expected ``(1, 1)`` and a height of ``ROW + 9``: the
+        old rule counted a separator when *either* neighbour was visible, so
+        the model sized a rule the popup never paints. A popup only paints a
+        rule between two visible rows, so the correct size is one row.
+        """
         menu = Menu("File", [Action("Shown"), SEPARATOR, Action("Hidden")])
         geometry = menu.geometry(
             self.ROW, self.WIDTH, separator_height=9,
             visible=lambda item: item.label == "Shown")
-        self.assertEqual((geometry.rows, geometry.separators), (1, 1))
-        self.assertEqual(geometry.height, self.ROW + 9)
+        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
+        self.assertEqual(geometry.height, self.ROW)
 
     def test_geometry_rejects_negative_metrics(self):
         menu = Menu("File", [Action("Open")])
@@ -355,6 +417,218 @@ class GeometryTests(unittest.TestCase):
         menu = Menu("File", [Action("Open")])
         with self.assertRaises(TypeError):
             menu.geometry(self.ROW, self.WIDTH, visible=True)
+
+
+class SeparatorPaintRuleTests(unittest.TestCase):
+    """A rule is measured only where a popup can paint one: between two rows."""
+
+    ROW = 24
+    SEP = 9
+    WIDTH = 200
+
+    def _geometry(self, items, visible=None):
+        return measure_items(items, self.ROW, self.WIDTH, visible, self.SEP)
+
+    def test_rule_between_two_visible_rows_is_painted(self):
+        geometry = self._geometry([Action("A"), SEPARATOR, Action("B")])
+        self.assertEqual((geometry.rows, geometry.separators), (2, 1))
+        self.assertEqual(geometry.height, 2 * self.ROW + self.SEP)
+
+    def test_rule_with_a_hidden_row_before_it_is_not_painted(self):
+        geometry = self._geometry(
+            [Action("A"), SEPARATOR, Action("B")],
+            visible=lambda item: item.label == "B")
+        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
+        self.assertEqual(geometry.height, self.ROW)
+
+    def test_rule_with_a_hidden_row_after_it_is_not_painted(self):
+        geometry = self._geometry(
+            [Action("A"), SEPARATOR, Action("B")],
+            visible=lambda item: item.label == "A")
+        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
+        self.assertEqual(geometry.height, self.ROW)
+
+    def test_rule_with_both_neighbours_hidden_is_not_painted(self):
+        geometry = self._geometry(
+            [Action("A"), SEPARATOR, Action("B"), Action("C")],
+            visible=lambda item: item.label == "C")
+        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
+        self.assertEqual(geometry.height, self.ROW)
+
+    def test_hidden_item_between_two_rules_removes_both_rules(self):
+        geometry = self._geometry(
+            [Action("A"), SEPARATOR, Action("B"), SEPARATOR, Action("C")],
+            visible=lambda item: item.label != "B")
+        self.assertEqual((geometry.rows, geometry.separators), (2, 0))
+        self.assertEqual(geometry.height, 2 * self.ROW)
+
+    def test_hidden_item_between_two_visible_rows_leaves_no_rule(self):
+        geometry = self._geometry(
+            [Action("A"), SEPARATOR, Action("B"), Action("C")],
+            visible=lambda item: item.label != "B")
+        self.assertEqual((geometry.rows, geometry.separators), (2, 0))
+        self.assertEqual(geometry.height, 2 * self.ROW)
+
+    def test_only_the_rule_with_two_visible_neighbours_survives(self):
+        geometry = self._geometry(
+            [Action("A"), SEPARATOR, Action("B"), SEPARATOR, Action("C")],
+            visible=lambda item: item.label != "C")
+        self.assertEqual((geometry.rows, geometry.separators), (2, 1))
+        self.assertEqual(geometry.height, 2 * self.ROW + self.SEP)
+
+    def test_leading_separator_is_never_painted(self):
+        # Menu rejects a leading separator, but measure_items must not size one
+        # if a caller hands it a raw item list.
+        geometry = self._geometry([SEPARATOR, Action("A")])
+        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
+        self.assertEqual(geometry.height, self.ROW)
+        self.assertEqual(
+            _code(Menu, "File", [SEPARATOR, Action("A")]),
+            CODE_SEPARATOR_AT_EDGE)
+
+    def test_trailing_separator_is_never_painted(self):
+        geometry = self._geometry([Action("A"), SEPARATOR])
+        self.assertEqual((geometry.rows, geometry.separators), (1, 0))
+        self.assertEqual(geometry.height, self.ROW)
+        self.assertEqual(
+            _code(Menu, "File", [Action("A"), SEPARATOR]),
+            CODE_SEPARATOR_AT_EDGE)
+
+    def test_leading_and_trailing_separators_add_no_height(self):
+        geometry = self._geometry(
+            [SEPARATOR, Action("A"), SEPARATOR, Action("B"), SEPARATOR])
+        self.assertEqual((geometry.rows, geometry.separators), (2, 1))
+        self.assertEqual(geometry.height, 2 * self.ROW + self.SEP)
+
+    def test_three_item_menu_with_hidden_middle_is_two_rows_and_no_rules(self):
+        """The worked case: ``A | B | C`` with ``B`` hidden."""
+        items = [Action("A"), SEPARATOR, Action("B"), SEPARATOR, Action("C")]
+        geometry = self._geometry(items, visible=lambda item: item.label != "B")
+        old_height = 2 * self.ROW + 2 * self.SEP  # what the old rule measured
+        self.assertEqual(old_height, 66)
+        self.assertEqual(geometry.height, 48)
+        self.assertEqual((geometry.rows, geometry.separators), (2, 0))
+        self.assertEqual(old_height - geometry.height, 2 * self.SEP)
+
+
+class PaintParityTests(unittest.TestCase):
+    """``geometry.height`` is exactly the sum of the bands a popup paints."""
+
+    ROW = 24
+    SEP = 9
+    WIDTH = 200
+
+    def assert_paint_parity(self, items, visible):
+        """Assert the model equals the popup band for band."""
+        geometry = measure_items(items, self.ROW, self.WIDTH, visible, self.SEP)
+        painted = PaintedPopup(items, visible, self.ROW, self.SEP)
+        self.assertEqual(geometry.height, painted.height)
+        self.assertEqual(geometry.separators, painted.separators)
+        self.assertEqual(geometry.rows, painted.rows)
+        if painted.rows == 0:
+            self.assertEqual(
+                geometry.reason,
+                REASON_ALL_ITEMS_INVISIBLE if items else REASON_NO_VISIBLE_ITEMS)
+            self.assertTrue(geometry.is_zero)
+        else:
+            self.assertEqual(geometry.reason, REASON_OK)
+            self.assertEqual(geometry.width, self.WIDTH)
+        return geometry
+
+    def test_geometry_matches_paint_for_a_table_of_menus_and_predicates(self):
+        menus = {
+            "empty": (),
+            "single": (Action("A"),),
+            "no_rules": (Action("A"), Action("B"), Checkable("C")),
+            "file": (
+                Action("Open"),
+                SEPARATOR,
+                Action("Close"),
+                SEPARATOR,
+                Action("Home"),
+            ),
+            "mixed": (
+                Checkable("Word Wrap"),
+                SEPARATOR,
+                Submenu("More", (Action("Deep"),)),
+                Action("Quit"),
+            ),
+            "long": (
+                Action("A"),
+                SEPARATOR,
+                Action("B"),
+                Action("C"),
+                SEPARATOR,
+                Action("D"),
+                Action("E"),
+                SEPARATOR,
+                Action("F"),
+            ),
+        }
+        predicates = {
+            "all": lambda item: True,
+            "none": lambda item: False,
+            "no_b": lambda item: getattr(item, "label", "") != "B",
+            "only_a": lambda item: getattr(item, "label", "") == "A",
+            "first_and_last": lambda item: getattr(item, "label", "") in {
+                "A", "F", "Open", "Home"},
+            "actions_only": lambda item: isinstance(item, Action),
+        }
+        for menu_name, items in menus.items():
+            for predicate_name, predicate in predicates.items():
+                with self.subTest(menu=menu_name, predicate=predicate_name):
+                    self.assert_paint_parity(items, predicate)
+
+    def test_every_visibility_subset_of_a_seven_item_menu_matches_paint(self):
+        items = (
+            Action("A"),
+            SEPARATOR,
+            Action("B"),
+            SEPARATOR,
+            Action("C"),
+            SEPARATOR,
+            Action("D"),
+        )
+        self._assert_every_subset(items)
+
+    def test_every_visibility_subset_of_a_five_item_menu_matches_paint(self):
+        items = (
+            Action("A"),
+            Action("B"),
+            SEPARATOR,
+            Action("C"),
+            SEPARATOR,
+        )
+        self._assert_every_subset(items)
+
+    def _assert_every_subset(self, items):
+        rows = [item for item in items if not isinstance(item, Separator)]
+        for mask in range(1 << len(rows)):
+            chosen = {
+                rows[index]: bool(mask >> index & 1)
+                for index in range(len(rows))
+            }
+
+            def visible(item, chosen=chosen):
+                return chosen[item]
+
+            with self.subTest(mask=mask):
+                self.assert_paint_parity(items, visible)
+
+    def test_menu_and_submenu_geometry_match_the_paint_for_the_same_items(self):
+        items = (Action("A"), SEPARATOR, Action("B"), SEPARATOR, Action("C"))
+        predicate = lambda item: item.label != "B"
+        painted = PaintedPopup(items, predicate, self.ROW, self.SEP)
+        menu = Menu("File", items)
+        submenu = Submenu("More", [
+            Action("A"), SEPARATOR, Action("B"), SEPARATOR, Action("C")])
+        menu_geometry = menu.geometry(self.ROW, self.WIDTH, predicate, self.SEP)
+        submenu_geometry = submenu.geometry(
+            self.ROW, self.WIDTH, predicate, self.SEP)
+        self.assertEqual(menu_geometry.height, painted.height)
+        self.assertEqual(submenu_geometry.height, painted.height)
+        self.assertEqual(menu_geometry.separators, painted.separators)
+        self.assertEqual(submenu_geometry.separators, painted.separators)
 
 
 class TwoPixelRegressionTests(unittest.TestCase):

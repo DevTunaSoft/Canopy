@@ -122,8 +122,6 @@ FocusScope {
 
     property string reason: "no-host-notification-source"
 
-    signal notificationSelected(string identifier)
-
     function connectedFromController() {
         if (!controllerPresent)
             return false

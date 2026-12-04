@@ -681,6 +681,247 @@ static inline int decide(const std::string &program,
 }  // namespace canopy_settings_argv
 // END CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
 
+// ---------------------------------------------------------------------------
+// Settings target resolution (the producer the panel was missing)
+// ---------------------------------------------------------------------------
+//
+// #1098 connected the Settings tile to the panel and proved the route, but
+// nothing published `canopySettingsTarget`, so QML received no value and the
+// panel could only ever mean the control-centre home. The resolver that
+// decides the page already exists as pure data:
+// `canopy_features/system/settings_targets.py`. C++ cannot execute it (the
+// tree has no Python runtime in the shell) and the module itself reads no file
+// at all -- its Bounds section says "Fixed table, set membership, no filesystem
+// access, no shell, no subprocess" -- so the only value it holds is the
+// DOMAIN_TARGETS table plus the resolution rules below. This block is that
+// table and those rules as source, and
+// tests/test_c100_settings_target_publish.py parses DOMAIN_TARGETS out of the
+// Python module and compares every row field for field, so the two cannot
+// drift silently. Nothing here imports, embeds or shells out to Python.
+//
+// The supervisor that computes the decision hands the two inputs the Python
+// function takes to the shell at launch: the requested row token and the
+// module ids the desktop reported. Both are read once, before the QML engine
+// loads, and never from QML, a config file or a command-line option.
+//
+// Failure shape: an unknown or unreadable token is a `refused` decision with
+// an empty argv and a null module. SettingsPanel.qml reads that as `invalid`
+// and launches nothing (#1098 measured that). It is never an empty string and
+// never retargeted to the home slot, which would open a different page than
+// the row resolved.
+// BEGIN CANOPY_SETTINGS_TARGET_PUBLISH
+namespace canopy_settings_target {
+
+struct Row {
+    const char *domain;
+    const char *title;
+    const char *module;
+    const char *listedAs;
+    const char *package;
+};
+
+// Copied field for field from DOMAIN_TARGETS in settings_targets.py. Row order
+// is the Python mapping's insertion order; tests compare both.
+static const Row kRows[] = {
+    {"network", "Network", "kcm_networkmanagement",
+     "Edit network connections", "plasma-nm"},
+    {"audio", "Sound", "kcm_pulseaudio",
+     "Configure audio devices and volume", "plasma-pa"},
+    {"power", "Power", "kcm_powerdevilprofilesconfig",
+     "Power Management", "powerdevil"},
+    {"session", "Session", "kcm_smserver",
+     "Desktop Session Login and Logout", "plasma-desktop"},
+};
+static const int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
+
+// Same constants the module exports.
+static const char kProgram[] = "systemsettings";
+static const char kDesktopId[] = "systemsettings.desktop";
+static const char kModuleListSource[] = "systemsettings --list";
+
+static const char kStatusModule[] = "module";
+static const char kStatusControlCentre[] = "control-centre";
+static const char kStatusRefused[] = "refused";
+
+static const char kReasonModuleTargeted[] = "module-targeted";
+static const char kReasonModuleNotInstalled[] = "module-not-installed";
+static const char kReasonModuleListUnavailable[] = "module-list-unavailable";
+static const char kReasonUnknownDomain[] = "unknown-domain";
+static const char kReasonInvalidModuleId[] = "invalid-module-id";
+// Not a Python reason: no row was requested at all, so the panel's one action
+// keeps its long-standing meaning (the control centre home).
+static const char kReasonNoRowRequested[] = "no-row-requested";
+
+// One resolved decision, in the exact shape resolve_settings_target() returns.
+// hasX flags distinguish "field is null" from "field is the empty string".
+struct Decision {
+    bool hasRequested = false;
+    bool hasDomain = false;
+    bool hasTitle = false;
+    bool hasModule = false;
+    bool hasProvenance = false;
+    bool hasArgument = false;  // argv is {program, module}; otherwise {program}
+    std::string requested;
+    std::string domain;
+    std::string title;
+    std::string module;
+    std::string status;
+    std::string desktopId;
+    std::string reason;
+    std::string disclosure;
+    std::string provenance;
+};
+
+static inline bool isSpace(char c) {
+    return c == 0x20 || c == 0x09 || c == 0x0a || c == 0x0d
+        || c == 0x0c || c == 0x0b;
+}
+
+static inline bool moduleIdLooksValid(const std::string &token) {
+    // One rule for a KCM id in this file: the argv guard's isModuleId(), which
+    // mirrors the module's MODULE_ID_PATTERN (^kcm_[a-z0-9_]{1,60}$).
+    return canopy_settings_argv::isModuleId(token);
+}
+
+static inline std::string provenanceFor(const Row &row) {
+    return std::string(kModuleListSource) + ": " + row.module + " - "
+        + row.listedAs + " (" + row.package + ")";
+}
+
+// _canonical(): exact token first, then the one accepted synonym. A padded,
+// empty or non-matching token is not repaired; it is refused by the caller.
+static inline const Row *findRow(const std::string &requested) {
+    for (int i = 0; i < kRowCount; ++i) {
+        if (requested == kRows[i].domain)
+            return &kRows[i];
+    }
+    if (requested == "sound") {
+        for (int i = 0; i < kRowCount; ++i) {
+            if (std::string(kRows[i].domain) == "audio")
+                return &kRows[i];
+        }
+    }
+    return nullptr;
+}
+
+static inline Decision refused(const std::string &requested) {
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.status = kStatusRefused;
+    decision.reason = kReasonUnknownDomain;
+    decision.disclosure = "This row has no settings page; nothing was opened.";
+    // argv stays empty and module/desktop/provenance stay null on purpose:
+    // the panel refuses on this value and launches nothing.
+    return decision;
+}
+
+static inline Decision home(const std::string &requested, const std::string &key,
+                            bool hasTitle, const std::string &title,
+                            const char *reason, const std::string &disclosure,
+                            bool hasProvenance,
+                            const std::string &provenance) {
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.hasDomain = !key.empty();
+    decision.domain = key;
+    decision.hasTitle = hasTitle;
+    decision.title = title;
+    decision.status = kStatusControlCentre;
+    decision.desktopId = kDesktopId;
+    decision.reason = reason;
+    decision.disclosure = disclosure;
+    decision.hasProvenance = hasProvenance;
+    decision.provenance = provenance;
+    return decision;
+}
+
+// resolve_settings_target(), minus the Python object model. `requestPresent`
+// stands in for a non-None domain; `listSupplied` for a caller-supplied
+// available_modules. An empty or wholly malformed report is "no list", never
+// evidence that a module is absent.
+static inline Decision resolve(bool requestPresent, const std::string &requested,
+                               bool listSupplied,
+                               const std::vector<std::string> &reported) {
+    if (!requestPresent) {
+        return home(std::string(), std::string(), false, std::string(),
+                    kReasonNoRowRequested,
+                    "No settings row was requested; System Settings opens at "
+                    "its home page.",
+                    false, std::string());
+    }
+
+    const bool padded = !requested.empty()
+        && (isSpace(requested.front()) || isSpace(requested.back()));
+    const Row *row = requested.empty() || padded ? nullptr : findRow(requested);
+    if (row == nullptr)
+        return refused(requested);
+
+    const std::string key(row->domain);
+    const std::string title(row->title);
+    const std::string provenance = provenanceFor(*row);
+
+    if (!moduleIdLooksValid(row->module)) {
+        return home(requested, key, true, title, kReasonInvalidModuleId,
+                    title + " settings could not be resolved; System Settings "
+                    "opened at its home page.",
+                    true, provenance);
+    }
+
+    std::vector<std::string> usable;
+    if (listSupplied) {
+        for (std::vector<std::string>::size_type i = 0; i < reported.size();
+             ++i) {
+            if (moduleIdLooksValid(reported[i]))
+                usable.push_back(reported[i]);
+        }
+    }
+    if (!listSupplied || usable.empty()) {
+        return home(requested, key, true, title,
+                    kReasonModuleListUnavailable,
+                    "This desktop did not report its settings pages; System "
+                    "Settings opened at its home page.",
+                    true, provenance);
+    }
+
+    bool installed = false;
+    for (std::vector<std::string>::size_type i = 0; i < usable.size(); ++i) {
+        if (usable[i] == row->module) {
+            installed = true;
+            break;
+        }
+    }
+    if (!installed) {
+        return home(requested, key, true, title, kReasonModuleNotInstalled,
+                    "This desktop does not provide the " + title
+                        + " settings page; System Settings opened at its home "
+                          "page.",
+                    true, provenance);
+    }
+
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.hasDomain = true;
+    decision.domain = key;
+    decision.hasTitle = true;
+    decision.title = title;
+    decision.status = kStatusModule;
+    decision.hasModule = true;
+    decision.module = row->module;
+    decision.desktopId = kDesktopId;
+    decision.hasArgument = true;
+    decision.reason = kReasonModuleTargeted;
+    decision.disclosure = "System Settings opened on the " + title + " page.";
+    decision.hasProvenance = true;
+    decision.provenance = provenance;
+    return decision;
+}
+
+}  // namespace canopy_settings_target
+// END CANOPY_SETTINGS_TARGET_PUBLISH
+
 // The one argv-shaped launch entry in the shell.
 //
 // launchProgram() is the boundary: a program from the allowlist above and at
@@ -762,6 +1003,100 @@ private:
 #endif
     bool m_enabled;
 };
+
+// Host-side publication of the decision above.
+//
+// The supervisor that runs canopy_features.system.settings_targets hands the
+// two inputs resolve_settings_target() takes over the process environment, the
+// same ambient host boundary XDG_CURRENT_DESKTOP is read from at startup:
+//
+//   CANOPY_SETTINGS_TARGET    the requested row token ("audio", "network", ...)
+//   CANOPY_SETTINGS_MODULES   the module ids the desktop reported, separated by
+//                             commas, semicolons or whitespace (the output of
+//                             `systemsettings --list`)
+//
+// Both are read exactly once, here, before the QML engine loads. No QML value,
+// config file or command-line option extends them: the CLI validator owns the
+// option table and this file does not add a second input surface.
+namespace canopy_settings_target {
+
+static std::vector<std::string> reportedModules() {
+    std::vector<std::string> modules;
+    const std::string text = qEnvironmentVariable(
+        "CANOPY_SETTINGS_MODULES").toStdString();
+    std::string token;
+    for (std::string::size_type i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        const bool separator = c == ',' || c == ';' || isSpace(c);
+        if (separator) {
+            if (!token.empty()) {
+                modules.push_back(token);
+                token.clear();
+            }
+        } else {
+            token += c;
+        }
+    }
+    if (!token.empty())
+        modules.push_back(token);
+    return modules;
+}
+
+// The exact shape SettingsPanel.qml's settingsTarget reads. A null field is
+// QVariant(), never an empty string, so "no value" and "" stay distinct.
+static QVariantMap toVariantMap(const Decision &decision) {
+    QVariantMap map;
+    map.insert(QStringLiteral("requested"),
+               decision.hasRequested
+                   ? QVariant(QString::fromStdString(decision.requested))
+                   : QVariant());
+    map.insert(QStringLiteral("domain"),
+               decision.hasDomain
+                   ? QVariant(QString::fromStdString(decision.domain))
+                   : QVariant());
+    map.insert(QStringLiteral("title"),
+               decision.hasTitle
+                   ? QVariant(QString::fromStdString(decision.title))
+                   : QVariant());
+    map.insert(QStringLiteral("status"),
+               QString::fromStdString(decision.status));
+    map.insert(QStringLiteral("module"),
+               decision.hasModule
+                   ? QVariant(QString::fromStdString(decision.module))
+                   : QVariant());
+    map.insert(QStringLiteral("desktop_id"),
+               decision.desktopId.empty()
+                   ? QVariant()
+                   : QVariant(QString::fromStdString(decision.desktopId)));
+    QVariantList argv;
+    argv << QString::fromUtf8(kProgram);
+    if (decision.hasArgument)
+        argv << QString::fromStdString(decision.module);
+    map.insert(QStringLiteral("argv"), argv);
+    map.insert(QStringLiteral("reason"),
+               QString::fromStdString(decision.reason));
+    map.insert(QStringLiteral("disclosure"),
+               QString::fromStdString(decision.disclosure));
+    map.insert(QStringLiteral("provenance"),
+               decision.hasProvenance
+                   ? QVariant(QString::fromStdString(decision.provenance))
+                   : QVariant());
+    return map;
+}
+
+static QVariantMap publishedTarget() {
+    const bool requestPresent =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_TARGET");
+    const std::string requested = requestPresent
+        ? qEnvironmentVariable("CANOPY_SETTINGS_TARGET").toStdString()
+        : std::string();
+    const bool listSupplied =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_MODULES");
+    return toVariantMap(
+        resolve(requestPresent, requested, listSupplied, reportedModules()));
+}
+
+}  // namespace canopy_settings_target
 
 // Host-side adapter for the Settings dock tile.
 //
@@ -3933,6 +4268,22 @@ int main(int argc, char *argv[]) {
     // it only through launchProgram()/launchControlCentre(), both allowlisted.
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsTargetLauncher"), &settingsTargetLaunch);
+    // The producer for that entry: the resolved SettingsTarget as plain data,
+    // registered beside the launcher and before engine.load(), so Main.qml's
+    // `settingsTarget` binding has a value when the window is built and the
+    // panel created later at the SettingsPanel.qml component reads the same
+    // bytes (#1098 measured load-before-create; this must precede both). No
+    // launch, spawn or open happens here: registration is data only, so the
+    // existing SettingsDockLaunchBridge stays the single opener. An unknown or
+    // unreadable row is a `refused` map with an empty argv, which the panel
+    // refuses visibly; it is never null or an empty string.
+    const QVariantMap resolvedSettingsTarget =
+        canopy_settings_target::publishedTarget();
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopySettingsTarget"), resolvedSettingsTarget);
+    qInfo() << "CANOPY_SETTINGS_TARGET_PUBLISHED:"
+            << resolvedSettingsTarget.value(QStringLiteral("status")).toString()
+            << resolvedSettingsTarget.value(QStringLiteral("reason")).toString();
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
     engine.rootContext()->setContextProperty(

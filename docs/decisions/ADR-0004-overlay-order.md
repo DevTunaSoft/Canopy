@@ -255,8 +255,9 @@ frame 03 its only visual corroboration.
 
 - **The co-open paint-order frame.** No frame in either evidence set shows
   settings and quick controls painted together. The design forbids co-open
-  (`claimOverlayFocus()` closes peers), so the z pair and frame 03 are the only
-  direct corroboration. A frame that would bind it needs both overlays visible
+  (`claimOverlayFocus()` closes peers), so the z pair is the design proof and
+  frame 03 the only single-overlay visual corroboration. A frame that would
+  bind it needs both overlays visible
   in one capture, which first requires disabling the peer-close loop in
   `claimOverlayFocus()` — a rule change, not a measurement choice — and a
   capture at a known geometry with each scrim's alpha kept distinct. Until

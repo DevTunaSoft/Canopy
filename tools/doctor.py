@@ -2,99 +2,111 @@
 """Canopy host doctor: can this machine actually run the gates it cites?
 
 The acceptance record has a ``host_doctor`` gate that could not be cited
-because this tool did not exist.  The honest artefact was a saved stdout
-table, which is not evidence a gate can consume.  This module exists so that
-gate has a command, a schema and a refusal: when a prerequisite is missing the
-doctor says so instead of letting a later step record a skip, a timeout or a
-``NOT_RUN`` after hours of work.
+because this tool did not exist; its only honest artefact was a saved stdout
+table, which no gate can consume.  ``docs/ACCEPTANCE_RUNBOOK.md`` already names
+the row ids, the single flag ``--json`` and the environment overrides this tool
+honours.  The tool follows that contract, so a run can cite rows instead of
+describing them.
 
-Checks, and the failure each one prevents (all observed in this repository's
-own runs or in its evidence records):
+Thirteen checks, and the failure each one prevents (all observed in this
+repository's runs or in its evidence records):
 
-``python.version``
-    The tests assume the interpreter CI pins (3.12) and use ``Path`` APIs and
-    typing that need at least 3.10.  A stray 3.8 on ``PATH`` turns the suite
-    into import errors or silent skips that read as green.  Below 3.10 fails;
-    below 3.12 warns.
+``python``
+    The tests assume the interpreter CI pins (3.12) and use APIs that need at
+    least 3.10.  A stray 3.8 turns the suite into import errors or silent
+    skips.  The ``pip`` bound to this interpreter is checked too: a pip from
+    another interpreter installed nothing and the suite still reported the
+    dependency present.  Below 3.10 fails; below 3.12 or a foreign pip warns.
 
-``build.compiler``
+``git``
+    Every SHA the evidence records must be read from the checkout that was
+    built.  A missing git, or a worktree whose ``rev-parse --show-toplevel`` is
+    a different checkout, makes the recorded SHA describe another tree.
+
+``tree``
+    Uncommitted or untracked paths mean the tree that ran is not the commit
+    that will be named.  A bundle claiming a commit over a dirty tree is false
+    evidence, so the row warns.
+
+``compiler``
     A ``g++`` that is not on ``PATH`` turned a real Qt/C++ suite into a skip.
-    The runner reported "skipped" rather than "failed", so the suite looked
-    like it had run.  The compiler must resolve *and* execute.
+    The runner reported "skipped", not "failed", so the suite looked run.
+    Found outside MSYS2 UCRT64 warns, because the binary tested is not the one
+    the procedure builds with.
 
-``build.cmake``
-    ``prototype/classic/CMakeLists.txt`` declares ``cmake_minimum_required``
-    3.21.  An older or absent cmake fails at configure time, before a single
-    translation unit is compiled, and the failure is easy to mistake for a
-    source defect.
+``cmake``
+    ``prototype/classic/CMakeLists.txt`` declares a 3.21 floor; older or absent
+    cmake fails at configure before a single translation unit is compiled.
 
-``build.ninja``
-    The build and test scripts pass ``-G Ninja``.  Without the binary, cmake
-    errors with "Could not create named generator Ninja" only after a long
-    configure.  Warn rather than fail, because Unix Makefiles still build.
+``ninja``
+    The build scripts pass ``-G Ninja``.  Absent warns (Makefiles still build)
+    but the ninja command line fails only after a long configure.
 
-``qt.modules``
+``qt``
     The prototype links Qt 6.4 ``Quick`` and ``QuickControls2`` (``Test`` is
-    QUIET/optional).  A missing module fails configure at the first
-    ``find_package``, which is exactly the point where a host with "some Qt"
-    looks usable and is not.
+    QUIET/optional).  A missing module fails ``find_package`` at configure --
+    the point where "some Qt" looks usable and is not.  No usable host Qt
+    warns: a guest capture does not need it, host Qt work does.
 
-``vbox.manage``
-    ``VBoxManage`` is how the guest is started, snapshotted and inspected.
-    When it was absent, the acceptance record carried
-    "host-side VBoxManage: NOT_RUN" instead of a result, and the VM-dependent
-    gates could never pass.  It must resolve on ``PATH`` or be named by
-    ``CANOPY_VBOXMANAGE``; an absent binary warns (CI and guest-only hosts),
-    but an explicitly configured path that does not exist fails.
+``rust``
+    ``rust/rust-toolchain.toml`` pins a channel.  An absent rustc, or one from
+    another channel, makes ``cargo test`` compile something other than the
+    pinned toolchain, so the Rust gate measures the wrong thing.
 
-``vbox.vm``
-    ``Canopy-Test-Plasma6`` must be registered by that exact name.  Without
-    it ``startvm`` fails, or a same-named stale machine is booted and the
-    evidence describes a different guest than the one that was tested.
+``disk``
+    Qt build trees, VM disks and evidence bundles consume tens of GiB.  Under
+    10 GiB warns (captures still fit), under 2 GiB fails; otherwise the build
+    dies at link time with ENOSPC after a full compile.
 
-``guest.ssh-key``
-    Native gates reach the guest with ``ssh -i ~/.ssh/canopy_plasma6_ed25519
-    -p 2223 canopy@127.0.0.1``.  A missing key makes every ssh/scp exit 255,
-    which the run then records as "SSH did not become ready" rather than "no
-    key".  Missing or empty fails; group/other-readable on POSIX warns
-    because OpenSSH refuses it.
+``lock``
+    The host build lock means a build owns the tree.  A live lock warns "wait";
+    a stale one warns "clear it with the lock tool", never by hand.  An
+    unreadable lock is unknown, not "free".
 
-``guest.ssh-port``
-    Port 2223 is the forwarded guest SSH endpoint.  A refused connection is
-    what a powered-off VM looks like, so it warns; it separates "guest is
-    down" from "wrong port or no forward", which otherwise costs a debugging
-    cycle inside a gate that has already started.
+``vm-key``
+    Native gates reach the guest with
+    ``ssh -i ~/.ssh/canopy_plasma6_ed25519 -p 2223 canopy@127.0.0.1``.  Without
+    the key every ssh/scp exits 255 and the run records "SSH did not become
+    ready" instead of "no key".  Missing or too-open keys warn; the runbook
+    marks this row not tolerable for a run even though it does not fail the
+    machine check.
 
-``disk.build-space``
-    Qt build trees, VM disks and evidence bundles consume tens of GiB.  A
-    host with a few GiB free compiles for twenty minutes and then dies at
-    link time with ENOSPC.  Below ``--min-free-gb`` (default 5) fails; below
-    ``--warn-free-gb`` (default 15) warns.
+``vm``
+    VBoxManage must resolve and answer, ``Canopy-Test-Plasma6`` must be
+    registered under that exact name, and the forwarded guest port must accept
+    a local TCP connection.  When VBoxManage was absent the record carried
+    "host-side VBoxManage: NOT_RUN"; an unregistered name boots a different
+    machine; a closed port is a powered-off guest.
+
+``elevated``
+    Elevation-only steps (``powercfg``, ``schtasks``, WSL setup) fail or hang
+    without it.  Warn when not elevated; unknown when the check cannot be
+    evaluated (no PowerShell, or a platform without this notion).
 
 Verdicts and exit codes
 -----------------------
 ``ok``      the check ran and the host satisfies it.
-``warn``    the host is degraded but the gate can still be attempted.
-``fail``    the host cannot satisfy a prerequisite; the doctor exits 1.
-``unknown`` the check could not be evaluated (missing probe tool, permission
-            error, timeout) and the reason is in ``detail``.  It is never
+``warn``    degraded, or a row the runbook marks not tolerable for a run.
+``fail``    the host cannot do the work at all; the doctor exits 1.
+``unknown`` the check could not be evaluated (missing probe tool, unreadable
+            file, timeout) and the reason is in ``detail``.  It is never
             reported as ``ok`` and never silently dropped.
 
-Exit 0 when no check failed, exit 1 when any check failed, and exit 3 when the
-doctor itself could not run (bad arguments, unreadable repository, internal
-error).  ``warn`` and ``unknown`` are counted in the summary line but never
-change the exit code.
+Exit 0 when no check failed, 1 when any check failed, and 3 when the doctor
+itself could not run (bad arguments, unreadable repository, internal error).
+``warn`` and ``unknown`` are counted in the summary line and never change the
+exit code; the runbook's "not tolerable" WARNs stop a run by policy, not here.
 
-``--json`` writes one document, schema ``canopy.doctor/1``, with one entry per
-check in ``CHECK_IDS`` order.  Each entry carries ``id``, ``title``,
-``verdict``, ``detail`` and ``command`` (the argv that was executed, or null
-for checks with no external command such as file, socket and disk probes).
+``--json`` is the only flag.  It writes one document, schema
+``canopy.doctor/1``, with one entry per check in ``CHECK_IDS`` order.  Each
+entry carries ``id``, ``title``, ``verdict``, ``detail`` and ``command`` (the
+argv that was executed, or null for probes with no external command such as
+file, socket and disk reads).
 
-The doctor is read-only and dependency-free: it starts nothing, writes nothing
-except stdout, makes no network request beyond one local TCP connect to the
-guest port, and is bounded by ``--timeout`` per command.  It is expected to run
-on a host with no Qt, no VirtualBox and no network -- that is CI -- and still
-produce a complete document.
+The doctor is read-only and dependency-free: it starts no VM, writes no file,
+installs nothing, and makes no network request beyond one local TCP connect to
+the guest port.  Every command is timeout-bounded, so it produces a complete
+document on a host with no Qt, no VirtualBox and no network -- that is CI.
 """
 from __future__ import annotations
 
@@ -124,42 +136,54 @@ CI_PYTHON = (3, 12)
 MIN_CMAKE = (3, 21)
 DEFAULT_TIMEOUT = 5.0
 SSH_PROBE_TIMEOUT = 2.0
-DEFAULT_MIN_FREE_GB = 5.0
-DEFAULT_WARN_FREE_GB = 15.0
+MIN_FREE_GB = 2.0
+WARN_FREE_GB = 10.0
+LOCK_STALE_SECONDS = 4 * 3600
 
 DEFAULT_VM_NAME = "Canopy-Test-Plasma6"
-DEFAULT_SSH_HOST = "127.0.0.1"
-DEFAULT_SSH_PORT = 2223
+SSH_HOST = "127.0.0.1"
+SSH_PORT = 2223
 DEFAULT_SSH_KEY_NAME = "canopy_plasma6_ed25519"
 QT_CMAKE_RELPATH = Path("prototype") / "classic" / "CMakeLists.txt"
+RUST_TOOLCHAIN_RELPATH = Path("rust") / "rust-toolchain.toml"
 
 CHECK_IDS = (
-    "python.version",
-    "build.compiler",
-    "build.cmake",
-    "build.ninja",
-    "qt.modules",
-    "vbox.manage",
-    "vbox.vm",
-    "guest.ssh-key",
-    "guest.ssh-port",
-    "disk.build-space",
+    "python",
+    "git",
+    "tree",
+    "cmake",
+    "ninja",
+    "compiler",
+    "qt",
+    "rust",
+    "disk",
+    "lock",
+    "vm-key",
+    "vm",
+    "elevated",
 )
 
 TITLES = {
-    "python.version": "Python interpreter",
-    "build.compiler": "C++ compiler (g++)",
-    "build.cmake": "CMake",
-    "build.ninja": "Ninja generator",
-    "qt.modules": "Qt 6 modules linked by the prototype",
-    "vbox.manage": "VBoxManage reachability",
-    "vbox.vm": "VirtualBox guest registration",
-    "guest.ssh-key": "Guest SSH key",
-    "guest.ssh-port": "Guest SSH port",
-    "disk.build-space": "Free disk space for a build",
+    "python": "Python interpreter and its pip",
+    "git": "git and the checkout it names",
+    "tree": "uncommitted or untracked paths",
+    "cmake": "CMake",
+    "ninja": "Ninja generator",
+    "compiler": "C++ compiler (g++)",
+    "qt": "Qt 6 modules linked by the prototype",
+    "rust": "pinned Rust toolchain",
+    "disk": "free disk space",
+    "lock": "host build lock",
+    "vm-key": "guest SSH key",
+    "vm": "VirtualBox guest and its SSH port",
+    "elevated": "shell elevation",
 }
 
 _CMAKE_VERSION = re.compile(r"version\s+(\d+)\.(\d+)(?:\.(\d+))?", re.IGNORECASE)
+_PY_VERSION = re.compile(r"Python\s+(\d+)\.(\d+)\.(\d+)", re.IGNORECASE)
+_PIP_INTERPRETER = re.compile(r"\(python\s+(\d+)\.(\d+)", re.IGNORECASE)
+_RUSTC_VERSION = re.compile(r"rustc\s+(\d+\.\d+\.\d+)")
+_RUST_CHANNEL = re.compile(r'^\s*channel\s*=\s*"([^"]+)"', re.MULTILINE)
 _FIND_QT = re.compile(r"find_package\s*\(\s*Qt6\b([^)]*)\)", re.IGNORECASE)
 _CMAKE_KEYWORDS = frozenset(
     {"REQUIRED", "QUIET", "COMPONENTS", "OPTIONAL_COMPONENTS", "CONFIG",
@@ -236,50 +260,123 @@ def _result(check_id: str, verdict: str, detail: str, command=None) -> CheckResu
     return CheckResult(check_id, TITLES[check_id], verdict, detail, tuple(command) if command else None)
 
 
-def _version_tuple(info: Sequence) -> tuple:
-    return tuple(int(part) for part in info[:3])
+def _ucrt64_note(exe: str) -> str:
+    """Note when a tool resolves outside the configured MSYS2 UCRT64 prefix."""
+    configured = os.environ.get("CANOPY_UCRT64_BIN")
+    if not configured:
+        return ""
+    try:
+        Path(exe).resolve().relative_to(Path(configured).expanduser().resolve())
+    except ValueError:
+        return "found outside CANOPY_UCRT64_BIN (%s)" % exe
+    return ""
 
 
-def _format_version(info: Sequence) -> str:
-    return ".".join(str(part) for part in _version_tuple(info))
-
-
-def check_python_version(version_info: Optional[Sequence] = None,
-                         timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
-    """Interpreter version the tests assume (CI pins 3.12)."""
+def check_python(version_info: Optional[Sequence] = None,
+                 pip_probe: Optional[Probe] = None,
+                 timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
+    """Interpreter version the tests assume, and the pip bound to it."""
     command = (sys.executable, "--version")
     if version_info is not None:
-        info = _version_tuple(version_info)
+        info = tuple(int(part) for part in version_info[:3])
     else:
         probe = run_probe(command, timeout)
-        match = re.search(r"Python\s+(\d+)\.(\d+)\.(\d+)", probe.stdout or probe.stderr)
+        match = _PY_VERSION.search(probe.stdout or probe.stderr)
         if not probe.ran or match is None:
             return _result(
-                "python.version", UNKNOWN,
+                "python", UNKNOWN,
                 "could not read the interpreter version from %s: %s"
                 % (sys.executable, probe.error or (probe.line() or "no version in output")),
                 command)
         info = tuple(int(part) for part in match.groups())
         command = probe.argv
+
     if info < MIN_PYTHON:
         return _result(
-            "python.version", FAIL,
-            "Python %s is older than %d.%d; pathlib/typing APIs used by the "
-            "suite do not exist and tests fail at import instead of running"
-            % (_format_version(info), MIN_PYTHON[0], MIN_PYTHON[1]),
+            "python", FAIL,
+            "Python %s is older than %d.%d; APIs used by the suite do not "
+            "exist and tests fail at import instead of running"
+            % (".".join(map(str, info)), MIN_PYTHON[0], MIN_PYTHON[1]),
             command)
+
+    pip = pip_probe if pip_probe is not None else run_probe(
+        [sys.executable, "-m", "pip", "--version"], timeout)
+    notes = []
+    if not pip.ran:
+        notes.append("pip could not be queried (%s)" % pip.error)
+    elif pip.returncode != 0:
+        notes.append("no pip for this interpreter")
+    else:
+        found = _PIP_INTERPRETER.search(pip.stdout)
+        if found and (int(found.group(1)), int(found.group(2))) != info[:2]:
+            notes.append("pip belongs to python %s.%s" % found.groups())
     if info < CI_PYTHON:
+        notes.append("below the %d.%d interpreter CI pins" % (CI_PYTHON[0], CI_PYTHON[1]))
+
+    version = "Python %s (minimum %d.%d, CI %d.%d)" % (
+        ".".join(map(str, info)), MIN_PYTHON[0], MIN_PYTHON[1], CI_PYTHON[0], CI_PYTHON[1])
+    if notes:
+        return _result("python", WARN, "%s; %s" % (version, "; ".join(notes)), command)
+    return _result("python", OK, version, command)
+
+
+def check_git(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
+    """git must exist and name this checkout as its worktree root."""
+    exe = shutil.which("git")
+    if exe is None:
         return _result(
-            "python.version", WARN,
-            "Python %s is below the %d.%d interpreter CI pins; behaviour may "
-            "differ from the gate that will judge the change"
-            % (_format_version(info), CI_PYTHON[0], CI_PYTHON[1]),
-            command)
+            "git", FAIL,
+            "git is not on PATH; no commit, tree or status can be read, so any "
+            "SHA in the evidence would be unverifiable",
+            ("git", "rev-parse", "--show-toplevel"))
+    version_probe = run_probe([exe, "--version"], timeout)
+    top = run_probe([exe, "rev-parse", "--show-toplevel"], timeout)
+    if not top.ran:
+        verdict = UNKNOWN if "timed out" in top.error else FAIL
+        return _result("git", verdict, "git rev-parse failed: %s" % top.error, top.argv)
+    if top.returncode != 0:
+        return _result(
+            "git", FAIL,
+            "%s is not a git worktree: %s"
+            % (repo, top.line() or "rev-parse exited %d" % top.returncode),
+            top.argv)
+    root = top.stdout.strip()
+    if os.path.normcase(os.path.realpath(root)) != os.path.normcase(os.path.realpath(str(repo))):
+        return _result(
+            "git", WARN,
+            "repository root is %s, not %s; every SHA recorded here describes "
+            "another checkout" % (root, repo),
+            top.argv)
+    version = version_probe.line().replace("git version ", "") or "present"
+    return _result("git", OK, "git %s; worktree root is %s" % (version, root), top.argv)
+
+
+def check_tree(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
+    """A dirty tree means the run is not the commit it will name."""
+    exe = shutil.which("git")
+    if exe is None:
+        return _result(
+            "tree", UNKNOWN,
+            "git is unavailable, so tracked/untracked state is undetermined",
+            ("git", "status", "--porcelain"))
+    probe = run_probe([exe, "status", "--porcelain"], timeout)
+    if not probe.ran:
+        return _result("tree", UNKNOWN, "git status could not be evaluated: %s" % probe.error, probe.argv)
+    if probe.returncode != 0:
+        return _result(
+            "tree", UNKNOWN,
+            "git status exited %d: %s" % (probe.returncode, probe.line() or "no output"),
+            probe.argv)
+    entries = [line for line in probe.stdout.splitlines() if line.strip()]
+    if not entries:
+        return _result("tree", OK, "worktree is clean", probe.argv)
+    sample = ", ".join(entry[3:].strip() or entry.strip() for entry in entries[:3])
+    more = "" if len(entries) <= 3 else " (+%d more)" % (len(entries) - 3)
     return _result(
-        "python.version", OK,
-        "Python %s (minimum %d.%d, CI %d.%d)"
-        % (_format_version(info), MIN_PYTHON[0], MIN_PYTHON[1], CI_PYTHON[0], CI_PYTHON[1]),
-        command)
+        "tree", WARN,
+        "%d uncommitted or untracked path(s): %s%s; the tree that runs is not "
+        "the commit that will be named" % (len(entries), sample, more),
+        probe.argv)
 
 
 def check_compiler(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
@@ -287,22 +384,22 @@ def check_compiler(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
     exe = shutil.which("g++")
     if exe is None:
         return _result(
-            "build.compiler", FAIL,
+            "compiler", FAIL,
             "g++ is not on PATH; the Qt/C++ suite cannot be configured and "
             "test runners report it as skipped, not failed",
             ("g++", "--version"))
     probe = run_probe([exe, "--version"], timeout)
     if not probe.ran:
-        return _result(
-            "build.compiler", FAIL,
-            "g++ resolves to %s but cannot run (%s)" % (exe, probe.error),
-            probe.argv)
+        return _result("compiler", FAIL, "g++ resolves to %s but cannot run (%s)" % (exe, probe.error), probe.argv)
     if probe.returncode != 0:
         return _result(
-            "build.compiler", FAIL,
+            "compiler", FAIL,
             "g++ at %s exited %d: %s" % (exe, probe.returncode, probe.line() or "no output"),
             probe.argv)
-    return _result("build.compiler", OK, probe.line() or "g++ --version succeeded", probe.argv)
+    note = _ucrt64_note(exe)
+    if note:
+        return _result("compiler", WARN, "%s; %s" % (probe.line(), note), probe.argv)
+    return _result("compiler", OK, probe.line() or "g++ --version succeeded", probe.argv)
 
 
 def check_cmake(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
@@ -310,37 +407,38 @@ def check_cmake(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
     exe = shutil.which("cmake")
     if exe is None:
         return _result(
-            "build.cmake", FAIL,
+            "cmake", FAIL,
             "cmake is not on PATH; prototype/classic/CMakeLists.txt cannot be "
             "configured and no target can be built",
             ("cmake", "--version"))
     probe = run_probe([exe, "--version"], timeout)
     if not probe.ran:
-        return _result("build.cmake", FAIL, "cmake at %s cannot run (%s)" % (exe, probe.error), probe.argv)
+        return _result("cmake", FAIL, "cmake at %s cannot run (%s)" % (exe, probe.error), probe.argv)
     if probe.returncode != 0:
         return _result(
-            "build.cmake", FAIL,
+            "cmake", FAIL,
             "cmake --version exited %d: %s" % (probe.returncode, probe.line() or "no output"),
             probe.argv)
     match = _CMAKE_VERSION.search(probe.stdout)
     if match is None:
         return _result(
-            "build.cmake", UNKNOWN,
+            "cmake", UNKNOWN,
             "cmake ran but its version is not parseable from %r; the 3.21 "
             "floor cannot be evaluated" % (probe.line() or "empty output",),
             probe.argv)
     found = (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+    version = ".".join(str(part) for part in found)
     if found < MIN_CMAKE:
         return _result(
-            "build.cmake", FAIL,
+            "cmake", FAIL,
             "cmake %s is older than the %d.%d floor declared by "
-            "prototype/classic/CMakeLists.txt"
-            % (".".join(str(part) for part in found), MIN_CMAKE[0], MIN_CMAKE[1]),
+            "prototype/classic/CMakeLists.txt" % (version, MIN_CMAKE[0], MIN_CMAKE[1]),
             probe.argv)
-    return _result(
-        "build.cmake", OK,
-        "cmake %s (floor %d.%d)" % (".".join(str(part) for part in found), MIN_CMAKE[0], MIN_CMAKE[1]),
-        probe.argv)
+    note = _ucrt64_note(exe)
+    detail = "cmake %s (floor %d.%d)" % (version, MIN_CMAKE[0], MIN_CMAKE[1])
+    if note:
+        return _result("cmake", WARN, "%s; %s" % (detail, note), probe.argv)
+    return _result("cmake", OK, detail, probe.argv)
 
 
 def check_ninja(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
@@ -348,19 +446,23 @@ def check_ninja(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
     exe = shutil.which("ninja")
     if exe is None:
         return _result(
-            "build.ninja", WARN,
+            "ninja", WARN,
             "ninja is not on PATH; CMake falls back to another generator and "
             "scripts that pass -G Ninja fail at configure time",
             ("ninja", "--version"))
     probe = run_probe([exe, "--version"], timeout)
     if not probe.ran:
-        return _result("build.ninja", WARN, "ninja at %s cannot run (%s)" % (exe, probe.error), probe.argv)
+        return _result("ninja", WARN, "ninja at %s cannot run (%s)" % (exe, probe.error), probe.argv)
     if probe.returncode != 0:
         return _result(
-            "build.ninja", WARN,
+            "ninja", WARN,
             "ninja --version exited %d: %s" % (probe.returncode, probe.line() or "no output"),
             probe.argv)
-    return _result("build.ninja", OK, "ninja %s" % (probe.line() or "present"), probe.argv)
+    note = _ucrt64_note(exe)
+    detail = "ninja %s" % (probe.line() or "present")
+    if note:
+        return _result("ninja", WARN, "%s; %s" % (detail, note), probe.argv)
+    return _result("ninja", OK, detail, probe.argv)
 
 
 def required_qt_modules(repo: Path) -> list:
@@ -416,19 +518,19 @@ def _qmake_query(timeout: float):
     return None, {}, None
 
 
-def check_qt_modules(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
-    """Qt modules the prototype links must be findable by CMake."""
+def check_qt(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
+    """Qt modules the prototype links must be findable; host Qt is optional."""
     try:
         modules = required_qt_modules(repo)
     except OSError as exc:
         return _result(
-            "qt.modules", UNKNOWN,
+            "qt", UNKNOWN,
             "cannot read %s, so the required Qt modules are undetermined: %s"
             % (QT_CMAKE_RELPATH.as_posix(), exc),
             None)
     if not modules:
         return _result(
-            "qt.modules", UNKNOWN,
+            "qt", UNKNOWN,
             "no REQUIRED find_package(Qt6 ... COMPONENTS ...) line in %s; "
             "the required module set is undetermined" % QT_CMAKE_RELPATH.as_posix(),
             None)
@@ -441,9 +543,9 @@ def check_qt_modules(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResul
         if not value:
             continue
         base = Path(value)
-        roots.extend([base, base / "lib", base / "lib64"])
         if key == "QT_INSTALL_LIBS":
             roots.insert(0, base)
+        roots.extend([base, base / "lib", base / "lib64"])
 
     found, missing = {}, []
     for module in modules:
@@ -460,13 +562,13 @@ def check_qt_modules(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResul
 
     if missing and qmake is None and pkgconfig is None:
         return _result(
-            "qt.modules", UNKNOWN,
+            "qt", UNKNOWN,
             "no Qt probe available (qmake6, qmake and pkg-config are all "
             "absent); required modules %s are undetermined" % ", ".join(modules),
             None)
     if missing and qmake is not None and not answers and pkgconfig is None:
         return _result(
-            "qt.modules", UNKNOWN,
+            "qt", UNKNOWN,
             "qmake exists but 'qmake -query' failed (%s), and pkg-config is "
             "absent; required modules %s are undetermined"
             % ((qmake_probe.error if qmake_probe and qmake_probe.error else "no output"), ", ".join(modules)),
@@ -476,210 +578,298 @@ def check_qt_modules(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResul
     suffix = " (Qt %s)" % version if version else ""
     if missing:
         return _result(
-            "qt.modules", FAIL,
-            "missing required Qt6 module(s): %s%s; CMake configure stops at "
-            "find_package" % (", ".join(missing), suffix),
+            "qt", WARN,
+            "no usable Qt for this prototype: missing Qt6 module(s) %s%s; "
+            "CMake configure stops at find_package (host Qt work is blocked, "
+            "a guest capture is not)" % (", ".join(missing), suffix),
             qmake_probe.argv if qmake_probe else None)
     return _result(
-        "qt.modules", OK,
+        "qt", OK,
         "Qt6 modules present: %s%s" % (", ".join(modules), suffix),
         qmake_probe.argv if qmake_probe else None)
 
 
-def _vbox_executable():
-    """(path or None, explicitly_configured) from CANOPY_VBOXMANAGE or PATH."""
-    configured = os.environ.get("CANOPY_VBOXMANAGE")
-    if configured:
-        return Path(os.path.expanduser(configured)), True
-    found = shutil.which("VBoxManage")
-    if found:
-        return Path(found), False
-    return None, False
-
-
-def check_vbox_manage(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
-    """VBoxManage must resolve and answer --version."""
-    exe, configured = _vbox_executable()
-    if exe is None:
+def check_rust(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
+    """rustc must match the channel pinned by rust/rust-toolchain.toml."""
+    toolchain = Path(repo) / RUST_TOOLCHAIN_RELPATH
+    try:
+        text = toolchain.read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return _result(
-            "vbox.manage", WARN,
-            "VBoxManage is not on PATH and CANOPY_VBOXMANAGE is unset; VM "
-            "boot, snapshot and guest checks cannot be cited and will be "
-            "recorded NOT_RUN",
-            ("VBoxManage", "--version"))
-    if not exe.exists():
+            "rust", WARN,
+            "no pinned toolchain at %s; cargo test would use whatever rustc "
+            "is first on PATH" % RUST_TOOLCHAIN_RELPATH.as_posix(),
+            ("rustc", "--version"))
+    match = _RUST_CHANNEL.search(text)
+    channel = match.group(1) if match else ""
+    rustc = shutil.which("rustc")
+    if rustc is None:
         return _result(
-            "vbox.manage", FAIL if configured else WARN,
-            "VBoxManage was configured as %s but does not exist; VM-dependent "
-            "gates cannot run" % exe,
-            (str(exe), "--version"))
-    probe = run_probe([str(exe), "--version"], timeout)
+            "rust", WARN,
+            "rustc is not on PATH; pinned channel %s cannot be satisfied and "
+            "the Rust gate cannot run" % (channel or "(none parsed)"),
+            ("rustc", "--version"))
+    probe = run_probe([rustc, "--version"], timeout)
     if not probe.ran:
-        verdict = UNKNOWN if "timed out" in probe.error else FAIL
         return _result(
-            "vbox.manage", verdict,
-            "VBoxManage at %s could not be evaluated (%s)" % (exe, probe.error),
+            "rust", UNKNOWN if "timed out" in probe.error else WARN,
+            "rustc at %s could not be evaluated: %s" % (rustc, probe.error),
             probe.argv)
     if probe.returncode != 0:
         return _result(
-            "vbox.manage", FAIL,
-            "VBoxManage --version exited %d: %s"
-            % (probe.returncode, probe.line() or "no output"),
+            "rust", WARN,
+            "rustc --version exited %d: %s" % (probe.returncode, probe.line() or "no output"),
             probe.argv)
-    return _result("vbox.manage", OK, "VirtualBox %s" % (probe.line() or "present"), probe.argv)
+    installed = _RUSTC_VERSION.search(probe.stdout)
+    installed_text = installed.group(1) if installed else (probe.line() or "unknown")
+    if not channel:
+        return _result(
+            "rust", WARN,
+            "rustc %s is installed but %s pins no channel"
+            % (installed_text, RUST_TOOLCHAIN_RELPATH.as_posix()),
+            probe.argv)
+    if not installed_text.startswith(channel):
+        return _result(
+            "rust", WARN,
+            "rustc %s does not match pinned channel %s; cargo test would "
+            "compile with a different toolchain" % (installed_text, channel),
+            probe.argv)
+    return _result("rust", OK, "rustc %s matches pinned %s" % (installed_text, channel), probe.argv)
 
 
-def check_vbox_vm(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
-    """The named guest must be registered; registration needs no VM start."""
-    exe, _configured = _vbox_executable()
-    vm_name = os.environ.get("CANOPY_VM_NAME", DEFAULT_VM_NAME)
-    if exe is None:
+def check_disk(repo: Path, free_bytes: Optional[int] = None) -> CheckResult:
+    """Free space for a build; ENOSPC at link time wastes the whole compile."""
+    if free_bytes is None:
+        try:
+            free_bytes = shutil.disk_usage(str(repo)).free
+        except OSError as exc:
+            return _result("disk", UNKNOWN, "cannot measure free space at %s: %s" % (repo, exc), None)
+    free_gb = free_bytes / (1024 ** 3)
+    detail = "%.1f GiB free at %s (fail below %.0f GiB, warn below %.0f GiB)" % (
+        free_gb, repo, MIN_FREE_GB, WARN_FREE_GB)
+    if free_gb < MIN_FREE_GB:
+        return _result("disk", FAIL, detail, None)
+    if free_gb < WARN_FREE_GB:
+        return _result("disk", WARN, detail, None)
+    return _result("disk", OK, detail, None)
+
+
+def check_lock(now: Optional[float] = None) -> CheckResult:
+    """A live or stale host build lock; never clear it by hand."""
+    configured = os.environ.get("CANOPY_BUILD_LOCK")
+    path = Path(os.path.expanduser(configured)) if configured else Path.home() / "scratch" / "build.lock"
+    if not path.exists():
+        return _result("lock", OK, "no build lock at %s" % path, None)
+    try:
+        stat = path.stat()
+    except OSError as exc:
+        return _result("lock", UNKNOWN, "cannot stat build lock %s: %s" % (path, exc), None)
+    age = max(0.0, (now if now is not None else time.time()) - stat.st_mtime)
+    hours = age / 3600.0
+    if age > LOCK_STALE_SECONDS:
         return _result(
-            "vbox.vm", UNKNOWN,
-            "VBoxManage is unavailable, so registration of %r is undetermined" % vm_name,
-            ("VBoxManage", "list", "vms"))
-    if not exe.exists():
-        return _result(
-            "vbox.vm", UNKNOWN,
-            "configured VBoxManage %s does not exist, so registration of %r "
-            "is undetermined" % (exe, vm_name),
-            (str(exe), "list", "vms"))
-    probe = run_probe([str(exe), "list", "vms"], timeout)
-    if not probe.ran:
-        return _result(
-            "vbox.vm", UNKNOWN,
-            "could not enumerate VMs (%s); registration of %r is undetermined"
-            % (probe.error, vm_name),
-            probe.argv)
-    if probe.returncode != 0:
-        return _result(
-            "vbox.vm", UNKNOWN,
-            "VBoxManage list vms exited %d: %s"
-            % (probe.returncode, probe.line() or "no output"),
-            probe.argv)
-    names = re.findall(r'"([^"]+)"\s*\{', probe.stdout)
-    if vm_name in names:
-        return _result("vbox.vm", OK, "guest %r is registered" % vm_name, probe.argv)
+            "lock", WARN,
+            "stale build lock %s (%.1fh old); clear it with the lock tool "
+            "before building, never by hand" % (path, hours),
+            None)
     return _result(
-        "vbox.vm", WARN,
-        "guest %r is not registered (%d VM(s): %s); startvm would fail or "
-        "boot a different machine"
-        % (vm_name, len(names), ", ".join(names) if names else "none"),
-        probe.argv)
+        "lock", WARN,
+        "build lock %s is held (%.1fh old); a build owns this tree, wait for "
+        "it" % (path, hours),
+        None)
 
 
-def ssh_key_path() -> Path:
-    configured = os.environ.get("CANOPY_SSH_KEY")
-    if configured:
-        return Path(os.path.expanduser(configured))
-    return Path.home() / ".ssh" / DEFAULT_SSH_KEY_NAME
-
-
-def check_ssh_key() -> CheckResult:
+def check_vm_key() -> CheckResult:
     """The guest key must exist, be a regular file and be non-empty."""
-    path = ssh_key_path()
+    configured = os.environ.get("CANOPY_SSH_KEY")
+    path = (Path(os.path.expanduser(configured)) if configured
+            else Path.home() / ".ssh" / DEFAULT_SSH_KEY_NAME)
     if not path.exists():
         return _result(
-            "guest.ssh-key", FAIL,
-            "guest SSH key not found at %s; ssh/scp exit 255 before reaching "
-            "the guest (set CANOPY_SSH_KEY to override)" % path,
+            "vm-key", WARN,
+            "no guest SSH key at %s; ssh/scp exit 255 before reaching the "
+            "guest and gate 1 cannot run (set CANOPY_SSH_KEY to override)" % path,
             None)
     if not path.is_file():
-        return _result("guest.ssh-key", FAIL, "%s is not a regular file" % path, None)
+        return _result("vm-key", WARN, "%s is not a regular file" % path, None)
     try:
-        size = path.stat().st_size
+        stat = path.stat()
     except OSError as exc:
-        return _result("guest.ssh-key", UNKNOWN, "cannot stat %s: %s" % (path, exc), None)
-    if size == 0:
-        return _result("guest.ssh-key", FAIL, "guest SSH key %s is empty" % path, None)
+        return _result("vm-key", UNKNOWN, "cannot stat %s: %s" % (path, exc), None)
+    if stat.st_size == 0:
+        return _result("vm-key", WARN, "guest SSH key %s is empty" % path, None)
     if os.name == "posix":
-        mode = path.stat().st_mode & 0o777
+        mode = stat.st_mode & 0o777
         if mode & 0o077:
             return _result(
-                "guest.ssh-key", WARN,
+                "vm-key", WARN,
                 "guest SSH key %s has mode %04o; OpenSSH refuses keys readable "
                 "by group or other" % (path, mode),
                 None)
-    return _result("guest.ssh-key", OK, "guest SSH key present at %s (%d bytes)" % (path, size), None)
+    return _result("vm-key", OK, "guest SSH key present at %s (%d bytes)" % (path, stat.st_size), None)
 
 
-def check_ssh_port() -> CheckResult:
-    """One local TCP connect; a closed port means the guest is not up."""
-    host = os.environ.get("CANOPY_SSH_HOST", DEFAULT_SSH_HOST)
-    raw_port = os.environ.get("CANOPY_SSH_PORT", str(DEFAULT_SSH_PORT))
-    try:
-        port = int(raw_port)
-        if not 0 < port < 65536:
-            raise ValueError("out of range")
-    except ValueError:
-        return _result(
-            "guest.ssh-port", FAIL,
-            "CANOPY_SSH_PORT=%r is not a TCP port; the guest endpoint cannot "
-            "be determined" % raw_port,
-            None)
+def _port_probe(host: str, port: int):
+    """(reachable, detail) for one local TCP connect; never raises."""
     try:
         with socket.create_connection((host, port), timeout=SSH_PROBE_TIMEOUT):
             pass
     except ConnectionRefusedError:
-        return _result(
-            "guest.ssh-port", WARN,
-            "connection refused at %s:%d; the guest is powered off or the "
-            "forward is not configured" % (host, port),
-            None)
+        return False, "port %d refused (guest powered off or forward missing)" % port
     except socket.timeout:
-        return _result(
-            "guest.ssh-port", WARN,
-            "timed out after %gs connecting to %s:%d; the guest may be off, "
-            "paused or unreachable" % (SSH_PROBE_TIMEOUT, host, port),
-            None)
+        return False, "port %d timed out after %gs (guest off, paused or unreachable)" % (port, SSH_PROBE_TIMEOUT)
     except OSError as exc:
-        return _result(
-            "guest.ssh-port", WARN,
-            "could not connect to %s:%d (%s); the guest endpoint is not ready"
-            % (host, port, exc),
-            None)
-    return _result("guest.ssh-port", OK, "guest SSH port reachable at %s:%d" % (host, port), None)
+        return False, "port %d unreachable (%s)" % (port, exc)
+    return True, "port %d accepts connections" % port
 
 
-def check_disk_space(repo: Path, min_free_gb: float, warn_free_gb: float) -> CheckResult:
-    """Free space for a Qt build tree; ENOSPC at link time wastes the build."""
-    try:
-        usage = shutil.disk_usage(str(repo))
-    except OSError as exc:
+def check_vm(timeout: float = DEFAULT_TIMEOUT, host: str = SSH_HOST,
+             port: int = SSH_PORT) -> CheckResult:
+    """VBoxManage, the registered guest and its forwarded SSH port."""
+    vm_name = os.environ.get("CANOPY_VM_NAME", DEFAULT_VM_NAME)
+    problems, positives = [], []
+    command = ("VBoxManage", "--version")
+    exe = None
+    configured = os.environ.get("CANOPY_VBOXMANAGE")
+    if configured:
+        exe = Path(os.path.expanduser(configured))
+        command = (str(exe), "--version")
+    else:
+        found = shutil.which("VBoxManage")
+        if found:
+            exe = Path(found)
+            command = (found, "--version")
+    if exe is None:
+        problems.append("VBoxManage not on PATH and CANOPY_VBOXMANAGE unset")
+    elif not exe.exists():
+        problems.append("configured VBoxManage %s does not exist" % exe)
+    else:
+        version = run_probe([str(exe), "--version"], timeout)
+        if not version.ran:
+            if "timed out" in version.error:
+                return _result(
+                    "vm", UNKNOWN,
+                    "VBoxManage --version %s; the VM cannot be evaluated" % version.error,
+                    version.argv)
+            problems.append("VBoxManage --version failed: %s" % version.error)
+        elif version.returncode != 0:
+            problems.append("VBoxManage --version exited %d" % version.returncode)
+        else:
+            positives.append("VirtualBox %s" % (version.line() or "present"))
+            listing = run_probe([str(exe), "list", "vms"], timeout)
+            command = listing.argv
+            if not listing.ran:
+                if "timed out" in listing.error:
+                    return _result(
+                        "vm", UNKNOWN,
+                        "VBoxManage list vms %s; registration of %r is "
+                        "undetermined" % (listing.error, vm_name),
+                        listing.argv)
+                problems.append("VBoxManage list vms failed: %s" % listing.error)
+            elif listing.returncode != 0:
+                return _result(
+                    "vm", UNKNOWN,
+                    "VBoxManage list vms exited %d: %s; registration of %r is "
+                    "undetermined"
+                    % (listing.returncode, listing.line() or "no output", vm_name),
+                    listing.argv)
+            else:
+                names = re.findall(r'"([^"]+)"\s*\{', listing.stdout)
+                if vm_name in names:
+                    positives.append("guest %r registered" % vm_name)
+                else:
+                    problems.append(
+                        "guest %r not registered (%d VM(s): %s)"
+                        % (vm_name, len(names), ", ".join(names) if names else "none"))
+
+    reachable, port_detail = _port_probe(host, port)
+    if reachable:
+        positives.append(port_detail)
+    else:
+        problems.append(port_detail)
+    if problems:
+        return _result("vm", WARN, "; ".join(problems), command)
+    return _result("vm", OK, "; ".join(positives), command)
+
+
+def check_elevated(timeout: float = DEFAULT_TIMEOUT) -> CheckResult:
+    """Elevation-only steps fail or hang without it; tolerable otherwise."""
+    if os.name != "nt":
+        geteuid = getattr(os, "geteuid", None)
+        if geteuid is None:
+            return _result(
+                "elevated", UNKNOWN,
+                "this platform has no elevation notion the doctor can test",
+                None)
+        if geteuid() == 0:
+            return _result("elevated", OK, "running as root", None)
         return _result(
-            "disk.build-space", UNKNOWN,
-            "cannot measure free space at %s: %s" % (repo, exc),
+            "elevated", WARN,
+            "not root; elevation-only steps are unavailable (tolerable for a "
+            "guest capture)",
             None)
-    free_gb = usage.free / (1024 ** 3)
-    detail = "%.1f GiB free at %s (fail below %.0f GiB, warn below %.0f GiB)" % (
-        free_gb, repo, min_free_gb, warn_free_gb)
-    if free_gb < min_free_gb:
-        return _result("disk.build-space", FAIL, detail, None)
-    if free_gb < warn_free_gb:
-        return _result("disk.build-space", WARN, detail, None)
-    return _result("disk.build-space", OK, detail, None)
+
+    powershell = shutil.which("powershell") or shutil.which("pwsh")
+    if powershell is None:
+        return _result(
+            "elevated", UNKNOWN,
+            "no PowerShell on PATH, so whether the shell is elevated is "
+            "undetermined",
+            ("powershell", "-NoProfile", "-Command", "IsInRole(Administrator)"))
+    probe = run_probe([
+        powershell, "-NoProfile", "-NonInteractive", "-Command",
+        "([Security.Principal.WindowsPrincipal]"
+        "[Security.Principal.WindowsIdentity]::GetCurrent())"
+        ".IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+    ], timeout)
+    if not probe.ran:
+        return _result(
+            "elevated", UNKNOWN,
+            "elevation probe could not run: %s" % probe.error,
+            probe.argv)
+    if probe.returncode != 0:
+        return _result(
+            "elevated", UNKNOWN,
+            "elevation probe exited %d: %s" % (probe.returncode, probe.line() or "no output"),
+            probe.argv)
+    answer = probe.stdout.strip().lower()
+    if answer == "true":
+        return _result("elevated", OK, "shell is elevated", probe.argv)
+    if answer == "false":
+        return _result(
+            "elevated", WARN,
+            "shell is not elevated; powercfg/schtasks/WSL setup steps are "
+            "unavailable (tolerable for a guest capture)",
+            probe.argv)
+    return _result(
+        "elevated", UNKNOWN,
+        "elevation probe returned %r, not a boolean" % (probe.stdout.strip()[:40],),
+        probe.argv)
 
 
 CHECKS = {
-    "python.version": lambda repo, timeout, min_gb, warn_gb: check_python_version(timeout=timeout),
-    "build.compiler": lambda repo, timeout, min_gb, warn_gb: check_compiler(timeout),
-    "build.cmake": lambda repo, timeout, min_gb, warn_gb: check_cmake(timeout),
-    "build.ninja": lambda repo, timeout, min_gb, warn_gb: check_ninja(timeout),
-    "qt.modules": lambda repo, timeout, min_gb, warn_gb: check_qt_modules(repo, timeout),
-    "vbox.manage": lambda repo, timeout, min_gb, warn_gb: check_vbox_manage(timeout),
-    "vbox.vm": lambda repo, timeout, min_gb, warn_gb: check_vbox_vm(timeout),
-    "guest.ssh-key": lambda repo, timeout, min_gb, warn_gb: check_ssh_key(),
-    "guest.ssh-port": lambda repo, timeout, min_gb, warn_gb: check_ssh_port(),
-    "disk.build-space": lambda repo, timeout, min_gb, warn_gb: check_disk_space(repo, min_gb, warn_gb),
+    "python": lambda repo, timeout: check_python(timeout=timeout),
+    "git": lambda repo, timeout: check_git(repo, timeout),
+    "tree": lambda repo, timeout: check_tree(repo, timeout),
+    "cmake": lambda repo, timeout: check_cmake(timeout),
+    "ninja": lambda repo, timeout: check_ninja(timeout),
+    "compiler": lambda repo, timeout: check_compiler(timeout),
+    "qt": lambda repo, timeout: check_qt(repo, timeout),
+    "rust": lambda repo, timeout: check_rust(repo, timeout),
+    "disk": lambda repo, timeout: check_disk(repo),
+    "lock": lambda repo, timeout: check_lock(),
+    "vm-key": lambda repo, timeout: check_vm_key(),
+    "vm": lambda repo, timeout: check_vm(timeout),
+    "elevated": lambda repo, timeout: check_elevated(timeout),
 }
 
 
-def run_checks(repo: Path, timeout: float, min_free_gb: float, warn_free_gb: float) -> list:
+def run_checks(repo: Path, timeout: float = DEFAULT_TIMEOUT) -> list:
     """Run every declared check; a crashing check becomes unknown, never absent."""
     results = []
     for check_id in CHECK_IDS:
         try:
-            result = CHECKS[check_id](Path(repo), timeout, min_free_gb, warn_free_gb)
+            result = CHECKS[check_id](Path(repo), timeout)
         except Exception as exc:  # a broken check must not take the doctor down
             result = _result(
                 check_id, UNKNOWN,
@@ -710,17 +900,16 @@ def exit_code_for(results: Sequence[CheckResult]) -> int:
 
 
 def build_document(repo: Path, results: Sequence[CheckResult], code: int) -> dict:
-    counts = summarize(results)
     return {
         "schema": SCHEMA,
         "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "host": {
             "platform": sys.platform,
-            "python": _format_version(sys.version_info),
+            "python": "%d.%d.%d" % tuple(sys.version_info[:3]),
             "repo": str(repo),
         },
         "checks": [result.as_dict() for result in results],
-        "summary": counts,
+        "summary": summarize(results),
         "exit_code": code,
     }
 
@@ -773,25 +962,16 @@ def default_repo() -> Path:
 def main(argv: Optional[Sequence] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     as_json = "--json" in argv
-    parser = _Parser(description="Check this host can run Canopy's build and guest gates.")
+    parser = _Parser(
+        description="Check this host can run Canopy's build and guest gates "
+                    "(docs/ACCEPTANCE_RUNBOOK.md step zero).")
     parser.add_argument("--json", action="store_true", help="emit %s on stdout" % SCHEMA)
-    parser.add_argument("--repo", default=None, help="repository root to inspect")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
-                        help="per-command timeout in seconds (default %g)" % DEFAULT_TIMEOUT)
-    parser.add_argument("--min-free-gb", type=float, default=DEFAULT_MIN_FREE_GB,
-                        help="free space below which the build check fails")
-    parser.add_argument("--warn-free-gb", type=float, default=DEFAULT_WARN_FREE_GB,
-                        help="free space below which the build check warns")
     try:
         args = parser.parse_args(argv)
-        if args.timeout <= 0:
-            raise DoctorError("--timeout must be positive")
-        if args.min_free_gb < 0 or args.warn_free_gb < args.min_free_gb:
-            raise DoctorError("--warn-free-gb must be >= --min-free-gb >= 0")
-        repo = Path(args.repo).expanduser().resolve() if args.repo else default_repo()
+        repo = default_repo()
         if not repo.is_dir():
             raise DoctorError("repository root %s is not a directory" % repo)
-        results = run_checks(repo, args.timeout, args.min_free_gb, args.warn_free_gb)
+        results = run_checks(repo)
         code = exit_code_for(results)
         if args.json:
             print(json.dumps(build_document(repo, results, code), indent=2))

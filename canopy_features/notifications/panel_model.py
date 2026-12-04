@@ -30,12 +30,31 @@ Design rules
   read-only store). A fake implements the same five members; no import of the
   concrete store is required.
 
-* **Stable identity.** The host snapshot's ``id`` is the only field the host
-  guarantees to be stable and unique per event, so it is the identity input.
-  :func:`panel_identity` returns a domain-tagged, length-framed SHA-256 hex
-  digest (64 lowercase hex characters) of that id. The digest is what the
-  dismissal store remembers, and it is unchanged across restarts because it
-  depends on nothing but the id. A row whose ``id`` is absent, blank,
+* **Canonical identity.** The host snapshot's ``id`` is the only field the
+  host guarantees to be stable and unique per event, so it is the *only*
+  identity input. :func:`panel_identity` returns a domain-tagged,
+  length-framed SHA-256 hex digest (64 lowercase hex characters) of that id,
+  and that digest is the one identity this codebase derives for a
+  notification. The dismissal store's ``notification_identity`` is a thin
+  adapter over this function, not a second scheme; there is exactly one
+  hashing implementation.
+
+  This derivation was chosen over a digest of the row's text fields because
+  it is the only one the panel can compute at all, and the only one that
+  survives the events the panel actually sees:
+
+  - *Re-delivery.* The host repeats the same event ``id`` for a repeated
+    event, so the digest is unchanged and the dismissal still holds. A
+    content digest would move whenever the sender re-stamped its timestamp.
+  - *A sender text edit.* The id names the event, not its wording; an edited
+    title or body stays the same notification, so it stays dismissed. A
+    content digest would resurrect a row the user already dismissed.
+  - *No sequence number.* The panel holds a snapshot row and no producer
+    ordinal; the id is self-contained. A digest that requires ``sequence``
+    cannot be derived here without asking the panel for state it does not
+    have.
+
+  A row whose ``id`` is absent, blank,
   non-text, oversized or contains a control character has no computable
   identity: it is still rendered, with Dismiss unavailable and the named
   reason ``identity-unavailable``. A row that is not a mapping or a record
@@ -276,12 +295,20 @@ def _validate_horizon(horizon):
 
 
 def panel_identity(host_id):
-    """Return the stable 64-hex dismissal identity for one host row id.
+    """Return the canonical 64-hex dismissal identity for one host row id.
+
+    This is the single identity derivation in the codebase. The dismissal
+    store, the badge model and any host wiring all key on exactly this value;
+    :func:`canopy_features.notifications.dismissal_store.notification_identity`
+    is an adapter that calls it. Text fields, timestamps and sequence numbers
+    never enter the digest: they are presentation and ordering data, not
+    identity, and folding them in would resurrect a dismissed row after a
+    re-delivery or a sender edit.
 
     ``None`` means the id cannot identify a notification (absent, blank,
-    non-text, oversized, control characters or unencodable). Length-prefixing
-    keeps the encoding injective, so no id value can forge a component
-    boundary.
+    non-text, oversized, control characters or unencodable) and is a refusal,
+    not an alternative digest. Length-prefixing keeps the encoding injective,
+    so no id value can forge a component boundary.
     """
     if type(host_id) is not str or not host_id:
         return None

@@ -3378,6 +3378,112 @@ const NativeDisplayFixtureCase kNativeDisplayCases[] = {
     {"dpi_hostile_connector", 23, 1, "hold", "invalid_event", 1200, 750, "none"},
 };
 
+// ---- One Classic overlay ordering -------------------------------------------
+// Topmost first. Both the stacking value (z) and the QML focus rank are
+// derived from this one list; no overlay may carry an independent z or rank.
+// "menu" is the popup layer: it has a rank but no item in the content scene,
+// so it never receives a stacking value.
+static const QStringList &classicOverlayOrder() {
+    static const QStringList order{
+        QStringLiteral("menu"),
+        QStringLiteral("launcher"),
+        QStringLiteral("quick_controls"),
+        QStringLiteral("settings"),
+        QStringLiteral("notifications")
+    };
+    return order;
+}
+
+static int classicOverlayRank(const QString &id) {
+    const int index = classicOverlayOrder().indexOf(id);
+    return index < 0 ? 0 : index + 1;
+}
+
+static int classicOverlayZ(const QString &id) {
+    const int rank = classicOverlayRank(id);
+    if (rank == 0)
+        return 0;
+    // Rank 1 is topmost and gets the largest value. Values stay above the dock
+    // and chrome (z 20) and below the popup layer, which owns its own overlay.
+    return 100 + (classicOverlayOrder().size() - rank);
+}
+
+// The overlay items in the compiled scene, in the one order. "menu" has no
+// content item: it is the popup layer and is handled by ShellMenuBar.
+struct ClassicOverlayEntry {
+    const char *objectName;
+    const char *overlayId;
+};
+
+static const ClassicOverlayEntry kClassicOverlayItems[] = {
+    {"canopyApplicationLauncher", "launcher"},
+    {"canopyQuickControlsOverlay", "quick_controls"},
+    {"canopySettingsPanel", "settings"},
+    {"canopyNotificationCenterOverlay", "notifications"}
+};
+
+// Receives the QML overlayStackEvent signal. A QObject slot is used because
+// the signal is declared in QML, so only the string-based connect applies.
+class ClassicOverlayEventLogger final : public QObject {
+    Q_OBJECT
+public slots:
+    void onOverlayEvent(const QString &action, const QString &overlay,
+                        const QString &target) {
+        qInfo().noquote() << "CLASSIC_OVERLAY_EVENT" << action
+                          << "overlay=" + overlay << "target=" + target
+                          << "rank=" << classicOverlayRank(overlay);
+    }
+};
+
+// Applies the one ordering to every overlay item: the stacking value and the
+// rank the QML focus stack reads both come from classicOverlayOrder(). It
+// refuses to run a scene where the two could disagree, and wires the
+// observable open/close/focus handoff events.
+static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
+    if (!window) {
+        *reason = QStringLiteral("no window");
+        return false;
+    }
+    QQuickItem *content = window->contentItem();
+    // The popup layer is the first rank and has the largest stacking value;
+    // every content overlay must descend from it in order.
+    int previousRank = classicOverlayRank(QStringLiteral("menu"));
+    int previousZ = classicOverlayZ(QStringLiteral("menu"));
+    for (const ClassicOverlayEntry &entry : kClassicOverlayItems) {
+        const QString id = QString::fromLatin1(entry.overlayId);
+        auto *item = findVisualItem(content, QString::fromLatin1(entry.objectName));
+        if (!item) {
+            *reason = QStringLiteral("missing overlay ") + id;
+            return false;
+        }
+        const int rank = classicOverlayRank(id);
+        const int z = classicOverlayZ(id);
+        if (rank != previousRank + 1 || z >= previousZ) {
+            *reason = QStringLiteral("order is not strictly topmost-first at ")
+                    + id;
+            return false;
+        }
+        previousRank = rank;
+        previousZ = z;
+        item->setZ(z);
+        item->setProperty("overlayPriority", rank);
+        // Only the owned overlays declare the event signal; the launcher and
+        // the notification centre keep their own files and simply have no
+        // events to report.
+        if (item->metaObject()->indexOfSignal(
+                "overlayStackEvent(QString,QString,QString)") >= 0) {
+            static ClassicOverlayEventLogger eventLogger;
+            QObject::connect(item,
+                             SIGNAL(overlayStackEvent(QString,QString,QString)),
+                             &eventLogger,
+                             SLOT(onOverlayEvent(QString,QString,QString)));
+        }
+        qInfo().noquote() << "CLASSIC_OVERLAY_ORDER" << id << "rank" << rank
+                          << "z" << z;
+    }
+    return true;
+}
+
 int main(int argc, char *argv[]) {
     // No-compositor self-test for the total power mapping and the sysfs read
     // bound. Runs before QGuiApplication so a source/CI test needs no display.
@@ -4129,6 +4235,10 @@ int main(int argc, char *argv[]) {
                        QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
         initial.insert(QStringLiteral("hostStatus"),
                        QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+        // Rank comes from the one ordering; the QML derives its focus rank
+        // from this number and declares none of its own.
+        initial.insert(QStringLiteral("overlayPriority"),
+                       classicOverlayRank(QStringLiteral("quick_controls")));
         quickControlsOverlay = qobject_cast<QQuickItem *>(
             component.createWithInitialProperties(initial, engine.rootContext()));
         if (!quickControlsOverlay) {
@@ -4139,7 +4249,8 @@ int main(int argc, char *argv[]) {
         auto *content = window->contentItem();
         quickControlsOverlay->setParent(content);
         quickControlsOverlay->setParentItem(content);
-        quickControlsOverlay->setZ(100);
+        // Stacking value from the same order as the focus rank (was z=100).
+        quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
         const auto syncGeometry = [quickControlsOverlay, content]() {
             quickControlsOverlay->setWidth(content->width());
             quickControlsOverlay->setHeight(content->height());
@@ -4201,6 +4312,8 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
                        QVariant::fromValue<QObject *>(&settingsPreferences));
+        initial.insert(QStringLiteral("overlayPriority"),
+                       classicOverlayRank(QStringLiteral("settings")));
         settingsOverlay = qobject_cast<QQuickItem *>(
             component.createWithInitialProperties(initial, engine.rootContext()));
         if (!settingsOverlay) {
@@ -4211,7 +4324,8 @@ int main(int argc, char *argv[]) {
         auto *content = window->contentItem();
         settingsOverlay->setParent(content);
         settingsOverlay->setParentItem(content);
-        settingsOverlay->setZ(101);
+        // Stacking value from the same order as the focus rank (was z=101).
+        settingsOverlay->setZ(classicOverlayZ(QStringLiteral("settings")));
         const auto syncSettingsGeometry = [settingsOverlay, content]() {
             settingsOverlay->setWidth(content->width());
             settingsOverlay->setHeight(content->height());
@@ -4243,6 +4357,20 @@ int main(int argc, char *argv[]) {
                          settingsOpener, SLOT(trigger()));
         qInfo() << "CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, "
                    "one contract-backed preference, no approved visual changes";
+    }
+
+    // One ordering for stacking, focus and Escape. The launcher and the
+    // notification centre are declared by Main.qml, so their QML z values are
+    // creation-order defaults only: the shipped shell always overwrites both
+    // items (and the two host-registered overlays above) from this table.
+    {
+        QString orderReason;
+        if (!applyClassicOverlayOrder(window, &orderReason)) {
+            qCritical().noquote() << "CLASSIC_OVERLAY_ORDER_FAIL:"
+                                  << orderReason;
+            return 1;
+        }
+        qInfo() << "CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank";
     }
 
     if (enableSystemApps) {

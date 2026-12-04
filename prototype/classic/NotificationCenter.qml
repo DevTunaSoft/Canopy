@@ -14,18 +14,22 @@ import QtQuick.Layouts
 // canopy_core.host_events bus. Opening, refreshing and closing are real local
 // actions; no row claims an action Classic cannot perform.
 //
-// The centre is an explicit three-state machine over one bounded model:
-//   empty         no entries at all; the panel states that no notification
-//                 service is connected yet and names that missing piece
-//   has-items     at least one entry is not dismissed; the count and the
-//                 newest-first list are shown
-//   all-dismissed entries remain in the model but every one is dismissed;
-//                 the panel says so and offers to clear them
-// Only add, dismiss, dismissAll and clearDismissed mutate the model. Every
-// field, including timestamp, is supplied by the caller; the model never
-// reads a time source, formats one or invents data of its own. Reload is
-// snapshot ingestion: it constructs a fresh model from the trusted source's
-// truth.
+// RENDERING IS THE MODEL'S DECISION. The host also injects
+// canopy_features.notifications.panel_model.NotificationPanelModel as
+// `panelModel`. Its render() joins the trusted snapshot with the persisted
+// dismissals and returns the only rows this file will draw, in the model's
+// order. QML never filters, reorders or invents a row: a row the model did not
+// return is not drawn, and the count in the caption is the model's rendered
+// count, not the raw host list length. The two empty states are distinct and
+// the model's own counts choose between them:
+//   empty          nothing was delivered at all; the panel says there is
+//                  nothing to show
+//   all-dismissed  rows were delivered but the model rendered none of them
+//                  because every one is dismissed; the panel says so
+// Dismissal is asked of the model (dismiss(identity)) and the centre is then
+// re-rendered from it; QML never removes a row from a list by itself. A
+// degraded dismissal store is reported through the model's own status line,
+// never hidden.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -50,6 +54,23 @@ FocusScope {
         "Unavailable — no host notification source"
     readonly property string invalidSourceDisclosure:
         "Unavailable — invalid host notification source"
+    readonly property string noPanelModelDisclosure:
+        "Unavailable — no notification panel model"
+    readonly property string invalidPanelModelDisclosure:
+        "Unavailable — invalid notification panel model"
+
+    readonly property bool controllerPresent:
+        controller !== null && typeof controller !== "undefined"
+        && typeof controller.snapshot === "function"
+    // The model is the row authority, so its absence fails closed before the
+    // host snapshot is even read.
+    readonly property bool panelModelPresent:
+        panelModel !== null && typeof panelModel !== "undefined"
+        && typeof panelModel.render === "function"
+        && typeof panelModel.dismiss === "function"
+    // Only an "ok" read means a connected source; every refusal keeps the
+    // refresh control disabled.
+    readonly property bool sourceConnected: reason === "ok"
 
     // The empty state has to say why it is empty. With no host notification
     // service connected yet, that is the missing piece, stated once, without
@@ -57,228 +78,47 @@ FocusScope {
     readonly property string emptyStateMessage:
         "No notifications — Classic has no notification service connected yet"
 
-    // All entries ever accepted from a caller, dismissed ones included. The
-    // visible list is derived below; a dismissed entry leaves it at once.
-    property var notificationModel: []
+    // Optional notification panel-model adapter. The ONLY source of the rows
+    // this centre draws is
+    // canopy_features.notifications.panel_model.NotificationPanelModel: it
+    // decides the order, which rows are dismissed and how many are rendered.
+    // Its contract is exactly the rendered view it returns:
+    //   render(rows) -> { rows, status, status_line, degraded, truncated }
+    //   dismiss(identity) -> bool
+    // QML never filters, reorders or invents a row. A row the model does not
+    // return is never drawn, whatever the host snapshot contained.
+    property var panelModel: null
 
-    // NOTIFICATION-MODEL-BEGIN
-    // Pure JS module. It owns no state: every function takes the current
-    // array and returns either a new array or the same array when it refuses.
-    // Four mutations only: add, dismiss, dismissAll, clearDismissed.
-    // fromRecords is a snapshot constructor, not a mutation.
-    readonly property var notificationStore: ({
-        stateEmpty: "empty",
-        stateHasItems: "has-items",
-        stateAllDismissed: "all-dismissed",
+    // Rows exactly as the model rendered them, in the model's order. This is
+    // the ListView model and the only row source in this file.
+    property var panelRows: []
+    // Host rows handed to the model on the last read. This is not a render
+    // decision: it exists only to tell the two empty states apart.
+    property int deliveredCount: 0
+    property string panelStatus: "unavailable"
+    property string panelStatusLine: ""
 
-        emptyModel: function () {
-            return []
-        },
+    // The badge count the centre displays is the model's rendered count, never
+    // the length of the raw host list. A dismissed row is not counted, because
+    // the model did not render it.
+    readonly property int itemCount: panelRows.length
+    // Dismissals are the model's, so the only count derivable here is what
+    // the model withheld.
+    readonly property int dismissedCount: Math.max(0, deliveredCount - itemCount)
 
-        stateOf: function (items) {
-            var shown = 0
-            for (var i = 0; i < items.length; ++i) {
-                if (items[i] && items[i].dismissed !== true)
-                    ++shown
-            }
-            if (shown > 0)
-                return "has-items"
-            if (items.length > 0)
-                return "all-dismissed"
+    // The model's view decides the state; no local predicate does:
+    //   rows rendered                     -> has-items
+    //   nothing rendered, something delivered -> all-dismissed
+    //   nothing delivered at all          -> empty
+    readonly property string notificationState: {
+        if (reason !== "ok")
             return "empty"
-        },
-
-        visibleItems: function (items) {
-            var shown = []
-            for (var i = 0; i < items.length; ++i) {
-                if (items[i] && items[i].dismissed !== true)
-                    shown.push(items[i])
-            }
-            return shown
-        },
-
-        // Every model field is checked here. timestamp is an opaque string
-        // supplied by the caller (for example an ISO-8601 instant); empty
-        // means the caller did not report one, and the model never fills it.
-        accepts: function (notification) {
-            if (!notification || typeof notification !== "object")
-                return false
-            if (typeof notification.id !== "string"
-                    || notification.id.length < 1
-                    || notification.id.length > 64)
-                return false
-            if (typeof notification.app !== "string"
-                    || notification.app.length < 1
-                    || notification.app.length > 64)
-                return false
-            if (typeof notification.summary !== "string"
-                    || notification.summary.length < 1
-                    || notification.summary.length > 120)
-                return false
-            if (typeof notification.body !== "string"
-                    || notification.body.length > 280)
-                return false
-            if (typeof notification.timestamp !== "string"
-                    || notification.timestamp.length > 64)
-                return false
-            var text = notification.id + notification.app
-                    + notification.summary + notification.body
-                    + notification.timestamp
-            for (var i = 0; i < text.length; ++i) {
-                var code = text.charCodeAt(i)
-                if (code < 32 || code === 127)
-                    return false
-            }
-            return true
-        },
-
-        add: function (items, notification) {
-            if (!notificationStore.accepts(notification))
-                return items
-            for (var i = 0; i < items.length; ++i) {
-                if (items[i] && items[i].id === notification.id)
-                    return items
-            }
-            var entry = {
-                id: notification.id,
-                app: notification.app,
-                summary: notification.summary,
-                body: notification.body,
-                timestamp: notification.timestamp,
-                dismissed: false
-            }
-            var next = items.slice(0)
-            var at = 0
-            // Newest first: the caller's timestamp decides the position, and
-            // an equal timestamp puts the newly added entry on top.
-            while (at < next.length && next[at].timestamp > entry.timestamp)
-                ++at
-            next.splice(at, 0, entry)
-            return next
-        },
-
-        dismiss: function (items, identifier) {
-            if (typeof identifier !== "string")
-                return items
-            var next = []
-            var changed = false
-            for (var i = 0; i < items.length; ++i) {
-                var item = items[i]
-                if (!item)
-                    continue
-                if (item.id === identifier && item.dismissed !== true) {
-                    next.push({
-                        id: item.id,
-                        app: item.app,
-                        summary: item.summary,
-                        body: item.body,
-                        timestamp: item.timestamp,
-                        dismissed: true
-                    })
-                    changed = true
-                } else {
-                    next.push(item)
-                }
-            }
-            return changed ? next : items
-        },
-
-        dismissAll: function (items) {
-            var next = []
-            var changed = false
-            for (var i = 0; i < items.length; ++i) {
-                var item = items[i]
-                if (!item)
-                    continue
-                if (item.dismissed !== true) {
-                    next.push({
-                        id: item.id,
-                        app: item.app,
-                        summary: item.summary,
-                        body: item.body,
-                        timestamp: item.timestamp,
-                        dismissed: true
-                    })
-                    changed = true
-                } else {
-                    next.push(item)
-                }
-            }
-            return changed ? next : items
-        },
-
-        clearDismissed: function (items) {
-            var next = []
-            for (var i = 0; i < items.length; ++i) {
-                var item = items[i]
-                if (item && item.dismissed !== true)
-                    next.push(item)
-            }
-            return next.length === items.length ? items : next
-        },
-
-        // Snapshot constructor. The source reports newest first, so the
-        // entries are folded in reverse to keep that order for equal
-        // timestamps while the insertion rule above stays newest-first.
-        fromRecords: function (entries, dismissedIds) {
-            var out = notificationStore.emptyModel()
-            for (var i = entries.length - 1; i >= 0; --i) {
-                var next = notificationStore.add(out, entries[i])
-                if (next !== out)
-                    out = next
-            }
-            if (dismissedIds) {
-                for (var key in dismissedIds) {
-                    if (dismissedIds[key] === true)
-                        out = notificationStore.dismiss(out, key)
-                }
-            }
-            return out
-        }
-    })
-    // NOTIFICATION-MODEL-END
-
-    // NOTIFICATION-MUTATIONS-BEGIN
-    function addNotification(notification) {
-        var next = notificationStore.add(notificationModel, notification)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
+        if (itemCount > 0)
+            return "has-items"
+        if (deliveredCount > 0)
+            return "all-dismissed"
+        return "empty"
     }
-    function dismissNotification(identifier) {
-        var next = notificationStore.dismiss(notificationModel, identifier)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
-    }
-    function dismissAllNotifications() {
-        var next = notificationStore.dismissAll(notificationModel)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
-    }
-    function clearDismissedNotifications() {
-        var next = notificationStore.clearDismissed(notificationModel)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
-    }
-    // NOTIFICATION-MUTATIONS-END
-
-    readonly property var visibleNotifications:
-        notificationStore.visibleItems(notificationModel)
-    readonly property string notificationState:
-        notificationStore.stateOf(notificationModel)
-    readonly property int itemCount: visibleNotifications.length
-    readonly property int dismissedCount: notificationModel.length - itemCount
-    readonly property bool sourceConnected: reason === "ok"
-    readonly property bool controllerPresent:
-        controller !== null && typeof controller !== "undefined"
-        && typeof controller.snapshot === "function"
 
     property string reason: "no-host-notification-source"
 
@@ -350,16 +190,31 @@ FocusScope {
         return true
     }
 
+    // Two empty states, two different sentences. Which one is shown is the
+    // model's call: it renders no rows either way, and only the delivered
+    // count separates "everything is dismissed" from "nothing was delivered".
     function emptyStateLine() {
         if (reason === "invalid-host-notification-source")
             return "No notifications — the notification service rejected its last report"
+        if (reason === "invalid-notification-panel-model")
+            return "No notifications — the notification panel model rejected its last view"
         if (reason === "ok")
-            return "No notifications — the connected notification service reports none"
+            return "No notifications — the connected notification service has delivered none"
         return emptyStateMessage
     }
 
-    // One honest line per state. The count is part of the line whenever the
-    // model holds anything, so the overlay never shows a bare list.
+    // Spoken form of the empty state; it names the same one reason the
+    // visible line names, never a second, different claim.
+    function emptyStateDescription() {
+        if (reason === "ok")
+            return "The connected notification service has delivered nothing"
+        if (reason === "no-host-notification-source")
+            return "No host notification source — nothing is shown"
+        return emptyMessage()
+    }
+
+    // One honest line per state. The count is the model's rendered count, so
+    // the caption and the list can never disagree.
     function composeStateLine() {
         if (notificationState === "has-items") {
             if (itemCount === 1)
@@ -372,15 +227,64 @@ FocusScope {
     }
     readonly property string stateText: composeStateLine()
 
+    // The model's rendered view is accepted whole or rejected whole. A row the
+    // model did not return is never added back, and a malformed row rejects
+    // the view instead of being dropped here.
+    function validPanelRow(row) {
+        if (!row || typeof row !== "object")
+            return false
+        if (row.identity !== null && (typeof row.identity !== "string"
+                || row.identity.length !== 64))
+            return false
+        if (typeof row.app !== "string" || typeof row.summary !== "string"
+                || typeof row.body !== "string" || typeof row.topic !== "string"
+                || typeof row.reason !== "string")
+            return false
+        if (typeof row.dismiss_available !== "boolean")
+            return false
+        var text = row.app + row.summary + row.body + row.topic
+        for (var i = 0; i < text.length; ++i) {
+            var code = text.charCodeAt(i)
+            if (code < 32 || code === 127)
+                return false
+        }
+        return true
+    }
+
+    function validPanelView(view) {
+        if (!view || typeof view !== "object" || !Array.isArray(view.rows))
+            return false
+        if (view.rows.length > maxItems)
+            return false
+        for (var i = 0; i < view.rows.length; ++i) {
+            if (!validPanelRow(view.rows[i]))
+                return false
+        }
+        return true
+    }
+
+    // Fail closed: no source, no panel model, bad input or a bad view leaves
+    // zero rows on screen and names the one reason once.
+    function clearPanel() {
+        panelRows = []
+        deliveredCount = 0
+        panelStatus = "unavailable"
+        panelStatusLine = ""
+        return false
+    }
+
     // One bounded read; never called on a timer. Any malformed record rejects
     // the whole snapshot instead of showing a partial, plausible-looking list.
-    // Snapshot ingestion constructs a fresh model, so a disconnected source
-    // leaves nothing stale on screen.
+    // Snapshot ingestion re-renders the model, so a disconnected source leaves
+    // nothing stale on screen.
     function reload() {
         if (!connectedFromController() || !contractMatchesController()) {
-            notificationModel = notificationStore.emptyModel()
             reason = "no-host-notification-source"
-            return false
+            return clearPanel()
+        }
+        if (!panelModelPresent) {
+            reason = "no-notification-panel-model"
+            return clearPanel()
         }
         var supplied
         try {
@@ -389,36 +293,76 @@ FocusScope {
             supplied = null
         }
         if (!Array.isArray(supplied) || supplied.length > maxItems) {
-            notificationModel = notificationStore.emptyModel()
             reason = "invalid-host-notification-source"
-            return false
+            return clearPanel()
         }
         var accepted = []
         var seenIds = Object.create(null)
         for (var i = 0; i < supplied.length; ++i) {
             var record = supplied[i]
             if (!validRecord(record) || seenIds[record.id] === true) {
-                notificationModel = notificationStore.emptyModel()
                 reason = "invalid-host-notification-source"
-                return false
+                return clearPanel()
             }
             seenIds[record.id] = true
             accepted.push({
                 id: record.id,
-                app: typeof record.app === "string" ? record.app : hostEventSource,
-                summary: record.title,
+                title: record.title,
                 body: record.body,
-                timestamp: typeof record.timestamp === "string"
-                           ? record.timestamp : ""
+                source: record.source,
+                topic: record.topic
             })
         }
-        var dismissedIds = Object.create(null)
-        for (var j = 0; j < notificationModel.length; ++j) {
-            if (notificationModel[j].dismissed === true)
-                dismissedIds[notificationModel[j].id] = true
+        var view = null
+        try {
+            view = panelModel.render(accepted)
+        } catch (error) {
+            view = null
         }
-        notificationModel = notificationStore.fromRecords(accepted, dismissedIds)
+        if (!validPanelView(view)) {
+            reason = "invalid-notification-panel-model"
+            return clearPanel()
+        }
+        // The model's rows are bound as-is; the model's count is the count.
+        panelRows = view.rows
+        deliveredCount = accepted.length
+        panelStatus = typeof view.status === "string" ? view.status : ""
+        panelStatusLine = typeof view.status_line === "string"
+                         ? view.status_line : ""
         reason = "ok"
+        return true
+    }
+
+    // Dismissal is the model's decision. QML asks the model once and re-reads
+    // it; it never removes a row from a list by itself.
+    function dismissNotification(identity) {
+        if (!panelModelPresent || typeof identity !== "string")
+            return false
+        var dismissed = false
+        try {
+            dismissed = panelModel.dismiss(identity) === true
+        } catch (error) {
+            return false
+        }
+        if (!dismissed)
+            return false
+        notificationCenter.reload()
+        return true
+    }
+
+    function dismissAllNotifications() {
+        if (!panelModelPresent)
+            return false
+        for (var i = 0; i < panelRows.length; ++i) {
+            if (typeof panelRows[i].identity !== "string")
+                continue
+            try {
+                panelModel.dismiss(panelRows[i].identity)
+            } catch (error) {
+                return false
+            }
+        }
+        notificationCenter.reload()
         return true
     }
 
@@ -427,8 +371,14 @@ FocusScope {
             return noSourceDisclosure
         if (reason === "invalid-host-notification-source")
             return invalidSourceDisclosure
-        // A connected source with zero rows is explained once, by the empty
-        // state below, so the status line never repeats.
+        if (reason === "no-notification-panel-model")
+            return noPanelModelDisclosure
+        if (reason === "invalid-notification-panel-model")
+            return invalidPanelModelDisclosure
+        // A degraded dismissal store is the model's own status line, shown
+        // verbatim rather than paraphrased.
+        if (reason === "ok" && panelStatusLine !== "")
+            return panelStatusLine
         return ""
     }
 
@@ -804,12 +754,10 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 Accessible.name: text
-                // The exact fail-closed source reason, for assistive tech,
-                // without repeating it as a second visible sentence.
+                // The exact fail-closed reason, for assistive tech, without
+                // repeating it as a second visible sentence.
                 Accessible.description:
-                    notificationCenter.reason === "ok"
-                    ? "No host notification source — nothing is shown"
-                    : notificationCenter.noSourceDisclosure
+                    notificationCenter.emptyStateDescription()
             }
         }
 
@@ -840,13 +788,6 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     Accessible.name: text
                 }
-                Button {
-                    objectName: "canopyNotificationClearDismissedButton"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Clear dismissed"
-                    Accessible.name: "Clear dismissed notifications"
-                    onClicked: notificationCenter.clearDismissedNotifications()
-                }
             }
         }
 
@@ -864,7 +805,9 @@ FocusScope {
             clip: true
             spacing: 8
             visible: notificationCenter.notificationState === "has-items"
-            model: notificationCenter.visibleNotifications
+            // The model's rendered rows are the model's order. Nothing here
+            // filters, reorders or adds a row.
+            model: notificationCenter.panelRows
             ScrollBar.vertical: ScrollBar { }
 
             delegate: Rectangle {
@@ -887,10 +830,7 @@ FocusScope {
                     spacing: 2
                     Label {
                         width: parent.width
-                        text: notificationRow.modelData.timestamp !== ""
-                              ? notificationRow.modelData.app + " · "
-                                + notificationRow.modelData.timestamp
-                              : notificationRow.modelData.app
+                        text: notificationRow.modelData.app
                         color: "#5687b3"
                         font.pixelSize: 10
                         elide: Text.ElideRight
@@ -921,10 +861,12 @@ FocusScope {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Dismiss"
+                    // The model decides whether a row can be dismissed at all.
+                    visible: notificationRow.modelData.dismiss_available
                     Accessible.name: "Dismiss "
                         + notificationRow.modelData.summary
                     onClicked: notificationCenter.dismissNotification(
-                        notificationRow.modelData.id)
+                        notificationRow.modelData.identity)
                 }
             }
         }

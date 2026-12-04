@@ -2100,6 +2100,13 @@ public:
                       reading.available ? reading.detailKind : QString());
         result.insert(QStringLiteral("detail_value"),
                       reading.available ? reading.detailValue : QVariant());
+        if (domain == QStringLiteral("session")) {
+            // Additive key consumed by diagnostics, ignored by trustedView:
+            // an unset type keeps a named reason instead of a default token.
+            result.insert(QStringLiteral("reason"),
+                          reading.available ? reading.reason
+                                            : QStringLiteral("session-unset"));
+        }
         return result;
     }
 
@@ -2114,6 +2121,10 @@ private:
         QString status = QStringLiteral("unknown");
         QString detailKind;
         QVariant detailValue;
+        // Closed diagnostic reason for this snapshot (for example
+        // "session-unset"). Empty for unobserved domains; QML never renders
+        // it and keeps its existing disclosure.
+        QString reason;
     };
 
     static Reading unavailable() {
@@ -2371,10 +2382,13 @@ private:
     }
 
     Reading probeSession() const {
-        static const QSet<QString> sessionTypes = {
+        // Only these tokens name a desktop session. "tty" is deliberately
+        // absent: a console or SSH login is not a desktop session type, and
+        // over SSH XDG_SESSION_TYPE is commonly "tty" even when the machine's
+        // graphical session is X11 or Wayland.
+        static const QSet<QString> desktopSessionTypes = {
             QStringLiteral("x11"), QStringLiteral("wayland"),
-            QStringLiteral("tty"), QStringLiteral("mir"),
-            QStringLiteral("unspecified")};
+            QStringLiteral("mir"), QStringLiteral("unspecified")};
         static const QRegularExpression desktopToken(
             QStringLiteral("\\A[A-Za-z0-9_.-]{1,32}\\z"));
         const bool haveType = qEnvironmentVariableIsSet("XDG_SESSION_TYPE");
@@ -2385,10 +2399,23 @@ private:
         const QString rawDesktop = haveDesktop
             ? qEnvironmentVariable("XDG_CURRENT_DESKTOP") : QString();
         QString sessionType;
+        // Closed reason, never free text. The session type starts unset and
+        // only a declared desktop type can fill it; there is no fallback that
+        // turns an absent value into "tty".
+        QString reason = QStringLiteral("session-unset");
         if (haveType) {
             const QString candidate = rawType.trimmed().toLower();
-            if (candidate.size() <= 16 && sessionTypes.contains(candidate))
+            // A declared "tty" is a console login, not a desktop session
+            // type: it is refused instead of rendered as one.
+            if (candidate.size() <= 16
+                    && candidate != QStringLiteral("tty")
+                    && desktopSessionTypes.contains(candidate)) {
                 sessionType = candidate;
+                reason = QStringLiteral("ok");
+            } else if (!candidate.isEmpty()
+                       && candidate != QStringLiteral("tty")) {
+                reason = QStringLiteral("malformed-content");
+            }
         }
         QString desktop;
         if (haveDesktop) {
@@ -2397,20 +2424,24 @@ private:
             if (desktopToken.match(candidate).hasMatch())
                 desktop = candidate;
         }
-        if (sessionType.isEmpty() && desktop.isEmpty())
-            return unavailable();
         Reading reading;
         reading.available = true;
         // The provider has no lock signal on this path, so the honest token is
         // the current, running session; "locked" is never invented.
         reading.status = QStringLiteral("active");
+        reading.reason = reason;
         if (!desktop.isEmpty()) {
+            // The desktop name is a fact even when the type is unset; it is
+            // not a session type and does not fill one in.
             reading.detailKind = QStringLiteral("desktop");
             reading.detailValue = desktop;
-        } else {
+        } else if (!sessionType.isEmpty()) {
             reading.detailKind = QStringLiteral("session_type");
             reading.detailValue = sessionType;
         }
+        // With neither a declared desktop type nor a desktop name the row
+        // stays "Active" with no detail: no type is guessed, and the closed
+        // reason says why the type is unset.
         return reading;
     }
 

@@ -1098,3 +1098,46 @@ class GhClientRetryTests(unittest.TestCase):
         result, calls = self._run_with([OSError("boom"), (0, "ok", "")])
         self.assertEqual(result, (0, "ok", ""))
         self.assertEqual(len(calls), 2)
+
+class VerdictNotHaltTests(unittest.TestCase):
+    """A 409 about one pull request must refuse it, not stop the batch."""
+
+    def _train(self):
+        from merge_train import MergeTrain, TrainLimits
+
+        train = MergeTrain(FakeGitHub(), TRUNK, TrainLimits())
+        return train
+
+    def _raise(self, token):
+        from merge_train import GitHubError
+
+        def boom():
+            raise GitHubError(token)
+
+        return boom
+
+    def test_a_conflict_token_refuses_the_pull_and_does_not_halt(self):
+        from merge_train import TrainResult
+
+        train = self._train()
+        result = TrainResult()
+        outcome = train._call(self._raise("HTTP_409"), pr=874, result=result)
+
+        self.assertIsNone(outcome)
+        self.assertFalse(train._halted)
+        self.assertEqual(result.refused, [{"pr": 874, "reason": "MERGE_CONFLICT"}])
+
+    def test_a_not_found_token_refuses_as_not_open(self):
+        from merge_train import TrainResult
+
+        train = self._train()
+        result = TrainResult()
+        outcome = train._call(self._raise("HTTP_404"), pr=893, result=result)
+
+        self.assertIsNone(outcome)
+        self.assertEqual(result.refused, [{"pr": 893, "reason": "NOT_OPEN"}])
+
+    def test_without_a_result_the_old_halting_behaviour_remains(self):
+        train = self._train()
+        train._call(self._raise("HTTP_409"), pr=874)
+        self.assertTrue(train._halted)

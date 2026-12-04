@@ -590,6 +590,7 @@ class MergeTrain:
         outcome = self._call(
             lambda: self._client.merge(tracked.number, expected_head=tracked.head),
             pr=tracked.number,
+            result=result,
         )
         if outcome is None:
             return None
@@ -715,6 +716,7 @@ class MergeTrain:
                 tracked.number, expected_head=before, trunk_sha=self._trunk_sha,
             ),
             pr=tracked.number,
+            result=result,
         )
         if outcome is None:
             tracked.phase = "FAILED"
@@ -915,11 +917,20 @@ class MergeTrain:
             return None
         return pull
 
-    def _call(self, fn, pr: int | None = None):
-        """Run a client call; any failure is ambiguous and halts the train."""
+    def _call(self, fn, pr: int | None = None, result=None):
+        """Run a client call, separating a verdict about one pull from a failure.
+
+        A 409 or a 405 from GitHub is a statement about the pull request -- it
+        conflicts, or it may not be merged -- not a sign that the client is
+        broken. Halting a batch on one is how eighteen queued pulls were lost.
+        """
         try:
             return fn()
         except GitHubError as exc:
+            verdict = VERDICT_TOKENS.get(str(exc))
+            if verdict and pr is not None and result is not None:
+                self._refuse(result, pr, verdict)
+                return None
             self._halt("CLIENT_ERROR", pr=pr, detail=str(exc)[:120] or "GITHUB_ERROR")
         except (OSError, subprocess.SubprocessError):
             self._halt("CLIENT_ERROR", pr=pr, detail="TRANSPORT")
@@ -1045,6 +1056,14 @@ def format_report(result: TrainResult, trunk: str = "") -> str:
 MAX_FILE_PAGES = 10
 PER_PAGE = 100
 HTTP_STATUS = re.compile(r"\(HTTP (\d{3})\)")
+
+#: A 4xx that is a statement about one pull request, not about the client.
+VERDICT_TOKENS = {
+    "HTTP_409": "MERGE_CONFLICT",
+    "HTTP_405": "NOT_CLEAN",
+    "HTTP_422": "CONFLICT",
+    "HTTP_404": "NOT_OPEN",
+}
 
 
 class GhClient:

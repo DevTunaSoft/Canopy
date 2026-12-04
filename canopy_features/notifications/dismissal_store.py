@@ -342,13 +342,27 @@ def decode_document(raw):
 
 
 def encode_document(identities):
-    """Return the canonical ASCII bytes for one ordered identity sequence."""
+    """Return the canonical ASCII bytes for one ordered identity sequence.
+
+    Every entry is validated exactly as the read path validates it, so this
+    function can never produce a document that :func:`decode_document` would
+    refuse.
+    """
     values = list(identities)
     if len(values) > MAX_IDENTITIES:
         raise _error(CODE_STORE_FULL,
                      "at most %d identities fit one document"
                      % MAX_IDENTITIES)
-    payload = json.dumps({"version": SCHEMA_VERSION, "identities": values},
+    checked = []
+    seen = set()
+    for value in values:
+        identity = _validate_identity(value)
+        if identity in seen:
+            raise _error(CODE_INVALID_ARGUMENT,
+                         "duplicate identity in one document")
+        seen.add(identity)
+        checked.append(identity)
+    payload = json.dumps({"version": SCHEMA_VERSION, "identities": checked},
                          ensure_ascii=True, separators=(",", ":"))
     return (payload + "\n").encode("ascii")
 

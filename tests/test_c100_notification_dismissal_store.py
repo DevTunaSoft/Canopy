@@ -234,7 +234,9 @@ class BoundTests(StoreTestCase):
         self.assertEqual(MAX_IDENTITY_BYTES, 128)
         self.assertEqual(MAX_DOCUMENT_BYTES, 131_072)
         # A full store of maximum-length identities still fits one read.
-        worst = len(encode_document(["x" * 128] * MAX_IDENTITIES))
+        full = [("id-%04d" % index).ljust(128, "x")
+                for index in range(MAX_IDENTITIES)]
+        worst = len(encode_document(full))
         self.assertLess(worst, MAX_DOCUMENT_BYTES)
 
     def test_too_many_identities_are_refused(self):
@@ -647,6 +649,14 @@ class CodecAndPathTests(StoreTestCase):
     def test_encode_refuses_more_than_the_bound(self):
         self.assert_code(CODE_STORE_FULL, encode_document,
                          ["x" * 64] * (MAX_IDENTITIES + 1))
+
+    def test_encode_refuses_entries_decode_would_reject(self):
+        self.assert_code(CODE_INVALID_IDENTITY, encode_document, ["", "ok"])
+        self.assert_code(CODE_INVALID_IDENTITY, encode_document, [5])
+        self.assert_code(CODE_IDENTITY_TOO_LONG, encode_document,
+                         ["z" * 129])
+        self.assert_code(CODE_INVALID_ARGUMENT, encode_document,
+                         ["same", "same"])
 
     def test_decode_rejects_non_bytes_and_empty_documents(self):
         for bad in (None, "text", b"", b" ", bytearray(b"{}")):

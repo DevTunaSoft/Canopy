@@ -10,7 +10,7 @@ approved wallpaper choices, with the exact approved manifest digest?
 It is not a runtime wallpaper setter, a Qt binding, a manifest editor or an
 asset generator. It opens no file, socket, process or timer, retains no state,
 and changes no asset, default, QML, C++, workflow or protected path. It makes
-no visual, Mint-guest, acceptance or owner-approval claim.
+no visual, KDE Plasma 6/KWin-guest, acceptance or owner-approval claim.
 
 ## Exact pins
 
@@ -90,7 +90,7 @@ Resource / evidence note:
 - Measured: **SYNTHETIC** — bounded pure-Python unittest counts and log bytes on
   the Windows host. Work per call is constant (two endpoint records, one digest
   comparison); there is no retained state, polling, cache or background wakeup.
-- Not measured: **NOT_RUN** — full suite, compiled Qt, Mint guest, real desktop
+- Not measured: **NOT_RUN** — full suite, compiled Qt, KDE Plasma 6/KWin guest, real desktop
   and any wallpaper change through a running shell.
 - Screen reader: **NOT_RUN** — no accessibility, announcement or visual path is
   touched.

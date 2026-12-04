@@ -6,6 +6,7 @@ or perform any host action. See docs/classic-quick-controls-workstream.md.
 """
 import ast
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -33,8 +34,19 @@ from canopy_features.system.quick_controls_state import (
 ROOT = Path(__file__).resolve().parents[1]
 QML = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
     encoding="utf-8")
+MAIN = (ROOT / "prototype" / "classic" / "main.cpp").read_text(
+    encoding="utf-8")
 MODEL_SOURCE = (ROOT / "canopy_features" / "system"
                 / "quick_controls_state.py").read_text(encoding="utf-8")
+
+
+def _backend_class(cpp):
+    start = cpp.index("class QuickControlsHostStatusBackend final : public QObject")
+    end = cpp.index("\n};\n", start)
+    return cpp[start:end]
+
+
+HOST_STATUS_BACKEND = _backend_class(MAIN)
 
 
 class DefaultFailClosedTests(unittest.TestCase):
@@ -293,6 +305,660 @@ class QmlOverlayContractTests(unittest.TestCase):
                        REASON_PRIVILEGED_HOST_CHANGE, REASON_OK):
             with self.subTest(reason=reason):
                 self.assertIn(DISCLOSURES[reason], QML)
+
+
+# ---------------------------------------------------------------------------
+# Explicit control state: available / pending / unavailable-with-reason.
+#
+# The presentation state is a pure function of what a trusted host may supply:
+# the observation token, whether a status was actually observed, and the
+# bounded control reason. The reference implementation below is the contract
+# the QML function implements; every case is enumerated, including a hostile
+# non-string reason, and the QML reason table is parsed and compared to this
+# module's source of truth.
+# ---------------------------------------------------------------------------
+STATE_AVAILABLE = "available"
+STATE_PENDING = "pending"
+STATE_UNAVAILABLE = "unavailable"
+STATE_LABELS = {
+    STATE_AVAILABLE: "AVAILABLE",
+    STATE_PENDING: "PENDING",
+    STATE_UNAVAILABLE: "UNAVAILABLE",
+}
+STATE_BY_REASON = {
+    REASON_OK: STATE_AVAILABLE,
+    "no-host-observation": STATE_UNAVAILABLE,
+    REASON_NO_HOST_INTERFACE: STATE_UNAVAILABLE,
+    "capability-absent": STATE_UNAVAILABLE,
+    "capability-denied": STATE_UNAVAILABLE,
+    "no-capability-probe": STATE_UNAVAILABLE,
+    "no-bounded-change": STATE_UNAVAILABLE,
+    REASON_BRIDGE_DISABLED: STATE_UNAVAILABLE,
+    REASON_PRIVILEGED_HOST_CHANGE: STATE_UNAVAILABLE,
+    REASON_INVALID_DOMAIN: STATE_UNAVAILABLE,
+    REASON_INVALID_ACTION: STATE_UNAVAILABLE,
+    "invalid-grant": STATE_UNAVAILABLE,
+}
+
+
+def control_state(observed, reason, has_adapter):
+    """Pure state mapping mirrored by QuickControlsOverlay.qml.
+
+    AVAILABLE needs a host grant *and* an observation; PENDING means a status
+    interface exists but has not answered; everything else is UNAVAILABLE and
+    keeps its reason. Never raises: a non-string or unlisted reason is
+    unavailable, exactly as the QML table lookup degrades.
+    """
+    if not isinstance(reason, str):
+        return STATE_UNAVAILABLE
+    if reason == REASON_OK:
+        return STATE_AVAILABLE if observed is True else STATE_PENDING
+    if has_adapter and observed is not True \
+            and reason == "no-host-observation":
+        return STATE_PENDING
+    return STATE_BY_REASON.get(reason, STATE_UNAVAILABLE)
+
+
+def qml_state_table(source):
+    start = source.index("readonly property var stateByReason: ({")
+    end = source.index("})", start)
+    return dict(re.findall(r'"([a-z0-9-]+)":\s*"([a-z]+)"',
+                           source[start:end]))
+
+
+class ControlStateMappingTests(unittest.TestCase):
+    def test_qml_reason_table_matches_the_host_reason_contract(self):
+        self.assertEqual(qml_state_table(QML), STATE_BY_REASON)
+        self.assertEqual(
+            set(STATE_BY_REASON.values()),
+            {STATE_AVAILABLE, STATE_UNAVAILABLE})
+
+    def test_every_reason_and_input_combination_is_total(self):
+        for reason, mapped in STATE_BY_REASON.items():
+            for observed in (True, False):
+                for has_adapter in (True, False):
+                    expected = mapped
+                    if reason == REASON_OK:
+                        expected = STATE_AVAILABLE if observed else STATE_PENDING
+                    elif (has_adapter and not observed
+                          and reason == "no-host-observation"):
+                        expected = STATE_PENDING
+                    with self.subTest(reason=reason, observed=observed,
+                                      has_adapter=has_adapter):
+                        self.assertEqual(
+                            control_state(observed, reason, has_adapter),
+                            expected)
+
+    def test_available_requires_both_a_grant_and_an_observation(self):
+        self.assertEqual(control_state(False, REASON_OK, True), STATE_PENDING)
+        self.assertEqual(control_state(True, REASON_OK, False),
+                         STATE_AVAILABLE)
+
+    def test_pending_needs_an_observation_interface(self):
+        self.assertEqual(
+            control_state(False, "no-host-observation", True), STATE_PENDING)
+        self.assertEqual(
+            control_state(False, "no-host-observation", False),
+            STATE_UNAVAILABLE)
+
+    def test_no_host_backend_never_becomes_available(self):
+        for reason in (REASON_NO_HOST_INTERFACE, REASON_PRIVILEGED_HOST_CHANGE,
+                       REASON_BRIDGE_DISABLED, "capability-denied"):
+            for observed in (True, False):
+                for has_adapter in (True, False):
+                    with self.subTest(reason=reason, observed=observed,
+                                      has_adapter=has_adapter):
+                        self.assertEqual(
+                            control_state(observed, reason, has_adapter),
+                            STATE_UNAVAILABLE)
+
+    def test_hostile_reasons_fail_closed_without_raising(self):
+        for reason in (None, 7, "", "reboot", ["ok"], {"ok": True}):
+            with self.subTest(reason=repr(reason)):
+                self.assertEqual(control_state(True, reason, True),
+                                 STATE_UNAVAILABLE)
+
+    def test_labels_are_the_three_visible_state_words(self):
+        self.assertIn("function stateLabel(state)", QML)
+        for state, label in STATE_LABELS.items():
+            with self.subTest(state=state):
+                self.assertIn('case %s: return "%s"'
+                              % ("state" + state.capitalize(), label), QML)
+
+    def test_qml_mapping_is_the_same_pure_function(self):
+        for marker in (
+                "readonly property string stateAvailable: \"available\"",
+                "readonly property string statePending: \"pending\"",
+                "readonly property string stateUnavailable: \"unavailable\"",
+                "function controlState(observed, reason, hasAdapter)",
+                'if (reason === "ok")',
+                "return observed === true ? stateAvailable : statePending",
+                'if (hasAdapter && observed !== true '
+                '&& reason === "no-host-observation")',
+                "var mapped = stateByReason[reason]",
+                "return mapped === undefined ? stateUnavailable : mapped",
+                "function stateFor(domain)",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, QML)
+        # A control can only be enabled with a real host backend.
+        self.assertIn("&& actionBridge && typeof actionBridge.request "
+                      '=== "function"', QML)
+        self.assertIn("function adapterPresentFor(domain)", QML)
+
+    def test_row_renders_the_state_badge_and_panel_summarises_it(self):
+        self.assertIn('objectName: "canopyQuickState"', QML)
+        self.assertIn("text: quickControls.stateLabel(", QML)
+        self.assertIn("Accessible.description:", QML)
+        self.assertIn("quickControls.stateDetailFor(modelData)", QML)
+        self.assertIn("text: quickControls.stateSummary()", QML)
+        self.assertIn("function stateSummary()", QML)
+        self.assertIn("No host control backend · every control is unavailable",
+                      QML)
+        # The static sentence stays as the no-adapter fallback rather than
+        # being deleted: with no host at all it is still the honest summary.
+        self.assertIn("Status comes from the host; unavailable controls stay "
+                      "disabled", QML)
+
+    def test_scrim_covers_the_panel_and_stays_legible(self):
+        self.assertIn('objectName: "canopyQuickControlsScrim"', QML)
+        scrim = QML[QML.index('objectName: "canopyQuickControlsScrim"'):]
+        scrim = scrim[:scrim.index("}")]
+        self.assertIn("anchors.fill: parent", scrim)
+        match = re.search(r'color: "#([0-9a-fA-F]{8})"', scrim)
+        self.assertIsNotNone(match)
+        alpha = int(match.group(1)[:2], 16)
+        # A tint of a few percent is what made the panel read as floating
+        # over live UI; require a real scrim and an opaque-enough one.
+        self.assertGreaterEqual(alpha, 0x90)
+        self.assertLessEqual(alpha, 0xE6)
+
+
+# ---------------------------------------------------------------------------
+# Wallpaper continuity.
+#
+# The artwork is screen-fixed and this window is a viewport into it. The
+# reference arithmetic below is what Wallpaper.qml implements: the artwork is
+# drawn at the negative global window origin, the revealed slice is clamped to
+# the artwork, and a window larger than the artwork reveals all of it instead
+# of stretching, wrapping or restarting the image.
+# ---------------------------------------------------------------------------
+def artwork_geometry(window_x, window_y, window_width, window_height,
+                     artwork_width, artwork_height):
+    origin_x = max(0, min(window_x, artwork_width))
+    origin_y = max(0, min(window_y, artwork_height))
+    end_x = min(window_x + max(0, window_width), artwork_width)
+    end_y = min(window_y + max(0, window_height), artwork_height)
+    revealed_width = max(0, end_x - origin_x)
+    revealed_height = max(0, end_y - origin_y)
+    return {
+        "x": -window_x,
+        "y": -window_y,
+        "width": artwork_width,
+        "height": artwork_height,
+        "sourceX": origin_x,
+        "sourceY": origin_y,
+        "revealedWidth": revealed_width,
+        "revealedHeight": revealed_height,
+        "visible": revealed_width > 0 and revealed_height > 0,
+    }
+
+
+class WallpaperGeometryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.wallpaper = (ROOT / "prototype" / "classic"
+                         / "Wallpaper.qml").read_text(encoding="utf-8")
+        cls.main = (ROOT / "prototype" / "classic"
+                    / "Main.qml").read_text(encoding="utf-8")
+
+    def test_window_on_screen_is_a_translated_viewport(self):
+        geometry = artwork_geometry(360, 152, 1200, 750, 1920, 1080)
+        self.assertEqual(geometry["x"], -360)
+        self.assertEqual(geometry["y"], -152)
+        self.assertEqual((geometry["sourceX"], geometry["sourceY"]), (360, 152))
+        self.assertEqual((geometry["revealedWidth"],
+                          geometry["revealedHeight"]), (1200, 750))
+        self.assertTrue(geometry["visible"])
+
+    def test_offset_is_continuous_across_the_window_edge(self):
+        # The image pixel under a window-local point is (local - artwork.x) and
+        # must equal the desktop's screen pixel (windowX + local). Two pixels
+        # either side of the window's left/top edge therefore stay continuous
+        # instead of restarting at the window origin.
+        geometry = artwork_geometry(360, 152, 1200, 750, 1920, 1080)
+        for local_x, local_y in ((-1, -1), (0, 0), (1, 0), (359, 0),
+                                 (1199, 749)):
+            with self.subTest(local=(local_x, local_y)):
+                image_x = local_x - geometry["x"]
+                image_y = local_y - geometry["y"]
+                self.assertEqual(image_x, 360 + local_x)
+                self.assertEqual(image_y, 152 + local_y)
+                if local_x >= 0 and local_y >= 0:
+                    self.assertGreaterEqual(image_x, geometry["sourceX"])
+                    self.assertLess(image_x, geometry["sourceX"]
+                                    + geometry["revealedWidth"])
+
+    def test_negative_window_origin_clamps_without_shifting_the_image(self):
+        geometry = artwork_geometry(-120, -80, 1200, 750, 1920, 1080)
+        self.assertEqual((geometry["x"], geometry["y"]), (120, 80))
+        self.assertEqual((geometry["sourceX"], geometry["sourceY"]), (0, 0))
+        self.assertEqual((geometry["revealedWidth"],
+                          geometry["revealedHeight"]), (1080, 670))
+        self.assertTrue(geometry["visible"])
+
+    def test_window_larger_than_the_artwork_reveals_all_of_it(self):
+        geometry = artwork_geometry(0, 0, 1200, 750, 800, 600)
+        self.assertEqual((geometry["x"], geometry["y"]), (0, 0))
+        self.assertEqual((geometry["revealedWidth"],
+                          geometry["revealedHeight"]), (800, 600))
+        self.assertTrue(geometry["visible"])
+        # Never stretched beyond the artwork: the drawn size stays the source.
+        self.assertEqual((geometry["width"], geometry["height"]), (800, 600))
+
+    def test_window_larger_and_offset_reveals_the_remaining_artwork(self):
+        geometry = artwork_geometry(100, 50, 1000, 700, 800, 600)
+        self.assertEqual((geometry["sourceX"], geometry["sourceY"]), (100, 50))
+        self.assertEqual((geometry["revealedWidth"],
+                          geometry["revealedHeight"]), (700, 550))
+
+    def test_window_fully_off_the_artwork_paints_nothing(self):
+        geometry = artwork_geometry(2000, 0, 200, 200, 1920, 1080)
+        self.assertEqual(geometry["x"], -2000)
+        self.assertEqual(geometry["revealedWidth"], 0)
+        self.assertFalse(geometry["visible"])
+
+    def test_zero_sized_window_before_layout_is_not_visible(self):
+        geometry = artwork_geometry(360, 152, 0, 0, 1920, 1080)
+        self.assertFalse(geometry["visible"])
+
+    def test_exact_fit_is_untranslated(self):
+        geometry = artwork_geometry(0, 0, 1920, 1080, 1920, 1080)
+        self.assertEqual((geometry["x"], geometry["y"]), (0, 0))
+        self.assertEqual((geometry["revealedWidth"],
+                          geometry["revealedHeight"]), (1920, 1080))
+
+    def test_qml_uses_the_window_global_position_not_the_window_origin(self):
+        for marker in (
+                "import QtQuick.Window",
+                "readonly property var hostWindow: Window.window",
+                "readonly property int windowGlobalX: hostWindow "
+                "? Math.round(hostWindow.x) : 0",
+                "readonly property int windowGlobalY: hostWindow "
+                "? Math.round(hostWindow.y) : 0",
+                "readonly property int screenWidth: Math.max(1, "
+                "Math.round(Screen.width))",
+                "function artworkGeometry(windowX, windowY, windowWidth, "
+                "windowHeight,",
+                "var originX = Math.max(0, Math.min(windowX, artworkWidth))",
+                "var endX = Math.min(windowX + Math.max(0, windowWidth), "
+                "artworkWidth)",
+                "x: -windowX,",
+                "y: -windowY,",
+                "x: wallpaper.artwork.x",
+                "y: wallpaper.artwork.y",
+                "clip: true",
+                "readonly property bool screenFramed: width <= screenWidth",
+                "readonly property int artworkOriginX: screenFramed ? 0 "
+                ": windowGlobalX",
+                "windowGlobalX - artworkOriginX, windowGlobalY - "
+                "artworkOriginY,",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.wallpaper)
+
+    def test_image_is_a_direct_child_so_the_host_binding_still_finds_it(self):
+        # Main.qml rebinds the source on a *direct* child named
+        # canopyWallpaperImage; an intermediate wrapper would silently fall
+        # back to the legacy wallpaper.
+        self.assertIn('child.objectName === "canopyWallpaperImage"', self.main)
+        lines = self.wallpaper.splitlines()
+        starts = [index for index, line in enumerate(lines)
+                  if 'objectName: "canopyWallpaperImage"' in line]
+        self.assertEqual(len(starts), 1)
+        image_start = None
+        for index in range(starts[0], -1, -1):
+            if lines[index].strip() == "Image {":
+                image_start = index
+                break
+        self.assertIsNotNone(image_start)
+        self.assertEqual(lines[image_start],
+                         "    Image {", "image must stay a direct child")
+        self.assertEqual(self.wallpaper.count("\n    Image {"), 1)
+
+    def test_image_no_longer_fills_the_window(self):
+        start = self.wallpaper.index('objectName: "canopyWallpaperImage"')
+        block = self.wallpaper[start:self.wallpaper.index("\n    }", start)]
+        self.assertNotIn("anchors.fill: parent", block)
+        self.assertIn("fillMode: Image.PreserveAspectCrop", block)
+
+    def test_qrc_and_approved_fallbacks_are_unchanged(self):
+        for marker in (
+                'objectName: "canopyWallpaper"',
+                "canopyApprovedMode ? canopyApprovedWallpaperUrl",
+                '"qrc:/Canopy/Classic/assets/wallpapers/blue-current.svg"',
+                "readonly property bool imageReady: blueCurrent.status "
+                "=== Image.Ready",
+                "readonly property bool landscapeActive: "
+                "canopyLandscapeWallpaperUrl.length > 0",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.wallpaper)
+        self.assertNotIn("ShaderEffect", self.wallpaper)
+        self.assertNotIn("Canvas {", self.wallpaper)
+
+
+# ---------------------------------------------------------------------------
+# Row text agrees with the row badge.
+#
+# The visible sentence next to each badge is produced by the same state the
+# badge renders, so a row can no longer read "Unknown — no host status" while
+# its badge reads UNAVAILABLE. The reference mapping below is what
+# QuickControlsOverlay.qml implements: UNAVAILABLE keeps the bounded host
+# disclosure for the reason unless a trusted observation exists, PENDING says
+# the host has not answered, and AVAILABLE reports the bounded observation.
+# A row whose control is denied but whose status was observed shows that
+# observed sentence; the disclosure line below it still carries the exact
+# bounded denial, so the button never pretends to work.
+# ---------------------------------------------------------------------------
+ROW_PENDING = "Pending — waiting for the host to report a status"
+OBSERVED_LABELS = {
+    "network": {"connected": "Connected", "disconnected": "Not connected",
+                "unknown": "Unknown — no host status"},
+    "audio": {"muted": "Muted", "unmuted": "Sound on",
+              "unknown": "Unknown — no host status"},
+    "power": {"charging": "Charging", "discharging": "On battery",
+              "unknown": "Unknown — no host status"},
+    "session": {"active": "Active", "locked": "Locked",
+                "suspended": "Suspended", "unknown": "Unknown — no host status"},
+}
+DISCLOSURE_BY_REASON = dict(DISCLOSURES)
+
+
+def observed_sentence(observed_label, detail_kind=None, detail_value=None):
+    """The bounded observation sentence, mirroring observedSentence()."""
+    if detail_kind == "audio_card" and isinstance(detail_value, str):
+        return "Sound card present · " + detail_value
+    if detail_kind == "battery" and isinstance(detail_value, int) \
+            and not isinstance(detail_value, bool) \
+            and 0 <= detail_value <= 100:
+        if observed_label == "Unknown — no host status":
+            return "Battery present · " + str(detail_value) + "%"
+        return observed_label + " · " + str(detail_value) + "%"
+    if detail_kind in ("volume", "brightness") \
+            and isinstance(detail_value, int) \
+            and not isinstance(detail_value, bool) \
+            and 0 <= detail_value <= 100:
+        suffix = " · Volume " if detail_kind == "volume" else " · Brightness "
+        return observed_label + suffix + str(detail_value) + "%"
+    if detail_kind in ("interface", "desktop", "session_type") \
+            and isinstance(detail_value, str):
+        return observed_label + " · " + detail_value
+    return observed_label
+
+
+def row_sentence(state, disclosure, observed_label, observed,
+                 detail_kind=None, detail_value=None):
+    """The row sentence, as a pure function of badge state + observation."""
+    if state == STATE_PENDING:
+        return ROW_PENDING
+    if observed is True:
+        return observed_sentence(observed_label, detail_kind, detail_value)
+    if state == STATE_UNAVAILABLE:
+        return disclosure
+    return observed_sentence(observed_label, detail_kind, detail_value)
+
+
+def qml_function(source, signature, terminator="\n    }\n"):
+    start = source.index("function " + signature)
+    end = source.index(terminator, start)
+    return source[start:end]
+
+
+class RowTextAgreesWithBadgeTests(unittest.TestCase):
+    def test_row_sentence_is_produced_from_the_badge_state(self):
+        status = qml_function(QML, "statusFor(domain)")
+        # One call, one input: no second model is read to build the sentence.
+        self.assertIn("return sentenceFor(stateFor(domain), domain)", status)
+        self.assertNotIn("viewFor(", status)
+        self.assertNotIn("status_label", status)
+        sentence = qml_function(QML, "sentenceFor(state, domain)")
+        self.assertIn("if (state === stateUnavailable) {", sentence)
+        self.assertIn("if (view.observed === true)\n"
+                      "                return observedSentence(domain, view)",
+                      sentence)
+        self.assertIn("return disclosureFor(domain)", sentence)
+        self.assertIn('return "Pending — waiting for the host to report a status"',
+                      sentence)
+        observed = qml_function(QML, "observedSentence(domain, view)")
+        self.assertIn("var label = labelForStatus(view.status)", observed)
+        for kind in ("audio_card", "battery", "volume", "brightness",
+                     "interface", "desktop", "session_type"):
+            with self.subTest(kind=kind):
+                self.assertIn('kind === "%s"' % kind, observed)
+        # The badge is still rendered from the same state function.
+        badge = qml_function(QML, "stateLabel(state)")
+        self.assertIn('case stateUnavailable: return "UNAVAILABLE"', badge)
+        self.assertIn("text: quickControls.stateLabel(", QML)
+        self.assertIn("quickControls.stateFor(modelData))", QML)
+        self.assertIn("text: quickControls.statusFor(modelData)", QML)
+
+    def test_available_pending_and_unavailable_rows_read_one_state(self):
+        cases = (
+            # (reason, observed, has_adapter, domain, status token, detail)
+            (REASON_NO_HOST_INTERFACE, False, False, "network", "unknown", None),
+            (REASON_NO_HOST_INTERFACE, False, True, "network", "unknown", None),
+            (REASON_PRIVILEGED_HOST_CHANGE, False, False, "power", "unknown", None),
+            (REASON_PRIVILEGED_HOST_CHANGE, True, True, "session", "locked", None),
+            (REASON_BRIDGE_DISABLED, False, False, "audio", "unknown", None),
+            ("no-host-observation", False, True, "network", "unknown", None),
+            ("no-host-observation", False, False, "network", "unknown", None),
+            (REASON_OK, False, True, "audio", "unmuted", None),
+            (REASON_OK, True, True, "network", "connected", None),
+            (REASON_OK, True, True, "audio", "unmuted", ("volume", 40)),
+            (REASON_OK, True, True, "audio", "unmuted", ("brightness", 0)),
+            (None, True, True, "network", "connected", None),
+            ("reboot", True, True, "network", "connected", None),
+        )
+        for reason, observed, has_adapter, domain, token, detail in cases:
+            state = control_state(observed, reason, has_adapter)
+            badge = STATE_LABELS[state]
+            if reason in DISCLOSURE_BY_REASON and state != STATE_PENDING:
+                disclosure = DISCLOSURE_BY_REASON[reason]
+            else:
+                disclosure = DISCLOSURES[REASON_NO_HOST_INTERFACE]
+            kind, value = (detail if detail else (None, None))
+            sentence = row_sentence(state, disclosure,
+                                    OBSERVED_LABELS[domain][token], observed,
+                                    kind, value)
+            with self.subTest(reason=reason, observed=observed,
+                              has_adapter=has_adapter, state=state):
+                self.assertEqual(badge == "PENDING", sentence == ROW_PENDING)
+                if state == STATE_PENDING:
+                    self.assertEqual(sentence, ROW_PENDING)
+                elif observed is True:
+                    # The observation is shown; the badge still names the
+                    # control state, and the disclosure line below keeps the
+                    # exact bounded denial.
+                    self.assertEqual(
+                        sentence, observed_sentence(
+                            OBSERVED_LABELS[domain][token], kind, value))
+                    self.assertIn(disclosure, QML)
+                elif state == STATE_UNAVAILABLE:
+                    self.assertEqual(sentence, disclosure)
+                    self.assertIn(sentence, DISCLOSURES.values())
+                else:
+                    self.assertEqual(badge, "AVAILABLE")
+                    self.assertTrue(sentence.startswith(
+                        OBSERVED_LABELS[domain][token]))
+
+    def test_unavailable_sentence_keeps_every_existing_disclosure(self):
+        for reason, disclosure in DISCLOSURES.items():
+            if reason == REASON_OK:
+                # "ok" is the only reason that can be AVAILABLE or PENDING;
+                # its disclosure is the word "Available", never a row sentence.
+                self.assertEqual(control_state(False, reason, True),
+                                 STATE_PENDING)
+                continue
+            # With no observation at all, every other reason stays unavailable
+            # and keeps its own bounded disclosure as the row sentence.
+            state = control_state(False, reason, False)
+            sentence = row_sentence(state, disclosure,
+                                    OBSERVED_LABELS["network"]["unknown"], False)
+            with self.subTest(reason=reason, state=state):
+                self.assertEqual(state, STATE_UNAVAILABLE)
+                self.assertEqual(sentence, disclosure)
+                self.assertIn(sentence, QML)
+
+
+
+# ---------------------------------------------------------------------------
+# Read-only host status wiring (PR #850 provider).
+#
+# The compiled shell reads the same four facts the Python provider declares and
+# exposes them through one view() contract. These are source/contract gates:
+# they do not claim a Linux guest reading. They prove the probe is read-only,
+# bounded, manual (open/explicit refresh only), that its values reach the
+# existing row sentence without enabling any control, and that every
+# unavailable case keeps the existing badge, scrim and disclosure.
+# ---------------------------------------------------------------------------
+class HostStatusWiringTests(unittest.TestCase):
+    def test_backend_is_a_bounded_read_only_probe(self):
+        backend = HOST_STATUS_BACKEND
+        for marker in (
+                "class QuickControlsHostStatusBackend final : public QObject",
+                "Q_OBJECT",
+                "Q_INVOKABLE void refresh()",
+                "Q_INVOKABLE QVariantMap view(const QString &domain) const",
+                "void setSettingsBridge(bool ready)",
+                "void viewChanged();",
+                "readingFor(domain)",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, backend)
+        for forbidden in ("QProcess", "QNetworkAccessManager", "QTcpSocket",
+                          "QTimer", "QThread", "system(", "popen",
+                          "QFile::WriteOnly", "WriteOnly"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, backend)
+
+    def test_backend_reads_the_declared_absolute_paths_with_caps(self):
+        backend = HOST_STATUS_BACKEND
+        for path in ("/proc/net/route", "/sys/class/net",
+                     "/proc/asound/cards", "/sys/class/power_supply",
+                     "operstate", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
+            with self.subTest(path=path):
+                self.assertIn(path, backend)
+        # Every read goes through one byte-capped helper.
+        self.assertIn("readBounded(", backend)
+        for cap in ("8192", "4096", "32", "16", "64"):
+            with self.subTest(cap=cap):
+                self.assertIn(cap, backend)
+        self.assertIn("QIODevice::ReadOnly", backend)
+
+    def test_refresh_is_manual_and_single_pass(self):
+        backend = HOST_STATUS_BACKEND
+        refresh = backend[backend.index("Q_INVOKABLE void refresh()"):
+                          backend.index("Q_INVOKABLE QVariantMap view(")]
+        for domain in ("probeNetwork()", "probeAudio()", "probePower()",
+                       "probeSession()"):
+            with self.subTest(domain=domain):
+                self.assertEqual(refresh.count(domain), 1)
+        self.assertIn("emit viewChanged();", refresh)
+        # No timer, loop or frame-driven probe exists in the backend.
+        self.assertNotIn("Timer", backend)
+        self.assertNotIn("setInterval", backend)
+
+    def test_provider_module_the_backend_mirrors_exists(self):
+        provider = (ROOT / "canopy_features" / "quick_controls"
+                    / "host_status_provider.py").read_text(encoding="utf-8")
+        self.assertIn("def probe(*, environ=None, paths=None)", provider)
+        for value in ("NetworkValue", "AudioValue", "PowerValue",
+                      "SessionValue"):
+            with self.subTest(value=value):
+                self.assertIn("class " + value, provider)
+
+    def test_main_registers_the_probe_and_rebinds_on_refresh(self):
+        for marker in (
+                "QuickControlsHostStatusBackend hostStatusBackend;",
+                'QStringLiteral("canopyHostStatus"), &hostStatusBackend)',
+                'initial.insert(QStringLiteral("hostStatus")',
+                "&QuickControlsHostStatusBackend::viewChanged,",
+                'setProperty("hostStatus", QVariant())',
+                "canopy_features/quick_controls/host_status_provider.py",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, MAIN)
+        # Declared before the engine so the context property outlives QML.
+        self.assertLess(
+            MAIN.index("QuickControlsHostStatusBackend hostStatusBackend;"),
+            MAIN.index("QQmlApplicationEngine engine;"))
+
+    def test_qml_prefers_an_observed_adapter_and_refreshes_on_open(self):
+        for marker in (
+                "property var hostStatus: null",
+                "function refreshHostStatus()",
+                "probe.refresh()",
+                "refreshHostStatus()\n        opened = true",
+                "trustedView(domain, hostStatus)",
+                "trustedView(domain, canopyHostStatus)",
+                "probe.observed === true",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, QML)
+        self.assertNotIn("Timer {", QML)
+
+    def test_observed_values_reach_the_row_without_enabling_controls(self):
+        # The control decision is always denied; only the observation moves.
+        backend = HOST_STATUS_BACKEND
+        view_start = backend.index("Q_INVOKABLE QVariantMap view(")
+        view = backend[view_start:backend.index("signals:", view_start)]
+        self.assertIn('QStringLiteral("control"), false', view)
+        self.assertIn('QStringLiteral("privileged-host-change")', view)
+        self.assertIn('QStringLiteral("no-host-interface")', view)
+        self.assertNotIn('QStringLiteral("control"), true', view)
+        # The provider's facts map onto the bounded detail kinds the row
+        # sentence accepts, and unavailable domains keep the existing badge.
+        for marker in (
+                'QStringLiteral("interface")',
+                'QStringLiteral("audio_card")',
+                'QStringLiteral("battery")',
+                'QStringLiteral("desktop")',
+                'QStringLiteral("session_type")',
+                'QStringLiteral("connected")',
+                'QStringLiteral("disconnected")',
+                'QStringLiteral("active")',
+                'QStringLiteral("host-status")',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, backend)
+        # QML renders those four facts with fixed, bounded text.
+        for text in ("Sound card present · ", "Battery present · "):
+            with self.subTest(text=text):
+                self.assertIn(text, QML)
+        for kind in ('kind === "battery"', 'kind === "interface"',
+                     'kind === "audio_card"', 'kind === "desktop"',
+                     'kind === "session_type"'):
+            with self.subTest(kind=kind):
+                self.assertIn(kind, QML)
+
+
+# ---------------------------------------------------------------------------
+# Dock tooltip must not paint over an overlay that opens while it is visible.
+#
+# A tooltip is a separate always-on-top window, so hiding it once when a
+# surface opens is not enough: the visibility has to be a function of the
+# overlay state. DockTile.qml reads the same overlay-open state the menu bar
+# dismisses its tooltip for (ShellMenuBar.dismissToolTip, #842).
+# ---------------------------------------------------------------------------
+DOCK_TILE = (ROOT / "prototype" / "classic" / "DockTile.qml").read_text(
+    encoding="utf-8")
+OVERLAY_SURFACES = (
+    "canopyApplicationLauncher",
+    "canopyNotificationCenterOverlay",
+    "canopyQuickControlsOverlay",
+    "canopySettingsPanel",
+)
 
 
 if __name__ == "__main__":

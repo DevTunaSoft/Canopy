@@ -1,0 +1,29 @@
+=== DBUS_NAMES 2026-11-29T03:40:31+00:00
+ 'org.kde.StatusNotifierHost-113528'
+ 'org.kde.KWin.HighlightWindow'
+ 'org.kde.screensaver'
+ 'org.kde.KWin'
+ 'org.freedesktop.ScreenSaver'
+ 'org.kde.plasmashell'
+ 'org.kde.plasmanetworkmanagement'
+ 'org.kde.plasmashell.accentColor'
+ 'org.kde.plasma.browser.integration'
+ 'org.kde.KWin.NightLight'
+ 'org.kde.KWin.Effect.WindowView1'
+ 'org.kde.StatusNotifierWatcher'
+ 'org.kde.KWin.ScreenShot2'
+=== COMPILED_DBUS_PROBE 2026-11-29T03:40:31+00:00
+DBUS_PROBE_RC=0
+DBUSLOG=logs/dbus_events_152419.log
+=== RAW_DBUS_DELIVERY_HEAD
+BUS_READY ts=2026-11-29T03:40:31.985710Z pid=152419 unique=:1.613 owner_id=1 subscription_id=3 expected=24
+SENT ts=2026-11-29T03:40:31.985895Z pid=152419 seq=1 mono_us=85155074671 ok=1
+SENT ts=2026-11-29T03:40:32.018163Z pid=152419 seq=2 mono_us=85155106952 ok=1
+DELIVERED ts=2026-11-29T03:40:32.018314Z mono_us=85155107091 pid=152419 seq=1 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155074609 delivered_total=1
+SENT ts=2026-11-29T03:40:32.052944Z pid=152419 seq=3 mono_us=85155141730 ok=1
+DELIVERED ts=2026-11-29T03:40:32.768000Z mono_us=85155856776 pid=152419 seq=23 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155821539 delivered_total=23
+DELIVERED ts=2026-11-29T03:40:32.801682Z mono_us=85155890476 pid=152419 seq=24 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155856501 delivered_total=24
+RESULT ts=2026-11-29T03:40:32.801779Z pid=152419 sent=24 delivered=24 status=PASS_REAL_DBUS_DELIVERY
+=== CONTRACT_BRIDGE 2026-11-29T03:40:32+00:00
+BRIDGE_RC=0
+{"callback_seen": 0, "epoch_events": 0, "epoch_producer_calls": 0, "epoch_reconciliations": 0, "epoch_rejections": 0, "kind": "CONTRACT_SUMMARY", "last_epoch_report": null, "last_outcome": "catalog-refresh-pending", "limiter": {"accepted": 48, "bucket_capacity": 16, "dispatch_count": 48, "fingerprint_count": 4, "fingerprint_max": 4, "outcome_count": 16, "outcome_max": 16, "refill_ms": 1000, "refresh_pending": true, "refresh_requests": 8, "rejected": 0, "tokens": 0}, "real_dbus_records": 24, "status": "FAIL"}

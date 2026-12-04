@@ -1,0 +1,50 @@
+BUS_READY ts=2026-11-29T03:40:31.985710Z pid=152419 unique=:1.613 owner_id=1 subscription_id=3 expected=24
+SENT ts=2026-11-29T03:40:31.985895Z pid=152419 seq=1 mono_us=85155074671 ok=1
+SENT ts=2026-11-29T03:40:32.018163Z pid=152419 seq=2 mono_us=85155106952 ok=1
+DELIVERED ts=2026-11-29T03:40:32.018314Z mono_us=85155107091 pid=152419 seq=1 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155074609 delivered_total=1
+SENT ts=2026-11-29T03:40:32.052944Z pid=152419 seq=3 mono_us=85155141730 ok=1
+DELIVERED ts=2026-11-29T03:40:32.053029Z mono_us=85155141803 pid=152419 seq=2 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155106770 delivered_total=2
+SENT ts=2026-11-29T03:40:32.091183Z pid=152419 seq=4 mono_us=85155179976 ok=1
+DELIVERED ts=2026-11-29T03:40:32.091300Z mono_us=85155180078 pid=152419 seq=3 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155141582 delivered_total=3
+SENT ts=2026-11-29T03:40:32.121831Z pid=152419 seq=5 mono_us=85155210616 ok=1
+DELIVERED ts=2026-11-29T03:40:32.121905Z mono_us=85155210679 pid=152419 seq=4 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155179601 delivered_total=4
+SENT ts=2026-11-29T03:40:32.152837Z pid=152419 seq=6 mono_us=85155241622 ok=1
+DELIVERED ts=2026-11-29T03:40:32.152910Z mono_us=85155241684 pid=152419 seq=5 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155210475 delivered_total=5
+SENT ts=2026-11-29T03:40:32.184547Z pid=152419 seq=7 mono_us=85155273335 ok=1
+DELIVERED ts=2026-11-29T03:40:32.184639Z mono_us=85155273414 pid=152419 seq=6 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155241477 delivered_total=6
+SENT ts=2026-11-29T03:40:32.215046Z pid=152419 seq=8 mono_us=85155303830 ok=1
+DELIVERED ts=2026-11-29T03:40:32.215115Z mono_us=85155303889 pid=152419 seq=7 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155273122 delivered_total=7
+SENT ts=2026-11-29T03:40:32.246006Z pid=152419 seq=9 mono_us=85155334807 ok=1
+DELIVERED ts=2026-11-29T03:40:32.246139Z mono_us=85155334913 pid=152419 seq=8 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155303699 delivered_total=8
+SENT ts=2026-11-29T03:40:32.276683Z pid=152419 seq=10 mono_us=85155365467 ok=1
+DELIVERED ts=2026-11-29T03:40:32.276756Z mono_us=85155365530 pid=152419 seq=9 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155334540 delivered_total=9
+SENT ts=2026-11-29T03:40:32.307341Z pid=152419 seq=11 mono_us=85155396126 ok=1
+DELIVERED ts=2026-11-29T03:40:32.307409Z mono_us=85155396183 pid=152419 seq=10 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155365337 delivered_total=10
+SENT ts=2026-11-29T03:40:32.337926Z pid=152419 seq=12 mono_us=85155426711 ok=1
+DELIVERED ts=2026-11-29T03:40:32.338004Z mono_us=85155426778 pid=152419 seq=11 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155395976 delivered_total=11
+SENT ts=2026-11-29T03:40:32.368832Z pid=152419 seq=13 mono_us=85155457626 ok=1
+DELIVERED ts=2026-11-29T03:40:32.369020Z mono_us=85155457796 pid=152419 seq=12 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155426566 delivered_total=12
+SENT ts=2026-11-29T03:40:32.403858Z pid=152419 seq=14 mono_us=85155492683 ok=1
+DELIVERED ts=2026-11-29T03:40:32.404057Z mono_us=85155492836 pid=152419 seq=13 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155457450 delivered_total=13
+SENT ts=2026-11-29T03:40:32.470932Z pid=152419 seq=15 mono_us=85155559724 ok=1
+DELIVERED ts=2026-11-29T03:40:32.471013Z mono_us=85155559788 pid=152419 seq=14 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155488917 delivered_total=14
+SENT ts=2026-11-29T03:40:32.502476Z pid=152419 seq=16 mono_us=85155591262 ok=1
+DELIVERED ts=2026-11-29T03:40:32.502551Z mono_us=85155591324 pid=152419 seq=15 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155554974 delivered_total=15
+SENT ts=2026-11-29T03:40:32.539299Z pid=152419 seq=17 mono_us=85155628338 ok=1
+DELIVERED ts=2026-11-29T03:40:32.539646Z mono_us=85155628423 pid=152419 seq=16 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155590996 delivered_total=16
+SENT ts=2026-11-29T03:40:32.571579Z pid=152419 seq=18 mono_us=85155661578 ok=1
+DELIVERED ts=2026-11-29T03:40:32.573071Z mono_us=85155661860 pid=152419 seq=17 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155627902 delivered_total=17
+SENT ts=2026-11-29T03:40:32.603814Z pid=152419 seq=19 mono_us=85155692597 ok=1
+DELIVERED ts=2026-11-29T03:40:32.603878Z mono_us=85155692652 pid=152419 seq=18 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155659684 delivered_total=18
+SENT ts=2026-11-29T03:40:32.634595Z pid=152419 seq=20 mono_us=85155723375 ok=1
+DELIVERED ts=2026-11-29T03:40:32.634650Z mono_us=85155723424 pid=152419 seq=19 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155692479 delivered_total=19
+SENT ts=2026-11-29T03:40:32.665840Z pid=152419 seq=21 mono_us=85155754630 ok=1
+DELIVERED ts=2026-11-29T03:40:32.667746Z mono_us=85155756537 pid=152419 seq=20 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155723221 delivered_total=20
+DELIVERED ts=2026-11-29T03:40:32.667845Z mono_us=85155756618 pid=152419 seq=21 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155754341 delivered_total=21
+SENT ts=2026-11-29T03:40:32.702242Z pid=152419 seq=22 mono_us=85155791037 ok=1
+SENT ts=2026-11-29T03:40:32.733088Z pid=152419 seq=23 mono_us=85155821878 ok=1
+DELIVERED ts=2026-11-29T03:40:32.733240Z mono_us=85155822019 pid=152419 seq=22 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155787917 delivered_total=22
+SENT ts=2026-11-29T03:40:32.767897Z pid=152419 seq=24 mono_us=85155856687 ok=1
+DELIVERED ts=2026-11-29T03:40:32.768000Z mono_us=85155856776 pid=152419 seq=23 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155821539 delivered_total=23
+DELIVERED ts=2026-11-29T03:40:32.801682Z mono_us=85155890476 pid=152419 seq=24 source=probe122 sender=:1.613 path=/org/canopy/stress emitted_us=85155856501 delivered_total=24
+RESULT ts=2026-11-29T03:40:32.801779Z pid=152419 sent=24 delivered=24 status=PASS_REAL_DBUS_DELIVERY

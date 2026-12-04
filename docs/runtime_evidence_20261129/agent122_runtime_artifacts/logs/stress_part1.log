@@ -1,0 +1,55 @@
+=== STRESS_PART1_START 2026-11-29T03:44:59+00:00
+PROCS_BEFORE
+113506 /usr/bin/kwin_x11 --replace
+113528 /usr/bin/plasmashell --no-respawn
+151263 /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+=== IDLE_SAMPLE_20S 2026-11-29T03:45:00+00:00
+IDLE_SAMPLE_RC=0
+canopy-classic-	samples=20	pids=151263	rss_mean_kib=235012.0	rss_peak_kib=235012	vsz_peak_kib=1259724	cpu_mean_pct_of_one_core=0.00	cpu_peak_pct=0.00	threads_peak=10
+kwin_x11	samples=20	pids=113506	rss_mean_kib=134308.0	rss_peak_kib=134308	vsz_peak_kib=1445240	cpu_mean_pct_of_one_core=1.85	cpu_peak_pct=5.85	threads_peak=10
+plasmashell	samples=20	pids=113528	rss_mean_kib=619852.0	rss_peak_kib=619852	vsz_peak_kib=2228260	cpu_mean_pct_of_one_core=0.20	cpu_peak_pct=0.99	threads_peak=17
+=== S1_RAPID_RESIZE 2026-11-29T03:45:20+00:00
+MODE_BEFORE=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+SCROT_BEFORE_RC=0
+STEP=1 MODE=1600x900 ACTUAL=VGA-1 connected primary 1600x900+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=2 MODE=1366x768 ACTUAL=VGA-1 connected primary 1366x768+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=3 MODE=1920x1080 ACTUAL=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=4 MODE=1600x900 ACTUAL=VGA-1 connected primary 1600x900+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=5 MODE=1366x768 ACTUAL=VGA-1 connected primary 1366x768+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=6 MODE=1920x1080 ACTUAL=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=7 MODE=1600x900 ACTUAL=VGA-1 connected primary 1600x900+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=8 MODE=1366x768 ACTUAL=VGA-1 connected primary 1366x768+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=9 MODE=1920x1080 ACTUAL=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=10 MODE=1600x900 ACTUAL=VGA-1 connected primary 1600x900+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=11 MODE=1366x768 ACTUAL=VGA-1 connected primary 1366x768+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+STEP=12 MODE=1920x1080 ACTUAL=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm APP_ALIVE=151263
+DBUS_UNDER_RESIZE_RC=0
+KWIN_MONITOR_RC=124
+KWIN_SIGNAL_LINES=2
+Monitoring signals from all objects owned by org.kde.KWin
+The name org.kde.KWin is owned by :1.341
+SAMPLE_RC=0
+MODE_AFTER=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+SCROT_AFTER_RC=0
+canopy-classic-	samples=16	pids=151263	rss_mean_kib=235012.0	rss_peak_kib=235012	vsz_peak_kib=1259724	cpu_mean_pct_of_one_core=7.31	cpu_peak_pct=15.55	threads_peak=10
+kwin_x11	samples=16	pids=113506	rss_mean_kib=131664.5	rss_peak_kib=136140	vsz_peak_kib=1447304	cpu_mean_pct_of_one_core=14.69	cpu_peak_pct=26.16	threads_peak=10
+plasmashell	samples=16	pids=113528	rss_mean_kib=637473.2	rss_peak_kib=713964	vsz_peak_kib=2299988	cpu_mean_pct_of_one_core=42.18	cpu_peak_pct=95.74	threads_peak=21
+=== S2_KWIN_RECONFIGURE_AND_RESTART 2026-11-29T03:45:43+00:00
+KW_BEFORE=113506
+()
+RECONFIGURE_RC=0
+SCROT_RECONFIG_RC=0
+KW_RESTART_RC=0
+KW_AFTER=153004
+XRANDR_AFTER_KW=VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+SCROT_KW_AFTER_RC=0
+=== S3_PLASMASHELL_RESTART 2026-11-29T03:45:59+00:00
+PS_BEFORE=113528
+PLASMA_RESTART_RC=0
+PS_AFTER=153036
+SCROT_PLASMA_AFTER_RC=0
+PROCS_AFTER
+153004 /usr/bin/kwin_x11 --replace
+153036 /usr/bin/plasmashell --no-respawn
+151263 /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+=== STRESS_PART1_END 2026-11-29T03:46:22+00:00

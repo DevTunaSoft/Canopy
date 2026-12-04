@@ -88,7 +88,7 @@ compared every pixel byte-for-byte: full-frame verdict `PASS`,
 Logs, both capture timelines and all twelve PNGs are covered by the on-disk
 manifest `C:/Users/X1/AppData/Local/Temp/clock-evidence-9a37427/SHA256SUMS.txt`.
 Offscreen toolchain captures are evidence of identical rendering, not owner
-visual approval or Linux Mint acceptance.
+visual approval or KDE Plasma 6/KWin acceptance.
 
 ## Full suite (same host, exact pinned worktrees)
 
@@ -116,7 +116,7 @@ needed; the draft PR targets the integration branch.
   host. These are toolchain and `SYNTHETIC`-style byte checks, not a runtime
   performance benchmark; suite wall-clock numbers are durations, not
   optimization evidence.
-- `NOT_RUN`: real-desktop idle CPU/PSS sampling, Linux Mint/compositor
+- `NOT_RUN`: real-desktop idle CPU/PSS sampling, KDE Plasma 6/KWin/compositor
   acceptance, installer behaviour and live screen-reader announcement.
   Screen-reader behavior is represented only by `Accessible.role` and
   `Accessible.name` plus the offline gate; no live AT announcement is claimed.

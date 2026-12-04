@@ -1,0 +1,8 @@
+BUILD_HOST=canopy-plasma6
+UTC=2026-11-29T03:17:13Z
+TIP=3980d279bc8225fb310b28c18b8a50dbb6acfbe0
+cmake version 4.2.3
+1.13.2
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+QT_QUICK=6.10.2
+GIO_UNIX=2.88.0

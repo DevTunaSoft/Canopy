@@ -1,0 +1,155 @@
+//! `canopy-status`: one bounded status document, or a fixture self-test.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use canopy_status::{probe, Environment, HostPaths};
+
+const USAGE: &str = "\
+canopy-status - bounded host status for Canopy quick controls
+
+USAGE:
+    canopy-status [--json] [--root DIR] [--env-file FILE]
+    canopy-status --self-test
+    canopy-status --help | --version
+
+OPTIONS:
+    --json              Emit one JSON document on stdout (the default).
+    --human             Emit one line per domain instead of JSON.
+    --root DIR          Read inputs under DIR instead of /.
+    --env-file FILE     Read XDG_* facts from a KEY=VALUE file instead of the
+                        process environment.
+    --self-test         Run the built-in fixture check; needs no /sys or /proc.
+    -h, --help          Show this help.
+    -V, --version       Show version and schema.
+
+ENVIRONMENT:
+    CANOPY_STATUS_ROOT       Default for --root.
+    CANOPY_STATUS_ENV_FILE   Default for --env-file.
+
+Every field is total: absent, unreadable, unrecognised and truncated inputs
+produce a defined value plus a reason token. Unknown values are null; this
+binary never emits an empty string.
+";
+
+/// The root of the filesystem this host actually has.
+///
+/// Linux is the product target and `/` is the real tree. Windows has no single
+/// root, so the current drive's root is used; on a Windows development host
+/// every domain then reports absent, which is the honest answer there.
+fn default_root() -> PathBuf {
+    #[cfg(unix)]
+    {
+        PathBuf::from("/")
+    }
+    #[cfg(windows)]
+    {
+        std::env::current_dir()
+            .ok()
+            .and_then(|dir| dir.ancestors().last().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("C:\\"))
+    }
+}
+
+struct Options {
+    json: bool,
+    root: PathBuf,
+    env_file: Option<PathBuf>,
+    self_test: bool,
+}
+
+fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
+    let mut json = true;
+    let mut root = std::env::var_os("CANOPY_STATUS_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(default_root);
+    let mut env_file = std::env::var_os("CANOPY_STATUS_ENV_FILE").map(PathBuf::from);
+    let mut self_test = false;
+
+    let mut index = 0usize;
+    while index < args.len() {
+        let argument = args[index].as_str();
+        match argument {
+            "--json" => json = true,
+            "--human" => json = false,
+            "--self-test" => self_test = true,
+            "--root" => {
+                index += 1;
+                let value = args.get(index).ok_or("--root needs a directory")?;
+                root = PathBuf::from(value);
+            }
+            "--env-file" => {
+                index += 1;
+                let value = args.get(index).ok_or("--env-file needs a path")?;
+                env_file = Some(PathBuf::from(value));
+            }
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(None);
+            }
+            "-V" | "--version" => {
+                println!(
+                    "canopy-status {} (schema {})",
+                    env!("CARGO_PKG_VERSION"),
+                    canopy_status::SCHEMA
+                );
+                return Ok(None);
+            }
+            other if other.starts_with("--root=") => {
+                root = PathBuf::from(&other["--root=".len()..]);
+            }
+            other if other.starts_with("--env-file=") => {
+                env_file = Some(PathBuf::from(&other["--env-file=".len()..]));
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+        index += 1;
+    }
+
+    Ok(Some(Options {
+        json,
+        root,
+        env_file,
+        self_test,
+    }))
+}
+
+fn run() -> Result<ExitCode, String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(options) = parse_args(&args)? else {
+        return Ok(ExitCode::SUCCESS);
+    };
+
+    if options.self_test {
+        let checks = canopy_status::self_test()?;
+        println!("self-test: PASS ({checks} checks, fixture tree only)");
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let paths = HostPaths::rooted(options.root).map_err(|error| error.to_string())?;
+    let environment = match options.env_file.as_deref() {
+        Some(path) => Environment::from_file(path),
+        None => Environment::from_process(),
+    };
+    let status = probe(&paths, &environment);
+    let document = if options.json {
+        status.to_json()
+    } else {
+        status.to_human()
+    };
+    if document.len() > canopy_status::MAX_JSON_BYTES {
+        return Err("status document exceeds its byte bound".to_string());
+    }
+    println!("{document}");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("canopy-status: {message}");
+            ExitCode::from(2)
+        }
+    }
+}

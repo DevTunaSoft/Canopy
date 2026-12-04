@@ -1,0 +1,72 @@
+{
+  "schema": "canopy.visual-regression.manifest/1",
+  "note": "Approved acceptance captures stay outside the repository; this manifest records each PNG's exact SHA-256 plus a downscaled luminance/alpha grid (one byte per cell, row-major, base64).",
+  "thresholds": {
+    "cell_delta": 6.0,
+    "max_mean_delta": 1.0,
+    "max_changed_ratio": 0.004,
+    "hard_cell_delta": 32.0
+  },
+  "baselines": [
+    {
+      "state": "default",
+      "filename": "01-default-desktop.png",
+      "source": "C:/Users/X1/hermes-first-task/recovery/guest-acceptance-2/shots/01-default-desktop.png",
+      "sha256": "26c788754c21c6f7dad8ad30d62f0279a2f90d5760b88e302360389622a95bc3",
+      "width": 1920,
+      "height": 1080,
+      "mode": "RGB",
+      "grid": {
+        "cols": 64,
+        "rows": 36,
+        "luma_b64": "MH5VWEZcV05GapN+pIuFbUFSaVROlGRMSllbarq4trW0s7KxsK6urquqqKenp6ampaOjpKGPl6KjopuPh3h1cjiObFc4oFxfb05MkoF8h2Z8XmF8oqNlcmFnbIm6u7q4t7a0s7KxsK+urauqqqqpqKenpaWhkHx7f45+dHFlT1dTX1M9NlVVb2pPTFxdgZqCmIVnXZnErrymj7+/vb28u7q4t7a1tLOxsLCwrq6traysq6qpqaWSj3RkUk9NTXCGTU5YSCpQXmBOYT4+Y4OluJmaeWlvwcTEw8PCwcC/vr69u7u6uLe2tbSzs7OysrGwsbCwtLavraKmi4lqcJWIm2RdRy5bcpp7ZElEULzN093Z29bS09zc3NzczMzN08zKytPLzM3I2tra2tra2tra2tvY1tW0tLOomaWRn5+um4tmZWcwaZ1lWkBjX0Q0XTw8SDdJO0VATUFFQjo6Ojo6Ojo6Ojo6OTk5OTk5Ojo6OkVJREo9ubi5sauzsrOyubSVV3ZNK0lGYY6iWWJhQ1hZbWFncIC4uLi3uLi4uru7u76+uLm3trS1trW0trq7uri3uLOxr72+vr2+vbqppZiWgl1QLDRSg4RtoYd/inhgX353hmp6xcnJycrLy8vMzsvJyMnKzM/T0tLO0tHPy8rLysnHxcPCwcHBwcHAuaGJb1FsXSBYlJJnj5Kni66ehHVWXsKou8nJycrLy8vMz87MzM3O0NPV1NbR0tDPzsrBxcvLycfFxMXDxb3EvqePh2xyY1AoiMaSd6DF0MnPuJ6kfr7FyOHj5Ojp6enp6erq6ubp6+rq6+vr6urq6urls6KzusnJx8bHr6OhiH5sdoJ/hj8tOXWauamzsr/X2s23msPY2NXn6Onv7+/w8PDw8PDp6PDw8PDw8PDw8PDw8LXQzpiYpZy0trapmpKFjq2mrpZTI2R6c4nEzbPC1dTV1tbX2dzc6+Pm7+/w9eb17vXw9fDw9fz8+/X09Pz9/fuksq2hmaOknX2FiY2diJuWqqmERy9jUohrk9Df4OTj4N3b2dfV1Onh5O/v8Pr5+vn6+fr7+/v7+/v6+vr6+vr5mnZ5c3Bvgnlsd3BwenlrZW2TZC1ejol5f2GRzM3S0tPU19fX19jq5eTv7/Dtz9r7+/v7+/v7+/v7+/v7+/v7+XBtd3ZwZGNjX1xfXlhSU09XkmU1T1yEY4J2b8/W4OHYyLXBtrym2sbExcXv+PT3+/v7+/v7+/v7+/v7+/v7+/l/fG5qWk9ZW1VZVFJVX25vfot6MVFpYYRneo+VpcDFtraxuqmqoNfBvrm57vvm3vT749/1++Dh9/vd4vj7+/v5cGBbWVZTWVRQUVJVeYh1UGB6XENkdV94jIeNioiIh4+dpammop/p4eDt7/D71bXT+9Gz2fvNst77ybHk+/v7+VNPWUVDQVtOPFxwV35/V0NGdTtNf4p8iY6PiYiEg4KBfXuIjJKY6eHh5e/w+/Dc8vvq3vH76N3z++3g+Pv7+/lGcW5HRThiWjVVX0VQXkY8S3NCW3x0dYR2hIKFhYB+fXl3d3V2denh4OXv8Pv4+fv79/n7+/f6+/v2+vv7+/v5VYJfS09FSFU6TVhENkI0N0dpSV92hXJ3cnx3e3t7e3x6enp5eXbp4efv7/D707rd+8+64fvKuub7xrrq+/v7+WV3XVZYTUVOVV1bQDVATlltd3NlipGDjZCQlJiamZaUkZCPjI2M6uTk7+/w++PK5Pvhyef73cnr+9vI7/v7+/l3inppZ2ZebF9tclpRX2GNhoiNcG1+io6OjIuJiYaEgoB+fn9/fuvp6e/v8Pv47/n7+fD7+/Tt+fv38Pv7+/v5XX5vWlpXWGdDU25WSWFQZpWTjmRygqGbkpGQjYuKiYmMjJSTkpLq5ubv7/D29PL28/Tz9PPz9PX6+vrz7+7v9VNvclRRT2RgQVdtWl1zXWNsl3Jpga2cloWGlZWRmqGhpaCml5SQm5ydnJqZmJeVlJSVlZKSkI6Ojo6MiYmHgnldXmVXUVVdU0xYYmBwdWZVWnd4T3+HfX19k6Oqt8vQwLmxuq6qmZCRk5COi4WCf317eHl6eHh3dHR0dXNzdHR3cmxkYF1cW1dUWVVaY2tsXGl7fk1eW1RteXCCvsLOz8rIxMnDx7yrqZuTlJ6XjImPgHl+dnV4ent+d3VzcG9xcnR0dm5mX2FiYmReYFtdX11ma2ZFTFRKSF59dnmPw8bGx8nLy8zLx72wpau2b0dGTERDREFBQUBDRV+Ke3R4d3d2cnV0cm9zbmpta2pnZWZnaWhvKzBFUj9KNDhLW6GjlIOvxMXGxsbGwcDAv12kS49ak2qRm0tFNJVKn56FkKCfjpGIe3Vzg4F3enR0f36AgYZ5eVxAMYV1U0dNOSsxRzpPZLzCwsC+vb++vblYWj9ZQ1lLTEk4NTRgS5aYlZK6sqKqqpOAiIiMhIiMj5SYl5qgnJBBSD9QWlk4MmB7cIyKia62uLeyrq6uraurmoiIiYmIiIiJiISDgZCbmpSRpqqSoaqMgY2LkpGQkZaXmJ6Ym6uaJCZYWlpFXWJnYmKWtba2s7GtqqinpaOioKCenZ6cnZuYm52bm5mXlI+Ni5CVlZKJh4aKi4yNjo2Ojo6OnYiRmkNeOzJHPUcmM1tiTHmnrKurqaWhn52amZmXlJKSkY+OjIuLjY6Oi4qFhIJ/fn+Ce31+f4GChIaEiJGFiYmVk30zP1RxaGBgTCYrORtMPmFwnJuXlpORkZCLhoWFhH55e3+Cg4SCgX96eHl2dHNyc3JydHV4d3t5eoaAfZODhIhvVF1POz42Sl1lRzEkQScvRI6WkYuMiYWBd3Z3d3p7eHl8ent4eHV0cXR1c25ubWlqbHJxbm1wdnZzeoKSi3GGjk9NMCw7QT1LMjdbcDswKCwrOy8xODc4NzY1MzMzNTMzMzMxMTIzNDU1MzEyMzMzMzUzMjQ2OTo6NTg7Ok1JOkVMVSomNDc/SSkuVnYvIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIykvNSwyKyxCRDMu",
+        "alpha_b64": null
+      }
+    },
+    {
+      "state": "launcher",
+      "filename": "04-launcher.png",
+      "source": "C:/Users/X1/hermes-first-task/recovery/guest-acceptance-2/shots/04-launcher.png",
+      "sha256": "256cf9b609238ac08b07dbde88d84cc7a0412ae838141c21da406f0f97421412",
+      "width": 1920,
+      "height": 1080,
+      "mode": "RGB",
+      "grid": {
+        "cols": 64,
+        "rows": 36,
+        "luma_b64": "MH5VWEZcV05GapN+pIuFbUFSaVROlGRMSllbarq4trW0s7KxsK6urquqqKenp6ampaOjpKGPl6KjopuPh3h1cjiObFc4oFxfb05MkoF8h2Z8XmF8oqNlcmFnbIm6u7q4t7a0s7KxsK+urauqqqqpqKenpaWhkHx7f45+dHFlT1dTX1M9NlVVb2pPTFxdgZqCmIVnXZnErrymj7+/vb28u7q4t7a1tLOxsLCwrq6traysq6qpqaWSj3RkUk9NTXCGTU5YSCpQXmBOYT4+Y4OluJmaeWlvwcTEw8PCwcC/vr69u7u6uLe2tbSzs7OysrGwsbCwtLavraKmi4lqcJWIm2RdRy5bcpp7ZElEULzN093Z29bS09zc3NzczMzN08zKytPLzM3I2tra2tra2tra2tvY1tW0tLOomaWRn5+um4tmZWcwaZ1lWkBjX0QuRjMzOjA7Mzg2PTY4NzIyMjIyMjIyMjIyMTExMTEyMjIyMjk6Nzs0ubi5sauzsrOyubSVV3ZNK0lGYY6iWWJhMj4/SkNHTFV3dnd2dnZ2d3h4eHp6d3d2dXR1dnV0dXh4eHZ2d3Nycb2+vr2+vbqppZiWgl1QLDRSg4RtoYd/ilFDQlRQWUlSfoGBgYGBgYKChIGAgICBgoSHhoaDhoWEgoGCgYB/fn3CwcHBwcHAuaGJb1FsXSBYlJJnj5Kni65nWE89QnxteICAgYGBgYGChISCgoODhIaHh4iFhoWEhIF8foGCgH9+xMXDxb3EvqePh2xyY1AoiMaSd6DF0MnPd2drVHp+hKOkpKWlpaWlpaWmpqampqampqampqampqaieGlzd4CAf8bHr6OhiH5sdoJ/hj8tOXWauamzsr/X2oN2ZX2KicH39/f39/f39/f3997f3uL39/f39/f39/f397qFg2Rka2a0trapmpKFjq2mrpZTI2R6c4nEzbPC1dSHiIiIiovH9/f39fT09PT09PTh5+fo9PT09PT09PX39/e1c3BpZGprnX2FiY2diJuWqqmERy9jUohrk9Df4OTjjoyLiomIxff39/Lz8vL0///////////////////59/f3t1BSTkxLVnlsd3BwenlrZW2TZC1ejol5f2GRzM3S0oaHiImJicb39/f19fX19fX09fX19fX18fX19fX19ff396xKUFBMRUVjX1xfXlhSU09XkmU1T1yEY4J2b8/W4OGJgHV8dXm59/fmxPD39/f3pMX39/f316X19/f39sTk9/ewU0tIPzk/W1VZVFJVX25vfot6MVFpYYRneo+VpcDFdXVyeG1uuPf36snz9/f399Xo9/f39+fP9/f39/fG5Pf3qkM/Pz07P1RQUVJVeYh1UGB6XENkdV94jIeNioiIh19na21sarf39/Ps9/f39/Pn8Pf39/fq6Pf39/f05/T396M5PzMyMEBOPFxwV35/V0NGdTtNf4p8iY6PiYiEg4JWVFNaXWC19/f39/f39/f35ez39/f39/L39/f39/f39/ehTUs0MytEWjVVX0VQXkY8S3NCW3x0dYR2hIKFhYB+VFFQUE9PrPf39/f39/f391mL9/f39+/W9/f39/f39/f3qldCNjgzNVU6TVhENkI0N0dpSV92hXJ3cnx3e3t7e1NSUlJRUaz39/f39/f39/XA2Pf39/fy6vf39/f39/f396lQQT0+NzNOVV1bQDVATlltd3NlipGDjZCQlJiamZZhX19fXV2y9/f39/f39/f27fL39/f39PH39/f39/f39/evXFJIR0ZCbF9tclpRX2GNhoiNcG1+io6OjIuJiYaEV1ZVVVVVr/f39/f39/f39/f39/f39/f39/f39/f39/f3rFVMPz89PmdDU25WSWFQZpWTjmRygqGbkpGQjYuKiVtdXWJhYLT39/f39/f39/f39/f39/f39/f39/f39/f396VLTTw6OEVgQVdtWl1zXWNsl3Jpga2cloWGlZWRmqFpa2hsY2Gz9/f39/f39/f38+3v8O7w8PT39/f39/f39/elQkY9OjxBU0xYYmBwdWZVWnd4T3+HfX19k6Oqt8vQe3dzeHBus/f39/f39/f37+7v7+7u7+/w7vf39/f39/f3p0pFQkFAQFdUWVVaY2tsXGl7fk1eW1RteXCCvsLOz4GAfYB9f4KYl4+MjJKPiomMhYGEf3+BgoOFgX9+fX19fVpPUEtGQkNiYmReYFtdX11ma2ZFTFRKSF59dnmPw8Z/f4CCgoKCf3pya291TDQzNzIxMjAxMTAyM0JbU05RUFBQTU9PTUxObmpta2pnZWZnaWhvKzBFUj9KNDhLW6GjYVhxfn5/f39/fHt7ekFrN14/YUlfZjYzKWI2aGdYX2hoXmBaU09OV4F3enR0f36AgYZ5eVxAMYV1U0dNOSsxRyw5RXl8fXt6eXt6eXc+Py8/Mj82NzUrKilDN2JkYmB3c2pubmBVWlqMhIiMj5SYl5qgnJBBSD9QWlk4MmB7cIxcW3B1dnZzcXBwcG9vZVpaW1taWlpbWlhXVl9lZWJgbG5gaW5dVl1ckpGQkZaXmJ6Ym6uaJCZYWlpFXWJnYmKWsLGyr62opqSjoZ+enZyampqYmZeUl5mXl5WTkIyJiI2RkY+Fg4OHiIyNjo2Ojo6OnYiRmkNeOzJHPUcmM1tiTHmnrKurqaWhn52amZmXlJKSkY+OjIuLjY6Oi4qFhIJ/fn+Ce31+f4GChIaEiJGFiYmVk30zP1RxaGBgTCYrORtMPmFwnJuXlpORkZCLhoWFhH55e3+Cg4SCgX96eHl2dHNyc3JydHV4d3t5eoaAfZODhIhvVF1POz42Sl1lRzEkQScvRI6WkYuMiYWBd3Z3d3p7eHl8ent4eHV0cXR1c25ubWlqbHJxbm1wdnZzeoKSi3GGjk9NMCw7QT1LMjdbcDswKCwrOy8xODc4NzY1MzMzNTMzMzMxMTIzNDU1MzEyMzMzMzUzMjQ2OTo6NTg7Ok1JOkVMVSomNDc/SSkuVnYvIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIykvNSwyKyxCRDMu",
+        "alpha_b64": null
+      }
+    },
+    {
+      "state": "menu",
+      "filename": "02-menu-first.png",
+      "source": "C:/Users/X1/hermes-first-task/recovery/guest-acceptance-2/shots/02-menu-first.png",
+      "sha256": "5bd6779fa7e117bc0d3f625427d7c344b66eb9a066b7fc93268f2553c65b8320",
+      "width": 1920,
+      "height": 1080,
+      "mode": "RGB",
+      "grid": {
+        "cols": 64,
+        "rows": 36,
+        "luma_b64": "MH5VWEZcV05GapN+pIuFbUFSaVROlGRMSllbarq4trW0s7KxsK6urquqqKenp6ampaOjpKGPl6KjopuPh3h1cjiObFc4oFxfb05MkoF8h2Z8XmF8oqNlcmFnbIm6u7q4t7a0s7KxsK+urauqqqqpqKenpaWhkHx7f45+dHFlT1dTX1M9NlVVb2pPTFxdgZqCmIVnXZnErrymj7+/vb28u7q4t7a1tLOxsLCwrq6traysq6qpqaWSj3RkUk9NTXCGTU5YSCpQXmBOYT4+Y4OluJmaeWlvwcTEw8PCwcC/vr69u7u6uLe2tbSzs7OysrGwsbCwtLavraKmi4lqcJWIm2RdRy5bcpp7ZElEULzN093Z29bS09zc3NzczMzN08zKytPLzM3I2tra2tra2tra2tvY1tW0tLOomaWRn5+um4tmZWcwaZ1lWkBjX0Q2YTw8SDdJO0VATUFFQjo6Ojo6Ojo6Ojo6OTk5OTk5Ojo6OkVJREo9ubi5sauzsrOyubSVV3ZNK0lGYY6iWWJhtry9vLu8b4C4uLi3uLi4uru7u76+uLm3trS1trW0trq7uri3uLOxr72+vr2+vbqppZiWgl1QLDRSg4RtoYd/iqPY19nh3Gp6xcnJycrLy8vMzsvJyMnKzM/T0tLO0tHPy8rLysnHxcPCwcHBwcHAuaGJb1FsXSBYlJJnj5Kni66u4d/p8Oenu8nJycrLy8vMz87MzM3O0NPV1NbR0tDPzsrBxcvLycfFxMXDxb3EvqePh2xyY1AoiMaSd6DF0MnPvL6/vdjTyOHj5Ojp6enp6erq6ubp6+rq6+vr6urq6urls6KzusnJx8bHr6OhiH5sdoJ/hj8tOXWauamzsr/X2s23msPY2NXn6Onv7+/w8PDw8PDp6PDw8PDw8PDw8PDw8LXQzpiYpZy0trapmpKFjq2mrpZTI2R6c4nEzbPC1dTV1tbX2dzc6+Pm7+/w9eb17vXw9fDw9fz8+/X09Pz9/fuksq2hmaOknX2FiY2diJuWqqmERy9jUohrk9Df4OTj4N3b2dfV1Onh5O/v8Pr5+vn6+fr7+/v7+/v6+vr6+vr5mnZ5c3Bvgnlsd3BwenlrZW2TZC1ejol5f2GRzM3S0tPU19fX19jq5eTv7/Dtz9r7+/v7+/v7+/v7+/v7+/v7+XBtd3ZwZGNjX1xfXlhSU09XkmU1T1yEY4J2b8/W4OHYyLXBtrym2sbExcXv+PT3+/v7+/v7+/v7+/v7+/v7+/l/fG5qWk9ZW1VZVFJVX25vfot6MVFpYYRneo+VpcDFtraxuqmqoNfBvrm57vvm3vT749/1++Dh9/vd4vj7+/v5cGBbWVZTWVRQUVJVeYh1UGB6XENkdV94jIeNioiIh4+dpammop/p4eDt7/D71bXT+9Gz2fvNst77ybHk+/v7+VNPWUVDQVtOPFxwV35/V0NGdTtNf4p8iY6PiYiEg4KBfXuIjJKY6eHh5e/w+/Dc8vvq3vH76N3z++3g+Pv7+/lGcW5HRThiWjVVX0VQXkY8S3NCW3x0dYR2hIKFhYB+fXl3d3V2denh4OXv8Pv4+fv79/n7+/f6+/v2+vv7+/v5VYJfS09FSFU6TVhENkI0N0dpSV92hXJ3cnx3e3t7e3x6enp5eXbp4efv7/D707rd+8+64fvKuub7xrrq+/v7+WV3XVZYTUVOVV1bQDVATlltd3NlipGDjZCQlJiamZaUkZCPjI2M6uTk7+/w++PK5Pvhyef73cnr+9vI7/v7+/l3inppZ2ZebF9tclpRX2GNhoiNcG1+io6OjIuJiYaEgoB+fn9/fuvp6e/v8Pv47/n7+fD7+/Tt+fv38Pv7+/v5XX5vWlpXWGdDU25WSWFQZpWTjmRygqGbkpGQjYuKiYmMjJSTkpLq5ubv7/D29PL28/Tz9PPz9PX6+vrz7+7v9VNvclRRT2RgQVdtWl1zXWNsl3Jpga2cloWGlZWRmqGhpaCml5SQm5ydnJqZmJeVlJSVlZKSkI6Ojo6MiYmHgnldXmVXUVVdU0xYYmBwdWZVWnd4T3+HfX19k6Oqt8vQwLmxuq6qmZCRk5COi4WCf317eHl6eHh3dHR0dXNzdHR3cmxkYF1cW1dUWVVaY2tsXGl7fk1eW1RteXCCvsLOz8rIxMnDx7yrqZuTlJ6XjImPgHl+dnV4ent+d3VzcG9xcnR0dm5mX2FiYmReYFtdX11ma2ZFTFRKSF59dnmPw8bGx8nLy8zLx72wpau2b0dGTERDREFBQUBDRV+Ke3R4d3d2cnV0cm9zbmpta2pnZWZnaWhvKzBFUj9KNDhLW6GjlIOvxMXGxsbGwcDAv12kS49ak2qRm0tFNJVKn56FkKCfjpGIe3Vzg4F3enR0f36AgYZ5eVxAMYV1U0dNOSsxRzpPZLzCwsC+vb++vblYWj9ZQ1lLTEk4NTRgS5aYlZK6sqKqqpOAiIiMhIiMj5SYl5qgnJBBSD9QWlk4MmB7cIyKia62uLeyrq6uraurmoiIiYmIiIiJiISDgZCbmpSRpqqSoaqMgY2LkpGQkZaXmJ6Ym6uaJCZYWlpFXWJnYmKWtba2s7GtqqinpaOioKCenZ6cnZuYm52bm5mXlI+Ni5CVlZKJh4aKi4yNjo2Ojo6OnYiRmkNeOzJHPUcmM1tiTHmnrKurqaWhn52amZmXlJKSkY+OjIuLjY6Oi4qFhIJ/fn+Ce31+f4GChIaEiJGFiYmVk30zP1RxaGBgTCYrORtMPmFwnJuXlpORkZCLhoWFhH55e3+Cg4SCgX96eHl2dHNyc3JydHV4d3t5eoaAfZODhIhvVF1POz42Sl1lRzEkQScvRI6WkYuMiYWBd3Z3d3p7eHl8ent4eHV0cXR1c25ubWlqbHJxbm1wdnZzeoKSi3GGjk9NMCw7QT1LMjdbcDswKCwrOy8xODc4NzY1MzMzNTMzMzMxMTIzNDU1MzEyMzMzMzUzMjQ2OTo6NTg7Ok1JOkVMVSomNDc/SSkuVnYvIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIykvNSwyKyxCRDMu",
+        "alpha_b64": null
+      }
+    },
+    {
+      "state": "quick-controls",
+      "filename": "16-quick-controls-final.png",
+      "source": "C:/Users/X1/hermes-first-task/recovery/guest-acceptance-2/shots/16-quick-controls-final.png",
+      "sha256": "a24623238ab15506ad95f107694ead49dc9f70a2d1e0a3bd72133127675f16de",
+      "width": 1920,
+      "height": 1080,
+      "mode": "RGB",
+      "grid": {
+        "cols": 64,
+        "rows": 36,
+        "luma_b64": "MH5VWEZcV05GapN+pIuFbUFSaVROlGRMSllbarq4trW0s7KxsK6urquqqKenp6ampaOjpKGPl6KjopuPh3h1cjiObFc4oFxfb05MkoF8h2Z8XmF8oqNlcmFnbIm6u7q4t7a0s7KxsK+urauqqqqpqKenpaWhkHx7f45+dHFlT1dTX1M9NlVVb2pPTFxdgZqCmIVnXZnErrymj7+/vb28u7q4t7a1tLOxsLCwrq6traysq6qpqaWSj3RkUk9NTXCGTU5YSCpQXmBOYT4+Y4OluJmaeWlvwcTEw8PCwcC/vr69u7u6uLe2tbSzs7OysrGwsbCwtLavraKmi4lqcJWIm2RdRy5bcpp7ZElEULzN093Z29bS09zc3NzczMzN08zKytPLzM3I2tra2tra2tra2tvY1tW0tLOomaWRn5+um4tmZWcwaZ1lWkBjX0QnNCoqLiguKi0rLystLCkpKSkpKSkpKSkpKSkpKSkpKSkpKS0uLC8qubi5sauzsrOyubSVV3ZNK0lGYY6iWWJhIigpLystMDRFRUVFRUVFRkZGRkdHRUVFRURFRURERUZGRkVFRURDQr2+vr2+vbqppZiWgl1QLDRSg4RtoYd/ijIrKzQyNi4zSUpKSkpLS0tLTEtKSkpLS0xNTU1MTU1MS0tLS0pKSUnCwcHBwcHAuaGJb1FsXSBYlJJnj5Kni649NjEoKkhARkpKSktLS0tLTExLS0tMTE1OTU5NTUxMTEtISUtLSkpJxMXDxb3EvqePh2xyY1AoiMaSd6DF0MnPRT4/NEdJSlJSUlRVY2NjY2NjY2NjZGNjZGRkY1ZUVFRTRD9ERkpKSsbHr6OhiH5sdoJ/hj8tOXWauamzsr/X2ktFPElPT05TVFRVsvf39/f38OHm4uPx9/f39/eyVlZWVkRMTDw8Pz20trapmpKFjq2mrpZTI2R6c4nEzbPC1dROTk5OT1BQVVJTVrv39/fx7enb4+Dh6uzw9/f3u1laWlk/Q0I+PD8/nX2FiY2diJuWqqmERy9jUohrk9Df4OTjUVBQT05OTlRRUla7+Pr5+/v7+/v6+vr6+/r6+rxZWVlZPDIzMTAvNXlsd3BwenlrZW2TZC1ejol5f2GRzM3S0k1OTk9OTk9UU1JWu+LW5+Ll9fP+9/L39vT09Pa8WVlZWTAvMjIwLCxjX1xfXlhSU09XkmU1T1yEY4J2b8/W4OFPSkRIREZAT0lJSbfv6urv6ur6////////////vFlZWVk0My8uKSYpW1VZVFJVX25vfot6MVFpYYRneo+VpcDFRUVDRkFBPk9IR0W2+Pn7+/v7+/v6+vr7+/v7+rxZWVlZMCspKSgnKVRQUVJVeYh1UGB6XENkdV94jIeNioiIhzk9QEFAPz5UUlFVu+Pd5ePv9fP+9/L39vT09Pa8WVlZWScmKSMiIilOPFxwV35/V0NGdTtNf4p8iY6PiYiEg4I1NDM3ODo8VFJSU7vv6urw6+z/////////////vFlZWVkjMC8kIx8sWjVVX0VQXkY8S3NCW3x0dYR2hIKFhYB+NDIyMjExMVRSUVK79/v7+/v7+vv6+vv7+/v6+rxZWVlZKDUrJSYjJFU6TVhENkI0N0dpSV92hXJ3cnx3e3t7ezMzMzMyMjJUUVNWu+Pe5eHr6ebu6Ojx8vX08/a8WVlZWSwyKigpJSNOVV1bQDVATlltd3NlipGDjZCQlJiamZY7OTk5ODg4VFJSVrvv6urv6u3/////////////vFlZWVkyODMuLS0qbF9tclpRX2GNhoiNcG1+io6OjIuJiYaENTU0NDQ0NFVUVFa7+Pr7+/v7+vv6+vv7+/v6+rxZWVlZKjQwKSkoKWdDU25WSWFQZpWTjmRygqGbkpGQjYuKiTc4ODs6OjpUU1NWu+HW6eLm6ebu6Ojx8vX08/a6VFNUVycvMCgmJixgQVdtWl1zXWNsl3Jpga2cloWGlZWRmqE+QD5AOzo5PT09PbPv6urv6un9////////////sjc3NTIqKiwoJigqU0xYYmBwdWZVWnd4T3+HfX19k6Oqt8vQSEVDRkJBPDk5Ojmu9/f39/f39/f39/f39/f396sxMTEyMC4sKyoqKldUWVVaY2tsXGl7fk1eW1RteXCCvsLOz0pKSUpJSkZBQT06R2ppZmZoZGJjYWFiYmNkYmE/MC8wMDExMi8tKytiYmReYFtdX11ma2ZFTFRKSF59dnmPw8ZJSkpLS0tLSkdDQEFFLyQjJSMiIyIiIiIiIys3MzEyMjIyMDExMDAxbmpta2pnZWZnaWhvKzBFUj9KNDhLW6GjOjZDSUlJSUlJSEhIRyo/JTkpOi45PSUjHjskPj42OT4+OTo3MzExNoF3enR0f36AgYZ5eVxAMYV1U0dNOSsxRyAmLEZISEhHR0dHR0UpKSEpIyklJSQfHh4rJTs8OzpGRD9BQTo1NzeMhIiMj5SYl5qgnJBBSD9QWlk4MmB7cIw4N0JFRUVDQkJCQkFBPDc3Nzc3Nzc3NzY1NTk9PDs6QEE6PkE4NTg4kpGQkZaXmJ6Ym6uaJCZYWlpFXWJnYmKWra6urKqlo6GgnpybmpmXl5eVlpSSlZaVlJORjomHhoqOjo2DgYGEhYyNjo2Ojo6OnYiRmkNeOzJHPUcmM1tiTHmnrKurqaWhn52amZmXlJKSkY+OjIuLjY6Oi4qFhIJ/fn+Ce31+f4GChIaEiJGFiYmVk30zP1RxaGBgTCYrORtMPmFwnJuXlpORkZCLhoWFhH55e3+Cg4SCgX96eHl2dHNyc3JydHV4d3t5eoaAfZODhIhvVF1POz42Sl1lRzEkQScvRI6WkYuMiYWBd3Z3d3p7eHl8ent4eHV0cXR1c25ubWlqbHJxbm1wdnZzeoKSi3GGjk9NMCw7QT1LMjdbcDswKCwrOy8xODc4NzY1MzMzNTMzMzMxMTIzNDU1MzEyMzMzMzUzMjQ2OTo6NTg7OkhOOkVMVSomNDc/SSkuVnYvIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIykvNSwyKyxAQjMu",
+        "alpha_b64": null
+      }
+    }
+  ]
+}

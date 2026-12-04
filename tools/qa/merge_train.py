@@ -1068,18 +1068,50 @@ class GhClient:
 
     # -- raw ---------------------------------------------------------------
 
+    RETRY_ATTEMPTS = 3
+    RETRY_BACKOFF_S = 0.5
+
     def _run(self, args: list[str]) -> tuple[int, str, str]:
-        try:
-            proc = subprocess.run(
-                [self._gh, *args],
-                capture_output=True,
-                text=True,
-                timeout=self._timeout,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise GitHubError("GH_TRANSPORT") from exc
-        return proc.returncode, proc.stdout, proc.stderr
+        """Run one gh invocation, retrying the failures that are worth retrying.
+
+        A single `gh` exit 1 with no HTTP status in its output is the CLI or the
+        network hiccuping, not a verdict about the pull request. Halting a whole
+        batch on it threw away sixteen queued pull requests in one night.
+        """
+        last: GitHubError | None = None
+        for attempt in range(self.RETRY_ATTEMPTS):
+            try:
+                proc = subprocess.run(
+                    [self._gh, *args],
+                    capture_output=True,
+                    text=True,
+                    timeout=self._timeout,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                last = GitHubError("GH_TRANSPORT")
+                last.transient = True
+            else:
+                if proc.returncode == 0:
+                    return proc.returncode, proc.stdout, proc.stderr
+                token = self._error_token(proc.returncode, proc.stderr)
+                if not self._is_transient(token):
+                    raise GitHubError(token)
+                last = GitHubError(token)
+                last.transient = True
+            if attempt + 1 < self.RETRY_ATTEMPTS:
+                time.sleep(self.RETRY_BACKOFF_S * (2 ** attempt))
+        raise last if last else GitHubError("GH_TRANSPORT")
+
+    @staticmethod
+    def _is_transient(token: str) -> bool:
+        if token in {"GH_TRANSPORT", "EMPTY_RESPONSE"}:
+            return True
+        if token.startswith("GH_EXIT_"):
+            return True
+        if token.startswith("HTTP_"):
+            return token[5:6] == "5" or token[5:] in {"429", "408"}
+        return False
 
     def _json(self, args: list[str], *, allow_empty: bool = False):
         code, out, err = self._run(args)

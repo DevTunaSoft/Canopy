@@ -44,11 +44,14 @@ class ClassicMailDockIntegrationTests(unittest.TestCase):
     def test_mail_is_removed_from_direct_connect_loop(self):
         cpp = self.cpp
         self.assertIn('if (name == QStringLiteral("Mail"))', cpp)
-        # No second launch path: no shell, argv builder or new GIO code.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # No second launch path: no shell, argv builder or new GIO code. One
+        # child exists in the shell and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py).
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
 
     def test_fail_closed_user_visible_refusal(self):
         cpp = self.cpp

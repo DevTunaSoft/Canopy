@@ -51,11 +51,14 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
                 self.assertIn(f'QStringLiteral("{name}")', self.launcher_cpp)
                 self.assertIn(f'QStringLiteral("{DESKTOP_IDS[name]}")',
                               self.launcher_cpp)
-        # No second launch path and no user-controlled process input.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # No second launch path and no user-controlled process input. One child
+        # exists in the shell and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py); its argv is a literal.
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch", "QUrl(name)"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
 
     def test_each_remaining_tile_has_one_exact_connection(self):
         cpp = self.cpp

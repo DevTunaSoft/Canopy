@@ -155,13 +155,34 @@ class GuardedUseTests(unittest.TestCase):
         self.assertEqual(len(include_lines), 1)
         self.assertTrue(_inside(self.spans, include_lines[0]))
 
-    def test_session_bus_and_slot_connection_are_guarded(self):
+    def test_session_bus_and_probe_are_guarded(self):
         for needle in ("QDBusConnection::sessionBus()",
-                       "SLOT(onNotify(QDBusMessage))",
-                       "qMetaTypeId<QDBusArgument>"):
+                       "QDBusConnectionInterface",
+                       "isServiceRegistered("):
             number = next(number for number, line in enumerate(self.lines, 1)
                           if needle in line)
             self.assertTrue(_inside(self.spans, number), needle)
+
+    def test_no_signal_subscription_for_a_method_call(self):
+        # Notify is a unicast method call. A QDBusConnection::connect() match
+        # is a signal subscription and would never fire, so none may exist.
+        self.assertNotIn('QStringLiteral("Notify")', self.code)
+        self.assertNotIn("SLOT(onNotify", self.code)
+        self.assertNotIn("QDBusConnection::connect(", self.code)
+
+    def test_the_service_name_is_never_requested(self):
+        # Owning org.freedesktop.Notifications would race and displace the
+        # session's real notification service.
+        for forbidden in ("registerService(", "registerObject(",
+                          "QDBusConnectionInterface::RegisterService"):
+            self.assertNotIn(forbidden, self.code)
+
+    def test_the_absence_is_proved_not_assumed(self):
+        self.assertIn("installEventFilter", self.raw)  # the API Qt 6 removed
+        self.assertRegex(self.code,
+                         r"kNotifyCallsObservable\s*=\s*false;")
+        self.assertIn("static bool attachProducer() { return false; }",
+                      self.code)
 
     def test_absent_path_has_its_own_compile_branch(self):
         self.assertIn("#if !" + GUARD, self.raw)
@@ -187,8 +208,8 @@ class RegistrationMarkerTests(unittest.TestCase):
 
     def test_marker_names_state_reason_transport_and_bounds(self):
         self.assertIn(MARKER, self.raw)
-        for field in ("bound=%1", "reason=%2", "transport=%3",
-                      "queue=%4/%5", "batch=%6", "dropped=%8"):
+        for field in ("bound=%1", "reason=%2", "transport=%3", "owner=%4",
+                      "queue=%5/%6", "batch=%7", "dropped=%9"):
             self.assertIn(field, self.raw)
 
     def test_marker_is_one_line(self):
@@ -208,14 +229,21 @@ class RegistrationMarkerTests(unittest.TestCase):
     def test_each_state_has_a_named_reason(self):
         for reason in ("qt6-dbus-module-absent",
                        "panel-record-contract-host-events-only",
+                       "notify-is-a-unicast-method-call",
+                       "notification-service-absent",
                        "no-session-bus",
-                       "subscription-refused"):
+                       "no-observable-producer"):
             self.assertIn(reason, self.code)
 
-    def test_contract_check_precedes_any_bus_access(self):
-        contract = self.code.index("kPanelAcceptsNotifySource")
-        bus = self.code.index("QDBusConnection::sessionBus()")
-        self.assertLess(contract, bus)
+    def test_the_unobservable_check_precedes_any_producer_attach(self):
+        observable = self.code.index("kNotifyCallsObservable)")
+        attach = self.code.index("attachProducer()")
+        self.assertLess(observable, attach)
+
+    def test_bound_state_needs_a_producer_that_reports_true(self):
+        attach = self.code.index("if (!attachProducer())")
+        bound = self.code.index("m_state = canopy_notification_bridge::State::Bound")
+        self.assertLess(attach, bound)
 
 
 class BoundTests(unittest.TestCase):
@@ -240,15 +268,22 @@ class BoundTests(unittest.TestCase):
         self.assertIn("m_queue.takeFirst()", self.code)
 
     def test_drop_reasons_are_named_not_swallowed(self):
-        for token in ("queue-full", "unsafe-text", "oversized", "missing-text",
-                      "invalid-id", "unbound"):
+        for token in ("queue-full", "unbound", "unsafe-text", "oversized",
+                      "missing-text", "invalid-id"):
             self.assertIn('QStringLiteral("%s")' % token, self.code)
 
-    def test_hint_map_read_is_bounded(self):
-        loop = self.code.index("while (!hints.atEnd()")
-        guard = self.code.index("seen < canopy_notification_bridge::kMaxHintEntries")
-        self.assertLess(loop, guard)
-        self.assertLess(guard - loop, 120)
+    def test_bounds_are_proven_by_the_self_test(self):
+        test = self.code.index("notificationIngestSelfTest")
+        self.assertIn("bridge.queued() != kMaxQueued", self.code)
+        self.assertIn("handled > kMaxBatchPerTick", self.code)
+        self.assertIn("droppedTotal() != 6 + kMaxQueued", self.code)
+        self.assertGreater(test, 0)
+
+    def test_the_self_test_runs_in_the_compiled_fixture(self):
+        fixture_start = self.code.index('"--self-test-notification-center"')
+        fixture = self.code[fixture_start:fixture_start + 4000]
+        self.assertIn("notificationIngestSelfTest(&ingestReason)", fixture)
+        self.assertIn("NOTIFICATION_INGEST_SELFTEST_FAIL", fixture)
 
     def test_translation_bounds_match_the_panel_model(self):
         self.assertIn("kMaxSummaryChars = 120", self.code)

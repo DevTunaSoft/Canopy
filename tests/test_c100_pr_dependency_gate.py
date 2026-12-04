@@ -49,6 +49,45 @@ NEGATIVE_CLAIMS = (
 )
 
 
+class PlasmaTrunkBaseTests(unittest.TestCase):
+    """The 2026-11-27 pivot moved the trunk; the gate must accept it."""
+
+    PLASMA = "integration/canopy-plasma6-20261127"
+
+    def test_plasma_base_is_accepted(self):
+        pulls = [pull(375, base=self.PLASMA, checks=[]), ]
+        snap = snapshot(pulls=pulls, dependencies={})
+        snap["integration_branch"] = self.PLASMA
+        out = gate.evaluate(snap)
+        self.assertNotIn("FORBIDDEN_BASE", out["hold_reasons"])
+
+    def test_plasma_base_pull_is_not_held_for_base(self):
+        pulls = [pull(375, base=self.PLASMA)]
+        snap = snapshot(pulls=pulls, dependencies={})
+        snap["integration_branch"] = self.PLASMA
+        out = gate.evaluate(snap)
+        self.assertEqual(out["status"], "MERGE_ORDER_COMPUTED")
+        self.assertIn(375, out["merge_order"])
+
+    def test_legacy_classic_base_still_accepted(self):
+        out = gate.evaluate(snapshot())
+        self.assertNotIn("FORBIDDEN_BASE", out["hold_reasons"])
+
+    def test_unknown_integration_base_still_refused(self):
+        for bad in ("integration/canopy-modern-20261230", "main"):
+            snap = snapshot()
+            snap["integration_branch"] = bad
+            with self.subTest(bad=bad), self.assertRaises(gate.DependencyGateError):
+                gate.evaluate(snap)
+
+    def test_unknown_pull_base_still_forbidden(self):
+        pulls = [pull(375, base="feat/side-branch")]
+        snap = snapshot(pulls=pulls, dependencies={})
+        snap["integration_branch"] = self.PLASMA
+        out = gate.evaluate(snap)
+        self.assertIn("FORBIDDEN_BASE", out["hold_reasons"])
+
+
 class RealStackedPrTests(unittest.TestCase):
     def test_377_held_while_375_open(self):
         out = gate.evaluate(snapshot())

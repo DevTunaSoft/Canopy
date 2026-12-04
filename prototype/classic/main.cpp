@@ -1,10 +1,13 @@
 #include "RoundedDockIconProvider.h"
+#include "FileManagerBackend.h"
+#include "TerminalBackend.h"
 #include "SystemAppLauncher.h"
 #include "WindowActivationState.h"
 #include "LauncherModel.h"
 #include "ReducedMotionPolicy.h"
 #include "cli_argument_validation.h"
 #include "NativeHostEventSource.h"
+#include "SingleInstanceGuard.h"
 
 #include <iostream>
 #include <string>
@@ -47,6 +50,7 @@
 #include <QAction>
 #include <QSettings>
 #include <QAccessible>
+#include <QThread>
 
 static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
@@ -389,6 +393,219 @@ private:
     QObject *m_status;
 };
 
+// Host-owned disclosure for a dock intent that has no backend at all.
+//
+// Measured defect: clicking Terminal opened the application launcher with
+// "Terminal could not be launched" in its footer, so an app browser appeared
+// for an action the user never asked for. A failed intent now reports itself
+// on its own short line above the dock. The card is created on first use,
+// never covers the dock, takes no input, carries no icon or asset, and shows
+// only host-composed text from a fixed vocabulary. It hides itself again, so
+// the resting composition is unchanged.
+//
+// The QML lives inline because the dock status line is host-owned state: no
+// approved panel file gains a second purpose, the QML module file list (pinned
+// by the target-membership gate) is unchanged, and no QML object name is added
+// to this file. The card is reached from C++ only.
+static const char *const kDockDisclosureQml = R"QML(
+import QtQuick
+import QtQuick.Controls
+
+Rectangle {
+    id: card
+    property string message: ""
+    property bool opened: false
+    visible: opened
+    width: parent ? Math.min(parent.width - 48, 620) : 620
+    height: Math.max(32, label.implicitHeight + 18)
+    radius: 12
+    color: "#f3f8fc"
+    border.width: 1
+    border.color: "#b7d0dce8"
+    // The card is created before it is parented, so both anchors tolerate a
+    // null parent instead of warning at construction time.
+    anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
+    anchors.bottom: parent ? parent.bottom : undefined
+    anchors.bottomMargin: 126
+    Label {
+        id: label
+        anchors.fill: parent
+        anchors.margins: 9
+        text: card.message
+        color: "#31475e"
+        font.pixelSize: 11
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
+        Accessible.name: card.message
+        Accessible.role: Accessible.AlertMessage
+        Accessible.ignored: !card.opened
+    }
+}
+)QML";
+
+class DockDisclosure final : public QObject {
+    Q_OBJECT
+public:
+    DockDisclosure(QQmlEngine &engine, QQuickItem *content,
+                   QObject *parent = nullptr)
+        : QObject(parent), m_engine(engine), m_content(content) {}
+
+    // Fixture seam: the card is never looked up by object name.
+    bool isOpen() const {
+        return m_card && m_card->property("opened").toBool();
+    }
+    QString message() const {
+        return m_card ? m_card->property("message").toString() : QString();
+    }
+
+public slots:
+    void show(const QString &text) {
+        const QString trimmed = text.trimmed();
+        if (trimmed.isEmpty())
+            return;
+        QQuickItem *card = ensureCard();
+        if (!card)
+            return;
+        card->setProperty("message", trimmed);
+        card->setProperty("opened", true);
+        // Bounded: the disclosure never becomes permanent chrome, and the
+        // timer is owned by the card so it cannot outlive the scene.
+        QTimer::singleShot(9000, card, [card]() {
+            if (card)
+                card->setProperty("opened", false);
+        });
+        qInfo() << "CANOPY_DOCK_DISCLOSURE_SHOWN";
+    }
+
+private:
+    QQuickItem *ensureCard() {
+        if (m_card)
+            return m_card;
+        if (!m_content)
+            return nullptr;
+        QQmlComponent component(&m_engine);
+        component.setData(QByteArray(kDockDisclosureQml),
+                          QUrl(QStringLiteral("qrc:/Canopy/Classic/HostDockStatus.qml")));
+        if (component.isError()) {
+            qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE:"
+                                 << component.errorString();
+            return nullptr;
+        }
+        QObject *object = component.create();
+        if (!object) {
+            qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE:"
+                                 << component.errorString();
+            for (const QQmlError &error : component.errors())
+                qWarning().noquote() << "CANOPY_DOCK_DISCLOSURE_ERROR:"
+                                     << error.toString();
+            return nullptr;
+        }
+        m_card = qobject_cast<QQuickItem *>(object);
+        if (!m_card) {
+            qWarning() << "CANOPY_DOCK_DISCLOSURE_UNAVAILABLE: not an item";
+            delete object;
+            return nullptr;
+        }
+        m_card->setParentItem(m_content);
+        m_card->setZ(102);
+        return m_card;
+    }
+
+    QQmlEngine &m_engine;
+    QQuickItem *m_content;
+    QQuickItem *m_card = nullptr;
+};
+
+// Host-side adapter for the Settings dock tile.
+//
+// Settings is not a system application: it is the in-process SettingsPanel.qml
+// registered at startup. The tile used to go through the GIO intent gate, which
+// answered REJECT (no desktop "Settings" entry the host may launch), opened the
+// application launcher as an error surface and left the panel unreachable by
+// every route. The dock intent now opens that panel directly and
+// deterministically; openPanel() rather than togglePanel() so a click always
+// ends with the panel visible.
+class SettingsDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsDockLaunchBridge(QObject *panel, QObject *parent = nullptr)
+        : QObject(parent), m_panel(panel) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Settings")) {
+            qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
+            return;
+        }
+        if (!m_panel) {
+            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        if (!QMetaObject::invokeMethod(m_panel, "openPanel",
+                                       Qt::DirectConnection)) {
+            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
+    }
+
+private:
+    QObject *m_panel;
+};
+
+// Host-side adapter for the Terminal dock tile.
+//
+// launch() already prefers the GIO desktop entry and falls back to the ordered
+// terminal probe in SystemAppLauncher. This adapter only decides what the user
+// sees: a started terminal reports nothing, and a terminal that cannot start is
+// disclosed on the dock's own status line with the probe's own reason. The
+// launcher overlay is never opened as an error surface and success is never
+// claimed for a refused spawn.
+class TerminalDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    TerminalDockLaunchBridge(SystemAppLauncher &launcher,
+                             TerminalBackend &backend,
+                             DockDisclosure *disclosure,
+                             QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_backend(backend),
+          m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Terminal")) {
+            qWarning() << "CANOPY_TERMINAL_DOCK_REJECTED: unknown action";
+            return;
+        }
+        // 1. A desktop entry that can start is preferred: it carries the
+        //    session's own terminal configuration. Only the fixed "Terminal"
+        //    id is ever asked for, and the launcher never spawns a process.
+        if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
+            qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            return;
+        }
+        // 2. Otherwise resolve a real terminal binary from the fixed table.
+        if (m_backend.open()) {
+            qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            return;
+        }
+        // 3. Neither route worked: say so here, never in the launcher.
+        const QString reason = m_backend.reason();
+        qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
+        if (!m_disclosure) {
+            qWarning() << "CANOPY_TERMINAL_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        m_disclosure->show(QStringLiteral("Terminal unavailable — ") + reason);
+    }
+
+private:
+    SystemAppLauncher &m_launcher;
+    TerminalBackend &m_backend;
+    DockDisclosure *m_disclosure;
+};
+
 // The three remaining named dock apps (Calendar, Photos, Terminal) use the
 // SAME host-owned SystemAppLauncher service as Files, Browser and Mail. The
 // bridge is constructed with one frozen dock label from a closed set and
@@ -715,6 +932,179 @@ static bool runRemainingDockFixture(QQuickWindow *window,
     return true;
 }
 
+// Compiled fixture for the Terminal dock tile. It proves the two things the
+// old launcher-footer path could not:
+//
+//   * with no terminal on PATH, the click reports the honest probe reason on
+//     the dock status line and never opens the application launcher;
+//   * with a real executable terminal on PATH, the probe resolves it, starts
+//     it (argv empty: the marker script receives no argument) and reports
+//     success.
+//
+// PATH is isolated inside the fixture, so the outcome is a property of this
+// code rather than of whatever the build host happens to have installed.
+static bool runTerminalDockFixture(QQuickWindow *window,
+                                   SystemAppLauncher &launcher,
+                                   TerminalBackend &backend,
+                                   DockDisclosure *disclosure,
+                                   bool statusCase)
+{
+    if (!window || !launcher.isEnabled() || !backend.isEnabled())
+        return false;
+    const QString name = QStringLiteral("Terminal");
+    auto *tile = findDockTile(window->contentItem(), name);
+    auto *overlay = findVisualItem(window->contentItem(),
+                                   QStringLiteral("canopyApplicationLauncher"));
+    auto *status = findVisualItem(window->contentItem(),
+                                  QStringLiteral("canopyLauncherStatus"));
+    if (!tile || !overlay || !status) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: frozen dock or footer missing";
+        return false;
+    }
+    const QString initialStatus = status->property("text").toString();
+    if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
+                                   Q_ARG(QString, name + QStringLiteral(";echo bad")))) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: signal not invokable";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (overlay->property("opened").toBool()
+            || status->property("text").toString() != initialStatus) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unknown action accepted";
+        return false;
+    }
+    if (!statusCase) {
+        // GIO desktop entry present (CI supplies one); it must launch and it
+        // must not touch the launcher overlay.
+        if (!launcher.canLaunch(name)) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: no GIO terminal entry";
+            return false;
+        }
+        if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
+                                       Q_ARG(QString, name))) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
+            return false;
+        }
+        QCoreApplication::processEvents();
+        if (overlay->property("opened").toBool()
+                || status->property("text").toString() != initialStatus) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
+            return false;
+        }
+        // A route that worked must not also show the failure card.
+        if (disclosure && disclosure->isOpen()) {
+            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: success path showed a failure card";
+            return false;
+        }
+        qInfo() << "TERMINAL_DOCK_LAUNCH_FIXTURE_PASS: desktop entry accepted, no error surface";
+        return true;
+    }
+
+    const QString emptyPath = QDir::temp().filePath(
+        QStringLiteral("canopy-terminal-probe-none"));
+    QDir().mkpath(emptyPath);
+    qputenv("PATH", emptyPath.toLocal8Bit());
+    if (backend.available()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe found a terminal in an empty PATH";
+        return false;
+    }
+    const QString reason = backend.reason();
+    if (!reason.contains(QStringLiteral("No terminal program found"))
+            || !reason.contains(QStringLiteral("konsole"))) {
+        qCritical().noquote()
+            << "TERMINAL_DOCK_FIXTURE_FAIL: reason does not name the probe:"
+            << reason;
+        return false;
+    }
+    if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
+                                   Q_ARG(QString, name))) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (overlay->property("opened").toBool()
+            || status->property("text").toString() != initialStatus) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
+        return false;
+    }
+    if (!disclosure || !disclosure->isOpen()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unavailable path showed nothing";
+        return false;
+    }
+    const QString shown = disclosure->message();
+    if (!shown.startsWith(QStringLiteral("Terminal unavailable — "))
+            || !shown.contains(QStringLiteral("No terminal program found"))) {
+        qCritical().noquote()
+            << "TERMINAL_DOCK_FIXTURE_FAIL: dishonest disclosure:" << shown;
+        return false;
+    }
+    qInfo() << "TERMINAL_DOCK_STATUS_FIXTURE_PASS: unavailable reason shown without the launcher";
+
+    // Present case: one real, executable terminal binary on PATH. The probe
+    // must resolve it, and the detached spawn must run it with no argument.
+    const QString marker = QDir::temp().filePath(
+        QStringLiteral("canopy-terminal-probe-marker"));
+    const QString scriptDir = QDir::temp().filePath(
+        QStringLiteral("canopy-terminal-probe-bin"));
+    QFile::remove(marker);
+    QDir().mkpath(scriptDir);
+#ifdef Q_OS_WIN
+    // The probe is deployed on Linux; the native suffix keeps this fixture
+    // runnable on a Windows build host (same rule as fileNamesFor).
+    const QString scriptName = QStringLiteral("konsole.bat");
+#else
+    const QString scriptName = QStringLiteral("konsole");
+#endif
+    const QString scriptPath = scriptDir + QLatin1Char('/') + scriptName;
+    QFile script(scriptPath);
+    if (!script.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: cannot write fake terminal";
+        return false;
+    }
+#ifdef Q_OS_WIN
+    script.write("@echo off\r\n");
+    script.write("type nul > \"");
+    script.write(marker.toLocal8Bit());
+    script.write("\"\r\n");
+#else
+    // No external command: `touch` would itself need PATH, and PATH here is the
+    // isolated fixture directory. `: > file` is a shell redirection.
+    script.write("#!/bin/sh\n");
+    script.write(": > \"");
+    script.write(marker.toLocal8Bit());
+    script.write("\"\n");
+#endif
+    script.close();
+    QFile::setPermissions(scriptPath,
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                          | QFileDevice::ExeOwner | QFileDevice::ReadGroup
+                          | QFileDevice::ExeGroup | QFileDevice::ReadOther
+                          | QFileDevice::ExeOther);
+    qputenv("PATH", (scriptDir + QDir::listSeparator() + emptyPath).toLocal8Bit());
+    if (!backend.available()
+            || !backend.backendLabel().startsWith(QStringLiteral("konsole"))) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probe missed a present terminal";
+        return false;
+    }
+    if (!backend.open()) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: present terminal not started";
+        return false;
+    }
+    for (int attempt = 0; attempt < 40 && !QFile::exists(marker); ++attempt) {
+        QThread::msleep(50);
+        QCoreApplication::processEvents();
+    }
+    if (!QFile::exists(marker)) {
+        qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: probed terminal did not run";
+        return false;
+    }
+    QFile::remove(marker);
+    QFile::remove(scriptPath);
+    QDir().rmdir(scriptDir);
+    qInfo() << "TERMINAL_DOCK_PROBE_FIXTURE_PASS: present terminal resolved and started";
+    return true;
+}
+
 static int countReadyFolderTiles(QQuickItem *parent) {
     if (!parent)
         return 0;
@@ -901,10 +1291,14 @@ static bool verifyQuickControlsScene(QQuickItem *content, bool settingsExpected,
         return false;
     }
     int privilegedDisclosures = 0;
+    // The row sentence is derived from the same state as its badge, so a
+    // blanket "Unknown" is no longer the expected text: it was the defect.
+    // Each row must still disclose something bounded and non-empty.
     for (QQuickItem *label : statuses) {
-        if (label->property("text").toString()
-            != QStringLiteral("Unknown — no host status")) {
-            *reason = QStringLiteral("status was guessed instead of disclosed as unknown");
+        const QString text = label->property("text").toString();
+        if (text.isEmpty()
+            || text == QStringLiteral("Unknown — no host status")) {
+            *reason = QStringLiteral("status was guessed instead of disclosed");
             return false;
         }
     }
@@ -1620,6 +2014,446 @@ private:
     QString m_source = QStringLiteral("host-events");
 };
 
+// Read-only host status backend for Classic quick controls. It is the compiled
+// consumer of canopy_features/quick_controls/host_status_provider.py: one
+// bounded snapshot of the facts Linux already exposes without root -- the
+// kernel default route (or an operstate fallback), the ALSA card list, a
+// battery's capacity/status and the session environment. Each domain is either
+// a bounded fact or one closed reason token; one domain never hides another.
+//
+// It is read-only by construction: every input is opened read-only with a byte
+// cap, nothing is written, and there is no shell, no process spawn, no
+// socket, thread, daemon or timer. The probe does not run on every frame:
+// view(domain) returns the cached snapshot, refresh() performs exactly one pass
+// and is called when the overlay opens plus on an explicit refresh. The
+// buttons stay exactly as they are -- control is always denied with the
+// existing disclosure reasons.
+class QuickControlsHostStatusBackend final : public QObject {
+    Q_OBJECT
+public:
+    explicit QuickControlsHostStatusBackend(QObject *parent = nullptr)
+        : QObject(parent) {}
+
+    void setSettingsBridge(bool ready) { m_settingsBridge = ready; }
+
+    // One bounded pass. Every domain is probed independently and a failure
+    // downgrades only that domain to a closed reason.
+    Q_INVOKABLE void refresh() {
+        m_network = probeNetwork();
+        m_audio = probeAudio();
+        m_power = probePower();
+        m_session = probeSession();
+        emit viewChanged();
+    }
+
+    // The same single read-only view() surface the host-state controller
+    // implements, so QuickControlsOverlay.qml keeps one bounded contract.
+    Q_INVOKABLE QVariantMap view(const QString &domain) const {
+        QVariantMap result;
+        if (domain != QStringLiteral("network")
+                && domain != QStringLiteral("audio")
+                && domain != QStringLiteral("power")
+                && domain != QStringLiteral("session")) {
+            result.insert(QStringLiteral("domain"), QStringLiteral("unknown"));
+            result.insert(QStringLiteral("status"), QStringLiteral("unknown"));
+            result.insert(QStringLiteral("status_label"),
+                          QStringLiteral("Unknown — no host status"));
+            result.insert(QStringLiteral("source"), QStringLiteral("none"));
+            result.insert(QStringLiteral("observed"), false);
+            result.insert(QStringLiteral("availability"),
+                          QStringLiteral("UNAVAILABLE"));
+            insertDecision(result, QStringLiteral("control"), false,
+                           QStringLiteral("invalid-domain"));
+            insertDecision(result, QStringLiteral("settings"), false,
+                           QStringLiteral("invalid-domain"));
+            result.insert(QStringLiteral("detail_kind"), QString());
+            result.insert(QStringLiteral("detail_value"), QString());
+            return result;
+        }
+
+        const Reading &reading = readingFor(domain);
+        result.insert(QStringLiteral("domain"), domain);
+        result.insert(QStringLiteral("status"),
+                      reading.available ? reading.status
+                                        : QStringLiteral("unknown"));
+        result.insert(QStringLiteral("status_label"),
+                      labelFor(reading.available ? reading.status
+                                                 : QStringLiteral("unknown")));
+        result.insert(QStringLiteral("source"),
+                      reading.available ? QStringLiteral("host-status")
+                                        : QStringLiteral("none"));
+        result.insert(QStringLiteral("observed"), reading.available);
+        const bool privileged = domain == QStringLiteral("power")
+                             || domain == QStringLiteral("session");
+        insertDecision(result, QStringLiteral("control"), false,
+                       privileged ? QStringLiteral("privileged-host-change")
+                                  : QStringLiteral("no-host-interface"));
+        insertDecision(result, QStringLiteral("settings"), m_settingsBridge,
+                       m_settingsBridge ? QStringLiteral("ok")
+                                        : QStringLiteral("bridge-disabled"));
+        // Same meaning as the pure model: availability is about what the five
+        // wired controls may do, never about whether a status was observed.
+        result.insert(QStringLiteral("availability"),
+                      m_settingsBridge ? QStringLiteral("AVAILABLE")
+                                       : QStringLiteral("UNAVAILABLE"));
+        result.insert(QStringLiteral("detail_kind"),
+                      reading.available ? reading.detailKind : QString());
+        result.insert(QStringLiteral("detail_value"),
+                      reading.available ? reading.detailValue : QVariant());
+        return result;
+    }
+
+signals:
+    // Emitted only after a full pass so the compiled shell can rebind the same
+    // object and invalidate view() bindings without a timer or a second model.
+    void viewChanged();
+
+private:
+    struct Reading {
+        bool available = false;
+        QString status = QStringLiteral("unknown");
+        QString detailKind;
+        QVariant detailValue;
+    };
+
+    static Reading unavailable() {
+        // The closed reason is diagnostic only; QML keeps its existing
+        // disclosure and never renders provider text.
+        return Reading();
+    }
+
+    const Reading &readingFor(const QString &domain) const {
+        if (domain == QStringLiteral("audio"))
+            return m_audio;
+        if (domain == QStringLiteral("power"))
+            return m_power;
+        if (domain == QStringLiteral("session"))
+            return m_session;
+        return m_network;
+    }
+
+    static QString readBounded(const QString &path, qint64 limit,
+                               QString *reason) {
+        const QFileInfo info(path);
+        if (!info.exists()) {
+            *reason = QStringLiteral("file-absent");
+            return QString();
+        }
+        if (!info.isFile()) {
+            *reason = QStringLiteral("not-regular-file");
+            return QString();
+        }
+        if (info.size() > limit) {
+            *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            *reason = QStringLiteral("file-unreadable");
+            return QString();
+        }
+        const QByteArray data = file.read(limit + 1);
+        file.close();
+        if (data.size() > limit) {
+            *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
+        for (const char byte : data) {
+            if (static_cast<unsigned char>(byte) > 0x7e) {
+                *reason = QStringLiteral("malformed-content");
+                return QString();
+            }
+        }
+        return QString::fromLatin1(data);
+    }
+
+    static QStringList listBounded(const QString &path, QString *reason) {
+        const QDir dir(path);
+        if (!dir.exists()) {
+            *reason = QStringLiteral("file-absent");
+            return QStringList();
+        }
+        const QStringList names = dir.entryList(
+            QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System,
+            QDir::Name);
+        if (names.size() > 64) {
+            *reason = QStringLiteral("file-too-large");
+            return QStringList();
+        }
+        return names;
+    }
+
+    Reading probeNetwork() const {
+        QString reason;
+        const QString route = readBounded(
+            QStringLiteral("/proc/net/route"), 8192, &reason);
+        if (!reason.isEmpty())
+            return unavailable();
+        static const QRegularExpression hex32(
+            QStringLiteral("\\A[0-9A-Fa-f]{8}\\z"));
+        static const QRegularExpression interfaceName(
+            QStringLiteral("\\A[A-Za-z0-9_.:-]{1,15}\\z"));
+        int rows = 0;
+        bool found = false;
+        QString interface;
+        for (const QString &line : route.split(QLatin1Char('\n'))) {
+            const QStringList fields =
+                line.simplified().split(QLatin1Char(' '));
+            if (fields.size() != 11)
+                continue;
+            if (fields.at(1).toLower() == QStringLiteral("destination"))
+                continue;
+            if (!hex32.match(fields.at(1)).hasMatch()
+                    || !hex32.match(fields.at(7)).hasMatch())
+                continue;
+            ++rows;
+            if (fields.at(1) != QStringLiteral("00000000")
+                    || fields.at(7) != QStringLiteral("00000000"))
+                continue;
+            bool ok = false;
+            const uint flags = fields.at(3).toUInt(&ok, 16);
+            if (!ok || !(flags & 0x1))
+                continue;
+            if (!interfaceName.match(fields.at(0)).hasMatch())
+                continue;
+            if (!found) {
+                found = true;
+                interface = fields.at(0);
+            }
+        }
+        if (rows == 0)
+            return unavailable();
+        Reading reading;
+        reading.available = true;
+        if (found) {
+            reading.status = QStringLiteral("connected");
+            reading.detailKind = QStringLiteral("interface");
+            reading.detailValue = interface;
+        } else {
+            reading.status = QStringLiteral("disconnected");
+        }
+        return reading;
+    }
+
+    Reading networkFromOperstate() const {
+        QString reason;
+        const QStringList names = listBounded(
+            QStringLiteral("/sys/class/net"), &reason);
+        if (!reason.isEmpty())
+            return unavailable();
+        static const QRegularExpression interfaceName(
+            QStringLiteral("\\A[A-Za-z0-9_.:-]{1,15}\\z"));
+        int interfaceCount = 0;
+        for (const QString &name : names) {
+            if (interfaceCount >= 32)
+                break;
+            if (name == QStringLiteral("lo")
+                    || !interfaceName.match(name).hasMatch())
+                continue;
+            QString stateReason;
+            const QString state = readBounded(
+                QStringLiteral("/sys/class/net/") + name
+                    + QStringLiteral("/operstate"),
+                32, &stateReason);
+            if (!stateReason.isEmpty())
+                continue;
+            ++interfaceCount;
+            if (state.trimmed() == QStringLiteral("up")) {
+                Reading reading;
+                reading.available = true;
+                reading.status = QStringLiteral("connected");
+                reading.detailKind = QStringLiteral("interface");
+                reading.detailValue = name;
+                return reading;
+            }
+        }
+        if (interfaceCount == 0)
+            return unavailable();
+        Reading reading;
+        reading.available = true;
+        reading.status = QStringLiteral("disconnected");
+        return reading;
+    }
+
+    Reading probeAudio() const {
+        QString reason;
+        const QString cards = readBounded(
+            QStringLiteral("/proc/asound/cards"), 4096, &reason);
+        if (!reason.isEmpty())
+            return unavailable();
+        static const QRegularExpression card(
+            QStringLiteral("\\A\\s*([0-9]{1,3})\\s+\\[([^\\[\\]]{1,64})\\]\\s*:"));
+        for (const QString &line : cards.split(QLatin1Char('\n'))) {
+            const QRegularExpressionMatch match = card.match(line);
+            if (!match.hasMatch())
+                continue;
+            bool ok = false;
+            const int index = match.captured(1).toInt(&ok);
+            const QString name = match.captured(2).trimmed();
+            if (!ok || index < 0 || index > 255 || name.isEmpty()
+                    || name.size() > 64)
+                continue;
+            bool printable = true;
+            for (const QChar ch : name) {
+                const ushort code = ch.unicode();
+                if (code < 0x20 || code > 0x7e) {
+                    printable = false;
+                    break;
+                }
+            }
+            if (!printable)
+                continue;
+            Reading reading;
+            reading.available = true;
+            reading.status = QStringLiteral("unknown");
+            reading.detailKind = QStringLiteral("audio_card");
+            reading.detailValue = name;
+            return reading;
+        }
+        return unavailable();
+    }
+
+    Reading probePower() const {
+        QString reason;
+        const QStringList names = listBounded(
+            QStringLiteral("/sys/class/power_supply"), &reason);
+        if (!reason.isEmpty())
+            return unavailable();
+        static const QRegularExpression device(
+            QStringLiteral("\\A[A-Za-z0-9_.:-]{1,32}\\z"));
+        QStringList candidates;
+        for (const QString &name : names) {
+            if (candidates.size() >= 8)
+                break;
+            if (device.match(name).hasMatch())
+                candidates.append(name);
+        }
+        for (const QString &name : candidates) {
+            const QString base = QStringLiteral("/sys/class/power_supply/")
+                + name;
+            QString typeReason;
+            const QString kind = readBounded(
+                base + QStringLiteral("/type"), 32, &typeReason).trimmed();
+            if (!typeReason.isEmpty())
+                continue;
+            if (kind.toLower() != QStringLiteral("battery"))
+                continue;
+            QString capacityReason;
+            const QString rawCapacity = readBounded(
+                base + QStringLiteral("/capacity"), 16,
+                &capacityReason).trimmed();
+            if (!capacityReason.isEmpty())
+                return unavailable();
+            bool ok = false;
+            const int percent = rawCapacity.toInt(&ok);
+            if (!ok || rawCapacity.isEmpty() || rawCapacity.size() > 3)
+                return unavailable();
+            if (percent < 0 || percent > 100)
+                return unavailable();
+            QString status = QStringLiteral("unknown");
+            QString statusReason;
+            const QString rawStatus = readBounded(
+                base + QStringLiteral("/status"), 32,
+                &statusReason).trimmed().toLower().replace(
+                    QLatin1Char(' '), QLatin1Char('-'));
+            if (statusReason.isEmpty()
+                    && (rawStatus == QStringLiteral("charging")
+                        || rawStatus == QStringLiteral("discharging")))
+                status = rawStatus;
+            Reading reading;
+            reading.available = true;
+            reading.status = status;
+            reading.detailKind = QStringLiteral("battery");
+            reading.detailValue = percent;
+            return reading;
+        }
+        return unavailable();
+    }
+
+    Reading probeSession() const {
+        static const QSet<QString> sessionTypes = {
+            QStringLiteral("x11"), QStringLiteral("wayland"),
+            QStringLiteral("tty"), QStringLiteral("mir"),
+            QStringLiteral("unspecified")};
+        static const QRegularExpression desktopToken(
+            QStringLiteral("\\A[A-Za-z0-9_.-]{1,32}\\z"));
+        const bool haveType = qEnvironmentVariableIsSet("XDG_SESSION_TYPE");
+        const bool haveDesktop =
+            qEnvironmentVariableIsSet("XDG_CURRENT_DESKTOP");
+        const QString rawType = haveType
+            ? qEnvironmentVariable("XDG_SESSION_TYPE") : QString();
+        const QString rawDesktop = haveDesktop
+            ? qEnvironmentVariable("XDG_CURRENT_DESKTOP") : QString();
+        QString sessionType;
+        if (haveType) {
+            const QString candidate = rawType.trimmed().toLower();
+            if (candidate.size() <= 16 && sessionTypes.contains(candidate))
+                sessionType = candidate;
+        }
+        QString desktop;
+        if (haveDesktop) {
+            const QString candidate =
+                rawDesktop.trimmed().split(QLatin1Char(':')).first();
+            if (desktopToken.match(candidate).hasMatch())
+                desktop = candidate;
+        }
+        if (sessionType.isEmpty() && desktop.isEmpty())
+            return unavailable();
+        Reading reading;
+        reading.available = true;
+        // The provider has no lock signal on this path, so the honest token is
+        // the current, running session; "locked" is never invented.
+        reading.status = QStringLiteral("active");
+        if (!desktop.isEmpty()) {
+            reading.detailKind = QStringLiteral("desktop");
+            reading.detailValue = desktop;
+        } else {
+            reading.detailKind = QStringLiteral("session_type");
+            reading.detailValue = sessionType;
+        }
+        return reading;
+    }
+
+    static QString labelFor(const QString &token) {
+        if (token == QStringLiteral("connected")) return QStringLiteral("Connected");
+        if (token == QStringLiteral("disconnected")) return QStringLiteral("Not connected");
+        if (token == QStringLiteral("muted")) return QStringLiteral("Muted");
+        if (token == QStringLiteral("unmuted")) return QStringLiteral("Sound on");
+        if (token == QStringLiteral("charging")) return QStringLiteral("Charging");
+        if (token == QStringLiteral("discharging")) return QStringLiteral("On battery");
+        if (token == QStringLiteral("active")) return QStringLiteral("Active");
+        if (token == QStringLiteral("locked")) return QStringLiteral("Locked");
+        if (token == QStringLiteral("suspended")) return QStringLiteral("Suspended");
+        return QStringLiteral("Unknown — no host status");
+    }
+
+    static void insertDecision(QVariantMap &view, const QString &key,
+                               bool allowed, const QString &reason) {
+        QString disclosure;
+        if (reason == QStringLiteral("ok"))
+            disclosure = QStringLiteral("Available");
+        else if (reason == QStringLiteral("bridge-disabled"))
+            disclosure = QStringLiteral("Unavailable — host control bridge disabled");
+        else if (reason == QStringLiteral("privileged-host-change"))
+            disclosure = QStringLiteral("Unavailable — privileged host changes are not performed");
+        else if (reason == QStringLiteral("invalid-domain"))
+            disclosure = QStringLiteral("Unavailable — unknown control domain");
+        else
+            disclosure = QStringLiteral("Unavailable — no host control interface");
+        QVariantMap decision;
+        decision.insert(QStringLiteral("allowed"), allowed);
+        decision.insert(QStringLiteral("reason"), reason);
+        decision.insert(QStringLiteral("disclosure"), disclosure);
+        view.insert(key, decision);
+    }
+
+    Reading m_network;
+    Reading m_audio;
+    Reading m_power;
+    Reading m_session;
+    bool m_settingsBridge = false;
+};
+
 // Canonical fixture types and tables are declared before the class so the
 // compiled self-test can consume the same vectors generated on the Python side.
 struct NativeDisplayFixtureStep {
@@ -2178,6 +3012,112 @@ const NativeDisplayFixtureCase kNativeDisplayCases[] = {
     {"dpi_hostile_connector", 23, 1, "hold", "invalid_event", 1200, 750, "none"},
 };
 
+// ---- One Classic overlay ordering -------------------------------------------
+// Topmost first. Both the stacking value (z) and the QML focus rank are
+// derived from this one list; no overlay may carry an independent z or rank.
+// "menu" is the popup layer: it has a rank but no item in the content scene,
+// so it never receives a stacking value.
+static const QStringList &classicOverlayOrder() {
+    static const QStringList order{
+        QStringLiteral("menu"),
+        QStringLiteral("launcher"),
+        QStringLiteral("quick_controls"),
+        QStringLiteral("settings"),
+        QStringLiteral("notifications")
+    };
+    return order;
+}
+
+static int classicOverlayRank(const QString &id) {
+    const int index = classicOverlayOrder().indexOf(id);
+    return index < 0 ? 0 : index + 1;
+}
+
+static int classicOverlayZ(const QString &id) {
+    const int rank = classicOverlayRank(id);
+    if (rank == 0)
+        return 0;
+    // Rank 1 is topmost and gets the largest value. Values stay above the dock
+    // and chrome (z 20) and below the popup layer, which owns its own overlay.
+    return 100 + (classicOverlayOrder().size() - rank);
+}
+
+// The overlay items in the compiled scene, in the one order. "menu" has no
+// content item: it is the popup layer and is handled by ShellMenuBar.
+struct ClassicOverlayEntry {
+    const char *objectName;
+    const char *overlayId;
+};
+
+static const ClassicOverlayEntry kClassicOverlayItems[] = {
+    {"canopyApplicationLauncher", "launcher"},
+    {"canopyQuickControlsOverlay", "quick_controls"},
+    {"canopySettingsPanel", "settings"},
+    {"canopyNotificationCenterOverlay", "notifications"}
+};
+
+// Receives the QML overlayStackEvent signal. A QObject slot is used because
+// the signal is declared in QML, so only the string-based connect applies.
+class ClassicOverlayEventLogger final : public QObject {
+    Q_OBJECT
+public slots:
+    void onOverlayEvent(const QString &action, const QString &overlay,
+                        const QString &target) {
+        qInfo().noquote() << "CLASSIC_OVERLAY_EVENT" << action
+                          << "overlay=" + overlay << "target=" + target
+                          << "rank=" << classicOverlayRank(overlay);
+    }
+};
+
+// Applies the one ordering to every overlay item: the stacking value and the
+// rank the QML focus stack reads both come from classicOverlayOrder(). It
+// refuses to run a scene where the two could disagree, and wires the
+// observable open/close/focus handoff events.
+static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
+    if (!window) {
+        *reason = QStringLiteral("no window");
+        return false;
+    }
+    QQuickItem *content = window->contentItem();
+    // The popup layer is the first rank and has the largest stacking value;
+    // every content overlay must descend from it in order.
+    int previousRank = classicOverlayRank(QStringLiteral("menu"));
+    int previousZ = classicOverlayZ(QStringLiteral("menu"));
+    for (const ClassicOverlayEntry &entry : kClassicOverlayItems) {
+        const QString id = QString::fromLatin1(entry.overlayId);
+        auto *item = findVisualItem(content, QString::fromLatin1(entry.objectName));
+        if (!item) {
+            *reason = QStringLiteral("missing overlay ") + id;
+            return false;
+        }
+        const int rank = classicOverlayRank(id);
+        const int z = classicOverlayZ(id);
+        if (rank != previousRank + 1 || z >= previousZ) {
+            *reason = QStringLiteral("order is not strictly topmost-first at ")
+                    + id;
+            return false;
+        }
+        previousRank = rank;
+        previousZ = z;
+        item->setZ(z);
+        item->setProperty("overlayPriority", rank);
+        // Only the owned overlays declare the event signal; the launcher and
+        // the notification centre keep their own files and simply have no
+        // events to report.
+        if (item->metaObject()->indexOfSignal(
+                "overlayStackEvent(QString,QString,QString)") >= 0) {
+            static ClassicOverlayEventLogger eventLogger;
+            QObject::connect(item,
+                             SIGNAL(overlayStackEvent(QString,QString,QString)),
+                             &eventLogger,
+                             SLOT(onOverlayEvent(QString,QString,QString)));
+        }
+        qInfo().noquote() << "CLASSIC_OVERLAY_ORDER" << id << "rank" << rank
+                          << "z" << z;
+    }
+    return true;
+}
+
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     // Validate Qt-filtered arguments before any window, QML load or event
@@ -2231,6 +3171,15 @@ int main(int argc, char *argv[]) {
     // geometry and screenshot contracts are unchanged when the flag is absent.
     const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));
     SystemAppLauncher systemLauncher(enableSystemApps);
+    // Ordered fallback probe for a real file-manager backend. It covers the
+    // sessions where the GIO desktop-entry allowlist resolves nothing (Plasma 6
+    // Dolphin) without inventing availability: it starts no process while
+    // probing and is opt-in with the same flag as the GIO bridge.
+    FileManagerBackend fileManagerBackend(enableSystemApps);
+    // Ordered fallback probe for a real terminal program. Same rules as the
+    // file-manager probe above: fixed name table, absolute PATH entries only,
+    // a real executable or nothing, no process while probing. Same opt-in flag.
+    TerminalBackend terminalBackend(enableSystemApps);
     WindowActivationState activationState;
     SettingsPreferencesBridge settingsPreferences;
     // QML animation durations read this one policy object. It is declared
@@ -2254,6 +3203,11 @@ int main(int argc, char *argv[]) {
     // Declared before the QQmlApplicationEngine below so this trusted controller
     // outlives the engine, the context property and every QML object using it.
     QuickControlsHostStateController hostStateController;
+    // Read-only host status probe (compiled mirror of
+    // canopy_features/quick_controls/host_status_provider.py). Declared before
+    // the engine so the context property and QML bindings never outlive it.
+    // It performs no read until the overlay is opened, so startup is unchanged.
+    QuickControlsHostStatusBackend hostStatusBackend;
     NativeDisplayHostBridge nativeDisplay;
     // Opt-in native host-event observer. Declared before the engine so every
     // context property and signal connection outlives the QML objects.
@@ -2541,6 +3495,23 @@ int main(int argc, char *argv[]) {
                    "at 192/384/576 pixels; Calendar/Photos/Music excluded";
         return 0;
     }
+    // Single-instance guard: a second live host is refused before the QML
+    // engine or any window exists. Declared before the engine so the lock is
+    // released only after the window is gone; the RAII object also covers
+    // every early return below.
+    const QString singleInstanceLockPath = canopy_single_instance::defaultLockPath();
+    canopy_single_instance::SingleInstanceGuard singleInstance(singleInstanceLockPath);
+    const canopy_single_instance::Decision instanceDecision = singleInstance.acquire(
+        QCoreApplication::applicationPid(), QStringLiteral("canopy-classic-spike"));
+    if (!instanceDecision.granted()) {
+        std::cerr << "CANOPY_SINGLE_INSTANCE_REJECTED: another Canopy Classic instance holds the lock"
+                  << " (pid " << instanceDecision.previousPid << ", lock "
+                  << singleInstanceLockPath.toStdString() << "; "
+                  << instanceDecision.reason.toStdString() << ")" << std::endl;
+        return 3;
+    }
+    canopy_single_instance::ScopedInstanceLock singleInstanceLock(
+        singleInstance, QCoreApplication::applicationPid());
     QQmlApplicationEngine engine;
     if (approvedMode) {
         if (ownerIconsMode) {
@@ -2645,6 +3616,62 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopyWindowActivation"), activationAdapter);
     qInfo() << "WINDOW_ACTIVATION_ADAPTER_LOADED";
 
+    // The default wallpaper must resolve independently of the caller's working
+    // directory: a bare relative file: URL only works when the process starts
+    // at the repository root. Probe a fixed, deterministic order and take the
+    // first existing file:
+    //   1. the co-located qrc copy compiled into the binary, when present;
+    //   2. the --approved-art-dir the host already verified;
+    //   3. paths derived from the executable's own directory;
+    //   4. the historical repo-root-relative path, last, so nothing that works
+    //      today breaks.
+    // No network, per-user cache or newly invented location is consulted.
+    const QString approvedWallpaperFile =
+        QStringLiteral("Canopy_Classic_Master_Wallpaper_1920x1080.png");
+    QString approvedMasterWallpaperUrl;
+    const QString qrcApprovedWallpaper =
+        QStringLiteral(":/Canopy/Classic/assets/approved/wallpaper/") +
+        approvedWallpaperFile;
+    if (QFile::exists(qrcApprovedWallpaper)) {
+        approvedMasterWallpaperUrl =
+            QStringLiteral("qrc:/Canopy/Classic/assets/approved/wallpaper/") +
+            approvedWallpaperFile;
+    }
+    if (approvedMasterWallpaperUrl.isEmpty() && !approvedRoot.isEmpty()) {
+        const QString approvedCandidate =
+            approvedRoot + QStringLiteral("/wallpaper/") + approvedWallpaperFile;
+        if (QFileInfo::exists(approvedCandidate))
+            approvedMasterWallpaperUrl =
+                QUrl::fromLocalFile(approvedCandidate).toString();
+    }
+    if (approvedMasterWallpaperUrl.isEmpty()) {
+        const QString executableDir = QCoreApplication::applicationDirPath();
+        const QStringList executableRelativeRoots = {
+            // Bundle that carries the exact approved art beside the binary.
+            QStringLiteral("/assets/approved/wallpaper/"),
+            // Installed layout for the same tree.
+            QStringLiteral("/../share/canopy/classic/assets/approved/wallpaper/"),
+            // In-tree build directories: build/, build/classic/,
+            // build/prototype/classic/.
+            QStringLiteral("/../prototype/classic/assets/approved/wallpaper/"),
+            QStringLiteral("/../../prototype/classic/assets/approved/wallpaper/"),
+            QStringLiteral("/../../../prototype/classic/assets/approved/wallpaper/"),
+        };
+        for (const QString &relativeRoot : executableRelativeRoots) {
+            const QString candidate = QDir::cleanPath(
+                executableDir + relativeRoot + approvedWallpaperFile);
+            if (QFileInfo::exists(candidate)) {
+                approvedMasterWallpaperUrl =
+                    QUrl::fromLocalFile(candidate).toString();
+                break;
+            }
+        }
+    }
+    if (approvedMasterWallpaperUrl.isEmpty()) {
+        approvedMasterWallpaperUrl =
+            QStringLiteral("file:prototype/classic/assets/approved/wallpaper/") +
+            approvedWallpaperFile;
+    }
     engine.rootContext()->setContextProperty(QStringLiteral("canopyApprovedMode"), approvedMode);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyOwnerIconsPreview"), ownerIconsMode);
@@ -2652,6 +3679,8 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopySystemLaunchEnabled"), enableSystemApps);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLauncher"), &systemLauncher);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsPreferences"), &settingsPreferences);
     // Non-visual policy for QML animation durations; no visual input changes.
@@ -2671,12 +3700,30 @@ int main(int argc, char *argv[]) {
         approvedMode ? QUrl::fromLocalFile(
             approvedRoot + QStringLiteral("/wallpaper/canopy-wave-preview.png")).toString()
                      : QString());
+    // Cwd-independent default wallpaper resolved above; QML prefers it and
+    // keeps its old derivation only as a fallback.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyApprovedMasterWallpaperUrl"),
+        approvedMasterWallpaperUrl);
     // Trusted, disconnected host boundary for the notification centre. It is
     // registered before QML load but exposes no notifications and no new event
     // topic; the panel therefore opens to a disclosure in every preview run.
     NotificationHostSource notificationSource;
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyNotificationSource"), &notificationSource);
+    // Host-injected per-application unread badge view for the dock. The
+    // projection itself - one `status` plus `counts` keyed by dock app id - is
+    // produced outside C++ by the Python/Rust badge model; this only publishes
+    // it under the name the dock reads. Nothing is counted here. Until a
+    // producer hands a view over, the property stays exactly "absent" with no
+    // counts, which the dock renders as no badge at all: an absent view is
+    // never turned into a guessed count.
+    QVariantMap notificationBadges;
+    notificationBadges.insert(QStringLiteral("status"), QStringLiteral("absent"));
+    notificationBadges.insert(QStringLiteral("counts"), QVariantMap());
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyNotificationBadges"),
+        QVariant::fromValue(notificationBadges));
     // The read-only catalogue bridge is always registered so QML can use a
     // plain typeof guard; it reports active=false unless a valid opt-in
     // snapshot was loaded above.
@@ -2699,7 +3746,14 @@ int main(int argc, char *argv[]) {
     }
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyHostState"), &hostStateController);
+    // Read-only status: one bounded probe per overlay open/explicit refresh,
+    // never a timer. The Settings bridge fact is fixed here, before QML load.
+    hostStatusBackend.setSettingsBridge(
+        enableSystemApps && systemLauncher.canLaunch(QStringLiteral("Settings")));
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyHostStatus"), &hostStatusBackend);
     qInfo() << "CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only";
+    qInfo() << "CANOPY_QUICK_CONTROLS_STATUS_INJECTED: bounded read-only probe";
     // Opt-in native host source: only real Qt platform/GIO/GDBus signals are
     // observed. No QML change, no new event topic, no timer/thread/poll loop.
     if (args.contains(QStringLiteral("--native-host-events"))) {
@@ -2812,6 +3866,12 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("hostState"),
                        QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
+        initial.insert(QStringLiteral("hostStatus"),
+                       QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+        // Rank comes from the one ordering; the QML derives its focus rank
+        // from this number and declares none of its own.
+        initial.insert(QStringLiteral("overlayPriority"),
+                       classicOverlayRank(QStringLiteral("quick_controls")));
         quickControlsOverlay = qobject_cast<QQuickItem *>(
             component.createWithInitialProperties(initial, engine.rootContext()));
         if (!quickControlsOverlay) {
@@ -2822,7 +3882,8 @@ int main(int argc, char *argv[]) {
         auto *content = window->contentItem();
         quickControlsOverlay->setParent(content);
         quickControlsOverlay->setParentItem(content);
-        quickControlsOverlay->setZ(100);
+        // Stacking value from the same order as the focus rank (was z=100).
+        quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
         const auto syncGeometry = [quickControlsOverlay, content]() {
             quickControlsOverlay->setWidth(content->width());
             quickControlsOverlay->setHeight(content->height());
@@ -2843,6 +3904,17 @@ int main(int argc, char *argv[]) {
             quickControlsOverlay->setProperty("hostState",
                 QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
         });
+        // The read-only probe returns one bounded snapshot per refresh. Rebind
+        // the same object so the four view() bindings re-read it; no timer and
+        // no second model is involved.
+        QObject::connect(&hostStatusBackend,
+                         &QuickControlsHostStatusBackend::viewChanged,
+                         quickControlsOverlay,
+                         [quickControlsOverlay, &hostStatusBackend]() {
+            quickControlsOverlay->setProperty("hostStatus", QVariant());
+            quickControlsOverlay->setProperty("hostStatus",
+                QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+        });
         quickControlsShortcut = new QShortcut(
             QKeySequence(QStringLiteral("Ctrl+Alt+Q")), window);
         QObject::connect(quickControlsShortcut, &QShortcut::activated,
@@ -2858,6 +3930,7 @@ int main(int argc, char *argv[]) {
     // approved QML or artwork. Only the trusted preference bridge is injected;
     // the panel starts hidden and every unimplemented setting stays disclosed.
     QAction *settingsOpener = nullptr;
+    QShortcut *settingsShortcut = nullptr;
     QQuickItem *settingsOverlay = nullptr;
     {
         QQmlComponent component(&engine,
@@ -2872,6 +3945,8 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
                        QVariant::fromValue<QObject *>(&settingsPreferences));
+        initial.insert(QStringLiteral("overlayPriority"),
+                       classicOverlayRank(QStringLiteral("settings")));
         settingsOverlay = qobject_cast<QQuickItem *>(
             component.createWithInitialProperties(initial, engine.rootContext()));
         if (!settingsOverlay) {
@@ -2882,7 +3957,8 @@ int main(int argc, char *argv[]) {
         auto *content = window->contentItem();
         settingsOverlay->setParent(content);
         settingsOverlay->setParentItem(content);
-        settingsOverlay->setZ(101);
+        // Stacking value from the same order as the focus rank (was z=101).
+        settingsOverlay->setZ(classicOverlayZ(QStringLiteral("settings")));
         const auto syncSettingsGeometry = [settingsOverlay, content]() {
             settingsOverlay->setWidth(content->width());
             settingsOverlay->setHeight(content->height());
@@ -2891,16 +3967,43 @@ int main(int argc, char *argv[]) {
                          settingsOverlay, syncSettingsGeometry);
         QObject::connect(content, &QQuickItem::heightChanged,
                          settingsOverlay, syncSettingsGeometry);
+        // Ctrl+Alt+S. An action shortcut is only dispatched when the action is
+        // in a widget action list, and a Qt Quick window has none: neither
+        // QWindow nor QQuickWindow exposes addAction, which is exactly why the
+        // old `new QAction(window)` never fired. The QAction stays the single
+        // registration point for the sequence and the handler, and one
+        // window-scoped keyboard shortcut on `window` is the dispatcher. Both
+        // keep Qt::WindowShortcut: the key works anywhere in this window and
+        // nowhere else — no application-wide, session-wide or global grab is
+        // installed.
         settingsOpener = new QAction(window);
-        settingsOpener->setShortcutContext(Qt::ApplicationShortcut);
         settingsOpener->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
+        settingsOpener->setShortcutContext(Qt::WindowShortcut);
         QObject::connect(settingsOpener, &QAction::triggered,
                          settingsOverlay, [settingsOverlay]() {
-            QMetaObject::invokeMethod(settingsOverlay, "togglePanel",
+            QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                       Qt::DirectConnection);
         });
+        settingsShortcut = new QShortcut(settingsOpener->shortcut(), window);
+        settingsShortcut->setContext(Qt::WindowShortcut);
+        QObject::connect(settingsShortcut, SIGNAL(activated()),
+                         settingsOpener, SLOT(trigger()));
         qInfo() << "CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, "
                    "one contract-backed preference, no approved visual changes";
+    }
+
+    // One ordering for stacking, focus and Escape. The launcher and the
+    // notification centre are declared by Main.qml, so their QML z values are
+    // creation-order defaults only: the shipped shell always overwrites both
+    // items (and the two host-registered overlays above) from this table.
+    {
+        QString orderReason;
+        if (!applyClassicOverlayOrder(window, &orderReason)) {
+            qCritical().noquote() << "CLASSIC_OVERLAY_ORDER_FAIL:"
+                                  << orderReason;
+            return 1;
+        }
+        qInfo() << "CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank";
     }
 
     if (enableSystemApps) {
@@ -2985,6 +4088,11 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *intentBridge = new IntentDockBridge(
             systemLauncher, activationState, intentStatusOverlay, &app);
+        // Terminal has its own backend and its own disclosure. The card is
+        // created on first use, so startup composition is untouched.
+        DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
+        auto *terminalDockBridge = new TerminalDockLaunchBridge(
+            systemLauncher, terminalBackend, &dockDisclosure, &app);
         auto *remainingStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         static const QStringList remainingDockNames = {
@@ -2993,6 +4101,14 @@ int main(int argc, char *argv[]) {
         };
         for (const QString &name : remainingDockNames) {
             if (auto *tile = findDockTile(window->contentItem(), name)) {
+                if (name == QStringLiteral("Terminal")) {
+                    // Never the launcher footer: a terminal that cannot start
+                    // says so on the dock status line instead.
+                    QObject::connect(tile, SIGNAL(activated(QString)),
+                                     terminalDockBridge, SLOT(activate(QString)));
+                    qInfo() << "CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED";
+                    continue;
+                }
                 auto *bridge = new RemainingDockLaunchBridge(
                     systemLauncher, remainingStatusOverlay, name, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
@@ -3005,6 +4121,16 @@ int main(int argc, char *argv[]) {
         };
         for (const QString &name : gatedDockNames) {
             if (auto *tile = findDockTile(window->contentItem(), name)) {
+                if (name == QStringLiteral("Settings")) {
+                    // Settings is the in-process panel, not a GIO app: the
+                    // intent gate would answer REJECT here every time.
+                    auto *settingsBridge = new SettingsDockLaunchBridge(
+                        settingsOverlay, &app);
+                    QObject::connect(tile, SIGNAL(activated(QString)),
+                                     settingsBridge, SLOT(activate(QString)));
+                    qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
+                    continue;
+                }
                 QObject::connect(tile, SIGNAL(activated(QString)),
                                  intentBridge, SLOT(activate(QString)));
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
@@ -3169,6 +4295,14 @@ int main(int argc, char *argv[]) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: controller not wired";
             return 1;
         }
+        // The read-only probe is the second injected adapter; it is wired even
+        // when the platform has no /proc or /sys to report.
+        QObject *probeWired =
+            quickControlsOverlay->property("hostStatus").value<QObject *>();
+        if (probeWired != &hostStatusBackend) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: status probe not wired";
+            return 1;
+        }
         QVariantMap facts;
         facts.insert(QStringLiteral("network_connected"), true);
         facts.insert(QStringLiteral("audio_muted"), false);
@@ -3203,7 +4337,19 @@ int main(int argc, char *argv[]) {
             QStringLiteral("Connected"),
             QStringLiteral("Sound on · Volume 42%"),
             QStringLiteral("On battery · Brightness 68%"),
-            QStringLiteral("Unknown — no host status"),
+            // Session has no delivered host observation in this fixture. On a
+            // host with a session environment the read-only probe supplies the
+            // running-session fact instead, which is equally bounded; both
+            // honest outcomes are accepted and nothing else is.
+            QStringLiteral("Unavailable — privileged host changes are not performed"),
+        };
+        const auto rowMatches = [&expected](int index, const QString &text) {
+            if (index != 3)
+                return text == expected.at(index);
+            return text == expected.at(3)
+                    || text.startsWith(QStringLiteral("Active"))
+                    || text.startsWith(QStringLiteral("Locked"))
+                    || text.startsWith(QStringLiteral("Suspended"));
         };
         if (statuses.size() != expected.size() || disclosures.size() != 4
                 || controlButtons.size() != 4) {
@@ -3211,9 +4357,10 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         for (int i = 0; i < expected.size(); ++i) {
-            if (statuses.at(i)->property("text").toString() != expected.at(i)) {
+            const QString text = statuses.at(i)->property("text").toString();
+            if (!rowMatches(i, text)) {
                 qCritical().noquote() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: row"
-                                      << i << statuses.at(i)->property("text").toString();
+                                      << i << text;
                 return 1;
             }
         }
@@ -3244,7 +4391,8 @@ int main(int argc, char *argv[]) {
         }
         QCoreApplication::processEvents();
         for (int i = 0; i < expected.size(); ++i) {
-            if (statuses.at(i)->property("text").toString() != expected.at(i)) {
+            const QString text = statuses.at(i)->property("text").toString();
+            if (!rowMatches(i, text)) {
                 qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated view";
                 return 1;
             }
@@ -3315,6 +4463,37 @@ int main(int argc, char *argv[]) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: expected eight setting rows";
             return 1;
         }
+        // The dead-shortcut defect: the QAction existed but nothing dispatched
+        // it. Prove the window-scoped dispatcher is registered on this window,
+        // and that activating it (the real Ctrl+Alt+S path) opens the panel.
+        if (!settingsShortcut
+                || settingsShortcut->parent() != window
+                || settingsShortcut->context() != Qt::WindowShortcut
+                || settingsOpener->shortcutContext() != Qt::WindowShortcut
+                || settingsOpener->shortcut() != QKeySequence(QStringLiteral("Ctrl+Alt+S"))) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: Ctrl+Alt+S not registered on the window";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(settingsShortcut, "activated",
+                                       Qt::DirectConnection)) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: shortcut dispatcher not invokable";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        if (!settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: shortcut did not open panel";
+            return 1;
+        }
+        qInfo() << "SETTINGS_SHORTCUT_FIXTURE_PASS: window-scoped Ctrl+Alt+S opens the panel";
+        // Close it again so the direct-trigger check below proves the action
+        // path independently of the shortcut.
+        if (!QMetaObject::invokeMethod(settingsOverlay, "closePanel",
+                                       Qt::DirectConnection)) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel cannot close";
+            return 1;
+        }
+        QCoreApplication::processEvents();
         if (!QMetaObject::invokeMethod(settingsOpener, "triggered",
                                        Qt::DirectConnection)) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: opener not invokable";
@@ -3397,6 +4576,33 @@ int main(int argc, char *argv[]) {
         qInfo() << "SELF_TEST_PASS: Classic settings panel fail closed in compiled shell";
         qInfo() << "SETTINGS_FIXTURE_PASS: one persisted preference, seven disclosed,"
                    " approved visuals unchanged";
+        // Dock intent: the tile must open the same panel directly, and it must
+        // never use the application launcher as an error surface.
+        auto *settingsTile = findDockTile(window->contentItem(),
+                                          QStringLiteral("Settings"));
+        auto *launcherOverlay = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
+        if (!settingsTile || !launcherOverlay) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: Settings tile or launcher missing";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(settingsTile, "activated",
+                                       Qt::DirectConnection,
+                                       Q_ARG(QString, QStringLiteral("Settings")))) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock activation not invokable";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        if (!settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings intent did not open panel";
+            return 1;
+        }
+        if (launcherOverlay->property("opened").toBool()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings used the launcher";
+            return 1;
+        }
+        qInfo() << "SETTINGS_DOCK_FIXTURE_PASS: dock Settings intent opens the panel";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (launcherFixture) {
@@ -3660,11 +4866,14 @@ int main(int argc, char *argv[]) {
                                             QStringLiteral("Photos"),
                                             photosDockStatusFixture))
             return 1;
-        if ((terminalDockStatusFixture || terminalDockLaunchFixture)
-                && !runRemainingDockFixture(window, systemLauncher,
-                                            QStringLiteral("Terminal"),
-                                            terminalDockStatusFixture))
-            return 1;
+        if (terminalDockStatusFixture || terminalDockLaunchFixture) {
+            if (!runTerminalDockFixture(window, systemLauncher, terminalBackend,
+                                        &dockDisclosure,
+                                        terminalDockStatusFixture))
+                return 1;
+            QTimer::singleShot(0, QCoreApplication::instance(),
+                               &QCoreApplication::quit);
+        }
     }
     const int sizeIndex = args.indexOf(QStringLiteral("--self-test-size"));
     if (sizeIndex >= 0) {

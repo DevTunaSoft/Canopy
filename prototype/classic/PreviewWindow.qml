@@ -51,6 +51,31 @@ Rectangle {
                 && canopySystemLauncher.canLaunch(fileManagerDockName) === true
     }
 
+    // Second, narrower host-side probe for a real backend. The GIO bridge above
+    // stays authoritative whenever it resolves a desktop entry; this covers the
+    // sessions where it does not (Plasma 6 ships Dolphin, which the bridge's
+    // fixed desktop-entry allowlist never named, so the footer claimed "File
+    // manager unavailable" next to a working file manager). The probe is
+    // ordered, starts no process, and takes no argument from QML.
+    readonly property bool fileManagerProbeReady: {
+        return typeof canopyFileManagerBackend !== "undefined"
+                && canopyFileManagerBackend !== null
+                && typeof canopyFileManagerBackend.available === "function"
+                && typeof canopyFileManagerBackend.open === "function"
+                && typeof canopyFileManagerBackend.reason === "function"
+                && typeof canopyFileManagerBackend.backendLabel === "function"
+    }
+    readonly property bool fileManagerBackendAvailable:
+        preview.fileManagerProbeReady && canopyFileManagerBackend.available() === true
+    readonly property string fileManagerBackendLabel:
+        preview.fileManagerBackendAvailable ? canopyFileManagerBackend.backendLabel() : ""
+    // Names exactly what was probed, for assistive tech and support logs. The
+    // rendered footer text keeps its width budget, so this detail is not drawn.
+    readonly property string fileManagerUnavailableReason:
+        preview.fileManagerProbeReady
+            ? canopyFileManagerBackend.reason()
+            : "No file manager probe is registered by the host"
+
     FileModel { id: fileModel }
 
     onSearchQueryChanged: fileModel.setSearch(searchQuery)
@@ -109,9 +134,11 @@ Rectangle {
 
     // Fail-closed native launch. The only accepted argument is the fixed
     // dock label owned by FileModel; everything else is refused before the
-    // bridge is touched, so no path or command can reach the launcher.
+    // bridge is touched, so no path or command can reach the launcher. The
+    // affordance is enabled only when a real backend was actually found.
     function canOpenInFileManager() {
         return preview.fileManagerBridgeReady === true
+                || preview.fileManagerBackendAvailable === true
     }
 
     function openInFileManager(dockName) {
@@ -125,12 +152,22 @@ Rectangle {
             fileManagerStatus = "File manager not opened — bridge unavailable"
             return false
         }
-        // Existing host GIO bridge only: exact dock label, no argv or shell.
-        if (canopySystemLauncher.launch(dockName)) {
-            fileManagerStatus = "Opened system file manager"
+        if (preview.fileManagerBridgeReady) {
+            // Existing host GIO bridge only: exact dock label, no argv or shell.
+            if (canopySystemLauncher.launch(dockName)) {
+                fileManagerStatus = "Opened system file manager"
+                return true
+            }
+            // A refused launch is never reported as a success.
+            fileManagerStatus = "File manager could not be launched"
+            return false
+        }
+        // Resolved backend binary: the probe chose the program, the node passes
+        // no argument at all, and a refused spawn is never reported as success.
+        if (canopyFileManagerBackend.open() === true) {
+            fileManagerStatus = "Opened " + preview.fileManagerBackendLabel
             return true
         }
-        // A refused launch is never reported as a success.
         fileManagerStatus = "File manager could not be launched"
         return false
     }
@@ -558,11 +595,16 @@ Rectangle {
                             font.pixelSize: 12
                             elide: Text.ElideRight
                             width: Math.min(360, fileList.width - 120)
+                            Accessible.name: name
+                            Accessible.description: isDir ? "Folder name" : "File name"
                         }
                         Label {
                             text: isDir ? "" : size + " B"
                             color: "#8292a3"
                             font.pixelSize: 10
+                            Accessible.ignored: isDir
+                            Accessible.name: isDir ? "" : size + " B"
+                            Accessible.description: "File size in bytes"
                         }
                     }
                     MouseArea {
@@ -669,6 +711,10 @@ Rectangle {
                 font.pixelSize: 9
                 elide: Text.ElideRight
                 Accessible.name: fileManagerStatusLabel.text
+                // Names exactly what the ordered probe checked when no backend
+                // exists; the drawn text keeps its small-window width budget.
+                Accessible.description: preview.canOpenInFileManager()
+                    ? "" : preview.fileManagerUnavailableReason
                 Accessible.role: Accessible.AlertMessage
                 Accessible.ignored: fileManagerStatusLabel.text === ""
                 // A11Y-ANNOUNCE-BEGIN

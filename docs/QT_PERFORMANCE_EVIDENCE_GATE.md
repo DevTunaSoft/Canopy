@@ -9,9 +9,9 @@ desktop process cannot be silently included or excluded.
 ## Existing evidence is deliberately insufficient
 
 The compiled-Qt preview's `tools/measure_qt.py` in Classic draft #100
-produces schema 1, `kind=short-headless-baseline-not-mint-acceptance`
+produces schema 1, `kind=short-headless-baseline-not-desktop-acceptance`
 with approximately five seconds of Ubuntu/Xvfb process measurements.
-It does not report reference hardware, actual Linux Mint, sustained idle
+It does not report reference hardware, actual KDE Plasma 6/KWin, sustained idle
 CPU samples or reproducible guest provenance. **Do not turn its green
 informational report into a 5-minute acceptance claim.**
 
@@ -22,12 +22,12 @@ python3 -m tools.qa.perf_evidence_gate /absolute/path/to/qt-resource-baseline.js
 
 ## Future full-length evidence schema (schema 2)
 
-An independently developed Linux Mint guest sampler can emit:
+An independently developed KDE Plasma 6/KWin guest sampler can emit:
 
 ```json
 {
   "schema": 2, "kind": "five-minute-idle-linux-qt",
-  "environment": "linuxmint",
+  "environment": "legacy-linux-desktop",
   "measurement_method": "proc-smaps-rollup-and-stat",
   "source_sha": "<40-lowercase-hex>", "binary_sha256": "<64-lowercase-hex>",
   "backend": "software", "duration_seconds": 305,
@@ -54,14 +54,14 @@ and elapsed seconds rather than trusting a claimed percentage. It rejects
 less than 300 seconds or 60 samples; it uses peak PSS, not the final
 sample, to check the 200 MiB target. A PASS means **only that submitted
 self-reported numeric metrics meet the thresholds**. It explicitly sets
-`release_approved=false`, `linux_mint_guest_proven=false` and
+`release_approved=false`, `legacy_guest_proven=false` and
 `visual_approval=false`. This JSON alone cannot attest the host environment,
 that the process stayed idle, or that the sampler wasn't manipulated.
 
 Exit code: 0 for numeric-only PASS, 1 for FAIL/invalid, 2 for
 INSUFFICIENT_EVIDENCE. No agent should merge a user-facing desktop or claim
-Mint compatibility on this output alone. For production resource acceptance,
-pair with independently collected Mint VM details, source/binary hashes,
+KDE Plasma 6/KWin compatibility on this output alone. For production resource acceptance,
+pair with independently collected KDE Plasma 6/KWin VM details, source/binary hashes,
 captured command, sampling log, compositor exclusions, memory growth tests
 and a human review of the complete five-minute benchmark protocol.
 

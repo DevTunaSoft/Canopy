@@ -33,12 +33,29 @@ MERGED_SHA256 = {
     "canopy_features/quick_controls/native_display_contract.py":
         "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
     "prototype/classic/main.cpp":
+        # Pin refreshed for disjoint Files backend wiring: one context property
+        # is registered next to canopySystemLauncher. No display-response or
+        # geometry behavior changed.
         # CLI validation guard added in a disjoint nonvisual change; no
         # display-response, QML or approved-art behavior changed.
         # Test-only pin sync for the disjoint native host-event wiring: main.cpp
         # gains an opt-in include/object/flags; no display, QML or art bytes
         # changed in this PR.
-        "15102edd259a8799f6a86a013cc6c3b80e3eff7c1a4c56f91c4a3cc95cd3fe9e",
+        # Single-instance guard (#825): main.cpp declares the lock before the
+        # QML engine; no display, QML, dock geometry or art bytes changed.
+        # Settings/Terminal reachability (D3/D4): the action gains a
+        # window-scoped dispatcher, the dock Settings intent opens the local
+        # panel, and the Terminal intent goes to TerminalBackend. No display,
+        # geometry, QML or approved-art byte changed and no new window is
+        # created, so the display-response behavior is untouched.
+        # Single overlay order: stacking z and the injected focus rank both
+        # come from classicOverlayOrder() in main.cpp. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        # Refreshed by the integrator for one context property, registered
+        # after canopyNotificationSource and before the launcher catalog, so
+        # the dock reads an explicitly absent badge view rather than nothing.
+        # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
+        "d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

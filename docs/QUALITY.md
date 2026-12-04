@@ -1,64 +1,153 @@
-# Quality gates and performance measurement
+# Quality gates: what each one proves
 
-**All budgets are initial targets, not verified results.** Revise only with reproducible benchmark evidence.
+Fourteen gates can fail a Canopy change. Three are required contexts on a pull
+request: `foundation`, `qt-evidence` and `fake-gio-launch-fixture`. The rest run
+on a path filter, locally, in the acceptance harness, or not yet on the trunk.
+A gate is listed only where its command exists in this tree; the one exception
+is marked.
 
-## Targets
-Follow [MASTER_OWNER_DIRECTIVE.md](MASTER_OWNER_DIRECTIVE.md). Aspirational incremental PSS <100 MiB and idle CPU <0.1% of one core; engineering limits below remain. Include in-process Plasma host deltas, helper processes and full-system metrics. Target 24-hour soak and 100 round-trip Shell Pack switches when applicable; zero duplicate compositors and unnecessary continuous services. These are targets, not evidence.
-- No continuously busy shell loop when idle; favor signal-driven behavior.
-- No mandatory always-on blur, live wallpaper, or constant animation.
-- Keep incremental shell idle memory small; initial engineering target <= 200 MiB proportional set size for shell-owned processes on the reference machine, excluding compositor and existing system services. Report exclusions clearly.
-- Target <= 1% average shell-owned CPU over a five-minute idle measurement on the reference machine, with measurement conditions stated.
-- Aim for smooth 60 Hz interactions on reference hardware; measure frame time distribution and dropped frames rather than declaring smoothness by inspection.
-- Test cold/warm launch and memory growth after repeated app opening, theme switching, and monitor changes.
+## Gate map
 
-## Required matrix
-- Native Plasma 6 reference guest and selected supported base, Wayland and X11 where applicable; Linux Mint remains the legacy comparison baseline.
-- Low-end integrated graphics and a representative modern system.
-- 1080p and HiDPI, single and multi-monitor, light and dark.
-- Keyboard-only navigation, screen reader where supported, high contrast, reduced motion.
-- Session restart, service failure, lock/unlock, suspend/resume, unplugged display, and unexpected exit.
+| Gate | What it runs | Failing means | Passing does not prove |
+|---|---|---|---|
+| Foundation | `foundation.yml`: `python tools/check_foundation.py`; `python tools/check_foss_evidence.py`; `python -m unittest discover -s tests -p 'test_foss_evidence.py'`; `python tools/protected_asset_guard.py verify --root .` and `selftest`; `python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py'`; `python -m unittest discover -s tests -v` | a required file is missing or empty, a local Markdown link is broken, the tagline is gone, license or SBOM evidence drifted, an asset pin moved, or any Python test failed | Qt compiles, the app runs, a guest exists, a pixel is correct, or owner approval |
+| Classic Qt build | `classic-qt.yml`: `cmake -S prototype/classic -B build/classic -G Ninja`; `cmake --build build/classic --parallel 2`; `tools/ci/run_qt_tests.sh --no-configure --no-build --build-dir build/classic --require-toolchain` | configure, compile, a missing Qt6Test component, a stale test binary, an unregistered ctest name, a skipped ctest, or a failing test | the binary renders correctly, a real desktop session exists, or a click does anything |
+| Qt test execution | `tools/ci/run_qt_tests.sh`: `ctest -V -R '^(canopy-safe-uri-open-test\|canopy_single_instance_guard)$'` with JUnit parsing; then the SafeUriOpen behaviour matrix with zero skips | a registered test did not run, was skipped, failed, produced no JUnit, or the matrix skipped because the toolchain was absent | real GIO, a Plasma session, application launch, or visual behaviour |
+| Classic Qt runtime evidence | `classic-qt.yml`: export and validate the v3 five-icon pack; run the real-GIO launcher fixtures and require their marker files; `tools/qt_smoke.py`; three `--self-test-screenshot` captures at 1920x1080, 1200x750 and 760x500 checked by `tools/check_screenshot.py`; frozen-icon identity diff; `tools/measure_qt.py ... --seconds 300` | the pack falls back or mismatches, a launcher marker is absent, no window appears, a screenshot has the wrong size, the frozen pixels moved, or the idle sample fails | a Mint or Plasma desktop, a human-visible click, owner visual approval, real PSS, GPU use, or wakeups; this is Xvfb and a software renderer |
+| Fake-GIO launch fixture | `classic-launch-fixture.yml`: `tools/qa/fake_gio_launch_fixture/run_fixture.sh`, then `tools/qa/fake_gio_evidence_gate.py`; 11 cases plus the no-GIO fallback, six mappings, four refusals, and production source SHA-256 checks | a mapping or refusal changed, a case did not pass, the no-GIO build launched, or the tested production source is not the pinned source | real GLib or GIO, an installed application, an actual launch, a desktop, visual output, or screen-reader output. The workflow labels the evidence SYNTHETIC |
+| Rust workflow | `.github/workflows/rust.yml`: pinned `rust-toolchain.toml` channel, `cargo tree --workspace --locked`, `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked --all-targets`, `cargo test --locked --doc` | the compiler differs from the pin, a third-party dependency appears, formatting or a lint fails, or a test fails | Python, Qt, desktop or Shell Pack behaviour. It runs only when `rust/**` or the workflow changes, so a docs or Python PR gets no Rust result |
+| Protected asset guard | `tools/protected_asset_guard.py verify --root .` and `selftest`: 12 literal SHA-256 and byte-count pins for two wallpapers, eight icon masters, `DockTile.qml` and `Theme.qml`; rejects symlinks, missing files, wrong bytes and unexpected members | any pinned byte, byte count, file type or directory member differs | that the artwork is approved, original, correctly licensed, or visually good. It proves only that the bytes equal the pin |
+| Visual projection pins | `tests/test_classic_status_a11y.py`: `BASE_VISUAL_PROJECTION_SHA256` hashes five QML files after removing every `Accessible.*` line and the A11Y-ANNOUNCE block | a line outside the accessibility projection changed in one of those five files | that accessibility works, that a screen reader announces, or that a real render matches. An accessibility-only edit is deliberately invisible to this pin |
+| Rendered-half pins | `tests/test_nd041_native_settings_controls_wiring.py`: `RENDERED_VISUAL_SHA256` hashes `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF at base `7535c0e9` | any byte in the rendered half of either panel changed | runtime behaviour, a click, or the code above the boundary. The pin says the rendered half is byte-identical, not that it is correct |
+| Blob pins | `tests/test_classic_qt_source.py` and `tests/test_classic_dock_frozen.py`: `git show HEAD:<path>` then git blob SHA-1 for the approved manifest, eight approved PNGs, three wallpaper copies and `DockTile.qml`; also a dock FNV-1a hash | a committed blob changed or is missing, or the dock block changed | that the working tree matches HEAD, that replacement art is approved, or that the app renders. An uncommitted local edit still passes because the gate reads `HEAD:` |
+| Acceptance harness manifest | `tools/qa/capture_classic_acceptance.sh` drives a reachable guest over SSH and writes eight named states plus `manifest.json`; `tests/test_c100_acceptance_script_contract.py` checks `bash -n`, required flags, triggers and manifest keys | the script contract drifted, a required flag lost its fail-closed check, or a state trigger disappeared | that a capture ran, that the guest was reachable, that the frames show the named states, or that any image is the right image. No CI job runs the capture |
+| canopy-evidence verifier | Not on the trunk. PR #868 adds `rust/canopy-evidence`; on that branch `cargo test --locked -p canopy-evidence` exercises strict JSON, the closed manifest schema, state counts, complete-PNG checks, path containment and refusal of approval claims | on that branch, a verifier test fails. On this trunk it cannot fail because it is absent | that any real manifest was verified. It is a library with no CI step that consumes a capture; today's writer records no image digest, so a valid PNG swapped for another valid PNG passes, and metadata such as triggers and window lists is unbound |
+| Shell Pack metadata and trust checks | `tools/check_shell_pack.py` plus `tests/test_check_shell_pack.py` and `tests/test_c100_shellpack_loader.py`; the loader's `prepare`, `apply`, `verify` and `rollback` decisions | the manifest shape is wrong, a path escapes, a symlink appears, a digest or mode mismatches, an untrusted QML file is executable, or a rollback would delete unowned or modified content | that a pack is trusted, signed, installable or runnable. `trust` is a declaration, not proof; the checker never executes pack code and no signature is verified |
+| Classic user menu | `classic-user-menu.yml`: `tests/test_classic_preview_menu.py` plus `tools/register_classic_preview.py install`, `status`, `uninstall` in a disposable XDG home, `desktop-file-validate`, and a modified-file refusal | registration, validation, reversibility or the modified-file guard fails | that the application starts or that a menu entry appears in a real desktop. It is pull-request-only and path-filtered, and it executes no application |
 
-## Validation evidence
-Record commit SHA, hardware, distro/kernel, graphics driver, compositor, commands, duration, before/after metrics, screenshots, and PASS/FAIL/BLOCKED/NOT RUN. Never report a target as a measurement.
+## The visual regression gate: what its thresholds miss
 
-## PR acceptance
-Unit and integration tests green, no unexplained performance regression, original asset licensing checked, docs current, and user-visible visuals reviewed. Keep a PR draft only until exact-SHA evidence and independent review exist; then promote eligible routine engineering work and authorized bounded GUI refinements within the current integration cycle.
+`tools/qa/visual_regression.py` compares a capture with an approved baseline by
+reducing both to a 64-column grid of mean luminance and mean alpha; rows follow
+the aspect ratio, so a 1920x1080 frame gives 64x36 (2304 cells) and a square
+64x64 frame gives 64x64 (4096 cells). It is not one of the fourteen gates above:
+no workflow or acceptance script runs it, so it fails nothing unless someone
+runs it by hand. Its decoder and comparison do run under Foundation through
+`tests/test_c100_visual_regression_gate.py`.
 
-## Draft PR lifecycle and integration authority (issue #132)
-- A draft PR is a temporary working state, not a permanent holding area. Once its exact head SHA has passed every applicable check and its dependencies/conflicts are verified, promote it to ready-for-review.
-- Green CI alone is never authorization to merge. Before any integration, verify: exact SHA tested equals SHA merged; all required checks passed; no unresolved dependencies or conflicts; regression/integration/security/performance checks completed; no protected visual change without owner approval; correct target branch and sequence; all requirements applicable to the target and scope satisfied. Final release requirements apply to public releases, not routine independently verified development integration. Follow the owner-approved trunk transition gates in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md).
-- Independently verified engineering changes and authorized bounded GUI refinements may be integrated incrementally through the respective integration branch during migration and protected main after the Plasma baseline gates pass, with regression tests after each step. Preserve history; never force-push shared branches or bypass protections.
-- Post-merge regression is mandatory **after** the merge; it is not a pre-merge gate. Keep pre-merge verification intact and do not create a circular rule requiring a post-merge result before an eligible merge.
-- Maximum eight subagents plus Hermes, not a quota; throttle lower when necessary. Finish already active assignments without new launches above cap. Use isolated worktrees, explicit ownership and independent review; serialize expensive VM/build jobs as needed.
-- Named owner holds on #279, #151 and #278 remain binding; general integration authorization does not waive them.
-- Legacy standalone Qt release holds remain binding. Native Plasma baseline transition requires actual guest acceptance and applicable owner visual approval under the ADR. Main is a development trunk after transition; public releases require separate explicit owner authorization and all release gates.
-- Do not stop independent engineering work because another task is awaiting approval.
+### What each threshold measures
 
-## LacOS immutable release gates (planned)
-Apply [LACOS_IMMUTABLE_ARCHITECTURE.md](LACOS_IMMUTABLE_ARCHITECTURE.md). Verify mount flags and core integrity before/after APT, Pacman, DNF/RPM, Flatpak and rootless Podman installation/update/remove, including malicious or malformed inputs and interrupted operations. Demonstrate signed atomic deployment, known-good boot rollback, persistence and compatibility of user/configuration state, power-loss/disk-full/failed-boot recovery, supported upstream security rebuilds, provenance and patch latency, and independent application/container updates. Test on actual hardware and isolated guests; do not confuse Distrobox integration with a sandbox or snapshots with backups. Benchmark full-system and per-app RAM, CPU, GPU, wakeups, startup, storage and image/container overhead; include inactive Shell Pack and stopped-container checks. Do not require production LacOS gates for ordinary Canopy development. Preserve existing resource budgets and owner approval requirements.
+| Constant | Value | What it measures |
+|---|---|---|
+| `CELL_DELTA` | 6.0 | Classifies a cell as changed when its mean luminance or alpha moves more than 6 units on a 0..255 scale. It fails nothing on its own; it feeds the ratio |
+| `MAX_MEAN_DELTA` | 1.0 | The mean absolute delta across all cells. A uniform one-unit drift over the whole grid passes exactly at the limit, because the test is greater-than; two units fail |
+| `MAX_CHANGED_RATIO` | 0.004 | The fraction of cells allowed to change. Of 2304 cells, nine pass (0.003906) and ten fail (0.004340) |
+| `HARD_CELL_DELTA` | 32.0 | Any single cell above 32 units fails, however few cells changed |
 
-## Upstream continuity and recovery
-Verify supported upstream OS/application updates and major upgrades while LacOS infrastructure is unavailable; stock Plasma fallback, personal-data backup/restore and recovery media, signature failure, extension ABI/layer conflicts and core integrity. Test simulated twelve-month inactivity without promising support after upstream EOL. Routine upstream security fixes must not wait for owner release approval. Maintain public source/license provenance, SBOM and dependency compatibility checks; restrict container host access and test permissions. See master directive.
+### The measured gap
 
-## Additional Shell Pack release checks (planned)
+The fixture pairs are the generated PNGs in PR #909
+(`tests/fixtures/visual_gate/`, which is not on this trunk); the numbers are
+those pairs measured against the three thresholds above.
 
-Each new desktop experience needs version/capability compatibility,
-independent user visual approval, original or licensed assets, keyboard
-and screen-reader evidence, real Qt or applicable UI-engine screenshots
-and measured resource overhead versus the existing Classic reference.
+| Fixture | Frame | Mean delta | Changed cells | Ratio | Max cell delta | Pixels > 8 units | Result |
+|---|---|---|---|---|---|---|---|
+| 2x240 px line | 1920x1080 | 0.056 | 8 of 2304 | 0.003472 | 16 | 480 | passes all three |
+| 100x60 px block | 320x180 | 24.479 | 240 of 2304 | 0.104167 | 235 | 6000 | fails all three |
+| alpha-only 16x16, 255 to 128 | 64x64 | 7.938 | 256 of 4096 | 0.0625 | 127 | 256 | fails all three |
 
-Once switching exists, require repeated A→B→A transitions, app/window state
-preservation, failed-switch rollback, session recovery, memory cleanup
-and proof that inactive packs do not run independent desktop services.
-Metadata validation is not runtime, sandbox or security verification.
-See [Shell Pack architecture](SHELL_PACK_ARCHITECTURE.md).
+The line is the defect that started this: a two-pixel-wide popup edge 240 pixels
+tall. Every one of the 480 pixels it changes differs by more than 8 units, and
+the frame still passes. The mean delta is 128/2304 = 0.055556 against 1.0 and the
+worst cell is 16 against 32, so those two rules are nowhere near firing. Only
+the cell count is close: eight cells changed, where nine would still pass and
+ten would fail. `Comparison` rounds `mean_delta` to three decimals, which is why
+the gate prints 0.056 while the exact value is 0.055556.
 
-## Multi-angle reliability review (initial 99 gates)
+**A small block is caught at one frame size and missed at another.** The
+100x60 block above measures 24.479 mean and 0.104167 changed ratio on a 320x180
+frame, but the acceptance frame is 1920x1080: the same block there measures
+0.738 mean and 0.003472 ratio, both under their thresholds, so only
+`HARD_CELL_DELTA` would fire. Area thresholds are frame-size dependent, and a
+fixture that fails on a quarter-screen frame does not prove the same defect
+fails on the frame we ship. `fails all three` in the table above describes the
+fixture as committed, not the defect on an acceptance frame.
 
-Use the [99-angle reliability matrix](RELIABILITY_99_GATE_AUDIT.md) for
-cross-functional acceptance. It identifies real Linux Mint/compositor work,
-power-failure recovery, QML trust boundaries, app lifecycle management,
-optical visual signoff, accessibility, 5-minute resources, and packaging
-as separate test gates. The matrix is intentionally not a percent-complete
-score: most P0 user-facing requirements are still unverified or unbuilt.
-Don't turn a single green workflow into a release claim.
+**A thin feature is missed by a cell-ratio rule by construction.** A cell
+averages 900 pixels (30x30 on a 1080p frame), so a two-pixel-wide line can only
+move the cells in the rows it crosses, and the number of cells it changes scales
+with its height rather than with how much of the frame it spoils.
+
+### The rule that catches it, proposed and not merged
+
+PR #909 proposes `min_changed_pixels = 24` in `tools/qa/visual_gate.py`: a
+comparison fails when at least 24 pixels differ from the baseline by more than 8
+units on any channel or on alpha (`pixel_delta = 8.0`). The line (480 pixels),
+the block (6000) and the alpha block (256) all fail it, while a single
+antialiased pixel counts as one changed pixel and still passes, so the rule
+costs the antialiasing tolerance nothing.
+
+That rule is proposed and is not a merged default. `tools/qa/visual_regression.py`
+has no pixel-count rule at all, so the gate on this trunk still passes the
+two-pixel line. Nothing here says the trunk catches this defect.
+
+### What is still not caught
+
+- A 2-pixel change confined to one cell of a uniform background is still missed
+  by a ratio rule: it changes one cell of 2304, and 1/2304 is far below 0.004.
+  It also stays under `min_changed_pixels`, because two pixels are fewer than
+  24, so that rule narrows the gap rather than closing it.
+- The gate measures pixels, not meaning. It can say two frames differ; it cannot
+  say which of them is the state the run claimed to capture.
+- A passing gate does not mean the frame showed the claimed state. It means this
+  capture is close to a baseline a human approved, and nothing about what the
+  frame is a picture of.
+
+### On 0.004
+
+I am not proposing a different `MAX_CHANGED_RATIO`, and I do not think one would
+fix this. Eight cells changed where nine still pass and ten fail, so area alone
+would have to fall below 8/2304 = 0.003472 to catch this fixture — and a
+one-pixel line changes fewer cells again, so the next value would miss that
+instead. The gap is structural, which is why the answer is a second, named rule
+and not a tighter ratio. If someone does want to re-tune a merged constant, that
+belongs in a pull request carrying fixtures and negative controls for the new
+value; it should not be settled by an edit to this page.
+
+## The discipline that keeps biting
+
+1. A green check is not approval. Only `foundation`, `qt-evidence` and
+   `fake-gio-launch-fixture` are required contexts, and green at a SHA says
+   those checks ran there. It does not say the change should merge, that a
+   visual is approved, or that a release is authorised.
+2. A passing offscreen self-test is not evidence that a click works.
+   `--self-test-*` invokes the app's own code path under Xvfb; it does not
+   deliver a pointer event through the scene, and it cannot see a popup that
+   is painted at zero size.
+3. A pin moving is a decision, not a chore. Each pin records a reviewed visual
+   input, asset or count. Updating it to match your own diff turns the gate into
+   a rubber stamp. The PR body names the pin, its file, the old value, the new
+   value and the reason.
+
+The live example is the top-bar menus. On trunk `ef4c3b3`, all six buttons
+highlighted on a real click and painted nothing. PR #889 measured the cause: the
+popup was open at 2 px because `menuPopupSize()` skipped entries that stay
+`visible: false` until the popup is mapped. The offscreen self-test and the
+source contracts were green while the real click did nothing.
+
+## Claims and the gate that would catch them
+
+| A reader might claim | Gate that catches it |
+|---|---|
+| My edit changed no rendered pixel. | The visual projection and rendered-half pins, except for code above `visible: opened` in unscanned panels and lines removed by the accessibility projection |
+| I did not replace approved art. | The protected asset guard and the blob pins, for committed bytes |
+| The code compiles and its tests pass. | Foundation and `qt-evidence` |
+| The app launches the application a tile names. | None. Fake-GIO proves a shim, the CI GIO fixture proves one desktop file's `Exec` under Xvfb, and neither is a real installed application on Mint |
+| A real click opens a top-bar menu. | None. No gate synthesises a pointer click; PR #889 adds a click-path test but it is unmerged and evaluates a size rule in node |
+| The acceptance screenshots are from this commit and show the eight states. | None today. Contract tests only parse the script, the canopy-evidence verifier is unmerged and not wired to a capture, and no image digest is written |
+| The Shell Pack is trusted or signed. | None. The checker and loader enforce policy over a declared `trust`; no signature check, install or execution |
+| Idle memory and CPU meet the 200 MiB and 1% budgets. | None. `measure_qt.py` records a 300 second synthetic Xvfb proxy; nothing asserts either budget |
+| Every dependency licence is known. | None. `check_foss_evidence.py` checks required files and SBOM `UNKNOWN` markers, not a dependency inventory |
+| Status changes are announced to a screen reader. | None. The accessibility gate is static; no AT-SPI or screen reader runs |
+| The Rust verifier checked my manifest. | None on a docs or Python PR. `rust.yml` runs only for `rust/**` changes, and PR #868 is not merged |
+| These docs links resolve. | `tools/check_foundation.py` |

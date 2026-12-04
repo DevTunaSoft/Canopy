@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = ["canopy-contracts", "canopy-core", "canopy-evidence"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+repository = "https://github.com/DevTunaSoft/Canopy"
+
+[profile.release]
+overflow-checks = true

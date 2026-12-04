@@ -1,0 +1,52 @@
+UTC=2026-11-29T03:25:48Z
+PID=151263 WINDOW_ID_HEX=0x0340000e WINDOW_ID_DEC=54525966
+--- ps ---
+    PID    PPID     ELAPSED STAT   RSS CMD
+ 151263       1       00:24 Ssl  226476 /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+--- proc status ---
+Name:	canopy-classic-
+State:	S (sleeping)
+Pid:	151263
+PPid:	1
+VmSize:	 1253664 kB
+VmRSS:	  226476 kB
+Threads:	12
+--- xdpyinfo ---
+name of display:    :0
+  dimensions:    1920x1080 pixels (505x284 millimeters)
+  depth of root window:    24 planes
+--- wmctrl ---
+0x0340000e  0 151263 360  152  1200 750  canopy-plasma6 Canopy Classic — Technology Spike — Canopy Classic Spike
+--- xdotool getwindowgeometry ---
+WINDOW=54525966
+X=360
+Y=152
+WIDTH=1200
+HEIGHT=750
+SCREEN=0
+--- xprop ---
+WM_NAME(COMPOUND_TEXT) = "Canopy Classic — Technology Spike"
+WM_CLASS(STRING) = "canopy-classic-spike", "canopy-classic-spike"
+_NET_WM_PID(CARDINAL) = 151263
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED
+--- xwininfo ---
+xwininfo: Window id: 0x340000e "Canopy Classic — Technology Spike — Canopy Classic Spike"
+  Absolute upper-left X:  360
+  Absolute upper-left Y:  152
+  Width: 1200
+  Height: 750
+  Map State: IsViewable
+--- runtime log ---
+WINDOW_ACTIVATION_ADAPTER_LOADED
+CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only
+qt.qml.context: qrc:/Canopy/Classic/NotificationCenter.qml:255:13 Parameter "text" is not declared. Injection of parameters into signal handlers is deprecated. Use JavaScript functions with formal parameters instead.
+qt.qml.context: qrc:/Canopy/Classic/LauncherOverlay.qml:362:13 Parameter "text" is not declared. Injection of parameters into signal handlers is deprecated. Use JavaScript functions with formal parameters instead.
+qt.qml.context: qrc:/Canopy/Classic/PreviewWindow.qml:677:17 Parameter "text" is not declared. Injection of parameters into signal handlers is deprecated. Use JavaScript functions with formal parameters instead.
+CANOPY_CLASSIC_WINDOW_READY
+CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, no host control bridge, no visual asset changes
+CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, one contract-backed preference, no approved visual changes
+CANOPY_FILES_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Photos"
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Terminal"
+CANOPY_INTENT_DOCK_CONNECTED "Settings"

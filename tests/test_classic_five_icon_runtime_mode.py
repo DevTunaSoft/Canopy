@@ -214,9 +214,16 @@ class ClassicFiveIconRuntimeModeTests(unittest.TestCase):
         # in Foundation CI's shallow checkout.
         expected = {
             "verifyQuickControlsScene": 3,
-            "canopyQuickControlsOverlay": 1,
+            # 2 since the single overlay order: the scene table names the
+            # quick-controls item once, next to its QML object name.
+            "canopyQuickControlsOverlay": 2,
             "QUICK_CONTROLS_FIXTURE_PASS": 1,
-            "QShortcut": 4,
+            # 4 from PR #590's quick-controls shortcut, plus the one reviewed
+            # window-scoped Ctrl+Alt+S dispatcher (its declaration and its
+            # construction): a Qt Quick window has no addAction, so a QAction
+            # alone can never be dispatched (measured defect D3). No other
+            # count above changed.
+            "QShortcut": 6,
         }
         for marker, count in expected.items():
             with self.subTest(marker=marker):

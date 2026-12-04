@@ -88,7 +88,7 @@ is `ABSENT` (`sha256=null`) and is not cited as an on-disk artifact.
 
 All numbers above are `SYNTHETIC` pure-Python evidence. `NOT_RUN`: real audio,
 network and power host readings, compiled-shell status-file injection, Qt
-compilation, Linux Mint acceptance, idle PSS/CPU sampling, screen-reader
+compilation, KDE Plasma 6/KWin acceptance, idle PSS/CPU sampling, screen-reader
 output and owner visual sign-off. No full-suite claim is made here; only the
 commands above were executed.
 
@@ -103,7 +103,7 @@ Artifact SHA-256 (file bytes):
 
 - Measured: `SYNTHETIC` Python unit checks only. No sustained idle PSS/CPU
   sampling or timing win is claimed.
-- `NOT_RUN`: real-Mint idle PSS/CPU, compositor wakeups and screen-reader
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups and screen-reader
   output. Screen-reader behavior is unchanged: this module emits no UI,
   announcement or accessibility metadata; it only returns immutable values.
 - Bounded by construction: three immutable scalar records, at most eight
@@ -118,5 +118,5 @@ Artifact SHA-256 (file bytes):
   service is read, no file is written, no control is enabled or executed.
 - No real device/audio/network/VM value was probed or invented. All fixture
   values are explicitly supplied through the trusted-source contract.
-- No Linux Mint acceptance, screen-reader session, owner visual approval or
+- No KDE Plasma 6/KWin acceptance, screen-reader session, owner visual approval or
   merge authorization is claimed.

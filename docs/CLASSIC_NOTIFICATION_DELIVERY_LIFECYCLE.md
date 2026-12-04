@@ -83,7 +83,7 @@ python -m unittest tests.test_c100_notification_delivery_lifecycle -v
 ```
 
 All cases are **SYNTHETIC** contract tests. Real live notification delivery,
-Linux Mint acceptance, screen-reader behaviour and owner visual approval are
+KDE Plasma 6/KWin acceptance, screen-reader behaviour and owner visual approval are
 **NOT_RUN**. No maturity level above the existing L2 contract is claimed;
 compiled producer-to-adapter wiring remains `AWAITING_WIRING`. No merge into
 `main` is requested.

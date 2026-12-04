@@ -68,10 +68,13 @@ class ClassicPreviewMenuTests(unittest.TestCase):
         desktop = self.install(art=self.art, wallpaper=self.wallpaper,
                                terminal=self.terminal, native_apps=True)
         text = desktop.read_text(encoding="utf-8")
-        self.assertIn('Exec="' + str(self.binary) + '"', text)
-        self.assertIn('"--approved-art-dir" "' + str(self.art) + '"', text)
-        self.assertIn('"--landscape-wallpaper" "' + str(self.wallpaper) + '"', text)
-        self.assertIn('"--terminal-refinement" "' + str(self.terminal) + '"', text)
+        def q(value):
+            return '"' + str(value).replace("\\", "\\\\") + '"'
+
+        self.assertIn("Exec=" + q(self.binary), text)
+        self.assertIn(q("--approved-art-dir") + " " + q(self.art), text)
+        self.assertIn(q("--landscape-wallpaper") + " " + q(self.wallpaper), text)
+        self.assertIn(q("--terminal-refinement") + " " + q(self.terminal), text)
         self.assertIn('"--enable-system-apps"', text)
         self.assertNotIn("sh -c", text)
         self.assertEqual(menu.status(self.home), "INSTALLED")
@@ -190,11 +193,14 @@ class ClassicPreviewMenuTests(unittest.TestCase):
                     menu._quote("/tmp/name" + char + "unsafe")
         self.assertEqual(menu.status(self.home), "NOT_INSTALLED")
 
-    def test_windows_drive_path_separators_are_quoted(self):
+    def test_windows_drive_path_separators_are_quoted_and_escaped(self):
         if os.name != "nt":
             self.skipTest("Windows-only path separator semantics")
         value = "C:\\Program Files\\Canopy\\canopy.exe"
-        self.assertEqual(menu._quote(value), '"' + value + '"')
+        # The parser unescapes Desktop Entry backslashes, so the writer must
+        # double them for the generated Exec line to round-trip exactly.
+        self.assertEqual(menu._quote(value),
+                         '"' + value.replace("\\", "\\\\") + '"')
 
     def test_unc_and_embedded_backslashes_still_rejected(self):
         quote = chr(34)

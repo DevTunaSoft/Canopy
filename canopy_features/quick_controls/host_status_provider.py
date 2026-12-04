@@ -681,8 +681,10 @@ def _probe_audio(paths):
         if exc.reason == "file-absent":
             raise _Reason("no-audio-cards") from None
         raise
-    if not text.strip():
-        # A present, empty card list is the kernel's own "no cards" answer.
+    stripped = text.strip()
+    if not stripped or stripped.lower() == "--- no soundcards ---":
+        # A present, empty list or the kernel's own no-cards marker is the
+        # kernel's "no cards" answer, not an unreadable file.
         raise _Reason("no-audio-cards")
     card = None
     for line in text.splitlines():

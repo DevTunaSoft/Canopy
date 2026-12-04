@@ -1206,6 +1206,14 @@ class AudioRowTotalityTests(_ProviderRowFixture):
         self.assertUnavailable(
             provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
 
+    def test_kernel_no_soundcards_marker_is_no_audio_cards(self):
+        # The kernel prints this exact marker when a card list exists but no
+        # card does; it is an answer, not malformed content.
+        paths = self.paths(proc_asound_cards=self.write(
+            "proc/asound/none", "--- no soundcards ---\n"))
+        self.assertUnavailable(
+            provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
+
     def test_unrecognised_card_bytes_are_malformed_not_absent(self):
         paths = self.paths(proc_asound_cards=self.write(
             "proc/asound/junk", "nothing resembling a card\n"))

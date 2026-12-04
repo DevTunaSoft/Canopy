@@ -317,6 +317,68 @@ ApplicationWindow {
         onActivated: notificationCenter.toggleCenter()
     }
 
+    // ---- Quick controls pointer entry point -------------------------------
+    // The panel that reports network, sound, power and session is created by
+    // the trusted host (main.cpp) and parented to the window's content item,
+    // which is a different item from this window's own contentItem: the host's
+    // child is a sibling of ApplicationWindow's content control, so a search
+    // from here can never reach it.
+    //
+    // Measured in the guest at 7b6a29d: the window content item held
+    // ApplicationWindowContentControl, the overlay and the settings panel,
+    // while root.contentItem held eight named QML children and none of them
+    // was the overlay. The earlier tree walk therefore returned false on every
+    // click and the panel never opened. The host publishes a narrow bridge
+    // instead, and that bridge is the only opening path from this control.
+    function openQuickControls() {
+        if (typeof canopyQuickControls !== "undefined" && canopyQuickControls
+                && typeof canopyQuickControls.open === "function"
+                && canopyQuickControls.open())
+            return true
+        console.warn("CANOPY_QUICK_CONTROLS_UNAVAILABLE: host bridge not registered")
+        return false
+    }
+
+    // The dock keeps its exact width and every tile keeps its implicit size:
+    // this tab is declared beside the dock, not appended to dockRow, not
+    // written into the pinned dock block and not added to the frozen
+    // DockTile.qml. It anchors to the dock's right edge, in the dock's own
+    // band, so it reads as part of the dock without contributing to the row
+    // that sizes the dock or overlapping the Files preview above it.
+    Button {
+        id: quickControlsAffordance
+        objectName: "canopyQuickControlsAffordance"
+        anchors.left: dock.right
+        anchors.leftMargin: 8
+        anchors.verticalCenter: dock.verticalCenter
+        height: 28
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        activeFocusOnTab: true
+        Accessible.name: "Quick controls"
+        Accessible.description: "Open network, sound, power and session controls"
+        ToolTip.text: "Quick controls"
+        ToolTip.visible: hovered || activeFocus
+        onClicked: root.openQuickControls()
+        background: Rectangle {
+            radius: 10
+            color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
+            border.width: quickControlsAffordance.activeFocus ? 2 : 1
+            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+        }
+        contentItem: Label {
+            text: "Controls"
+            color: canopyApprovedMode ? "#243642" : "#f7f5eb"
+            font.pixelSize: 11
+            font.weight: Font.Medium
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
     // The Files dock tile toggles the preview; other tiles keep the approved
     // visual composition without claiming session-level actions.
     Rectangle {

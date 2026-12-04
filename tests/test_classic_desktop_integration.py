@@ -31,8 +31,11 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         self.assertIn("g_app_info_launch", cpp)
         self.assertIn("m_enabled", header)
         self.assertNotIn("QProcess", header + cpp)
-        self.assertNotIn("QProcess", (SOURCE / "main.cpp").read_text(encoding="utf-8"))
-        self.assertIn("SYSTEM_APP_LAUNCH_TEST_PASS", (SOURCE / "main.cpp").read_text(encoding="utf-8"))
+        # One child exists in the shell, and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py): no dock launch spawns.
+        main_cpp = (SOURCE / "main.cpp").read_text(encoding="utf-8")
+        self.assertEqual(main_cpp.count("QProcess probe;"), 1)
+        self.assertIn("SYSTEM_APP_LAUNCH_TEST_PASS", main_cpp)
 
     def test_fixed_allowlist_only(self):
         cpp = (SOURCE / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
@@ -99,7 +102,10 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         self.assertIn("m_launcher.launch(name)", cpp)
         self.assertIn('setProperty("selectionMessage"', cpp)
         self.assertIn('"openLauncher"', cpp)
-        self.assertNotIn("QProcess", cpp)
+        # One child exists in the shell, and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py): the Files dock calls the host
+        # launcher in process and still has no argv builder or GIO of its own.
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
         self.assertNotIn("build_launch_argv", cpp)
         self.assertNotIn("gio launch", cpp)
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")

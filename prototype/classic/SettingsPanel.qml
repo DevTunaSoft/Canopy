@@ -256,8 +256,10 @@ FocusScope {
     }
 
     // ---- One overlay order, one focus owner ------------------------------
-    // Escape precedence, topmost first: menu, launcher, quick controls,
-    // settings, notifications. The order is declared exactly once, in
+    // Paint order, topmost first: menu, launcher, quick controls,
+    // settings, notifications. Escape follows stack.owner below, not
+    // this rank: the rank can never name the top. The order is declared
+    // exactly once, in
     // main.cpp (classicOverlayOrder()); this file derives its rank from the
     // number the host injects as overlayPriority and never declares a z value
     // or a second rank of its own. 1000 is the fail-closed sentinel: an
@@ -278,7 +280,7 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
+        property var order: []
         property var handlers: ({})
         property var meta: ({})
     }
@@ -371,7 +373,8 @@ FocusScope {
 
     // The dock tile that receives focus after an overlay closes. A tile is a
     // Button, so the handoff is visible as its focus ring, not only as a log
-    // line. Returns null when the dock is absent (fail closed to the window).
+    // line. Returns null when the dock is absent; focus then stays where
+    // it is, never on the window root.
     function dockTile() {
         var dock = findOverlayItem(overlayHost(), "canopyDock")
         if (!dock)
@@ -445,6 +448,8 @@ FocusScope {
 
     function claimOverlayFocus() {
         var stack = overlayStack()
+        if (stack && opened && stack.owner === overlayId)
+            return
         if (stack) {
             var keys = []
             for (var key in stack.handlers)
@@ -458,9 +463,15 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 settingsPanel.dismissPanel()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
+            var open = []
+            for (var j = 0; j < stack.order.length; ++j) {
+                if (stack.order[j] !== overlayId)
+                    open.push(stack.order[j])
+            }
+            open.push(overlayId)
+            stack.order = open
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
         // Capture the opener before this panel takes focus: after
@@ -476,10 +487,18 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
-                stack.owner = ""
-                stack.priority = 1000
+            // Remove this overlay from the one open order, then transfer the
+            // owner to the overlay beneath it. No other field names the top.
+            var open = []
+            for (var i = 0; i < stack.order.length; ++i) {
+                var key = stack.order[i]
+                if (key !== overlayId && stack.meta[key]
+                        && stack.meta[key].open === true)
+                    open.push(key)
             }
+            stack.order = open
+            if (stack.owner === overlayId)
+                stack.owner = open.length > 0 ? open[open.length - 1] : ""
         }
         // Documented chain, one observable event per step: the overlay
         // beneath, then the dock tile (a Button, so the step is visible),
@@ -508,26 +527,18 @@ FocusScope {
             dock.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "dock")
         } else {
-            if (Window.window)
-                Window.window.contentItem.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "none")
         }
     }
 
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
+        // stack.owner is the one answer to "which overlay is on top".
+        // Nothing here scans a rank, so no second fact can disagree with it.
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var meta = stack.meta[stack.owner]
+        return (meta && meta.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -538,18 +549,13 @@ FocusScope {
         }
         var top = topmostOverlay()
         if (top === "") {
-            // Nothing open: the first Escape returns focus to the dock, the
-            // next one clears it. Escape never closes the window.
+            // Nothing open: Escape moves focus to the dock if it is not
+            // there yet. It never focuses the window root.
             var dock = dockTile()
             if (dock && Window.window
                     && Window.window.activeFocusItem !== dock) {
                 dock.forceActiveFocus()
                 overlayStackEvent("focus", overlayId, "dock")
-                return true
-            }
-            if (dock && Window.window) {
-                Window.window.contentItem.forceActiveFocus()
-                overlayStackEvent("focus", overlayId, "none")
                 return true
             }
             return false

@@ -110,13 +110,13 @@ HOST_OVERLAY_VARIABLES = {
 LEGACY_OVERLAY_Z = set()
 
 # Exact, closed debt ledger for hardcoded rank fallbacks in QML.
-# LauncherOverlay.qml and NotificationCenter.qml now read the injected
-# priority in topmostOverlay() instead of naming quick controls' rank, so the
-# ledger is empty: a third file with a numeric rank fails.
+# All four overlays now read stack.owner in topmostOverlay(); the rank chooses
+# paint order only. The ledger is empty and the only tolerated sentinel is the
+# host-injected 1000: a numeric rank, and the retired 99, fail here.
 LEGACY_RANK_LITERALS = set()
 
 SENTINEL_RANK = 1000
-SENTINEL_PRIORITIES = {99, SENTINEL_RANK}
+SENTINEL_PRIORITIES = {SENTINEL_RANK}
 Z_BASE = 100
 
 

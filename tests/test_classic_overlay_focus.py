@@ -168,7 +168,7 @@ class EscapePrecedenceTests(OverlaySources):
     def test_every_overlay_documents_the_same_topmost_first_order(self):
         for name in OVERLAYS:
             with self.subTest(file=name):
-                match = re.search(r"Escape precedence[^\n]*\n(?:[^\n]*\n){0,2}",
+                match = re.search(r"Paint order[^\n]*\n(?:[^\n]*\n){0,2}",
                                   self.text[name])
                 self.assertIsNotNone(match, name)
                 block = match.group(0).lower()
@@ -187,12 +187,18 @@ class EscapePrecedenceTests(OverlaySources):
             with self.subTest(file=name):
                 self.assertEqual(order.index(spec["id"]) + 1, spec["rank"])
 
-    def test_every_overlay_uses_the_documented_rank_in_its_stack(self):
+    def test_every_overlay_records_the_open_order_without_a_rank(self):
+        # The rank decides paint order only. The stack records membership in
+        # `order` and names the top in `owner`; a per-entry priority would be
+        # the second authority ADR-0008 R2 deletes.
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
                 claim = self.body(name, "claimOverlayFocus")
-                self.assertIn("{ priority: escapePrecedence, open: true }", claim)
-                self.assertIn("stack.priority = escapePrecedence", claim)
+                self.assertIn("stack.meta[overlayId] = { open: true }", claim)
+                self.assertIn("stack.order = open", claim)
+                self.assertIn("stack.owner = overlayId", claim)
+                self.assertNotIn("priority", claim)
+                self.assertNotIn("priority", self.code[name])
 
 
 class FocusOwnershipTests(OverlaySources):
@@ -234,8 +240,13 @@ class FocusOwnershipTests(OverlaySources):
                 self.assertIn("releaseOverlayFocus()",
                               self.body(name, spec["dismiss"]))
                 release = self.body(name, "releaseOverlayFocus")
+                # Closing the owner pops the one open order and names the
+                # overlay beneath, or nobody. No second field can disagree.
                 self.assertIn("if (stack.owner === overlayId)", release)
-                self.assertIn('stack.owner = ""', release)
+                self.assertIn(
+                    'stack.owner = open.length > 0 ? open[open.length - 1] : ""',
+                    release)
+                self.assertIn("stack.order = open", release)
                 claim = self.body(name, "claimOverlayFocus")
                 self.assertEqual(claim.count("stack.owner = overlayId"), 1)
 
@@ -269,26 +280,18 @@ class EscapeActionTests(OverlaySources):
                 close = self.body(name, spec["close"])
                 self.assertIn("closeTopmostOverlay()", close)
 
-    def test_topmost_selection_walks_the_documented_priority(self):
-        order = host_overlay_order()
+    def test_topmost_selection_reads_the_owner_only(self):
         for name in OVERLAYS:
             with self.subTest(file=name):
                 top = self.body(name, "topmostOverlay")
-                self.assertIn("meta.priority < bestPriority", top)
-                if name == "SettingsPanel.qml":
-                    # The rank is read from the shared meta table, never
-                    # repeated as a number or as a special case.
-                    self.assertNotIn('"quick_controls"', top)
-                    self.assertNotRegex(top, r"\d+\s*<\s*bestPriority")
-                else:
-                    # These two files are owned elsewhere and used to repeat
-                    # quick controls' rank as a literal. They now read the
-                    # rank the host injected, which that overlay exposes as
-                    # escapePrecedence; a number here would be a second copy
-                    # of the ordering again.
-                    self.assertIn("quick.opened === true", top)
-                    self.assertIn("quick.escapePrecedence", top)
-                    self.assertNotRegex(top, r"\d+\s*<")
+                # One read path: owner, gated by its own open meta entry.
+                self.assertIn("stack.owner", top)
+                self.assertIn(
+                    "return (meta && meta.open === true) ? stack.owner : \"\"",
+                    top)
+                self.assertNotIn("priority", top)
+                self.assertNotIn('"quick_controls"', top)
+                self.assertNotRegex(top, r"\d+\s*<")
                 close = self.body(name, "closeTopmostOverlay")
                 # Menu is a Popup: it owns Escape first when anything is open.
                 menu = close.index("closeShellMenus()")

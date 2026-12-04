@@ -54,18 +54,25 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # fonts and assets are unchanged; the projection moved only because the
     # behavioural half above the rendered boundary changed.
     # Old pin: 84bdf4de0cf78aadb4fe4167c1f4262b66593898e11fd946d4a3d77094a55f7c
+    # Refreshed again for the R2 owner-topmost change: the write-only stack
+    # priority is gone and topmostOverlay() reads stack.owner. Non-visual; old
+    # pin 32347c252f1cc7098a96eb7cb1d28b4ce2d2a61962c0664cca3c42e892cbc355.
     "LauncherOverlay.qml":
-        "32347c252f1cc7098a96eb7cb1d28b4ce2d2a61962c0664cca3c42e892cbc355",
+        "bed92c23439a252d82929f04e50e25e7f18a1bcad752d030c5b528d6765aaf60",
     "QuickControlsOverlay.qml":
         # Pin refreshed by the integrator for the eight-state power row:
         # sentenceFor() now prefers power_row and powerIconFor() prefixes the
         # status glyph. Visible text changes for a full, not-charging,
         # unrecognised or absent battery; layout, colour and fonts do not.
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
-        "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
+        # Refreshed for the same R2 change (owner is the top, no priority).
+        # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
+        "5bccc9d8275453fa3abb9574d996296bdff8fac5c6b2869a68fd4bb0757328cf",
     "SettingsPanel.qml":
-        # Same non-visual overlay-order change; rendered half identical.
-        "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
+        # Same non-visual R2 change: owner-only topmost, priority deleted and
+        # the window-root focus fallback removed. Rendered half identical.
+        # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
+        "0fab98b76abe668da2df25abec630bd66d5ac879fd3709363aa01eb8fba1c19b",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -77,7 +84,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # unchanged. Old pin:
     # 102fb3f1e71e8d8f9d8963b07cd7c7a09f788e143c27b8781ff613c4641eedf4
     "NotificationCenter.qml":
-        "020b56b1b976a422d5e2c9a7293d6b916b79516d4378badd10b15769cdd9e8f3",
+        # Same R2 change as the launcher: no stack priority, owner is the top.
+        # Old pin: 020b56b1b976a422d5e2c9a7293d6b916b79516d4378badd10b15769cdd9e8f3
+        "8d0f5100620439b99eadc36a1a11217e01200666e779c0301e21b6bb536f7a45",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

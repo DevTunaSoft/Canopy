@@ -59,7 +59,12 @@ MERGED_SHA256 = {
         # (SettingsTargetLaunch), its pure guard and its context property. No
         # display-response, geometry, QML art or approved-dock byte changed.
         # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
-        "18637489a81d1623525389849913439e382b03b035e8a4ac5c02f2423c3d8753",
+        # Settings target producer: main.cpp gains the resolver table, its
+        # QVariantMap adapter and the canopySettingsTarget context property,
+        # registered before engine.load() and before the panel is created. No
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: 18637489a81d1623525389849913439e382b03b035e8a4ac5c02f2423c3d8753
+        "a49ff5e5cef7ad710d8ead8ff9d1e20ab5c9eb2e955fe022de36e703eefff958",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

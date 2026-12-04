@@ -1042,3 +1042,59 @@ class TrainLockTests(unittest.TestCase):
 
         self.assertEqual(merged_numbers(result), [101])
         self.assertEqual([refused["pr"] for refused in result.refused], [])
+
+class GhClientRetryTests(unittest.TestCase):
+    """A gh exit 1 with no HTTP status is a hiccup, not a verdict on the pull."""
+
+    def setUp(self):
+        from merge_train import GhClient
+        self.client = GhClient("DevTunaSoft/Canopy", TRUNK)
+        self.client.RETRY_BACKOFF_S = 0
+
+    def _run_with(self, outcomes):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        calls = []
+
+        def fake(*args, **kwargs):
+            calls.append(args[0])
+            outcome = outcomes[min(len(calls) - 1, len(outcomes) - 1)]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return SimpleNamespace(returncode=outcome[0], stdout=outcome[1], stderr=outcome[2])
+
+        with mock.patch("merge_train.subprocess.run", side_effect=fake):
+            result = self.client._run(["pr", "view", "1"])
+        return result, calls
+
+    def test_a_single_hiccup_is_retried_then_succeeds(self):
+        result, calls = self._run_with([(1, "", ""), (1, "", ""), (0, "ok", "")])
+        self.assertEqual(result, (0, "ok", ""))
+        self.assertEqual(len(calls), 3)
+
+    def test_persistent_failure_raises_after_the_last_attempt(self):
+        from merge_train import GitHubError
+
+        with self.assertRaises(GitHubError) as caught:
+            self._run_with([(1, "", "")])
+        self.assertEqual(str(caught.exception), "GH_EXIT_1")
+        self.assertTrue(getattr(caught.exception, "transient", False))
+
+    def test_a_server_error_is_retried(self):
+        result, calls = self._run_with([(1, "", "gh: Server Error (HTTP 502)"), (0, "ok", "")])
+        self.assertEqual(result, (0, "ok", ""))
+        self.assertEqual(len(calls), 2)
+
+    def test_a_not_found_is_not_retried(self):
+        from merge_train import GitHubError
+
+        with self.assertRaises(GitHubError) as caught:
+            self._run_with([(1, "", "gh: Not Found (HTTP 404)")])
+        self.assertEqual(str(caught.exception), "HTTP_404")
+        self.assertFalse(getattr(caught.exception, "transient", False))
+
+    def test_a_transport_failure_is_retried(self):
+        result, calls = self._run_with([OSError("boom"), (0, "ok", "")])
+        self.assertEqual(result, (0, "ok", ""))
+        self.assertEqual(len(calls), 2)

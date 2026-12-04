@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-from .registry import scan_shell_packs
+from .shell_pack_registry import scan_shell_packs
 from tools.check_shell_pack import PackValidationError
 
 

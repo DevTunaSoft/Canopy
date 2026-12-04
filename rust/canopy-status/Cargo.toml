@@ -7,13 +7,9 @@ rust-version = "1.85"
 repository = "https://github.com/DevTunaSoft/Canopy"
 publish = false
 
-# This crate is deliberately its own workspace root. The canopy-core /
-# canopy-contracts workspace pins a CI dependency allowlist that only knows
-# those two package names, so joining it needs a one-line change to
-# .github/workflows/rust.yml that is outside this change's ownership.
-# `cargo test` inside this directory is self-contained and dependency-free.
-[workspace]
-
+# A member of the rust/ workspace, not its own workspace root: CI builds and
+# tests every member, and .github/workflows/rust.yml fails if a crate directory
+# exists on disk without being listed in the root members list.
 [lib]
 name = "canopy_status"
 path = "src/lib.rs"
@@ -26,5 +22,3 @@ path = "src/main.rs"
 # that the "limit + 1 bytes actually read" rule is visible and testable.
 [dependencies]
 
-[profile.release]
-overflow-checks = true

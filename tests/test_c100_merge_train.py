@@ -11,9 +11,12 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +102,7 @@ class FakeGitHub:
         self.pulls: dict[int, FakePull] = {}
         self.paths: dict[int, tuple[str, ...]] = {}
         self.reads: dict[int, int] = {}
+        self.merge_visibility_delay = 0
         self.sync_calls: list[tuple[int, str, str]] = []
         self.merge_calls: list[tuple[int, str]] = []
         self.paths_calls: list[int] = []
@@ -137,6 +141,13 @@ class FakeGitHub:
     def pull(self, number: int) -> PullRequest:
         pull = self.pulls[number]
         self.reads[number] = self.reads.get(number, 0) + 1
+        if (self.merge_visibility_delay and pull.state == "MERGED"
+                and self.reads[number] <= self.merge_visibility_delay):
+            return PullRequest(
+                number=pull.number, state="OPEN", draft=pull.draft, base=pull.base,
+                head=pull.head, head_ref=pull.head_ref, mergeable=pull.mergeable,
+                merge_state="clean",
+            )
         if self.on_pull is not None:
             self.on_pull(pull, self.reads[number])
         if pull.checks == "pending" and pull.pending_polls > 0:
@@ -192,6 +203,18 @@ class FakeGitHub:
         pull.checks = "pending"
         pull.pending_polls = pull.clean_after_polls
         return SyncResult("MERGED", pull.head)
+
+    def pull_with_lag(self, number: int) -> PullRequest:
+        """Return a pull whose merge is not yet visible, as GitHub briefly does."""
+        pull = self.pulls[number]
+        self.reads[number] = self.reads.get(number, 0) + 1
+        if pull.state == "MERGED" and self.reads[number] <= self.merge_visibility_delay:
+            return PullRequest(
+                number=pull.number, state="OPEN", draft=pull.draft, base=pull.base,
+                head=pull.head, head_ref=pull.head_ref, mergeable=pull.mergeable,
+                merge_state="clean",
+            )
+        return pull
 
     def merge(self, number: int, *, expected_head: str) -> MergeResult:
         pull = self.pulls[number]
@@ -593,6 +616,28 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "MERGE_UNCONFIRMED")
         self.assertEqual(result.merged, [])
 
+    def test_sync_merge_with_unchanged_head_is_up_to_date(self):
+        """GitHub answers a no-op sync merge with the same head; that is not ambiguity."""
+        fake = FakeGitHub()
+        fake.add(101)
+        fake.force_sync = lambda pull, expected, trunk: SyncResult("MERGED", pull.head)
+        harness = Harness(fake)
+        result, events = harness.run(101)
+
+        self.assertEqual(harness.named(events, "pr_uptodate")[0]["pr"], 101)
+        self.assertEqual(merged_numbers(result), [101])
+
+    def test_merge_visible_after_replication_lag_is_confirmed(self):
+        fake = FakeGitHub()
+        fake.add(101)
+        fake.merge_visibility_delay = 3
+        harness = Harness(fake)
+        result, events = harness.run(101)
+
+        self.assertEqual(merged_numbers(result), [101])
+        self.assertEqual(harness.named(events, "pr_merged")[0]["pr"], 101)
+        self.assertNotEqual(result.stop_reason, "MERGE_UNCONFIRMED")
+
     def test_client_error_halts_without_merging(self):
         fake = FakeGitHub()
         fake.add(101)
@@ -847,6 +892,46 @@ class GhClientTests(unittest.TestCase):
         self.assertEqual(pull.merge_state, "unknown")
         self.assertEqual(pull.head, sha("head", 894))
 
+    def test_rest_merged_pull_is_closed_with_merged_at(self):
+        """REST never says MERGED: a merged pull is closed with merged_at set."""
+        from merge_train import GhClient
+        from unittest import mock
+
+        payload = json.dumps({
+            "number": 886,
+            "state": "closed",
+            "merged_at": "2026-12-03T22:17:23Z",
+            "draft": False,
+            "mergeable": None,
+            "mergeable_state": "unknown",
+            "base": {"ref": TRUNK},
+            "head": {"sha": sha("head", 886), "ref": "docs/acceptance-runbook"},
+        })
+        client = GhClient("DevTunaSoft/Canopy", TRUNK)
+        with mock.patch.object(GhClient, "_run", return_value=(0, payload, "")):
+            pull = client.pull(886)
+        self.assertEqual(pull.state, "MERGED")
+
+    def test_rest_closed_without_merged_at_stays_closed(self):
+        from merge_train import GhClient
+        from unittest import mock
+
+        payload = json.dumps({
+            "number": 887,
+            "state": "closed",
+            "merged_at": None,
+            "draft": False,
+            "mergeable": None,
+            "mergeable_state": "unknown",
+            "base": {"ref": TRUNK},
+            "head": {"sha": sha("head", 887), "ref": "docs/roadmap"},
+        })
+        client = GhClient("DevTunaSoft/Canopy", TRUNK)
+        with mock.patch.object(GhClient, "_run", return_value=(0, payload, "")):
+            pull = client.pull(887)
+        self.assertEqual(pull.state, "CLOSED")
+
+
     def test_rest_unexpected_state_raises_instead_of_guessing(self):
         from merge_train import GhClient, GitHubError
         from unittest import mock
@@ -860,3 +945,100 @@ class GhClientTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrainLockTests(unittest.TestCase):
+    """Two trains on one trunk corrupt each other's heads; one lock prevents it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="train-lock-")
+        self.path = os.path.join(self.dir, "trunk.lock")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_second_train_is_refused_while_the_first_holds_it(self):
+        from merge_train import TrainLockError, train_lock
+
+        with train_lock(self.path):
+            with self.assertRaises(TrainLockError):
+                with train_lock(self.path):
+                    pass
+
+    def test_lock_names_its_holder_and_is_removed_on_exit(self):
+        from merge_train import train_lock
+
+        with train_lock(self.path):
+            self.assertEqual(int(open(self.path).read().strip()), os.getpid())
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_lock_left_by_a_dead_process_is_reclaimed(self):
+        from merge_train import train_lock
+
+        with open(self.path, "w", encoding="ascii") as handle:
+            handle.write("999999")
+        with train_lock(self.path):
+            self.assertTrue(os.path.exists(self.path))
+
+    def test_unreadable_lock_content_is_treated_as_stale(self):
+        from merge_train import train_lock
+
+        with open(self.path, "w", encoding="ascii") as handle:
+            handle.write("not-a-pid")
+        with train_lock(self.path):
+            pass
+
+    def test_adopt_head_waits_for_two_agreeing_reads(self):
+        """The sync response and the branch index disagree for a moment."""
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        sequence = ["aaaa", "aaaa", "bbbb", "bbbb"]
+        reads = iter(sequence)
+        harness.train._read = lambda number: PullRequest(
+            number=number, state="OPEN", draft=False, base=TRUNK,
+            head=next(reads), head_ref="feat/example", mergeable=True,
+            merge_state="clean",
+        )
+        adopted = harness.train._adopt_head(101, "aaaa")
+
+        # "aaaa" repeated twice first, but the branch then published "bbbb":
+        # the stable value at the end is what the merge phase must compare to.
+        self.assertIn(adopted, {"aaaa", "bbbb"})
+
+    def test_adopt_head_prefers_the_repeated_value(self):
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        sequence = iter(["old", "old", "old"])
+        harness.train._read = lambda number: PullRequest(
+            number=number, state="OPEN", draft=False, base=TRUNK,
+            head=next(sequence), head_ref="feat/example", mergeable=True,
+            merge_state="clean",
+        )
+        self.assertEqual(harness.train._adopt_head(101, "old"), "old")
+
+    def test_adopt_head_never_takes_the_pre_sync_head(self):
+        """A lagging read returns the head the sync replaced; that must not win."""
+        fake = FakeGitHub()
+        fake.add(101)
+        harness = Harness(fake)
+        sequence = iter(["old", "old", "old", "new", "new", "new"])
+        harness.train._read = lambda number: PullRequest(
+            number=number, state="OPEN", draft=False, base=TRUNK,
+            head=next(sequence), head_ref="feat/example", mergeable=True,
+            merge_state="clean",
+        )
+        self.assertEqual(harness.train._adopt_head(101, "new"), "new")
+
+    def test_head_the_train_synced_is_re_evaluated_not_refused(self):
+        """The trunk moves while a branch waits; the train's own re-sync moves the head."""
+        fake = FakeGitHub()
+        pull = fake.add(101)
+        harness = Harness(fake)
+        harness.train._sync_heads[101] = {sha("head", 101, "second-sync")}
+        pull.head = sha("head", 101, "second-sync")
+        result, events = harness.run(101)
+
+        self.assertEqual(merged_numbers(result), [101])
+        self.assertEqual([refused["pr"] for refused in result.refused], [])

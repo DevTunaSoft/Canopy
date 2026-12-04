@@ -67,12 +67,6 @@ ALLOWLIST: tuple = ()
 #: it is ``.sh`` and .sh is zero-tolerance (PR #957 normalises it).
 LEGACY_CRLF_DEBT = {
     ".github/workflows/rust.yml": 82,
-    "canopy_core/event_queue.py": 297,
-    "canopy_features/accessibility/keyboard_action_map.py": 260,
-    "canopy_features/apps/process_exit_events.py": 385,
-    "canopy_features/dock/active_window_mapping.py": 282,
-    "canopy_features/menus/menu_model.py": 632,
-    "canopy_features/windows/window_roles.py": 237,
     "docs/ROADMAP.md": 121,
     "docs/evidence/classic-remaining-dock-launch-b3d2552/sha256.txt": 15,
     "prototype/classic/SettingsPanel.qml": 859,
@@ -105,22 +99,6 @@ LEGACY_CRLF_DEBT = {
     "scratch/native_suspend/evidence/runtime_verdicts.json": 104,
     "scratch/native_tasks_model/evidence/runtime_report.json": 254,
     "scratch/pr749_incident/vm/vbox_correlation.txt": 13,
-    "tests/fixtures/visual_gate/generate_fixtures.py": 324,
-    "tests/test_c100_guest_launch_script.py": 355,
-    "tests/test_c100_installer_autostart_consent.py": 213,
-    "tests/test_c100_installer_xdg_max_path_chars.py": 102,
-    "tests/test_c100_menu_model.py": 519,
-    "tests/test_c100_merge_train.py": 1044,
-    "tests/test_c100_native_window_management.py": 621,
-    "tests/test_c100_visual_gate.py": 324,
-    "tests/test_c100_vm_preflight.py": 513,
-    "tests/test_classic_quick_controls_state.py": 965,
-    "tests/test_classic_status_a11y.py": 326,
-    "tests/test_native_display_response.py": 251,
-    "tests/test_nd041_native_settings_controls_wiring.py": 209,
-    "tools/qa/merge_train.py": 1409,
-    "tools/qa/visual_regression.py": 919,
-    "tools/qa/vm_preflight.py": 744,
 }
 
 #: Text kinds present in the tree with no eol=lf rule, audited at this branch

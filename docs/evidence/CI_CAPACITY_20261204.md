@@ -101,8 +101,10 @@ through the churn at all” — neither setting changed the fan-out ceiling.
 1. **Smaller concurrency.** Each merge can destroy up to `C-1` in-flight
    evaluations. At `C=6` that is up to 5 × 490 s ≈ 41 minutes of wasted
    `qt-evidence` runner time per merge; at `C=3`, 2 × 490 s ≈ 16 minutes. It
-   buys a 60% cut in discarded Qt work and directly reduces the 28.5%
-   supersession rate. Measured cost: throughput fell from 6.81 to 2.81
+   buys a 60% cut in discarded Qt work and directly reduces supersession:
+   in the same run-history sample, the cancelled share of `qt-evidence` runs
+   fell from 33.9% in the batch-12 window to 6.4% in the batch-13 window.
+   Measured cost: throughput fell from 6.81 to 2.81
    merges/hour because fewer pull requests are evaluated at once. This lever
    reduces waste; it cannot raise the fan-out ceiling.
 2. **Longer deadlines.** 3600 s → 5400 s raises a pull request's patience from

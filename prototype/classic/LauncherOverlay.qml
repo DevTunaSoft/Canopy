@@ -59,10 +59,42 @@ FocusScope {
             return message
         return message + " · " + launcher.retryHint
     }
+    // Real XDG catalogue. The compiled host always registers
+    // canopyLauncherCatalog, so its presence marks a host process; standalone
+    // QML probes load this file without it and keep the fixed fixture the
+    // grid-rule tests pin. The compiled self-test paths (--self-test*) also
+    // stay on the fixture so their counts never depend on installed apps.
+    // The backend is created from a string because a probe without the
+    // Canopy.Classic module must still compile this file.
+    property var launcherDiscovery: null
+    readonly property bool discoveryActive: launcherDiscovery !== null
+        && launcherDiscovery.active
+    function startApplicationDiscovery() {
+        if (typeof canopyLauncherCatalog === "undefined"
+                || canopyLauncherCatalog.active)
+            return
+        var args = Qt.application.arguments
+        for (var i = 0; i < args.length; ++i) {
+            if (args[i].indexOf("--self-test") === 0)
+                return
+        }
+        try {
+            launcherDiscovery = Qt.createQmlObject(
+                "import Canopy.Classic 1.0; LauncherBackend {}",
+                launcher, "canopyLauncherDiscovery")
+            launcherDiscovery.refresh([])
+        } catch (error) {
+            console.warn("CANOPY_LAUNCHER_DISCOVERY_UNAVAILABLE: " + error)
+            launcherDiscovery = null
+        }
+    }
+    Component.onCompleted: launcher.startApplicationDiscovery()
     readonly property string visibleStatus: {
         const hinted = launcher.feedback(launcher.selectionMessage)
         if (hinted.length > 0)
             return hinted
+        if (launcher.catalogueEmpty)
+            return launcher.launcherDiscovery.emptyMessage
         if (launcher.filteredCount === 0)
             return "No matching applications"
         return canopySystemLaunchEnabled
@@ -93,6 +125,8 @@ FocusScope {
         if (typeof canopyLauncherCatalog !== "undefined" && canopyLauncherCatalog
                 && canopyLauncherCatalog.active)
             return canopyLauncherCatalog.applications()
+        if (launcher.discoveryActive)
+            return launcher.launcherDiscovery.applications
         return approvedMode
             ? [
                 { title: "Browser" }, { title: "Mail" },
@@ -117,6 +151,10 @@ FocusScope {
     }
     readonly property int catalogCount: applications.length
     readonly property int filteredCount: filteredApps.length
+    // Discovery succeeded but the machine has no usable application: one
+    // status line replaces the grid rather than an empty grid.
+    readonly property bool catalogueEmpty: queryState === "browse"
+        && catalogCount === 0 && launcher.discoveryActive
     readonly property string resultCountText: queryState === "rejected"
         ? "Search input rejected · no results"
         : queryState === "browse"
@@ -565,6 +603,7 @@ FocusScope {
             Item {
                 id: gridSurface
                 objectName: "canopyLauncherGridSurface"
+                visible: !launcher.catalogueEmpty
                 width: grid.columns * grid.cellWidth
                 height: grid.metrics.rows * grid.cellHeight
                 anchors.horizontalCenter: parent.horizontalCenter

@@ -46,6 +46,77 @@ popup was open at 2 px because `menuPopupSize()` skipped entries that stay
 `visible: false` until the popup is mapped. The offscreen self-test and the
 source contracts were green while the real click did nothing.
 
+## Test integrity
+
+Three rules about tests, each learned from a defect a green run did not catch.
+They hold for every file under `tests/` and for any `tools/` check that reports
+pass or fail. The [Qt test execution gate](#gate-map) already fails a skipped
+ctest; these rules are how that standard survives review in the files that gate
+does not run.
+
+### 1. A test that cannot run must say so
+
+**Prevents:** absence reported as `OK`. A module that defines its classes after
+`if __name__ == "__main__": unittest.main()` never runs as a script and still
+exits 0; an `except ImportError: return` turns a missing toolchain into a pass;
+a skip placed after an early `return` is never seen.
+
+**Write instead:** a named skip at the point of absence, with the reason and
+what would make it run, e.g.
+`@unittest.skipUnless(has_qt6_test(), "Qt6Test not found; install qt6-base-dev")`.
+Skip the case, not the module, and keep the `main()` guard last in the file.
+Never `return`, `pass` or swallow an import to mean "unavailable", and never
+let a module-level import die: an error is not a skip. A skip nobody counts is
+a pass with extra steps, so keep it countable. A lane that is supposed to have
+the toolchain fails on any skip (`tools/ci/run_qt_tests.sh --require-toolchain`);
+a lane that may legitimately lack it records NOT RUN, never PASS.
+
+**Reviewer sees:** an added `except` or `return` around an import or
+`subprocess`; `@skipIf(True, ...)`; a class or `def test_` after the `main()`
+guard; a skip with no reason string; new skips with no lane named that covers
+the case.
+
+### 2. A test asserts behaviour, not the implementation's shape
+
+**Prevents:** the suite becoming a veto on redesign. A change replaced an
+embedded implementation; the tests that pinned the old shape went red on 25 of
+33 assertions, and passing them would have meant keeping the thing the change
+removed.
+
+**Write instead:** the observable: the decision, the file written, the emitted
+event, the returned contract. Do not import a private helper to assert its
+internals, grep the source for a line, or pin a class name, internal path or
+message literal that a refactor may move. When a design change retires the old
+shape, retire its tests in the same PR and record the mapping (old test, the
+behaviour it protected, the test that now proves it) in the PR body and the
+owning `docs/` contract. A mapping is a claim until something reads it back, so
+add that check; `tests/test_authority_manifest.py` is the pattern for asserting
+a document.
+
+**Reviewer sees:** `tests/` changing only an expected string or number beside
+a rename; `from ... import _private` in a test; `assertIn("...", source_text)`;
+a deleted test with no mapping; a mapping no test reads.
+
+### 3. A test asserts intent across platforms
+
+**Prevents:** an intent ("refused") quietly becoming a platform number.
+`returncode == 1` is a refusal on one path, an ordinary crash on another, and
+on POSIX a killed process returns `-SIGKILL` (137 from a shell), so a signal
+death reads as a wrong answer.
+
+**Write instead:** the meaning (refused, succeeded, rejected, still running)
+and the observable that carries it. Exclude what means something else: a
+negative return code is a signal death, not a refusal; a timeout is not a
+refusal; Windows `STATUS_*` and `128+N` are not the POSIX codes. Where the
+intent genuinely differs by platform, name the assumption
+(`@skipUnless(os.name == "posix", ...)`) instead of encoding one platform's
+number and calling it universal.
+
+**Reviewer sees:** `returncode ==` a bare literal with no statement of what it
+means; `!= 0` as "failed" when a kill satisfies it; `-9` or `SIGKILL` inside an
+assertion about policy; a Linux-only number with no skip on the platform that
+disagrees.
+
 ## Claims and the gate that would catch them
 
 | A reader might claim | Gate that catches it |

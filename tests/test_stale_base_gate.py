@@ -98,7 +98,25 @@ class StaleBaseGateTests(unittest.TestCase):
                 {"code": "STALE_BASE", "path": None},
             ],
         )
-        self.assertEqual(gate.evaluate(snap), report)
+        self.assertEqual(
+            gate.evaluate(snap),
+            {'schema': 1,
+             'integration_tip': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+             'head_sha': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+             'merge_base': 'cccccccccccccccccccccccccccccccccccccccc',
+             'head_current': False,
+             'sibling_count': 3,
+             'findings': [{'code': 'SIBLING_ABSENT', 'path': 'tests/test_zeta.py'},
+                          {'code': 'SIBLING_CHANGED',
+                           'path': 'tests/test_alpha.py'},
+                          {'code': 'STALE_BASE', 'path': None}],
+             'counts': {'SIBLING_ABSENT': 1, 'SIBLING_CHANGED': 1, 'STALE_BASE': 1},
+             'verdict': 'FAIL',
+             'approvals': {'merge': False,
+                           'release': False,
+                           'visual': False,
+                           'mint': False}},
+        )
 
     def test_unknown_top_level_key_is_rejected(self):
         snap = _snap(extra="nope")

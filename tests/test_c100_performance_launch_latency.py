@@ -108,7 +108,35 @@ class LaunchLatencyTests(unittest.TestCase):
         self.assertEqual(empty["provenance"]["warnings"],
                          ["no_cold_samples", "no_warm_samples"])
         all_bad = [sample("cold", 5, 4), sample("warm", None, 1)]
-        self.assertEqual(ll.summarize(all_bad), ll.summarize(all_bad))
+        self.assertEqual(
+            ll.summarize(all_bad),
+            {'schema': 1,
+             'cold': {'count': 0,
+                      'min_ms': None,
+                      'max_ms': None,
+                      'mean_ms': None,
+                      'median_ms': None},
+             'warm': {'count': 0,
+                      'min_ms': None,
+                      'max_ms': None,
+                      'mean_ms': None,
+                      'median_ms': None},
+             'provenance': {'clocks': [],
+                            'sources': [],
+                            'source_sha256': [],
+                            'sample_count': 2,
+                            'included_count': 0,
+                            'excluded_count': 2,
+                            'excluded': [{'kind': 'cold',
+                                          'reason': 'backward_clock_jump',
+                                          'source': 'measure_qt:CANOPY_CLASSIC_WINDOW_READY',
+                                          'clock': 'monotonic'},
+                                         {'kind': 'warm',
+                                          'reason': 'missing_timestamp',
+                                          'source': 'measure_qt:CANOPY_CLASSIC_WINDOW_READY',
+                                          'clock': 'monotonic'}],
+                            'warnings': ['no_cold_samples', 'no_warm_samples']}},
+        )
         self.assertEqual(ll.summarize([]), empty)
 
     def test_mixed_clocks_and_wall_clock_warning(self):

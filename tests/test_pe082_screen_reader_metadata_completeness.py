@@ -97,7 +97,8 @@ class InformativeRoleNameGateTests(unittest.TestCase):
         elements = [{"role": "image", "ignored": True}, {"role": "alert"}]
         before = [dict(element) for element in elements]
         first = validate_metadata(elements)
-        self.assertEqual(first, validate_metadata(elements))
+        self.assertEqual([(issue.element, issue.code) for issue in first],
+                         [('elements[1]', 'missing-label')])
         self.assertEqual(elements, before)
 
 

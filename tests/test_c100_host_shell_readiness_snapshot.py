@@ -134,8 +134,22 @@ class RealCompositionTests(unittest.TestCase):
 
     def test_deterministic_bytes(self):
         rec = record()
-        self.assertEqual(json.dumps(compose_ok(rec), sort_keys=True),
-                         json.dumps(compose_ok(rec), sort_keys=True))
+        self.assertEqual(
+            compose_ok(rec),
+            {'status': 'READINESS_SNAPSHOT',
+             'schema': 1,
+             'component_count': 5,
+             'component_tokens': ['SNAPSHOT', 'OK', 'VALID', 'PLAN_SNAPSHOT', 'OK'],
+             'release_approved': False,
+             'linux_mint_acceptance_proven': False,
+             'owner_visual_approval': False,
+             'desktop_session_started': False,
+             'shell_running': False,
+             'process_launched': False,
+             'measurement_performed': False,
+             'real_hardware_measured': False,
+             'installation_attempted': False},
+        )
 
     def test_report_is_frozen(self):
         made = compose(record())

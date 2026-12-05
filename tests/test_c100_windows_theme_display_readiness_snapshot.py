@@ -103,7 +103,31 @@ class ThemeDisplayReadinessSnapshotTests(unittest.TestCase):
             "suspended"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'OK',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'theme': {'state': 'IDLE',
+                       'active': None,
+                       'candidate': None,
+                       'single_owner': True,
+                       'live_resource_count': 0,
+                       'abandoned': ()},
+             'portal': {'session_type': 'wayland',
+                        'wayland': True,
+                        'window_enumeration': 'NOT_PERFORMED',
+                        'usable': ('remote_desktop', 'screen_cast'),
+                        'denied': (),
+                        'missing': (),
+                        'unknown_permission': ()},
+             'display': {'sequence': 1,
+                         'monitor_count': 1,
+                         'connectors': ('eDP-1',),
+                         'action_kinds': ('resume', 'reanchor_primary', 'relayout'),
+                         'suspended': False}},
+        )
 
     def test_portal_ids_are_sorted_and_bounded(self):
         report = portal.describe("wayland", ("screen_cast", "remote_desktop"),

@@ -152,8 +152,23 @@ class RealStackedPrTests(unittest.TestCase):
 
     def test_deterministic_bytes(self):
         snap = snapshot()
-        self.assertEqual(json.dumps(gate.evaluate(snap), sort_keys=True),
-                         json.dumps(gate.evaluate(snap), sort_keys=True))
+        self.assertEqual(
+            gate.evaluate(snap),
+            {'status': 'MERGE_ORDER_COMPUTED',
+             'schema': 1,
+             'pr_count': 2,
+             'held_count': 1,
+             'ready_count': 1,
+             'held_pr_numbers': (377,),
+             'merge_order': (375,),
+             'hold_reasons': ('DEPENDENCY_HOLD',),
+             'release_approved': False,
+             'linux_mint_acceptance_proven': False,
+             'owner_visual_approval': False,
+             'merge_performed': False,
+             'network_accessed': False,
+             'process_launched': False},
+        )
 
     def test_no_raw_value_echo(self):
         snap = snapshot(dependencies={},

@@ -79,7 +79,30 @@ class BootBackendSnapshotTests(unittest.TestCase):
             a["status"] = "tampered"
 
     def test_deterministic_bytes(self):
-        self.assertEqual(_enc(_clean()), _enc(_clean()))
+        self.assertEqual(
+            _plain(_clean().to_dict()),
+            {'schema': 1,
+             'status': 'OK',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'startup': {'action': 'READY',
+                         'safe_to_start': True,
+                         'needs_rollback': False,
+                         'completed_count': 1,
+                         'unwind_count': 0,
+                         'reason': 'durable'},
+             'portal': {'session_type': 'wayland',
+                        'wayland': True,
+                        'window_enumeration': 'NOT_PERFORMED',
+                        'usable': ('remote_desktop', 'screen_cast'),
+                        'denied': (),
+                        'missing': (),
+                        'unknown_permission': ()},
+             'negotiation': {'backend': 'x11',
+                             'status': 'SUPPORTED',
+                             'granted': ('minimize',),
+                             'supported': True}},
+        )
 
     def test_long_text_bounded(self):
         decision = cp.RecoveryDecision(cp.READY, (), (), None, "x" * 500)

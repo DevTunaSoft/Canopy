@@ -213,7 +213,31 @@ class MintGuestAcceptanceSummaryTests(unittest.TestCase):
         self.assertNotIn(COMMANDS["mint_guest_preflight"], serialized)
 
     def test_composition_is_deterministic(self):
-        self.assertEqual(summary.compose(all_pass()), summary.compose(all_pass()))
+        self.assertEqual(
+            summary.compose(all_pass()),
+            {'schema_version': 1,
+             'kind': 'mint-guest-acceptance-summary',
+             'status': 'AUTOMATED_GATES_PASS',
+             'gates_total': 5,
+             'passed_gates': ['mint_guest_preflight',
+                              'qt_build',
+                              'mint_qt_smoke',
+                              'evidence_integrity',
+                              'runtime_app_launch'],
+             'failed_gates': [],
+             'skipped_gates': [],
+             'missing_gates': [],
+             'guest_execution': 'COMMAND_RESULT_RECEIVED',
+             'linux_mint_execution_independently_proven': False,
+             'mint_guest_acceptance': 'NOT_ESTABLISHED',
+             'real_application_launch': 'NOT_RUN',
+             'compositor_session_switching': 'NOT_RUN',
+             'owner_visual_approval': 'NOT_ESTABLISHED',
+             'remaining_acceptance_gates': ['independent_linux_mint_execution_proof',
+                                            'real_native_application_launch',
+                                            'compositor_and_session_recovery',
+                                            'owner_visual_approval']},
+        )
 
 
 if __name__ == "__main__":

@@ -100,7 +100,26 @@ class DisplayFocusMapSnapshotTests(unittest.TestCase):
             "live_windows", "decision_count", "statuses", "target_apps"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'ATTENTION',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'display': {'sequence': 1,
+                         'monitor_count': 1,
+                         'connectors': ('eDP-1',),
+                         'action_kinds': ('resume', 'reanchor_primary', 'relayout'),
+                         'suspended': False},
+             'workspace': {'workspace_count': 1,
+                           'identifiers': ('alpha',),
+                           'problem_count': 0,
+                           'problem_reasons': ()},
+             'focus': {'live_windows': 1,
+                       'decision_count': 1,
+                       'statuses': ('GRANTED',),
+                       'target_apps': ('files',)}},
+        )
 
     def test_collections_are_bounded(self):
         workspaces = tuple(inventory.Workspace("w%d" % i, "W%d" % i, "test")

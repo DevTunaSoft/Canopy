@@ -93,8 +93,14 @@ class RealVerificationTests(unittest.TestCase):
     def test_deterministic_bytes(self):
         text = json.dumps(valid_record())
         self.assertEqual(
-            json.dumps(gate.verify_json(text).as_dict(), sort_keys=True),
-            json.dumps(gate.verify_json(text).as_dict(), sort_keys=True),
+            gate.verify_json(text).as_dict(),
+            {'status': 'MATCH',
+             'schema': 1,
+             'release_approved': False,
+             'linux_mint_acceptance_proven': False,
+             'real_hardware_measured': False,
+             'owner_visual_approval': False,
+             'measurement_performed': False},
         )
 
 

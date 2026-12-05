@@ -144,7 +144,25 @@ class AnnouncementTests(unittest.TestCase):
             compose().result_count = 99
 
     def test_deterministic(self):
-        self.assertEqual(compose(), compose())
+        made = compose()
+        self.assertEqual(
+            (made.status, made.reason, made.tokens, made.result_count,
+             made.focus_position, made.claims),
+            ('ANNOUNCE',
+             'ok',
+             ('action_ready',
+              'focus_moved',
+              'search_result_focused',
+              'surface_dock'),
+             1,
+             0,
+             ('no_app_ids_echoed',
+              'no_labels_echoed',
+              'no_process_launch',
+              'no_target_text_echoed',
+              'no_visual_change',
+              'no_window_ids_echoed')),
+        )
 
     def test_module_has_no_io_or_process_api(self):
         with open(announcement_mod.__file__, encoding="utf-8") as handle:

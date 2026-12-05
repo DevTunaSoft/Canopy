@@ -99,7 +99,25 @@ class SessionLifecycleSnapshotTests(unittest.TestCase):
             "live_windows", "grant_count", "recent_statuses"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'OK',
+             'acceptance': 'NOT_ESTABLISHED',
+             'event_observation': 'NOT_PERFORMED',
+             'session': {'label': 'active',
+                         'suspended': False,
+                         'locked': False,
+                         'accepted': 0,
+                         'recent_statuses': ()},
+             'theme': {'state': 'IDLE',
+                       'active': None,
+                       'candidate': None,
+                       'single_owner': True,
+                       'live_resource_count': 0,
+                       'abandoned': ()},
+             'focus': {'live_windows': 0, 'grant_count': 0, 'recent_statuses': ()}},
+        )
 
     def test_is_blocked_matches_status(self):
         self.assertFalse(_compose_clean().is_blocked)

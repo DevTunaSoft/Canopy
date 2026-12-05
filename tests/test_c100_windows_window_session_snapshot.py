@@ -126,7 +126,33 @@ class WindowSessionSnapshotTests(unittest.TestCase):
         self.assertEqual(view["switcher"]["order"], (10, 20, 30))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'OK',
+             'acceptance': 'NOT_ESTABLISHED',
+             'switcher': {'active': True,
+                          'current': 10,
+                          'selected': 20,
+                          'window_count': 3,
+                          'order': (10, 20, 30)},
+             'workspace': {'workspace_count': 2,
+                           'identifiers': ('alpha', 'beta'),
+                           'problem_count': 0,
+                           'problem_reasons': ()},
+             'portal': {'session_type': 'wayland',
+                        'wayland': True,
+                        'window_enumeration': 'NOT_PERFORMED',
+                        'capability_count': 2,
+                        'usable': ('remote_desktop', 'screen_cast'),
+                        'denied': (),
+                        'missing': (),
+                        'unknown_permission': ()},
+             'negotiation': {'backend': 'x11',
+                             'status': 'SUPPORTED',
+                             'granted': ('maximize', 'minimize', 'restore'),
+                             'supported': True}},
+        )
         self.assertIn(b'"schema":1', _encode(_compose_clean()))
 
     def test_order_invariant_projections(self):

@@ -127,7 +127,27 @@ class CloseLifecycleSnapshotTests(unittest.TestCase):
             "live_windows", "grant_count", "recent_statuses"))
 
     def test_deterministic_bytes_for_equal_inputs(self):
-        self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
+        self.assertEqual(
+            _plain(_compose_clean().to_dict()),
+            {'schema': 1,
+             'status': 'ATTENTION',
+             'acceptance': 'NOT_ESTABLISHED',
+             'observation': 'NOT_PERFORMED',
+             'close': {'registered_count': 1,
+                       'decision_count': 1,
+                       'window_ids': ('files.win',),
+                       'statuses': ('CLOSED',),
+                       'visible_flags': (False,),
+                       'notes': ('window parked; state preserved',)},
+             'switcher': {'active': True,
+                          'current': 10,
+                          'selected': 20,
+                          'window_count': 3,
+                          'order': (10, 20, 30)},
+             'focus': {'live_windows': 1,
+                       'grant_count': 1,
+                       'recent_statuses': ('GRANTED',)}},
+        )
 
     def test_close_decision_cap(self):
         decisions = tuple(close.IntentResult("w%d.win" % i, close.CLOSED,

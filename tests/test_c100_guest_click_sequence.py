@@ -438,6 +438,40 @@ class ScriptShapeTests(unittest.TestCase):
         tap = helper[helper.index("cmd_tap()"):]
         self.assertLess(tap.index("getmouselocation"), tap.index("xdotool click 1"))
 
+    def test_the_click_is_translated_from_window_to_screen_coordinates(self):
+        """The centres are window-relative; the pointer is not.
+
+        The first real run of this harness clicked six window-relative points
+        as if they were screen points. Every click landed inside the app
+        window, 360px up and to the left of its tile, so the window-under-
+        pointer guard passed and all six tiles reported SILENT. A guard that
+        checks "over the app" cannot see this; only the translation can.
+        """
+        tap = _function("write_guest_helper")
+        tap = tap[tap.index("cmd_tap()"):]
+        self.assertIn("screen_x=$((got_x + x))", tap)
+        self.assertIn("screen_y=$((got_y + y))", tap)
+        moves = [line for line in tap.splitlines() if "mousemove" in line]
+        self.assertEqual(len(moves), 1, moves)
+        self.assertIn('"$screen_x" "$screen_y"', moves[0],
+                      "the pointer is moved in the wrong coordinate space: %s" % moves[0])
+        self.assertNotIn('mousemove --sync "$x" "$y"', tap)
+
+    def test_the_pointer_must_land_on_the_pixel_that_was_asked_for(self):
+        tap = _function("write_guest_helper")
+        tap = tap[tap.index("cmd_tap()"):]
+        self.assertIn("pointer_did_not_land", tap,
+                      "being over the app is not the same as being on the tile")
+        self.assertLess(tap.index("pointer_did_not_land"), tap.index("xdotool click 1"))
+
+    def test_the_window_origin_is_read_rather_than_assumed(self):
+        tap = _function("write_guest_helper")
+        tap = tap[tap.index("cmd_tap()"):]
+        for field in ("s/^X=//p", "s/^Y=//p"):
+            self.assertIn(field, tap)
+        self.assertNotIn("screen_x=$x", tap)
+        self.assertIn("window_origin_unreadable", tap)
+
     def test_the_guest_rechecks_the_window_size_before_the_click(self):
         tap = _function("write_guest_helper")
         tap = tap[tap.index("cmd_tap()"):]

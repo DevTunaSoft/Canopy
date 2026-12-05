@@ -114,7 +114,7 @@ EXPECTED = {
         "dock_restore": True,
         "priority_init": 99,
         "priority_reset": 1000,
-        "root_fallbacks": 2,
+        "root_fallbacks": 0,
     },
     "notifications": {
         "emits": False,
@@ -133,7 +133,6 @@ EXPECTED = {
 RULE_DEBTS = {
     "R3_ROOT_FOCUS_FALLBACK": {
         "quick_controls": 2,
-        "settings": 2,
     },
     "R1_SILENT_LEGACY_ARBITRATION": ["launcher", "notifications"],
     "R4_UNGUARDED_LEGACY_OPEN": ["launcher", "notifications"],
@@ -398,9 +397,9 @@ class CoverageTests(ArbitrationSource):
     def test_the_contract_matrix_is_the_named_rule_set(self):
         """The matrix at EXPECTED, one row per parsed overlay.
 
-        Rows are read from LauncherOverlay.qml:203-465,
-        QuickControlsOverlay.qml:605-886, SettingsPanel.qml:265-576 and
-        NotificationCenter.qml:407-642.
+        Rows are read from the whole of each overlay file; the merged tree is
+        LauncherOverlay.qml (812 lines), QuickControlsOverlay.qml (1132),
+        SettingsPanel.qml (1089) and NotificationCenter.qml (1012).
         """
         parsed = {
             name: {
@@ -790,25 +789,33 @@ class Rule3FocusDownTests(ArbitrationSource):
         self.assertIn('objectName: "canopyDockTile"', dock_tile)
 
     def test_rule3_the_root_fallback_is_reachable_and_is_a_contradiction(self):
-        """R3 says never the window root; the base has four root fallbacks.
+        """R3 says never the window root; the base has two root fallbacks.
 
-        QuickControlsOverlay.qml:822 and :861; SettingsPanel.qml:512 and :551.
-        Each calls ``Window.window.contentItem.forceActiveFocus()`` and emits
+        QuickControlsOverlay.qml:828 and :867 call
+        ``Window.window.contentItem.forceActiveFocus()`` and emit
         ``focus target=none``.  This is debt R3_ROOT_FOCUS_FALLBACK.
+
+        SettingsPanel's two were closed by #1099: its last resort is
+        ``shellFocusFallback()``, the first shell tab stop outside the panel,
+        so this panel never hands focus to the window root at all.
         """
         counts = {name: contract.root_fallbacks
                   for name, contract in self.contracts.items()}
         self.assertEqual(counts, {"launcher": 0, "quick_controls": 2,
-                                  "settings": 2, "notifications": 0})
-        for name in ("quick_controls", "settings"):
-            contract = self.contracts[name]
-            with self.subTest(overlay=name):
-                self.assertIn("Window.window.contentItem.forceActiveFocus()",
-                              contract.release)
-                self.assertIn("Window.window.contentItem.forceActiveFocus()",
-                              contract.close)
-                self.assertIn('overlayStackEvent("focus", overlayId, "none")',
-                              contract.release)
+                                  "settings": 0, "notifications": 0})
+        contract = self.contracts["quick_controls"]
+        self.assertIn("Window.window.contentItem.forceActiveFocus()",
+                      contract.release)
+        settings = self.contracts["settings"]
+        self.assertNotIn("Window.window.contentItem.forceActiveFocus()",
+                         settings.release)
+        self.assertNotIn("Window.window.contentItem.forceActiveFocus()",
+                         settings.close)
+        self.assertIn("shellFocusFallback()", settings.release)
+        self.assertIn("Window.window.contentItem.forceActiveFocus()",
+                      contract.close)
+        self.assertIn('overlayStackEvent("focus", overlayId, "none")',
+                      contract.release)
 
     def test_rule3_legacy_topmost_overrides_the_fail_closed_sentinel(self):
         """A quick-controls copy that never joined the stack can still win.
@@ -953,9 +960,10 @@ class Rule4IdempotenceTests(ArbitrationSource):
     def test_rule4_named_rule_debts_are_exact_and_closed(self):
         """The contradiction ledger: a third instance or a silent fix fails.
 
-        Root fallbacks: QuickControlsOverlay.qml:822,861 and
-        SettingsPanel.qml:512,551.  Legacy silence and unguarded opens:
-        LauncherOverlay.qml:385/449 and NotificationCenter.qml:589/385.
+        Root fallbacks: QuickControlsOverlay.qml:828,867 (SettingsPanel's two
+        were closed by #1099, which hands the last resort to the first shell
+        tab stop instead of the window root).  Legacy silence and unguarded
+        opens: LauncherOverlay.qml:385/449 and NotificationCenter.qml:589/385.
         Legacy quick override: LauncherOverlay.qml:403 and
         NotificationCenter.qml:607.
         """

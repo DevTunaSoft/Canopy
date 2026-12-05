@@ -149,7 +149,9 @@ class DisplayReaderTests(unittest.TestCase):
         fact = model.FACTS["status"]
         self.assertEqual([(r.panel, r.anchor) for r in fact.readers],
                          [("quick_controls",
-                           "var label = labelForStatus(view.status)")])
+                           "var label = labelForStatus(view.status)"),
+                          ("settings",
+                           "var label = powerStatusLabel(view.status)")])
         self.assertIn("unknown", fact.absent)
 
 
@@ -187,12 +189,14 @@ class AudioVolumeWorkedExampleTests(unittest.TestCase):
         self.assertEqual(model.read(entry, "status"), "unmuted")
         self.assertEqual(model.read(entry, "detail_value"), 0)
 
-    def test_only_one_panel_reads_the_detail_today(self):
+    def test_both_panels_read_the_detail_after_the_power_row(self):
         readers = {reader.panel
                    for field in ("detail_kind", "detail_value")
                    for reader in model.FACTS[field].readers}
-        self.assertEqual(readers, {"quick_controls"})
-        self.assertNotIn("detail_kind", load_panels()["settings"])
+        self.assertEqual(readers, {"quick_controls", "settings"})
+        settings = load_panels()["settings"]
+        self.assertIn("view.detail_kind", settings)
+        self.assertIn("view.detail_value", settings)
 
 
 class GateOnlyDeclarationTests(unittest.TestCase):
@@ -360,10 +364,15 @@ class SiblingRiskTests(unittest.TestCase):
         self.assertEqual(caught.exception.panel, "quick_controls")
         self.assertEqual(caught.exception.field, "brightness")
 
-    def test_settings_panel_has_no_host_status_gate_today(self):
+    def test_settings_reads_host_status_only_for_the_power_row(self):
         settings = load_panels()["settings"]
         self.assertNotIn("trustedView", settings)
-        self.assertNotIn("canopyHostStatus", settings)
+        # #1107 (c472cb1b) gave the Power row a real host observation, so this
+        # panel now reads the host-status adapter too. The read stays bounded:
+        # one key, and the sentence still refuses any token it cannot label.
+        self.assertIn("canopyHostStatus", settings)
+        self.assertIn('if (key !== "power")', settings)
+        self.assertIn("function powerStatusLabel(status)", settings)
 
     def test_missing_panel_source_is_rejected(self):
         panels = load_panels()

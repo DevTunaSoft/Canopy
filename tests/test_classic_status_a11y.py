@@ -83,6 +83,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: #1110 on the #1080+#1067+#1145
+    # chain at trunk d329855d: main.cpp carries #1104's bounded probe child
+    # plus the settings-target producer, and SettingsPanel gains the
+    # resolver-target route with ADR-0007's retired signal removed; no
+    # geometry, colour, font, elision, display-response or approved-art bytes
+    # changed
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -103,7 +109,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # lines; geometry, colour, font and elision do not change.
         # Old pin: b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a
         # Old pin: dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9
-        "cf12877eb91aa8ca6b1efaf46a0afbdc51bcbb4c275a2b0f9871414893f1d202",
+        "f2a52be5ec1a47059ad7529e06de5a67fad2295d3ef3df36386dc5b856952c4b",
         # #1145/ADR-0007 also deletes the unused settingsLaunchFailed
         # declaration and its calls here, so neither branch's recorded
         # digest describes the merged bytes.

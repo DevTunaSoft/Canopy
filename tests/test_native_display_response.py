@@ -46,6 +46,12 @@ MERGED_SHA256 = {
     # through one helper, QuickControlsOverlay.qml names the reader that
     # answered beside the trunk's row badge; no geometry, colour, font, QML
     # art or approved-art bytes change.
+    # Pin refreshed by tools/qa/pin_refresh.py: #1110 on the #1080+#1067+#1145
+    # chain at trunk d329855d: main.cpp carries #1104's bounded probe child
+    # plus the settings-target producer, and SettingsPanel gains the
+    # resolver-target route with ADR-0007's retired signal removed; no
+    # geometry, colour, font, elision, display-response or approved-art bytes
+    # changed
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -148,7 +154,7 @@ MERGED_SHA256 = {
         # both halves; the pin is the sha256 of the merged file.
         # Old pin (settings branch): 3be44b4aa0a308e9c9c7562b7a69de75e028bc224dc896da5e00714f86ea6c9f
         # Old pin (trunk): 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11
-        "a3841042131ab5612eb2446b0aca41d8a251b6125b6e4f3340e0a8a77a6750c8",
+        "ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490",
         # Trunk added #1104's one bounded `canopy-status probe` child after
         # this branch's base, so the merged main.cpp is neither side's
         # bytes: the probe child, the settings-target producer and the

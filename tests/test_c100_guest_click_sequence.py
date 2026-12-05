@@ -34,6 +34,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "qa" / "guest_click_sequence.sh"
 DOC = ROOT / "docs" / "GUEST_CLICK_SEQUENCE.md"
@@ -107,8 +112,11 @@ def sh(text):
 def _bash(snippet, cwd=None):
     quoted = sh(str(SCRIPT))
     body = f"source {quoted}\nset +e\n{snippet}"
-    return subprocess.run([BASH, "-c", body], capture_output=True, text=True,
-                          cwd=str(cwd) if cwd else None, timeout=120)
+    # run_bounded, not subprocess.run(timeout=): tests/test_c100_load_sensitivity
+    # forbids bounding an interpreter child by wall clock, and a bash child
+    # that leaves a grandchild cannot be reaped by subprocess.run at all.
+    return run_bounded([BASH, "-c", body], 120, label="bash -c <snippet>",
+                       cwd=str(cwd) if cwd else None)
 
 
 def _run(*args, cwd=None, env=None, timeout=180):
@@ -798,8 +806,7 @@ class SimulatedRunTests(unittest.TestCase):
 @unittest.skipUnless(BASH, "bash is not installed")
 class UsageTests(unittest.TestCase):
     def test_bash_syntax_is_clean(self):
-        result = subprocess.run([BASH, "-n", str(SCRIPT)], capture_output=True,
-                                text=True, timeout=60)
+        result = run_bounded([BASH, "-n", str(SCRIPT)], 60, label="bash -n")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_help_documents_every_flag(self):

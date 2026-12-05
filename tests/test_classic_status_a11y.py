@@ -61,7 +61,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Refreshed after the merge train: trunk's overlay-order pin plus
         # this branch's non-visual settings-launch lines. Geometry, colours,
         # fonts, labels and component order are unchanged.
-        "b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a",
+        # Refreshed again for the no-entry refusal: it emits the documented
+        # failure key ("system_settings") rather than a target-specific one,
+        # so the intent inventory still finds its emitter. No visual,
+        # geometry or Accessible line changed.
+        "2c8567e8830b327de3204b50f56690df5da9502ad0a66a44b34f11b842adfc7b",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

@@ -331,7 +331,9 @@ class PanelSourceContractTests(unittest.TestCase):
         self.assertNotIn('launch("Settings")', self.handler)
 
     def test_handler_distinguishes_three_visible_states(self):
-        self.assertIn("settings_target_entry_missing", self.handler)
+        # The no-entry refusal keeps the failure key the shipped panel has
+        # always emitted; the target routing names its two page cases.
+        self.assertIn('settingsLaunchFailed("system_settings")', self.handler)
         self.assertIn("settings_target_page", self.handler)
         self.assertIn("settings_target_home", self.handler)
         self.assertIn("no settings-page launch entry", self.handler)
@@ -391,8 +393,7 @@ class PanelBehaviourTests(unittest.TestCase):
     def test_undefined_entry_refuses_visibly_and_starts_nothing(self):
         result = run_panel(PAGE_TARGET, entry_present=False)
         self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"],
-                         ["settings_target_entry_missing"])
+        self.assertEqual(result["failures"], ["system_settings"])
         self.assertIn("no settings-page launch entry", result["message"])
 
     def test_undefined_entry_does_not_fall_back_to_the_dock_label(self):

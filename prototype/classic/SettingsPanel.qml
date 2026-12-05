@@ -292,7 +292,11 @@ FocusScope {
         if (!settingsEntryAvailable()) {
             selectionMessage = "System Settings — Unavailable — this build has "
                     + "no settings-page launch entry"
-            settingsLaunchFailed("settings_target_entry_missing")
+            // The documented failure key for this condition is the one the
+            // shipped panel has always used ("system_settings"); the target
+            // routing below adds finer keys, but this case is not about a
+            // target, so it keeps the established name.
+            settingsLaunchFailed("system_settings")
             return
         }
         var state = settingsTargetState()

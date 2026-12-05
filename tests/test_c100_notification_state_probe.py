@@ -73,6 +73,12 @@ import subprocess
 import tempfile
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+from tests.qt_toolchain_support import qt_toolchain as _toolchain
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 CENTRE_QML = CLASSIC / "NotificationCenter.qml"
@@ -306,42 +312,6 @@ def _section(qml: str, start_marker: str, end_marker: str) -> str:
     return qml[start:end]
 
 
-def _toolchain():
-    """Return (g++, include dir, lib dir) or None when Qt 6 is absent."""
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if qmake:
-        def query(flag):
-            result = subprocess.run([qmake, "-query", flag],
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=30,
-                                    check=False)
-            return result.stdout.decode("utf-8", "replace").strip()
-
-        includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    else:
-        base = Path(gpp).resolve().parent.parent
-        includes, libs = str(base / "include" / "qt6"), str(base / "lib")
-    if not includes or not libs or not Path(includes).is_dir() \
-            or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
-
-
 def _tool_env(gpp):
     env = os.environ.copy()
     env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
@@ -367,9 +337,9 @@ def compile_probe(folder: Path) -> Path:
         "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
         "-o", str(binary),
     ]
-    built = subprocess.run(command, cwd=str(folder), env=_tool_env(gpp),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=300, check=False)
+    built = run_required(command, 300, cwd=str(folder), env=_tool_env(gpp),
+                         text=False, label="g++ notification state probe")
+    built.stdout = (built.stdout or b"") + (built.stderr or b"")
     if built.returncode != 0:
         message = built.stdout.decode("utf-8", "replace")[-4000:]
         raise AssertionError("notification probe compile failed:\n" + message)
@@ -505,6 +475,9 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         env.pop("DISPLAY", None)
         env["PATH"] = (str(Path(self.gpp).parent) + os.pathsep
                        + env.get("PATH", ""))
+        # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+        # this module; that source has no QProcess, std::system or popen, and the
+        # test drives one pure computation, so it cannot spawn.
         result = subprocess.run(
             [str(self.binary), str(CENTRE_QML), mode],
             env=env, cwd=str(Path(self.binary).parent),

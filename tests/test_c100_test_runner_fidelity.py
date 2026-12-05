@@ -7,12 +7,16 @@ compare the executed test ids and outcomes with a plain
 """
 import json
 import os
-import subprocess
 import sys
 import textwrap
 import time
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "tools" / "run_tests.py"
@@ -49,7 +53,8 @@ def run_runner(tree, *extra, timeout=180):
     report_path = tree / "_report.json"
     command = [sys.executable, str(RUNNER), "--start-dir", str(tree), "--json", str(report_path)]
     command.extend(extra)
-    proc = subprocess.run(command, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+    proc = run_required(command, timeout=timeout, cwd=str(ROOT),
+                        label="tools/run_tests.py " + " ".join(str(part) for part in extra))
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else None
     return proc, report
 
@@ -59,8 +64,9 @@ def discover_ids(tree):
     tree = Path(tree)
     probe = tree / "_probe_discover.py"
     probe.write_text(PROBE, encoding="utf-8")
-    proc = subprocess.run(
-        [sys.executable, str(probe), str(tree)], cwd=str(tree), capture_output=True, text=True, timeout=180
+    proc = run_required(
+        [sys.executable, str(probe), str(tree)],
+        timeout=180, cwd=str(tree), label="unittest discover probe",
     )
     if proc.returncode != 0:
         raise AssertionError(f"probe failed: {proc.stderr}")
@@ -385,7 +391,7 @@ class SerialPhaseTests(RunnerTestCase):
             self.module(f"test_parallel_{index}.py", self.emitter("parallel"))
         self.module("test_needs_port.py", self.emitter("serial"))
         env = dict(os.environ, CANOPY_RUNNER_TEST_EVENTS=str(self.tree / "_events.jsonl"))
-        proc = subprocess.run(
+        proc = run_required(
             [
                 sys.executable,
                 str(RUNNER),
@@ -398,11 +404,10 @@ class SerialPhaseTests(RunnerTestCase):
                 "--json",
                 str(self.tree / "_report.json"),
             ],
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
             timeout=180,
+            cwd=str(ROOT),
             env=env,
+            label="tools/run_tests.py --jobs 4 --serial test_needs_port",
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         events = self.events(self.tree)
@@ -501,6 +506,38 @@ class SerialDetectionTests(RunnerTestCase):
             """
         )
         self.assertIn("creates a git worktree", reasons)
+
+    def test_flags_a_sys_modules_eviction(self):
+        # A module that drops an imported entry hands every later module in
+        # the same shard a second copy of the file; the runner must keep it
+        # out of the parallel shards (PE-063: test_core_capabilities evicted
+        # dock_pinned_items and six dock preview isinstance checks failed).
+        reasons = self.reasons(
+            """
+            import sys
+            import unittest
+
+
+            class Evicts(unittest.TestCase):
+                def test_pop(self):
+                    sys.modules.pop("canopy_features.dock.dock_pinned_items", None)
+            """
+        )
+        self.assertIn("replaces entries in sys.modules", reasons)
+
+    def test_flags_deleting_a_sys_modules_entry(self):
+        reasons = self.reasons(
+            """
+            import sys
+            import unittest
+
+
+            class Evicts(unittest.TestCase):
+                def test_delete(self):
+                    del sys.modules["canopy_features.dock.dock_pinned_items"]
+            """
+        )
+        self.assertIn("replaces entries in sys.modules", reasons)
 
     def test_hostile_path_strings_are_not_serial(self):
         reasons = self.reasons(

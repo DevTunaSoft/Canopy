@@ -31,6 +31,14 @@ card. It used to be two - Mail, Music and Browser in the launcher footer, the
 rest on the card - so the person could not know where an answer would appear.
 The card also owns a queue, so a second refusal inside one dwell window never
 erases a message that is still owed its time on screen.
+
+Follow-up on the Browser row above: ``REJECT`` there was two answers wearing
+one token. A fixed allowlist that did not name the Ubuntu snap browser
+(``firefox_firefox.desktop``) could not see a browser that was installed, so
+"no browser" and "policy declines Browser" both ended as ``intent_reject`` with
+"Browser could not be launched". The bridge now asks the launcher whether a
+program exists and answers with the closed vocabulary: ``refused:unavailable``
+plus Photos' sentence when none does, the gate's own refusal when one does.
 """
 from __future__ import annotations
 
@@ -53,6 +61,11 @@ DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 # pin inventory is closed on purpose.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_classic_dock_frozen import DOCK_TILE_GIT_BLOB_SHA1  # noqa: E402
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 APPROVED_DOCK_FNV64 = 0x4AC162B6D0FD5D40
 
@@ -118,9 +131,10 @@ def run_dock_fixture(*extra: str) -> str:
     # qInfo()/qWarning() only reach a captured stream when Qt is told to log to
     # stderr; a Windows GUI-subsystem build otherwise writes nothing.
     environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
-    completed = subprocess.run(
+    completed = run_required(
         [BINARY, *extra, "--self-test-dock-activation"],
-        capture_output=True, text=True, timeout=240, env=environment)
+        timeout=240, env=environment,
+        label="canopy-classic-spike --self-test-dock-activation")
     return ("rc=%d\n" % completed.returncode
             + completed.stdout + completed.stderr)
 
@@ -258,7 +272,8 @@ class DockFingerprintTests(unittest.TestCase):
 
     def test_dock_tile_blob_is_unchanged(self):
         blob = subprocess.check_output(
-            ["git", "-C", str(ROOT), "show", "HEAD:prototype/classic/DockTile.qml"])
+            ["git", "-C", str(ROOT), "show", "HEAD:prototype/classic/DockTile.qml"],
+            timeout=60)
         self.assertEqual(git_blob_sha1(blob), DOCK_TILE_GIT_BLOB_SHA1)
 
     def test_delegate_still_owns_only_the_files_preview(self):
@@ -293,7 +308,7 @@ class PerTileActionSourceTests(unittest.TestCase):
     def test_browser_tile_launches_or_refuses_where_the_user_can_see_it(self):
         body = self._bridge("class BrowserDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Browser"))', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         # A missing browser is a refusal with a surface, not a substituted
         # destination. The catalogue fallback existed because a silent refusal
         # was the only alternative; the dock card removed that reason.
@@ -305,21 +320,21 @@ class PerTileActionSourceTests(unittest.TestCase):
         body = self._bridge("class MailDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Mail"))', body)
         self.assertIn("m_launcher.launch(name)", body)
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
 
     def test_calendar_and_photos_share_one_launch_adapter(self):
         body = self._bridge(
             "class RemainingDockLaunchBridge final : public QObject")
         self.assertIn('QStringLiteral("Calendar")', body)
         self.assertIn('QStringLiteral("Photos")', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         self.assertIn("refused:unavailable", body)
         # A refusal names the tile on the dock's own status card.
         self.assertIn("is not installed on this system", body)
 
     def test_music_tile_action_is_the_intent_gate(self):
         body = self._bridge("class IntentDockBridge final : public QObject")
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         self.assertIn('"refused:intent_"', body)
 
     def test_terminal_tile_action_tries_gio_then_the_probe(self):
@@ -328,7 +343,7 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
                       body)
         self.assertIn("m_backend.open()", body)
-        self.assertEqual(body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
+        self.assertEqual(body.count("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)"), 2)
         self.assertIn("refused:no_terminal", body)
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
@@ -362,6 +377,109 @@ class PerTileActionSourceTests(unittest.TestCase):
             with self.subTest(tile=tile):
                 self.assertIn('QStringLiteral("%s")' % tile, cpp)
         self.assertGreaterEqual(cpp.count("logDockActivated("), 14)
+
+
+class BrowserMissingProgramTests(unittest.TestCase):
+    """The Browser refusal must agree with the machine, not only with the gate.
+
+    Measured on the guest (trunk ``f000eef7``): Browser answered
+    ``CANOPY_BROWSER_DOCK_INTENT_REFUSED "REJECT"`` and the card said "Browser
+    could not be launched". Both were true about the gate and neither answered
+    the person, because they never said whether a browser exists. Two causes
+    were possible, and only one of them is a policy opinion: the fixed
+    allowlist did not name the Ubuntu snap browser, so an installed browser was
+    invisible to it. The bridge now asks the launcher which case it is, and the
+    closed vocabulary already had the right answer for the machine fact.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = main_cpp()
+        cls.body = class_body(
+            cls.cpp, "class BrowserDockLaunchBridge final : public QObject")
+        cls.refusal = cls.body[
+            cls.body.index('if (intent != QStringLiteral("LAUNCH"))'):]
+        cls.refusal = cls.refusal[
+            :cls.refusal.index("// Intent is authoritative")]
+
+    def test_a_missing_program_refuses_as_unavailable_not_as_intent_reject(self):
+        # The pin. Absence of the program is decided by the launcher's own
+        # capability probe, before anything is logged as an intent outcome.
+        branch = self.refusal
+        guard = branch.index("if (!m_launcher.canLaunch(name))")
+        self.assertLess(guard, branch.index('"refused:intent_"'))
+        missing = balanced_body(branch, guard)
+        self.assertIn(
+            'logDockActivated(name, QStringLiteral("refused:unavailable"))',
+            missing)
+        self.assertNotIn("refused:no_grant", missing)
+        self.assertIn("Browser is not installed on this system", missing)
+
+    def test_the_machine_answer_is_the_sentence_photos_already_uses(self):
+        remaining = class_body(
+            self.cpp, "class RemainingDockLaunchBridge final : public QObject")
+        # One sentence for one fact, whichever tile reports it.
+        self.assertIn('name + QStringLiteral(" is not installed on this system")',
+                      remaining)
+        self.assertIn('QStringLiteral("Browser is not installed on this system")',
+                      self.body)
+
+    def test_the_intent_gate_still_audits_its_own_refusal(self):
+        # The audit line is not swallowed: the gate did refuse, and the cause
+        # is recorded beside the decision instead of replacing it.
+        self.assertIn('qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
+                      self.refusal)
+        self.assertIn('"CANOPY_BROWSER_DOCK_UNAVAILABLE:"', self.refusal)
+
+    def test_the_card_text_follows_the_branch_that_produced_it(self):
+        # A policy refusal keeps the gate's own sentence composer.
+        self.assertIn("activationRefusal(m_state, name, intent)", self.refusal)
+        # A failed launch distinguishes a real failure from a missing program.
+        launch = self.body[self.body.index("// Intent is authoritative"):]
+        self.assertIn("m_launcher.canLaunch(name)", launch)
+        self.assertIn('QStringLiteral("Browser could not be launched")', launch)
+        self.assertIn('QStringLiteral("Browser is not installed on this system")',
+                      launch)
+
+    def test_the_old_unconditional_answer_is_gone(self):
+        # Negative control: the pre-fix bridge wrote this line whatever the
+        # machine had. That unconditional write is the defect.
+        self.assertNotIn(
+            'm_disclosure->show(QStringLiteral("Browser could not be launched"));',
+            self.body)
+
+    def test_a_missing_program_is_never_handed_to_the_gio_service(self):
+        # Only LAUNCH may reach the launcher, so the missing-program answer
+        # cannot start anything: the probe answers, the card speaks.
+        branch = self.refusal
+        self.assertNotIn("m_launcher.launch(", branch)
+
+
+class BrowserLaunchAllowlistTests(unittest.TestCase):
+    """The fixed allowlist has to name the browser the target distro installs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
+
+    def test_the_browser_entries_include_the_ubuntu_snap_ids(self):
+        block = self.launcher[self.launcher.index('{QStringLiteral("Browser"),'):]
+        block = block[:block.index("}}")]
+        for desktop_id in ("firefox.desktop", "org.mozilla.firefox.desktop",
+                           "firefox_firefox.desktop", "chromium.desktop",
+                           "chromium_chromium.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                self.assertIn('QStringLiteral("%s")' % desktop_id, block)
+
+    def test_the_allowlist_is_still_a_fixed_literal_table(self):
+        # Adding exact ids does not turn the boundary into a search, a glob or
+        # a shell. That is the property, not the number of entries.
+        self.assertIn("candidates.value(dockName)", self.launcher)
+        for forbidden in ("QProcess", "QStandardPaths", "g_shell",
+                          "g_desktop_app_info_search", "QDir::entryList"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.launcher)
 
 
 class DockActivationLoggingTests(unittest.TestCase):
@@ -412,7 +530,9 @@ class DockActivationLoggingTests(unittest.TestCase):
         ):
             with self.subTest(declaration=declaration):
                 body = class_body(self.cpp, declaration)
-                self.assertGreaterEqual(body.count("logDockActivated("), minimum)
+                writes = (body.count("logDockActivated(")
+                          + body.count("finishDockLaunch("))
+                self.assertGreaterEqual(writes, minimum)
 
 
 class RefusalVisibilityTests(unittest.TestCase):

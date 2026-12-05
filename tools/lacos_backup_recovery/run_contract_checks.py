@@ -1,8 +1,8 @@
 """Run bounded synthetic contract checks and emit deterministic evidence.
 
-Usage (from the worktree root or anywhere)::
+Usage (from the worktree root)::
 
-    PYTHONPATH=<worktree-root> python tools/lacos_backup_recovery/run_contract_checks.py
+    python tools/lacos_backup_recovery/run_contract_checks.py
 
 No guest, deployment, package manager or live owner-data path is touched.
 Every check is either ``SYNTHETIC`` (fixture bytes) or ``NOT_RUN`` (real guest).
@@ -17,6 +17,7 @@ from pathlib import Path
 
 # Allow direct invocation without an installed package.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from canopy_features.backup_recovery import (  # noqa: E402
     ALLOW_STAGED,
@@ -54,7 +55,7 @@ from canopy_features.backup_recovery.restore import (  # noqa: E402
     GUEST_NOT_RUN,
     evaluate_restore,
 )
-from .synthetic_fixtures import (  # noqa: E402
+from synthetic_fixtures import (  # noqa: E402
     CAPTURED_AT,
     _FIXTURE_FILES,
     build_fixture,

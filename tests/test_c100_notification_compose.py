@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import tempfile
 import time
 import unittest
@@ -74,6 +73,13 @@ from canopy_features.notifications.panel_model import (
     _snapshot_rows,
     panel_identity,
 )
+from tests.qt_toolchain_support import qt_toolchain as _toolchain
+from tests.notification_support import FakeClock, FakeStore
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -89,38 +95,6 @@ APP = "Slack"
 _NINE = datetime(2026, 12, 4, 9, 0, 0)
 NINE_AM = int(time.mktime(_NINE.timetuple()))
 FIVE_PM = int(time.mktime(datetime(2026, 12, 4, 17, 0, 0).timetuple()))
-
-
-class FakeStore:
-    """The narrow dismissal handle the panel model accepts."""
-
-    def __init__(self, dismissed=()):
-        self.dismissed = set(dismissed)
-        self.status = STATUS_OK
-        self.writable = True
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self.dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self.dismissed.add(identity)
-        return True
-
-
-class FakeClock:
-    def __init__(self, now=1000.0):
-        self.now = now
-        self.calls = 0
-
-    def __call__(self):
-        self.calls += 1
-        return self.now
-
-    def advance(self, seconds):
-        self.now += seconds
 
 
 def host_event(identifier, **overrides):
@@ -646,11 +620,6 @@ int main(int argc, char **argv)
 """
 
 
-def _toolchain():
-    from tests import test_c100_notification_row_end_to_end as e2e
-    return e2e._toolchain()
-
-
 def _compile(folder: Path):
     toolchain = _toolchain()
     if toolchain is None:
@@ -666,15 +635,16 @@ def _compile(folder: Path):
             include_args.append("-I" + str(module_dir))
     env = os.environ.copy()
     env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
-    built = subprocess.run(
+    built = run_required(
         [gpp, "-std=c++17", "-fPIC", *include_args, str(source),
          "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
          "-o", str(binary)],
-        cwd=str(folder), env=env, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, timeout=300, check=False)
+        timeout=300, cwd=str(folder), env=env,
+        encoding="utf-8", errors="replace",
+        label="the compose probe compile")
     if built.returncode != 0:
         raise AssertionError("compose probe compile failed:\n"
-                             + built.stdout.decode("utf-8", "replace")[-4000:])
+                             + (built.stdout + built.stderr)[-4000:])
     return binary, gpp
 
 
@@ -714,10 +684,11 @@ def run_qml(payload, mode):
     env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     env.pop("DISPLAY", None)
     env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
-    result = subprocess.run([binary, str(CENTRE_QML), mode, str(data)],
-                            env=env, cwd=str(folder), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=120, check=False)
-    output = result.stdout.decode("utf-8", "replace")
+    result = run_required([binary, str(CENTRE_QML), mode, str(data)],
+                          timeout=120, env=env, cwd=str(folder),
+                          encoding="utf-8", errors="replace",
+                          label="the compose probe, mode " + str(mode))
+    output = result.stdout + result.stderr
     if result.returncode != 0 or "QML_ERROR" in output:
         raise AssertionError(output[-4000:])
     values = {}

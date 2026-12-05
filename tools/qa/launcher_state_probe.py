@@ -641,8 +641,13 @@ int main(int argc, char **argv)
     report(overlay, QStringLiteral("AFTER"));
 
     if (mode == QStringLiteral("open")) {
+        // dismissLauncher() takes the close reason (#1080), so the call
+        // carries it: a probe that drives the close directly is the same
+        // path Escape takes.
         QMetaObject::invokeMethod(overlay, "dismissLauncher",
-                                  Qt::DirectConnection);
+                                  Qt::DirectConnection,
+                                  Q_ARG(QVariant,
+                                        QVariant(QStringLiteral("topmost"))));
         QCoreApplication::processEvents();
         const StackSnapshot dismissed = stackSnapshot(overlay);
         factBool("DISMISS_OPENED", evalIn(overlay, "opened").toBool());

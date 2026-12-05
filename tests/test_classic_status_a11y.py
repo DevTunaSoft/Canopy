@@ -48,10 +48,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
-    # Pin refreshed by tools/qa/pin_refresh.py: #1067: topmostOverlay() reads
-    # stack.owner instead of scanning per-entry priority; the carrier's
-    # write-only priority field is deleted. No colour, geometry, font,
-    # elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
+    # changes -- #1080's overlayStackEvent declaration and open/close emits,
+    # and #1067's topmostOverlay() reading stack.owner with the carrier's
+    # write-only priority field deleted. No colour, geometry, font, elision,
+    # asset or visible string changed
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -61,13 +62,6 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
         "fe5450007f4af12e93cc363c4b6f42d52befb7db323de4c0b8d26d897ef1cf61",
-    # Pin refreshed by tools/qa/pin_refresh.py: #1067: topmostOverlay() reads
-    # stack.owner instead of scanning per-entry priority; the carrier's
-    # write-only priority field is deleted. No colour, geometry, font,
-    # elision, asset or visible string changed
-    # Pin refreshed by tools/qa/pin_refresh.py: #1067 topmostOverlay reads
-    # stack.owner on top of the merged #1012 row-semantics overlay; no colour,
-    # geometry, font or elision changed
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -113,12 +107,28 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 256badf4b1251 (the split alone, before the buffer's empty-state text),
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
-    # Pin refreshed by tools/qa/pin_refresh.py: #1067: topmostOverlay() reads
-    # stack.owner instead of scanning per-entry priority; the carrier's
-    # write-only priority field is deleted. No colour, geometry, font,
-    # elision, asset or visible string changed
+    # #1067's topmostOverlay()/carrier change is on top of the keyboard
+    # contract below, so this one pin covers both.
+    # Refreshed for the keyboard contract: each row and its dismiss action are
+    # tab stops and each carries an outline ring bound to activeFocus, drawn
+    # with the shared focusTheme.accent token (transparent fill, border.width
+    # 2, margins -2). The merge also adds the opener/shell handback steps.
+    # The notification centre also carries #1080's overlay event signal, which
+    # #1144 landed here as the same declaration, so there is one shape, not
+    # two. No existing geometry, colour, font, elision or delegate input
+    # changed; the three visible row labels gained Accessible.ignored only
+    # (stripped from this projection), and LayoutFreezeTests still pins every
+    # layout literal. The projection covers the new rings, so their bytes are
+    # pinned.
+    # Old pins: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+    # (before the keyboard contract), c66dcef76493060206fc64b14e451dd646a95f8f32e40a867b462d06a8b1f9e4
+    # (#1080's signal alone, before the keyboard contract and the handback)
+    # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080:
+    # topmostOverlay() reads stack.owner and the carriers write
+    # meta[overlayId] = { open: true }; no colour, geometry, font, elision,
+    # asset or visible string changed
     "NotificationCenter.qml":
-        "84a37279cfb8624282d147cf384ec39167b2f65623fbbbb658007c52d721e571",
+        "71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

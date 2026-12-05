@@ -333,6 +333,11 @@ class FixtureProvider:
         for item in data.get("conflicts", []):
             key = (int(item["a"]), int(item["b"]))
             self._conflicts[key] = frozenset(item.get("paths", ()))
+        self._sync: dict[int, frozenset[str]] = {
+            int(item["pr"]): frozenset(item.get("paths", ()))
+            for item in data.get("sync_conflicts", [])
+        }
+        self._behind = {int(number) for number in data.get("behind", [])}
 
     def pull(self, number: int) -> PullRequest:
         for row in self.rows:
@@ -344,6 +349,14 @@ class FixtureProvider:
         return (self._conflicts.get((a.number, b.number))
                 or self._conflicts.get((b.number, a.number))
                 or frozenset())
+
+    def sync_conflicts(self, pr: PullRequest) -> frozenset[str]:
+        return frozenset(self._sync.get(pr.number, ()))
+
+    def needs_sync(self, pr: PullRequest) -> bool:
+        if pr.number in self._behind:
+            return True
+        return pr.merge_state == "BEHIND"
 
 
 class GitHubProvider:
@@ -409,6 +422,45 @@ class GitHubProvider:
             capture_output=True, text=True,
         )
         return out.returncode == 0
+
+    def _trunk_ref(self) -> str | None:
+        for candidate in (f"refs/remotes/origin/{self.trunk}", self.trunk):
+            if subprocess.run(["git", "-C", str(self.repo), "rev-parse", "--verify",
+                               "-q", candidate], capture_output=True,
+                              text=True).returncode == 0:
+                return candidate
+        return None
+
+    def needs_sync(self, pr: PullRequest) -> bool:
+        """True when the branch does not already contain the trunk tip.
+
+        ``gh`` reports ``mergeStateStatus`` asynchronously and returns UNKNOWN
+        while it recomputes, so this is decided from the local refs instead.
+        """
+        head, trunk = self._ref(pr), self._trunk_ref()
+        if not head or not trunk:
+            return pr.merge_state == "BEHIND"
+        base = subprocess.run(["git", "-C", str(self.repo), "merge-base", trunk, head],
+                              capture_output=True, text=True).stdout.strip()
+        tip = subprocess.run(["git", "-C", str(self.repo), "rev-parse", trunk],
+                             capture_output=True, text=True).stdout.strip()
+        return bool(base) and base != tip
+
+    def sync_conflicts(self, pr: PullRequest) -> frozenset[str]:
+        """Paths that merging the current trunk into this branch conflicts on."""
+        head, trunk = self._ref(pr), self._trunk_ref()
+        if not head or not trunk:
+            return frozenset()
+        out = subprocess.run(
+            ["git", "-C", str(self.repo), "merge-tree", "--write-tree", "--messages",
+             trunk, head],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        paths = set()
+        for line in out.stdout.splitlines():
+            if line.startswith("CONFLICT") and " in " in line:
+                paths.add(line.split(" in ", 1)[1].strip())
+        return frozenset(paths)
 
 
 # ---------------------------------------------------------------------------
@@ -561,6 +613,8 @@ def _toposort(prs: Sequence[PullRequest]) -> list[PullRequest]:
 def build_plan(trunk: str, prs: Sequence[PullRequest], pins: PinIndex,
                conflicts: Callable[[PullRequest, PullRequest], Iterable[str]] | None = None,
                contains: Callable[[PullRequest, PullRequest], bool] | None = None,
+               sync_conflicts: Callable[[PullRequest], Iterable[str]] | None = None,
+               needs_sync: Callable[[PullRequest], bool] | None = None,
                order_override: Sequence[int] | None = None) -> Plan:
     """Order ``prs``; never touch a branch, a pin or a merge button.
 
@@ -575,8 +629,28 @@ def build_plan(trunk: str, prs: Sequence[PullRequest], pins: PinIndex,
         pr.annotate(pins)
     _resolve_parents(prs, trunk)
 
-    plannable = [pr for pr in prs if pr.blocker is None]
     plan = Plan(trunk=trunk, prs=list(prs), pins=pins)
+    pin_modules = {table.module for table in pins.tables}
+
+    # Syncing the trunk into the branch must itself be possible.  A conflict in
+    # a content file blocks the branch; a conflict confined to a pin table is
+    # the ordinary stale-digest case and the SYNC resolves it.
+    if sync_conflicts is not None:
+        for pr in prs:
+            if pr.blocker is not None:
+                continue
+            paths = set(sync_conflicts(pr))
+            content = sorted(paths - pin_modules)
+            if content:
+                pr.blocker = (f"merging the trunk into the branch conflicts on "
+                              f"{', '.join(content)}; resolve before planning")
+            elif paths:
+                plan.notes.append(
+                    f"#{pr.number} SYNC conflicts in the pin table only "
+                    f"({', '.join(sorted(paths))}): take the trunk digest there, "
+                    f"and the REFRESH after the merge recomputes it")
+
+    plannable = [pr for pr in prs if pr.blocker is None]
 
     if order_override is not None:
         by_number = {pr.number: pr for pr in prs}
@@ -615,7 +689,6 @@ def build_plan(trunk: str, prs: Sequence[PullRequest], pins: PinIndex,
     # deferred rather than ordered.  A conflict that is confined to the pin
     # *table* is routine (both branches edit the same digest): the SYNC and
     # REFRESH steps below are what resolve it, so it never defers a branch.
-    pin_modules = {table.module for table in pins.tables}
     accepted: list[PullRequest] = []
     owners: dict[str, list[PullRequest]] = {}
     for pr in ordered:
@@ -655,7 +728,8 @@ def build_plan(trunk: str, prs: Sequence[PullRequest], pins: PinIndex,
     steps: list[Step] = []
     merged_any = False
     for pr in accepted:
-        if merged_any or pr.merge_state == "BEHIND":
+        sync = needs_sync(pr) if needs_sync is not None else pr.merge_state == "BEHIND"
+        if merged_any or sync:
             if pr.parent is not None:
                 note = f"retarget base {pr.base} -> {trunk}, then merge trunk into the branch"
             else:
@@ -673,7 +747,7 @@ def build_plan(trunk: str, prs: Sequence[PullRequest], pins: PinIndex,
     for pr in prs:
         if pr.blocker:
             plan.reasons.append(f"#{pr.number} {pr.blocker}")
-        if pr.merge_state == "DIRTY":
+        if pr.merge_state == "DIRTY" and sync_conflicts is None:
             plan.notes.append(
                 f"#{pr.number} mergeState=DIRTY: it conflicts with its base now; "
                 f"the SYNC step is the rebase, not a retry"
@@ -802,8 +876,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         conflicts = None if args.no_conflict_check else provider.conflicts
         contains = getattr(provider, "ancestor", None)
+        sync_conflicts = (None if args.no_conflict_check
+                          else getattr(provider, "sync_conflicts", None))
+        needs_sync = (None if args.no_conflict_check
+                      else getattr(provider, "needs_sync", None))
         plan = build_plan(provider.trunk, prs, pins, conflicts=conflicts,
-                          contains=contains)
+                          contains=contains, sync_conflicts=sync_conflicts,
+                          needs_sync=needs_sync)
     except PlanError as exc:
         sys.stderr.write(f"merge_plan: {exc}\n")
         return EXIT_ERROR

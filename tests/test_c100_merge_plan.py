@@ -76,7 +76,7 @@ def pr(number, base, head, files=(), state="CLEAN"):
                                   files=tuple(files), merge_state=state)
 
 
-def queue(*rows, conflicts=None):
+def queue(*rows, conflicts=None, behind=(), **extra):
     data = {
         "trunk": TRUNK,
         "pull_requests": [
@@ -86,7 +86,9 @@ def queue(*rows, conflicts=None):
             for row in rows
         ],
         "conflicts": conflicts or [],
+        "behind": list(behind),
     }
+    data.update(extra)
     return merge_plan.FixtureProvider(data)
 
 
@@ -190,6 +192,12 @@ class PlanningTests(unittest.TestCase):
                                 for s in between))
         self.assertEqual(merge_plan.validate_plan(plan), [])
 
+    def test_a_clean_but_behind_branch_still_gets_a_sync_first(self):
+        provider = queue((55, TRUNK, "a", ["docs/a.md"]), behind=[55])
+        plan = merge_plan.build_plan(TRUNK, [provider.pull(55)], self.pins,
+                                     needs_sync=provider.needs_sync)
+        self.assertEqual([s.action for s in plan.steps], ["SYNC", "MERGE"])
+
     def test_sync_precedes_every_merge_after_the_first(self):
         provider = queue(
             (50, TRUNK, "a", ["docs/a.md"]),
@@ -254,6 +262,26 @@ class BlockerTests(unittest.TestCase):
             conflicts=provider.conflicts)
         self.assertIsNotNone(plan.merge_step(73))
         self.assertFalse(plan.blocked)
+
+    def test_a_content_conflict_with_the_trunk_blocks_the_branch(self):
+        provider = queue((74, TRUNK, "a", ["src/main.cpp"]))
+        provider._sync = {74: frozenset({"src/other.cpp"})}
+        plan = merge_plan.build_plan(TRUNK, [provider.pull(74)], self.pins,
+                                     sync_conflicts=provider.sync_conflicts)
+        self.assertTrue(plan.blocked)
+        self.assertIsNone(plan.merge_step(74))
+        self.assertIn("merging the trunk into the branch conflicts on src/other.cpp",
+                      plan.rows()[0][4])
+
+    def test_a_sync_conflict_in_the_pin_table_is_a_note_not_a_blocker(self):
+        provider = queue((75, TRUNK, "a", ["src/main.cpp"]))
+        provider._sync = {75: frozenset({"tests/test_native_display_response.py"})}
+        plan = merge_plan.build_plan(TRUNK, [provider.pull(75)], self.pins,
+                                     sync_conflicts=provider.sync_conflicts)
+        self.assertFalse(plan.blocked)
+        self.assertEqual(plan.merge_step(75), 1)
+        self.assertTrue(any("SYNC conflicts in the pin table only" in note
+                            for note in plan.notes))
 
     def test_blocked_verdict_names_the_reason(self):
         provider = queue((80, "feat/absent", "feat/orphan", ["docs/a.md"]))

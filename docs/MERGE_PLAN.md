@@ -27,6 +27,7 @@ So a queue needs an order and a refresh between the pin movers.
 | base is the trunk, or another pull request | that base compared with the trunk and with every head in the input |
 | which pins a pull request moves | the changed paths intersected with the **pin tables parsed from the tree under test**, never the pull request body |
 | two branches really conflict | `git merge-tree --write-tree --messages`, when both heads are local |
+| the branch contains the trunk tip | `git merge-base` against the trunk ref, not `gh`'s asynchronously computed `mergeStateStatus` |
 
 Pin tables are read with the same literal the owning test reads:
 `MERGED_SHA256`, `BASE_VISUAL_PROJECTION_SHA256` (keys resolved against
@@ -64,7 +65,10 @@ does not also write its own digest.
    the later one is deferred until rebased. A conflict confined to the pin
    *table* is routine: `SYNC` and `REFRESH` are what resolve it, so it never
    defers a branch.
-5. **Independent pull requests keep input order.** No pin is touched, so the
+5. **A content conflict between the trunk and the branch blocks it.** The
+   `SYNC` step must itself be possible; `git merge-tree` against the trunk is
+   checked, and only a pin-table conflict there is downgraded to a note.
+6. **Independent pull requests keep input order.** No pin is touched, so the
    order is free.
 
 ## Reading the output
@@ -95,5 +99,9 @@ python tools/qa/merge_plan.py --tree origin/integration/canopy-plasma6-20261127 
 
 `--tree` reads the pin tables from a revision instead of the working tree, so a
 checkout that is not at the trunk cannot quietly answer with the wrong table.
+
+The plan is a snapshot of the trunk at the moment it runs. Re-run it immediately
+before handing it to the train: the first step of a stale plan can already be
+wrong if the trunk moved.
 
 Tests: `python -m unittest tests.test_c100_merge_plan`.

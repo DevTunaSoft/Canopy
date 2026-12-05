@@ -21,15 +21,20 @@
 # unless the pointer is over the app window at that pixel -- a guess that lands
 # on the wallpaper is an error, not a silent no-op.
 #
-# Pass condition per tile, in a closed vocabulary:
-#   panel            a panel/overlay opened for this tile
-#   launch           a launch was requested for this tile
-#   focus            a focus handoff for this tile
-#   preview          a preview was toggled for this tile
+# Pass condition per tile: the dock's own activation line for the tile that
+# was clicked --
+#
+#     CANOPY_DOCK_ACTIVATED "<tile>" <outcome>
+#
+# in the product's closed vocabulary:
+#   launched         the tile started its application
+#   focused          the tile raised a window that already existed
+#   preview          the tile toggled its in-window surface
+#   panel            the tile opened a panel/overlay
 #   refused:<reason> the tile refused, with a stable reason token
-# A line attributable to another tile is MISATTRIBUTED, a line of the wrong
-# category against today's truth is WRONG, and no line at all is SILENT.
-# Every one of those fails the run.
+# A line naming another tile is MISATTRIBUTED (the click landed on a neighbour),
+# a line outside the vocabulary or of the wrong outcome against today's truth is
+# WRONG, and no activation line at all is SILENT. Every one of those fails.
 #
 # It never starts, stops or resets the VM, never builds, never installs, never
 # resizes the guest display or window, and never kills a process. It refuses if
@@ -104,12 +109,12 @@ DOCK_EDGE_INSET=32
 # name|expected category. The order here is the on-screen order at this trunk
 # (Main.qml, canopyApprovedMode false) and is the order the script clicks.
 TILES=(
-    "Files|refused:dock_intent"
-    "Browser|refused:dock_intent"
+    "Files|preview"
+    "Browser|refused:intent_reject"
     "Settings|panel"
-    "Photos|refused:launch_unavailable"
-    "Terminal|launch"
-    "Trash|refused:unknown_action"
+    "Photos|refused:unavailable"
+    "Terminal|launched"
+    "Trash|refused:no_trash_location"
 )
 
 die() { printf '%s: error: %s\n' "$PROG" "$*" >&2; exit 2; }
@@ -254,10 +259,61 @@ geometry_fits() { # window-width window-height
 }
 
 # ---------------------------------------------------------------------------
-# Tile table and the closed vocabulary. markers_for is the only place a log
-# line becomes a category; a line that matches no tile's markers is evidence
-# for no tile.
+# Tile table and the closed vocabulary.
+#
+# The dock writes exactly one line per click (prototype/classic/main.cpp,
+# logDockActivated) and that line names the tile it belongs to:
+#
+#     CANOPY_DOCK_ACTIVATED "<tile>" <outcome>
+#
+# so attribution is not guessed from which bridge happened to answer: the
+# product states it. The vocabulary is closed and is the product's own:
+#
+#     launched  the tile started its application
+#     focused   the tile raised a window that already existed
+#     preview   the tile toggled its in-window surface
+#     panel     the tile opened a panel/overlay
+#     refused:<reason>  the tile refused, with a stable reason token
+#
+# Anything else is not evidence of activation and can never be a pass.
 # ---------------------------------------------------------------------------
+# The dock's own tile list, read from Main.qml's Repeater: the `:` branch of
+# `model: canopyApprovedMode ? [...] : [...]` is the default (six-tile) dock
+# this harness clicks. A table that disagrees with the rendered dock would
+# click the wrong pixels and then blame the product, so it is refused.
+SELF=${BASH_SOURCE[0]}
+MAIN_QML=${CANOPY_MAIN_QML:-"$(cd -- "$(dirname -- "$SELF")/../.." >/dev/null 2>&1 && pwd)/prototype/classic/Main.qml"}
+
+dock_tiles_from_main() { # main.qml -> one tile name per line, in row order
+    local qml=$1
+    [ -r "$qml" ] || return 1
+    awk '
+        /model: *canopyApprovedMode/ { inblock = 1; branch = 0; next }
+        !inblock { next }
+        /delegate: *DockTile/ { inblock = 0; next }
+        /^[ \t]*: *\[/ { branch = 1 }
+        {
+            if (match($0, /title: *"[A-Za-z]+"/)) {
+                name = substr($0, RSTART, RLENGTH)
+                sub(/^title: *"/, "", name)
+                sub(/"$/, "", name)
+                if (branch == 1) printf "%s\n", name
+            }
+        }
+    ' "$qml"
+}
+
+check_tile_table_against_main() {
+    local derived script_order
+    derived=$(dock_tiles_from_main "$MAIN_QML") \
+        || die "tile_list_unreadable main=$MAIN_QML"
+    [ -n "$derived" ] || die "tile_list_empty main=$MAIN_QML"
+    script_order=$(printf '%s\n' "${TILES[@]}" | sed 's/|.*//')
+    if [ "$derived" != "$script_order" ]; then
+        die "tile_table_mismatch main=$MAIN_QML derived=$(printf '%s' "$derived" | tr '\n' ',') script=$(printf '%s' "$script_order" | tr '\n' ',')"
+    fi
+}
+
 expected_for() { # tile-name
     local row
     for row in "${TILES[@]}"; do
@@ -269,99 +325,60 @@ expected_for() { # tile-name
     return 1
 }
 
-markers_for() { # tile-name -> "category|extended-regex" lines
+# The one line format. One place turns a log line into an outcome.
+ACTIVATION_RE='^CANOPY_DOCK_ACTIVATED "([^"]+)" ([^[:space:]]+)$'
+
+is_outcome() { # outcome-token
     case "$1" in
-        Files) printf '%s\n' \
-            'refused:dock_intent|^CANOPY_FILES_DOCK_INTENT_REFUSED' \
-            'refused:launch|^CANOPY_FILES_DOCK_LAUNCH_REFUSED' \
-            'refused:unknown_action|^CANOPY_FILES_DOCK_REJECTED' \
-            'launch|^CANOPY_FILES_DOCK_LAUNCH_REQUESTED' ;;
-        Browser) printf '%s\n' \
-            'refused:dock_intent|^CANOPY_BROWSER_DOCK_INTENT_REFUSED' \
-            'refused:launch|^CANOPY_BROWSER_DOCK_LAUNCH_REFUSED' \
-            'refused:unknown_action|^CANOPY_BROWSER_DOCK_REJECTED' \
-            'launch|^CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED' ;;
-        Settings) printf '%s\n' \
-            'panel|^CANOPY_SETTINGS_DOCK_PANEL_OPENED$' \
-            'panel|^CLASSIC_OVERLAY_EVENT open overlay=settings( |$)' \
-            'refused:unknown_action|^CANOPY_SETTINGS_DOCK_REJECTED' ;;
-        Photos) printf '%s\n' \
-            'refused:launch_unavailable|^CANOPY_APP_LAUNCH_UNAVAILABLE: "Photos"$' \
-            'refused:launch|^CANOPY_REMAINING_DOCK_LAUNCH_REFUSED "Photos"$' \
-            'refused:unknown_action|^CANOPY_REMAINING_DOCK_REJECTED' ;;
-        Terminal) printf '%s\n' \
-            'launch|^CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED$' \
-            'launch|^CANOPY_APP_LAUNCH_REQUESTED: "Terminal"$' \
-            'refused:unavailable|^CANOPY_TERMINAL_DOCK_UNAVAILABLE: ' \
-            'refused:unknown_action|^CANOPY_TERMINAL_DOCK_REJECTED' ;;
-        Trash) printf '%s\n' \
-            'refused:unknown_action|^CANOPY_APP_LAUNCH_REJECTED: unknown dock action$' ;;
+        launched|focused|preview|panel) return 0 ;;
+        refused:*) case "${1#refused:}" in
+                       ''|*[!a-z0-9_]*) return 1 ;;
+                       *) return 0 ;;
+                   esac ;;
         *) return 1 ;;
     esac
 }
 
-# Lower rank wins when one click produces several lines (Photos emits an
-# unavailable line and then its own refusal; the refusal is the outcome).
-category_rank() {
-    case "$1" in
-        panel) printf '0' ;;
-        refused:*) printf '1' ;;
-        launch) printf '2' ;;
-        focus) printf '3' ;;
-        preview) printf '4' ;;
-        *) printf '99' ;;
-    esac
-}
-
-tile_category_matches() { # tile slice
-    local tile=$1 slice=$2 marker
-    while IFS='|' read -r _ marker; do
-        [ -n "$marker" ] || continue
-        if printf '%s\n' "$slice" | grep -Eq -- "$marker"; then
-            return 0
-        fi
-    done < <(markers_for "$tile")
+activation_for() { # tile slice -> the activation line naming that tile
+    local tile=$1 slice=$2 line
+    while IFS= read -r line; do
+        [[ $line =~ $ACTIVATION_RE ]] || continue
+        [ "${BASH_REMATCH[1]}" = "$tile" ] || continue
+        printf '%s' "$line"
+        return 0
+    done <<<"$slice"
     return 1
 }
 
-other_tile_line() { # tile slice -> "tile|line"
-    local tile=$1 slice=$2 row other marker line
-    for row in "${TILES[@]}"; do
-        other=${row%%|*}
-        [ "$other" = "$tile" ] && continue
-        while IFS='|' read -r _ marker; do
-            [ -n "$marker" ] || continue
-            line=$(printf '%s\n' "$slice" | grep -E -m1 -- "$marker" || true)
-            if [ -n "$line" ]; then
-                printf '%s|%s' "$other" "$line"
-                return 0
-            fi
-        done < <(markers_for "$other")
-    done
+other_activation() { # tile slice -> "tile|line" for a line naming another tile
+    local tile=$1 slice=$2 line
+    while IFS= read -r line; do
+        [[ $line =~ $ACTIVATION_RE ]] || continue
+        [ "${BASH_REMATCH[1]}" = "$tile" ] && continue
+        printf '%s|%s' "${BASH_REMATCH[1]}" "$line"
+        return 0
+    done <<<"$slice"
     return 1
 }
 
 # classify_tile sets TILE_STATUS (PASS|SILENT|MISATTRIBUTED|WRONG),
-# TILE_ACTUAL (category, or the other tile's name), TILE_LINE (raw evidence
-# line) and TILE_REASON. It never invents a category: an unmatched line leaves
-# the tile SILENT, which is the failure this script exists to expose.
+# TILE_ACTUAL (the outcome the product logged, or the other tile's name),
+# TILE_LINE (raw evidence line) and TILE_REASON. It never invents an outcome:
+# a click with no activation line leaves the tile SILENT, which is the failure
+# this script exists to expose.
 classify_tile() { # tile slice
-    local tile=$1 slice=$2 rank best_rank=99 best="" line other
+    local tile=$1 slice=$2 line other outcome
     TILE_STATUS=""; TILE_ACTUAL=""; TILE_LINE=""; TILE_REASON="none"
-    while IFS='|' read -r cat marker; do
-        [ -n "$marker" ] || continue
-        line=$(printf '%s\n' "$slice" | grep -E -m1 -- "$marker" || true)
-        [ -n "$line" ] || continue
-        rank=$(category_rank "$cat")
-        if [ "$rank" -lt "$best_rank" ]; then
-            best=$cat
-            best_rank=$rank
-            TILE_LINE=$line
-        fi
-    done < <(markers_for "$tile")
-    if [ -n "$best" ]; then
-        TILE_ACTUAL=$best
-        if [ "$best" = "$(expected_for "$tile")" ]; then
+    if line=$(activation_for "$tile" "$slice"); then
+        outcome=${line##* }
+        TILE_LINE=$line
+        TILE_ACTUAL=$outcome
+        is_outcome "$outcome" || {
+            TILE_STATUS=WRONG
+            TILE_REASON=outcome_not_in_vocabulary
+            return 0
+        }
+        if [ "$outcome" = "$(expected_for "$tile")" ]; then
             TILE_STATUS=PASS
         else
             TILE_STATUS=WRONG
@@ -369,10 +386,10 @@ classify_tile() { # tile slice
         fi
         return 0
     fi
-    if other=$(other_tile_line "$tile" "$slice"); then
+    if other=$(other_activation "$tile" "$slice"); then
         TILE_STATUS=MISATTRIBUTED
-        TILE_ACTUAL=$(printf '%s' "${other%%|*}")
-        TILE_LINE=$(printf '%s' "${other#*|}")
+        TILE_ACTUAL=${other%%|*}
+        TILE_LINE=${other#*|}
         TILE_REASON=line_belongs_to_${TILE_ACTUAL}
         return 0
     fi
@@ -784,7 +801,7 @@ print_plan() {
         y=$(tile_centre_y "$WINDOW_HEIGHT")
         say "CLICKTARGET $name index=$idx centre=$x,$y expected=$expected"
     done
-    say "VOCABULARY panel launch focus preview refused:<reason>"
+    say "VOCABULARY launched focused preview panel refused:<reason>"
     say "SILENT fails the run: a tile with no attributable line is a defect, not an unproven step"
     say "DRY-RUN: no SSH connection attempted"
 }
@@ -795,6 +812,7 @@ print_plan() {
 main() {
     parse_args "$@"
     validate_settings
+    check_tile_table_against_main
     if [ "$DRY_RUN" -eq 1 ]; then print_plan; exit 0; fi
 
     prepare_out_dir

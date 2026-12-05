@@ -41,26 +41,28 @@ CLASSIC = ROOT / "prototype" / "classic"
 BASH = shutil.which("bash")
 
 TILE_NAMES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
-BASE_VOCABULARY = ("panel", "launch", "focus", "preview")
+#: The product's own vocabulary (prototype/classic/main.cpp, logDockActivated),
+#: plus the `refused:<reason>` family.
+BASE_VOCABULARY = ("launched", "focused", "preview", "panel")
 
 # The six measured lines, one per tile, exactly as the guest wrote them at
-# trunk 7a4e143e. They are the witnesses used to prove attribution is unique.
+# trunk f000eef7: one `CANOPY_DOCK_ACTIVATED` line per click, naming its tile.
 MEASURED = {
-    "Files": 'CANOPY_FILES_DOCK_INTENT_REFUSED "REJECT"',
-    "Browser": 'CANOPY_BROWSER_DOCK_INTENT_REFUSED "REJECT"',
-    "Settings": "CANOPY_SETTINGS_DOCK_PANEL_OPENED",
-    "Photos": 'CANOPY_APP_LAUNCH_UNAVAILABLE: "Photos"',
-    "Terminal": "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED",
-    "Trash": "CANOPY_APP_LAUNCH_REJECTED: unknown dock action",
+    "Files": 'CANOPY_DOCK_ACTIVATED "Files" preview',
+    "Browser": 'CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject',
+    "Settings": 'CANOPY_DOCK_ACTIVATED "Settings" panel',
+    "Photos": 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable',
+    "Terminal": 'CANOPY_DOCK_ACTIVATED "Terminal" launched',
+    "Trash": 'CANOPY_DOCK_ACTIVATED "Trash" refused:no_trash_location',
 }
 
 EXPECTED = {
-    "Files": "refused:dock_intent",
-    "Browser": "refused:dock_intent",
+    "Files": "preview",
+    "Browser": "refused:intent_reject",
     "Settings": "panel",
-    "Photos": "refused:launch_unavailable",
-    "Terminal": "launch",
-    "Trash": "refused:unknown_action",
+    "Photos": "refused:unavailable",
+    "Terminal": "launched",
+    "Trash": "refused:no_trash_location",
 }
 
 
@@ -191,17 +193,15 @@ def classify_matrix():
         ("files_refusal", "Files", MEASURED["Files"]),
         ("empty", "Files", ""),
         ("browser_line_as_files", "Files", MEASURED["Browser"]),
-        ("settings", "Settings",
-         "CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4\n"
-         "CANOPY_SETTINGS_DOCK_PANEL_OPENED"),
-        ("photos", "Photos",
-         'CANOPY_APP_LAUNCH_UNAVAILABLE: "Photos"\n'
-         'CANOPY_REMAINING_DOCK_LAUNCH_REFUSED "Photos"'),
+        ("settings", "Settings", MEASURED["Settings"]),
+        ("photos", "Photos", MEASURED["Photos"]),
         ("terminal", "Terminal", MEASURED["Terminal"]),
         ("trash", "Trash", MEASURED["Trash"]),
-        ("unexpected", "Files", "CANOPY_FILES_DOCK_LAUNCH_REQUESTED"),
+        ("unexpected", "Files", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
         ("foreign", "Photos", "CLASSIC_OVERLAY_EVENT open overlay=launcher target= rank= 1"),
-        ("near_miss", "Photos", 'CANOPY_APP_LAUNCH_UNAVAILABLE: "Mail"'),
+        ("near_miss", "Photos", 'CANOPY_DOCK_ACTIVATED "Mail" refused:unavailable'),
+        ("not_a_vocabulary_token", "Files", 'CANOPY_DOCK_ACTIVATED "Files" refused:'),
+        ("wrong_shape", "Files", 'CANOPY_DOCK_ACTIVATED Files preview'),
     )
     snippet = ""
     for key, tile, slice_text in cases:
@@ -222,7 +222,7 @@ def attribution_matrix():
     """Every measured line, and which tiles claim it, in one call."""
     snippet = ("hits() { owner=$1; line=$2; found=''; "
                "for t in Files Browser Settings Photos Terminal Trash; do "
-               "tile_category_matches \"$t\" \"$line\" && found=\"$found,$t\"; done; "
+               "activation_for \"$t\" \"$line\" >/dev/null && found=\"$found,$t\"; done; "
                "printf '%s|%s\\n' \"$owner\" \"${found#,}\"; }\n")
     for owner, line in MEASURED.items():
         snippet += f"hits {owner} {sh(line)}\n"
@@ -234,16 +234,23 @@ def attribution_matrix():
 
 
 @functools.lru_cache(maxsize=None)
-def marker_categories():
-    snippet = ("for t in Files Browser Settings Photos Terminal Trash; do "
-               "markers_for \"$t\" | while IFS='|' read -r c p; do "
-               "printf '%s|%s\\n' \"$t\" \"$c\"; done; done\n")
-    rows = []
+def vocabulary_verdicts():
+    """Every token the table can name, plus hostile ones, judged by is_outcome."""
+    tokens = list(EXPECTED.values()) + [
+        "launched", "focused", "preview", "panel",
+        "refused:intent_reject", "refused:no_grant", "refused:no_window",
+        "refused:", "refused:two words", "refused:Upper", "launch", "focus",
+        "", "preview ", "PREVIEW", "refused:ok!",
+    ]
+    snippet = ""
+    for token in tokens:
+        snippet += (f"is_outcome {sh(token)}; printf '%s|%s\\n' {sh(token)} "
+                    f"\"$?\"\n")
+    out = {}
     for line in _bash(snippet).stdout.splitlines():
-        tile, _, category = line.partition("|")
-        if tile and category:
-            rows.append((tile, category))
-    return rows
+        token, _, rc = line.rpartition("|")
+        out[token] = rc.strip() == "0"
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -304,20 +311,17 @@ case "$verb" in
             case "$n" in
                 0)
                     if [ "$mode" = misattributed ]; then
-                        printf '%s\n' 'CANOPY_BROWSER_DOCK_INTENT_REFUSED "REJECT"' >>"$root/log"
+                        printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject' >>"$root/log"
                     elif [ "$mode" = wrong_category ]; then
-                        printf '%s\n' 'CANOPY_FILES_DOCK_LAUNCH_REQUESTED' >>"$root/log"
+                        printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Files" launched' >>"$root/log"
                     else
-                        printf '%s\n' 'CANOPY_FILES_DOCK_INTENT_REFUSED "REJECT"' >>"$root/log"
+                        printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Files" preview' >>"$root/log"
                     fi ;;
-                1) printf '%s\n' 'CANOPY_BROWSER_DOCK_INTENT_REFUSED "REJECT"' >>"$root/log" ;;
-                2) printf '%s\n' 'CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4' >>"$root/log"
-                   printf '%s\n' 'CANOPY_SETTINGS_DOCK_PANEL_OPENED' >>"$root/log" ;;
-                3) printf '%s\n' 'CANOPY_APP_LAUNCH_UNAVAILABLE: "Photos"' >>"$root/log"
-                   printf '%s\n' 'CANOPY_REMAINING_DOCK_LAUNCH_REFUSED "Photos"' >>"$root/log" ;;
-                4) printf '%s\n' 'CANOPY_APP_LAUNCH_REQUESTED: "Terminal"' >>"$root/log"
-                   printf '%s\n' 'CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED' >>"$root/log" ;;
-                *) printf '%s\n' 'CANOPY_APP_LAUNCH_REJECTED: unknown dock action' >>"$root/log" ;;
+                1) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject' >>"$root/log" ;;
+                2) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Settings" panel' >>"$root/log" ;;
+                3) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable' >>"$root/log" ;;
+                4) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Terminal" launched' >>"$root/log" ;;
+                *) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Trash" refused:no_trash_location' >>"$root/log" ;;
             esac
         fi
         printf 'CLICKED=%s,%s window=1234\n' "$x" "$y"
@@ -492,6 +496,30 @@ class TileTableTests(unittest.TestCase):
     def test_the_six_tiles_are_in_on_screen_order(self):
         self.assertEqual(tuple(name for name, _ in self.table()), TILE_NAMES)
 
+    def test_the_table_is_the_dock_main_qml_renders(self):
+        """The clicked order is read from Main.qml, not remembered here."""
+        derived = [line for line in _bash(
+            "dock_tiles_from_main \"$MAIN_QML\"").stdout.splitlines() if line]
+        self.assertEqual(tuple(derived), TILE_NAMES)
+
+    def test_a_table_that_disagrees_with_main_qml_is_refused(self):
+        """A reordered dock must refuse the run, not click the wrong pixels."""
+        original = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
+        swapped = original.replace(
+            '                        { title: "Files" },\n'
+            '                        { title: "Browser" },',
+            '                        { title: "Browser" },\n'
+            '                        { title: "Files" },')
+        self.assertNotEqual(swapped, original, "the six-tile block moved")
+        with tempfile.TemporaryDirectory() as root:
+            doctored = Path(root) / "Main.qml"
+            doctored.write_text(swapped, encoding="utf-8")
+            env = dict(os.environ)
+            env["CANOPY_MAIN_QML"] = doctored.as_posix()
+            result = _run("--dry-run", env=env)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("tile_table_mismatch", result.stderr)
+
     def test_each_tile_carries_todays_expected_category(self):
         self.assertEqual(dict(self.table()), EXPECTED)
 
@@ -501,15 +529,29 @@ class TileTableTests(unittest.TestCase):
             category = EXPECTED[name].split(":")[0]
             self.assertIn(category, allowed, name)
 
-    def test_marker_categories_never_leave_the_vocabulary(self):
-        rows = marker_categories()
-        self.assertGreaterEqual(len(rows), len(TILE_NAMES))
-        allowed = BASE_VOCABULARY + ("refused",)
-        for tile, category in rows:
-            self.assertIn(category.split(":")[0], allowed, f"{tile}: {category}")
-            if ":" in category:
-                self.assertTrue(category.startswith("refused:"), f"{tile}: {category}")
-                self.assertRegex(category.split(":", 1)[1], r"^[a-z_]+$", category)
+    def test_the_vocabulary_is_the_products_own_and_stays_closed(self):
+        verdicts = vocabulary_verdicts()
+        for name in TILE_NAMES:
+            self.assertTrue(verdicts[EXPECTED[name]], EXPECTED[name])
+        for token in ("launched", "focused", "preview", "panel",
+                      "refused:intent_reject", "refused:no_grant"):
+            self.assertTrue(verdicts[token], token)
+        for token in ("launch", "focus", "refused:", "refused:two words",
+                      "refused:Upper", "PREVIEW", "refused:ok!"):
+            self.assertFalse(verdicts[token], token)
+
+    def test_the_script_matches_the_one_activation_line_and_no_legacy_bridge(self):
+        code = _code()
+        self.assertIn("CANOPY_DOCK_ACTIVATED", code)
+        self.assertEqual(code.count("CANOPY_DOCK_ACTIVATED"), 1,
+                         "the line format must live in exactly one place")
+        for legacy in ("CANOPY_FILES_DOCK", "CANOPY_BROWSER_DOCK",
+                       "CANOPY_SETTINGS_DOCK", "CANOPY_TERMINAL_DOCK",
+                       "CANOPY_REMAINING_DOCK", "CANOPY_APP_LAUNCH_UNAVAILABLE",
+                       "CLASSIC_OVERLAY_EVENT"):
+            self.assertNotIn(legacy, code,
+                             "a per-bridge marker cannot be evidence for a tile "
+                             "now that the activation line names its tile")
 
     def test_each_measured_line_attributes_to_exactly_one_tile(self):
         hits = attribution_matrix()
@@ -596,9 +638,9 @@ class GeometryTests(unittest.TestCase):
 # Classification of a log slice, exercised by sourcing the script.
 # ---------------------------------------------------------------------------
 class ClassifyTests(unittest.TestCase):
-    def test_files_refusal_passes(self):
+    def test_files_preview_passes(self):
         self.assertEqual(classify_matrix()["files_refusal"],
-                         ("PASS", "refused:dock_intent", "none"))
+                         ("PASS", "preview", "none"))
 
     def test_no_line_is_silent_and_never_a_pass(self):
         self.assertEqual(classify_matrix()["empty"], ("SILENT", "-", "no_line_for_tile"))
@@ -607,30 +649,38 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(classify_matrix()["browser_line_as_files"],
                          ("MISATTRIBUTED", "Browser", "line_belongs_to_Browser"))
 
-    def test_settings_overlay_line_is_a_panel(self):
+    def test_settings_activation_line_is_a_panel(self):
         self.assertEqual(classify_matrix()["settings"], ("PASS", "panel", "none"))
 
-    def test_photos_prefers_the_unavailable_reason_over_the_bridge_refusal(self):
+    def test_photos_refusal_passes(self):
         self.assertEqual(classify_matrix()["photos"],
-                         ("PASS", "refused:launch_unavailable", "none"))
+                         ("PASS", "refused:unavailable", "none"))
 
-    def test_terminal_request_is_a_launch(self):
-        self.assertEqual(classify_matrix()["terminal"], ("PASS", "launch", "none"))
+    def test_terminal_launch_passes(self):
+        self.assertEqual(classify_matrix()["terminal"], ("PASS", "launched", "none"))
 
-    def test_trash_unknown_action_is_a_refusal(self):
+    def test_trash_location_refusal_passes(self):
         self.assertEqual(classify_matrix()["trash"],
-                         ("PASS", "refused:unknown_action", "none"))
+                         ("PASS", "refused:no_trash_location", "none"))
 
-    def test_a_valid_but_unexpected_category_is_wrong_not_passed(self):
+    def test_a_valid_but_unexpected_outcome_is_wrong_not_passed(self):
         self.assertEqual(classify_matrix()["unexpected"],
-                         ("WRONG", "launch", "category_mismatch"))
+                         ("WRONG", "launched", "category_mismatch"))
 
     def test_a_foreign_line_does_not_become_evidence(self):
         self.assertEqual(classify_matrix()["foreign"],
                          ("SILENT", "-", "no_line_for_tile"))
 
-    def test_a_near_miss_does_not_match(self):
+    def test_a_lookalike_tile_name_never_becomes_this_tiles_evidence(self):
         self.assertEqual(classify_matrix()["near_miss"],
+                         ("MISATTRIBUTED", "Mail", "line_belongs_to_Mail"))
+
+    def test_an_outcome_outside_the_vocabulary_is_wrong_not_a_pass(self):
+        self.assertEqual(classify_matrix()["not_a_vocabulary_token"],
+                         ("WRONG", "refused:", "outcome_not_in_vocabulary"))
+
+    def test_a_malformed_activation_line_is_not_evidence(self):
+        self.assertEqual(classify_matrix()["wrong_shape"],
                          ("SILENT", "-", "no_line_for_tile"))
 
 
@@ -652,7 +702,7 @@ class VerdictTests(unittest.TestCase):
     def test_one_silent_row_fails_the_verdict(self):
         rows = [f"{index}|{name}|1,1|{EXPECTED[name]}|{EXPECTED[name]}|none|PASS|LINE"
                 for index, name in enumerate(TILE_NAMES)]
-        rows[3] = "3|Photos|1,1|refused:launch_unavailable|-|no_line_for_tile|SILENT|-"
+        rows[3] = "3|Photos|1,1|refused:unavailable|-|no_line_for_tile|SILENT|-"
         out = self.verdict(rows)
         self.assertIn("rc=1", out)
         self.assertIn("VERDICT: FAIL tiles=6 pass=5 silent=1", out)
@@ -660,7 +710,7 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("| SILENT", out)
 
     def test_an_incomplete_table_can_never_pass(self):
-        out = self.verdict(["0|Files|1,1|refused:dock_intent|refused:dock_intent|none|PASS|LINE"])
+        out = self.verdict(["0|Files|1,1|preview|preview|none|PASS|LINE"])
         self.assertIn("rc=1", out)
         self.assertIn("reason=incomplete_run", out)
 

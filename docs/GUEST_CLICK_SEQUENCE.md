@@ -5,24 +5,32 @@ centre computed from the QML layout, and requires the guest log to answer for
 that tile. It exists because of one sentence from the owner: **you click an
 icon, it has to lead where it is supposed to.**
 
-Measured on the guest at trunk `7a4e143e`, one click per tile, log delta per
+Since #1099 (`feat/dock-focus-activation`) the dock writes **exactly one**
+line per click, and it names the tile (`prototype/classic/main.cpp`,
+`logDockActivated`):
+
+```
+CANOPY_DOCK_ACTIVATED "<tile>" <outcome>
+```
+
+Measured on the guest at trunk `f000eef7`, one click per tile, log delta per
 click:
 
-| Tile | Measured line | Category |
+| Tile | Measured line | Outcome |
 |---|---|---|
-| Files | `CANOPY_FILES_DOCK_INTENT_REFUSED "REJECT"` | `refused:dock_intent` |
-| Browser | `CANOPY_BROWSER_DOCK_INTENT_REFUSED "REJECT"` | `refused:dock_intent` |
-| Settings | `CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4` + `CANOPY_SETTINGS_DOCK_PANEL_OPENED` | `panel` |
-| Photos | `CANOPY_APP_LAUNCH_UNAVAILABLE: "Photos"` + `CANOPY_REMAINING_DOCK_LAUNCH_REFUSED "Photos"` | `refused:launch_unavailable` |
-| Terminal | `CANOPY_APP_LAUNCH_REQUESTED: "Terminal"` + `CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED` | `launch` |
-| Trash | `CANOPY_APP_LAUNCH_REJECTED: unknown dock action` | `refused:unknown_action` |
+| Files | `CANOPY_DOCK_ACTIVATED "Files" preview` | `preview` |
+| Browser | `CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject` | `refused:intent_reject` |
+| Settings | `CANOPY_DOCK_ACTIVATED "Settings" panel` | `panel` |
+| Photos | `CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable` | `refused:unavailable` |
+| Terminal | `CANOPY_DOCK_ACTIVATED "Terminal" launched` | `launched` |
+| Trash | `CANOPY_DOCK_ACTIVATED "Trash" refused:no_trash_location` | `refused:no_trash_location` |
 
-Those six lines are the `expected` column today. They are the current truth,
-not the desired product: three tiles refuse, one opens a panel, one launches,
-and one is rejected as an unknown action. A tile that produces **nothing** is
-`SILENT`, and `SILENT` fails the run. That is the whole point — the product is
-silent or wrong on most of the dock, and this script says so out loud instead
-of turning a no-op into a green.
+Those six outcomes are the `expected` column today. They are the current
+truth, not the desired product: three tiles refuse, one opens a panel, one
+opens the in-window preview and one launches. A click that produces **no
+activation line for its tile** is `SILENT`, and `SILENT` fails the run. That is
+the whole point -- the product is silent or wrong on part of the dock, and this
+script says so out loud instead of turning a no-op into a green.
 
 ## The command
 
@@ -126,39 +134,36 @@ window. A stale coordinate cannot become a silent no-op.
 
 ## The pass condition
 
-A tile passes when, within the wait window (default 30 polls × 0.1 s), the log
-grew with at least one line that belongs to **that** tile and its category
-equals the `expected` column. Categories come from a closed vocabulary:
+A tile passes when, within the wait window (default 30 polls x 0.1 s), the log
+grew with `CANOPY_DOCK_ACTIVATED "<tile>" <outcome>` for **that** tile and the
+outcome equals the `expected` column. The vocabulary is the product's own and
+is closed:
 
-- `panel` — a panel or overlay opened for this tile;
-- `launch` — a launch was requested for this tile;
-- `focus` — a focus handoff for this tile;
-- `preview` — a preview was toggled for this tile;
-- `refused:<reason>` — the tile refused with a stable reason token
-  (`dock_intent`, `launch`, `launch_unavailable`, `unknown_action`,
-  `unavailable`).
+- `launched` -- the tile started its application;
+- `focused` -- the tile raised a window that already existed;
+- `preview` -- the tile toggled its in-window surface;
+- `panel` -- the tile opened a panel or overlay;
+- `refused:<reason>` -- the tile refused with a stable reason token
+  (`intent_reject`, `unavailable`, `no_trash_location`, `no_grant`,
+  `no_window`, `raise_failed`, `unsupported`, ...).
 
-`focus` and `preview` are named but unproven today: no tile emits either, and
-the vocabulary is closed so a future line has a name rather than a guess.
-
-A line that belongs to another tile is `MISATTRIBUTED`. A line of the wrong
-category is `WRONG` — a valid but unexpected answer, e.g. Files suddenly
-launching. No attributable line is `SILENT`. All three fail the run, and the
-table shows the difference:
+Because the line names its tile, attribution is read, never guessed. A line
+naming **another** tile is `MISATTRIBUTED` -- that is what a wrong centre looks
+like, and it is a failure of this harness rather than of the product. A line
+outside the vocabulary, or a valid outcome differing from the table, is
+`WRONG` -- e.g. Files suddenly launching. No activation line at all is
+`SILENT`. All three fail the run, and the table shows the difference:
 
 ```
 VERDICT: FAIL tiles=6 pass=5 silent=1 misattributed=0 wrong=0 other=0 reason=not_every_tile_answered
 TABLE tile | centre | expected | actual | evidence | status
-TABLE Files | 438,680 | refused:dock_intent | refused:dock_intent | CANOPY_FILES_DOCK_INTENT_REFUSED "REJECT" | PASS
-TABLE Photos | 633,680 | refused:launch_unavailable | - | - | SILENT
+TABLE Files | 438,680 | preview | preview | CANOPY_DOCK_ACTIVATED "Files" preview | PASS
+TABLE Photos | 633,680 | refused:unavailable | - | - | SILENT
 ```
 
-Attribution is unique: a test feeds each measured line back through every
-tile's markers and requires exactly one match. Trash's line carries no tile
-name; it is attributable because `Trash` is the only dock label with no GIO
-candidate, so `CANOPY_APP_LAUNCH_REJECTED: unknown dock action` can only come
-from that click. If a second such label ever appears, that marker must gain a
-name in the product.
+The table is also the regression report: when a product fix changes an outcome
+the diff is one cell, and the `expected` column is updated in the same change
+that lands the fix.
 
 ## Evidence directory
 
@@ -211,7 +216,7 @@ key and no output directory:
 
 ```
 DOCK x=394 y=632 w=411 h=96 row=383
-CLICKTARGET Files index=0 centre=438,680 expected=refused:dock_intent
+CLICKTARGET Files index=0 centre=438,680 expected=preview
 …
 ```
 

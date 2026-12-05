@@ -48,6 +48,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+    # Pin refreshed by tools/qa/pin_refresh.py: #1080: launcher and
+    # notification declare overlayStackEvent and emit open/close; no colour,
+    # geometry, font, elision, asset or visible string changed
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -56,7 +59,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
+        "218d698af2a03018f5d77284dc2bfcc595ea799ef990cd96e2e905fa1cd059e8",
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -102,8 +105,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 256badf4b1251 (the split alone, before the buffer's empty-state text),
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
+    # Pin refreshed by tools/qa/pin_refresh.py: #1080: launcher and
+    # notification declare overlayStackEvent and emit open/close; no colour,
+    # geometry, font, elision, asset or visible string changed
     "NotificationCenter.qml":
-        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
+        "c66dcef76493060206fc64b14e451dd646a95f8f32e40a867b462d06a8b1f9e4",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

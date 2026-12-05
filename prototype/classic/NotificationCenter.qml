@@ -451,8 +451,15 @@ FocusScope {
     function closeCenter() {
         return notificationCenter.closeTopmostOverlay()
     }
-    function dismissCenter() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissCenter(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
+        overlayStackEvent("close", overlayId, reason)
         notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
@@ -470,6 +477,12 @@ FocusScope {
     readonly property int escapePrecedence: 5
     property Item previousFocusItem: null
     property bool siblingWatchConnected: false
+
+    // Observable handoff: one line per state change, so the acceptance log can
+    // tell "closed because a peer opened" from "never opened". The host
+    // connects this signal for every overlay that declares it and appends the
+    // rank from classicOverlayOrder(); a panel never passes a rank itself.
+    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -633,6 +646,7 @@ FocusScope {
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
+        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
     }
 
@@ -678,7 +692,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         if (top === "quick_controls") {
@@ -694,7 +708,7 @@ FocusScope {
             return true
         }
         if (notificationCenter.opened) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         return false

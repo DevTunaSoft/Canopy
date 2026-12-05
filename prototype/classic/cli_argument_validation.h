@@ -55,6 +55,7 @@ inline constexpr std::array<std::string_view, 41> kFlagOptions = {
     "--self-test-approved",
     "--require-five-production-icons",
     "--self-test-window-activation-fixture",
+    "--self-test-window-observer-fixture",
     "--self-test-quick-controls",
     "--self-test-quick-controls-host",
     "--self-test-notification-center",

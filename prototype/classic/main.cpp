@@ -1761,7 +1761,18 @@ bool X11ClientListReader::attach(QWindow *shellWindow)
         return false;
     }
     m_connection = reinterpret_cast<canopy_x11::Connection *>(native->display());
-    return loadSymbols() && internAtoms() && resolveRoot(shellWindow);
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: connection";
+    if (!loadSymbols())
+        return false;
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: symbols" << m_library.fileName();
+    if (!internAtoms())
+        return false;
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: atoms" << m_clientListAtom
+            << m_pidAtom << m_classAtom;
+    if (!resolveRoot(shellWindow))
+        return false;
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: root" << m_root;
+    return true;
 }
 
 void X11ClientListReader::remember(const QVector<int> &ids)

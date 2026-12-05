@@ -49,7 +49,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
+        # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
+        # launcher tile URL now goes through bundledIconUrl(), which can only
+        # emit a name the bundle ships (or no URL at all). Colour, geometry,
+        # fonts, elision and every visible string are unchanged; the one
+        # rendered delta is a catalogue entry that previously drew nothing now
+        # drawing the existing approved settings.svg. Old pin:
+        # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
+        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
     "QuickControlsOverlay.qml":
         # Pin refreshed by the integrator for the eight-state power row:
         # sentenceFor() now prefers power_row and powerIconFor() prefixes the
@@ -59,7 +66,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
-        "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
+        "24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

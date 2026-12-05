@@ -8,9 +8,9 @@ of an approved state, not a cache to update until CI is green.
 
 | Kind | Where it lives | What it records and computes | A wrong value means |
 |---|---|---|---|
-| Projection | `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | The five Classic QML panels with every `Accessible.*` line and the A11Y-ANNOUNCE block removed; `visual_projection()` line 82 sha256s the UTF-8 text. | A rendered byte moved, or a raw digest was pasted in. It is line based, so removing a continuation line of an `Accessible` binding also moves it. |
+| Projection | `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | The five Classic QML panels with every `Accessible.*` line and the A11Y-ANNOUNCE block removed; `visual_projection()` line 90 sha256s the UTF-8 text. | A rendered byte moved, or a raw digest was pasted in. It is line based, so removing a continuation line of an `Accessible` binding also moves it. |
 | Rendered half | `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:29` | `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF; `rendered_visual_half()` line 52 sha256s that half. | Geometry, colour, font, label or order moved below the boundary, or the boundary line moved. Above it is state wiring only. |
-| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 202. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
+| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 209. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
 | Git blob | `pinned`, `tests/test_classic_qt_source.py:59` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1` line 91 reads `git show`, not the working tree. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
 | Protected asset | `PROTECTED_FILES`, `tools/protected_asset_guard.py:37` | SHA-256 plus exact byte count for 12 owner-approved files; `sha256_file()` line 117, `check()` line 128. | Approved artwork or theme bytes moved, or a substitute, symlink, missing or extra file appeared. The guard fails closed. |
 
@@ -29,6 +29,169 @@ after independent review accepts the visual delta; the reviewer and integrator
 authorize it, not the author alone. Who may move a protected pin: only the
 repository owner, after an explicit decision recorded in the PR. An agent may
 prepare that patch and may not move the pin on its own authority.
+
+## When N pull requests share one pin: the merge queue
+
+Four open PRs can edit `prototype/classic/main.cpp` in one night while
+`tests/test_native_display_response.py:58` holds one value for that file. A pin
+holds one value, so the queue, not the PRs, decides it.
+
+**The rule.** The integrator refreshes a pin from the bytes at the head that is
+about to merge, and records the old and the new value in the refresh commit.
+"The head that is about to merge" is the merge result - current trunk plus the
+PR - not the PR head alone. The author does not refresh it.
+
+An agent must never refresh a pin to match its own change:
+
+- It makes the assertion vacuous. `sha256(file)` equals the value just computed
+  from that file, so the test proves only that the file still has the bytes the
+  agent hashed.
+- It hides the delta review needs. The pin diff is the one place that states
+  old and new; folding it into the change erases the evidence.
+- It cannot be right in a queue. The value is computed against a trunk that is
+  already moving; by merge time it is stale by construction. That is what
+  turned #997, #1003 and #1004 red on one line tonight.
+- Protected pins need an owner decision, and a self-refresh bypasses it.
+
+The author's job is to leave the pin stale and say so in the PR body. #995 and
+#1005 did that: each carries a separate refresh commit (`70bc28c4`,
+`1886339d`) that the integrator may drop and redo, and each body states that
+the integrator owns the value.
+
+**The collision procedure.** With N open PRs touching one pinned path:
+
+1. Order them. Merge one at a time; never run two merges of PRs that share the
+   path.
+2. Merge the first only after checking its pin on the merge commit. Its refresh
+   was computed against the pre-queue trunk, so if trunk moved it is already
+   stale.
+3. For each remaining PR: bring current trunk into the branch (rebase or
+   merge), resolve the non-pin conflicts, then recompute the digest from the
+   merge result and edit only the pin line.
+4. Run the owning pin test and both audit tests on the merge head. Merge.
+   Repeat for the remaining N-1.
+5. Never carry a branch's digest forward. After a merge the file is a new blob;
+   the next PR's recorded value is stale by definition.
+
+**Measured, 2026-12-04.** `prototype/classic/main.cpp`, pinned at
+`tests/test_native_display_response.py:58`:
+
+| bytes | sha256 | where |
+|---|---|---|
+| base both branches started from (`b8e60fb5`) | `9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17` | old value in both refresh commits |
+| #995 head | `df9edb8398f10286f69848ed4426cf07bad5d629ea806be79a282d5b0c968fe9` | `70bc28c4` |
+| #1005 head | `24b8114c098a38111d378304efd5106aac822f01ec80be536639e5354111837b` | `1886339d` |
+| merge of the two heads | `3cc74e590075fbae32c5f5863bb71c9392add14118dc862225b9eaee61226ea5` | `git merge-tree --write-tree pr995 pr1005` |
+| current trunk + both | `14e6be49132883084fed0293bdc82c3b7f1ab622973e1beb98f2ee10c47b17ad` | trunk `f841ee61`, then #995, then #1005 |
+
+`3cc74e59` matches neither branch, and `14e6be49` matches neither that nor
+the trunk's own pin. Trunk had already moved to
+`d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0` in
+`3d4415f6` (00:02) while both branches refreshed against `9b1bce7b`. The merge
+of the two branches conflicts in exactly one file, the pin file; `main.cpp`
+auto-merges. The conflict is the queue, not a code disagreement, and no branch
+value survives it.
+
+The same arithmetic applies to `QuickControlsOverlay.qml`, which carries two
+pins. #1010 records projection `1034d8f0 -> 931cd264` and rendered half
+`ad2a2189 -> 06cdebc1`; #1012 records `1034d8f0 -> 00229078` and leaves the
+half at `ad2a2189`; merging the two produces projection `68db967b` and half
+`06cdebc1`. One line holds one value, and it is the merged file's.
+
+## Computing a digest without a Qt build
+
+```bash
+# the whole file, exactly the bytes git stores
+git show <ref>:prototype/classic/main.cpp | sha256sum
+
+# the merge result that is about to land
+git worktree add --detach ../pinprobe origin/integration/canopy-plasma6-20261127
+cd ../pinprobe
+git merge --no-commit --no-ff <pr-head>
+git show :prototype/classic/main.cpp | sha256sum
+git merge --abort
+```
+
+The index holds the merge result, so `git show :<path>` hashes the bytes the
+merge would commit even while the pin file itself is unresolved. For a
+projection table, do not hash by hand: `python tools/qa/pin_audit.py report`
+prints recorded, computed and candidate, and
+`python -m unittest tests.test_c100_pin_kind_contract` recomputes every entry
+with its own table's function.
+
+**Never `sha256sum <path>` on the working tree without checking line
+endings.** Git hashes the blob; `sha256sum` hashes what the filesystem
+returned. `prototype/classic/main.cpp` is committed CRLF: at `f841ee61` it is
+272,222 bytes with 5,490 CR bytes (`git ls-files --eol` reports
+`i/crlf w/crlf`), while the same text with LF endings is 266,732 bytes hashing
+to `923165f916c702d8987adc36fcd888b6f5e42f67ec778dc3d183dc56c602d5f9`, not the
+recorded `d1b3f461...`. A checkout with `core.autocrlf` or a `text` attribute
+that normalises on checkout produces the LF digest, and the pin goes red for a
+reason unrelated to the change. Check `git ls-files --eol <path>`: when `i/...`
+and `w/...` disagree, the worktree digest is the wrong value.
+
+## When the pin is a projection, not a whole file
+
+Two projections are pinned tonight, and they answer different questions.
+
+| Table | Function | Files | Includes | Excludes |
+|---|---|---|---|---|
+| `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | `visual_projection()`, `:90` | `PreviewWindow.qml`, `LauncherOverlay.qml`, `QuickControlsOverlay.qml`, `SettingsPanel.qml`, `NotificationCenter.qml` | every line left after the two removals, CRLF normalised to LF | any line containing `Accessible.`, and every line between `// A11Y-ANNOUNCE-BEGIN` and `// A11Y-ANNOUNCE-END` |
+| `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:29` | `rendered_visual_half()`, `:52` | `SettingsPanel.qml`, `QuickControlsOverlay.qml` | from the first line whose `strip()` is `visible: opened` to EOF: geometry, colours, fonts, labels, component order | everything above that line: properties, functions, state bindings |
+
+A rendered-half digest can stay unchanged while the projection moves, because
+the half starts at `visible: opened` and the projection does not. #1012 edited
+the row status bindings above that boundary: projection `1034d8f0 -> 00229078`,
+rendered half `ad2a2189` unchanged. #1010 edited both regions: `1034d8f0 ->
+931cd264` and `ad2a2189 -> 06cdebc1`. "The half did not move" locates the edit;
+it does not say the file did not change, and it is not a reason to skip the
+projection pin. The reverse also holds: an edit that only adds or removes
+`Accessible.*` lines is invisible to the projection, but it moves the rendered
+half when the line sits below the boundary, because the half strips nothing.
+
+Two open PRs can disagree on the same projection line. #881 records
+`d64f7f99c7c4fc9c99f22fbb014f39151d204fa9f34edf28be97aa8217f8bf5f` and #982
+records `a09c3794f5417f7b308a008fba8747b2abe909629c164eafe92e4c7431bfc67a`
+for `QuickControlsOverlay.qml`, with the same rendered half
+`a1da4f9af408511fdb92982c17a80921c69158385a2288dc8bf9e148c5040521`. One line
+holds one value; only the queue can choose which PR supplies it.
+
+## Failure modes measured on 2026-12-04
+
+1. **Three PRs red on one line.** #997, #1003 and #1004 each failed
+   `test_merged_display_modules_byte_identical_at_tip
+   (path='prototype/classic/main.cpp')` with the same recorded value
+   `9b1bce7b...` and three different computed values: `4b523787...` (#997),
+   `2a6b734f...` (#1003), `908b7bff...` (#1004). The same runs also failed
+   `test_audit_recomputes_every_pin_it_reports` and
+   `test_every_pin_is_computed_by_its_own_tables_function` on the same entry.
+   One stale pin looked like three defects; the remedy is one refresh per
+   merge, not one per PR.
+
+2. **A test that pinned the bug.** `tests/test_c100_badge_context_property.py
+   ::test_property_is_registered_exactly_once` asserts
+   `MAIN_CPP.count("canopyNotificationBadges") == 1` and the module also
+   requires the old inline seed `QVariantMap notificationBadges;`. That is the
+   seed-only registration #1003 exists to replace. The test landed on trunk in
+   `81cb41e7` and is not in #1003's history, so the author never ran it.
+   Applying #1003's `main.cpp` to trunk `f841ee61` gives four failures in that
+   module; the first is `AssertionError: 2 != 1`, because the new code names
+   the property in a comment while still making exactly one
+   `setContextProperty` call. The test counted the name, not the registration.
+   Assert `len(REGISTRATION.findall(...)) == 1` (the test already does, on the
+   next line) and the new contract - one publisher, absent initial view -
+   instead of the old seed literal. A test that encodes the defect is not a
+   pin; it is the defect with a test around it.
+
+3. **A digest from a worktree at different line endings.** `main.cpp` at
+   `f841ee61` is 272,222 blob bytes with 5,490 CR bytes; the LF-normalised text
+   is 266,732 bytes and hashes to `923165f9...`, not the recorded `d1b3f461...`.
+   If the worktree was checked out with line-ending conversion,
+   `sha256sum prototype/classic/main.cpp` returns the second value and the pin
+   is STALE with no content byte changed. The symptom is a computed value that
+   differs both from the recorded pin and from
+   `git show <ref>:<path> | sha256sum`. Hash the blob or the index entry, and
+   check `git ls-files --eol` before trusting any worktree digest.
 
 ## Protected assets
 

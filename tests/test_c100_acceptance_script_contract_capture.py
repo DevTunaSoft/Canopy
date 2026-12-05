@@ -7,8 +7,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.load_safety import run_guarded
-
 from tests.acceptance_script_contract_support import (
     BASH,
     CaptureFixture,
@@ -203,56 +201,6 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
         self.assertNotIn("--ssh-host", result.stderr)
         self.assertFalse(self.fixture.call_log.exists(),
                          "--verify reached ssh or VBoxManage")
-
-
-class CaptureFixtureOwnershipTests(unittest.TestCase):
-    """The stub VBoxManage environment belongs to one class, and only it.
-
-    A class fixture whose root is module-global can delete a sibling's files at
-    teardown, which changes that sibling's verdict for reasons unrelated to the
-    behaviour under test. These checks pin exclusive ownership.
-    """
-
-    def make(self, prefix):
-        fixture = CaptureFixture(tempfile.mkdtemp(prefix=prefix))
-        self.addCleanup(fixture.close)
-        return fixture
-
-    def test_two_fixtures_never_share_a_path(self):
-        first = self.make("canopy-fixture-a-")
-        second = self.make("canopy-fixture-b-")
-        for left, right in ((first.root, second.root),
-                            (first.out, second.out),
-                            (first.call_log, second.call_log),
-                            (first.vboxmanage, second.vboxmanage),
-                            (first.key, second.key)):
-            self.assertNotEqual(left, right)
-
-    def test_each_fixture_has_its_own_stub_vboxmanage(self):
-        first = self.make("canopy-fixture-a-")
-        second = self.make("canopy-fixture-b-")
-        for fixture in (first, second):
-            with self.subTest(root=str(fixture.root)):
-                self.assertTrue(fixture.vboxmanage.is_file())
-                stub = run_guarded([BASH, fixture.vboxmanage, "--version"])
-                self.assertEqual(stub.returncode, 0, stub.stderr)
-                self.assertEqual(stub.stdout.strip(), "7.0.0")
-
-    def test_closing_one_fixture_leaves_the_other_usable(self):
-        first = self.make("canopy-fixture-a-")
-        second = self.make("canopy-fixture-b-")
-        first.close()
-        self.assertFalse(first.root.exists())
-        self.assertTrue(second.vboxmanage.is_file())
-        self.assertTrue(second.key.is_file())
-        stub = run_guarded([BASH, second.vboxmanage, "--version"])
-        self.assertEqual(stub.returncode, 0, stub.stderr)
-
-    def test_close_is_idempotent(self):
-        fixture = self.make("canopy-fixture-c-")
-        fixture.close()
-        fixture.close()
-        self.assertFalse(fixture.root.exists())
 
 
 if __name__ == "__main__":

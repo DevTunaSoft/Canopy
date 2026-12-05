@@ -275,6 +275,49 @@ FocusScope {
         return sentenceFor(state, domain)
     }
 
+    // Which reader produced the rows the panel is showing, as the child run
+    // named itself. The token is the compiled backend's closed `probe-*`
+    // vocabulary and nothing else: an object that is not that backend, or a
+    // string outside the vocabulary, yields "" and the panel says nothing about
+    // a probe it did not run.
+    function probeOutcome() {
+        var candidate = hostStatus
+        if (!candidate || typeof candidate.probeOutcome !== "function")
+            candidate = typeof canopyHostStatus !== "undefined"
+                    ? canopyHostStatus : null
+        if (!candidate || typeof candidate.probeOutcome !== "function")
+            return ""
+        var token = candidate.probeOutcome()
+        return typeof token === "string" && /^probe-[a-z]{2,12}$/.test(token)
+                ? token : ""
+    }
+
+    // One fixed sentence per outcome. This is the only place the panel names a
+    // binary, and every branch is reachable only from the token above, never
+    // from child output: `probe-ok` names the probe, `probe-absent` names the
+    // absent binary as absent, and a run that started but produced no usable
+    // document names what it did instead of blaming the host.
+    function probeSentence(token) {
+        switch (token) {
+        case "probe-ok":
+            return ""
+        case "probe-absent":
+            return "canopy-status is not installed — these rows come from the built-in reader"
+        case "probe-exit":
+            return "canopy-status exited without a document — these rows come from the built-in reader"
+        case "probe-timeout":
+            return "canopy-status did not answer in 250 ms — these rows come from the built-in reader"
+        case "probe-oversized":
+            return "canopy-status sent more than 4096 bytes — these rows come from the built-in reader"
+        case "probe-unparsable":
+            return "canopy-status sent text that is not its document — these rows come from the built-in reader"
+        case "probe-contract":
+            return "canopy-status sent a document outside the status contract — these rows come from the built-in reader"
+        default:
+            return ""
+        }
+    }
+
     // Panel-level summary of the same mapping: one sentence that explains
     // what the whole panel currently means instead of leaving four identical
     // "unknown" rows to look broken.
@@ -296,8 +339,18 @@ FocusScope {
         if (pending > 0)
             return "Waiting for the host · " + pending + " pending · "
                     + available + " available"
+        // Provenance before the generic sentence: when the probe did not answer,
+        // the panel names which reader produced these rows instead of leaving a
+        // fixed "host status" line that says nothing about the missing binary.
+        var provenance = probeSentence(probeOutcome())
+        if (provenance !== "")
+            return provenance
         if (observed > 0)
-            return "Read-only host status · controls stay disabled"
+            return "Read-only host status from canopy-status · controls stay disabled"
+        if (probeOutcome() === "probe-ok")
+            // The document was this contract and every row in it is a refusal.
+            // That is the probe's own answer, not an absent host.
+            return "canopy-status answered; every row it reports is unknown"
         if (!adapterPresentFor(domains[0]) && !adapterPresentFor(domains[1])
                 && !adapterPresentFor(domains[2]) && !adapterPresentFor(domains[3]))
             return "Status comes from the host; unavailable controls stay disabled"

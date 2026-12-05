@@ -73,12 +73,14 @@ SERIAL_RULES: Sequence[Tuple[str, "re.Pattern[str]"]] = (
     ("writes repository git state", re.compile(r"[\"'][^\"'\n]*[/\\]\.git[/\\]")),
     ("writes repository build state", re.compile(r"[\"']build[/\\][\w./-]*[\"']\s*,\s*[\"']w")),
     ("uses a fixed shared temp path", re.compile(r"gettempdir\(\)[^\n]{0,48}?[\"']canopy[-_][^\"']*[\"']")),
-    # Reloading or replacing an imported module mutates this process's
-    # sys.modules for every module that runs after it in the same shard: the
-    # class objects a later test imported no longer match the ones its
-    # dependencies see (measured: test_pe063 dock preview isinstance checks).
+    # Reloading, evicting or replacing an imported module mutates this
+    # process's sys.modules for every module that runs after it in the same
+    # shard: the class objects a later test imported no longer match the ones
+    # its dependencies see (measured: test_pe063 dock preview isinstance
+    # checks, broken by test_core_capabilities evicting dock_pinned_items).
     ("reloads an imported module in-process", re.compile(r"importlib\.reload\s*\(|\breload\s*\(\s*[A-Za-z_]")),
-    ("replaces entries in sys.modules", re.compile(r"sys\.modules\s*\[")),
+    ("replaces entries in sys.modules", re.compile(
+        r"sys\.modules\s*\[|sys\.modules\.pop\s*\(|del\s+sys\.modules\s*\[")),
 )
 
 # A module with a module-level fixture cannot be sliced without changing when

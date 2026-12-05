@@ -258,7 +258,8 @@ class DockFingerprintTests(unittest.TestCase):
 
     def test_dock_tile_blob_is_unchanged(self):
         blob = subprocess.check_output(
-            ["git", "-C", str(ROOT), "show", "HEAD:prototype/classic/DockTile.qml"])
+            ["git", "-C", str(ROOT), "show", "HEAD:prototype/classic/DockTile.qml"],
+            timeout=60)
         self.assertEqual(git_blob_sha1(blob), DOCK_TILE_GIT_BLOB_SHA1)
 
     def test_delegate_still_owns_only_the_files_preview(self):

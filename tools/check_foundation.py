@@ -782,22 +782,72 @@ def confirm_serially(root: Path, ids: list[str], *, timeout: float = SERIAL_CONF
     that already failed are re-run -- and a non-zero exit we cannot attribute to
     a named id keeps every failure, so this can only ever excuse a failure the
     reference run proves is not there.
+
+    Two things this used to get wrong, both silent:
+
+    * the runner reports ids as ``module.Class.test`` because discovery starts at
+      ``tests/``, while ``python -m unittest <id>`` from the repo root resolves
+      imports from the repo root -- so every id raised
+      ``ModuleNotFoundError``, the error was attributed to the *module* id, no
+      ``(id)`` matched, and the function took its "cannot attribute" branch and
+      returned **every** id as confirmed.  A shard-only failure was then
+      reported as a product failure, which is the same false red as a false
+      green.  ``tests/`` now goes on ``PYTHONPATH`` so the ids resolve.
+    * a rerun that never executed the ids looked identical to one that executed
+      and failed them.  The number of tests actually run is now compared with
+      the number asked for, and a shortfall confirms nothing -- the caller gets
+      every id back, plus a reason it can print.
     """
     if not ids:
         return set(), ""
     command = [sys.executable, "-m", "unittest", "-v", *ids]
+    # Discovery starts at tests/, so the ids are relative to that directory.
+    # Putting it on the path makes the confirmation ask the same question the
+    # shard asked instead of failing to import the module under a different name.
+    env = dict(os.environ)
+    tests_dir = root / "tests"
+    extra = [str(tests_dir), str(root)]
+    env["PYTHONPATH"] = os.pathsep.join(
+        extra + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
+    )
     try:
         done = subprocess.run(
             command, cwd=str(root), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
+            encoding="utf-8", errors="replace", timeout=timeout, env=env,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return set(ids), f"serial rerun could not run ({exc})"
     text = (done.stdout or "") + (done.stderr or "")
-    still = {i for i in ids if f"({i})" in text}
+    # ``unittest -v`` prints ``test_name (dotted.id) ... ok`` for every test it
+    # touches, so matching ``(id)`` anywhere in the output marks a *passing*
+    # test as still failing -- every id that merely executed was "confirmed".
+    # Only the verdict sections carry a failure.
+    verdict: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("FAIL: ") or line.startswith("ERROR: "):
+            opened = line.find("(")
+            closed = line.rfind(")")
+            if opened != -1 and closed > opened:
+                verdict.append(line[opened + 1:closed])
+    still = {i for i in ids if i in verdict}
+    ran = 0
+    for line in text.splitlines():
+        if line.startswith("Ran ") and " test" in line:
+            try:
+                ran = int(line.split()[1])
+            except (IndexError, ValueError):
+                ran = 0
+    if ran < len(ids):
+        # A rerun that did not execute what it was asked to execute proves
+        # nothing about those tests, so nothing is excused.
+        return set(ids), (
+            f"serial rerun executed {ran} of {len(ids)} requested test(s); "
+            f"no failure is excused by it\n{text}"
+        )
     if done.returncode and not still:
         return set(ids), text
     return still, text
+
 
 
 # --------------------------------------------------------------------------

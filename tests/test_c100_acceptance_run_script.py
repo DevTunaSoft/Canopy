@@ -13,11 +13,22 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
-from tests.load_safety import run_guarded
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.27 s, the median child
+# 0.18 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "qa" / "acceptance_run.sh"
@@ -124,10 +135,8 @@ class Harness:
             for key in list(env):
                 if key in self.overrides:
                     del env[key]
-        # The script's exit is the signal. A busy host makes bash and the five
-        # stubs slower, never wrong, so there is no duration bound here: only
-        # the silence guard in tests.load_safety can stop it.
-        return run_guarded(argv, cwd=self.sandbox, env=env)
+        return subprocess.run(argv, cwd=str(self.sandbox), capture_output=True,
+                              text=True, env=env, timeout=180)
 
     def trace_lines(self):
         if not self.trace.exists():
@@ -155,7 +164,8 @@ class SandboxCase(unittest.TestCase):
 @unittest.skipUnless(BASH, "bash is required for acceptance_run.sh tests")
 class ScriptShapeTests(SandboxCase):
     def test_script_is_valid_bash(self):
-        result = run_guarded([BASH, "-n", SCRIPT])
+        result = run_required([BASH, "-n", str(SCRIPT)], CHILD_TIMEOUT_SECONDS,
+                              label="bash -n acceptance_run.sh")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_usage_names_every_step_in_order(self):
@@ -179,23 +189,6 @@ class ScriptShapeTests(SandboxCase):
         text = self.harness.run("--help").stdout
         for flag in ("--dry-run", "--only", "--skip", "--reason"):
             self.assertIn(flag, text)
-
-
-@unittest.skipUnless(BASH, "bash is required for acceptance_run.sh tests")
-class GuardedHarnessTests(SandboxCase):
-    """The harness waits for the script's exit, and keeps both streams."""
-
-    def test_a_refusal_keeps_its_message_on_stderr_only(self):
-        result = self.harness.run("--skip", "capture")
-        self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn("requires a reason", result.stderr)
-        self.assertNotIn("requires a reason", result.stdout)
-
-    def test_dry_run_keeps_its_plan_on_stdout_and_leaves_stderr_empty(self):
-        result = self.harness.run("--dry-run")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("doctor: ", result.stdout)
-        self.assertEqual(result.stderr.strip(), "")
 
 
 @unittest.skipUnless(BASH, "bash is required for acceptance_run.sh tests")

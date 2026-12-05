@@ -26,5 +26,12 @@ path = "src/main.rs"
 # that the "limit + 1 bytes actually read" rule is visible and testable.
 [dependencies]
 
+# The installer (tools/qa/rust_status_install.sh) and README quote these; a
+# contract test compares the three so the documented path cannot drift from
+# what the script writes. This is metadata, not a packaging format.
+[package.metadata.canopy-status]
+install-prefix = "/usr/local"
+install-manifest = "lib/canopy-status/install-manifest"
+
 [profile.release]
 overflow-checks = true

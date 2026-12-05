@@ -241,7 +241,9 @@ class DockFocusActuationTests(unittest.TestCase):
 
     def test_focused_is_logged_only_after_an_accepted_raise(self):
         raise_call = self.report.index("raiser->requestRaise(windowId)")
-        focused = self.report.index("logDockDecision(decision)")
+        # The read-back is taken after the accepted raise and rides beside the
+        # focused decision on the same line (detail passed to logDockDecision).
+        focused = self.report.index("logDockDecision(decision, observedDetail)")
         # The raise path never produces the launch token; the two are exclusive.
         assert_rows(self, (
             ("line 219", self.assertLess, lambda: raise_call, lambda: focused),
@@ -307,7 +309,8 @@ class DockFocusActuationTests(unittest.TestCase):
                 # reportDockFocus now also carries the launcher, so the card can
                 # name the launcher's own answer instead of a boolean guess.
                 self.assertIn(
-                    "reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent)",
+                    "reportDockFocus(m_state, m_launcher, m_raiser, "
+                    "m_activeObserver, m_disclosure, name, intent)",
                     body)
         for tag in ("CANOPY_FILES_DOCK_INTENT_REFUSED",
                     "CANOPY_BROWSER_DOCK_INTENT_REFUSED",

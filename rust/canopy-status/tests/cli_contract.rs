@@ -6,7 +6,7 @@ mod common;
 use std::process::Command;
 
 use canopy_status::SCHEMA;
-use common::{battery, default_route, Fixture};
+use common::{battery, default_route, Fixture, Mixer};
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_canopy-status"))
@@ -129,11 +129,15 @@ fn cli_probe_emits_the_contract_document() {
 #[test]
 fn cli_probe_names_a_refusal_on_stderr_and_still_exits_zero() {
     let fixture = Fixture::new("cli-probe-refused");
-    // No route table, no card list, no power supply: three named refusals.
+    // No route table, no card list, no power supply: three named outcomes.
+    // The mixer fixture is empty, so the probe cannot touch this host.
+    let mixer = Mixer::absent("cli-refused");
     let output = binary()
         .arg("probe")
         .arg("--root")
         .arg(fixture.path(""))
+        .arg("--mixer-fixture")
+        .arg(mixer.root())
         .output()
         .expect("run probe");
     assert_eq!(output.status.code(), Some(0));
@@ -141,7 +145,11 @@ fn cli_probe_names_a_refusal_on_stderr_and_still_exits_zero() {
     assert!(stdout.contains("\"status\":\"unknown\""));
     assert!(!stdout.contains("\"status\":\"disconnected\""));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    for domain in ["audio", "network", "power"] {
+    assert!(
+        stderr.contains("probe audio volume=no-audio-cards"),
+        "{stderr}"
+    );
+    for domain in ["network", "power"] {
         assert!(
             stderr.contains(&format!("probe {domain} refused=file-absent")),
             "stderr is missing the {domain} refusal: {stderr}"

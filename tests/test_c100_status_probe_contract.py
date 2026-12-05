@@ -119,6 +119,9 @@ class _Tree:
     def __init__(self):
         self._directory = tempfile.TemporaryDirectory(prefix="canopy-probe-")
         self.root = Path(self._directory.name)
+        # An empty mixer fixture: the probe must not consult this host's PATH,
+        # so every answer here is a fixture and a missing client is `no-mixer`.
+        (self.root / "mixer" / "bin").mkdir(parents=True)
 
     def file(self, relative, text):
         path = self.root / relative
@@ -157,7 +160,8 @@ class StatusProbeContractTests(unittest.TestCase):
 
     def run_probe(self, tree, *extra):
         result = subprocess.run(
-            [str(self.binary), "probe", "--root", str(tree.root), *extra],
+            [str(self.binary), "probe", "--root", str(tree.root),
+             "--mixer-fixture", str(tree.root / "mixer"), *extra],
             capture_output=True, timeout=60, check=False)
         return result
 
@@ -185,7 +189,7 @@ class StatusProbeContractTests(unittest.TestCase):
         self.assertEqual(
             tuple(record.domain for record in snapshot.records), DOMAINS)
         self.assertEqual(stderr.strip().splitlines(), [
-            "canopy-status: probe audio pending=volume",
+            "canopy-status: probe audio volume=no-mixer",
             "canopy-status: probe network status=connected",
             "canopy-status: probe power status=discharging",
         ])
@@ -270,6 +274,9 @@ class StatusProbeContractTests(unittest.TestCase):
     def test_every_refused_domain_stays_unknown_and_is_named(self):
         body, stderr = self.probe(self.tree())
         snapshot = snapshot_from_probe(body)
+        names = {"audio": "volume=no-audio-cards",
+                 "network": "refused=file-absent",
+                 "power": "refused=file-absent"}
         for domain in DOMAINS:
             record = snapshot.record(domain)
             with self.subTest(domain=domain):
@@ -277,7 +284,7 @@ class StatusProbeContractTests(unittest.TestCase):
                 self.assertFalse(record.observed)
                 self.assertIsNone(record.detail_kind)
                 self.assertIsNone(record.detail_value)
-                self.assertIn(f"probe {domain} refused=file-absent", stderr)
+                self.assertIn(f"probe {domain} {names[domain]}", stderr)
 
     def test_a_refused_document_is_not_a_process_failure(self):
         # A desktop with no battery is a valid document, not an error.
@@ -285,8 +292,9 @@ class StatusProbeContractTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertTrue(result.stdout.startswith(b"{\"domains\":{"))
 
-    def test_audio_never_claims_a_mute_state(self):
-        # `#1078`: card presence cannot produce muted/unmuted.
+    def test_audio_without_a_mixer_never_claims_a_mute_state(self):
+        # `#1078`: card presence cannot produce muted/unmuted. With no client
+        # installed the row names `no-mixer` and publishes no volume at all.
         tree = self.healthy()
         body, stderr = self.probe(tree)
         audio = self.row(json.loads(body.decode("ascii")), "audio")
@@ -294,7 +302,7 @@ class StatusProbeContractTests(unittest.TestCase):
         self.assertIsNone(audio["detail_kind"])
         self.assertIsNone(audio["detail_value"])
         self.assertNotIn(audio["status"], ("muted", "unmuted"))
-        self.assertIn("canopy-status: probe audio pending=volume", stderr)
+        self.assertIn("canopy-status: probe audio volume=no-mixer", stderr)
 
     def test_a_full_battery_is_unknown_and_named(self):
         tree = self.tree()

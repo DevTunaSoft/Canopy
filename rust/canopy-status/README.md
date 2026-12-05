@@ -13,7 +13,8 @@ read path that provider would delegate to.
 
 ```
 canopy-status [--json] [--root DIR] [--env-file FILE]
-canopy-status probe [--root DIR]
+canopy-status probe [--root DIR] [--mixer-fixture DIR]
+canopy-status volume [--mixer-fixture DIR]
 canopy-status --self-test
 canopy-status --help | --version
 ```
@@ -24,6 +25,12 @@ canopy-status --help | --version
   nothing else. It is always JSON; `--human` and `--self-test` are refused in
   this mode. Refused reads are named on stderr (below) and the exit code stays
   `0`, because a refusal is a valid document.
+* `canopy-status volume` emits one mixer reading
+  (`{"client":…,"percent":…,"state":…}`) and names the outcome and fork count
+  on stderr. A gap is a valid document, so the exit code stays `0`.
+* `--mixer-fixture DIR` reads the mixer's answers from a fixture directory
+  instead of running `wpctl`/`pactl`: no child is started and `PATH` is not
+  read. This is the test seam.
 * `--human` prints one line per domain for a terminal glance.
 * `--root DIR` roots every input under `DIR` instead of `/`; tests use it.
 * `--env-file FILE` reads `XDG_*` facts from `KEY=VALUE` lines instead of the
@@ -87,7 +94,7 @@ spelling preserved in `detail`.
 ASCII-only line, byte-identical to `StatusSnapshot.to_json_bytes()`:
 
 ```json
-{"domains":{"audio":{"detail_kind":null,"detail_value":null,"domain":"audio","observed":false,"status":"unknown","status_label":"Unknown \u2014 no host status"},"network":{"detail_kind":null,"detail_value":null,"domain":"network","observed":true,"status":"connected","status_label":"Connected"},"power":{"detail_kind":null,"detail_value":null,"domain":"power","observed":true,"status":"discharging","status_label":"On battery"}},"source":"host-status-file"}
+{"domains":{"audio":{"detail_kind":"volume","detail_value":42,"domain":"audio","observed":true,"status":"unmuted","status_label":"Sound on"},"network":{"detail_kind":null,"detail_value":null,"domain":"network","observed":true,"status":"connected","status_label":"Connected"},"power":{"detail_kind":null,"detail_value":null,"domain":"power","observed":true,"status":"discharging","status_label":"On battery"}},"source":"host-status-file"}
 ```
 
 Each row has exactly the six keys `StatusRecord.to_dict()` serializes —
@@ -96,9 +103,55 @@ There is no `state`, `reason`, `notes` or `percent`: an extra key is a wire
 field no panel reads. `source` is the existing trusted token
 `host-status-file`; this change does not widen the Python allowlist.
 
-`detail_kind`/`detail_value` are always `null`. The only detail the contract
-admits is `volume` for `audio`, and this probe has no volume source; emitting a
-value no probe measured is the `#1078` defect.
+`detail_kind`/`detail_value` carry the one detail the contract admits:
+`volume` and the default sink's percentage, measured by the mixer client. A
+mixer that did not answer leaves both `null` — never `Volume 0%`, never a
+clamped or invented number. The card fact is still the fallback the panels
+render, and no mixer outcome can erase it.
+
+### The mixer: one fork on a modern host
+
+The audio row asks the running mixer for the default sink, through
+`std::process::Command` (no shell, one `argv` vector), with a hard deadline and
+a captured-output cap (`src/volume.rs`):
+
+| order | client | forks | why |
+| --- | --- | --- | --- |
+| 1 | `wpctl get-volume @DEFAULT_AUDIO_SINK@` | **1** | one answer carries the level *and* `[MUTED]`; this is every Plasma 6 / PipeWire host |
+| 2 | `pactl get-sink-volume` + `get-sink-mute` | **2** | `pactl` has no single subcommand returning both facts; used only when `wpctl` is **not installed** |
+
+`#1093` measured that cost. A client that ran and refused is the answer, not a
+reason to ask the second client: the two binaries are two views of one sink,
+and the second view can only contradict the first, at the price of two more
+forks. The absence of a client is cached for the life of the client, so a
+refresh on a host with neither binary costs no lookup and no fork. An answered
+reading is never cached: the user can change the volume.
+
+Bounds, all enforced in code:
+
+* at most two children per refresh, and one on a host with `wpctl`;
+* the deadline is enforced by polling `Child::try_wait` every 2 ms and calling
+  `Child::kill` when `Instant::elapsed` reaches 1 s; the child is then reaped;
+* output is captured by two reader threads that keep at most 4096 bytes and
+  count the rest, so an answer over the cap is `volume-too-large` and is never
+  parsed as a prefix;
+* every outcome is a closed token: `muted`, `unmuted`, `no-mixer`,
+  `mixer-error`, `mixer-timeout`, `volume-unparsable`, `no-default-sink`,
+  `volume-too-large`, `volume-out-of-range`, `mute-unreadable`,
+  `no-audio-cards` — the same names `#1093` published.
+
+```console
+$ canopy-status volume
+{"client":"wpctl","percent":42,"state":"unmuted"}
+$ canopy-status probe
+{"domains":{"audio":{"detail_kind":"volume","detail_value":42,...}}}
+canopy-status: probe audio volume=unmuted
+```
+
+`canopy-status volume` prints one reading; `probe` folds it into the audio row.
+`--mixer-fixture DIR` replaces both clients with scripted answers
+(`bin/<client>` and `launch/<nnn>/{code,stdout,stderr,timed-out,oversized}`),
+so a test or a fixture run starts no child and reads no `PATH`.
 
 ### Refusals are named, and never a wrong answer
 
@@ -117,14 +170,14 @@ The name travels on stderr, one line per domain in contract order, because the
 JSON shape has no field for it:
 
 ```
-canopy-status: probe audio pending=volume
+canopy-status: probe audio volume=no-mixer
 canopy-status: probe network status=connected
 canopy-status: probe power refused=truncated
 ```
 
-`pending=volume` and `unobserved=full` / `not-charging` / `kernel-unknown` /
-`no-card` are the non-refusal gaps: the read succeeded, but the contract's
-vocabulary cannot express what the kernel said.
+`volume=<token>` and `unobserved=full` / `not-charging` / `kernel-unknown` are
+the non-refusal gaps: the read succeeded, but the contract's vocabulary cannot
+express what the kernel or the mixer said.
 
 **A truncated route table is refused, not decoded.** `#1070` was a prefix of a
 valid table read as "no default route", so the host showed offline. Here
@@ -133,12 +186,14 @@ table read *whole* with no default route is `disconnected`.
 
 ### What is still missing
 
-* **Volume and mute** need an audio-server query (`pactl get-sink-volume` /
-  `pactl get-sink-mute`), which is a process spawn. It belongs in **Python**,
-  next to the existing trusted host adapter, not in this crate: the crate's
-  stated contract is no process, no socket, no clock. Until that exists the
-  audio row is `unknown` with `pending=volume`, which is the honest answer and
-  the one `#1078` checked.
+* **A live mixer host** is not measured here. The client, its parsers and its
+  bounds are tested against scripted answers in both languages; no fixture
+  claims a real `wpctl` or `pactl` reading. See
+  `tests/test_c100_volume_parity.py`.
+* **The compiled shell** still builds its own audio row in
+  `prototype/classic/main.cpp`; wiring it to this producer is a separate
+  change. The contract document already carries the pair, so that change has
+  nothing new to invent.
 * **`Full` / `Not charging` batteries** are real kernel facts the contract
   vocabulary (`charging`/`discharging`/`unknown`) cannot carry. They stay
   `unknown` and named rather than being coerced into `charging`.

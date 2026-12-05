@@ -87,7 +87,13 @@ MERGED_SHA256 = {
         # the same main.cpp. No display-response, geometry, QML art or
         # approved-dock byte changed by either half.
         # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
-        "48c965083fbb27e0e3651f0d2661637213aef697a35de4db08f461d0db30175b",
+        # Pin refreshed by tools/qa/pin_refresh.py: Merged with the post-#1114
+        # trunk: the branch's QProcess probe gate and the trunk's dock-card
+        # disclosure now live in one main.cpp. Keep trunk's
+        # DockDisclosure/logDockActivated mechanism and the branch's probe
+        # subject; no display-response, geometry, QML art or approved-dock byte
+        # changed.
+        "a686b5b5b9fd55f71da1050eca52076ca29d3f15aee86114f29a82ef749fe14f",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

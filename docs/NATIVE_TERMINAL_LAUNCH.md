@@ -172,11 +172,13 @@ logged `launched`.
   `Started`. `Accepted` logs `refused:launch_unverified`, a closed-vocabulary
   reason beside `raise_failed`, and shows the dock card
   `"<Tile> — the launch could not be verified"`. `Refused` keeps its existing
-  reason and text.
+  reason and text. (`Requested`, added in the next section, is the state where
+  nothing could be watched at all: it shows no card.)
 - `dock_activation_outcome.decide()` gained `launch_observed`; `launched`
   requires `launch_accepted is True and launch_observed is True`, and anything
-  less falls to `refused:launch_unverified`. A missing observation is not a
-  licence to guess: `None` and `False` are the same answer.
+  less falls to `refused:launch_unverified`, unless `launch_unobservable` is
+  set (see the GIO section). A missing observation is not a licence to guess:
+  `None` and `False` are the same answer.
 
 ### Route ordering, and what each route can prove
 

@@ -65,15 +65,21 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
-    # Refreshed for the closed-arrival buffer: the empty state for a connected
-    # source with nothing buffered now reads "No notifications — nothing is
-    # waiting", and the model's view bound is the buffer's row bound
-    # (maxBufferedRows), so a buffered row is not rejected for being older than
-    # one host read. No geometry, colour, font, elision or delegate changed;
+    # Refreshed for the composition of the closed-arrival buffer and the
+    # producer/content split. Two visible changes, both intended: the empty
+    # state for a connected source with nothing buffered reads
+    # "No notifications — nothing is waiting" / "Nothing is waiting — no
+    # notifications are buffered", and the sender label appends the arrival
+    # time ("Slack · 5:06 PM", the top-bar clock's "h:mm AP" pattern). The
+    # model's view bound is now the buffer's row bound (maxBufferedRows) so a
+    # buffered row is not rejected for being older than one host read. No
+    # geometry, colour, font, elision or delegate input changed;
     # LayoutFreezeTests still pins every geometry and colour literal.
-    # Old pin: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
+    # Old pins: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
+    # (before the buffer), 5d3182102884092c96e138e86c98c850fa2d13d3337f1ed7110
+    # 256badf4b1251 (the split alone, before the buffer's empty-state text).
     "NotificationCenter.qml":
-        "ac8d2a6d53f13afcc8105b84e57ea0b739b31776db1b507298a097c2fc84b49a",
+        "4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

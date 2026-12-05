@@ -187,16 +187,32 @@ FocusScope {
         if (typeof record.id !== "string" || record.id.length < 1
                 || record.id.length > 64)
             return false
-        if (typeof record.topic !== "string"
-                || contractTopics.indexOf(record.topic) < 0)
-            return false
+        // The producer identity is fixed and is the only gate field. The
+        // application name rides in `app`, never in `source`, so a sender
+        // cannot impersonate the trusted producer.
         if (record.source !== hostEventSource)
             return false
+        var isNotification = typeof record.app !== "undefined"
+        if (isNotification) {
+            if (typeof record.app !== "string" || record.app.length > 64)
+                return false
+            if (typeof record.arrival !== "number"
+                    || record.arrival < 0 || record.arrival > 4102444800)
+                return false
+            if (typeof record.topic !== "string" || record.topic.length > 64)
+                return false
+        } else {
+            if (typeof record.topic !== "string"
+                    || contractTopics.indexOf(record.topic) < 0)
+                return false
+        }
         if (typeof record.title !== "string" || record.title.length > 120
                 || typeof record.body !== "string" || record.body.length > 280)
             return false
         // Refuse control characters before any text reaches a label.
         var text = record.id + record.title + record.body + record.topic
+        if (isNotification)
+            text += record.app
         for (var i = 0; i < text.length; ++i) {
             var code = text.charCodeAt(i)
             if (code < 32 || code === 127)
@@ -248,14 +264,20 @@ FocusScope {
     function validPanelRow(row) {
         if (!row || typeof row !== "object")
             return false
-        if (row.identity !== null && (typeof row.identity !== "string"
-                || row.identity.length !== 64))
+        if (row.identity !== null && typeof row.identity !== "undefined"
+                && (typeof row.identity !== "string"
+                    || row.identity.length !== 64))
             return false
         if (typeof row.app !== "string" || typeof row.summary !== "string"
                 || typeof row.body !== "string" || typeof row.topic !== "string"
                 || typeof row.reason !== "string")
             return false
         if (typeof row.dismiss_available !== "boolean")
+            return false
+        // Arrival is optional (host-event rows predate it). When the model
+        // supplies one it must be a non-negative epoch second.
+        if (row.arrival !== null && typeof row.arrival !== "undefined"
+                && (typeof row.arrival !== "number" || row.arrival < 0))
             return false
         var text = row.app + row.summary + row.body + row.topic
         for (var i = 0; i < text.length; ++i) {
@@ -325,7 +347,9 @@ FocusScope {
                 title: record.title,
                 body: record.body,
                 source: record.source,
-                topic: record.topic
+                topic: record.topic,
+                app: record.app,
+                arrival: record.arrival
             })
         }
         var view = null
@@ -856,7 +880,16 @@ FocusScope {
                     spacing: 2
                     Label {
                         width: parent.width
+                        // The sender and the arrival time share one line, using
+                        // the same separator and time pattern as the top bar
+                        // (Qt.formatTime(currentTime, "h:mm AP")).
                         text: notificationRow.modelData.app
+                              + (notificationRow.modelData.arrival !== null
+                                 && typeof notificationRow.modelData.arrival !== "undefined"
+                                 ? " · " + Qt.formatTime(
+                                       new Date(notificationRow.modelData.arrival * 1000),
+                                       "h:mm AP")
+                                 : "")
                         color: "#5687b3"
                         font.pixelSize: 10
                         elide: Text.ElideRight

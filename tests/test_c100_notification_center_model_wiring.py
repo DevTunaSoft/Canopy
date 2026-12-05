@@ -359,11 +359,12 @@ class ModelContractTests(unittest.TestCase):
                       "modelData.identity", "modelData.dismiss_available"):
             self.assertIn(drawn, QML)
 
-    def test_the_qml_hands_the_model_the_host_contract_keys(self):
-        reload_body = function_body(QML, "function reload() {")
-        keys = set(re.findall(r"^\s{16}([a-z_]+): record\.", reload_body,
-                              re.MULTILINE))
-        self.assertEqual(keys, {"id", "title", "body", "source", "topic"})
+    def test_the_qml_hands_the_model_the_notification_contract_keys(self):
+        reload_body = function_body(QML, "function reload() {\n")
+        keys = set(re.findall(r"^\s{16}([a-z_]+): record\.",
+                              reload_body, re.MULTILINE))
+        self.assertEqual(keys, {"id", "title", "body", "source", "topic",
+                                "app", "arrival"})
         view = viewed(FakeStore(), row("a"))
         self.assertEqual(view.rows[0].summary, "Catalogue changed")
         self.assertEqual(view.rows[0].app, HOST_EVENT_SOURCE)

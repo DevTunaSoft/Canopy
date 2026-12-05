@@ -412,8 +412,16 @@ class SettingsTileTests(unittest.TestCase):
         self.assertIn("CANOPY_SETTINGS_TILE_MISSING", attached["warnings"][0])
 
     def test_attach_is_called_from_the_existing_completed_handler(self):
-        # One Component.onCompleted per object; the dock is attached from it.
-        self.assertEqual(self.source.count("Component.onCompleted:"), 1)
+        # One Component.onCompleted per object.  The root window's handler is
+        # the one that attaches the dock; the trunk's badge layer carries its
+        # own handler on its own Item, so count the root-level handler only.
+        root_handlers = list(re.finditer(r"^    Component\.onCompleted:", self.source,
+                                        re.MULTILINE))
+        self.assertEqual(len(root_handlers), 1)
+        handler = self.source[root_handlers[0].start():]
+        handler = handler[:handler.index("\n    }")]
+        self.assertIn("root.attachSettingsTile()", handler)
+        self.assertEqual(self.source.count("root.attachSettingsTile()"), 1)
         completed = function_block(self.source, "attachSettingsTile")
         self.assertIn("dockRow.children", completed)
         self.assertIn('"canopyDockTile"', completed)

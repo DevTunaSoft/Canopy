@@ -98,129 +98,83 @@ class ValidDocumentTests(unittest.TestCase):
         self.assertEqual(parsed.view("audio")["notes"], ["no-default-sink"])
 
 
+# Non-document payloads: (case, payload, expected code).  One case per
+# contract, named exactly as the test method it replaced.
+REJECTED_PAYLOADS = (
+    ("bad_bytes", b"\xff\xfe", adapter.BAD_BYTES),
+    ("non_bytes_payload", "{}", adapter.BAD_BYTES),
+    ("bad_json", b"{not json", adapter.BAD_JSON),
+    ("duplicate_key", b'{"schema":"x","schema":"y"}', adapter.DUPLICATE_KEY),
+    ("not_an_object", b"[]", adapter.NOT_AN_OBJECT),
+)
+
+DELETE = object()
+
+# One mutation per contract: (case, path, value, expected code).  DELETE
+# removes the last key instead of setting it.
+REJECTED_MUTATIONS = (
+    ("wrong_schema", ("schema",),
+     "canopy.quick-controls.host-status.v1", adapter.WRONG_SCHEMA),
+    ("missing_domain", ("domains", "power"), DELETE, adapter.MISSING_DOMAIN),
+    ("unknown_domain", ("domains", "bogus"), {}, adapter.UNKNOWN_DOMAIN),
+    ("missing_field", ("domains", "network", "signal"), DELETE,
+     adapter.MISSING_FIELD),
+    ("domain_mismatch", ("domains", "network", "domain"), "audio",
+     adapter.DOMAIN_MISMATCH),
+    ("unknown_state", ("domains", "network", "state"), "frozen",
+     adapter.UNKNOWN_STATE),
+    ("unknown_reason", ("domains", "network", "reason"), "mystery",
+     adapter.UNKNOWN_REASON),
+    ("empty_string_is_never_a_value", ("domains", "network", "interface"), "",
+     adapter.EMPTY_STRING),
+    ("empty_string_in_notes_is_rejected", ("domains", "power", "notes"), [""],
+     adapter.EMPTY_STRING),
+    ("null_state_is_a_type_error_not_a_default",
+     ("domains", "network", "state"), None, adapter.WRONG_TYPE),
+    ("wrong_type", ("domains", "network", "connected"), "yes",
+     adapter.WRONG_TYPE),
+    ("invalid_non_ascii_string", ("domains", "audio", "card_name"), "caf\u00e9",
+     adapter.INVALID_STRING),
+    ("out_of_range_percent", ("domains", "power", "percent"), 101,
+     adapter.OUT_OF_RANGE),
+    ("out_of_range_card_index", ("domains", "audio", "card_index"), 256,
+     adapter.OUT_OF_RANGE),
+    ("unknown_signal", ("domains", "network", "signal"), "netlink",
+     adapter.UNKNOWN_SIGNAL),
+    ("unknown_power_status", ("domains", "power", "status"), "overheating",
+     adapter.UNKNOWN_POWER_STATUS),
+    ("unknown_session_type", ("domains", "session", "session_type"),
+     "XWaylandZ", adapter.UNKNOWN_SESSION_TYPE),
+    ("duplicate_note", ("domains", "power", "notes"),
+     ["out-of-range", "out-of-range"], adapter.DUPLICATE_NOTE),
+    ("notes_over_the_bound", ("domains", "power", "notes"),
+     ["out-of-range", "malformed-content", "unrecognised-status",
+      "no-battery", "file-too-large"], adapter.NOTES_NOT_BOUNDED),
+)
+
+
 class RejectionTests(_RejectionMixin, unittest.TestCase):
-    def test_bad_bytes(self):
-        with self.assertRaises(adapter.RustStatusRejected) as raised:
-            adapter.parse_document(b"\xff\xfe")
-        self.assertEqual(raised.exception.code, adapter.BAD_BYTES)
+    """Every rejection carries its own code; each case is a named subTest."""
 
-    def test_non_bytes_payload(self):
-        with self.assertRaises(adapter.RustStatusRejected) as raised:
-            adapter.parse_document("{}")
-        self.assertEqual(raised.exception.code, adapter.BAD_BYTES)
+    def test_non_document_payloads_are_rejected_by_code(self):
+        for case, payload, code in REJECTED_PAYLOADS:
+            with self.subTest(case=case):
+                with self.assertRaises(adapter.RustStatusRejected) as raised:
+                    adapter.parse_document(payload)  # type: ignore[arg-type]
+                self.assertEqual(raised.exception.code, code)
 
-    def test_bad_json(self):
-        with self.assertRaises(adapter.RustStatusRejected) as raised:
-            adapter.parse_document(b"{not json")
-        self.assertEqual(raised.exception.code, adapter.BAD_JSON)
-
-    def test_duplicate_key(self):
-        with self.assertRaises(adapter.RustStatusRejected) as raised:
-            adapter.parse_document(b'{"schema":"x","schema":"y"}')
-        self.assertEqual(raised.exception.code, adapter.DUPLICATE_KEY)
-
-    def test_not_an_object(self):
-        with self.assertRaises(adapter.RustStatusRejected) as raised:
-            adapter.parse_document(b"[]")
-        self.assertEqual(raised.exception.code, adapter.NOT_AN_OBJECT)
-
-    def test_wrong_schema(self):
-        document = _document()
-        document["schema"] = "canopy.quick-controls.host-status.v1"
-        self.assert_rejected(document, adapter.WRONG_SCHEMA)
-
-    def test_missing_domain(self):
-        document = _document()
-        del document["domains"]["power"]
-        self.assert_rejected(document, adapter.MISSING_DOMAIN)
-
-    def test_unknown_domain(self):
-        document = _document()
-        document["domains"]["bogus"] = {}
-        self.assert_rejected(document, adapter.UNKNOWN_DOMAIN)
-
-    def test_missing_field(self):
-        document = _document()
-        del document["domains"]["network"]["signal"]
-        self.assert_rejected(document, adapter.MISSING_FIELD)
-
-    def test_domain_mismatch(self):
-        document = _document()
-        document["domains"]["network"]["domain"] = "audio"
-        self.assert_rejected(document, adapter.DOMAIN_MISMATCH)
-
-    def test_unknown_state(self):
-        document = _document()
-        document["domains"]["network"]["state"] = "frozen"
-        self.assert_rejected(document, adapter.UNKNOWN_STATE)
-
-    def test_unknown_reason(self):
-        document = _document()
-        document["domains"]["network"]["reason"] = "mystery"
-        self.assert_rejected(document, adapter.UNKNOWN_REASON)
-
-    def test_empty_string_is_never_a_value(self):
-        document = _document()
-        document["domains"]["network"]["interface"] = ""
-        self.assert_rejected(document, adapter.EMPTY_STRING)
-
-    def test_empty_string_in_notes_is_rejected(self):
-        document = _document()
-        document["domains"]["power"]["notes"] = [""]
-        self.assert_rejected(document, adapter.EMPTY_STRING)
-
-    def test_null_state_is_a_type_error_not_a_default(self):
-        document = _document()
-        document["domains"]["network"]["state"] = None
-        self.assert_rejected(document, adapter.WRONG_TYPE)
-
-    def test_wrong_type(self):
-        document = _document()
-        document["domains"]["network"]["connected"] = "yes"
-        self.assert_rejected(document, adapter.WRONG_TYPE)
-
-    def test_invalid_non_ascii_string(self):
-        document = _document()
-        document["domains"]["audio"]["card_name"] = "caf\u00e9"
-        self.assert_rejected(document, adapter.INVALID_STRING)
-
-    def test_out_of_range_percent(self):
-        document = _document()
-        document["domains"]["power"]["percent"] = 101
-        self.assert_rejected(document, adapter.OUT_OF_RANGE)
-
-    def test_out_of_range_card_index(self):
-        document = _document()
-        document["domains"]["audio"]["card_index"] = 256
-        self.assert_rejected(document, adapter.OUT_OF_RANGE)
-
-    def test_unknown_signal(self):
-        document = _document()
-        document["domains"]["network"]["signal"] = "netlink"
-        self.assert_rejected(document, adapter.UNKNOWN_SIGNAL)
-
-    def test_unknown_power_status(self):
-        document = _document()
-        document["domains"]["power"]["status"] = "overheating"
-        self.assert_rejected(document, adapter.UNKNOWN_POWER_STATUS)
-
-    def test_unknown_session_type(self):
-        document = _document()
-        document["domains"]["session"]["session_type"] = "XWaylandZ"
-        self.assert_rejected(document, adapter.UNKNOWN_SESSION_TYPE)
-
-    def test_duplicate_note(self):
-        document = _document()
-        document["domains"]["power"]["notes"] = [
-            "out-of-range", "out-of-range"]
-        self.assert_rejected(document, adapter.DUPLICATE_NOTE)
-
-    def test_notes_over_the_bound(self):
-        document = _document()
-        document["domains"]["power"]["notes"] = [
-            "out-of-range", "malformed-content", "unrecognised-status",
-            "no-battery", "file-too-large"]
-        self.assert_rejected(document, adapter.NOTES_NOT_BOUNDED)
+    def test_document_mutations_are_rejected_by_code(self):
+        for case, path, value, code in REJECTED_MUTATIONS:
+            with self.subTest(case=case):
+                document = _document()
+                target = document
+                for key in path[:-1]:
+                    target = target[key]
+                if value is DELETE:
+                    del target[path[-1]]
+                else:
+                    target[path[-1]] = value
+                self.assert_rejected(document, code)
 
     def test_state_reason_pair_must_agree(self):
         document = _document()
@@ -273,7 +227,7 @@ class PowerTests(unittest.TestCase):
     def test_power_consumer_status_uses_the_shell_vocabulary(self):
         expected = {
             "charging": "charging", "discharging": "discharging",
-            "full": "unknown", "not-charging": "unknown",
+            "full": "full", "not-charging": "not_charging",
             "unknown": "unknown",
         }
         for token, consumer in expected.items():
@@ -290,7 +244,8 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(parsed.power.status, "full")
         self.assertEqual(parsed.power.detail, "Full")
         view = parsed.view("power")
-        self.assertEqual(view["status"], "unknown")
+        self.assertEqual(view["status"], "full")
+        self.assertEqual(view["status_label"], "Fully charged")
         self.assertEqual(view["power_detail"], "Full")
         self.assertEqual(view["detail_kind"], "battery")
         self.assertEqual(view["detail_value"], 100)

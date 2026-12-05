@@ -8,7 +8,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +15,17 @@ from contextlib import redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.65 s, the median child
+# 0.90 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 from canopy_features.backup_recovery import checkpoint, snapshot_executor
 from canopy_features.backup_recovery.contract import (
@@ -78,10 +88,10 @@ class SnapshotExecutorTests(unittest.TestCase):
         module = "canopy_features.backup_recovery.snapshot_executor"
         env = dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
-        completed = subprocess.run(
+        completed = run_required(
             [sys.executable, "-m", module, "--store", str(store), *arguments],
-            cwd=str(Path(__file__).resolve().parents[1]), env=env,
-            capture_output=True, text=True, check=False)
+            CHILD_TIMEOUT_SECONDS, label="snapshot_executor refusing CLI",
+            cwd=str(Path(__file__).resolve().parents[1]), env=env)
         self.assertNotEqual(0, completed.returncode, completed.stdout)
         self.assertNotIn("Traceback", completed.stderr)
         self.assertLessEqual(len(completed.stdout), 4096, completed.stdout)
@@ -327,10 +337,11 @@ class SnapshotExecutorTests(unittest.TestCase):
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
 
         def run(*arguments):
-            completed = subprocess.run(
+            completed = run_required(
                 [sys.executable, "-m", module, "--store", str(store), *arguments],
-                cwd=str(Path(__file__).resolve().parents[1]), env=env,
-                capture_output=True, text=True, check=False)
+                CHILD_TIMEOUT_SECONDS,
+                label="snapshot_executor " + (arguments[0] if arguments else "cli"),
+                cwd=str(Path(__file__).resolve().parents[1]), env=env)
             self.assertEqual(0, completed.returncode, completed.stderr)
             return json.loads(completed.stdout)
 

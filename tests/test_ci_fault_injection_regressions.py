@@ -361,10 +361,22 @@ class WorkflowTriggerRegressionTests(unittest.TestCase):
 
     def test_deterministic_gate_is_wired_into_the_foundation_job(self):
         text = self._workflow("foundation.yml")
-        self.assertIn("      - name: Run deterministic fault-injection regressions\n",
-                      text)
-        self.assertIn("python -m unittest discover -s tests "
-                      "-p 'test_ci_fault_injection_regressions.py' -v", text)
+        # The job runs one command; that command must run the deterministic
+        # fault-injection regressions and the full suite, from the repo root.
+        self.assertIn("python tools/check_foundation.py\n", text)
+        from tools import check_foundation as foundation
+
+        step_names = {step.name: step for step in foundation.foundation_steps(ROOT)}
+        self.assertIn(
+            "test_ci_fault_injection_regressions.py",
+            step_names["fault-injection"].argv,
+            "the deterministic gate must stay wired into the foundation verdict",
+        )
+        self.assertEqual(
+            step_names["suite"].argv[-5:],
+            ("-s", "tests", "-p", "test*.py", "-v"),
+            "the gate must run the same discover the job used to run",
+        )
 
 
 if __name__ == "__main__":

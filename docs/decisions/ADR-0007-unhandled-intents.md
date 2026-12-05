@@ -131,13 +131,169 @@ Consequence for the user: no change today. The open risk is silent divergence
 only for a non-C++ store adapter: the value is saved and confirmed, but a
 policy that depends on it would not be told.
 
-### Owner question
+### DECISION REQUIRED — who propagates a confirmed save
 
-When a preference is saved through a non-C++ store adapter
-(`canopyPreferencesStore`), which component owns propagating that save to
-dependent policies such as reduced motion — `SettingsPanel` itself, the
-compiled shell, or the store adapter? Until one is named, the signal stays
-declared and unhandled; it must not gain a handler on a guess.
+> DECISION REQUIRED — `preference_change` propagation.
+> Owner: repository owner (`DevTunaSoft`).
+
+Until that marker is replaced by a Decision, `SettingsPanel.qml` must not gain
+a handler for `preferenceChanged`, and no file outside this record may change
+for it. The question is decidable only against the tree as it is; every line
+number below is `7bfb8b8d`.
+
+#### Observed call chain (source-level; nothing compiled or run)
+
+A save crosses four components in seven observable steps. Only steps 5 and 6
+change policy state, and only when the controller is the compiled bridge:
+
+| # | Site | What happens |
+|---|---|---|
+| 1 | `SettingsPanel.qml:193` | `function setValue(key, value)` starts; `canSet()` requires `setPreference` on the resolved controller. |
+| 2 | `SettingsPanel.qml:200` | `accepted = preferencesController().setPreference(key, value) === true` writes through whichever adapter won resolution. |
+| 3 | `SettingsPanel.qml:208` | `if (accepted && viewFor(key).value === value)` re-reads the durable value; a `true` return that did not change the value is not a save. |
+| 4 | `SettingsPanel.qml:211` | `preferenceChanged(key, value)` — the QML signal, emitted only after step 3 confirms. |
+| 5 | `main.cpp:142-152` | **Compiled bridge only:** `SettingsPreferencesBridge::setPreference` writes `QSettings`, calls `sync()`, then `emit preferenceChanged(key, value)`. |
+| 6 | `main.cpp:3190-3196` | `QObject::connect(&settingsPreferences, &SettingsPreferencesBridge::preferenceChanged, ...)` calls `reducedMotion.setUserPreference(value)` when the key is `reduced_motion`. |
+| 7 | `main.cpp:222`, `:3688` | `setUserPreference` emits `reducedChanged`; the object is exposed to QML as `canopyReducedMotion`. |
+
+Controller resolution decides which step-2 path runs (`SettingsPanel.qml:55-63`):
+an explicitly injected `controller` wins, then `canopyPreferencesStore`, then
+`canopySettingsPreferences`. The compiled shell always injects the last one —
+`initial.insert(QStringLiteral("controller"), QVariant::fromValue<QObject *>(&settingsPreferences))`
+at `main.cpp:3946-3947` — so the non-C++ branches are unreachable in the
+compiled shell as it stands.
+
+What is absent matters as much as what is present:
+
+* **Nothing reads the store on save except the panel itself.** The only reads
+  are `adapter.view(key)` from `viewFor()`, `adapter.reload()` from
+  `refreshStore()` when the panel opens, and the post-save `viewFor()` re-read
+  at step 3. `PreferencesStore` is a plain class with no observer API: the file
+  contains no `connect`, `subscribe`, `listener`, `callback` or `signal`, and
+  the class has no base class.
+* **No host registers `canopyPreferencesStore`.** The token appears only at
+  `SettingsPanel.qml:59-60` and in `tests/test_c100_preferences_store.py:931`.
+  No `setContextProperty`, Python host or composition root binds it.
+* **The dependent policy has no presentation consumer.** `canopyReducedMotion`
+  is registered (`main.cpp:3688`) and `ReducedMotionBridge` offers `duration()`
+  and `motionAllowed()`, but no `.qml` file contains either method call or the
+  context-property name. Today the policy is a correctly wired object that
+  nothing draws with.
+
+The honest statement is therefore narrower than "the save is lost": on the
+compiled path the save already reaches `ReducedMotionBridge` through the C++
+signal. On a non-C++ adapter path the only notification is the QML signal at
+step 4, and nothing consumes it. Silent divergence is a property of a host
+that does not exist in this tree yet.
+
+#### The three candidates
+
+**Option A — `SettingsPanel` propagates the save.**
+
+* *Changes:* after the step-3 confirmation the panel notifies the policy
+  itself, for example `canopyReducedMotion.setUserPreference(value)` when
+  `typeof canopyReducedMotion !== "undefined"`, or a QML `Connections` on its
+  own signal.
+* *What breaks:* the view gains the policy object's name and the key mapping.
+  A host without that object must take a guarded no-op, which is silent by
+  construction. The compiled path delivers twice: the bridge emits at step 5
+  during `setPreference`, the panel emits at step 4 afterwards;
+  `setUserPreference` returns early when the normalized value is unchanged
+  (`main.cpp:223-225`), so the second call is a no-op, but two places must now
+  agree.
+* *What a test can assert:* today, that `SettingsPanel.qml` contains no
+  occurrence of `canopyReducedMotion` (A-INV below). After a decision: one
+  policy call after a confirmed save, none after a refused or unconfirmed one,
+  and a guard for hosts without the object.
+* *Cost:* about three QML lines plus behavioural tests; no C++ or build. Every
+  host must still register `canopyReducedMotion`.
+* *Owner must accept:* the presentation layer owns policy propagation, and the
+  policy object becomes part of the panel's contract.
+
+**Option B — the compiled shell propagates when it observes the save.**
+
+* *Changes:* `main.cpp` connects the panel item's existing QML signal to
+  `ReducedMotionBridge`, next to the existing C++-signal connection at
+  `3190-3196`. The shell then observes the confirmed save whichever adapter
+  performed it.
+* *What breaks:* only a host that runs this shell is covered; a future
+  non-compiled host must repeat the wiring. On the compiled path the policy is
+  updated twice per save (step 5, then step 4): idempotent, but ordered — the
+  bridge call happens inside `setPreference`, before the panel's re-read.
+* *What a test can assert:* today, that `main.cpp` has exactly one connection
+  from `SettingsPreferencesBridge::preferenceChanged` and none from the panel's
+  `preferenceChanged` signal (B-INV). After a decision: a connection whose
+  sender is the panel item and whose receiver is `reducedMotion`.
+* *Cost:* about six C++ lines and source-level tests; no new QML or store API.
+  Runtime proof needs a Qt build, which this record does not claim.
+* *Owner must accept:* propagation is shell policy; every host repeats or
+  shares it; double delivery stays idempotent.
+
+**Option C — the store adapter notifies subscribers.**
+
+* *Changes:* `PreferencesStore` gains a subscriber API invoked after a
+  successful `set()`, and a host bridge subscribes and calls
+  `ReducedMotionBridge`. Because `PreferencesStore` is not a `QObject`, QML
+  still cannot receive it directly, so a bridge object is needed anyway.
+* *What breaks:* the store's deliberate boundary. Its module docstring says
+  decisions are pure and only `PreferencesStore` performs I/O; every import is
+  standard library. A callback registry makes delivery part of the store and
+  makes every adapter implementation responsible for matching it, including
+  same-value no-ops (`preferences_store.py:762-763` returns before writing) and
+  refused writes.
+* *What a test can assert:* today, that the file has no subscriber API and the
+  class is not a `QObject` (C-INV). After a decision: a subscriber fires once
+  per confirmed save, not on a same-value no-op, not on a refused write, and a
+  subscriber failure does not undo durable bytes.
+* *Cost:* highest — a new public API, a bridge, adapter-conformance rules and
+  tests for no-op, refusal and exception. It changes the module with the
+  strictest stated contract.
+* *Owner must accept:* the store owns delivery, not only persistence, and every
+  adapter must implement the same notification semantics.
+
+#### Invariants checked today
+
+These are the falsifiable claims the accompanying test pins. They record the
+present tree, not a preference:
+
+| ID | Invariant | Checked by |
+|---|---|---|
+| A-INV | `prototype/classic/SettingsPanel.qml` contains no `canopyReducedMotion`, so panel-side propagation would have to add it. | `tests/test_c100_preference_propagation.py` |
+| B-INV | `prototype/classic/main.cpp` has exactly one connection from `SettingsPreferencesBridge::preferenceChanged` and none from the panel's QML signal. | same |
+| C-INV | `canopy_features/settings/preferences_store.py` has no `connect`, `subscribe`, `listener`, `callback` or `signal` token and no `QObject` base. | same |
+| S-INV | No production file registers `canopyPreferencesStore`; nothing outside the panel reads the store on save. | same |
+
+#### Ranking and recommendation
+
+*Criterion:* fewest new interfaces, while the observed event is the one that
+already means "confirmed save", and policy precedence stays in the single
+component that owns it (`ReducedMotionBridge`).
+
+1. **B — compiled shell observes the save.** It reuses the signal emitted only
+   after the durable re-read (step 3 to 4) and extends the file that already
+   owns adapter-to-policy wiring (step 6). No new API; the store stays
+   data-only; the view stays policy-free. Coverage is the compiled shell,
+   which is the only host that exists.
+2. **A — panel propagates.** Same event, no C++ change, but splits one
+   responsibility across two files and puts the policy's name in the view. Its
+   guard turns "host does not expose the policy" into a silent no-op, which is
+   the failure mode this record exists to remove.
+3. **C — store notifies.** The broadest coverage in principle — every adapter
+   save passes through the store — bought with a new public API on a module
+   whose contract is deliberately Qt-free, plus a bridge. Highest cost and the
+   most new invariants; justified only if the owner requires the guarantee for
+   hosts that do not run this shell.
+
+*Recommendation:* **B**, on that criterion. It makes the already-confirmed save
+visible to the policy in the component that already performs that exact wiring,
+without teaching the view about policy or the store about delivery. The
+recommendation changes to C if the owner's requirement is "every host,
+including a future non-compiled shell": B cannot cover a host it does not run,
+and A cannot cover one that does not expose `canopyReducedMotion`.
+
+Nothing above is implemented: the QML signal stays declared and unhandled, and
+`tests/test_c100_dock_intent_coverage.py` still reports it as the one explained
+`declared-intent-with-no-handler` row.
 
 ## What the table now reports
 

@@ -2227,6 +2227,15 @@ static bool verifyExactArtwork(const QString &dirPath, bool requireWave, QString
 // source-controlled: a caller-supplied directory can never name its own art.
 // Every one of the eight PNGs must be byte-exact and a transparent square
 // before any provider is registered. Default startup never calls this.
+// The owner icons are bounded by the bytes actually read, never by the
+// stat-reported size. st_size is metadata: a regular file whose metadata
+// claims more than its content still yields readable bytes, and a size gate
+// that refuses without reading reports that as 'missing or unsafe'. The
+// bounded read below keeps the same 4 MB ceiling while making the over-limit
+// case its own reason, so a caller can tell it apart from a missing, a
+// symlinked, an out-of-root or an unreadable file.
+static constexpr qint64 kOwnerIconMaxBytes = 4'000'000;
+
 static const char kOwnerIconsZipSha256[] =
     "d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d";
 static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
@@ -2311,7 +2320,6 @@ static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
         checkedNames.insert(name);
         const QFileInfo asset(root.filePath(relative));
         if (!asset.exists() || !asset.isFile() || asset.isSymLink() ||
-            asset.size() > 4'000'000 ||
             !asset.canonicalFilePath().startsWith(
                 canonicalRoot + QLatin1Char('/'))) {
             *error = QStringLiteral("owner icon is missing, unsafe or outside the directory: ") + relative;
@@ -2322,7 +2330,12 @@ static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
             *error = QStringLiteral("cannot read owner icon: ") + relative;
             return false;
         }
-        const QByteArray bytes = file.readAll();
+        const QByteArray bytes = file.read(kOwnerIconMaxBytes + 1);
+        file.close();
+        if (bytes.size() > kOwnerIconMaxBytes) {
+            *error = QStringLiteral("owner icon exceeds the 4000000-byte limit: ") + relative;
+            return false;
+        }
         const QByteArray digest = QCryptographicHash::hash(
             bytes, QCryptographicHash::Sha256).toHex();
         if (digest != sha.toLatin1()) {
@@ -2437,20 +2450,25 @@ OwnerIconsPreviewProvider::OwnerIconsPreviewProvider(
         const QString path = QDir(canonicalRoot).filePath(relative);
         const QFileInfo info(path);
         if (!info.exists() || !info.isFile() || info.isSymLink() ||
-            info.size() > 4'000'000 ||
             !info.canonicalFilePath().startsWith(
                 canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon file is missing or unsafe");
+            *error = QStringLiteral("owner icon file is missing or unsafe: ") + relative;
             m_images.clear();
             return;
         }
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("owner icon file is unreadable");
+            *error = QStringLiteral("owner icon file is unreadable: ") + relative;
             m_images.clear();
             return;
         }
-        const QByteArray bytes = file.readAll();
+        const QByteArray bytes = file.read(kOwnerIconMaxBytes + 1);
+        file.close();
+        if (bytes.size() > kOwnerIconMaxBytes) {
+            *error = QStringLiteral("owner icon file exceeds the 4000000-byte limit: ") + relative;
+            m_images.clear();
+            return;
+        }
         if (QString::fromLatin1(QCryptographicHash::hash(
                 bytes, QCryptographicHash::Sha256).toHex()).toLower() !=
             digest.toLower()) {

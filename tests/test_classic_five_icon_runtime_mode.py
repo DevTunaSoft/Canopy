@@ -13,9 +13,20 @@ screenshots and the pixel diff are separate evidence and are not claimed here.
 from __future__ import annotations
 
 import hashlib
-import subprocess
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.41 s, the median child
+# 0.34 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -49,8 +60,10 @@ FLAG_MARKERS = (
 
 
 def committed_bytes(path: Path) -> bytes:
-    return subprocess.check_output(
-        ["git", "-C", str(ROOT), "show", "HEAD:" + path.relative_to(ROOT).as_posix()])
+    relative = path.relative_to(ROOT).as_posix()
+    return run_required(
+        ["git", "-C", str(ROOT), "show", "HEAD:" + relative],
+        CHILD_TIMEOUT_SECONDS, label="git show " + relative, text=False).stdout
 
 
 def selected_modes(approved_mode: bool, flags: set[str]) -> tuple[bool, bool]:

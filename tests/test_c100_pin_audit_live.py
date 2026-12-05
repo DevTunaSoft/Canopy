@@ -25,13 +25,24 @@ import ast
 import hashlib
 import json
 import re
-import subprocess
 import tempfile
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
 
 from tools.qa import pin_audit
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.32 s, the median child
+# 0.31 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -381,9 +392,9 @@ def _sha256_text(path: Path) -> str:
 
 
 def _git_blob(relative: str) -> str:
-    completed = subprocess.run(
+    completed = run_required(
         ["git", "-C", str(REPO), "show", "HEAD:" + relative],
-        capture_output=True, check=False)
+        CHILD_TIMEOUT_SECONDS, label="git show " + relative, text=False)
     if completed.returncode != 0:
         raise LookupError(completed.stderr.decode("utf-8", "replace").strip())
     raw = completed.stdout

@@ -66,7 +66,12 @@ MERGED_SHA256 = {
         # refusal surface for every tile and the disclosure-queue fixture. No
         # display-response, geometry, QML art or approved-dock byte changed.
         # Old pin: bbb802784b543797d7cf876cdb3491aa96f9ca15ac9ee9485a203ce50c297440
-        "772493e44162bfb351fa7ffa9df2f4289ce45db3790547e5fdf494a365144a6c",
+        # Files-dock fixture: the click must flip the window and a closing flip
+        # must be followed by an opening one, because the Files window is the
+        # desktop's own window and may already be visible when the fixture
+        # starts. No display-response, geometry, QML art or dock byte changed.
+        # Old pin: 772493e44162bfb351fa7ffa9df2f4289ce45db3790547e5fdf494a365144a6c
+        "e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

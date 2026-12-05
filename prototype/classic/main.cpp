@@ -5256,6 +5256,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         const QString initialStatus = filesStatus->property("text").toString();
+        const bool previewWasVisible = filesView && filesView->isVisible();
         // A hostile lookalike label must change neither launcher nor status.
         if (!QMetaObject::invokeMethod(
                 filesTile, "activated", Qt::DirectConnection,
@@ -5294,7 +5295,23 @@ int main(int argc, char *argv[]) {
                 qCritical() << "FILES_DOCK_FIXTURE_FAIL: native launch reported a refusal";
                 return 1;
             }
-            if (!filesView || !filesView->isVisible()) {
+            // The Files window is the desktop's own window, so it may already
+            // be open. The click must flip it, and when the flip closed it the
+            // next click must open it again: the dock tile owns the toggle.
+            const bool previewBefore = previewWasVisible;
+            if (filesView->isVisible() == previewBefore) {
+                qCritical() << "FILES_DOCK_FIXTURE_FAIL: preview did not toggle";
+                return 1;
+            }
+            if (!filesView->isVisible()
+                && !QMetaObject::invokeMethod(
+                       filesTile, "activated", Qt::DirectConnection,
+                       Q_ARG(QString, QStringLiteral("Files")))) {
+                qCritical() << "FILES_DOCK_FIXTURE_FAIL: dock activation failed";
+                return 1;
+            }
+            QCoreApplication::processEvents();
+            if (!filesView->isVisible()) {
                 qCritical() << "FILES_DOCK_FIXTURE_FAIL: preview did not open";
                 return 1;
             }

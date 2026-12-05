@@ -717,6 +717,11 @@ class GioMarkerJobTests(unittest.TestCase):
         self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", self.cpp)
         self.assertIn("FILES_DOCK_FIXTURE_FAIL: preview did not open", self.cpp)
         self.assertNotIn("FILES_DOCK_LAUNCH_FIXTURE_PASS", self.cpp)
+        # The Files window is the desktop's own window and may already be open,
+        # so the fixture asserts the toggle flips it and that a closing flip is
+        # followed by an opening one - not that it starts hidden.
+        self.assertIn("const bool previewWasVisible = filesView && filesView->isVisible();", self.cpp)
+        self.assertIn("FILES_DOCK_FIXTURE_FAIL: preview did not toggle", self.cpp)
 
     def test_the_queue_fixture_has_a_ci_step(self):
         self.assertIn("--self-test-dock-disclosure-queue", self.workflow)

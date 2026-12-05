@@ -529,7 +529,7 @@ class ShapeOnlyTests(GateCase):
             [sys.executable, str(TOOL), "--shape-only", "--root", str(self.root),
              "--lock-path", str(self.lock)],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            cwd=str(self.root),
+            cwd=str(self.root), timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.splitlines()[-1].strip(), "SHAPE PASS (suite not run)")
@@ -583,7 +583,7 @@ class EndToEndTests(unittest.TestCase):
             [sys.executable, str(TOOL), "--root", str(self.root),
              "--lock-path", str(self.lock), *args],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-            cwd=str(self.root),
+            cwd=str(self.root), timeout=120,
         )
 
     def test_green_tree_prints_pass_with_a_shard_count(self):

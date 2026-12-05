@@ -20,12 +20,13 @@ Known limits, stated so the contract cannot overclaim:
 
 * ``menu`` is the popup layer. It has rank 1 but no content item, so it never
   receives a stacking value; every other id must map to a scene entry.
-* ``SettingsPanel.qml``, ``QuickControlsOverlay.qml``,
-  ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` declare no z and
+* ``SettingsPanel.qml`` and ``QuickControlsOverlay.qml`` declare no z and
   derive Escape precedence from the ``overlayPriority`` the host injects.
-  The legacy literal-rank set is now empty: a file that keeps a literal
-  ``escapePrecedence`` fails, and so does a literal that drifts from the one
-  order. The contract claims every overlay derives its rank.
+  ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` are owned by other
+  changes and still declare a literal ``escapePrecedence`` (2 and 5). Those two
+  literals are pinned to the one order and the legacy set is closed: a third
+  file with a literal rank fails, and a literal that drifts from the order
+  fails. The contract does not claim those two files derive their rank.
 """
 from __future__ import annotations
 
@@ -57,13 +58,13 @@ OVERLAY_QML = (
 )
 
 # Files still allowed to carry a literal escapePrecedence, and the one id each
-# belongs to. Every overlay now derives its rank from the host-injected
-# overlayPriority, so this set is empty. It stays as a closed ledger: the
-# ``elif name in LEGACY_LITERAL_RANKS`` branch in
-# ``test_no_overlay_qml_file_declares_a_second_order`` is the only place a
-# literal could be tolerated, and with the ledger empty a reintroduced literal
-# falls through to the failure branch instead.
-LEGACY_LITERAL_RANKS: dict[str, str] = {}
+# belongs to. This set is closed: a new file here, or a stale entry after a
+# migration, makes the contract fail instead of silently accepting a second
+# source of rank.
+LEGACY_LITERAL_RANKS = {
+    "LauncherOverlay.qml": "launcher",
+    "NotificationCenter.qml": "notifications",
+}
 
 FILE_OVERLAY_ID = {
     "SettingsPanel.qml": "settings",

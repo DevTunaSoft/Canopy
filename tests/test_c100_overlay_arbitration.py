@@ -12,9 +12,11 @@ they ought to be:
 R1  PEER-CLOSE.  When B opens while A is open, A is closed, not stacked
     above.  ``claimOverlayFocus()`` calls every other registered handler
     before it writes its own entry, so the second opener closes the first.
-    The close is reported as ``close overlay=<A> target=peer`` only by
-    ``QuickControlsOverlay.qml`` and ``SettingsPanel.qml``; the launcher and
-    the notification centre emit no stack event at all.
+    All four overlays report the close as
+    ``close overlay=<A> target=peer``; the two that used to be silent
+    (launcher, notification centre) were given the same signal and the same
+    reason vocabulary, which is what ``tests/test_c100_overlay_event_coverage.py``
+    now locks.
 
 R2  LAST-CLAIMANT OWNER.  ``stack.owner`` is one string, written by the last
     overlay to claim.  It is **not** the definition of "on top":
@@ -41,9 +43,8 @@ R4  GUARDED ENTRY, UNGUARDED CLAIM.  ``openControls()`` and ``openPanel()``
     ``openCenter()`` do not.  ``claimOverlayFocus()`` itself is unguarded in
     all four: a direct second claim rewrites the same keyed meta/handler (so
     no duplicate entry) but captures ``previousFocusItem`` from inside the
-    overlay and emits a second ``open`` event for the owned pair.  The
-    ``toggle*`` entry points are not idempotent by design: the second
-    activation closes.
+    overlay and emits a second ``open`` event.  The ``toggle*`` entry points
+    are not idempotent by design: the second activation closes.
 
 The source is read as text.  This file never starts Qt, opens a window or
 claims a desktop result, so it proves structure, not paint order.  Line
@@ -87,7 +88,7 @@ ROOTS = {
 # change, not a refactor: update the docstring and the owner decision first.
 EXPECTED = {
     "launcher": {
-        "emits": False,
+        "emits": True,
         "open_guard": False,
         "claim_guard": False,
         "downward": False,
@@ -95,6 +96,7 @@ EXPECTED = {
         "priority_init": 99,
         "priority_reset": 99,
         "root_fallbacks": 0,
+        "quick_override": True,
     },
     "quick_controls": {
         "emits": True,
@@ -105,6 +107,7 @@ EXPECTED = {
         "priority_init": 1000,
         "priority_reset": 1000,
         "root_fallbacks": 2,
+        "quick_override": False,
     },
     "settings": {
         "emits": True,
@@ -115,9 +118,10 @@ EXPECTED = {
         "priority_init": 99,
         "priority_reset": 1000,
         "root_fallbacks": 0,
+        "quick_override": False,
     },
     "notifications": {
-        "emits": False,
+        "emits": True,
         "open_guard": False,
         "claim_guard": False,
         "downward": False,
@@ -125,6 +129,7 @@ EXPECTED = {
         "priority_init": 99,
         "priority_reset": 99,
         "root_fallbacks": 0,
+        "quick_override": True,
     },
 }
 
@@ -134,7 +139,10 @@ RULE_DEBTS = {
     "R3_ROOT_FOCUS_FALLBACK": {
         "quick_controls": 2,
     },
-    "R1_SILENT_LEGACY_ARBITRATION": ["launcher", "notifications"],
+    # Closed by #1080: the launcher and the notification centre declare the
+    # signal and emit open/close. The key stays so the ledger is still a
+    # ledger: an entry here must name a panel that genuinely keeps the debt.
+    "R1_SILENT_LEGACY_ARBITRATION": [],
     "R4_UNGUARDED_LEGACY_OPEN": ["launcher", "notifications"],
     "R2_LEGACY_QUICK_OVERRIDE": ["launcher", "notifications"],
 }
@@ -231,6 +239,14 @@ class Contract:
                 "notifications": "toggleCenter",
             }[overlay_id])
         self.emits = "signal overlayStackEvent" in self.code
+        # The literal quick-controls rank override is a source fact, not a
+        # consequence of being silent: #1080 gave the legacy pair the signal
+        # without touching topmostOverlay(), so the model must read the
+        # override from the file instead of inferring it from ``emits``.
+        override = re.search(
+            r'quick\.opened === true && (\d+) < bestPriority', self.topmost)
+        self.quick_override = override is not None
+        self.quick_override_rank = int(override.group(1)) if override else 0
         self.open_guard = bool(
             re.match(r"\s*if\s*\(opened\)\s*return\b", self.open))
         self.claim_guard = bool(
@@ -281,7 +297,7 @@ class ArbitrationModel:
                 best_priority = meta["priority"]
         # LauncherOverlay.qml and NotificationCenter.qml special-case quick
         # controls at its numeric rank even when it never joined the stack.
-        if (not self.contracts[caller].emits
+        if (self.contracts[caller].quick_override
                 and "quick_controls" in self.opened
                 and self.priority("quick_controls") < best_priority):
             best = "quick_controls"
@@ -474,19 +490,24 @@ class Rule1PeerCloseTests(ArbitrationSource):
                 self.assertIn("reason === undefined", contract.dismiss)
                 self.assertIn("reason", contract.dismiss)
 
-    def test_rule1_legacy_pair_emits_no_arbitration_event(self):
-        """Launcher and notification have no stack signal at all.
+    def test_rule1_every_panel_emits_its_own_peer_close(self):
+        """All four overlays declare the signal and report a peer close.
 
-        LauncherOverlay.qml:457-461 and NotificationCenter.qml:392-395
-        dismiss silently; main.cpp:3107-3116 connects the logger only when
-        the signal exists.
+        #1080 closed the last silent pair: LauncherOverlay.qml:457-461 and
+        NotificationCenter.qml:392-395 dismissed without a word while
+        main.cpp:3107-3116 connected the logger only when the signal existed.
         """
         for name in ("launcher", "notifications"):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
-                self.assertFalse(contract.emits)
-                self.assertEqual(contract.code.count("overlayStackEvent("), 0)
-                self.assertNotIn("signal overlayStackEvent", contract.code)
+                self.assertTrue(contract.emits)
+                self.assertIn('overlayStackEvent("close", overlayId, reason)',
+                              contract.dismiss,
+                              contract.where('overlayStackEvent("close"'))
+                self.assertIn('reason = "peer"', contract.dismiss)
+        for name, contract in self.contracts.items():
+            with self.subTest(overlay=name):
+                self.assertTrue(contract.emits)
         self.assertIn(
             'indexOfSignal(\n                "overlayStackEvent'
             '(QString,QString,QString)") >= 0',
@@ -962,10 +983,11 @@ class Rule4IdempotenceTests(ArbitrationSource):
 
         Root fallbacks: QuickControlsOverlay.qml:828,867 (SettingsPanel's two
         were closed by #1099, which hands the last resort to the first shell
-        tab stop instead of the window root).  Legacy silence and unguarded
-        opens: LauncherOverlay.qml:385/449 and NotificationCenter.qml:589/385.
-        Legacy quick override: LauncherOverlay.qml:403 and
-        NotificationCenter.qml:607.
+        tab stop instead of the window root).  Unguarded opens:
+        LauncherOverlay.qml:485 and NotificationCenter.qml:447.  Legacy quick
+        override: LauncherOverlay.qml:403 and NotificationCenter.qml:607.
+        The R1 silence debt is empty since #1080 gave both legacy panels the
+        signal.
         """
         root_fallbacks = {
             name: contract.root_fallbacks
@@ -1007,7 +1029,6 @@ class RuleDecisionPendingTests(ArbitrationSource):
                 self.assertTrue(contract.open_guard,
                                 contract.where("function open"))
 
-    @unittest.skip("RULE_UNDECIDED R1: legacy pair emits no stack event")
     def test_rule1_decided_every_dismiss_reports_peer_close(self):
         for name, contract in self.contracts.items():
             with self.subTest(overlay=name):

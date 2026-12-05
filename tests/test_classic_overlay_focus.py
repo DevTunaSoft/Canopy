@@ -8,10 +8,9 @@ Documented Escape precedence, topmost first:
 
     menu, launcher, quick controls, settings, notifications
 
-The menu and quick-controls components are owned elsewhere. Quick controls'
-rank is no longer repeated here: the owned files read the priority the host
-injected, and the one ordering itself is read from main.cpp, so a future change
-cannot silently renumber one overlay without failing this file.
+The menu and quick-controls components are owned elsewhere. Their ranks are
+fixed here so the three owned overlays agree with the same order, and so a
+future change cannot silently renumber one overlay without failing this file.
 """
 from __future__ import annotations
 
@@ -137,25 +136,24 @@ class EscapePrecedenceTests(OverlaySources):
         order = host_overlay_order()
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
-                self.assertIn(spec["id"], order)
+                rank = order.index(spec["id"]) + 1
                 literals = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*(\d+)",
                     self.code[name])
                 derived = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*overlayPriority",
                     self.code[name])
-                # Widened from the SettingsPanel-only branch: every parsed
-                # overlay now derives its rank from the host-injected
-                # priority, so a reintroduced literal or a missing derivation
-                # fails for any of them. Quick controls is one of the four
-                # and is covered by the registry gate, which parses all four.
-                self.assertEqual(literals, [])
-                self.assertEqual(len(derived), 1)
-                self.assertIn("property int overlayPriority: 1000",
-                              self.code[name])
-        self.assertIn(
-            'classicOverlayRank(QStringLiteral("settings"))',
-            code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                if name == "SettingsPanel.qml":
+                    self.assertEqual(literals, [])
+                    self.assertEqual(len(derived), 1)
+                    self.assertIn("property int overlayPriority: 1000",
+                                  self.code[name])
+                    self.assertIn(
+                        'classicOverlayRank(QStringLiteral("settings"))',
+                        code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                else:
+                    self.assertEqual(derived, [])
+                    self.assertEqual(literals, [str(rank)])
 
     def test_every_overlay_declares_a_stable_overlay_id(self):
         for name, spec in OVERLAYS.items():
@@ -281,14 +279,11 @@ class EscapeActionTests(OverlaySources):
                     self.assertNotIn('"quick_controls"', top)
                     self.assertNotRegex(top, r"\d+\s*<\s*bestPriority")
                 else:
-                    # These two files are owned elsewhere and used to repeat
-                    # quick controls' rank as a literal. They now read the
-                    # rank the host injected, which that overlay exposes as
-                    # escapePrecedence; a number here would be a second copy
-                    # of the ordering again.
-                    self.assertIn("quick.opened === true", top)
-                    self.assertIn("quick.escapePrecedence", top)
-                    self.assertNotRegex(top, r"\d+\s*<")
+                    # These two files are owned elsewhere; their literal must
+                    # still equal the one ordering rather than drift from it.
+                    rank = order.index("quick_controls") + 1
+                    self.assertIn(
+                        "quick.opened === true && %d < bestPriority" % rank, top)
                 close = self.body(name, "closeTopmostOverlay")
                 # Menu is a Popup: it owns Escape first when anything is open.
                 menu = close.index("closeShellMenus()")

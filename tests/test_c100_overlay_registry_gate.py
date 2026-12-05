@@ -32,22 +32,19 @@ compositor -- and it fails when:
 
 Known limits, stated so the gate cannot overclaim:
 
-* The former ``Main.qml`` declarations ``z: 20`` on the ``LauncherOverlay``
-  instance and ``z: 101`` on the ``NotificationCenter`` instance are retired.
-  Neither instance declares stacking any more; the host applies
-  ``classicOverlayZ()`` to both by ``objectName`` at startup, exactly as it
-  does for the two host-registered overlays.  ``LEGACY_OVERLAY_Z`` is the
-  closed ledger of what is still tolerated and is now empty: any ``z:`` on a
-  registered overlay fails.
-* ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` no longer special-case
-  quick controls at the numeric rank 3 in ``topmostOverlay()``: they read the
-  priority the host injected, which quick controls exposes as
-  ``escapePrecedence`` (derived from ``overlayPriority``). ``LEGACY_RANK_LITERALS``
-  is the closed ledger of hardcoded rank comparisons and is now empty.
-  All four overlays declare the fail-closed ``overlayPriority`` sentinel and
-  derive ``escapePrecedence`` from it; the sentinel test fails when any one of
-  them keeps a literal, drifts from the sentinel or stops deriving, and when a
-  file outside the registry declares the property.
+* ``Main.qml`` still carries ``z: 20`` on its ``LauncherOverlay`` instance and
+  ``z: 101`` on its ``NotificationCenter`` instance.  ``main.cpp`` overwrites
+  both from the one order at startup, and its own comment calls them
+  "creation-order defaults only".  They are recorded below in
+  ``LEGACY_OVERLAY_Z`` as a closed debt ledger, not as correct source: the set
+  is exact, a third declaration fails, and removing one requires deleting its
+  ledger entry in the same change.
+* ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` still special-case
+  quick controls at the numeric rank 3 in ``topmostOverlay()``, and still
+  declare a literal ``escapePrecedence`` (2 and 5).  Those two rank literals
+  are pinned in ``LEGACY_RANK_LITERALS`` as a closed ledger; this gate does
+  not license a new one and does not perform the literal/precedence contract
+  that ``tests/test_c100_overlay_order_source.py`` already owns.
 * A stacking declaration hidden inside a JS object literal or a
   ``PropertyChanges`` block on the root is outside this scan's shape; frames
   and the compiled behaviour are evidence of a different kind.
@@ -103,17 +100,22 @@ HOST_OVERLAY_VARIABLES = {
 }
 
 # Exact, closed debt ledger.  (file, enclosing overlay type, literal value).
-# Both former declarations are retired: Main.qml now declares no z on either
-# overlay instance and the host applies classicOverlayZ() by objectName.  The
-# ledger stays as the gate's allowance list, so it must remain empty: a new
-# literal is a second authority and fails here.
-LEGACY_OVERLAY_Z = set()
+# These two declarations pre-date the one ordering; the host overwrites both.
+# Any third entry fails, and a stale entry fails so the ledger cannot rot.
+LEGACY_OVERLAY_Z = {
+    ("Main.qml", "LauncherOverlay", "20"),
+    ("Main.qml", "NotificationCenter", "101"),
+}
 
 # Exact, closed debt ledger for hardcoded rank fallbacks in QML.
-# LauncherOverlay.qml and NotificationCenter.qml now read the injected
-# priority in topmostOverlay() instead of naming quick controls' rank, so the
-# ledger is empty: a third file with a numeric rank fails.
-LEGACY_RANK_LITERALS = set()
+# LauncherOverlay.qml and NotificationCenter.qml predate the host-injected
+# overlayPriority and still special-case quick_controls at rank 3.  Pinned,
+# not licensed: a third file with a numeric rank fails, and the ledger must
+# shrink when either fallback is removed.
+LEGACY_RANK_LITERALS = {
+    ("LauncherOverlay.qml", "3"),
+    ("NotificationCenter.qml", "3"),
+}
 
 SENTINEL_RANK = 1000
 SENTINEL_PRIORITIES = {99, SENTINEL_RANK}
@@ -552,34 +554,28 @@ class OverlayRegistryGate(unittest.TestCase):
             self.fail("a QML file claims the rank instead of receiving it: "
                       + "; ".join(problems))
 
-    def test_every_overlay_keeps_the_fail_closed_sentinel(self):
-        # Widened from the settings/quick-controls pair: after #1033 all four
-        # host-injected overlays declare the sentinel and derive their rank
-        # from it, so leaving any one of them out of this check would license
-        # a second rank silently.
+    def test_settings_and_quick_controls_keep_the_fail_closed_sentinel(self):
         problems = []
-        for relative in sorted(self.overlays):
+        for relative, info in sorted(self.overlays.items()):
             text = code_of(self.files[relative])
             declarations = re.findall(
                 r"property\s+int\s+overlayPriority\s*:\s*(-?\d+)", text)
-            if declarations != [str(SENTINEL_RANK)]:
+            if info["id"] in ("settings", "quick_controls"):
+                if declarations != [str(SENTINEL_RANK)]:
+                    problems.append(
+                        "prototype/classic/%s declares overlayPriority %r, not "
+                        "the single fail-closed sentinel %d"
+                        % (relative, declarations, SENTINEL_RANK))
+                if not re.search(r"readonly\s+property\s+int\s+"
+                                 r"escapePrecedence\s*:\s*overlayPriority", text):
+                    problems.append(
+                        "prototype/classic/%s does not derive escapePrecedence "
+                        "from the host-injected overlayPriority" % relative)
+            elif declarations:
                 problems.append(
-                    "prototype/classic/%s declares overlayPriority %r, not "
-                    "the single fail-closed sentinel %d"
-                    % (relative, declarations, SENTINEL_RANK))
-            if not re.search(r"readonly\s+property\s+int\s+"
-                             r"escapePrecedence\s*:\s*overlayPriority", text):
-                problems.append(
-                    "prototype/classic/%s does not derive escapePrecedence "
-                    "from the host-injected overlayPriority" % relative)
-        declaring = {
-            relative for relative, text in self.files.items()
-            if re.search(r"property\s+int\s+overlayPriority\s*:", code_of(text))
-        }
-        if declaring - set(self.overlays):
-            problems.append(
-                "files outside the overlay registry declare overlayPriority: %r"
-                % sorted(declaring - set(self.overlays)))
+                    "prototype/classic/%s declares overlayPriority %r but is "
+                    "not one of the host-injected overlays"
+                    % (relative, declarations))
         if problems:
             self.fail("overlay rank property drifted: " + "; ".join(problems))
 

@@ -488,6 +488,72 @@ ApplicationWindow {
         }
     }
 
+    // ---- Quick controls: the pointer entry point ---------------------------
+    // The panel that reports network, sound, power and session is created by
+    // the host (main.cpp) and parented to the window's content item, which is a
+    // sibling of the item this window reaches as contentItem. A tree walk from
+    // QML therefore cannot find it; the host publishes one narrow bridge and
+    // that bridge is the only opening path from this control. It calls
+    // openControls(), which is the same entry point Ctrl+Alt+Q ends in.
+    function openQuickControls() {
+        if (typeof canopyQuickControls !== "undefined" && canopyQuickControls
+                && typeof canopyQuickControls.open === "function"
+                && canopyQuickControls.open())
+            return true
+        console.warn("CANOPY_QUICK_CONTROLS_UNAVAILABLE: host bridge not registered")
+        return false
+    }
+
+    // Declared beside the dock, before the pinned dock block: it anchors to the
+    // dock but is not a child of it, so dockRow.implicitWidth and every tile's
+    // implicit size are untouched and the frozen dock fingerprint does not move.
+    // Colour, radius, border and type are the dock's own approved theme values;
+    // no new palette entry and no new art is introduced here.
+    Button {
+        id: quickControlsAffordance
+        objectName: "canopyQuickControlsAffordance"
+        anchors.left: dock.right
+        anchors.leftMargin: 8
+        anchors.verticalCenter: dock.verticalCenter
+        height: canopyTheme.barHeight
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        activeFocusOnTab: true
+        Accessible.name: "Quick controls"
+        Accessible.description: "Open network, sound, power and session controls"
+        Accessible.onPressAction: root.openQuickControls()
+        ToolTip.text: "Quick controls"
+        ToolTip.visible: hovered || activeFocus
+        onClicked: root.openQuickControls()
+        background: Rectangle {
+            radius: canopyTheme.cornerRadius
+            // The capsule sits beside the dock, so it must take the same
+            // surface the dock takes in the same mode. It previously used
+            // canopyTheme.dockSurface unconditionally, which is the dark
+            // non-approved token: in approved mode that put a near-black
+            // pill (26,40,49) next to the approved light dock (116,131,144),
+            // a 3.87:1 composite contrast that reads as a foreign element.
+            // These are the dock's own approved values, not new ones.
+            color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
+            border.width: quickControlsAffordance.activeFocus ? 2 : 1
+            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+        }
+        contentItem: Label {
+            text: "Controls"
+            // DockTile paints #2f4f69 on the approved light surface and the
+            // near-white tone on the dark one; the capsule follows it so the
+            // label is legible in both modes rather than only one.
+            color: canopyApprovedMode ? "#2f4f69" : "#f7f5eb"
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
     // The Files dock tile toggles the preview; other tiles keep the approved
     // visual composition without claiming session-level actions.
     Rectangle {

@@ -7,7 +7,6 @@ import contextlib
 import io
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,6 +18,18 @@ from canopy_features.installer.session_entry_validation import (
     scan_session_entries,
     validate_session_entry,
 )
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 2.01 s, the median child
+# 1.14 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = "canopy_features.installer.session_entry_validation"
@@ -215,18 +226,20 @@ class SessionEntryValidationTests(unittest.TestCase):
             scan_session_entries(self.dir)
 
     def test_cli_pass_and_fail(self):
-        good = subprocess.run(
+        good = run_required(
             [sys.executable, "-m", MODULE, str(self.entry)],
-            cwd=str(ROOT), capture_output=True, text=True, check=False,
+            CHILD_TIMEOUT_SECONDS, label="session_entry_validation pass case",
+            cwd=str(ROOT),
         )
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("SESSION_ENTRY_PASS", good.stdout)
         bad_entry = self.write_entry(
             self.replace_exec(self.dir / "absent-session")
         )
-        bad = subprocess.run(
+        bad = run_required(
             [sys.executable, "-m", MODULE, str(bad_entry)],
-            cwd=str(ROOT), capture_output=True, text=True, check=False,
+            CHILD_TIMEOUT_SECONDS, label="session_entry_validation fail case",
+            cwd=str(ROOT),
         )
         self.assertEqual(bad.returncode, 1)
         self.assertIn("SESSION_ENTRY_FAIL", bad.stderr)

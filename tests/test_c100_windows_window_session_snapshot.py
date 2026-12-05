@@ -20,17 +20,9 @@ from canopy_features.windows import wayland_portal_capabilities as portal
 from canopy_features.windows import window_state_capabilities as wsc
 from canopy_features.windows import workspace_inventory as inventory
 from canopy_features.windows import window_session_snapshot as snapshot
+from tests.snapshot_support import encode as _encode, plain as _plain
 
 FEATURES = wsc.WindowStateFeature
-
-
-def _plain(value):
-    """Recursively turn MappingProxyType views into plain dicts for JSON."""
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
 
 
 def _clean_switcher():
@@ -66,11 +58,6 @@ def _compose_clean():
     return snapshot.compose(
         _clean_switcher(), _clean_workspace(), _clean_portal(),
         _clean_negotiation())
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 class WindowSessionSnapshotTests(unittest.TestCase):

@@ -72,9 +72,17 @@ python3 tools/native/build_baseline.py \
 
 ## Tests and gates
 
+One command is the whole `foundation` verdict: shape checks, FOSS evidence,
+asset pins and the full unittest suite, run through `tools/run_tests.py`'s
+shards. It prints `PASS` only when every one of those passed, and prints the
+suite's wall time and the shard count it used. `--shape-only` prints
+`SHAPE PASS (suite not run)` and is not a green verdict, never a merge
+argument.
+
 ```sh
-python tools/check_foundation.py
-python -m unittest discover -s tests
+python tools/check_foundation.py                    # ~11 min: the whole verdict
+python tools/check_foundation.py --shape-only       # seconds: shape only, not a verdict
+python tools/run_tests.py                           # the suite alone, sharded
 python tools/protected_asset_guard.py verify --root .
 python tools/protected_asset_guard.py selftest
 tools/ci/run_qt_tests.sh --require-toolchain
@@ -84,6 +92,24 @@ cargo test
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 ```
+
+`python tools/run_tests.py` runs the complete Python suite — the same
+discovery, modules and test ids as `python -m unittest discover -s tests`,
+which stays the reference implementation — in parallel shards with a single
+verdict. It fails closed on a shard that dies or times out. Use
+`--jobs 1` for a serial rerun and see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the shard rules and the
+modules that must stay serial.
+
+The gate is fast, not weaker. `PASS` still requires the suite to have run and
+every discovered test id to be accounted for; a shard with no verdict, a
+timed-out shard and a count shortfall each fail it by name. Because the serial
+modules use machine-wide resources (a fixed temp path, a bound port, the git
+state), the gate holds the merge train's lock
+(`tools/qa/integrator_lock.py`) and refuses to start beside another gate,
+naming the holder. Two modules and one class fixture change outcome with host
+load; the gate lists them and reports a `LOAD_SENSITIVE` result as neither a
+pass nor a product failure.
 
 CI contexts: `foundation.yml` (contract, FOSS evidence, asset pins, full
 unittest suite), `classic-qt.yml` (CMake build, compiled Qt tests, screenshots),

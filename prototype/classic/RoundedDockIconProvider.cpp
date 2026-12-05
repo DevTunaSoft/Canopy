@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QDebug>
 #include <QPainter>
 #include <QPainterPath>
 
@@ -110,6 +111,134 @@ QString sha256(const QByteArray &bytes) {
         QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
 }
 
+// Production-pack containment (#1037).
+//
+// A generated pack file is bounded BEFORE it is opened, decoded or hashed, so
+// an over-limit or truncated file never allocates its own read buffer. The
+// bound may refuse that one file; it must never refuse the pack. One bad PNG
+// used to set the whole pack invalid, which silently degraded all five dock
+// icons at 2x/3x to the upscaled 1x cache with no error anywhere.
+constexpr qint64 kMaxPackFileBytes = 3'000'000;
+constexpr qint64 kMinPackFileBytes = 100;
+constexpr int kPackFileCount = 15;  // five production icons x three densities
+
+// Stable, greppable reason tokens: the report test, the log line and any later
+// tooling all match these literals, so do not reword them.
+constexpr auto kPackReasonUndeclared = "undeclared";
+constexpr auto kPackReasonMissing = "missing";
+constexpr auto kPackReasonSymlink = "symlink";
+constexpr auto kPackReasonOversize = "oversize";
+constexpr auto kPackReasonUndersize = "undersize";
+constexpr auto kPackReasonUnreadable = "unreadable";
+constexpr auto kPackReasonDigest = "digest";
+constexpr auto kPackReasonUndecodable = "undecodable";
+}  // namespace
+
+namespace canopy_dock_icons {
+// One production-pack file the provider refused to use, and why. `id` is the
+// dock icon ("mail"), `relativePath` is the pack-relative file ("2x/mail.png")
+// and `density` is 1..3. The row is produced at pack verification time; the
+// same row gates the on-demand 2x/3x read and is emitted as a log line, so a
+// degraded icon is reported instead of inferred from blurriness.
+struct DockIconPackFallback {
+    QString id;
+    QString relativePath;
+    int density = 0;
+    QString reason;
+};
+
+// Every currently excluded pack file, in verification order. Bounded by
+// kPackFileCount rows per pack root; a clean pack returns an empty vector.
+QVector<DockIconPackFallback> productionPackFallbacks();
+
+// True when this exact pack file was excluded. Reads the same rows the report
+// returns, so the 2x/3x path can never use a file the report calls excluded.
+bool productionPackFileRejected(const QString &packRoot, const QString &id,
+                                int density);
+}  // namespace canopy_dock_icons
+
+namespace {
+using canopy_dock_icons::DockIconPackFallback;
+
+// Keyed by the absolute pack root: a value type, so no pointer can dangle and
+// a re-verified pack replaces its own rows instead of appending to them.
+QHash<QString, QVector<DockIconPackFallback>> g_packFallbacks;
+
+void clearPackFallbacks(const QString &packRoot) {
+    g_packFallbacks.remove(packRoot);
+}
+
+void recordPackFallback(const QString &packRoot, const QString &id,
+                        const QString &relativePath, int density,
+                        const QString &reason) {
+    QVector<DockIconPackFallback> &rows = g_packFallbacks[packRoot];
+    for (const DockIconPackFallback &row : rows) {
+        if (row.id == id && row.density == density)
+            return;  // already reported; re-checks never grow the report
+    }
+    if (rows.size() >= kPackFileCount)
+        return;  // hard bound: one pack's worth of rows, never more
+    rows.append(DockIconPackFallback{id, relativePath, density, reason});
+    // The log line the acceptance test and the owner's terminal both read.
+    qWarning("canopy.dock.iconpack.fallback id=%s density=%d reason=%s relative=%s",
+             qUtf8Printable(id), density, qUtf8Printable(reason),
+             qUtf8Printable(relativePath));
+}
+
+// Returns the stable rejection reason for one pack file, or an empty string
+// when the file is usable. Order matters and is asserted by the gate test:
+// manifest declaration, then metadata (existence, symlink, size), and only
+// then the bytes. An over-limit file is therefore reported as "oversize" even
+// when its contents are not a PNG at all, which proves no decode was tried.
+QString packFileRejection(const QDir &root, const QString &relative,
+                          const QString &expectedSha256) {
+    if (relative.isEmpty() || expectedSha256.size() != 64)
+        return QString::fromLatin1(kPackReasonUndeclared);
+    const QFileInfo info(root.filePath(relative));
+    if (info.isSymLink())
+        return QString::fromLatin1(kPackReasonSymlink);
+    if (!info.exists() || !info.isFile())
+        return QString::fromLatin1(kPackReasonMissing);
+    if (info.size() > kMaxPackFileBytes)
+        return QString::fromLatin1(kPackReasonOversize);
+    if (info.size() < kMinPackFileBytes)
+        return QString::fromLatin1(kPackReasonUndersize);
+    QFile png(info.absoluteFilePath());
+    if (!png.open(QIODevice::ReadOnly))
+        return QString::fromLatin1(kPackReasonUnreadable);
+    const QByteArray bytes = png.readAll();
+    if (bytes.size() > kMaxPackFileBytes)  // grew between stat and read
+        return QString::fromLatin1(kPackReasonOversize);
+    if (bytes.size() < kMinPackFileBytes)
+        return QString::fromLatin1(kPackReasonUndersize);
+    if (sha256(bytes) != expectedSha256)
+        return QString::fromLatin1(kPackReasonDigest);
+    return QString();
+}
+}  // namespace
+
+namespace canopy_dock_icons {
+QVector<DockIconPackFallback> productionPackFallbacks() {
+    QVector<DockIconPackFallback> rows;
+    for (auto it = g_packFallbacks.cbegin(); it != g_packFallbacks.cend(); ++it)
+        rows += it.value();
+    return rows;
+}
+
+bool productionPackFileRejected(const QString &packRoot, const QString &id,
+                                int density) {
+    const auto it = g_packFallbacks.constFind(packRoot);
+    if (it == g_packFallbacks.cend())
+        return false;
+    for (const DockIconPackFallback &row : it.value()) {
+        if (row.id == id && row.density == density)
+            return true;
+    }
+    return false;
+}
+}  // namespace canopy_dock_icons
+
+namespace {
 // This is the SAME source-aware clean-matte paint sequence used for the
 // selected five dock icons. At 1x it is byte-equivalent in Qt to the
 // pre-pack runtime renderer. 2x/3x render *from the original master*, not
@@ -227,6 +356,8 @@ RoundedDockIconProvider::RoundedDockIconProvider(
     // source painter rather than silently using substituted artwork.
     if (fiveOnlyCenterReviewMode && !productionPackRoot.isEmpty()) {
         const QDir candidate(productionPackRoot);
+        const QString packRootKey = candidate.absolutePath();
+        clearPackFallbacks(packRootKey);
         QFile packManifest(candidate.filePath(QStringLiteral("manifest.json")));
         if (packManifest.open(QIODevice::ReadOnly)) {
             const QJsonDocument pack = QJsonDocument::fromJson(packManifest.readAll());
@@ -250,25 +381,30 @@ RoundedDockIconProvider::RoundedDockIconProvider(
                     valid = false;
                 entriesByPath.insert(path, expected);
             }
+            // Per-file gate. A file that fails is excluded from use and
+            // reported; it must never invalidate its four siblings or the
+            // pack identity. The identity above stays pack-wide: a wrong
+            // renderer, schema or source manifest is not one icon's problem.
+            int rejectedFiles = 0;
             for (const QString &id : kFiveProductionIds) {
                 for (int density = 1; density <= 3; ++density) {
                     const QString relative = QStringLiteral("%1x/%2.png")
                         .arg(density).arg(id);
-                    const QFileInfo info(candidate.filePath(relative));
-                    if (!entriesByPath.contains(relative) || !info.isFile() ||
-                        info.isSymLink() || info.size() > 3'000'000 ||
-                        info.size() < 100) {
-                        valid = false;
+                    const QString reason = packFileRejection(
+                        candidate, relative, entriesByPath.value(relative));
+                    if (reason.isEmpty())
                         continue;
-                    }
-                    QFile png(info.absoluteFilePath());
-                    if (!png.open(QIODevice::ReadOnly) ||
-                        sha256(png.readAll()) != entriesByPath.value(relative))
-                        valid = false;
+                    recordPackFallback(packRootKey, id, relative, density, reason);
+                    ++rejectedFiles;
                 }
             }
+            if (rejectedFiles > 0) {
+                qWarning("canopy.dock.iconpack.degraded files=%d of %d pack=%s",
+                         rejectedFiles, kPackFileCount,
+                         qUtf8Printable(packRootKey));
+            }
             if (valid) {
-                m_productionPackRoot = candidate.absolutePath();
+                m_productionPackRoot = packRootKey;
                 m_productionPackValid = true;
             }
         }
@@ -302,12 +438,21 @@ RoundedDockIconProvider::RoundedDockIconProvider(
             kFiveDockCenterOffsets.contains(id)) {
             // Five ONLY. Frozen Calendar / Photos / Music never pass here.
             QImage rendered;
-            if (m_productionPackValid) {
-                QImageReader packReader(QDir(m_productionPackRoot).filePath(
-                    QStringLiteral("1x/%1.png").arg(id)));
+            const QString relative1x = QStringLiteral("1x/%1.png").arg(id);
+            // Containment: only a file excluded for THIS icon sends it to the
+            // in-memory source painter; the other four keep their pack raster.
+            if (m_productionPackValid &&
+                !canopy_dock_icons::productionPackFileRejected(m_productionPackRoot, id, 1)) {
+                QImageReader packReader(
+                    QDir(m_productionPackRoot).filePath(relative1x));
                 rendered = packReader.read().convertToFormat(
                     QImage::Format_ARGB32_Premultiplied);
-            } else {
+                if (rendered.isNull()) {
+                    recordPackFallback(m_productionPackRoot, id, relative1x, 1,
+                                       QString::fromLatin1(kPackReasonUndecodable));
+                }
+            }
+            if (rendered.size() != QSize(kCanvasPixels, kCanvasPixels)) {
                 rendered = renderFiveAtDensity(original, id, 1, error);
             }
             if (rendered.size() != QSize(kCanvasPixels, kCanvasPixels)) {
@@ -608,13 +753,21 @@ QImage RoundedDockIconProvider::requestImage(const QString &id, QSize *size,
         requestedSize.width() <= 3 * kCanvasPixels &&
         requestedSize.height() <= 3 * kCanvasPixels) {
         const int density = requestedSize.width() > 2 * kCanvasPixels ? 3 : 2;
-        QImageReader source(QDir(m_productionPackRoot).filePath(
-            QStringLiteral("%1x/%2.png").arg(density).arg(key)));
-        const QImage big = source.read();
-        if (!big.isNull()) {
-            if (size) *size = big.size();
-            return big.scaled(requestedSize, Qt::KeepAspectRatio,
-                              Qt::SmoothTransformation);
+        const QString relative =
+            QStringLiteral("%1x/%2.png").arg(density).arg(key);
+        // Containment: only THIS icon's own pack file can be excluded. Its
+        // four good siblings keep their real 2x/3x raster instead of the whole
+        // dock falling back to an upscaled 1x cache because of one bad PNG.
+        if (!canopy_dock_icons::productionPackFileRejected(m_productionPackRoot, key, density)) {
+            QImageReader source(QDir(m_productionPackRoot).filePath(relative));
+            const QImage big = source.read();
+            if (!big.isNull()) {
+                if (size) *size = big.size();
+                return big.scaled(requestedSize, Qt::KeepAspectRatio,
+                                  Qt::SmoothTransformation);
+            }
+            recordPackFallback(m_productionPackRoot, key, relative, density,
+                               QString::fromLatin1(kPackReasonUndecodable));
         }
     }
     if (!requestedSize.isValid() ||

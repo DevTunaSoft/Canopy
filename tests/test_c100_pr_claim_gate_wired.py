@@ -4,12 +4,9 @@ Run: python -m unittest tests.test_c100_pr_claim_gate_wired -v
 """
 import io
 import json
-import os
-import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import tools.check_foundation as cf
@@ -21,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SKIP_PREFIX = "SKIP: pr-claim-check: reason="
 PASS_PREFIX = "PASS: pr-claim-check: "
 FAIL_PREFIX = "FAIL: pr-claim-check: "
+INPUT_FAIL = "FAIL: pr-claim-check: the checker did not run: "
+GATE_HOST = {"GITHUB_ACTIONS": "true"}
 
 
 def pull_event(body, number=PR_NUMBER, state="open", merged_at=None,
@@ -39,6 +38,36 @@ def pull_event(body, number=PR_NUMBER, state="open", merged_at=None,
     }
 
 
+def _write_shape_files(root):
+    for relative in cf.REQUIRED:
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# Example\n", encoding="utf-8")
+    (root / "README.md").write_text(
+        "# Canopy\n" + cf.TAGLINE + "\n", encoding="utf-8")
+
+
+def suite_step():
+    return cf.Step(cf.SUITE_STEP, (sys.executable, "-c", "pass"), "sharded")
+
+
+class FakeShardedRunner:
+    """Writes a canned sharded report where ``run_step`` would; records calls."""
+
+    def __init__(self, report, code=0):
+        self.report = report
+        self.code = code
+        self.calls = []
+
+    def __call__(self, step, cwd=None, log_dir=None, echo=None):
+        self.calls.append(step.name)
+        if step.kind == "sharded" and self.report is not None:
+            target = cf.shard_report_path(log_dir)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(self.report), encoding="utf-8")
+        return cf.StepResult(step, self.code, "canned output\n", 1.0, None)
+
+
 class ClaimGateTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -53,12 +82,6 @@ class ClaimGateTests(unittest.TestCase):
 
     def check(self, environ):
         return cf.check_pr_claims(environ=environ)
-
-    def invoke(self, environ):
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = cf.main(environ=environ, root=ROOT)
-        return code, stdout.getvalue(), stderr.getvalue()
 
     # ---- PASS ---------------------------------------------------------
 
@@ -79,7 +102,7 @@ class ClaimGateTests(unittest.TestCase):
             cf.CLAIM_PASS_FORMAT % (2, 1),
             "PASS: pr-claim-check: claims=2 contradicted=0 unverifiable=1")
 
-    # ---- SKIP ---------------------------------------------------------
+    # ---- SKIP (developer host) ----------------------------------------
 
     def test_skip_without_a_pr_body(self):
         result = self.check({})
@@ -148,7 +171,7 @@ class ClaimGateTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "SKIP")
         self.assertIn("NO_CLAIMS", result["line"])
 
-    # ---- FAIL ---------------------------------------------------------
+    # ---- FAIL: contradicted claims ------------------------------------
 
     def test_fail_when_the_claimed_commit_is_not_the_head(self):
         result = self.check(self.event_env("Commit tested: `%s`" % OTHER))
@@ -176,7 +199,7 @@ class ClaimGateTests(unittest.TestCase):
             merged_at="2026-12-04T10:00:00Z"))
         self.assertEqual(result["outcome"], "PASS")
 
-    # ---- invocation paths --------------------------------------------
+    # ---- invocation paths ---------------------------------------------
 
     def test_body_file_and_metadata_are_accepted(self):
         body = self.root / "body.md"
@@ -216,45 +239,142 @@ class ClaimGateTests(unittest.TestCase):
         self.assertIn("PR_CLAIM_CHECK_HEAD_SHA", result["line"])
         self.assertNotIn("FAIL", result["line"])
 
-    # ---- process-level behaviour -------------------------------------
 
-    def test_main_exits_zero_locally_and_prints_skip(self):
-        code, out, err = self.invoke({})
-        self.assertEqual(code, 0)
-        self.assertIn(SKIP_PREFIX, out)
-        self.assertNotIn(PASS_PREFIX, out)
-        self.assertEqual(err, "")
+class GateHostTests(unittest.TestCase):
+    """On a gate host missing input is a defect; a developer host may skip."""
 
-    def test_main_exits_one_when_a_claim_is_contradicted(self):
-        code, out, err = self.invoke(self.event_env("Commit tested: `%s`" % OTHER))
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def event_env(self, body, **kwargs):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event(body, **kwargs)),
+                        encoding="utf-8")
+        return {"GITHUB_EVENT_PATH": str(path)}
+
+    def test_missing_body_fails_on_github_actions(self):
+        result = cf.check_pr_claims(environ={"GITHUB_ACTIONS": "true"})
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertTrue(result["line"].startswith(INPUT_FAIL))
+        self.assertIn("GITHUB_EVENT_PATH", result["line"])
+
+    def test_missing_body_file_fails_on_github_actions(self):
+        result = cf.check_pr_claims(environ={
+            "GITHUB_ACTIONS": "1",
+            "PR_CLAIM_CHECK_BODY_FILE": str(self.root / "absent.md"),
+            "PR_CLAIM_CHECK_PR": str(PR_NUMBER),
+            "PR_CLAIM_CHECK_HEAD_SHA": HEAD,
+        })
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertIn("absent.md", result["line"])
+        self.assertIn("unreadable", result["line"])
+
+    def test_require_environment_variable_fails_closed_without_actions(self):
+        result = cf.check_pr_claims(environ={"CANOPY_REQUIRE_PR_CLAIM": "1"})
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertTrue(result["line"].startswith(INPUT_FAIL))
+
+    def test_empty_body_fails_on_github_actions(self):
+        environ = dict(GATE_HOST)
+        environ.update(self.event_env(""))
+        result = cf.check_pr_claims(environ=environ)
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertIn("empty body", result["line"])
+
+    def test_malformed_event_fails_on_github_actions(self):
+        path = self.root / "broken.json"
+        path.write_text("{not json", encoding="utf-8")
+        result = cf.check_pr_claims(environ={
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": str(path)})
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertIn("unreadable or not JSON", result["line"])
+
+    def test_a_truthful_claim_still_passes_on_a_gate_host(self):
+        environ = dict(GATE_HOST)
+        environ.update(self.event_env("Commit tested: `%s`" % HEAD))
+        result = cf.check_pr_claims(environ=environ)
+        self.assertEqual(result["outcome"], "PASS")
+
+    def test_a_developer_host_still_skips(self):
+        self.assertEqual(cf.check_pr_claims(environ={})["outcome"], "SKIP")
+        self.assertFalse(cf.claim_required({}))
+        self.assertTrue(cf.claim_required({"GITHUB_ACTIONS": "true"}))
+        self.assertTrue(cf.claim_required({"CANOPY_REQUIRE_PR_CLAIM": "1"}))
+
+
+class GateWiringTests(unittest.TestCase):
+    """``run_gate`` prints the claim line and stops before any step on FAIL."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        _write_shape_files(self.root)
+
+    def _report(self):
+        return {"tests": [{"id": "test_demo.Demo.test_a", "outcome": "success",
+                           "seconds": 0.01, "message": ""}],
+                "problems": [], "jobs": 1, "elapsed": 1.0, "serial": []}
+
+    def _run(self, environ, runner=None, check_claims=True):
+        buffer = io.StringIO()
+        runner = runner or FakeShardedRunner(self._report())
+        code = cf.run_gate(
+            self.root,
+            steps=(suite_step(),),
+            runner=runner,
+            log_dir=self.root,
+            out=buffer,
+            lock_path=self.root / "gate.lock",
+            check_claims=check_claims,
+            environ=environ,
+            discover=lambda _root: (["test_demo.Demo.test_a"], "", 0.1),
+        )
+        return code, buffer.getvalue(), runner
+
+    def test_local_run_prints_skip_and_still_passes(self):
+        code, text, runner = self._run({})
+        self.assertEqual(code, 0, text)
+        self.assertIn(SKIP_PREFIX, text)
+        self.assertNotIn(PASS_PREFIX, text)
+        self.assertIn("PASS: foundation files", text)
+        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+
+    def test_a_truthful_claim_prints_pass_and_runs_the_suite(self):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event("Commit tested: `%s`" % HEAD)),
+                        encoding="utf-8")
+        code, text, runner = self._run({"GITHUB_EVENT_PATH": str(path)})
+        self.assertEqual(code, 0, text)
+        self.assertIn(PASS_PREFIX + "claims=1", text)
+        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+
+    def test_a_contradicted_claim_fails_before_any_step(self):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event("Commit tested: `%s`" % OTHER)),
+                        encoding="utf-8")
+        runner = FakeShardedRunner(self._report())
+        code, text, _ = self._run({"GITHUB_EVENT_PATH": str(path)}, runner)
         self.assertEqual(code, 1)
-        self.assertIn(FAIL_PREFIX, err)
-        self.assertNotIn("PASS: foundation", out)
+        self.assertIn(FAIL_PREFIX + "claims=1 contradicted=1", text)
+        self.assertIn("FAIL: foundation gate is RED", text)
+        self.assertEqual(runner.calls, [], "no step may run when the claim fails")
 
-    def test_main_still_fails_a_broken_foundation_tree(self):
-        empty = self.root / "repo"
-        empty.mkdir()
-        stdout, stderr = io.StringIO(), io.StringIO()
-        with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = cf.main(environ={}, root=empty)
+    def test_a_gate_host_without_a_body_fails_before_any_step(self):
+        runner = FakeShardedRunner(self._report())
+        code, text, _ = self._run({"GITHUB_ACTIONS": "true"}, runner)
         self.assertEqual(code, 1)
-        self.assertIn("FAIL:", stderr.getvalue())
-        self.assertIn(SKIP_PREFIX, stdout.getvalue())
+        self.assertIn(INPUT_FAIL, text)
+        self.assertEqual(runner.calls, [])
 
-    def test_local_cli_run_exits_zero(self):
-        env = {key: value for key, value in os.environ.items()
-               if key != "GITHUB_EVENT_PATH"
-               and not key.startswith("PR_CLAIM_CHECK_")
-               and key != "GITHUB_SHA"}
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
-        completed = subprocess.run(
-            [sys.executable, "tools/check_foundation.py"],
-            cwd=str(ROOT), env=env, capture_output=True, text=True,
-            timeout=120, check=False)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn(SKIP_PREFIX, completed.stdout)
-        self.assertIn("PASS: foundation files, tagline, and local Markdown links",
-                      completed.stdout)
+    def test_the_check_is_off_for_a_throwaway_root_by_default(self):
+        # A ``--root`` that is not this checkout has no pull request, so the
+        # check must not consult the environment's GITHUB_EVENT_PATH.
+        code, text, _ = self._run({"GITHUB_ACTIONS": "true"}, check_claims=None)
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("pr-claim-check", text)
 
 
 if __name__ == "__main__":

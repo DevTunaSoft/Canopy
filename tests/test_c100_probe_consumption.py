@@ -210,6 +210,8 @@ def audit_one_child(text: str):
         return code.count("\n", 0, offset) + 1
 
     objects = qprocess_object_tokens(code)
+    runner_start = text.index(RUNNER_SIGNATURE)
+    runner_end = text.index("// Read-only host status backend", runner_start)
     if len(objects) != 1:
         problems.append(
             "main.cpp creates %d QProcess objects, expected exactly 1 (lines %s): "
@@ -222,10 +224,23 @@ def audit_one_child(text: str):
             problems.append(
                 "the one QProcess object is not the canonical stack child "
                 "'QProcess probe;' (found %r)" % " ".join(statement.split()))
-        runner_start = text.index(RUNNER_SIGNATURE)
-        runner_end = text.index("// Read-only host status backend", runner_start)
         if not runner_start <= offset < runner_end:
             problems.append("the one QProcess object is outside readCanopyStatusDocument()")
+
+    # The one child is never bound, passed or aliased: a second name for it
+    # would let a second `.start()` reach it through an identifier this audit
+    # would not recognise as a QProcess.
+    for match in re.finditer(r"\bprobe\b", code[runner_start:runner_end]):
+        offset = runner_start + match.start()
+        before = code[:offset].rstrip()
+        after = code[offset + len("probe"):].lstrip()
+        if after[:1] == ".":
+            continue
+        if after[:1] == ";" and before[-1:] != "=":
+            continue
+        problems.append(
+            "the probe child is used other than as a direct call at line %d: "
+            "it is never bound, passed or aliased" % line_of(offset))
 
     # A spawn is a `start`/`startDetached` member call whose receiver is a name
     # this translation unit bound to a QProcess. A QElapsedTimer's `start()` is
@@ -829,6 +844,19 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                 self.assertNotEqual(edited, MAIN)
                 self.assertTrue(audit_one_child(edited),
                                 "the gate accepted a second spawn: " + spelling)
+
+    def test_an_alias_for_the_one_child_is_red(self):
+        # A second name for the same object is not a second declaration, so the
+        # object count cannot see it. The child is function-local, so the alias
+        # has to sit in the runner and the alias rule must catch it there.
+        anchor = "    QProcess probe;\n"
+        edited = MAIN.replace(
+            anchor,
+            anchor + "    auto &alias = probe;\n"
+                     "    alias.start();\n", 1)
+        self.assertNotEqual(edited, MAIN)
+        problems = "\n".join(audit_one_child(edited))
+        self.assertIn("never bound, passed or aliased", problems)
 
     def test_prose_and_strings_do_not_create_a_child(self):
         anchor = "    Q_INVOKABLE void refresh() {\n"

@@ -492,6 +492,18 @@ cmd_tap() { # key=value ...
     [ "${got_w}x${got_h}" = "$size" ] \
         || fail "window_changed got=${got_w}x${got_h} want=$size"
 
+    # The centres are computed in window coordinates; the pointer lives in
+    # screen coordinates. Adding the origin is the whole difference between
+    # clicking a tile and clicking whatever happens to be 360px up and to the
+    # left of it inside the same window - the window-under-pointer check below
+    # cannot tell those apart, because both are over the app.
+    got_x=$(xdotool getwindowgeometry --shell "$window" 2>/dev/null | sed -n 's/^X=//p')
+    got_y=$(xdotool getwindowgeometry --shell "$window" 2>/dev/null | sed -n 's/^Y=//p')
+    case "$got_x" in ''|*[!0-9-]*) fail "window_origin_unreadable x=$got_x" ;; esac
+    case "$got_y" in ''|*[!0-9-]*) fail "window_origin_unreadable y=$got_y" ;; esac
+    screen_x=$((got_x + x))
+    screen_y=$((got_y + y))
+
     # Put the shell back on the desktop, then take the byte offset. A dismissal
     # written here can never be read as the next tile's answer.
     xdotool windowactivate --sync "$window" >/dev/null 2>&1 || fail "window_activate_failed=$window"
@@ -499,17 +511,25 @@ cmd_tap() { # key=value ...
     xdotool key --clearmodifiers Escape >/dev/null 2>&1 || true
     sleep 0.2
 
-    xdotool mousemove --sync "$x" "$y" || fail "pointer_move_failed=$x,$y"
+    xdotool mousemove --sync "$screen_x" "$screen_y" || fail "pointer_move_failed=$screen_x,$screen_y"
     sleep 0.15
+    # Both halves of the landing check: the pointer must be over this window,
+    # and at the pixel we asked for. Only the second half proves the tile was
+    # aimed at; a pointer that is merely somewhere over the app looks identical
+    # in the log and clicks nothing.
     under=$(xdotool getmouselocation --shell 2>/dev/null | sed -n 's/^WINDOW=//p')
-    [ "$under" = "$window" ] || fail "pointer_over_other_window want=$window got=${under:-none} at=$x,$y"
+    [ "$under" = "$window" ] || fail "pointer_over_other_window want=$window got=${under:-none} at=$screen_x,$screen_y"
+    pointer_x=$(xdotool getmouselocation --shell 2>/dev/null | sed -n 's/^X=//p')
+    pointer_y=$(xdotool getmouselocation --shell 2>/dev/null | sed -n 's/^Y=//p')
+    [ "$pointer_x" = "$screen_x" ] && [ "$pointer_y" = "$screen_y" ] \
+        || fail "pointer_did_not_land want=$screen_x,$screen_y got=${pointer_x:-?},${pointer_y:-?}"
 
     last=$(wc -c <"$log" | tr -d '[:space:]')
     [ "$last" -ge "$offset" ] || fail "log_rotated size=$last offset=$offset"
     offset=$last
 
-    xdotool click 1 || fail "click_failed=$x,$y"
-    say "CLICKED=$x,$y window=$window"
+    xdotool click 1 || fail "click_failed=$screen_x,$screen_y"
+    say "CLICKED=$screen_x,$screen_y window_relative=$x,$y window=$window"
 
     # Wait for the answer: the log grew and then went quiet for two polls, or
     # the deadline expired. Silence is measured, not assumed.

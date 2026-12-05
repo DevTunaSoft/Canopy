@@ -88,11 +88,11 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
                 return Ok(None);
             }
             "-V" | "--version" => {
-                println!(
-                    "canopy-status {} (schema {})",
-                    env!("CARGO_PKG_VERSION"),
-                    canopy_status::SCHEMA
-                );
+                // Two `key value` lines, nothing else on stdout. Callers parse
+                // the crate version and the wire contract independently; the
+                // install script refuses a binary that prints any other shape.
+                println!("canopy-status {}", env!("CARGO_PKG_VERSION"));
+                println!("wire-schema {}", canopy_status::SCHEMA);
                 return Ok(None);
             }
             other if other.starts_with("--root=") => {

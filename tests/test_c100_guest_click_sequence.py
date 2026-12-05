@@ -109,10 +109,10 @@ def _bash(snippet, cwd=None):
                           cwd=str(cwd) if cwd else None, timeout=120)
 
 
-def _run(*args, cwd=None, env=None):
+def _run(*args, cwd=None, env=None, timeout=180):
     return subprocess.run([BASH, str(SCRIPT), *args], capture_output=True,
                           text=True, cwd=str(cwd) if cwd else None,
-                          timeout=180, env=env)
+                          timeout=timeout, env=env)
 
 
 # ---------------------------------------------------------------------------
@@ -348,10 +348,13 @@ class GuestSimulation:
         env["PATH"] = str(self.tmp) + os.pathsep + env.get("PATH", "")
         env["STUB_ROOT"] = self.guest.as_posix()
         env["STUB_MODE"] = mode
+        # A full run is eleven stub-ssh round trips; on a loaded Windows host
+        # that is minutes, not seconds, so this cap is generous on purpose. It
+        # guards against a hang, it does not time the harness.
         self.result = _run("--ssh-host", "127.0.0.1", "--ssh-key", self.key.as_posix(),
                            "--out-dir", self.out.as_posix(),
                            "--wait-polls", "2", "--poll-sleep", "0", *extra,
-                           env=env)
+                           env=env, timeout=900)
 
     def clicks(self):
         path = self.guest / "clicks.tsv"

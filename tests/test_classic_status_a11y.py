@@ -65,8 +65,15 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
+    # Refreshed for the closed-arrival buffer: the empty state for a connected
+    # source with nothing buffered now reads "No notifications — nothing is
+    # waiting", and the model's view bound is the buffer's row bound
+    # (maxBufferedRows), so a buffered row is not rejected for being older than
+    # one host read. No geometry, colour, font, elision or delegate changed;
+    # LayoutFreezeTests still pins every geometry and colour literal.
+    # Old pin: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
     "NotificationCenter.qml":
-        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
+        "ac8d2a6d53f13afcc8105b84e57ea0b739b31776db1b507298a097c2fc84b49a",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

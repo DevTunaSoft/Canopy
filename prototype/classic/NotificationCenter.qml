@@ -30,6 +30,14 @@ import QtQuick.Layouts
 // re-rendered from it; QML never removes a row from a list by itself. A
 // degraded dismissal store is reported through the model's own status line,
 // never hidden.
+//
+// ARRIVAL IS NOT A DISPLAY EVENT. The model injected as `panelModel` is the
+// bounded buffer (canopy_features.notifications.notification_buffer): it keeps
+// what the arrival gate admitted while this centre was closed, so opening
+// later shows what happened. `captureArrivals()` is the entry point the shell
+// calls from the arrival path; it never sets `opened` or claims focus, and
+// `visible: opened` is the only thing that puts a row on screen. Rows are
+// therefore current before the panel is looked at, and the badge counts them.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -50,6 +58,11 @@ FocusScope {
     ]
     readonly property string hostEventSource: "host-events"
     readonly property int maxItems: 12
+    // The buffer keeps at most this many rows
+    // (notification_buffer.MAX_BUFFERED). It is the panel's draw bound too: a
+    // buffered row the model returned is never rejected for being old, so the
+    // badge and the list can never disagree about what is buffered.
+    readonly property int maxBufferedRows: 200
     readonly property string noSourceDisclosure:
         "Unavailable — no host notification source"
     readonly property string invalidSourceDisclosure:
@@ -99,8 +112,10 @@ FocusScope {
     property string panelStatusLine: ""
 
     // The badge count the centre displays is the model's rendered count, never
-    // the length of the raw host list. A dismissed row is not counted, because
-    // the model did not render it.
+    // the length of the raw host list. The model renders the buffer, so this is
+    // what is buffered and unread: a dismissed row is not counted, because the
+    // model did not render it, and a row that arrived while the centre was
+    // closed is counted, because the buffer kept it.
     readonly property int itemCount: panelRows.length
     // Dismissals are the model's, so the only count derivable here is what
     // the model withheld.
@@ -199,7 +214,7 @@ FocusScope {
         if (reason === "invalid-notification-panel-model")
             return "No notifications — the notification panel model rejected its last view"
         if (reason === "ok")
-            return "No notifications — the connected notification service has delivered none"
+            return "No notifications — nothing is waiting"
         return emptyStateMessage
     }
 
@@ -207,7 +222,7 @@ FocusScope {
     // visible line names, never a second, different claim.
     function emptyStateDescription() {
         if (reason === "ok")
-            return "The connected notification service has delivered nothing"
+            return "Nothing is waiting — no notifications are buffered"
         if (reason === "no-host-notification-source")
             return "No host notification source — nothing is shown"
         return emptyMessage()
@@ -254,7 +269,7 @@ FocusScope {
     function validPanelView(view) {
         if (!view || typeof view !== "object" || !Array.isArray(view.rows))
             return false
-        if (view.rows.length > maxItems)
+        if (view.rows.length > maxBufferedRows)
             return false
         for (var i = 0; i < view.rows.length; ++i) {
             if (!validPanelRow(view.rows[i]))
@@ -331,6 +346,17 @@ FocusScope {
                          ? view.status_line : ""
         reason = "ok"
         return true
+    }
+
+    // Arrival is not a display event. The shell calls this from the host's
+    // arrival path, whether the centre is open or closed: the model admits what
+    // the arrival gate accepted into its buffer, so a later open shows it. It
+    // never sets `opened`, never claims focus, never draws -- `visible: opened`
+    // is the only thing that puts a row on screen -- and it reads the source
+    // once, through the same bounded read the open path uses. No timer, no
+    // poll: this is called on an arrival, not per frame.
+    function captureArrivals() {
+        return reload()
     }
 
     // Dismissal is the model's decision. QML asks the model once and re-reads

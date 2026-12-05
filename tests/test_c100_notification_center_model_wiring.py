@@ -261,14 +261,14 @@ class EmptyStateTests(unittest.TestCase):
     def test_all_dismissed_and_nothing_delivered_are_different_sentences(self):
         nothing = function_body(QML, "function emptyStateLine() {")
         self.assertIn(
-            '"No notifications — the connected notification service has delivered none"',
+            '"No notifications — nothing is waiting"',
             nothing)
         dismissed = function_body(QML, "function composeStateLine() {")
         self.assertIn(
             '"No current notifications — " + dismissedCount + " dismissed"',
             dismissed)
         self.assertNotEqual(
-            "No notifications — the connected notification service has delivered none",
+            "No notifications — nothing is waiting",
             "No current notifications — dismissed",
         )
 
@@ -295,7 +295,7 @@ class EmptyStateTests(unittest.TestCase):
     def test_four_sentences_are_pairwise_different(self):
         sentences = [
             "No notifications — Classic has no notification service connected yet",
-            "No notifications — the connected notification service has delivered none",
+            "No notifications — nothing is waiting",
             "No current notifications — 2 dismissed",
             "Unavailable — no host notification source",
         ]

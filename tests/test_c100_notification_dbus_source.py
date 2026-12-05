@@ -102,7 +102,9 @@ class AcceptanceTests(unittest.TestCase):
         row = notify()
         self.assertIsInstance(row, NotifyRow)
         self.assertFalse(row.refused)
-        self.assertEqual(row.source, APP)
+        # The producer identity is fixed; the sender is display content.
+        self.assertEqual(row.source, "host-events")
+        self.assertEqual(row.app, APP)
         self.assertEqual(row.title, SUMMARY)
         self.assertEqual(row.body, BODY)
 
@@ -235,7 +237,8 @@ class ReplacesIdentityTests(unittest.TestCase):
 class BoundTests(unittest.TestCase):
     def test_app_name_at_the_model_limit_is_accepted(self):
         row = notify(app_name="a" * MAX_APP_CHARS)
-        self.assertEqual(len(row.source), MAX_APP_CHARS)
+        self.assertEqual(len(row.app), MAX_APP_CHARS)
+        self.assertEqual(row.source, "host-events")
 
     def test_app_name_over_the_model_limit_is_refused(self):
         refusal = notify(app_name="a" * (MAX_APP_CHARS + 1))
@@ -449,6 +452,7 @@ class ContractTests(unittest.TestCase):
             notify(replaces_id=0, assigned_id=None).code,
             notify(replaces_id=7, assigned_id=8,
                    known_id=lambda value: True).code,
+            notify(arrival=-1).code,
         }
         self.assertEqual(produced, set(REFUSAL_CODES))
 

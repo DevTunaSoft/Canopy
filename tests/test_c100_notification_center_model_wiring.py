@@ -261,14 +261,14 @@ class EmptyStateTests(unittest.TestCase):
     def test_all_dismissed_and_nothing_delivered_are_different_sentences(self):
         nothing = function_body(QML, "function emptyStateLine() {")
         self.assertIn(
-            '"No notifications — the connected notification service has delivered none"',
+            '"No notifications — nothing is waiting"',
             nothing)
         dismissed = function_body(QML, "function composeStateLine() {")
         self.assertIn(
             '"No current notifications — " + dismissedCount + " dismissed"',
             dismissed)
         self.assertNotEqual(
-            "No notifications — the connected notification service has delivered none",
+            "No notifications — nothing is waiting",
             "No current notifications — dismissed",
         )
 
@@ -295,7 +295,7 @@ class EmptyStateTests(unittest.TestCase):
     def test_four_sentences_are_pairwise_different(self):
         sentences = [
             "No notifications — Classic has no notification service connected yet",
-            "No notifications — the connected notification service has delivered none",
+            "No notifications — nothing is waiting",
             "No current notifications — 2 dismissed",
             "Unavailable — no host notification source",
         ]
@@ -359,11 +359,19 @@ class ModelContractTests(unittest.TestCase):
                       "modelData.identity", "modelData.dismiss_available"):
             self.assertIn(drawn, QML)
 
-    def test_the_qml_hands_the_model_the_host_contract_keys(self):
-        reload_body = function_body(QML, "function reload() {")
-        keys = set(re.findall(r"^\s{16}([a-z_]+): record\.", reload_body,
-                              re.MULTILINE))
+    def test_the_qml_hands_the_model_the_notification_contract_keys(self):
+        reload_body = function_body(QML, "function reload() {\n")
+        keys = set(re.findall(r"^\s{16}([a-z_]+): record\.",
+                              reload_body, re.MULTILINE))
+        # The five fields every record shape carries. The sender and the
+        # arrival belong to the seven-key notification projection only, and are
+        # added in the same function when the record carries them: handing a
+        # five-key host-event record `app: undefined` would give the arrival
+        # gate a seventh key it refuses, and it refuses the whole batch.
         self.assertEqual(keys, {"id", "title", "body", "source", "topic"})
+        self.assertIn("projected.app = record.app", reload_body)
+        self.assertIn("projected.arrival = record.arrival", reload_body)
+        self.assertIn('typeof record.app !== "undefined"', reload_body)
         view = viewed(FakeStore(), row("a"))
         self.assertEqual(view.rows[0].summary, "Catalogue changed")
         self.assertEqual(view.rows[0].app, HOST_EVENT_SOURCE)

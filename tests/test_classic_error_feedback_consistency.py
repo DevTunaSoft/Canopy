@@ -1,10 +1,10 @@
 """Source-contract tests for PE-033 user-visible failure feedback.
 
-No Qt runtime is required. Dock bridges keep publishing their existing
-machine-readable refusal text on ``selectionMessage``; the launcher footer and
-the Files status footer are the single user-visible boundary and must append the
-same actionable recovery hint. These tests protect that boundary without
-changing compiled dock fixtures, approved artwork or shell geometry.
+Dock refusals are announced on the dock's own status card (one surface for
+every tile); the launcher footer and the Files status footer keep the same
+actionable recovery hint for the surfaces they own. These tests protect that
+boundary without changing compiled dock fixtures, approved artwork or shell
+geometry.
 """
 import re
 import unittest
@@ -27,6 +27,17 @@ LEGACY_STATUS_NAME = 'Accessible.name: "File manager launch status"'
 ALERT_MESSAGE_ROLE = "Accessible.role: Accessible.AlertMessage"
 ALERT_EVENT_ROLE = "Accessible.role: Accessible.Alert"
 QT_GUARD = "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)"
+
+
+def class_body(source: str, declaration: str) -> str:
+    """Return the balanced ``{...}`` body that starts at ``declaration``."""
+    opening = source.index("{", source.index(declaration))
+    depth = 0
+    for index in range(opening, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        if depth == 0:
+            return source[opening:index + 1]
+    raise AssertionError("unbalanced body after %s" % declaration)
 
 
 def status_label_block(source: str) -> str:
@@ -116,7 +127,22 @@ class ClassicErrorFeedbackConsistencyTests(unittest.TestCase):
                        " could not be launched"):
             with self.subTest(dock=marker):
                 self.assertIn(marker, HOST)
-        self.assertGreaterEqual(HOST.count('setProperty("selectionMessage"'), 4)
+        # One refusal surface for the dock: every dock adapter hands its text to
+        # the dock card, and no dock refusal writes the launcher footer. The
+        # single remaining selectionMessage write is the launcher's own.
+        self.assertEqual(HOST.count('setProperty("selectionMessage"'), 1)
+        for declaration in ("class FilesDockLaunchBridge final : public QObject",
+                            "class BrowserDockLaunchBridge final : public QObject",
+                            "class MailDockLaunchBridge final : public QObject",
+                            "class IntentDockBridge final : public QObject"):
+            with self.subTest(surface=declaration):
+                body = class_body(HOST, declaration)
+                self.assertIn("m_disclosure->show(", body)
+                self.assertNotIn('setProperty("selectionMessage"', body)
+                # No bridge may open a different surface instead of telling
+                # the user what happened. The Browser catalogue fallback was
+                # removed once refusals gained the dock card.
+                self.assertNotIn('"openLauncher"', body)
         for marker in ('" is not connected in this preview"',
                        '" could not be launched"'):
             with self.subTest(launcher=marker):

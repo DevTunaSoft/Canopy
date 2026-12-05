@@ -28,7 +28,6 @@ import importlib.util
 import json
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -155,9 +154,8 @@ def run_engine(sequences, counts=()):
     with tempfile.TemporaryDirectory() as scratch:
         harness = Path(scratch) / "dock_badge_harness.js"
         harness.write_text(HARNESS, encoding="utf-8")
-        result = subprocess.run([engine, str(harness)], input=json.dumps(payload),
-                                capture_output=True, text=True, timeout=60,
-                                check=False)
+        result = run_required([engine, str(harness)], 60, input=json.dumps(payload),
+            label="node dock badge harness")
     if result.returncode != 0:
         raise AssertionError("JS engine failed: " + result.stderr.strip()[:400])
     return json.loads(result.stdout)

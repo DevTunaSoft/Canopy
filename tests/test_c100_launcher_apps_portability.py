@@ -27,6 +27,11 @@ from tests.test_classic_launcher_apps import (
     require_toolchain,
 )
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 PROBE_MODULE = "tests.test_classic_launcher_apps"
 
@@ -316,11 +321,11 @@ class ToolchainClassificationTests(unittest.TestCase):
         env = os.environ.copy()
         env.pop("CANOPY_QT_QMAKE", None)
         env["CANOPY_QT_GPP"] = str(ROOT / "no-such-compiler-20261204")
-        result = subprocess.run(
+        result = run_required(
             [sys.executable, "-m", "unittest", "-v", PROBE_MODULE],
-            cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, timeout=120, check=False)
-        output = result.stdout.decode("utf-8", "replace")
+            120, cwd=str(ROOT), env=env, text=False,
+            label="python -m unittest " + PROBE_MODULE)
+        output = (result.stdout + result.stderr).decode("utf-8", "replace")
         self.assertEqual(result.returncode, 0, output[-4000:])
         self.assertIn("no-compiler", output)
         self.assertIn("skipped", output.lower())
@@ -331,11 +336,11 @@ class ToolchainClassificationTests(unittest.TestCase):
         env = os.environ.copy()
         env.pop("CANOPY_QT_QMAKE", None)
         env["CANOPY_QT_GPP"] = sys.executable
-        result = subprocess.run(
+        result = run_required(
             [sys.executable, "-m", "unittest", "-v", PROBE_MODULE],
-            cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, timeout=120, check=False)
-        output = result.stdout.decode("utf-8", "replace")
+            120, cwd=str(ROOT), env=env, text=False,
+            label="python -m unittest " + PROBE_MODULE)
+        output = (result.stdout + result.stderr).decode("utf-8", "replace")
         self.assertNotEqual(result.returncode, 0, output[-4000:])
         self.assertIn("compiler-failed", output)
         self.assertIn("ERROR", output)

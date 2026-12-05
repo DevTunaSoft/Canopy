@@ -25,6 +25,11 @@ from canopy_features.backup_recovery.contract import canonical_bytes, digest_byt
 from canopy_features.software_sources import capability_manifest, source_probe
 from canopy_features.source_health import executor
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 
 ECOSYSTEMS = capability_manifest.ECOSYSTEM_IDS
 JOURNAL = "source_health.json"
@@ -757,11 +762,11 @@ class SourceHealthExecutorTests(unittest.TestCase):
         root_parent = str(Path(__file__).resolve().parents[1])
         environment["PYTHONPATH"] = root_parent + os.pathsep + environment.get(
             "PYTHONPATH", "")
-        completed = subprocess.run(
+        completed = run_required(
             [sys.executable, script, mode, str(self.root), str(self.catalog),
-             self.digest],
-            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=120, check=False)
+            self.digest],
+            120, env=environment, text=False,
+            label="python source health crash child")
         self.assertEqual(
             CRASH_RC, completed.returncode,
             completed.stderr.decode("utf-8", "replace")[-2000:])

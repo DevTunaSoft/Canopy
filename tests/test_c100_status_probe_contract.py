@@ -17,7 +17,6 @@ rather than a host fact.  The foundation job builds it through
 """
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +31,11 @@ from canopy_features.quick_controls.status_contracts import (
 )
 from canopy_features.system.quick_controls_state import STATUS_LABELS
 from tools.ci import status_probe
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
 ROW_FIELDS = frozenset({
@@ -252,10 +256,12 @@ class StatusProbeContractTests(unittest.TestCase):
         return tree
 
     def run_probe(self, tree, *extra):
-        result = subprocess.run(
+        # The shipped binary has a live mixer path that forks wpctl/pactl, so its
+        # child is not a proven leaf even when --mixer-fixture skips that path.
+        result = run_bounded(
             [str(self.binary), "probe", "--root", str(tree.root),
              "--mixer-fixture", str(tree.root / "mixer"), *extra],
-            capture_output=True, timeout=60, check=False)
+            60, text=False, label="canopy-status probe")
         return result
 
     def probe(self, tree):

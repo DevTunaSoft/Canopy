@@ -58,12 +58,17 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
         "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
     "QuickControlsOverlay.qml":
-        # Pin refreshed for the power vocabulary: labelForStatus() names the
-        # fifth kernel state ("Fully charged", "Plugged in, not charging") and
-        # knownStatus() accepts both. No geometry, colour, font or elision
-        # changed.
-        # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
-        "573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391",
+        # Pin refreshed on the post-#1107 trunk for the row-semantics split:
+        # an observed host status now paints "Read-only" instead of
+        # "UNAVAILABLE", and a row with nothing observed names the missing
+        # observation ("no sound device was observed", never the control's
+        # disclosure). This keeps labelForStatus()'s fifth kernel state
+        # ("Fully charged", "Plugged in, not charging") added by the power
+        # vocabulary. No geometry, colour, font or elision changed; the two
+        # visible strings are the row badge and its status line.
+        # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
+        # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
+        "65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -97,8 +102,17 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 256badf4b1251 (the split alone, before the buffer's empty-state text),
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
+    # Refreshed for the keyboard contract: each row and its dismiss action are
+    # tab stops and each carries an outline ring bound to activeFocus, drawn
+    # with the shared focusTheme.accent token (transparent fill, border.width
+    # 2, margins -2). The merge also adds the opener/shell handback steps.
+    # No existing geometry, colour, font, elision or delegate input changed;
+    # the three visible row labels gained Accessible.ignored only (stripped
+    # from this projection), and LayoutFreezeTests still pins every layout
+    # literal. The projection covers the new rings, so their bytes are pinned.
+    # Old pin: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
     "NotificationCenter.qml":
-        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
+        "71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

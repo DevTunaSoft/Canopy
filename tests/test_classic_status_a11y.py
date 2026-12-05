@@ -49,14 +49,15 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        # Pin refreshed for the catalogue icon-resolution chain: the tile's
-        # icon source now comes from CatalogueIconResolver (bundled asset,
-        # desktop theme by the row's Icon= value, or a label-only tile). The
-        # approved dock artwork, colour, geometry, fonts, elision and every
-        # visible string are unchanged; the rendered delta is that discovered
-        # applications no longer draw a failed qrc load. Old pin:
-        # abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568
-        "57b16ad9678cc95e50c4bdeea3d50b85d63307a5a553d4172cf56a03d8b98de4",
+        # Pin refreshed for one icon rule in both modes: the tile no longer
+        # forks the approved branch in front of CatalogueIconResolver, so a
+        # bundled or aliased row ("System Settings") reaches the approved
+        # artwork instead of asking the provider for its title. The approved
+        # dock PNGs, colour, geometry, fonts, elision and every visible string
+        # are unchanged; the rendered delta is that such a tile now draws a
+        # shipped icon where it drew none. Old pin (at 64fcc123):
+        # 57b16ad9678cc95e50c4bdeea3d50b85d63307a5a553d4172cf56a03d8b98de4
+        "c3e854eae40a75ec7844f8722859d986dff6591bb1fb069c010c43967dcbcd31",
     "QuickControlsOverlay.qml":
         # Pin refreshed by the integrator for the eight-state power row:
         # sentenceFor() now prefers power_row and powerIconFor() prefixes the

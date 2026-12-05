@@ -127,8 +127,10 @@ class SourceContractTests(unittest.TestCase):
 
     def test_launcher_no_longer_builds_a_qrc_url(self):
         self.assertNotIn("qrc:/Canopy/Classic/assets/icons/", self.launcher)
-        self.assertIn("catalogueIcons.resolve(modelData.title,", self.launcher)
-        self.assertIn("modelData.icon", self.launcher)
+        self.assertIn("catalogueIcons.resolve(", self.launcher)
+        self.assertIn("modelData.title, modelData.icon,", self.launcher)
+        self.assertIn("launcher.approvedMode ? approvedArtworkSource : \"\"",
+                      self.launcher)
 
     def test_theme_name_is_the_entry_icon_value_not_the_title(self):
         self.assertIn("function usableThemeName(iconName)", self.resolver)
@@ -196,9 +198,13 @@ class TileContractTests(unittest.TestCase):
         self.assertNotIn('Accessible.name: appButton.iconResolution', self.launcher)
 
     def test_approved_catalogue_artwork_is_unchanged(self):
+        # The approved pack is still served from the same two pinned provider
+        # prefixes, chosen by framingReviewMode. The id is now the artwork key
+        # the resolver and the legacy path share, so a row the pack does not
+        # ship can no longer be requested by its title.
         self.assertIn('"image://canopy-dock/"', self.launcher)
         self.assertIn('"image://canopy-launcher-review/"', self.launcher)
-        self.assertIn("modelData.title.toLowerCase()", self.launcher)
+        self.assertIn("approvedArtworkSource + key", read(RESOLVER))
 
     def test_no_new_image_provider_is_registered(self):
         # The theme branch uses Qt Quick Controls' existing icon loader; no

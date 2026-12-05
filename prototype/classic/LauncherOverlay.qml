@@ -643,23 +643,20 @@ FocusScope {
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
                         onClicked: launcher.choose(modelData.title)
-                        // One resolution per row, in the stated order. The
-                        // approved catalogue keeps its frozen dock artwork;
-                        // a discovered row is bundled, themed by its own
-                        // Icon= value, or label-only. catalogued rows never
-                        // reach a qrc URL the bundle does not ship.
-                        readonly property var iconResolution: launcher.approvedMode
-                            ? {
-                                kind: "bundled",
-                                source: (launcher.framingReviewMode
-                                         ? "image://canopy-launcher-review/"
-                                         : "image://canopy-dock/")
-                                        + modelData.title.toLowerCase(),
-                                name: "",
-                                reason: "approved dock artwork"
-                              }
-                            : catalogueIcons.resolve(modelData.title,
-                                                     modelData.icon)
+                        // One resolution per row, in one order for both modes.
+                        // Approved mode supplies the image-provider prefix its
+                        // frozen dock artwork is served from; the resolver
+                        // decides when that pack applies, so a discovered row
+                        // resolves by the same name in either mode and the
+                        // alias reaches an approved frame too. Only a name the
+                        // tree ships can become a URL in either mode.
+                        readonly property string approvedArtworkSource:
+                                launcher.framingReviewMode
+                                ? "image://canopy-launcher-review/"
+                                : "image://canopy-dock/"
+                        readonly property var iconResolution: catalogueIcons.resolve(
+                            modelData.title, modelData.icon,
+                            launcher.approvedMode ? approvedArtworkSource : "")
                         Keys.onTabPressed: function(event) {
                             launcher.focusCycleNext()
                             event.accepted = true

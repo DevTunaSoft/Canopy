@@ -2250,6 +2250,56 @@ static bool verifyExactArtwork(const QString &dirPath, bool requireWave, QString
 // source-controlled: a caller-supplied directory can never name its own art.
 // Every one of the eight PNGs must be byte-exact and a transparent square
 // before any provider is registered. Default startup never calls this.
+// One refusal gate for every owner-icon manifest entry. The three judgements
+// are kept apart and each owns its words: absent is not unsafe, and too large
+// is decided from the bytes the bounded read returned, never from st_size.
+// st_size is metadata; a regular file whose metadata overstates its content
+// still yields readable bytes, and refusing from that metadata reported a
+// present, safe file as 'missing or unsafe' -- false about both. Both the
+// startup verifier and the provider constructor call this helper, so the
+// refusal order cannot drift between them.
+static constexpr qint64 kOwnerIconMaxBytes = 4'000'000;
+
+static bool readBoundedOwnerIcon(const QString &canonicalRoot,
+                                 const QFileInfo &asset,
+                                 const QString &relative,
+                                 const QString &noun,
+                                 QByteArray *bytes, QString *error) {
+    // A symlink is unsafe whether or not its target resolves; only a path
+    // with nothing at it is absent, and only a present path can be judged
+    // for being a non-regular file or for resolving outside the root.
+    const bool unsafe = asset.isSymLink() ||
+        (asset.exists() && (!asset.isFile() ||
+            !asset.canonicalFilePath().startsWith(
+                canonicalRoot + QLatin1Char('/'))));
+    if (unsafe) {
+        *error = noun + QStringLiteral(
+            " is unsafe (symlink, non-regular or outside the directory): ")
+            + relative;
+        return false;
+    }
+    if (!asset.exists()) {
+        *error = noun + QStringLiteral(" is absent: ") + relative;
+        return false;
+    }
+    QFile file(asset.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = noun + QStringLiteral(" is unreadable: ") + relative;
+        return false;
+    }
+    // Read one byte past the limit so the ceiling is enforced on returned
+    // bytes and an over-limit file is never handed on as a truncated prefix.
+    const QByteArray data = file.read(kOwnerIconMaxBytes + 1);
+    file.close();
+    if (data.size() > kOwnerIconMaxBytes) {
+        *error = noun + QStringLiteral(" exceeds the 4000000-byte limit: ")
+            + relative;
+        return false;
+    }
+    *bytes = data;
+    return true;
+}
+
 static const char kOwnerIconsZipSha256[] =
     "d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d";
 static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
@@ -2333,19 +2383,10 @@ static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
         checkedPaths.insert(relative);
         checkedNames.insert(name);
         const QFileInfo asset(root.filePath(relative));
-        if (!asset.exists() || !asset.isFile() || asset.isSymLink() ||
-            asset.size() > 4'000'000 ||
-            !asset.canonicalFilePath().startsWith(
-                canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon is missing, unsafe or outside the directory: ") + relative;
+        QByteArray bytes;
+        if (!readBoundedOwnerIcon(canonicalRoot, asset, relative,
+                                  QStringLiteral("owner icon"), &bytes, error))
             return false;
-        }
-        QFile file(asset.absoluteFilePath());
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("cannot read owner icon: ") + relative;
-            return false;
-        }
-        const QByteArray bytes = file.readAll();
         const QByteArray digest = QCryptographicHash::hash(
             bytes, QCryptographicHash::Sha256).toHex();
         if (digest != sha.toLatin1()) {
@@ -2459,21 +2500,13 @@ OwnerIconsPreviewProvider::OwnerIconsPreviewProvider(
         names.insert(name);
         const QString path = QDir(canonicalRoot).filePath(relative);
         const QFileInfo info(path);
-        if (!info.exists() || !info.isFile() || info.isSymLink() ||
-            info.size() > 4'000'000 ||
-            !info.canonicalFilePath().startsWith(
-                canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon file is missing or unsafe");
+        QByteArray bytes;
+        if (!readBoundedOwnerIcon(canonicalRoot, info, relative,
+                                  QStringLiteral("owner icon file"), &bytes,
+                                  error)) {
             m_images.clear();
             return;
         }
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("owner icon file is unreadable");
-            m_images.clear();
-            return;
-        }
-        const QByteArray bytes = file.readAll();
         if (QString::fromLatin1(QCryptographicHash::hash(
                 bytes, QCryptographicHash::Sha256).toHex()).toLower() !=
             digest.toLower()) {

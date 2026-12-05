@@ -321,6 +321,167 @@ ApplicationWindow {
         onActivated: notificationCenter.toggleCenter()
     }
 
+    // Dock unread badges.
+    //
+    // One badge per application with a non-zero unread count, drawn above the
+    // icon. The dock block below and DockTile.qml are frozen assets, so this
+    // layer is a sibling declared before them and raised with `z`: neither of
+    // those two files changes by a byte, and the dock's five-icon composition
+    // keeps its pinned fingerprint.
+    //
+    // The only input is the watched badge document the host publishes as
+    // `canopyNotificationBadges` - one `status` plus `counts` keyed by dock
+    // application id, the shape `canopy_features.notifications.badge_model`
+    // already produces. Nothing here counts notification rows, joins the
+    // panel model or keeps a second count; a document that says nothing means
+    // no badge, never zero. An application the dock does not draw has no
+    // geometry to sit on, so it gets no badge rather than a floating one.
+    //
+    // CANOPY_DOCK_BADGE_JS_BEGIN
+    // Label for one count: "" at zero, digits up to 99, "99+" above that.
+    function dockBadgeLabel(count) {
+        if (typeof count !== "number" || !isFinite(count)
+                || count !== Math.floor(count) || count <= 0)
+            return ""
+        return count > 99 ? "99+" : String(count)
+    }
+
+    // Project one watched document onto paint entries.
+    // `valid` false means "malformed: keep what is already painted". `state`
+    // is "ok", "stale", "absent" or "malformed" so the caller can log why a
+    // badge is missing without inventing a count.
+    function dockBadgeProjection(document) {
+        if (document === null || document === undefined)
+            return { state: "absent", valid: true, entries: [] }
+        if (typeof document !== "object" || Array.isArray(document))
+            return { state: "malformed", valid: false, entries: [] }
+        if (document.status === "absent")
+            return { state: "absent", valid: true, entries: [] }
+        if (document.status !== "ok" && document.status !== "stale")
+            return { state: "malformed", valid: false, entries: [] }
+        var counts = document.counts
+        if (counts === null || typeof counts !== "object"
+                || Array.isArray(counts))
+            return { state: "malformed", valid: false, entries: [] }
+        // A stale view is the centre's own "these rows describe another
+        // snapshot": zero, with the reason already in the document.
+        if (document.status === "stale")
+            return { state: "stale", valid: true, entries: [] }
+        var entries = []
+        var apps = Object.keys(counts).sort()
+        for (var i = 0; i < apps.length; ++i) {
+            var appId = apps[i]
+            if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(appId))
+                return { state: "malformed", valid: false, entries: [] }
+            var count = counts[appId]
+            if (typeof count !== "number" || !isFinite(count)
+                    || count !== Math.floor(count) || count < 0)
+                return { state: "malformed", valid: false, entries: [] }
+            var label = dockBadgeLabel(count)
+            if (label === "")
+                continue
+            entries.push({ appId: appId, count: count, label: label })
+        }
+        return { state: "ok", valid: true, entries: entries }
+    }
+
+    // Fold one document into the painted entries. A malformed document is not
+    // a zero: it keeps the last valid count on screen. Only a valid document -
+    // including one whose status is `absent` - takes a badge away, and a valid
+    // document whose count is zero drops that application's entry.
+    function dockBadgeReduce(previous, document) {
+        var projection = dockBadgeProjection(document)
+        if (!projection.valid)
+            return previous === undefined || previous === null ? [] : previous
+        return projection.entries
+    }
+    // CANOPY_DOCK_BADGE_JS_END
+
+    readonly property var badgeDocument: typeof canopyNotificationBadges !== "undefined"
+                                          ? canopyNotificationBadges : null
+    // Last valid projection; a malformed document leaves it untouched.
+    property var badgeEntries: []
+
+    function refreshDockBadges() {
+        badgeEntries = dockBadgeReduce(badgeEntries, badgeDocument)
+    }
+    onBadgeDocumentChanged: refreshDockBadges()
+
+    Item {
+        id: dockBadgeLayer
+        objectName: "dockBadgeLayer"
+        anchors.fill: parent
+        // Above the dock surface, below the launcher (20) and the notification
+        // centre (101). No input handler here, so clicks reach the tiles.
+        z: 10
+        Component.onCompleted: root.refreshDockBadges()
+
+        // The tile the dock already draws for an application. The dock's own
+        // delegate list is the only authority for position and label: no
+        // second application list is kept here.
+        function tileForApp(appId) {
+            for (var i = 0; i < dockRow.children.length; ++i) {
+                var tile = dockRow.children[i]
+                if (tile && typeof tile.iconName === "string"
+                        && tile.iconName.toLowerCase() === appId)
+                    return tile
+            }
+            return null
+        }
+
+        Repeater {
+            model: root.badgeEntries
+            delegate: Rectangle {
+                id: badgePill
+                required property var modelData
+                // Reading dockRow.children.length keeps this binding alive
+                // when the dock builds its delegates after this layer.
+                readonly property var tile: {
+                    var tiles = dockRow.children.length
+                    return tiles > 0 ? dockBadgeLayer.tileForApp(
+                                           badgePill.modelData.appId) : null
+                }
+                readonly property string appName: badgePill.tile
+                                                 && badgePill.tile.iconName
+                                                 ? badgePill.tile.iconName
+                                                 : badgePill.modelData.appId
+                // Geometry is the dock's own: dock origin + row offset + tile
+                // offset. No literal screen position is stored here.
+                readonly property real tileLeft: dock.x + dockRow.x
+                                                 + (badgePill.tile ? badgePill.tile.x : 0)
+                readonly property real tileTop: dock.y + dockRow.y
+                                                + (badgePill.tile ? badgePill.tile.y : 0)
+                readonly property real tileWidth: badgePill.tile ? badgePill.tile.width : 0
+                visible: badgePill.tile !== null && badgePill.modelData.label !== ""
+                width: badgeText.implicitWidth + 10
+                height: 16
+                x: badgePill.tileLeft + badgePill.tileWidth - width + 4
+                y: badgePill.tileTop - height + 2
+                radius: height / 2
+                color: "#c8323c"
+                border.color: "#fff6f6"
+                border.width: 1
+                // Announced with its application and count, never a tab stop.
+                activeFocusOnTab: false
+                Accessible.role: Accessible.Notification
+                Accessible.name: badgePill.appName + ", "
+                                 + badgePill.modelData.label + " unread"
+                Accessible.description: badgePill.modelData.count > 99
+                                      ? "More than 99 unread notifications"
+                                      : "Unread notification count"
+                Text {
+                    id: badgeText
+                    anchors.centerIn: parent
+                    text: badgePill.modelData.label
+                    color: "#ffffff"
+                    font.pixelSize: 10
+                    font.bold: true
+                    Accessible.ignored: true
+                }
+            }
+        }
+    }
+
     // ---- Quick controls: the pointer entry point ---------------------------
     // The panel that reports network, sound, power and session is created by
     // the host (main.cpp) and parented to the window's content item, which is a

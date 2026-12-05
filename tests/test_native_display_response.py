@@ -54,6 +54,10 @@ MERGED_SHA256 = {
         # Refreshed by the integrator for one context property, registered
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
+        # Dock focus actuation: the FOCUS intent now reaches a foreign-window
+        # raiser and the dock bridges take one extra pointer. No display
+        # response, geometry, QML or approved-art byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
         # Refreshed for the notification panel model: main.cpp registers
         # canopyNotificationPanelModel on the engine root context before
         # Main.qml is loaded, next to the existing source property. This is a
@@ -87,15 +91,20 @@ MERGED_SHA256 = {
         # the same main.cpp. No display-response, geometry, QML art or
         # approved-dock byte changed by either half.
         # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
-        # Merged with the post-#1114 trunk: main.cpp is now the dock-card tree
-        # and the branch's power vocabulary in one file. Both histories are kept
-        # so a reader can still see why each earlier byte changed. The pins were
-        # recomputed after #1114's DockDisclosure replaced the
-        # launcher refusal surface and the branch's probePower() named "full"
-        # and "not_charging". No display-response, geometry or approved-dock
-        # byte changed by either half.
-        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
-        "f61d7ee7b278af907a874c9c3421a4ff681822e978ba85403ac231e6f6ab7d19",
+        # Merged with the dock-tile-actions trunk; the focus input and the
+        # refusal card are now in the same main.cpp. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        # Ported the FOCUS outcome onto that merged surface: reportDockFocus()
+        # raises the tile's own live window and logs `focused` through
+        # logDockActivated(), refusals go to DockDisclosure, and the two ungated
+        # app adapters now test liveness before launching. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
+                # Merged with the power-vocabulary branch: this file now carries the
+        # focus outcome AND the four-state power probe, and the pin is the
+        # sha256 of the merged prototype/classic/main.cpp.
+        # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
+        "49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

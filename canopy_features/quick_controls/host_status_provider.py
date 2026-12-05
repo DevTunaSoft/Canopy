@@ -17,7 +17,15 @@ Contract (every domain is independent and optional):
     ``/proc/asound/cards`` presence plus an optional default-sink name read
     from a caller-declared file. The sink is detail only: a readable card list
     is already a real answer, and a missing sink is a bounded note, never an
-    invented name.
+    invented name. Volume is deliberately *not* reported: no file in
+    ``/proc/asound`` carries a mixer value, and ALSA's saved mixer state is
+    root-owned and unbounded to parse, so a number here would be an invention.
+    A non-privileged read of the default sink's volume needs a PulseAudio or
+    PipeWire client (``libpulse``'s ``pa_context_get_sink_info_by_name`` on
+    ``@DEFAULT_SINK@``, or the ``pactl get-sink-volume`` / ``wpctl get-volume``
+    commands), i.e. a socket or a spawned process, both of which this module's
+    contract forbids. The absence is therefore explicit: the audio value has no
+    volume field at all, rather than a null that a caller could render.
 ``power``
     ``/sys/class/power_supply/*/capacity`` and ``status``, only when a battery
     device exists. No battery is reported as unavailable, not as 0%. A battery

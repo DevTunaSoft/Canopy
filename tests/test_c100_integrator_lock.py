@@ -5,7 +5,6 @@ import datetime
 import json
 import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import threading
@@ -19,6 +18,11 @@ from tools.qa.integrator_lock import (  # noqa: E402  # type: ignore[import-not-
     LockHeld, acquire, clear_stale_lock, lock_state, process_alive,
     process_start_time, read_lock,
 )
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 
 class IntegratorLockTests(unittest.TestCase):
@@ -202,9 +206,8 @@ class IntegratorLockTests(unittest.TestCase):
             "acquire(pathlib.Path(%r));"
             "os._exit(0)" % (str(ROOT), str(self.path))
         )
-        result = subprocess.run([sys.executable, "-c", child],
-                                capture_output=True, text=True, timeout=30,
-                                check=False)
+        result = run_required([sys.executable, "-c", child], 30,
+            label="python -c acquire(); os._exit(0)")
         self.assertEqual(result.returncode, 0, result.stderr)
         state = lock_state(self.path)
         self.assertEqual(state.status, "stale")

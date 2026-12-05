@@ -18,10 +18,14 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
@@ -250,10 +254,11 @@ class CompiledProbeTests(unittest.TestCase):
             self.skipTest("set CANOPY_FILE_MANAGER_BACKEND_TEST to the built binary")
         with tempfile.TemporaryDirectory() as reports:
             report = Path(reports) / "qtest.txt"
-            completed = subprocess.run(
+            completed = run_required(
                 [binary, "-o", "%s,txt" % report],
-                capture_output=True, text=True, timeout=120,
-            )
+                120,
+                label="FileManagerBackendTest -o qtest.txt",
+                )
             output = report.read_text(encoding="utf-8", errors="replace") \
                 if report.exists() else completed.stdout + completed.stderr
         self.assertEqual(completed.returncode, 0, output)

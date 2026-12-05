@@ -10,24 +10,12 @@ from types import MappingProxyType
 from canopy_features.reliability import event_delivery_loss as delivery
 from canopy_features.reliability import lock_session_events as lock
 from canopy_features.reliability import startup_checkpoints as checkpoints
+from tests.snapshot_support import encode as _encode, plain as _plain
 
 
 def _m():
     from canopy_features.reliability import recovery_readiness_snapshot as module
     return module
-
-
-def _plain(value):
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 def _startup():

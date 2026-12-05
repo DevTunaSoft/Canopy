@@ -5,7 +5,6 @@ Test PNG bytes are synthetic fixtures only, not approved artwork or GUI proof.
 import hashlib
 import json
 import stat
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +14,18 @@ from zipfile import ZipFile, ZipInfo
 
 from tools.install_approved_art_zip import ArtworkError, install_archive
 from tools.prepare_approved_art import read_manifest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.81 s, the median child
+# 0.63 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -142,9 +153,10 @@ class ApprovedZipInstallerTests(unittest.TestCase):
                 install_archive(link, root / "artwork", manifest)
 
     def test_direct_cli_invocation_has_working_imports(self):
-        result = subprocess.run(
+        result = run_required(
             [sys.executable, "tools/install_approved_art_zip.py", "--help"],
-            cwd=ROOT, capture_output=True, text=True, check=False,
+            CHILD_TIMEOUT_SECONDS, label="install_approved_art_zip --help",
+            cwd=ROOT,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--archive", result.stdout)

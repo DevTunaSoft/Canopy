@@ -662,16 +662,23 @@ private:
 // Workstream A: the Browser dock tile uses the SAME validated SystemAppLauncher
 // service through an adapter identical in shape to the Files one above. It owns
 // no launcher logic, accepts only the exact frozen dock label, and reports a
-// refusal in the existing launcher footer. No QML, artwork, geometry or colour
+// refusal on the dock's own status card. No QML, artwork, geometry or colour
 // changes; this bridge mirrors the reviewed Files adapter rather than adding
 // any second GIO/shell code path.
 //
 // Measured on the guest: with no allowlisted desktop browser installed the
 // intent gate answered REJECT and the tile did nothing. A browser is not
 // always installed, but the in-window application catalogue always is, so the
-// tile now falls back to that catalogue instead of refusing. It is the same
-// surface the menu bar's "Browse applications" item opens; no new window,
-// asset or process is created.
+// tile briefly fell back to that catalogue. That substitute is gone: a refusal
+// has a surface now, and the tile says Browser and must mean Browser.
+//
+// The gate's REJECT is two different answers, and they are not interchangeable.
+// When no allowlisted browser program exists the machine simply has no browser:
+// that is `refused:unavailable`, and the same "is not installed on this system"
+// sentence Photos answers with. When a browser does exist and the gate still
+// refused, the host declined to launch it and the card says that instead.
+// Calling the first case an intent rejection is a policy opinion about a
+// machine fact, and it is the answer the guest click test reported.
 class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
@@ -687,20 +694,32 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_REJECTED: unknown action";
             return;
         }
-        // No allowlisted browser: say so on the dock card. This used to fall
-        // back to the in-window application catalogue, because a refusal had no
-        // surface and a tile that did nothing was the worst outcome. Refusals
-        // have a surface now, so opening a different destination would be a
-        // bait-and-switch: the tile says Browser and must mean Browser.
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
             if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
                 return;
+            // The gate did refuse, so its own token stays in the audit trail.
+            // What it refused is still to be established: name the cause next
+            // to the decision rather than folding them into one line.
             qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
-            // A running tile the gate refused never launched anywhere: the
-            // missing ("Canopy", tile) grant is the cause, not a disabled
-            // launcher, and no raise was attempted.
+            // A missing program is a fact about this machine, not a policy
+            // opinion. It is not the gate's business to have an opinion about
+            // it, and the person can act on the fact: install a browser.
+            if (!m_launcher.canLaunch(name)) {
+                qWarning() << "CANOPY_BROWSER_DOCK_UNAVAILABLE:"
+                           << "no allowlisted browser program is installed";
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(QStringLiteral(
+                    "Browser is not installed on this system"));
+                return;
+            }
+            // A browser exists, so the grant or the launcher state is the
+            // cause: a running tile the gate refused never launched anywhere.
             if (m_state.isRunning(name)) {
                 logDockActivated(name, QStringLiteral("refused:no_grant"));
             } else {
@@ -723,7 +742,11 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        m_disclosure->show(QStringLiteral("Browser could not be launched"));
+        // The same two facts again at the point of use: an entry that failed to
+        // start is not the same answer as a machine with no browser at all.
+        m_disclosure->show(m_launcher.canLaunch(name)
+                ? QStringLiteral("Browser could not be launched")
+                : QStringLiteral("Browser is not installed on this system"));
     }
 
 private:
@@ -2227,6 +2250,56 @@ static bool verifyExactArtwork(const QString &dirPath, bool requireWave, QString
 // source-controlled: a caller-supplied directory can never name its own art.
 // Every one of the eight PNGs must be byte-exact and a transparent square
 // before any provider is registered. Default startup never calls this.
+// One refusal gate for every owner-icon manifest entry. The three judgements
+// are kept apart and each owns its words: absent is not unsafe, and too large
+// is decided from the bytes the bounded read returned, never from st_size.
+// st_size is metadata; a regular file whose metadata overstates its content
+// still yields readable bytes, and refusing from that metadata reported a
+// present, safe file as 'missing or unsafe' -- false about both. Both the
+// startup verifier and the provider constructor call this helper, so the
+// refusal order cannot drift between them.
+static constexpr qint64 kOwnerIconMaxBytes = 4'000'000;
+
+static bool readBoundedOwnerIcon(const QString &canonicalRoot,
+                                 const QFileInfo &asset,
+                                 const QString &relative,
+                                 const QString &noun,
+                                 QByteArray *bytes, QString *error) {
+    // A symlink is unsafe whether or not its target resolves; only a path
+    // with nothing at it is absent, and only a present path can be judged
+    // for being a non-regular file or for resolving outside the root.
+    const bool unsafe = asset.isSymLink() ||
+        (asset.exists() && (!asset.isFile() ||
+            !asset.canonicalFilePath().startsWith(
+                canonicalRoot + QLatin1Char('/'))));
+    if (unsafe) {
+        *error = noun + QStringLiteral(
+            " is unsafe (symlink, non-regular or outside the directory): ")
+            + relative;
+        return false;
+    }
+    if (!asset.exists()) {
+        *error = noun + QStringLiteral(" is absent: ") + relative;
+        return false;
+    }
+    QFile file(asset.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = noun + QStringLiteral(" is unreadable: ") + relative;
+        return false;
+    }
+    // Read one byte past the limit so the ceiling is enforced on returned
+    // bytes and an over-limit file is never handed on as a truncated prefix.
+    const QByteArray data = file.read(kOwnerIconMaxBytes + 1);
+    file.close();
+    if (data.size() > kOwnerIconMaxBytes) {
+        *error = noun + QStringLiteral(" exceeds the 4000000-byte limit: ")
+            + relative;
+        return false;
+    }
+    *bytes = data;
+    return true;
+}
+
 static const char kOwnerIconsZipSha256[] =
     "d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d";
 static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
@@ -2310,19 +2383,10 @@ static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
         checkedPaths.insert(relative);
         checkedNames.insert(name);
         const QFileInfo asset(root.filePath(relative));
-        if (!asset.exists() || !asset.isFile() || asset.isSymLink() ||
-            asset.size() > 4'000'000 ||
-            !asset.canonicalFilePath().startsWith(
-                canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon is missing, unsafe or outside the directory: ") + relative;
+        QByteArray bytes;
+        if (!readBoundedOwnerIcon(canonicalRoot, asset, relative,
+                                  QStringLiteral("owner icon"), &bytes, error))
             return false;
-        }
-        QFile file(asset.absoluteFilePath());
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("cannot read owner icon: ") + relative;
-            return false;
-        }
-        const QByteArray bytes = file.readAll();
         const QByteArray digest = QCryptographicHash::hash(
             bytes, QCryptographicHash::Sha256).toHex();
         if (digest != sha.toLatin1()) {
@@ -2436,21 +2500,13 @@ OwnerIconsPreviewProvider::OwnerIconsPreviewProvider(
         names.insert(name);
         const QString path = QDir(canonicalRoot).filePath(relative);
         const QFileInfo info(path);
-        if (!info.exists() || !info.isFile() || info.isSymLink() ||
-            info.size() > 4'000'000 ||
-            !info.canonicalFilePath().startsWith(
-                canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon file is missing or unsafe");
+        QByteArray bytes;
+        if (!readBoundedOwnerIcon(canonicalRoot, info, relative,
+                                  QStringLiteral("owner icon file"), &bytes,
+                                  error)) {
             m_images.clear();
             return;
         }
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("owner icon file is unreadable");
-            m_images.clear();
-            return;
-        }
-        const QByteArray bytes = file.readAll();
         if (QString::fromLatin1(QCryptographicHash::hash(
                 bytes, QCryptographicHash::Sha256).toHex()).toLower() !=
             digest.toLower()) {
@@ -5855,6 +5911,14 @@ int main(int argc, char *argv[]) {
                     || !dockDisclosure.message().contains(
                            QStringLiteral("Browser"))) {
                 qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: refusal not visible to user";
+                return 1;
+            }
+            // This fixture only runs where no browser program exists, so the
+            // card must state that fact. "could not be launched" or an intent
+            // rejection would read as a policy opinion about a missing app.
+            if (dockDisclosure.message() != QStringLiteral(
+                    "Browser is not installed on this system")) {
+                qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: refusal does not name the missing program";
                 return 1;
             }
             qInfo() << "BROWSER_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock status card";

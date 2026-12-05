@@ -8,8 +8,12 @@ emits a missing field, an unknown field, or a confident status for a read it
 could not complete.
 
 Nothing here reads the host's ``/proc``, ``/sys`` or ``/run``: every input is a
-fixture file under a temporary root. A machine without a built binary and
-without ``cargo`` skips the class instead of inventing output.
+fixture file under a temporary root.  The binary is resolved once by
+``tools/ci/status_probe.py``, which allows a skip only when this host has no
+cargo at all: with cargo installed, an absent or stale binary fails and names
+the build command, and on the Actions gate a missing toolchain is a defect
+rather than a host fact.  The foundation job builds it through
+``tools/ci/build_status_probe.py`` before this module runs.
 """
 import json
 import os
@@ -26,6 +30,7 @@ from canopy_features.quick_controls.status_contracts import (
     TRUSTED_SOURCES,
 )
 from canopy_features.system.quick_controls_state import STATUS_LABELS
+from tools.ci import status_probe
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded
@@ -33,7 +38,6 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "rust" / "canopy-status"
 ROW_FIELDS = frozenset({
     "domain", "status", "status_label", "observed", "detail_kind",
     "detail_value",
@@ -49,19 +53,15 @@ MAX_ROUTE_BYTES = 8192
 
 
 def _binary():
-    override = os.environ.get("CANOPY_STATUS_BIN")
-    if override:
-        return Path(override)
-    name = "canopy-status.exe" if os.name == "nt" else "canopy-status"
-    return CRATE / "target" / "debug" / name
+    """The binary this module measures, resolved once with its provenance."""
+    return PROBE.path
 
 
-# The shipped binary is the subject of this test; it is never built here, and
-# nothing is fetched. Build it first (`cargo build` in rust/canopy-status) or
-# point CANOPY_STATUS_BIN at an existing one.
+# Resolved once at import: `ok` decides whether the contract runs, and the
+# reason is the skip message when -- and only when -- this host cannot build.
+PROBE = status_probe.resolve(ROOT)
 BINARY = _binary()
-BUILD_HINT = (f"canopy-status is not built ({BINARY}); "
-              "run cargo build in rust/canopy-status")
+BUILD_HINT = PROBE.reason
 
 
 def _no_duplicates(pairs):
@@ -137,13 +137,106 @@ class _Tree:
         self._directory.cleanup()
 
 
-@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
+class StatusBinaryProvenanceTests(unittest.TestCase):
+    """The skip is a state with a reason, not the default outcome.
+
+    On the merged trunk this module reported ``OK (skipped=20)`` while cargo
+    was installed and the binary was absent, so the Python half of the wire
+    contract contributed nothing to `#1092`'s green CI.  This class fails in
+    every state except "the binary is here" and the one honest "this host has
+    no cargo", and it names the command that fixes the others.
+    """
+
+    def test_the_binary_is_evidence_not_an_absentee(self):
+        problems = status_probe.contract_problems(PROBE)
+        self.assertEqual(
+            problems, [],
+            f"the status contract did not run ({PROBE.kind}): {PROBE.reason}")
+
+
+class ProvenanceVerdictTests(unittest.TestCase):
+    """The pure verdicts, so the policy itself is falsifiable on any host."""
+
+    @staticmethod
+    def probe(kind, reason="reason"):
+        return status_probe.ProbeBinary(Path("canopy-status"), kind, reason)
+
+    def test_no_cargo_is_the_only_honest_skip(self):
+        self.assertEqual(
+            status_probe.contract_problems(self.probe(status_probe.SKIP_KIND), {}), [])
+        for kind in ("absent", "stale", "override-missing", "crate-absent"):
+            with self.subTest(kind=kind):
+                problems = status_probe.contract_problems(self.probe(kind), {})
+                self.assertEqual(problems, ["reason"])
+
+    def test_a_gate_host_without_cargo_is_a_defect(self):
+        for environ in ({"GITHUB_ACTIONS": "true"},
+                        {status_probe.ENV_REQUIRE: "1"}):
+            with self.subTest(environ=environ):
+                problems = status_probe.contract_problems(
+                    self.probe(status_probe.SKIP_KIND, "no cargo on this host"), environ)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("gate host", problems[0])
+                self.assertIn("no cargo on this host", problems[0])
+
+    def test_an_override_naming_nothing_is_a_defect(self):
+        with tempfile.TemporaryDirectory(prefix="canopy-probe-env-") as tmp:
+            missing = Path(tmp) / status_probe.binary_name()
+            resolved = status_probe.resolve(
+                ROOT, environ={status_probe.ENV_OVERRIDE: str(missing)})
+        self.assertEqual(resolved.kind, "override-missing")
+        self.assertFalse(resolved.ok)
+        self.assertEqual(len(status_probe.contract_problems(resolved, {})), 1)
+        self.assertIn(status_probe.ENV_OVERRIDE, resolved.reason)
+
+    def test_a_binary_older_than_its_sources_is_stale(self):
+        with tempfile.TemporaryDirectory(prefix="canopy-probe-stale-") as tmp:
+            root = Path(tmp)
+            crate = status_probe.crate_path(root)
+            (crate / "src").mkdir(parents=True)
+            (crate / "Cargo.toml").write_text(
+                "[package]\nname = 'canopy-status'\n", encoding="utf-8")
+            source = crate / "src" / "main.rs"
+            source.write_text("fn main() {}\n", encoding="utf-8")
+            binary = crate / "target" / "debug" / status_probe.binary_name()
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"built")
+            old = source.stat().st_mtime - 60
+            os.utime(binary, (old, old))
+            stale = status_probe.resolve(root, environ={})
+            self.assertEqual(stale.kind, "stale")
+            self.assertEqual(len(status_probe.contract_problems(stale, {})), 1)
+            self.assertIn("older than", stale.reason)
+            os.utime(binary)
+            fresh = status_probe.resolve(root, environ={})
+        self.assertEqual(fresh.kind, "debug")
+        self.assertTrue(fresh.ok)
+        self.assertEqual(status_probe.contract_problems(fresh, {}), [])
+
+
+class FoundationBuildsTheProbeTests(unittest.TestCase):
+    """The gate that reports green must contain the step that builds this."""
+
+    def test_the_foundation_gate_builds_the_binary_it_checks(self):
+        from tools import check_foundation
+
+        steps = {step.name: step for step in check_foundation.foundation_steps(ROOT)}
+        build = steps.get("status-probe-build")
+        self.assertIsNotNone(
+            build, "the foundation gate no longer builds the probe it runs")
+        self.assertIn("build_status_probe.py", " ".join(build.argv))
+        self.assertLess(
+            tuple(steps).index("status-probe-build"), tuple(steps).index("suite"),
+            "the probe must be built before the shards import the contract")
+
+
+@unittest.skipUnless(PROBE.ok, BUILD_HINT)
 class StatusProbeContractTests(unittest.TestCase):
     binary = None
 
     @classmethod
     def setUpClass(cls):
-        if not BINARY.is_file():
+        if not PROBE.ok:
             raise unittest.SkipTest(BUILD_HINT)
         cls.binary = BINARY
 

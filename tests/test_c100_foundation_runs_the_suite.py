@@ -373,6 +373,11 @@ class EndToEndTests(unittest.TestCase):
             )
         tools = self.root / "tools"
         tools.mkdir()
+        # The status-probe build is a gate step; a throwaway tree has no
+        # crate, so it gets a stub like the FOSS and asset tools (an empty
+        # script exits 0).
+        (tools / "ci").mkdir()
+        (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(

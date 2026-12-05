@@ -531,5 +531,66 @@ cannot state either has nothing to compare against.
     `bash tools/qa/capture_classic_acceptance.sh --self-check` and repair the
     dispatcher before capturing.
 
+52. **A screenshot coordinate reused for the next click opens the wrong menu.**
+    Symptom: `03-menu-second` opens the File menu or nothing, while the manifest
+    records the same `click_x`/`click_y` as `02-menu-first`. Screenshot pixels
+    are absolute for one frame; they do not survive the next one, and moving or
+    rescaling the window shifts every target. Fix (**guest only**): re-measure
+    in the state that clicks with
+    `xdotool getwindowgeometry --shell <window>` (expected `WIDTH=1200
+    HEIGHT=750`) and click the centre of the current AT-SPI rectangle, keeping
+    `"click_source": "measured"`. Equal coordinates across two states with any
+    other source are not evidence.
+53. **The pin names a file the commit does not contain.** Symptom: the manifest
+    or bundle carries `git_sha=<sha>` and
+    `git show <sha>:prototype/classic/main.cpp` answers `fatal: path ... does
+    not exist`. The pin was read in a feature worktree before it was rebased,
+    so it names a tree only that branch had. Fix (host, at the trunk):
+    `git merge-base --is-ancestor <pinned-sha>
+    origin/integration/canopy-plasma6-20261127 && echo PIN_ON_TRUNK`, then
+    `git cat-file -e <pinned-sha>:prototype/classic/main.cpp && echo
+    PIN_PATH_OK`. Either command printing nothing (exit `1`) means the pin is
+    unusable.
+54. **The Actions run is red before any job starts.** Symptom: the run opens
+    with no job and no step log within seconds; the annotation reads
+    `Invalid workflow file`, so there is no failing step to read. The YAML did
+    not parse — a conflict marker, a bad key or a tab — and GitHub never
+    created the job. Fix (host): `git grep -nE '^(<<<<<<<|=======|>>>>>>>)' --
+    .github/workflows` expected no output and exit `1` (exit `1` means no
+    marker, not failure); then `git diff --stat
+    origin/integration/canopy-plasma6-20261127 -- .github/workflows` expected
+    no output. Re-run only after the file at the named commit parses.
+55. **A document changes between two reads.** Symptom: the same path gives
+    different line counts or hashes, and a line number quoted from one read
+    points at different text. Another worktree, checkout or generator wrote the
+    path; a live working-tree file is not a stable object. Fix (host): read and
+    hash one blob — `git show <full-sha>:<path> | sha256sum` — quote line
+    numbers from `git show <full-sha>:<path> | nl -ba`, and record the digest
+    beside them. A different digest from `sha256sum <path>` means the working
+    file is not the blob you quoted.
+56. **The row stays after `dismiss` returns `false`.** Symptom: the panel shows
+    one notification, `dismiss(identity)` returns `false`, and the row remains;
+    or a report counts two where the frame shows one. `record.id` (1–64
+    characters, from the host event) and `row.identity` (64 hex, minted by the
+    panel model) are different keys. Compare and dismiss by the `identity` from
+    `panelRows`, never by `record.id`, and say which one a log line names. A row
+    with `dismiss_available: false` has no identity; that is the model refusing,
+    not a failed click.
+57. **The test is green after the feature is gone.** Symptom: the test stays
+    green when the feature is reverted, when the function returns `None`, or
+    when the fixture is empty. The assertion accepts both outcomes, asserts on
+    a mock instead of the real return, or loops over an empty fixture. Fix: add
+    the negative control — feed the violating input and assert the exact
+    refusal token — then run `python -m unittest <module> -v` on the reverted
+    tree (expected `FAILED (failures=1)`) and on the fixed tree (expected
+    `OK`). A test with no input that makes it fail is not a test.
+58. **The suite goes red when the bug is fixed.** Symptom: the fix cannot land
+    because a test now encodes the observed defect — the truncated name, the
+    duplicated row, the missing marker — as the contract. Fix: assert the
+    contract instead of the symptom (`pgrep -x "canopy-classic-"` returns the
+    pids, not zero; one notification yields one row), run it on the fixed tree
+    (expected `OK`) and on the commit before the fix (expected `FAILED`), and
+    name the guarded bug in the test docstring.
+
 See [the capture howto](evidence/ACCEPTANCE_HOWTO.md) for the original three
 failure modes and the environment-variable form of the capture settings.

@@ -44,7 +44,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 
@@ -62,6 +61,11 @@ from canopy_features.notifications.panel_model import NotificationPanelModel
 
 from tools.qa import notification_source as notify_source
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -307,15 +311,16 @@ def _compile_probe(folder: Path):
             include_args.append("-I" + str(module_dir))
     env = os.environ.copy()
     env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
-    built = subprocess.run(
+    built = run_required(
         [gpp, "-std=c++17", "-fPIC", *include_args, str(source),
          "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
          "-o", str(binary)],
-        cwd=str(folder), env=env, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, timeout=300, check=False)
+        timeout=300, cwd=str(folder), env=env,
+        encoding="utf-8", errors="replace",
+        label="the notification e2e probe compile")
     if built.returncode != 0:
         raise AssertionError("notification e2e probe compile failed:\n"
-                             + built.stdout.decode("utf-8", "replace")[-4000:])
+                             + (built.stdout + built.stderr)[-4000:])
     return binary, gpp
 
 
@@ -368,10 +373,11 @@ def _run_qml(payload, mode):
     env["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     env.pop("DISPLAY", None)
     env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
-    result = subprocess.run([binary, str(CENTRE_QML), mode, str(data)],
-                            env=env, cwd=str(folder), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=120, check=False)
-    output = result.stdout.decode("utf-8", "replace")
+    result = run_required([binary, str(CENTRE_QML), mode, str(data)],
+                          timeout=120, env=env, cwd=str(folder),
+                          encoding="utf-8", errors="replace",
+                          label="the notification e2e probe, mode " + str(mode))
+    output = result.stdout + result.stderr
     if result.returncode != 0 or "QML_ERROR" in output:
         raise AssertionError(output[-4000:])
     return _parse(output), output

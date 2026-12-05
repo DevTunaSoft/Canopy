@@ -252,6 +252,9 @@ class CliValidatorRuntimeTests(unittest.TestCase):
             cls.tmp.cleanup()
 
     def _run(self, *args):
+        # bounds: leaf harness - this child is the CLI validator harness compiled from HARNESS in
+        # this module; that source parses argv and prints ok=/help=/error= with no
+        # process-creation call, so it cannot spawn.
         return subprocess.run([self.binary, *args], capture_output=True,
                               text=True, timeout=10)
 
@@ -459,6 +462,9 @@ class CompiledBinaryCliTests(unittest.TestCase):
     def _launch(self, *args):
         env = dict(os.environ)
         env["QT_QPA_PLATFORM"] = "offscreen"
+        # bounds: leaf harness - this child is the CLI validator harness compiled from HARNESS in
+        # this module; that source parses argv and prints ok=/help=/error= with no
+        # process-creation call, so it cannot spawn.
         return subprocess.run([self.binary, *args], capture_output=True,
                               text=True, timeout=5, env=env)
 

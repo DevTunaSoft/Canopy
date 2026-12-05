@@ -49,11 +49,15 @@ import atexit
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from collections import namedtuple
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -64,6 +68,10 @@ LAUNCHER_H = CLASSIC / "SystemAppLauncher.h"
 
 QT_PREFIX_ENV = "CANOPY_SAFE_URI_QT6_PREFIX"
 MSYS_UCRT64 = Path("C:/msys64/ucrt64")
+# pkg-config answers in well under a second; 30 s is a cold-start margin.  The
+# compile is the expensive child (measured max for the whole module: 29.3 s,
+# 3 runs, loaded host, 2026-12-04); 150 s keeps ~5x headroom over the compile.
+PKG_CONFIG_TIMEOUT_SECONDS = 30
 COMPILE_TIMEOUT_SECONDS = 150
 RUN_TIMEOUT_SECONDS = 120
 
@@ -182,13 +190,17 @@ def _qt_toolchain():
                             ["-L" + (prefix / "lib").as_posix(), "-lQt6Core"],
                             [str(prefix / "bin")])
     if shutil.which("pkg-config"):
-        probe = subprocess.run(["pkg-config", "--exists", "Qt6Core"], capture_output=True)
+        probe = run_required(["pkg-config", "--exists", "Qt6Core"],
+                             PKG_CONFIG_TIMEOUT_SECONDS,
+                             label="pkg-config --exists Qt6Core")
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
         if probe.returncode == 0 and compiler:
-            cflags = subprocess.run(["pkg-config", "--cflags", "Qt6Core"],
-                                    capture_output=True, text=True).stdout.split()
-            libs = subprocess.run(["pkg-config", "--libs", "Qt6Core"],
-                                  capture_output=True, text=True).stdout.split()
+            cflags = run_required(["pkg-config", "--cflags", "Qt6Core"],
+                                  PKG_CONFIG_TIMEOUT_SECONDS,
+                                  label="pkg-config --cflags Qt6Core").stdout.split()
+            libs = run_required(["pkg-config", "--libs", "Qt6Core"],
+                                PKG_CONFIG_TIMEOUT_SECONDS,
+                                label="pkg-config --libs Qt6Core").stdout.split()
             return (compiler, cflags, libs, [])
     return None
 
@@ -217,8 +229,9 @@ def _harness():
                    + compile_args
                    + [source.as_posix(), GATE_CPP.as_posix(), "-o", exe.as_posix()]
                    + link_args)
-        built = subprocess.run(command, cwd=str(work), capture_output=True, text=True,
-                               timeout=COMPILE_TIMEOUT_SECONDS, env=env)
+        built = run_required(command, COMPILE_TIMEOUT_SECONDS,
+                             label="Qt6 SafeUriOpen harness compile",
+                             cwd=str(work), env=env)
         if built.returncode != 0 or not exe.is_file():
             raise AssertionError("SafeUriOpen harness failed to compile (rc=%s): %s"
                                  % (built.returncode, built.stderr[-1500:]))
@@ -237,8 +250,9 @@ def _decide(cases):
     payload = "".join(
         "%s\t%s\n" % (policy, uri.encode("utf-16-be", "surrogatepass").hex())
         for policy, uri in cases).encode("utf-8")
-    run = subprocess.run([str(exe)], input=payload, capture_output=True,
-                         timeout=RUN_TIMEOUT_SECONDS, env=env)
+    run = run_required([str(exe)], RUN_TIMEOUT_SECONDS,
+                       label="SafeUriOpen harness run",
+                       input=payload, env=env, text=False)
     lines = run.stdout.decode("ascii", "replace").splitlines()
     if run.returncode != 0 or len(lines) != len(cases) or any(l.startswith("ERR") for l in lines):
         raise AssertionError("harness protocol failure: rc=%s rows=%d expected=%d stderr=%r"

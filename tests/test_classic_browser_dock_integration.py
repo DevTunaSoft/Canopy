@@ -63,10 +63,13 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
     def test_fail_closed_user_visible_refusal(self):
         cpp = self.cpp
         self.assertIn("CANOPY_BROWSER_DOCK_LAUNCH_REFUSED", cpp)
-        self.assertIn('"openLauncher"', cpp)
-        self.assertIn("setProperty(\"selectionMessage\"", cpp)
-        self.assertIn('QStringLiteral("Browser could not be launched")', cpp)
         self.assertIn("CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE", cpp)
+        self.assertIn('QStringLiteral("Browser could not be launched")', cpp)
+        # One surface: the dock card, never the launcher footer.
+        body = cpp[cpp.index("class BrowserDockLaunchBridge final : public QObject"):]
+        body = body[:body.index("\n};")]
+        self.assertIn("m_disclosure->show(", body)
+        self.assertNotIn('setProperty("selectionMessage"', body)
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
         self.assertIn('objectName: "canopyLauncherStatus"', overlay)
         self.assertIn("launcher.selectionMessage", overlay)

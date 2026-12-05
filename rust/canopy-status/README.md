@@ -30,7 +30,97 @@ canopy-status --help | --version
   process environment.
 * `--self-test` builds a fixture tree in the system temp directory, probes it,
   verifies the wire invariants and removes it. It never opens `/sys` or `/proc`.
+* `--version` (and `-V`) prints exactly two `key value` lines on stdout and
+  nothing else: `canopy-status <crate version>` and
+  `wire-schema canopy.quick-controls.host-status.v2`. The installer parses
+  both lines independently and refuses any other shape.
 * Exit code `0` on success, `2` on a usage or configuration error.
+
+## Installing
+
+`tools/qa/rust_status_install.sh` is the only supported installer. It builds
+the crate and copies one binary; it is idempotent and records what it wrote.
+
+| Fact | Default |
+| --- | --- |
+| Prefix | `/usr/local` |
+| Installed binary | `/usr/local/bin/canopy-status` |
+| Ownership manifest | `/usr/local/lib/canopy-status/install-manifest` |
+
+```sh
+sudo tools/qa/rust_status_install.sh
+tools/qa/rust_status_install.sh --prefix "$HOME/.local"
+tools/qa/rust_status_install.sh --from /path/to/canopy-status --prefix /tmp/stage
+```
+
+The script runs `cargo build --release` unless `--from FILE` names an existing
+binary. Before writing anything it runs `--version` and refuses a binary that
+does not print exactly the two lines above. The manifest records `package`,
+`version`, `wire-schema`, `target` and `sha256`; the script refuses to replace
+a target that exists without a manifest, or whose `sha256` no longer matches
+the manifest, so it cannot overwrite a binary it did not write. Re-running
+with the same binary prints `unchanged:` and writes nothing.
+
+It never edits `PATH` or a shell profile. It reports whether the prefix binary
+directory is on `PATH`; when it is not, it prints the exact `export PATH=...`
+line for the operator to add and says that it did not add it.
+
+## How a caller finds the binary
+
+`canopy_features/quick_controls/rust_status_adapter.py` resolves the binary in
+this order, and only this order:
+
+1. the `binary=` argument, for tests and packagers;
+2. `CANOPY_STATUS_BIN`, an absolute path;
+3. `PATH`, by `shutil.which("canopy-status")`.
+
+The default install lands at `/usr/local/bin/canopy-status`, which is on the
+default `PATH`, so step 3 finds it with no configuration. A non-default prefix
+should be named with `CANOPY_STATUS_BIN` instead of relying on `PATH`.
+
+After locating a path the adapter checks it: not a regular file is
+`binary-absent`; not executable is `binary-not-executable`. No step falls
+through to a fabricated reading.
+
+## When the binary is absent
+
+The adapter returns `StatusUnavailable("binary-absent", "canopy-status not
+found")`; it does not raise, invent a status or serve an empty document. The
+consumer contract is fallback, not error: the #991 provider path
+(`host_status_provider.read_document`) treats every availability code as a
+fallback trigger and serves its existing v1 read with
+`source="host-status-provider"` and the code in `query`. On a tree that
+predates that path, nothing calls the adapter, so an operator sees exactly
+today's quick-controls rows — unchanged, with no error dialog.
+
+The absence check is not free: it is a `PATH` scan. Measured with the real
+adapter from #980 on the Windows development host, `CANOPY_STATUS_BIN` unset
+and `canopy-status` absent from `PATH`, over 500 iterations (host-specific;
+the cost is the adapter's `shutil.which` scan):
+
+* `load_status()` alone: median **55.0 ms**, p95 **99.1 ms**, max **637 ms**;
+* full `read_document()` (check + v1 fallback): median **46.4 ms**,
+  p95 **57.5 ms**, max **182 ms**.
+
+These numbers are quoted from #980's measurement, not estimated here. The
+committed tests measure the provider-side path with a stub adapter so CI is
+not host-dependent.
+
+## Why no packaging format
+
+There is no deb, no snap and no systemd unit, and that is a decision:
+
+* the deliverable is one dependency-free executable with no service, socket,
+  config file or state directory; a unit would have nothing to run;
+* packaging would duplicate the prefix and ownership facts in distro-specific
+  metadata, so the manifest and the package database could disagree;
+* a maintainer script is an unauditable privileged hook; this installer is the
+  whole install path and can be read in one sitting;
+* removal is the same fact in reverse: delete the manifest's `target`, then
+  the manifest. Nothing else is touched.
+
+`install.sh` plus a manifest is testable in this tree end to end; a deb or snap
+would need a build host and an uninstall test this project does not have.
 
 ## Wire schema
 
@@ -208,6 +298,10 @@ and on any confident status for a refused read.
 
 All fixtures are throwaway directories passed with `--root`/`HostPaths::rooted`;
 no test reads a real `/sys` or `/proc`.
+
+The install path, the two-line `--version` contract, the refusal rules and the
+documented absence cost are pinned from the repository root by
+`tests/test_c100_rust_status_install.py`.
 
 ## Workspace note
 

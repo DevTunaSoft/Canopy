@@ -74,7 +74,7 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
                        "--self-test-files-dock-status",
                        "--self-test-files-dock-fixture",
                        "FILES_DOCK_STATUS_FIXTURE_PASS",
-                       "FILES_DOCK_LAUNCH_FIXTURE_PASS"):
+                       "FILES_DOCK_PREVIEW_FIXTURE_PASS"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)
 

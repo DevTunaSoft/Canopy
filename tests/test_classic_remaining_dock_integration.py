@@ -81,10 +81,14 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
 
     def test_refusal_is_visible_and_never_claims_success(self):
         cpp = self.cpp
-        self.assertIn('"openLauncher"', cpp)
-        self.assertIn("setProperty(\"selectionMessage\"", cpp)
         self.assertIn("could not be launched", cpp)
         self.assertIn("CANOPY_REMAINING_DOCK_STATUS_UNAVAILABLE", cpp)
+        # Calendar and Photos answer on the dock card, naming the tile; the
+        # launcher footer is not an error surface.
+        body = cpp[cpp.index("class RemainingDockLaunchBridge final : public QObject"):]
+        body = body[:body.index("\n};")]
+        self.assertIn("m_disclosure->show(", body)
+        self.assertNotIn('setProperty("selectionMessage"', body)
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
         self.assertIn('objectName: "canopyLauncherStatus"', overlay)
         self.assertIn("launcher.selectionMessage", overlay)

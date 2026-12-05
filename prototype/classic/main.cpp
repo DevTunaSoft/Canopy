@@ -4782,8 +4782,12 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         QCoreApplication::processEvents();
-        if (!status->property("text").toString().contains(
-                    QStringLiteral("focus is unavailable"))) {
+        // The dock's own card is the one refusal surface, including an intent
+        // the host cannot honour. The launcher footer is not read here: it is
+        // not an error surface any more.
+        if (!dockDisclosure.isOpen()
+                || !dockDisclosure.message().contains(
+                       QStringLiteral("focus is unavailable"))) {
             qCritical() << "WINDOW_ACTIVATION_HOST_FIXTURE_FAIL: focus disclosed";
             return 1;
         }

@@ -66,7 +66,7 @@ MERGED_SHA256 = {
         # refusal surface for every tile and the disclosure-queue fixture. No
         # display-response, geometry, QML art or approved-dock byte changed.
         # Old pin: bbb802784b543797d7cf876cdb3491aa96f9ca15ac9ee9485a203ce50c297440
-        "f4aece0d63cd5ca167320cbc05157986a4fc1f6ba7027dd4c80065a30a4b4ff4",
+        "772493e44162bfb351fa7ffa9df2f4289ce45db3790547e5fdf494a365144a6c",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

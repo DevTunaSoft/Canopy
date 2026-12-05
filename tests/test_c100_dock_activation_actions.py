@@ -544,6 +544,19 @@ class BrowserLaunchAllowlistTests(unittest.TestCase):
             with self.subTest(desktop_id=desktop_id):
                 self.assertIn('QStringLiteral("%s")' % desktop_id, block)
 
+    def test_the_mail_entries_include_the_ubuntu_snap_id(self):
+        # Measured on the guest: /usr/share/applications has no
+        # thunderbird.desktop, and /var/lib/snapd/desktop/applications holds
+        # thunderbird_thunderbird.desktop. Without the snap id the gate says
+        # REJECT for a machine that has Mail, and the card answers a question
+        # nobody asked. The id is exact, not a search.
+        block = self.launcher[self.launcher.index('{QStringLiteral("Mail"),'):]
+        block = block[:block.index("}}")]
+        for desktop_id in ("thunderbird.desktop",
+                           "thunderbird_thunderbird.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                self.assertIn('QStringLiteral("%s")' % desktop_id, block)
+
     def test_the_allowlist_is_still_a_fixed_literal_table(self):
         # Adding exact ids does not turn the boundary into a search, a glob or
         # a shell. That is the property, not the number of entries.

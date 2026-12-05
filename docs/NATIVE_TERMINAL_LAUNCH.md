@@ -125,10 +125,11 @@ Ran 21 tests ... OK; rc=0
 ## Pin refresh after the #825 single-instance and URI gate (2026-12-02)
 
 `SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed in #825, so the
-digests quoted above are historical for this head. The current values, computed
-with sha256 over the committed file bytes at this head, are:
+digests quoted above are historical for this head. The values below were
+recomputed with sha256 over the committed file bytes, most recently after the
+Browser dock tile added the Ubuntu snap desktop ids (2026-12-05):
 
-- `SystemAppLauncher.cpp` `29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374`
+- `SystemAppLauncher.cpp` `acf8d88807102071fc834c51b2f16c32622ae2d0f4521ea9d2a410165e64515f`
 - `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`

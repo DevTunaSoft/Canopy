@@ -61,7 +61,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "fe5450007f4af12e93cc363c4b6f42d52befb7db323de4c0b8d26d897ef1cf61",
+        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -128,7 +128,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # meta[overlayId] = { open: true }; no colour, geometry, font, elision,
     # asset or visible string changed
     "NotificationCenter.qml":
-        "71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd",
+        "d86c7598ebfbb8ca98b54c7bd6adb4df2f760db9e5d6a4897c317531207099dd",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

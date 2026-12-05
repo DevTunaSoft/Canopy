@@ -54,6 +54,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # discovery with tests/ itself on the path
+    from test_c100_subprocess_bounds import run_bounded
+
 from canopy_features.system import settings_targets
 
 
@@ -162,10 +167,10 @@ def _compile_harness(directory, compiler):
     source = Path(directory) / "settings_argv_guard_harness.cpp"
     source.write_text(harness, encoding="utf-8", newline="\n")
     binary = Path(directory) / "settings_argv_guard_harness"
-    completed = subprocess.run(
+    completed = run_bounded(
         [compiler, "-std=c++17", "-Wall", "-Wextra", "-O0",
          str(source), "-o", str(binary)],
-        capture_output=True, text=True, timeout=120,
+        timeout=120, label="settings argv guard compile",
     )
     if completed.returncode != 0:
         raise AssertionError(
@@ -349,9 +354,9 @@ class CompiledGuardTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def decide(self, program, *arguments):
-        completed = subprocess.run(
+        completed = run_bounded(
             [self.binary, program, *arguments],
-            capture_output=True, text=True, timeout=10,
+            timeout=10, label="settings argv decide",
         )
         self.assertEqual(completed.returncode, 0,
                          "harness failed: " + (completed.stderr or ""))

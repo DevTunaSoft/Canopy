@@ -41,6 +41,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # discovery with tests/ itself on the path
+    from test_c100_subprocess_bounds import run_bounded
+
 from canopy_features.system import settings_targets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -207,11 +212,11 @@ class CompiledResolverTests(unittest.TestCase):
         source = Path(cls.tmp.name) / "settings_target_harness.cpp"
         source.write_text(_harness_source(), encoding="utf-8", newline="\n")
         cls.binary = Path(cls.tmp.name) / "settings_target_harness"
-        completed = subprocess.run(
+        completed = run_bounded(
             [compiler, "-std=c++17", "-O0", str(source), "-o",
              str(cls.binary)],
-            capture_output=True, text=True, timeout=120,
-            env=_toolchain_env())
+            timeout=120, env=_toolchain_env(),
+            label="settings target harness compile")
         if completed.returncode != 0:
             raise AssertionError("harness did not compile:\n"
                                  + completed.stderr)
@@ -228,8 +233,8 @@ class CompiledResolverTests(unittest.TestCase):
                 "list" if list_supplied else "nolist"]
         if reported:
             argv.extend(reported)
-        completed = subprocess.run(argv, capture_output=True, text=True,
-                                   timeout=20, env=_toolchain_env())
+        completed = run_bounded(argv, timeout=20, env=_toolchain_env(),
+                                label="settings target harness")
         self.assertEqual(completed.returncode, 0,
                          "harness failed: " + (completed.stderr or ""))
         keys = ("status", "reason", "domain", "title", "module", "argv_count",
@@ -523,8 +528,8 @@ def run_node(script: str):
         handle.write('"use strict";\nvar out;\n' + script
                      + "\nprocess.stdout.write(JSON.stringify(out));\n")
         handle.close()
-        completed = subprocess.run([NODE, handle.name], capture_output=True,
-                                   text=True, timeout=120, cwd=str(ROOT))
+        completed = run_bounded([NODE, handle.name], timeout=120,
+                                 cwd=str(ROOT), label="settings publish")
     finally:
         Path(handle.name).unlink(missing_ok=True)
     if completed.returncode != 0:

@@ -47,6 +47,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # discovery with tests/ itself on the path
+    from test_c100_subprocess_bounds import run_bounded
+
 from canopy_features.quick_controls import launcher_capability as capability
 from canopy_features.system import app_launcher
 
@@ -181,9 +186,8 @@ def run_panels(cases):
         try:
             handle.write(script)
             handle.close()
-            completed = subprocess.run([NODE, handle.name],
-                                       capture_output=True, text=True,
-                                       timeout=120, cwd=str(ROOT))
+            completed = run_bounded([NODE, handle.name], timeout=120,
+                                    cwd=str(ROOT), label="settings wiring")
         finally:
             Path(handle.name).unlink(missing_ok=True)
         if completed.returncode != 0:

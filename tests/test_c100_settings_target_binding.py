@@ -38,6 +38,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # discovery with tests/ itself on the path
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN_QML = CLASSIC / "Main.qml"
@@ -150,8 +155,8 @@ def run_node(script: str, key: str):
         handle.write('"use strict";\nvar out;\n' + script
                      + "\nprocess.stdout.write(JSON.stringify(out));\n")
         handle.close()
-        completed = subprocess.run([NODE, handle.name], capture_output=True,
-                                   text=True, timeout=120, cwd=str(ROOT))
+        completed = run_bounded([NODE, handle.name], timeout=120,
+                                 cwd=str(ROOT), label="settings one path")
     finally:
         Path(handle.name).unlink(missing_ok=True)
     if completed.returncode != 0:

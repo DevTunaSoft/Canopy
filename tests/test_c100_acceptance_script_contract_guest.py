@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.load_safety import run_guarded
+
 from tests.acceptance_script_contract_support import (
     BASH,
     ExitContractAssertions,
@@ -12,11 +14,6 @@ from tests.acceptance_script_contract_support import (
     _helper_cmd_names,
     _write_tool,
 )
-
-try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.test_c100_subprocess_bounds import run_required
-except ImportError:  # pragma: no cover - only the direct-script path
-    from test_c100_subprocess_bounds import run_required
 
 
 class GuestDispatchTests(ExitContractAssertions, unittest.TestCase):
@@ -42,8 +39,7 @@ class GuestDispatchTests(ExitContractAssertions, unittest.TestCase):
     def _run(self, *args, extra_env=None):
         env = dict(self.env)
         env.update(extra_env or {})
-        return run_required([BASH, self.helper.as_posix(), *args], 30, env=env,
-            label="bash guest-helper.sh " + " ".join(str(a) for a in args))
+        return run_guarded([BASH, self.helper, *args], env=env)
 
     def test_helper_defines_and_calls_a_dispatcher(self):
         text = _guest_helper_text()
@@ -123,8 +119,8 @@ class MeasurementAndSelfCheckTests(ExitContractAssertions, unittest.TestCase):
         cls.env = {key: value for key, value in os.environ.items()
                    if not key.startswith("CANOPY_")}
         cls.env["HOME"] = cls._tmp.name
-        cls.result = run_required([BASH, SCRIPT.as_posix(), "--self-check"], 120,
-            env=cls.env, label="bash acceptance_run.sh --self-check")
+        cls.result = run_guarded(
+            [BASH, SCRIPT, "--self-check"], env=cls.env)
 
     @classmethod
     def tearDownClass(cls):
@@ -138,8 +134,8 @@ class MeasurementAndSelfCheckTests(ExitContractAssertions, unittest.TestCase):
             env = {key: value for key, value in os.environ.items()
                    if not key.startswith("CANOPY_")}
             env["HOME"] = tmp
-            result = run_required([BASH, SCRIPT.as_posix(), "--help"], 30, env=env,
-                label="bash acceptance_run.sh --help")
+            result = run_guarded(
+                [BASH, SCRIPT, "--help"], env=env)
         self.assert_succeeded(result)
         self.assertIn("--self-check", result.stdout)
         self.assertIn("stub window", result.stdout)
@@ -186,8 +182,8 @@ class MeasurementAndSelfCheckTests(ExitContractAssertions, unittest.TestCase):
                    if not key.startswith("CANOPY_")}
             env["HOME"] = tmp
             env["PATH"] = str(sandbox) + os.pathsep + os.environ.get("PATH", "")
-            result = run_required([BASH, SCRIPT.as_posix(), "--self-check"], 120, env=env,
-                label="bash acceptance_run.sh --self-check")
+            result = run_guarded(
+                [BASH, SCRIPT, "--self-check"], env=env)
             self.assert_succeeded(result)
             self.assertFalse(marker.exists(),
                              "self-check called ssh or VBoxManage")

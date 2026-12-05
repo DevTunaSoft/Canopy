@@ -6,7 +6,7 @@ mod common;
 use std::process::Command;
 
 use canopy_status::SCHEMA;
-use common::{battery, default_route, Fixture};
+use common::{battery, default_route, Fixture, Mixer};
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_canopy-status"))
@@ -92,5 +92,84 @@ fn cli_root_env_var_is_honoured() {
 fn cli_rejects_an_unknown_argument() {
     let output = binary().arg("--nonsense").output().expect("run status");
     assert!(!output.status.success());
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn cli_help_lists_the_probe_subcommand() {
+    let output = binary().arg("--help").output().expect("run --help");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("probe"));
+    assert!(text.contains("StatusSnapshot"));
+}
+
+#[test]
+fn cli_probe_emits_the_contract_document() {
+    let fixture = Fixture::new("cli-probe");
+    fixture.file("proc/net/route", &default_route("eth0"));
+    fixture.file("proc/asound/cards", common::CARDS);
+    battery(&fixture, "BAT0", "42\n", "Discharging\n");
+
+    let output = binary()
+        .arg("probe")
+        .arg("--root")
+        .arg(fixture.path(""))
+        .output()
+        .expect("run probe");
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.starts_with("{\"domains\":{\"audio\":"));
+    assert!(text.contains("\"source\":\"host-status-file\""));
+    assert!(text.contains("\"status\":\"connected\""));
+    assert!(text.contains("\"status\":\"discharging\""));
+    assert_eq!(text.lines().count(), 1, "probe emits one document");
+}
+
+#[test]
+fn cli_probe_names_a_refusal_on_stderr_and_still_exits_zero() {
+    let fixture = Fixture::new("cli-probe-refused");
+    // No route table, no card list, no power supply: three named refusals.
+    // The mixer fixture is empty, so the probe cannot touch this host.
+    let mixer = Mixer::absent("cli-refused");
+    let output = binary()
+        .arg("probe")
+        .arg("--root")
+        .arg(fixture.path(""))
+        .arg("--mixer-fixture")
+        .arg(mixer.root())
+        .output()
+        .expect("run probe");
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"status\":\"unknown\""));
+    assert!(!stdout.contains("\"status\":\"disconnected\""));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for domain in ["audio", "network", "power"] {
+        assert!(
+            stderr.contains(&format!("probe {domain} refused=file-absent")),
+            "stderr is missing the {domain} refusal: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn cli_probe_refuses_human_output() {
+    let output = binary()
+        .arg("probe")
+        .arg("--human")
+        .output()
+        .expect("run probe");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--human"));
+}
+
+#[test]
+fn cli_probe_rejects_an_unknown_argument() {
+    let output = binary()
+        .arg("probe")
+        .arg("--nonsense")
+        .output()
+        .expect("run probe");
     assert_eq!(output.status.code(), Some(2));
 }

@@ -305,14 +305,17 @@ class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
 
     def test_the_panel_declares_no_status_property_at_this_tip(self):
         self.assertFalse(panel_declares_host_status(),
-                         "SettingsPanel now declares hostStatus: main.cpp must "
-                         "inject it with the same lifecycle as overlayPriority "
-                         "(initial property + rebind on viewChanged) and this "
-                         "ledger must gain a driver for each of the four "
-                         "sentences")
-        self.assertFalse(panel_has_status_sentence(),
-                         "the panel now renders a host-state sentence; the four "
-                         "settings states can no longer be called unreachable")
+                         "SettingsPanel must not declare a status property "
+                         "that main.cpp never injects")
+        # The Power row is the one status sentence this panel renders, and it
+        # reads the probe the host already registers on the root context
+        # rather than a per-panel property. That guard is what makes the
+        # sentence reachable without new host wiring.
+        self.assertTrue(panel_has_status_sentence(),
+                        "the Power row names a host state through "
+                        "powerRowSentence(), so powerStatusLabel() must exist")
+        self.assertIn('typeof canopyHostStatus === "undefined"', PANEL,
+                      "the Power row must fail closed when the probe is absent")
 
     def test_the_host_injects_no_property_the_panel_does_not_declare(self):
         if panel_declares_host_status():

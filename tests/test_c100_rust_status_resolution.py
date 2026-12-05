@@ -31,6 +31,7 @@ import unittest
 from unittest import mock
 
 from canopy_features.quick_controls import rust_status_adapter as adapter
+from tests.fixture_files_support import cargo_executable as _cargo
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -43,17 +44,6 @@ CRATE = ROOT / "rust" / "canopy-status"
 BASH = shutil.which("bash")
 BIN_NAME = "canopy-status.exe" if os.name == "nt" else "canopy-status"
 MANIFEST_REL = Path("lib") / "canopy-status" / "install-manifest"
-
-
-def _cargo():
-    exe = "cargo.exe" if os.name == "nt" else "cargo"
-    found = shutil.which("cargo")
-    if found:
-        return found
-    fallback = Path.home() / ".cargo" / "bin" / exe
-    if fallback.is_file():
-        return str(fallback)
-    return None
 
 
 CARGO = _cargo()

@@ -20,6 +20,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.qt_toolchain_support import qt_toolchain as _toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 QML = ROOT / "prototype" / "classic" / "LauncherOverlay.qml"
@@ -183,39 +184,6 @@ QML_MARKERS = (
 
 def _read(path):
     return path.read_text(encoding="utf-8")
-
-
-def _toolchain():
-    """Return (g++, qmake6 or None, include dir, lib dir) or None if absent."""
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe", "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"), "C:/msys64/ucrt64/bin/qmake6.exe",
-                          "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if qmake:
-        def query(flag):
-            # bounds: leaf qmake - qmake6 -query prints the variables baked into the Qt build and
-            # exits; it builds no target and starts no compiler, so it cannot spawn.
-            result = subprocess.run([qmake, "-query", flag], stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=30, check=False)
-            return result.stdout.decode("utf-8", "replace").strip()
-        includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    else:
-        base = Path(gpp).resolve().parent.parent
-        includes, libs = str(base / "include" / "qt6"), str(base / "lib")
-    if not includes or not libs or not Path(includes).is_dir() or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
 
 
 class LauncherSearchSourceTests(unittest.TestCase):

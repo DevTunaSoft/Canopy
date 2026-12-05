@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.load_safety import run_guarded
+
 from tests.acceptance_script_contract_support import (
     BASH,
     EXIT_CODE_MAX,
@@ -37,18 +39,12 @@ from tests.acceptance_script_contract_support import (
     signal_exit_code,
 )
 
-try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.test_c100_subprocess_bounds import run_required
-except ImportError:  # pragma: no cover - only the direct-script path
-    from test_c100_subprocess_bounds import run_required
-
 
 class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
     def test_bash_syntax_is_valid(self):
         if BASH is None:
             self.skipTest("bash is not available")
-        result = run_required([BASH, "-n", SCRIPT.as_posix()], 30,
-            label="bash -n acceptance_run.sh")
+        result = run_guarded([BASH, "-n", SCRIPT])
         self.assert_succeeded(result)
 
     def test_each_required_setting_has_flag_and_environment_variable(self):
@@ -324,9 +320,7 @@ class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
         return path
 
     def _run(self, *argv):
-        return run_required([BASH, *argv], 120,
-            label="bash acceptance_run.sh " + " ".join(argv),
-            env=self._env())
+        return run_guarded([BASH, *argv], env=self._env())
 
     def test_a_genuine_success_is_exit_zero(self):
         result = self._run(SCRIPT.as_posix(), "--help")
@@ -360,13 +354,15 @@ class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=self._env())
         try:
+            # READY is the signal that the probe reached its sleep; the kill is
+            # the signal that ends it. No duration is waited for.
             self.assertEqual(proc.stdout.readline().strip(), b"READY")
             proc.kill()
-            code = proc.wait(timeout=60)
+            code = proc.wait()
         finally:
             if proc.poll() is None:
                 proc.kill()
-                proc.wait(timeout=60)
+                proc.wait()
             proc.stdout.close()
             proc.stderr.close()
         self.assertEqual(code, -signal.SIGKILL)
@@ -393,8 +389,8 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
             for flag, _env, value in REQUIRED:
                 if flag != omitted_flag:
                     argv += [flag, value]
-            result = run_required(argv, 30, env=env,
-                label="bash acceptance_run.sh (missing flag)")
+            result = run_guarded(
+                argv, env=env)
             self.assert_refused(result)
             self.assertIn("missing", result.stderr.lower())
             self.assertIn(omitted_flag, result.stderr)
@@ -406,8 +402,7 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
             self.skipTest("bash is not available")
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("CANOPY_")}
-        result = run_required([BASH, SCRIPT.as_posix(), "--help"], 30, env=env,
-            label="bash acceptance_run.sh --help")
+        result = run_guarded([BASH, SCRIPT, "--help"], env=env)
         self.assert_succeeded(result)
         self.assertIn("--ssh-host", result.stdout)
         self.assertIn("--verify", result.stdout)

@@ -11,10 +11,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
-import time
 import unittest
+
+from tests.load_safety import run_guarded
 
 from canopy_features.launcher.desktop_entry_parser import DesktopEntry
 from canopy_features.launcher.launcher_catalog_ingest import (
@@ -22,11 +22,11 @@ from canopy_features.launcher.launcher_catalog_ingest import (
     MAX_TITLE_CHARS,
     compose_launcher_catalog,
 )
+from functools import partial
 
-try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.test_c100_subprocess_bounds import run_required
-except ImportError:  # pragma: no cover - only the direct-script path
-    from test_c100_subprocess_bounds import run_required
+from tests.qt_toolchain_support import qt_toolchain
+
+_toolchain = partial(qt_toolchain, require_qmake=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
@@ -104,39 +104,6 @@ def encode_snapshot(result):
     lines = ["%s\t%s\n" % (app_id, title)
              for app_id, title in result.to_pairs()]
     return "".join(lines).encode("utf-8")
-
-
-def _toolchain():
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if not qmake or not Path(qmake).is_file():
-        return None
-
-    def query(flag):
-        # bounds: leaf qmake - qmake6 -query prints the variables baked into the Qt build and
-        # exits; it builds no target and starts no compiler, so it cannot spawn.
-        done = subprocess.run([qmake, "-query", flag], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=30, check=False)
-        return done.stdout.decode("utf-8", "replace").strip()
-
-    includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    if not includes or not libs or not Path(includes).is_dir() or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
 
 
 class RuntimeCatalogSourceTests(unittest.TestCase):
@@ -250,32 +217,23 @@ class RuntimeCatalogCompiledTests(unittest.TestCase):
                 + compile_env.get("PATH", ""))
 
             def compile_once():
-                built = run_required(command, 180, cwd=str(work), env=compile_env,
-                                     text=False,
-                                     label="g++ compiled launcher catalogue probe")
-                # One stream, as the merged capture this replaced had: the
-                # "no diagnostics" retry below reads stderr, not just stdout.
-                built.stdout = (built.stdout or b"") + (built.stderr or b"")
-                return built
+                # The child's exit is the signal. The probe is silent while it
+                # compiles, so the only bound is the silence hang guard: a slow
+                # host that is still working is allowed to finish, and a
+                # compiler that is wedged is killed after ten silent minutes.
+                built = run_guarded(command, cwd=work, env=compile_env)
+                return built, built.stdout + built.stderr
 
-            built = compile_once()
-            if built.returncode != 0 and not built.stdout.strip():
-                time.sleep(2)
-                built = compile_once()
+            built, built_output = compile_once()
             if built.returncode != 0:
                 self.fail("compiled catalogue probe failed:\n"
-                          + built.stdout.decode("utf-8", "replace")[-4000:])
+                          + built_output[-4000:])
             env = compile_env.copy()
             env["PATH"] = "C:/msys64/ucrt64/bin" + os.pathsep + env.get("PATH", "")
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.pop("DISPLAY", None)
-            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
-            # this module; that source has no QProcess, std::system or popen, and the
-            # test drives one pure computation, so it cannot spawn.
-            run = subprocess.run([str(binary), str(fixture), str(hostile)], env=env,
-                                 cwd=str(work), stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, timeout=60, check=False)
-            output = run.stdout.decode("utf-8", "replace")
+            run = run_guarded([binary, fixture, hostile], cwd=work, env=env)
+            output = run.stdout + run.stderr
             self.assertEqual(run.returncode, 0, output[-4000:])
             self.assertIn("CATALOG_ALL_PASS", output)
             self.assertIn("CATALOG_RUNTIME_ALL_PASS", output)

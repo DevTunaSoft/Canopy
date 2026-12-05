@@ -10,19 +10,12 @@ from types import MappingProxyType
 from canopy_features.reliability import startup_checkpoints as cp
 from canopy_features.windows import wayland_portal_capabilities as portal
 from canopy_features.windows import window_state_capabilities as wsc
+from tests.snapshot_support import plain as _plain
 
 
 def _m():
     from canopy_features.windows import boot_backend_snapshot as module
     return module
-
-
-def _plain(v):
-    if isinstance(v, MappingProxyType):
-        return {k: _plain(x) for k, x in v.items()}
-    if isinstance(v, tuple):
-        return tuple(_plain(x) for x in v)
-    return v
 
 
 def _enc(r):

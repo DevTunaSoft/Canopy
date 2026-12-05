@@ -407,6 +407,61 @@ class SerialConfirmationTests(GateCase):
         self.assertNotIn("SHARD_ONLY", output)
 
 
+class SerialConfirmationRerunTests(unittest.TestCase):
+    """``confirm_serially`` asks the reference run, and reads its verdict, not its progress.
+
+    The previous implementation matched ``(id)`` anywhere in ``unittest -v``
+    output -- which is where it prints *every* test it touches, passing or
+    failing.  Every id that merely executed was therefore returned as
+    "confirmed failing", so a failure that only happens under sharding was
+    reported as a product failure and the suite went red for a reason no part
+    of the product had.  These cases call the real function against a throwaway
+    tree, because the gate-level tests stubbed its answer and could not see it.
+    """
+
+    PROBE = """import unittest
+
+
+class GreenTests(unittest.TestCase):
+    def test_passes(self):
+        self.assertTrue(True)
+
+
+class RedTests(unittest.TestCase):
+    def test_fails(self):
+        self.fail("deliberate")
+"""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="canopy-confirm-"))
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "probe_confirmation.py").write_text(self.PROBE, encoding="utf-8")
+
+    def test_a_test_that_passes_without_shards_is_excused(self):
+        still, text = cf.confirm_serially(
+            self.root, ["probe_confirmation.GreenTests.test_passes"], timeout=120)
+        self.assertEqual(still, set(), text)
+
+    def test_a_test_that_fails_without_shards_keeps_its_failure(self):
+        still, text = cf.confirm_serially(
+            self.root, ["probe_confirmation.RedTests.test_fails"], timeout=120)
+        self.assertEqual(still, {"probe_confirmation.RedTests.test_fails"}, text)
+
+    def test_a_rerun_that_cannot_import_confirms_nothing(self):
+        still, text = cf.confirm_serially(
+            self.root, ["no_such_module.NoTests.test_none"], timeout=120)
+        self.assertEqual(still, {"no_such_module.NoTests.test_none"}, text)
+
+    def test_the_ids_resolve_from_the_tests_directory(self):
+        # Discovery starts at tests/, so ids have no package prefix. Asking for
+        # one from the repository root used to be a ModuleNotFoundError, which
+        # looked exactly like a reproduced failure.
+        _, text = cf.confirm_serially(
+            self.root, ["probe_confirmation.GreenTests.test_passes"], timeout=120)
+        self.assertNotIn("ModuleNotFoundError", text)
+        self.assertIn("Ran 1 test", text)
+
+
 class LoadSensitiveTests(GateCase):
     """A load-dependent outcome is neither a pass nor a product failure."""
 

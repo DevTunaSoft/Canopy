@@ -21,9 +21,9 @@ test records that explicitly instead of simulating a pass.
 
 The QML probe loads the real ``NotificationCenter.qml`` offscreen and injects
 the rows that the *real* Python panel model produced for a given record. The
-``render()`` object itself is a stand-in because the compiled shell injects no
-panel model at all (measured by ``test_compiled_shell_injects_no_panel_model``);
-that missing injection is one of the findings, not a convenience.
+compiled shell now registers its panel model on the engine root context and
+binds it as ``panelModel:`` in ``Main.qml``; the probe still injects a JS
+stand-in so it can control the rendered view for the measurement.
 
 Headless vs guest
 -----------------
@@ -72,9 +72,9 @@ HOST_SOURCE = "host-events"
 HOST_TOPIC = "app.catalog.changed"
 
 # Fields the centre's model actually carries, and which of them are drawn.
-MODEL_FIELDS = ("identity", "app", "summary", "body", "topic",
+MODEL_FIELDS = ("identity", "app", "summary", "body", "topic", "arrival",
                 "dismiss_available", "reason")
-DRAWN_FIELDS = ("app", "summary", "body")
+DRAWN_FIELDS = ("app", "summary", "body", "arrival")
 
 
 def _temp_store():
@@ -517,7 +517,8 @@ class TranslationRowTests(unittest.TestCase):
                                         category=category)
         call = self.server.last_call()
         self.assertEqual(call.id, identifier)
-        return translate_notify(*call.translate_args(), assigned_id=call.id)
+        return translate_notify(*call.translate_args(), assigned_id=call.id,
+                                arrival=call.arrival_epoch)
 
     def test_notify_becomes_exactly_one_row_with_the_sent_fields(self):
         row = self._row()
@@ -536,41 +537,46 @@ class TranslationRowTests(unittest.TestCase):
         self.assertEqual(drawn.topic, "im")
         self.assertTrue(drawn.dismiss_available)
 
-    def test_the_row_carries_no_arrival_time_field(self):
+    def test_the_row_carries_the_arrival_time_from_the_message(self):
         row = self._row()
-        # The model's whole field set, asserted rather than assumed.
+        # The whole record field set, asserted rather than assumed.
         self.assertEqual(
-            set(row.as_dict()), {"id", "title", "body", "source", "topic"})
-        self.assertFalse(any("time" in name or "stamp" in name
-                             for name in row.as_dict()))
-        self.assertFalse(any("time" in name or "stamp" in name
-                             for name in MODEL_FIELDS))
-        # The service knows when it arrived; the row has no such field.
+            set(row.as_dict()),
+            {"id", "title", "body", "source", "topic", "app", "arrival"})
+        # The service knows when it arrived; that same value is carried.
         call = self.server.last_call()
         self.assertGreater(call.arrival_epoch, 0)
-        self.assertFalse(hasattr(row, "timestamp"))
+        self.assertEqual(row.arrival, call.arrival_epoch)
+        self.assertIsInstance(row.arrival, int)
+        # The producer identity is fixed; the application name is separate.
+        self.assertEqual(row.source, HOST_SOURCE)
+        self.assertEqual(row.app, "Slack")
 
-    def test_translated_row_cannot_enter_the_trusted_host_snapshot(self):
+    def test_translated_row_enters_the_trusted_host_snapshot(self):
         row = self._row()
-        with self.assertRaises(SnapshotProducerError) as caught:
-            compose([row.as_dict()])
-        self.assertIn("topic", str(caught.exception))
+        snapshot = compose([row.as_dict()])
+        self.assertEqual(len(snapshot.records), 1)
+        record = snapshot.records[0].as_dict()
+        # The producer field is the fixed identity, never the sender.
+        self.assertEqual(record["source"], HOST_SOURCE)
+        self.assertEqual(record["app"], "Slack")
+        self.assertEqual(record["topic"], "im")
+        self.assertEqual(record["arrival"], row.arrival)
 
-    def test_forcing_host_events_source_erases_the_real_app_name(self):
-        # To pass the snapshot/QML record gate a row must claim
-        # source="host-events" and one of four host topics. The panel model
-        # maps record.source -> drawn app, so the sender's name is replaced.
-        forced = {"id": "1", "title": "Deploy finished",
-                  "body": "build 42 is live", "source": HOST_SOURCE,
-                  "topic": HOST_TOPIC}
+    def test_app_name_survives_without_forcing_the_producer(self):
+        # The row no longer has to claim source="host-events" to enter the
+        # snapshot: it *is* the producer identity, and the sender is `app`.
+        row = self._row()
         folder, store = _temp_store()
         try:
-            view = _model(store).render([forced])
+            view = _model(store).render([row])
         finally:
             folder.cleanup()
         self.assertEqual(len(view.rows), 1)
-        self.assertEqual(view.rows[0].app, HOST_SOURCE)
-        self.assertNotEqual(view.rows[0].app, "Slack")
+        self.assertEqual(view.rows[0].app, "Slack")
+        self.assertNotEqual(view.rows[0].app, HOST_SOURCE)
+        self.assertEqual(view.rows[0].topic, "im")
+        self.assertEqual(view.rows[0].arrival, row.arrival)
 
     def test_two_identical_notifications_are_two_rows(self):
         first = self._row(summary="Same text", body="Same body")
@@ -596,6 +602,7 @@ class TranslationRowTests(unittest.TestCase):
         self.assertEqual(identifier, int(first.id))
         replacement = translate_notify(*call.translate_args(),
                                        assigned_id=call.id,
+                                       arrival=call.arrival_epoch,
                                        known_id=lambda value: value == int(first.id))
         self.assertEqual(replacement.identity, first.identity)
         self.assertEqual(replacement.body, "step 2")
@@ -646,7 +653,8 @@ class DismissalTests(unittest.TestCase):
                                         urgency=URGENCY_NORMAL,
                                         category="im", replaces_id=replaces_id)
         call = self.server.last_call()
-        return translate_notify(*call.translate_args(), assigned_id=call.id)
+        return translate_notify(*call.translate_args(), assigned_id=call.id,
+                                arrival=call.arrival_epoch)
 
     def test_close_notification_dismissal_removes_the_row_and_count(self):
         row = self._row()
@@ -780,26 +788,34 @@ class QmlRowTests(unittest.TestCase):
         self.assertIn("Deploy finished", values["AFTER_ROW_TEXTS"])
         self.assertIn("build 42 is live", values["AFTER_ROW_TEXTS"])
 
-    def test_qml_rejects_the_dbus_translated_record(self):
-        # Exactly what translate_notify produces: source=app, topic=category.
+    def test_qml_accepts_the_dbus_translated_record_and_draws_one_row(self):
+        # Exactly what translate_notify produces: source=host-events (the
+        # producer), app=Slack (the sender), topic=im (the category).
         record = {"id": "1", "title": "Deploy finished",
-                  "body": "build 42 is live", "source": "Slack", "topic": "im"}
+                  "body": "build 42 is live", "source": HOST_SOURCE,
+                  "topic": "im", "app": "Slack", "arrival": 1_764_880_000}
         folder, store = _temp_store()
         try:
             view = _model(store).render([record])
         finally:
             folder.cleanup()
+        self.assertEqual(len(view.rows), 1)
         payload = {"records": [record],
                    "rows": [view.rows[0].as_dict()],
                    "identity": view.rows[0].identity}
         values, output = _run_qml(payload, "dbus-record")
-        # The visible-path break: the centre rejects the record set and draws
-        # nothing, even though the model produced a perfectly good row.
-        self.assertEqual(values["AFTER_REASON"],
-                         "invalid-host-notification-source", output[-2000:])
-        self.assertEqual(values["AFTER_ITEM_COUNT"], "0")
-        self.assertEqual(values["AFTER_LIST_COUNT"], "0")
-        self.assertEqual(values["AFTER_STATE"], "empty")
+        # The visible path works: the centre accepts the record set and draws
+        # the sender, not the producer identity.
+        self.assertEqual(values["AFTER_REASON"], "ok", output[-2000:])
+        self.assertEqual(values["AFTER_ITEM_COUNT"], "1")
+        self.assertEqual(values["AFTER_LIST_COUNT"], "1")
+        self.assertEqual(values["AFTER_ROW_VISIBLE"], "1")
+        self.assertIn("Slack", values["AFTER_ROW_TEXTS"])
+        self.assertNotIn("host-events", values["AFTER_ROW_TEXTS"])
+        self.assertIn("Deploy finished", values["AFTER_ROW_TEXTS"])
+        # The arrival time is drawn as a person reads it, beside the sender.
+        self.assertRegex(values["AFTER_ROW_TEXTS"],
+                         r"Slack · \d{1,2}:\d{2}")
 
     def test_qml_without_a_panel_model_draws_nothing(self):
         payload = self._host_payload()
@@ -814,22 +830,25 @@ class QmlRowTests(unittest.TestCase):
         self.assertEqual(values["DISMISSED_ITEM_COUNT"], "0")
         self.assertEqual(values["DISMISSED_LIST_COUNT"], "0")
 
-    def test_centre_delegate_draws_no_arrival_time(self):
+    def test_centre_delegate_draws_the_arrival_time(self):
         qml = CENTRE_QML.read_text(encoding="utf-8")
         delegate = _element_block(qml, "canopyNotificationRow")
         for drawn in ("modelData.app", "modelData.summary", "modelData.body"):
             self.assertIn(drawn, delegate)
-        for forbidden in ("modelData.timestamp", "modelData.time",
-                          "modelData.arrival", "modelData.date"):
-            self.assertNotIn(forbidden, delegate)
+        # The arrival time is a real delegate binding, formatted with the
+        # tree's existing Qt.formatTime pattern.
+        self.assertIn("modelData.arrival", delegate)
+        self.assertIn("Qt.formatTime(", delegate)
+        self.assertIn('"h:mm AP"', delegate)
 
-    def test_compiled_shell_injects_no_panel_model(self):
+    def test_compiled_shell_injects_the_panel_model(self):
         qml = MAIN_QML.read_text(encoding="utf-8")
         start = qml.index("NotificationCenter {")
         block = qml[start:]
         block = block[:block.index("\n    }")]
         self.assertIn("controller:", block)
-        self.assertNotIn("panelModel:", block)
+        self.assertIn("panelModel:", block)
+        self.assertIn("canopyNotificationPanelModel", block)
 
 
 # ---------------------------------------------------------------------------

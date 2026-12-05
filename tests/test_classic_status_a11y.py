@@ -116,6 +116,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # from this projection), and LayoutFreezeTests still pins every layout
     # literal. The projection covers the new rings, so their bytes are pinned.
     # Old pin: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+    # Pin refreshed by tools/qa/pin_refresh.py: the merged NotificationCentre
+    # carries both #1144's keyboard contract (row and dismiss tab stops, focus
+    # rings, handoff events) and ADR-0007's deleted unemitted declarations, so
+    # neither side's recorded projection describes the merged bytes
     "NotificationCenter.qml":
         # Old pin (pre-ADR-0007): a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
         # Refreshed for a non-visual deletion (ADR-0007): the never emitted
@@ -126,7 +130,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # the ADR-0007 deletion and #1144's keyboard contract together, so
         # neither side's digest describes these bytes; the refresh commit that
         # follows this merge records the old and the new value.
-        "2ec5d643f6e8b2652734adbec7cabb1b1b03c05214de3410e03bd20a60900bb2",
+        "a704ab3a783603520848b849afdcfb8da28b819c613fc7d7616900bbc5328c2f",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

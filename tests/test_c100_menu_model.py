@@ -786,7 +786,12 @@ class OrderingStabilityTests(unittest.TestCase):
 
     def test_index_order_is_stable_across_calls(self):
         menu = Menu("Edit", [Action("A", "Ctrl+A"), Action("B", "Ctrl+B")])
-        self.assertEqual(menu.accelerators().keys(), menu.accelerators().keys())
+        # Oracle: declaration order, as a literal.  dict_keys compare
+        # order-insensitively, so the old self-comparison also could not see
+        # a reordered index.
+        self.assertEqual(menu.accelerators().keys(), ("ctrl+a", "ctrl+b"))
+        self.assertEqual([item.label for _, item in menu.accelerators().items()],
+                         ["A", "B"])
 
 
 if __name__ == "__main__":

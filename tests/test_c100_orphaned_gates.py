@@ -178,14 +178,29 @@ class RepairTests(unittest.TestCase):
 
 
 class FoundationStageTests(unittest.TestCase):
-    """The added stage runs under foundation, and fails when a gate fails."""
+    """The registry is a step list, and a bad entry fails rather than skips."""
 
     def test_foundation_runs_every_wired_gate_green(self):
-        self.assertEqual(check_foundation.run_gates(), [])
+        with tempfile.TemporaryDirectory() as directory:
+            log_dir = Path(directory)
+            for step in check_foundation.gate_steps(ROOT):
+                result = check_foundation.run_step(step, cwd=ROOT, log_dir=log_dir)
+                self.assertEqual(result.returncode, 0,
+                                 "%s: %s" % (step.name, result.output[-800:]))
 
     def test_foundation_registry_covers_every_wired_gate(self):
         self.assertEqual(unregistered(check_foundation.GATES), [])
         self.assertEqual(len(check_foundation.GATES), len(WIRED))
+
+    def test_foundation_steps_include_one_step_per_gate(self):
+        steps = check_foundation.foundation_steps(ROOT)
+        named = {step.name: step for step in steps}
+        for label, script, arguments in check_foundation.GATES:
+            step = named.get("gate: " + label)
+            self.assertIsNotNone(step, label)
+            self.assertEqual(step.kind, "cli")
+            self.assertEqual(Path(step.argv[1]), ROOT / script)
+            self.assertEqual(tuple(step.argv[2:]), tuple(arguments))
 
     def test_foundation_runner_reports_a_failing_gate(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -193,19 +208,21 @@ class FoundationStageTests(unittest.TestCase):
             (root / "tools").mkdir()
             gate = root / "tools/failing_gate.py"
             gate.write_text("raise SystemExit(3)\n", encoding="utf-8")
-            errors = check_foundation.run_gates(
-                root, (("failing", "tools/failing_gate.py", ()),))
-        self.assertEqual(len(errors), 1, errors)
-        self.assertIn("exited 3", errors[0])
+            step = check_foundation.Step(
+                "gate: failing", (sys.executable, str(gate)))
+            result = check_foundation.run_step(step, cwd=root)
+        self.assertEqual(result.returncode, 3, result.output)
 
     def test_foundation_runner_reports_a_removed_gate_script(self):
         # Negative control for deletion: a registry entry whose script is gone
-        # must fail the stage instead of being skipped silently.
+        # must fail the step instead of being skipped silently.
         with tempfile.TemporaryDirectory() as directory:
-            errors = check_foundation.run_gates(
-                Path(directory), (("gone", "tools/gone_gate.py", ()),))
-        self.assertEqual(len(errors), 1, errors)
-        self.assertIn("is missing", errors[0])
+            root = Path(directory)
+            step = check_foundation.Step(
+                "gate: gone", (sys.executable, str(root / "tools/gone_gate.py")))
+            result = check_foundation.run_step(step, cwd=root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("gone_gate.py", result.output)
 
     def test_registry_negative_control_detects_a_removed_gate(self):
         trimmed = tuple(entry for entry in check_foundation.GATES

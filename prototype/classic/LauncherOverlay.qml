@@ -140,6 +140,34 @@ FocusScope {
                 { title: "Terminal" }, { title: "Trash" }
               ]
     }
+    // Bundled icon names. The resource bundle ships exactly these six SVGs
+    // under assets/icons/ (prototype/classic/CMakeLists.txt), and the
+    // catalogue is not closed: with the system-apps bridge it holds whatever
+    // desktop entries the host installed ("System Settings", "Startup Disk
+    // Creator", ...). A URL built from a title alone therefore asks qrc for a
+    // file that was never bundled, and Qt draws a blank tile with a "Cannot
+    // open" warning. Only a name in this list may become a qrc URL; every
+    // other title renders without artwork, which is what a failed load drew
+    // anyway, minus the failed load. tests/test_c100_qrc_asset_references.py
+    // gates this list against the bundle, and every reference built from it.
+    readonly property var bundledIconNames: [
+        "browser", "files", "photos", "settings", "terminal", "trash"
+    ]
+    // Titles that deliberately reuse a bundled glyph. "System Settings" is
+    // the same surface as the dock's Settings tile, so it shows the already
+    // approved settings.svg instead of a second, unapproved mark. No artwork
+    // is invented here: every value must also appear in bundledIconNames.
+    readonly property var bundledIconAliases: ({
+        "system settings": "settings"
+    })
+    function bundledIconUrl(title) {
+        var key = String(title).toLowerCase()
+        if (bundledIconAliases[key] !== undefined)
+            key = bundledIconAliases[key]
+        if (bundledIconNames.indexOf(key) < 0)
+            return ""
+        return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"
+    }
     readonly property var filteredApps: {
         if (queryState === "browse") return applications.slice()
         if (queryState !== "search") return []
@@ -669,8 +697,8 @@ FocusScope {
                                         ? (launcher.framingReviewMode
                                            ? "image://canopy-launcher-review/"
                                            : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
-                                        : "qrc:/Canopy/Classic/assets/icons/"
-                                          + appButton.modelData.title.toLowerCase() + ".svg"
+                                        : launcher.bundledIconUrl(
+                                              appButton.modelData.title)
                                 sourceSize: Qt.size(192, 192)
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: false

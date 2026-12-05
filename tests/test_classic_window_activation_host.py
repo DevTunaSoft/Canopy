@@ -24,9 +24,12 @@ ADAPTER = CLASSIC / "WindowActivationIndicators.qml"
 
 # PR #573 state component, byte-resynced for the ND-037 compiled wiring at
 # integration tip 7535c0e9 (test-only pin sync; no visual source edit).
+# Resynced again for the dock focus-actuation seam: WindowActivationState gains
+# one decision-only accessor (liveWindowFor) and no behaviour change to any
+# existing method.
 # Digests are over LF-normalized whole-file bytes.
-PR573_HEADER_SHA = "082ae9933f60bfeb43b784e29c437cbb0ff2d6616709f34c60f7484bb79bf2eb"
-PR573_SOURCE_SHA = "834fd09e6308ab819ae1c4e041ada7962543dab644a2d0068b7cf9004b21e0a9"
+PR573_HEADER_SHA = "4941ca1d16ef1d29a2daf0beffe284d235e864af397eff88e3f309b58c4fbaf1"
+PR573_SOURCE_SHA = "4a57ecfeaba115c3b874cfc7bb59fdfbe65622295af442a3c7ca5640c4304336"
 
 
 class ClassicWindowActivationHostTests(unittest.TestCase):
@@ -112,7 +115,9 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
                 "is running; focus is unavailable",
                 "activation ignored: launcher disabled",
                 "could not be launched",
-                "showActivationStatus(m_status, activationRefusal(",
+                # The refusal text is still composed by the shared helper, but
+                # it is now shown on the dock's one status card.
+                "m_disclosure->show(activationRefusal(m_state, name, intent))",
                 "state.applySnapshot(QVariantMap());  // clear every indicator"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)

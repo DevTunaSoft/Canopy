@@ -77,9 +77,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # LayoutFreezeTests still pins every geometry and colour literal.
     # Old pins: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
     # (before the buffer), 5d3182102884092c96e138e86c98c850fa2d13d3337f1ed7110
-    # 256badf4b1251 (the split alone, before the buffer's empty-state text).
+    # 256badf4b1251 (the split alone, before the buffer's empty-state text),
+    # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
+    # two PRs merely merged, before the shape-preserving projection).
     "NotificationCenter.qml":
-        "4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a",
+        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

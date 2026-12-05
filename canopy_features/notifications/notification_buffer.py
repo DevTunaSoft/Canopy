@@ -21,12 +21,28 @@ Design rules
 * **The buffer holds records the gate already admitted, and nothing else.**
   Every batch is validated through the *same* whole-input gate the snapshot
   producer uses (:func:`~canopy_features.notifications.host_snapshot_producer.compose`):
-  exact key set, the four ``host-events`` topics, ``source == "host-events"``,
-  bounded id/title/body bytes, no duplicate ids, no control characters. A batch
+  either of the gate's two exact record shapes (the five-key host-event
+  projection, or the seven-key notification projection that adds ``app`` and
+  ``arrival``), the fixed ``source == "host-events"`` producer identity, bounded
+  id/title/body/app/topic bytes, no duplicate ids, no control characters, and an
+  in-range epoch-second ``arrival`` when the record is a notification. A batch
   that fails is refused in full and nothing from it is buffered, so a rejected
-  record cannot be shown later by any path through this module. The buffer
-  never re-implements the gate and never accepts a second, weaker contract;
-  what it stores is the gate's own frozen ``_Record``, not the caller's object.
+  record cannot be shown later by any path through this module. The buffer never
+  re-implements the gate and never accepts a second, weaker contract; what it
+  stores is the gate's own frozen ``_Record``, not the caller's object.
+
+* **Two clocks, and they are not interchangeable.** ``arrival`` is the epoch
+  second the transport received the notification, and it is display data: the
+  buffer carries it through untouched, so a row that arrived at 09:00 still says
+  09:00 when the centre is opened at 17:00. The age horizon is enforced against
+  this module's own injected ``clock()`` stamp taken at ``capture()``, which is
+  monotonic. That split is deliberate: ``arrival`` is bounded display data the
+  host supplies and could be hours old or slightly ahead, and comparing it to a
+  monotonic ``now`` would be a category error (epoch seconds against a
+  monotonic counter), while comparing it to wall time would let an old
+  timestamp evict a fresh row and a future one keep it forever. The horizon
+  answers "how long has this process been holding this claim on attention", so
+  it is measured from capture.
 
 * **Bounded twice, oldest first.** :data:`MAX_BUFFERED` (200) caps the count and
   :data:`MAX_AGE_SECONDS` (24 h) caps the age, and both are enforced on capture
@@ -70,6 +86,7 @@ from canopy_features.notifications.host_snapshot_producer import (
     compose,
 )
 from canopy_features.notifications.panel_model import (
+    MAX_ROWS,
     NotificationPanelModel,
     _snapshot_rows,
     panel_identity,
@@ -98,6 +115,14 @@ __all__ = [
 # ``tests/test_c100_notification_closed_buffer.py`` (``MemoryTests``).
 MAX_BUFFERED = 200
 
+# The badge is the panel model's rendered rows, so the buffer must never be able
+# to hold a row the panel cannot draw: that would be a count with no row behind
+# it. This is an import-time invariant rather than a test-only claim, so the two
+# bounds cannot drift apart in a later change to either module.
+if MAX_BUFFERED != MAX_ROWS:  # pragma: no cover - a broken-build guard
+    raise RuntimeError(
+        "buffer bound must equal the panel model's draw bound")
+
 # Nothing older than this is kept. A day is the horizon on which a notification
 # still has a claim on attention; yesterday's "build finished" is noise, and
 # without an age bound a quiet machine would keep rows for weeks.
@@ -119,6 +144,9 @@ class BufferedNotice:
 
     ``record`` is the gate's own frozen record; ``sequence`` is the arrival
     order (strictly increasing, so equal timestamps still evict oldest-first).
+    ``arrived_at`` is this buffer's monotonic capture stamp, never the record's
+    ``arrival`` epoch: the horizon is measured from capture (see the module
+    docstring), while ``arrival`` rides inside ``record`` untouched for display.
     """
 
     identity: str
@@ -286,7 +314,14 @@ class NotificationBuffer:
         return float(now)
 
     def _expire(self, now):
-        """Drop every notice older than the age bound, oldest first."""
+        """Drop every notice older than the age bound, oldest first.
+
+        The comparison is capture stamp against capture stamp, both from this
+        buffer's clock. The record's own ``arrival`` epoch is never consulted:
+        it is display data, on a different time base, and a host that reports
+        an old (or future) arrival must not be able to evict or immortalise a
+        row this process has just admitted.
+        """
         dropped = 0
         while self._order:
             notice = self._by_identity[self._order[0]]

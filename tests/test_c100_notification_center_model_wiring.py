@@ -363,8 +363,15 @@ class ModelContractTests(unittest.TestCase):
         reload_body = function_body(QML, "function reload() {\n")
         keys = set(re.findall(r"^\s{16}([a-z_]+): record\.",
                               reload_body, re.MULTILINE))
-        self.assertEqual(keys, {"id", "title", "body", "source", "topic",
-                                "app", "arrival"})
+        # The five fields every record shape carries. The sender and the
+        # arrival belong to the seven-key notification projection only, and are
+        # added in the same function when the record carries them: handing a
+        # five-key host-event record `app: undefined` would give the arrival
+        # gate a seventh key it refuses, and it refuses the whole batch.
+        self.assertEqual(keys, {"id", "title", "body", "source", "topic"})
+        self.assertIn("projected.app = record.app", reload_body)
+        self.assertIn("projected.arrival = record.arrival", reload_body)
+        self.assertIn('typeof record.app !== "undefined"', reload_body)
         view = viewed(FakeStore(), row("a"))
         self.assertEqual(view.rows[0].summary, "Catalogue changed")
         self.assertEqual(view.rows[0].app, HOST_EVENT_SOURCE)

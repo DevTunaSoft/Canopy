@@ -277,8 +277,14 @@ class QmlRecordContractTests(unittest.TestCase):
 
     def test_reload_hands_app_and_arrival_to_the_model(self):
         body = balanced_body(CENTRE, "function reload() {")
-        self.assertIn("app: record.app", body)
-        self.assertIn("arrival: record.arrival", body)
+        # Strengthened by the composition with #1119's buffer: the projection
+        # copies the sender and the arrival ONLY when the record carries them.
+        # The buffer's gate is the same `compose()` as the snapshot producer,
+        # and `app: undefined` would be a seventh key the gate refuses - which
+        # would refuse every five-key host-event row, and its whole batch.
+        self.assertIn("projected.app = record.app", body)
+        self.assertIn("projected.arrival = record.arrival", body)
+        self.assertIn('typeof record.app !== "undefined"', body)
         self.assertIn("panelModel.render(accepted)", body)
 
     def test_delegate_draws_the_sender_and_the_arrival(self):

@@ -32,12 +32,16 @@ import QtQuick.Layouts
 // never hidden.
 //
 // ARRIVAL IS NOT A DISPLAY EVENT. The model injected as `panelModel` is the
-// bounded buffer (canopy_features.notifications.notification_buffer): it keeps
-// what the arrival gate admitted while this centre was closed, so opening
-// later shows what happened. `captureArrivals()` is the entry point the shell
-// calls from the arrival path; it never sets `opened` or claims focus, and
-// `visible: opened` is the only thing that puts a row on screen. Rows are
-// therefore current before the panel is looked at, and the badge counts them.
+// row authority and MAY buffer: the product model is
+// canopy_features.notifications.notification_buffer.BufferedNotificationPanelModel,
+// which keeps what the arrival gate admitted while this centre was closed, so
+// opening later shows what happened. `captureArrivals()` is the entry point the
+// shell calls from the arrival path; it never sets `opened` or claims focus,
+// and `visible: opened` is the only thing that puts a row on screen. It renders
+// as it captures, so the badge is current before the panel is looked at. This
+// file makes no claim that every injected model retains anything: the compiled
+// preview registers a read-only bridge that holds no rows, and the centre
+// reports exactly the rows that model rendered - no more and no fewer.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -342,15 +346,23 @@ FocusScope {
                 return clearPanel()
             }
             seenIds[record.id] = true
-            accepted.push({
+            var projected = {
                 id: record.id,
                 title: record.title,
                 body: record.body,
                 source: record.source,
-                topic: record.topic,
-                app: record.app,
-                arrival: record.arrival
-            })
+                topic: record.topic
+            }
+            // A host-event record keeps its exact five-key shape. Copying the
+            // sender and the arrival unconditionally would hand the arrival
+            // gate `app: undefined` - an undefined value is still a key - and a
+            // seven-key record whose `app` is not text refuses the WHOLE batch.
+            // A notification record carries both, so it is projected with both.
+            if (typeof record.app !== "undefined") {
+                projected.app = record.app
+                projected.arrival = record.arrival
+            }
+            accepted.push(projected)
         }
         var view = null
         try {

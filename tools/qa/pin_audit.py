@@ -16,11 +16,25 @@ Modes
     check    print every pin; exit 1 when any pin is stale
     explain  print each pin kind's computation in one line
 
+Gaps
+    A pin can be recorded by the tree and *not* recomputed here: a digest of
+    an artifact that is not committed, or one whose source path the constant
+    does not name.  Those pins are rostered in
+    ``tests/test_c100_pin_audit_live.py`` (``GAP``), and this tool reads that
+    roster instead of keeping a second copy of it, so the census and the
+    report cannot disagree.  Every rostered pin is printed below the pin
+    sections, grouped by ``how``, with its reason and a count per group.  A
+    gap whose ``how`` is ``unverified`` is listed with the warning that a
+    change to it would not be caught automatically; an ``unverified`` gap
+    with an empty reason is an error, because "not checked" without a reason
+    is indistinguishable from an oversight.
+
 Exit codes
     0  audit completed (stale pins are only a failure in ``check`` mode)
     1  ``check`` mode found at least one stale pin
-    2  fail closed: a source file or pin table was missing/unreadable, or a
-       pin table in an audited module is not recognised
+    2  fail closed: a source file or pin table was missing/unreadable, a
+       pin table in an audited module is not recognised, the gap roster
+       could not be read, or a gap is classified without a reason
 
 Usage:
     python tools/qa/pin_audit.py [report|check|explain] [--root PATH]
@@ -36,7 +50,7 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator, Mapping, Sequence, cast
 
@@ -60,11 +74,35 @@ PIN_NAME = re.compile(r"(?:^|_)(?:SHA256|SHA1|PROTECTED_FILES)$")
 # automatically: the constant name carries no path and the pinned file is only
 # named by a neighbouring constant or comment.  They are listed explicitly so
 # the omission is visible instead of silent.
+#
+# This tuple is *not* the roster.  The roster is ``GAP`` in
+# ``tests/test_c100_pin_audit_live.py``, which is the only place a gap can be
+# declared; this tuple marks which roster entries are also named here by hand.
+# Anything added here must exist in the roster, and the report reads the
+# roster so a gap cannot be invisible to it.
 NOT_AUDITED: tuple[tuple[str, str], ...] = (
     ("tools/check_wallpaper.py", "APPROVED_SHA256"),
     ("tests/test_classic_five_icon_runtime_mode.py",
      "PROVIDER_SHA256_AT_A3714EF"),
     ("tests/test_wallpaper_selection.py", "MANIFEST_WALLPAPER_SHA256"),
+)
+
+# The census that freezes every pin the tree carries.  The tool reads its
+# ``GAP`` roster rather than keeping a second copy: two copies is exactly how
+# a gap ends up counted in one place and invisible in the other.
+ROSTER_MODULE = "tests/test_c100_pin_audit_live.py"
+
+MANIFEST_MODULE = "prototype/classic/assets/approved/manifest.json"
+MANIFEST_TABLE = "manifest.json"
+
+# Report order, so consecutive runs diff cleanly.  ``unverified`` is last and
+# always present when it has members, because it is the group a reviewer must
+# read.
+GAP_HOW_ORDER = ("git-blob", "sha256", "text-sha256", "unverified")
+
+UNVERIFIED_MEANING = (
+    "The pin is relied on but not recomputed by this audit, so a change to "
+    "it would not be caught automatically."
 )
 
 
@@ -176,6 +214,58 @@ class Pin:
     extra: Mapping[str, object] | None = None
 
 
+@dataclass(frozen=True)
+class Gap:
+    """A pin the tree records that this audit does not recompute.
+
+    Read from ``GAP`` in ``tests/test_c100_pin_audit_live.py``; never declared
+    here, so the census stays the only roster.
+    """
+
+    module: str
+    table: str
+    entry: str
+    how: str            # "unverified" or "<projection>:<path>"
+    reason: str = ""
+    declared: bool = False  # also named in NOT_AUDITED
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return (self.module, self.table, self.entry)
+
+    @property
+    def how_kind(self) -> str:
+        """The ``how`` vocabulary word, without its projection target."""
+
+        return self.how.partition(":")[0] or "unverified"
+
+    @property
+    def target(self) -> str:
+        return self.how.partition(":")[2]
+
+    @property
+    def name(self) -> str:
+        if self.entry:
+            return "%s:%s[%s]" % (self.module, self.table, self.entry)
+        return "%s:%s" % (self.module, self.table)
+
+    @property
+    def explanation(self) -> str:
+        """Why the audit does not recompute this pin.
+
+        A projected gap carries its evidence in ``how`` and needs no prose; an
+        unverified gap has no evidence at all, so its reason is required and
+        validated by :func:`load_gaps`.
+        """
+
+        if self.reason.strip():
+            return self.reason.strip()
+        if self.how_kind == "unverified":
+            return ""
+        return ("recomputed by the census from %s; this audit does not "
+                "recompute it" % self.target)
+
+
 @dataclass
 class AuditReport:
     root: Path
@@ -183,6 +273,9 @@ class AuditReport:
     errors: list[str]
     head: str
     branch: str
+    gaps: list[Gap] = field(default_factory=list)
+    gap_errors: list[str] = field(default_factory=list)
+    gap_source: str | None = None
 
     @property
     def stale(self) -> list[Pin]:
@@ -196,8 +289,27 @@ class AuditReport:
     def matched(self) -> list[Pin]:
         return [pin for pin in self.pins if pin.status == MATCH]
 
+    @property
+    def unverified_gaps(self) -> list[Gap]:
+        return [gap for gap in self.gaps if gap.how_kind == "unverified"]
+
+    @property
+    def declared_gaps(self) -> list[Gap]:
+        return [gap for gap in self.gaps if gap.declared]
+
+    @property
+    def gaps_by_kind(self) -> dict[str, list[Gap]]:
+        """Gaps grouped by ``how``, in a stable, reviewer-facing order."""
+
+        grouped: dict[str, list[Gap]] = {}
+        for gap in sorted(self.gaps, key=lambda item: item.key):
+            grouped.setdefault(gap.how_kind, []).append(gap)
+        order = [kind for kind in GAP_HOW_ORDER if kind in grouped]
+        order.extend(sorted(kind for kind in grouped if kind not in order))
+        return {kind: grouped[kind] for kind in order}
+
     def exit_code(self, mode: str) -> int:
-        if self.errors or self.missing:
+        if self.errors or self.missing or self.gap_errors:
             return EXIT_ERROR
         if mode == "check" and self.stale:
             return EXIT_STALE
@@ -254,10 +366,15 @@ def _import_module(path: Path) -> object:
     if spec is None or spec.loader is None:
         raise PinAuditError("cannot load pin module: " + str(path))
     module = importlib.util.module_from_spec(spec)
+    # Register before executing: ``dataclasses`` (used by the census module)
+    # resolves ``cls.__module__`` through ``sys.modules`` and would fail with
+    # a bare ``module_from_spec``.
+    sys.modules[name] = module
     try:
         with _no_bytecode(), _repo_on_path(path.parents[1]):
             spec.loader.exec_module(module)
     except (ImportError, OSError, SyntaxError, ValueError) as error:
+        sys.modules.pop(name, None)
         raise PinAuditError(
             "cannot import %s: %s: %s"
             % (path.name, type(error).__name__, error)) from error
@@ -449,6 +566,110 @@ def _check_unrecognised_tables(root: Path) -> None:
 def _require_file(path: Path, relative: str) -> None:
     if not path.is_file():
         raise PinAuditError("pinned source file missing: " + relative)
+
+
+# --------------------------------------------------------------------------
+# The gap roster
+# --------------------------------------------------------------------------
+
+def _roster_cross_check(module: object, gaps: Sequence[Gap]) -> list[str]:
+    """Hold the census's own ``UNVERIFIED`` set to the roster's ``how``.
+
+    The census states the same fact twice: once as a set of keys, once as the
+    ``how`` of each ``Gap``.  If the two disagree, one of them is lying about
+    which pins are unchecked, and the report would repeat the lie.
+    """
+
+    declared = getattr(module, "UNVERIFIED", None)
+    if not isinstance(declared, (set, frozenset)):
+        return []
+    expected = {gap.key for gap in gaps if gap.how_kind == "unverified"}
+    actual = {tuple(key) for key in declared}
+    if expected == actual:
+        return []
+    return ["gap roster disagreement: %s.UNVERIFIED names %d pin(s) but %d "
+            "gap(s) are classified unverified (missing %s, extra %s)"
+            % (ROSTER_MODULE, len(actual), len(expected),
+               sorted(expected - actual), sorted(actual - expected))]
+
+
+def load_gaps(root: Path) -> tuple[list[Gap], list[str], str | None]:
+    """Read the census's ``GAP`` roster and validate every entry.
+
+    Returns ``(gaps, errors, source)``.  ``source`` is None only when the tree
+    has no census at all (a fixture tree); a census that exists and cannot be
+    read is an error, because the audit must never report zero gaps for a tree
+    that declares some.
+    """
+
+    path = Path(root) / ROSTER_MODULE
+    if not path.is_file():
+        return [], [], None
+    module = _import_module(path)
+    roster = getattr(module, "GAP", None)
+    if not isinstance(roster, Mapping) or not roster:
+        raise PinAuditError(
+            "gap roster GAP in %s is not a non-empty mapping" % ROSTER_MODULE)
+    gaps: list[Gap] = []
+    errors: list[str] = []
+    for raw_key in sorted(roster):
+        entry = roster[raw_key]
+        fields = tuple(getattr(entry, name, None)
+                       for name in ("module", "table", "entry", "how"))
+        if not all(isinstance(value, str) for value in fields):
+            errors.append(
+                "gap %r in %s does not carry module/table/entry/how strings"
+                % (raw_key, ROSTER_MODULE))
+            continue
+        module_name, table, name, how = cast(
+            tuple[str, str, str, str], fields)
+        reason = getattr(entry, "reason", "")
+        if not isinstance(reason, str):
+            reason = ""
+        gap = Gap(module_name, table, name, how, reason,
+                  bool(getattr(entry, "declared", False)))
+        if gap.key != tuple(raw_key):
+            errors.append(
+                "gap %s is keyed %r in %s; its key and its fields disagree"
+                % (gap.name, tuple(raw_key), ROSTER_MODULE))
+        if not gap.module.strip() or not gap.table.strip():
+            errors.append("%s: gap has an empty module or table" % gap.name)
+        elif not gap.how.strip():
+            errors.append(
+                "%s: gap has no 'how' classification, so nothing says how the "
+                "pin is checked" % gap.name)
+        elif gap.how_kind != "unverified" and not gap.target.strip():
+            errors.append(
+                "%s: gap how %r names no source, so the pin is unverified "
+                "without saying so" % (gap.name, gap.how))
+        elif gap.how_kind == "unverified" and not gap.reason.strip():
+            errors.append(
+                "%s: unverified gap has an empty reason; say why the audit "
+                "cannot recompute it" % gap.name)
+        gaps.append(gap)
+    errors.extend(_roster_cross_check(module, gaps))
+    return gaps, errors, ROSTER_MODULE
+
+
+def _inventory_key(pin: Pin) -> tuple[str, str, str]:
+    """A pin's key, with the manifest's display table name normalised."""
+
+    table = MANIFEST_TABLE if pin.module == MANIFEST_MODULE else pin.table
+    return (pin.module, table, pin.entry)
+
+
+def _reconcile_gaps(gaps: Sequence[Gap], gap_errors: Sequence[str],
+                    pins: Sequence[Pin]) -> list[str]:
+    """A rostered pin must not also be a pin this audit recomputes."""
+
+    audited = {_inventory_key(pin) for pin in pins}
+    errors = list(gap_errors)
+    for gap in gaps:
+        if gap.key in audited:
+            errors.append(
+                "%s: rostered as a gap but the audit recomputes it; the "
+                "roster and the audit disagree about this pin" % gap.name)
+    return errors
 
 
 # --------------------------------------------------------------------------
@@ -1008,8 +1229,19 @@ def audit(root: Path = ROOT,
             errors.append("%s: %s" % (kind.table, error))
     if not discovered and not pins:
         errors.append("no pins could be discovered")
+    gaps: list[Gap] = []
+    gap_errors: list[str] = []
+    gap_source: str | None = None
+    try:
+        gaps, gap_errors, gap_source = load_gaps(root)
+    except PinAuditError as error:
+        gap_errors = ["gap roster %s: %s" % (ROSTER_MODULE, error)]
+        if (root / ROSTER_MODULE).is_file():
+            gap_source = ROSTER_MODULE
+    gap_errors = _reconcile_gaps(gaps, gap_errors, pins)
     return AuditReport(root=root, pins=pins, errors=errors, head=head,
-                       branch=branch)
+                       branch=branch, gaps=gaps, gap_errors=gap_errors,
+                       gap_source=gap_source)
 
 
 def _refresh_line(pin: Pin) -> str:
@@ -1027,6 +1259,50 @@ def _refresh_line(pin: Pin) -> str:
             KINDS[3].scope)
     return '%s %s[%r] = %r' % (pin.module, pin.table, pin.entry,
                                pin.candidate)
+
+
+def _render_gaps(report: AuditReport) -> list[str]:
+    lines: list[str] = []
+    if report.gap_errors:
+        lines.append(
+            "Inventory: %d pin(s) - %d recomputed by this audit; the gap "
+            "roster is invalid, so the not-recomputed count cannot be trusted"
+            % (len(report.pins), len(report.pins)))
+    elif report.gap_source is None:
+        lines.append(
+            "Inventory: %d pin(s) - all recomputed by this audit; %s is not "
+            "present in this tree, so no pin is declared as a gap"
+            % (len(report.pins), ROSTER_MODULE))
+    else:
+        grouped = report.gaps_by_kind
+        tally = ", ".join("%d %s" % (len(group), kind)
+                          for kind, group in grouped.items()) or "none"
+        lines.append(
+            "Inventory: %d pin(s) - %d recomputed by this audit, %d not "
+            "recomputed (%s)"
+            % (len(report.pins) + len(report.gaps), len(report.pins),
+               len(report.gaps), tally))
+        lines.append("  gap roster: " + report.gap_source)
+        lines.append("  declared in NOT_AUDITED: %d"
+                     % len(report.declared_gaps))
+    if report.gap_errors:
+        lines.append("")
+        lines.append("FAIL CLOSED - the gap roster is not valid:")
+        lines.extend("  ERROR " + error for error in report.gap_errors)
+    for kind, group in report.gaps_by_kind.items():
+        lines.append("")
+        if kind == "unverified":
+            lines.append("[unverified] %d gap(s). %s"
+                         % (len(group), UNVERIFIED_MEANING))
+        else:
+            lines.append("[%s] %d gap(s) - the audit does not recompute these"
+                         % (kind, len(group)))
+        for gap in group:
+            lines.append("  " + gap.name)
+            lines.append("    reason: " + gap.explanation)
+            if gap.declared:
+                lines.append("    declared: %s:%s" % (gap.module, gap.table))
+    return lines
 
 
 def render(report: AuditReport) -> str:
@@ -1080,10 +1356,7 @@ def render(report: AuditReport) -> str:
         for pin in report.missing:
             lines.append("  %s %s" % (pin.module, pin.file))
     lines.append("")
-    lines.append("Not audited automatically (scalar digest constants carry "
-                 "no path binding):")
-    for module, constant in NOT_AUDITED:
-        lines.append("  %s:%s" % (module, constant))
+    lines.extend(_render_gaps(report))
     return "\n".join(lines)
 
 

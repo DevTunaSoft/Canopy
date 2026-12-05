@@ -139,13 +139,10 @@ class ClassicErrorFeedbackConsistencyTests(unittest.TestCase):
                 body = class_body(HOST, declaration)
                 self.assertIn("m_disclosure->show(", body)
                 self.assertNotIn('setProperty("selectionMessage"', body)
-                if '"openLauncher"' in body:
-                    # Browser keeps the catalogue as its *target* when no
-                    # browser exists; an error surface would come after the
-                    # refusal token, and that is what must not happen.
-                    self.assertIn("CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK", body)
-                    self.assertLess(body.index('"openLauncher"'),
-                                    body.index("refused:"))
+                # No bridge may open a different surface instead of telling
+                # the user what happened. The Browser catalogue fallback was
+                # removed once refusals gained the dock card.
+                self.assertNotIn('"openLauncher"', body)
         for marker in ('" is not connected in this preview"',
                        '" could not be launched"'):
             with self.subTest(launcher=marker):

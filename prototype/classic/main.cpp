@@ -512,10 +512,9 @@ class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                            DockDisclosure *disclosure, QObject *catalogue = nullptr,
-                            QObject *parent = nullptr)
+                            DockDisclosure *disclosure, QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_disclosure(disclosure), m_catalogue(catalogue) {}
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -523,16 +522,11 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_REJECTED: unknown action";
             return;
         }
-        // No allowlisted browser on this machine: the in-window application
-        // catalogue is the target that does exist. It is the same overlay the
-        // menu bar opens, so the click still leads somewhere real.
-        if (!m_launcher.canLaunch(name) && m_catalogue
-                && QMetaObject::invokeMethod(m_catalogue, "openLauncher",
-                                             Qt::DirectConnection)) {
-            qInfo() << "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK";
-            logDockActivated(name, QStringLiteral("preview"));
-            return;
-        }
+        // No allowlisted browser: say so on the dock card. This used to fall
+        // back to the in-window application catalogue, because a refusal had no
+        // surface and a tile that did nothing was the worst outcome. Refusals
+        // have a surface now, so opening a different destination would be a
+        // bait-and-switch: the tile says Browser and must mean Browser.
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
@@ -562,7 +556,6 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     DockDisclosure *m_disclosure;
-    QObject *m_catalogue;
 };
 
 // Workstream A third app: the Mail dock tile uses the SAME validated
@@ -4636,12 +4629,9 @@ int main(int argc, char *argv[]) {
         // refusal surface moves to the dock card.
         auto *browserLaunchTile = findDockTile(window->contentItem(),
                                                 QStringLiteral("Browser"));
-        auto *browserCatalogue = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         if (browserLaunchTile) {
             auto *browserBridge = new BrowserDockLaunchBridge(
-                systemLauncher, activationState,
-                &dockDisclosure, browserCatalogue, &app);
+                systemLauncher, activationState, &dockDisclosure, &app);
             QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),
                              browserBridge, SLOT(activate(QString)));
             qInfo() << "CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED";

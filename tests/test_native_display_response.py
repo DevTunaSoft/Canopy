@@ -71,7 +71,12 @@ MERGED_SHA256 = {
         # desktop's own window and may already be visible when the fixture
         # starts. No display-response, geometry, QML art or dock byte changed.
         # Old pin: 772493e44162bfb351fa7ffa9df2f4289ce45db3790547e5fdf494a365144a6c
-        "e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470",
+        # Then e48c2bae, for the Files toggle fixture. Now the Browser catalogue
+        # fallback is gone: a missing browser is a refusal on the dock card, not
+        # a substituted destination, because refusals gained a surface. No
+        # display-response, geometry, QML art or dock byte changed.
+        # Old pin: e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470
+        "dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

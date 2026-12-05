@@ -290,12 +290,16 @@ class PerTileActionSourceTests(unittest.TestCase):
         for forbidden in ("launch(", "openLauncher", "QProcess"):
             self.assertNotIn(forbidden, body)
 
-    def test_browser_tile_action_is_launch_then_catalogue(self):
+    def test_browser_tile_launches_or_refuses_where_the_user_can_see_it(self):
         body = self._bridge("class BrowserDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Browser"))', body)
-        self.assertIn("m_catalogue", body)
-        self.assertIn("CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK", body)
         self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        # A missing browser is a refusal with a surface, not a substituted
+        # destination. The catalogue fallback existed because a silent refusal
+        # was the only alternative; the dock card removed that reason.
+        self.assertIn("m_disclosure->show(", body)
+        self.assertNotIn("openLauncher", body)
+        self.assertNotIn("CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK", body)
 
     def test_mail_tile_action_is_the_gio_launch(self):
         body = self._bridge("class MailDockLaunchBridge final : public QObject")

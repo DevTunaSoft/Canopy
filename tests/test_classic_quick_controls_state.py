@@ -273,8 +273,12 @@ class QmlOverlayContractTests(unittest.TestCase):
         self.assertIn("Unavailable — no host control interface", QML)
         self.assertIn("Unavailable — privileged host changes are not performed",
                       QML)
-        self.assertIn("signal controlRequested(string domain, string action)", QML)
-        self.assertIn("signal settingsLaunchFailed(string domain)", QML)
+        # control_request and settings_launch_failure were declared here with
+        # no consumer (#1069). Each failure site already writes its bounded
+        # selectionMessage, so ADR-0007 deletes the declarations rather than
+        # leaving a promise nothing receives.
+        self.assertNotIn("signal controlRequested", QML)
+        self.assertNotIn("signal settingsLaunchFailed", QML)
 
     def test_settings_use_existing_host_bridge_only(self):
         self.assertIn('typeof canopySystemLaunchEnabled !== "undefined"', QML)

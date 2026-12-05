@@ -18,15 +18,7 @@ from canopy_features.reliability import event_delivery_loss as delivery
 from canopy_features.reliability import startup_checkpoints as checkpoints
 from canopy_features.reliability import host_reliability_snapshot as snapshot
 from canopy_features.windows import switcher_state as switcher
-
-
-def _plain(value):
-    """Recursively turn MappingProxyType views into plain dicts for JSON."""
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
+from tests.snapshot_support import plain as _plain
 
 
 def _clean_startup():

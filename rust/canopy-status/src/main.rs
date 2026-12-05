@@ -1,16 +1,17 @@
 //! `canopy-status`: one bounded status document, or a fixture self-test.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use canopy_status::{probe, Environment, HostPaths};
+use canopy_status::{probe, Environment, HostPaths, MixerClient};
 
 const USAGE: &str = "\
 canopy-status - bounded host status for Canopy quick controls
 
 USAGE:
     canopy-status [--json] [--root DIR] [--env-file FILE]
-    canopy-status probe [--root DIR]
+    canopy-status probe [--root DIR] [--mixer-fixture DIR]
+    canopy-status volume [--mixer-fixture DIR]
     canopy-status --self-test
     canopy-status --help | --version
 
@@ -20,6 +21,11 @@ OPTIONS:
     --root DIR          Read inputs under DIR instead of /.
     --env-file FILE     Read XDG_* facts from a KEY=VALUE file instead of the
                         process environment.
+    --mixer-fixture DIR Read the mixer's answers from a fixture directory
+                        (bin/<client> and launch/<nnn>/{code,stdout,stderr,
+                        timed-out,oversized}) instead of running wpctl/pactl.
+                        This is the test seam: it starts no child and looks
+                        nothing up on PATH.
     --self-test         Run the built-in fixture check; needs no /sys or /proc.
     -h, --help          Show this help.
     -V, --version       Show version and schema.
@@ -27,8 +33,14 @@ OPTIONS:
 SUBCOMMANDS:
     probe               Emit the StatusSnapshot document the panels read
                         (source + audio/network/power rows), always as JSON.
-                        Refused reads are named on stderr; the exit code stays
-                        0 because a refusal is a valid document.
+                        The audio row carries detail_kind \"volume\" and the
+                        measured percentage when the mixer answered. Refused
+                        reads are named on stderr; the exit code stays 0
+                        because a refusal is a valid document.
+    volume              Emit one mixer reading as JSON: {client, percent,
+                        state}. Never starts more than two children, never
+                        more than one when wpctl is installed. A gap is a
+                        valid document, so the exit code stays 0.
 
 ENVIRONMENT:
     CANOPY_STATUS_ROOT       Default for --root.
@@ -64,6 +76,8 @@ enum Mode {
     Status,
     /// The `StatusSnapshot` contract document.
     Probe,
+    /// One mixer reading, as `{client, percent, state}`.
+    Volume,
 }
 
 struct Options {
@@ -71,6 +85,7 @@ struct Options {
     json: bool,
     root: PathBuf,
     env_file: Option<PathBuf>,
+    mixer_fixture: Option<PathBuf>,
     self_test: bool,
 }
 
@@ -80,12 +95,16 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
     if args.first().map(String::as_str) == Some("probe") {
         mode = Mode::Probe;
         index = 1;
+    } else if args.first().map(String::as_str) == Some("volume") {
+        mode = Mode::Volume;
+        index = 1;
     }
     let mut json = true;
     let mut root = std::env::var_os("CANOPY_STATUS_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(default_root);
     let mut env_file = std::env::var_os("CANOPY_STATUS_ENV_FILE").map(PathBuf::from);
+    let mut mixer_fixture = None;
     let mut self_test = false;
 
     while index < args.len() {
@@ -103,6 +122,11 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
                 index += 1;
                 let value = args.get(index).ok_or("--env-file needs a path")?;
                 env_file = Some(PathBuf::from(value));
+            }
+            "--mixer-fixture" => {
+                index += 1;
+                let value = args.get(index).ok_or("--mixer-fixture needs a directory")?;
+                mixer_fixture = Some(PathBuf::from(value));
             }
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -122,6 +146,9 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
             other if other.starts_with("--env-file=") => {
                 env_file = Some(PathBuf::from(&other["--env-file=".len()..]));
             }
+            other if other.starts_with("--mixer-fixture=") => {
+                mixer_fixture = Some(PathBuf::from(&other["--mixer-fixture=".len()..]));
+            }
             other => return Err(format!("unknown argument: {other}")),
         }
         index += 1;
@@ -139,19 +166,50 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
             return Err("probe does not run --self-test".to_string());
         }
     }
+    if mode == Mode::Volume {
+        // `volume` emits one mixer reading and nothing else: it reads no file
+        // tree, so a root, an environment file or a self-test would suggest
+        // otherwise.
+        if !json {
+            return Err(
+                "volume emits its mixer document only; --human is not accepted".to_string(),
+            );
+        }
+        if self_test {
+            return Err("volume does not run --self-test".to_string());
+        }
+    }
+    if mode == Mode::Status && mixer_fixture.is_some() {
+        // The v2 document is a file reader: it has no mixer reading to fake,
+        // and accepting the flag would promise an effect it does not have.
+        return Err("--mixer-fixture is for probe and volume, not the status document".to_string());
+    }
 
     Ok(Some(Options {
         mode,
         json,
         root,
         env_file,
+        mixer_fixture,
         self_test,
     }))
 }
 
-fn run_probe(root: PathBuf) -> Result<ExitCode, String> {
+/// Build the mixer client a run should use: fixture when one is declared,
+/// live `PATH` clients otherwise.
+fn mixer(fixture: Option<&Path>) -> Result<MixerClient, String> {
+    match fixture {
+        Some(directory) => {
+            MixerClient::fixture(directory).map_err(|error| format!("mixer fixture: {error}"))
+        }
+        None => Ok(MixerClient::live()),
+    }
+}
+
+fn run_probe(root: PathBuf, fixture: Option<PathBuf>) -> Result<ExitCode, String> {
     let paths = HostPaths::rooted(root).map_err(|error| error.to_string())?;
-    let snapshot = canopy_status::snapshot::probe(&paths);
+    let mut mixer = mixer(fixture.as_deref())?;
+    let snapshot = canopy_status::snapshot::probe_with(&paths, Some(&mut mixer));
     let document = snapshot.to_json();
     if document.len() > canopy_status::snapshot::MAX_JSON_BYTES {
         return Err("probe document exceeds its byte bound".to_string());
@@ -163,6 +221,26 @@ fn run_probe(root: PathBuf) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_volume(fixture: Option<PathBuf>) -> Result<ExitCode, String> {
+    let mut mixer = mixer(fixture.as_deref())?;
+    let reading = mixer.read();
+    println!("{}", reading.to_json());
+    // Provenance for the parity harness: the document itself must stay the
+    // three-key reading `#1093` returns, so the launch count and the client
+    // are reported here rather than added as unread wire fields.
+    eprintln!(
+        "canopy-status: volume state={} client={} launches={}",
+        reading.state.as_str(),
+        if reading.client.is_empty() {
+            "-"
+        } else {
+            reading.client
+        },
+        mixer.launches()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run() -> Result<ExitCode, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(options) = parse_args(&args)? else {
@@ -170,7 +248,10 @@ fn run() -> Result<ExitCode, String> {
     };
 
     if options.mode == Mode::Probe {
-        return run_probe(options.root);
+        return run_probe(options.root, options.mixer_fixture);
+    }
+    if options.mode == Mode::Volume {
+        return run_volume(options.mixer_fixture);
     }
 
     if options.self_test {

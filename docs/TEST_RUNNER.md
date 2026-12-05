@@ -73,13 +73,23 @@ anything. Measured on the host below.
 | `test_c100_launcher_runtime_catalog` | compiles C++ with a fixed timeout; exceeded it under 8-way load |
 | `test_c100_acceptance_run_script` | runs bash steps with fixed timeouts; returned a killed-process status under 8-way load |
 | `test_c100_pin_kind_contract`, `test_c100_shell_pack_registry_split`, `test_c100_test_shards`, `test_core_capability_manifest` | assign into `sys.modules`; a later module in the same shard then sees class objects that do not match the ones its dependencies imported |
+| `test_core_capabilities` | evicts `canopy_features.dock.dock_pinned_items` from `sys.modules` to prove `describe()` does not import it; it restores the original object in a `finally`, and stays serial because the detector is textual |
+| `test_c100_test_module_identity_isolation` | the contract scanner; it quotes `sys.modules` eviction in the synthetic sources it asserts on, so the textual detector sees it too |
 
-The last row is the one that matters most: it was found by running the suite in
-parallel and diffing per-test outcomes against the serial run, not by reading
-source. In the first parallel run `test_pe063_missing_app_dock_launcher`
+The `sys.modules` row is the one that matters most: it was found by running the
+suite in parallel and diffing per-test outcomes against the serial run, not by
+reading source. In the first parallel run `test_pe063_missing_app_dock_launcher`
 raised `PreviewInputError: expected a PinnedItems source record` for all nine
 tests; the cause was another module in the same shard replacing an imported
 module. Isolating the `sys.modules` writers removed it.
+
+That defect returned in a form the detector did not see: `test_core_capabilities`
+**evicted** the module with `sys.modules.pop` instead of assigning over it, and
+the rule only matched `sys.modules[...] =`, so the module stayed in the parallel
+shards and PE-063 failed again on CI after the sharded gate landed. The detector
+now matches `sys.modules.pop(` and `del sys.modules[` too, and the evicting test
+puts the same object back, so the process-wide module identity survives whether
+or not the shard grouping isolates it.
 
 `os.chdir` is deliberately **not** a serial reason: the working directory is
 per-process and each shard is its own process.

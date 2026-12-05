@@ -312,6 +312,12 @@ ApplicationWindow {
         z: 101
         controller: typeof canopyNotificationSource !== "undefined"
                     ? canopyNotificationSource : null
+        // The model is the row authority. It is registered on the engine root
+        // context before this component is created (main.cpp), so the panel
+        // always has a render()/dismiss() object rather than failing with
+        // "no-notification-panel-model" once a source is connected.
+        panelModel: typeof canopyNotificationPanelModel !== "undefined"
+                    ? canopyNotificationPanelModel : null
     }
 
     // Local preview-window shortcut only: no global binding, no daemon.

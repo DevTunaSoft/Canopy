@@ -48,6 +48,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+    # Pin refreshed by tools/qa/pin_refresh.py: #1080: launcher and
+    # notification declare overlayStackEvent and emit open/close on trunk
+    # d329855d; no colour, geometry, font, elision, asset or visible string
+    # changed
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -56,7 +60,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
+        "218d698af2a03018f5d77284dc2bfcc595ea799ef990cd96e2e905fa1cd059e8",
     # Pin refreshed by tools/qa/pin_refresh.py: Merge of the row-semantics
     # trunk with the reader-naming change: main.cpp resolves the probe program
     # through one helper, QuickControlsOverlay.qml names the reader that

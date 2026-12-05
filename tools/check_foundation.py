@@ -62,6 +62,7 @@ import importlib.util
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -86,6 +87,7 @@ SHAPE_FAIL_ONLY = "SHAPE FAIL (suite not run)"
 SUITE_DIR = "tests"
 SUITE_PATTERN = "test*.py"
 SUITE_STEP = "suite"
+TIMINGS_FILE = Path("tools") / "ci" / "module_timings.json"
 SUITE_REPORT_NAME = "suite-report.json"
 DISCOVERY_TIMEOUT = 900.0
 
@@ -191,7 +193,7 @@ class StepResult:
     log_path: Path | None = None
 
 
-def foundation_steps(root: Path, python: str | None = None) -> tuple[Step, ...]:
+def foundation_steps(root: Path, python: str | None = None, timings: Path | None = None) -> tuple[Step, ...]:
     """The foundation job after the shape step, in the order the workflow runs them."""
     py = python or sys.executable
     tools = root / "tools"
@@ -222,7 +224,11 @@ def foundation_steps(root: Path, python: str | None = None) -> tuple[Step, ...]:
         # The suite, sharded: same discovery, same loader, same ids, one
         # verdict. ``--json`` is appended by run_step so the report lands
         # beside the step log.
-        Step(SUITE_STEP, (py, str(tools / "run_tests.py")), "sharded"),
+        Step(
+            SUITE_STEP,
+            (py, str(tools / "run_tests.py"), *(("--timings", str(timings)) if timings else ())),
+            "sharded",
+        ),
     )
 
 
@@ -709,6 +715,48 @@ class _Heartbeat:
         self._thread.join(5)
 
 
+def estimated_timings(root: Path = ROOT, out_path: Path | None = None) -> tuple[Path | None, int, float]:
+    """The shipped module costs, plus an estimate for every module they omit.
+
+    ``tools/run_tests.py`` weighs an unknown module by its source **bytes** while
+    a known module weighs **seconds**, and LPT cannot compare the two units: the
+    unmeasured modules take one shard each and every measured module piles onto
+    the shard holding the cheapest of them. One new test module is enough -- with
+    eight added to the 538-entry table, 530 of 537 modules landed on a single
+    shard and the gate ran to that shard's clock.
+
+    Filling the gap in seconds (from the median measured seconds-per-byte) keeps
+    every weight comparable. Returns the written path, the number of estimates
+    and the total cost the runner will balance against.
+    """
+    table: dict[str, float] = {}
+    source = root / TIMINGS_FILE
+    if source.is_file():
+        try:
+            table = {str(k): float(v) for k, v in json.loads(source.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError):
+            table = {}
+    modules = sorted((root / SUITE_DIR).glob(SUITE_PATTERN))
+    if not modules:
+        return None, 0, sum(table.values())
+    sizes = {path.stem: max(1, path.stat().st_size) for path in modules}
+    known = [(name, size) for name, size in sizes.items() if table.get(name, 0.0) > 0]
+    per_byte = 0.0
+    if known:
+        per_byte = statistics.median(table[name] / size for name, size in known)
+    estimated = 0
+    for name, size in sizes.items():
+        if table.get(name, 0.0) > 0:
+            continue
+        table[name] = max(0.05, per_byte * size) if per_byte else 0.5
+        estimated += 1
+    if out_path is None:
+        out_path = Path(tempfile.mkdtemp(prefix="canopy-gate-timings-")) / "module_timings.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(table, indent=0, sort_keys=True), encoding="utf-8")
+    return out_path, estimated, sum(table.values())
+
+
 # --------------------------------------------------------------------------
 # The gate
 # --------------------------------------------------------------------------
@@ -759,8 +807,16 @@ def run_gate(
         say(SHAPE_PASS_ONLY)
         return 0
 
+    if log_dir is None:
+        log_dir = Path(tempfile.mkdtemp(prefix="canopy-foundation-"))
     if steps is None:
-        steps = foundation_steps(root)
+        timings_path, estimated, total_cost = estimated_timings(root, log_dir / "module_timings.json")
+        if timings_path is not None:
+            say(
+                f"suite balance: {estimated} module(s) had no entry in {TIMINGS_FILE.as_posix()}; "
+                f"estimated from source size, balancing {total_cost:.0f}s of measured cost"
+            )
+        steps = foundation_steps(root, timings=timings_path)
     if not any(step.name == SUITE_STEP and step.kind in ("sharded", "unittest") for step in steps):
         say("FAIL: the foundation job has no suite step, so nothing would verify the tests")
         say(
@@ -768,9 +824,6 @@ def run_gate(
             "do not report this as a passing check"
         )
         return 1
-    if log_dir is None:
-        log_dir = Path(tempfile.mkdtemp(prefix="canopy-foundation-"))
-
     lock_module = load_lock_module()
     if lock_module is None:
         say(

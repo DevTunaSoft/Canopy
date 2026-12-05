@@ -164,6 +164,65 @@ class StateMatrixTests(GateCase):
         self.assertLess(output.index("STEP state-matrix"), output.index("PASS:"))
 
 
+class BalanceTests(GateCase):
+    """A module the timing table does not know must not collapse the balance."""
+
+    def write_module(self, name, body_lines=40):
+        tests_dir = self.root / "tests"
+        tests_dir.mkdir(exist_ok=True)
+        (tests_dir / f"{name}.py").write_text(
+            "import unittest\n\n\nclass T(unittest.TestCase):\n"
+            + "".join(f"    def test_{i}(self):\n        self.assertTrue(True)\n" for i in range(body_lines)),
+            encoding="utf-8",
+        )
+        return tests_dir / f"{name}.py"
+
+    def write_table(self, costs):
+        path = self.root / "tools" / "ci" / "module_timings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(costs), encoding="utf-8")
+        return path
+
+    def test_an_unknown_module_is_estimated_in_seconds(self):
+        short = self.write_module("test_short", 10)
+        long = self.write_module("test_long", 60)
+        self.write_table({"test_short": 1.0})
+        path, estimated, _total = cf.estimated_timings(self.root, self.root / "out.json")
+        self.assertEqual(estimated, 1)
+        table = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(table["test_short"], 1.0, "a measured entry must survive unchanged")
+        ratio = long.stat().st_size / short.stat().st_size
+        # the estimate is in seconds and scales with source size, so it is the
+        # same unit as the measured entry instead of a byte count.
+        self.assertAlmostEqual(table["test_long"] / table["test_short"], ratio, places=1)
+
+    def test_no_module_is_left_weighed_in_bytes(self):
+        self.write_module("test_measured", 20)
+        self.write_module("test_new_one", 20)
+        self.write_table({"test_measured": 2.0})
+        path, _estimated, _total = cf.estimated_timings(self.root, self.root / "out.json")
+        table = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(set(table), {"test_measured", "test_new_one"})
+        for cost in table.values():
+            self.assertLess(cost, 100.0, "a weight must be seconds, not source bytes")
+
+    def test_an_empty_table_still_yields_weights(self):
+        self.write_module("test_a", 5)
+        path, estimated, total = cf.estimated_timings(self.root, self.root / "out.json")
+        self.assertEqual(estimated, 1)
+        self.assertGreater(total, 0)
+        self.assertEqual(set(json.loads(path.read_text(encoding="utf-8"))), {"test_a"})
+
+    def test_the_suite_step_carries_the_timings_file(self):
+        timings = self.root / "module_timings.json"
+        timings.write_text("{}", encoding="utf-8")
+        step = next(s for s in cf.foundation_steps(self.root, timings=timings) if s.name == cf.SUITE_STEP)
+        self.assertIn("--timings", step.argv)
+        self.assertEqual(step.argv[step.argv.index("--timings") + 1], str(timings))
+        plain = next(s for s in cf.foundation_steps(self.root) if s.name == cf.SUITE_STEP)
+        self.assertNotIn("--timings", plain.argv)
+
+
 class ShardedPassTests(GateCase):
     """A green sharded report is the only thing that prints PASS."""
 

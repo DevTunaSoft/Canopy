@@ -74,7 +74,21 @@ merge. A green guard only proves the bytes are pinned; it is not approval of a
 replacement. Never add, replace, recompress, symlink or regenerate art, and the
 owner-icons manifest is a preview opt-in, not approval of the default UI.
 
-## Run the full Python suite
+## Run the full verdict, the suite, or one gate
+
+`python tools/check_foundation.py` is the whole `foundation` verdict: the shape
+checks, the CI evidence steps and the full unittest suite, run through
+`tools/run_tests.py`'s shards. It prints `PASS` only when every step passed,
+and it prints the suite's wall time and shard count.
+
+Run one gate at a time. The gate holds the merge train's lock
+(`tools/qa/integrator_lock.py`) while it runs, because nine suite modules use a
+machine-wide resource; a second gate on the same host refuses to start and
+names the holder (`--lock-wait SECONDS` waits instead). A failure inside one of
+the units listed under `LOAD_SENSITIVE` is reported as neither a pass nor a
+product failure — re-run on an idle host for the product verdict.
+
+The suite on its own:
 
 ```bash
 python tools/run_tests.py
@@ -89,7 +103,7 @@ no result is a failure. `--jobs 1` is the serial reference run; see
 ## Run the gates without the full suite
 
 ```bash
-python tools/check_foundation.py
+python tools/check_foundation.py --shape-only
 python -m unittest tests.test_classic_status_a11y
 python -m unittest tests.test_nd041_native_settings_controls_wiring
 python -m unittest tests.test_safe_uri_open_gate_matrix

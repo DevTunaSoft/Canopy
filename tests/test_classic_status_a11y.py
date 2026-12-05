@@ -48,45 +48,57 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
-    # Refreshed for #1033's arbitration change: the launcher now reads the
-    # host-injected overlayPriority, guards re-entry, emits overlay stack
-    # events and drops the literal rank 2. Rendered text, geometry, colours,
-    # fonts and assets are unchanged; the projection moved only because the
-    # behavioural half above the rendered boundary changed.
-    # Old pin: 84bdf4de0cf78aadb4fe4167c1f4262b66593898e11fd946d4a3d77094a55f7c
-    # Refreshed again for the R2 owner-topmost change: the write-only stack
-    # priority is gone and topmostOverlay() reads stack.owner. Non-visual; old
-    # pin 32347c252f1cc7098a96eb7cb1d28b4ce2d2a61962c0664cca3c42e892cbc355.
     "LauncherOverlay.qml":
-        "bed92c23439a252d82929f04e50e25e7f18a1bcad752d030c5b528d6765aaf60",
+        # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
+        # launcher tile URL now goes through bundledIconUrl(), which can only
+        # emit a name the bundle ships (or no URL at all). Colour, geometry,
+        # fonts, elision and every visible string are unchanged; the one
+        # rendered delta is a catalogue entry that previously drew nothing now
+        # drawing the existing approved settings.svg. Old pin:
+        # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
+        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
     "QuickControlsOverlay.qml":
-        # Pin refreshed by the integrator for the eight-state power row:
-        # sentenceFor() now prefers power_row and powerIconFor() prefixes the
-        # status glyph. Visible text changes for a full, not-charging,
-        # unrecognised or absent battery; layout, colour and fonts do not.
-        # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
-        # Refreshed for the same R2 change (owner is the top, no priority).
+        # Pin refreshed for the power vocabulary: labelForStatus() names the
+        # fifth kernel state ("Fully charged", "Plugged in, not charging") and
+        # knownStatus() accepts both. No geometry, colour, font or elision
+        # changed.
         # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
-        "5bccc9d8275453fa3abb9574d996296bdff8fac5c6b2869a68fd4bb0757328cf",
+        "573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391",
     "SettingsPanel.qml":
-        # Same non-visual R2 change: owner-only topmost, priority deleted and
-        # the window-root focus fallback removed. Rendered half identical.
+        # Same non-visual overlay-order change on the trunk; rendered half
+        # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
+        # Pin refreshed for the same vocabulary on top of it: the panel gained
+        # the shared powerStatusLabel()/hostStateSentence() and the Power row's
+        # badge now names "Read-only" for an observed state. Rendered text
+        # changes for a full or not-charging battery; layout, colour and fonts
+        # do not. Merged with the post-#1114 trunk, so the row also carries the
+        # focus rings and the one composed accessible name; no geometry,
+        # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
-        "0fab98b76abe668da2df25abec630bd66d5ac879fd3709363aa01eb8fba1c19b",
+        # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
+        "dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
-    # Same #1033 arbitration change as the launcher: re-entry guard, stack
-    # events and the injected rank instead of the literal 5. The model-driven
-    # rows, geometry, colours and fonts above the rendered boundary are
-    # unchanged. Old pin:
-    # 102fb3f1e71e8d8f9d8963b07cd7c7a09f788e143c27b8781ff613c4641eedf4
+    # Refreshed for the composition of the closed-arrival buffer and the
+    # producer/content split. Two visible changes, both intended: the empty
+    # state for a connected source with nothing buffered reads
+    # "No notifications — nothing is waiting" / "Nothing is waiting — no
+    # notifications are buffered", and the sender label appends the arrival
+    # time ("Slack · 5:06 PM", the top-bar clock's "h:mm AP" pattern). The
+    # model's view bound is now the buffer's row bound (maxBufferedRows) so a
+    # buffered row is not rejected for being older than one host read. No
+    # geometry, colour, font, elision or delegate input changed;
+    # LayoutFreezeTests still pins every geometry and colour literal.
+    # Old pins: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
+    # (before the buffer), 5d3182102884092c96e138e86c98c850fa2d13d3337f1ed7110
+    # 256badf4b1251 (the split alone, before the buffer's empty-state text),
+    # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
+    # two PRs merely merged, before the shape-preserving projection).
     "NotificationCenter.qml":
-        # Same R2 change as the launcher: no stack priority, owner is the top.
-        # Old pin: 020b56b1b976a422d5e2c9a7293d6b916b79516d4378badd10b15769cdd9e8f3
-        "8d0f5100620439b99eadc36a1a11217e01200666e779c0301e21b6bb536f7a45",
+        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

@@ -30,6 +30,18 @@ import QtQuick.Layouts
 // re-rendered from it; QML never removes a row from a list by itself. A
 // degraded dismissal store is reported through the model's own status line,
 // never hidden.
+//
+// ARRIVAL IS NOT A DISPLAY EVENT. The model injected as `panelModel` is the
+// row authority and MAY buffer: the product model is
+// canopy_features.notifications.notification_buffer.BufferedNotificationPanelModel,
+// which keeps what the arrival gate admitted while this centre was closed, so
+// opening later shows what happened. `captureArrivals()` is the entry point the
+// shell calls from the arrival path; it never sets `opened` or claims focus,
+// and `visible: opened` is the only thing that puts a row on screen. It renders
+// as it captures, so the badge is current before the panel is looked at. This
+// file makes no claim that every injected model retains anything: the compiled
+// preview registers a read-only bridge that holds no rows, and the centre
+// reports exactly the rows that model rendered - no more and no fewer.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -50,6 +62,11 @@ FocusScope {
     ]
     readonly property string hostEventSource: "host-events"
     readonly property int maxItems: 12
+    // The buffer keeps at most this many rows
+    // (notification_buffer.MAX_BUFFERED). It is the panel's draw bound too: a
+    // buffered row the model returned is never rejected for being old, so the
+    // badge and the list can never disagree about what is buffered.
+    readonly property int maxBufferedRows: 200
     readonly property string noSourceDisclosure:
         "Unavailable — no host notification source"
     readonly property string invalidSourceDisclosure:
@@ -99,8 +116,10 @@ FocusScope {
     property string panelStatusLine: ""
 
     // The badge count the centre displays is the model's rendered count, never
-    // the length of the raw host list. A dismissed row is not counted, because
-    // the model did not render it.
+    // the length of the raw host list. The model renders the buffer, so this is
+    // what is buffered and unread: a dismissed row is not counted, because the
+    // model did not render it, and a row that arrived while the centre was
+    // closed is counted, because the buffer kept it.
     readonly property int itemCount: panelRows.length
     // Dismissals are the model's, so the only count derivable here is what
     // the model withheld.
@@ -172,16 +191,32 @@ FocusScope {
         if (typeof record.id !== "string" || record.id.length < 1
                 || record.id.length > 64)
             return false
-        if (typeof record.topic !== "string"
-                || contractTopics.indexOf(record.topic) < 0)
-            return false
+        // The producer identity is fixed and is the only gate field. The
+        // application name rides in `app`, never in `source`, so a sender
+        // cannot impersonate the trusted producer.
         if (record.source !== hostEventSource)
             return false
+        var isNotification = typeof record.app !== "undefined"
+        if (isNotification) {
+            if (typeof record.app !== "string" || record.app.length > 64)
+                return false
+            if (typeof record.arrival !== "number"
+                    || record.arrival < 0 || record.arrival > 4102444800)
+                return false
+            if (typeof record.topic !== "string" || record.topic.length > 64)
+                return false
+        } else {
+            if (typeof record.topic !== "string"
+                    || contractTopics.indexOf(record.topic) < 0)
+                return false
+        }
         if (typeof record.title !== "string" || record.title.length > 120
                 || typeof record.body !== "string" || record.body.length > 280)
             return false
         // Refuse control characters before any text reaches a label.
         var text = record.id + record.title + record.body + record.topic
+        if (isNotification)
+            text += record.app
         for (var i = 0; i < text.length; ++i) {
             var code = text.charCodeAt(i)
             if (code < 32 || code === 127)
@@ -199,7 +234,7 @@ FocusScope {
         if (reason === "invalid-notification-panel-model")
             return "No notifications — the notification panel model rejected its last view"
         if (reason === "ok")
-            return "No notifications — the connected notification service has delivered none"
+            return "No notifications — nothing is waiting"
         return emptyStateMessage
     }
 
@@ -207,7 +242,7 @@ FocusScope {
     // visible line names, never a second, different claim.
     function emptyStateDescription() {
         if (reason === "ok")
-            return "The connected notification service has delivered nothing"
+            return "Nothing is waiting — no notifications are buffered"
         if (reason === "no-host-notification-source")
             return "No host notification source — nothing is shown"
         return emptyMessage()
@@ -233,14 +268,20 @@ FocusScope {
     function validPanelRow(row) {
         if (!row || typeof row !== "object")
             return false
-        if (row.identity !== null && (typeof row.identity !== "string"
-                || row.identity.length !== 64))
+        if (row.identity !== null && typeof row.identity !== "undefined"
+                && (typeof row.identity !== "string"
+                    || row.identity.length !== 64))
             return false
         if (typeof row.app !== "string" || typeof row.summary !== "string"
                 || typeof row.body !== "string" || typeof row.topic !== "string"
                 || typeof row.reason !== "string")
             return false
         if (typeof row.dismiss_available !== "boolean")
+            return false
+        // Arrival is optional (host-event rows predate it). When the model
+        // supplies one it must be a non-negative epoch second.
+        if (row.arrival !== null && typeof row.arrival !== "undefined"
+                && (typeof row.arrival !== "number" || row.arrival < 0))
             return false
         var text = row.app + row.summary + row.body + row.topic
         for (var i = 0; i < text.length; ++i) {
@@ -254,7 +295,7 @@ FocusScope {
     function validPanelView(view) {
         if (!view || typeof view !== "object" || !Array.isArray(view.rows))
             return false
-        if (view.rows.length > maxItems)
+        if (view.rows.length > maxBufferedRows)
             return false
         for (var i = 0; i < view.rows.length; ++i) {
             if (!validPanelRow(view.rows[i]))
@@ -305,13 +346,23 @@ FocusScope {
                 return clearPanel()
             }
             seenIds[record.id] = true
-            accepted.push({
+            var projected = {
                 id: record.id,
                 title: record.title,
                 body: record.body,
                 source: record.source,
                 topic: record.topic
-            })
+            }
+            // A host-event record keeps its exact five-key shape. Copying the
+            // sender and the arrival unconditionally would hand the arrival
+            // gate `app: undefined` - an undefined value is still a key - and a
+            // seven-key record whose `app` is not text refuses the WHOLE batch.
+            // A notification record carries both, so it is projected with both.
+            if (typeof record.app !== "undefined") {
+                projected.app = record.app
+                projected.arrival = record.arrival
+            }
+            accepted.push(projected)
         }
         var view = null
         try {
@@ -331,6 +382,17 @@ FocusScope {
                          ? view.status_line : ""
         reason = "ok"
         return true
+    }
+
+    // Arrival is not a display event. The shell calls this from the host's
+    // arrival path, whether the centre is open or closed: the model admits what
+    // the arrival gate accepted into its buffer, so a later open shows it. It
+    // never sets `opened`, never claims focus, never draws -- `visible: opened`
+    // is the only thing that puts a row on screen -- and it reads the source
+    // once, through the same bounded read the open path uses. No timer, no
+    // poll: this is called on an arrival, not per frame.
+    function captureArrivals() {
+        return reload()
     }
 
     // Dismissal is the model's decision. QML asks the model once and re-reads
@@ -383,23 +445,14 @@ FocusScope {
     }
 
     function openCenter() {
-        if (opened)
-            return
         notificationCenter.claimOverlayFocus()
         notificationCenter.reload()
     }
     function closeCenter() {
         return notificationCenter.closeTopmostOverlay()
     }
-    // One close, one event. The reason names the trigger: "topmost" when
-    // Escape reached this overlay, "peer" when an overlay opened above it.
-    function dismissCenter(reason) {
-        if (!opened)
-            return
-        if (reason === undefined)
-            reason = "peer"
+    function dismissCenter() {
         opened = false
-        overlayStackEvent("close", overlayId, reason)
         notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
@@ -410,22 +463,13 @@ FocusScope {
     }
 
     // ---- Explicit overlay focus stack ------------------------------------
-    // Paint order, topmost first: menu, launcher, quick controls,
-    // settings, notifications. Escape follows stack.owner below, not
-    // this rank: the rank can never name the top. The order is declared
-    // exactly once, in
-    // main.cpp (classicOverlayOrder()); this file derives its rank from the
-    // number the host injects as overlayPriority and never declares a z value
-    // or a second rank of its own. 1000 is the fail-closed sentinel: an
-    // overlay the host did not register in the order can never be topmost.
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
     readonly property string overlayId: "notifications"
-    property int overlayPriority: 1000
-    readonly property int escapePrecedence: overlayPriority
+    readonly property int escapePrecedence: 5
     property Item previousFocusItem: null
     property bool siblingWatchConnected: false
-
-    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
-    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -435,7 +479,7 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property var order: []
+        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -521,51 +565,6 @@ FocusScope {
         })
     }
 
-    function overlayItem(id) {
-        if (id === "launcher")
-            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
-        if (id === "quick_controls")
-            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (id === "settings")
-            return findOverlayItem(overlayHost(), "canopySettingsPanel")
-        if (id === "notifications")
-            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
-        return null
-    }
-
-    // The dock tile that receives focus after an overlay closes. A tile is a
-    // Button, so the handoff is visible as its focus ring, not only as a log
-    // line. Returns null when the dock is absent.
-    function dockContains(item) {
-        var dock = findOverlayItem(overlayHost(), "canopyDock")
-        while (item && dock) {
-            if (item === dock)
-                return true
-            item = item.parent
-        }
-        return false
-    }
-
-    function dockTile() {
-        var dock = findOverlayItem(overlayHost(), "canopyDock")
-        if (!dock)
-            return null
-        function firstTile(item) {
-            if (!item)
-                return null
-            if (item.objectName === "canopyDockTile")
-                return item
-            var children = item.children || []
-            for (var i = 0; i < children.length; ++i) {
-                var found = firstTile(children[i])
-                if (found)
-                    return found
-            }
-            return null
-        }
-        return firstTile(dock)
-    }
-
     function collectFocusTargets(item, out) {
         if (!item)
             return out
@@ -613,8 +612,6 @@ FocusScope {
 
     function claimOverlayFocus() {
         var stack = overlayStack()
-        if (stack && opened && stack.owner === overlayId)
-            return
         if (stack) {
             var keys = []
             for (var key in stack.handlers)
@@ -628,22 +625,14 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 notificationCenter.dismissCenter()
             }
-            stack.meta[overlayId] = { open: true }
-            var open = []
-            for (var j = 0; j < stack.order.length; ++j) {
-                if (stack.order[j] !== overlayId)
-                    open.push(stack.order[j])
-            }
-            open.push(overlayId)
-            stack.order = open
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
             stack.owner = overlayId
+            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
-        // Capture the opener before taking focus, so the handoff has a target.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
-        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
     }
 
@@ -652,59 +641,36 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            // Remove this overlay from the one open order, then transfer the
-            // owner to the overlay beneath it. No other field names the top.
-            var open = []
-            for (var i = 0; i < stack.order.length; ++i) {
-                var key = stack.order[i]
-                if (key !== overlayId && stack.meta[key]
-                        && stack.meta[key].open === true)
-                    open.push(key)
-            }
-            stack.order = open
-            if (stack.owner === overlayId)
-                stack.owner = open.length > 0 ? open[open.length - 1] : ""
-        }
-        // Documented chain, one observable event per step: the overlay
-        // beneath, then the dock tile (a Button, so the step is visible),
-        // then no move at all. Focus never lands on the window root, because
-        // that is the same as landing nowhere.
-        var beneath = topmostOverlay()
-        if (beneath !== "") {
-            var item = overlayItem(beneath)
-            if (item) {
-                item.forceActiveFocus()
-                overlayStackEvent("focus", overlayId, beneath)
-                return
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
             }
         }
-        // Prefer the dock tile the user came from; otherwise the first tile.
         if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true
-                && dockContains(previousFocusItem)) {
+                && previousFocusItem.enabled === true)
             previousFocusItem.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "dock")
-            previousFocusItem = null
-            return
-        }
         previousFocusItem = null
-        var dock = dockTile()
-        if (dock) {
-            dock.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "dock")
-        } else {
-            overlayStackEvent("focus", overlayId, "none")
-        }
     }
 
     function topmostOverlay() {
-        // stack.owner is the one answer to "which overlay is on top".
-        // Nothing here scans a rank, so no second fact can disagree with it.
+        var best = ""
+        var bestPriority = 1000
         var stack = overlayStack()
-        if (!stack || stack.owner === "")
-            return ""
-        var meta = stack.meta[stack.owner]
-        return (meta && meta.open === true) ? stack.owner : ""
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
     }
 
     function closeTopmostOverlay() {
@@ -712,7 +678,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            notificationCenter.dismissCenter("topmost")
+            notificationCenter.dismissCenter()
             return true
         }
         if (top === "quick_controls") {
@@ -728,7 +694,7 @@ FocusScope {
             return true
         }
         if (notificationCenter.opened) {
-            notificationCenter.dismissCenter("topmost")
+            notificationCenter.dismissCenter()
             return true
         }
         return false
@@ -926,7 +892,16 @@ FocusScope {
                     spacing: 2
                     Label {
                         width: parent.width
+                        // The sender and the arrival time share one line, using
+                        // the same separator and time pattern as the top bar
+                        // (Qt.formatTime(currentTime, "h:mm AP")).
                         text: notificationRow.modelData.app
+                              + (notificationRow.modelData.arrival !== null
+                                 && typeof notificationRow.modelData.arrival !== "undefined"
+                                 ? " · " + Qt.formatTime(
+                                       new Date(notificationRow.modelData.arrival * 1000),
+                                       "h:mm AP")
+                                 : "")
                         color: "#5687b3"
                         font.pixelSize: 10
                         elide: Text.ElideRight

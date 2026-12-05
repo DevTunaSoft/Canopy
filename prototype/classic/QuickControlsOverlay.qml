@@ -267,6 +267,9 @@ FocusScope {
                 ? candidate : null
     }
 
+    // Mirrors STATUS_LABELS in canopy_features/system/quick_controls_state.py.
+    // One state, one word, in both panels: "Full" is not "Charging" and it is
+    // certainly not "unknown".
     function labelForStatus(status) {
         switch (status) {
         case "connected": return "Connected"
@@ -275,6 +278,8 @@ FocusScope {
         case "unmuted": return "Sound on"
         case "charging": return "Charging"
         case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
         case "active": return "Active"
         case "locked": return "Locked"
         case "suspended": return "Suspended"
@@ -296,6 +301,7 @@ FocusScope {
             return status === "muted" || status === "unmuted"
         case "power":
             return status === "charging" || status === "discharging"
+                    || status === "full" || status === "not_charging"
         case "session":
             return status === "active" || status === "locked"
                     || status === "suspended"
@@ -601,8 +607,7 @@ FocusScope {
     // main.cpp (classicOverlayOrder()). This overlay derives its rank from the
     // number the host injects as overlayPriority and declares no z value and
     // no second rank. 1000 fails closed: an unregistered copy is never
-    // given a paint rank, and Escape reads stack.owner below, not
-    // this rank.
+    // topmost, so it can never swallow Escape.
     readonly property string overlayId: "quick_controls"
     property Item previousFocusItem: null
     property int overlayPriority: 1000
@@ -617,7 +622,7 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property var order: []
+        property int priority: 1000
         property var handlers: ({})
         property var meta: ({})
     }
@@ -698,8 +703,7 @@ FocusScope {
 
     // The dock tile that receives focus after an overlay closes. A tile is a
     // Button, so the handoff is visible as its focus ring, not only as a log
-    // line. Returns null when the dock is absent; focus then stays where
-    // it is, never on the window root.
+    // line. Returns null when the dock is absent (fail closed to the window).
     // True when item lives inside the dock, so the handoff can focus the tile
     // the user came from instead of an arbitrary one.
     function dockContains(item) {
@@ -758,8 +762,6 @@ FocusScope {
 
     function claimOverlayFocus() {
         var stack = overlayStack()
-        if (stack && opened && stack.owner === overlayId)
-            return
         if (stack) {
             var keys = []
             for (var key in stack.handlers)
@@ -773,15 +775,9 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 quickControls.dismissControls()
             }
-            stack.meta[overlayId] = { open: true }
-            var open = []
-            for (var j = 0; j < stack.order.length; ++j) {
-                if (stack.order[j] !== overlayId)
-                    open.push(stack.order[j])
-            }
-            open.push(overlayId)
-            stack.order = open
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
             stack.owner = overlayId
+            stack.priority = escapePrecedence
         }
         closeShellMenus()
         // Capture the opener before taking focus, so the handoff has a target.
@@ -796,18 +792,10 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            // Remove this overlay from the one open order, then transfer the
-            // owner to the overlay beneath it. No other field names the top.
-            var open = []
-            for (var i = 0; i < stack.order.length; ++i) {
-                var key = stack.order[i]
-                if (key !== overlayId && stack.meta[key]
-                        && stack.meta[key].open === true)
-                    open.push(key)
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 1000
             }
-            stack.order = open
-            if (stack.owner === overlayId)
-                stack.owner = open.length > 0 ? open[open.length - 1] : ""
         }
         // Documented chain, one observable event per step: the overlay
         // beneath, then the dock tile (a Button, so the step is visible),
@@ -836,18 +824,26 @@ FocusScope {
             dock.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "dock")
         } else {
+            if (Window.window)
+                Window.window.contentItem.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "none")
         }
     }
 
     function topmostOverlay() {
-        // stack.owner is the one answer to "which overlay is on top".
-        // Nothing here scans a rank, so no second fact can disagree with it.
+        var best = ""
+        var bestPriority = 1000
         var stack = overlayStack()
-        if (!stack || stack.owner === "")
-            return ""
-        var meta = stack.meta[stack.owner]
-        return (meta && meta.open === true) ? stack.owner : ""
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        return best
     }
 
     function closeTopmostOverlay() {
@@ -858,13 +854,18 @@ FocusScope {
         }
         var top = topmostOverlay()
         if (top === "") {
-            // Nothing open: Escape moves focus to the dock if it is not
-            // there yet. It never focuses the window root.
+            // Nothing open: the first Escape returns focus to the dock, the
+            // next one clears it. Escape never closes the window.
             var dock = dockTile()
             if (dock && Window.window
                     && Window.window.activeFocusItem !== dock) {
                 dock.forceActiveFocus()
                 overlayStackEvent("focus", overlayId, "dock")
+                return true
+            }
+            if (dock && Window.window) {
+                Window.window.contentItem.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, "none")
                 return true
             }
             return false

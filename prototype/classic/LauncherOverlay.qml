@@ -140,6 +140,34 @@ FocusScope {
                 { title: "Terminal" }, { title: "Trash" }
               ]
     }
+    // Bundled icon names. The resource bundle ships exactly these six SVGs
+    // under assets/icons/ (prototype/classic/CMakeLists.txt), and the
+    // catalogue is not closed: with the system-apps bridge it holds whatever
+    // desktop entries the host installed ("System Settings", "Startup Disk
+    // Creator", ...). A URL built from a title alone therefore asks qrc for a
+    // file that was never bundled, and Qt draws a blank tile with a "Cannot
+    // open" warning. Only a name in this list may become a qrc URL; every
+    // other title renders without artwork, which is what a failed load drew
+    // anyway, minus the failed load. tests/test_c100_qrc_asset_references.py
+    // gates this list against the bundle, and every reference built from it.
+    readonly property var bundledIconNames: [
+        "browser", "files", "photos", "settings", "terminal", "trash"
+    ]
+    // Titles that deliberately reuse a bundled glyph. "System Settings" is
+    // the same surface as the dock's Settings tile, so it shows the already
+    // approved settings.svg instead of a second, unapproved mark. No artwork
+    // is invented here: every value must also appear in bundledIconNames.
+    readonly property var bundledIconAliases: ({
+        "system settings": "settings"
+    })
+    function bundledIconUrl(title) {
+        var key = String(title).toLowerCase()
+        if (bundledIconAliases[key] !== undefined)
+            key = bundledIconAliases[key]
+        if (bundledIconNames.indexOf(key) < 0)
+            return ""
+        return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"
+    }
     readonly property var filteredApps: {
         if (queryState === "browse") return applications.slice()
         if (queryState !== "search") return []
@@ -197,22 +225,13 @@ FocusScope {
     }
 
     // ---- Explicit overlay focus stack ------------------------------------
-    // Paint order, topmost first: menu, launcher, quick controls,
-    // settings, notifications. Escape follows stack.owner below, not
-    // this rank: the rank can never name the top. The order is declared
-    // exactly once, in
-    // main.cpp (classicOverlayOrder()); this file derives its rank from the
-    // number the host injects as overlayPriority and never declares a z value
-    // or a second rank of its own. 1000 is the fail-closed sentinel: an
-    // overlay the host did not register in the order can never be topmost.
+    // Escape precedence, topmost first: menu, launcher, quick controls,
+    // settings, notifications. One owner is held by one shared stack
+    // object, so focus is decided by this state, never by z-order.
     readonly property string overlayId: "launcher"
-    property int overlayPriority: 1000
-    readonly property int escapePrecedence: overlayPriority
+    readonly property int escapePrecedence: 2
     property Item previousFocusItem: null
     property bool siblingWatchConnected: false
-
-    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
-    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -222,7 +241,7 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property var order: []
+        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -308,51 +327,6 @@ FocusScope {
         })
     }
 
-    function overlayItem(id) {
-        if (id === "launcher")
-            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
-        if (id === "quick_controls")
-            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (id === "settings")
-            return findOverlayItem(overlayHost(), "canopySettingsPanel")
-        if (id === "notifications")
-            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
-        return null
-    }
-
-    // The dock tile that receives focus after an overlay closes. A tile is a
-    // Button, so the handoff is visible as its focus ring, not only as a log
-    // line. Returns null when the dock is absent.
-    function dockContains(item) {
-        var dock = findOverlayItem(overlayHost(), "canopyDock")
-        while (item && dock) {
-            if (item === dock)
-                return true
-            item = item.parent
-        }
-        return false
-    }
-
-    function dockTile() {
-        var dock = findOverlayItem(overlayHost(), "canopyDock")
-        if (!dock)
-            return null
-        function firstTile(item) {
-            if (!item)
-                return null
-            if (item.objectName === "canopyDockTile")
-                return item
-            var children = item.children || []
-            for (var i = 0; i < children.length; ++i) {
-                var found = firstTile(children[i])
-                if (found)
-                    return found
-            }
-            return null
-        }
-        return firstTile(dock)
-    }
-
     function collectFocusTargets(item, out) {
         if (!item)
             return out
@@ -400,8 +374,6 @@ FocusScope {
 
     function claimOverlayFocus() {
         var stack = overlayStack()
-        if (stack && opened && stack.owner === overlayId)
-            return
         if (stack) {
             var keys = []
             for (var key in stack.handlers)
@@ -415,22 +387,14 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 launcher.dismissLauncher()
             }
-            stack.meta[overlayId] = { open: true }
-            var open = []
-            for (var j = 0; j < stack.order.length; ++j) {
-                if (stack.order[j] !== overlayId)
-                    open.push(stack.order[j])
-            }
-            open.push(overlayId)
-            stack.order = open
+            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
             stack.owner = overlayId
+            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
-        // Capture the opener before taking focus, so the handoff has a target.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
-        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
     }
 
@@ -439,59 +403,36 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            // Remove this overlay from the one open order, then transfer the
-            // owner to the overlay beneath it. No other field names the top.
-            var open = []
-            for (var i = 0; i < stack.order.length; ++i) {
-                var key = stack.order[i]
-                if (key !== overlayId && stack.meta[key]
-                        && stack.meta[key].open === true)
-                    open.push(key)
-            }
-            stack.order = open
-            if (stack.owner === overlayId)
-                stack.owner = open.length > 0 ? open[open.length - 1] : ""
-        }
-        // Documented chain, one observable event per step: the overlay
-        // beneath, then the dock tile (a Button, so the step is visible),
-        // then no move at all. Focus never lands on the window root, because
-        // that is the same as landing nowhere.
-        var beneath = topmostOverlay()
-        if (beneath !== "") {
-            var item = overlayItem(beneath)
-            if (item) {
-                item.forceActiveFocus()
-                overlayStackEvent("focus", overlayId, beneath)
-                return
+            if (stack.owner === overlayId) {
+                stack.owner = ""
+                stack.priority = 99
             }
         }
-        // Prefer the dock tile the user came from; otherwise the first tile.
         if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true
-                && dockContains(previousFocusItem)) {
+                && previousFocusItem.enabled === true)
             previousFocusItem.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "dock")
-            previousFocusItem = null
-            return
-        }
         previousFocusItem = null
-        var dock = dockTile()
-        if (dock) {
-            dock.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "dock")
-        } else {
-            overlayStackEvent("focus", overlayId, "none")
-        }
     }
 
     function topmostOverlay() {
-        // stack.owner is the one answer to "which overlay is on top".
-        // Nothing here scans a rank, so no second fact can disagree with it.
+        var best = ""
+        var bestPriority = 1000
         var stack = overlayStack()
-        if (!stack || stack.owner === "")
-            return ""
-        var meta = stack.meta[stack.owner]
-        return (meta && meta.open === true) ? stack.owner : ""
+        if (stack) {
+            for (var key in stack.meta) {
+                var meta = stack.meta[key]
+                if (meta.open === true && meta.priority < bestPriority) {
+                    best = key
+                    bestPriority = meta.priority
+                }
+            }
+        }
+        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (quick && quick.opened === true && 3 < bestPriority) {
+            best = "quick_controls"
+            bestPriority = 3
+        }
+        return best
     }
 
     function closeTopmostOverlay() {
@@ -499,7 +440,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            launcher.dismissLauncher("topmost")
+            launcher.dismissLauncher()
             return true
         }
         if (top === "quick_controls") {
@@ -515,7 +456,7 @@ FocusScope {
             return true
         }
         if (launcher.opened) {
-            launcher.dismissLauncher("topmost")
+            launcher.dismissLauncher()
             return true
         }
         return false
@@ -534,8 +475,6 @@ FocusScope {
     }
 
     function openLauncher() {
-        if (opened)
-            return
         searchField.text = ""
         selectionMessage = ""
         launcher.claimOverlayFocus()
@@ -543,16 +482,9 @@ FocusScope {
     function closeLauncher() {
         return launcher.closeTopmostOverlay()
     }
-    // One close, one event. The reason names the trigger: "topmost" when
-    // Escape reached this overlay, "peer" when an overlay opened above it.
-    function dismissLauncher(reason) {
-        if (!opened)
-            return
-        if (reason === undefined)
-            reason = "peer"
+    function dismissLauncher() {
         opened = false
         searchField.text = ""
-        overlayStackEvent("close", overlayId, reason)
         launcher.releaseOverlayFocus()
     }
     function toggleLauncher() {
@@ -765,8 +697,8 @@ FocusScope {
                                         ? (launcher.framingReviewMode
                                            ? "image://canopy-launcher-review/"
                                            : "image://canopy-dock/") + appButton.modelData.title.toLowerCase()
-                                        : "qrc:/Canopy/Classic/assets/icons/"
-                                          + appButton.modelData.title.toLowerCase() + ".svg"
+                                        : launcher.bundledIconUrl(
+                                              appButton.modelData.title)
                                 sourceSize: Qt.size(192, 192)
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: false

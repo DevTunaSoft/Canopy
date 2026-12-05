@@ -208,32 +208,38 @@ class SingleOrderTests(OverlayOrderSource):
 
 
 class EscapeChainModel:
-    """Model of the QML stack: the owner is the last overlay opened.
+    """Model of the QML stack, parameterised by the parsed order.
 
-    ``order`` is paint order only.  open(): the merged single-owner rule closes
-    every other registered overlay.  escape(): closes the topmost open overlay
-    exactly once, then focus falls to the open overlay beneath it, then to the
-    dock tile, then to nothing.
+    open(): the merged single-owner rule closes every other registered overlay.
+    escape(): closes the topmost open overlay exactly once, then focus falls to
+    the next open overlay beneath it, then to the dock tile, then to nothing.
     """
 
     def __init__(self, order: list[str]):
         self.order = order
-        self.open_overlays: list[str] = []
+        self.open_overlays: set[str] = set()
         self.focus = "none"
         self.events: list[tuple[str, str]] = []
 
+    def priority(self, overlay_id: str) -> int:
+        return rank_of(self.order, overlay_id)
+
     def topmost(self) -> str:
-        return self.open_overlays[-1] if self.open_overlays else ""
+        open_ids = [name for name in self.open_overlays
+                    if self.priority(name) != SENTINEL_RANK]
+        if not open_ids:
+            return ""
+        return min(open_ids, key=self.priority)
 
     def open(self, overlay_id: str) -> None:
-        self.open_overlays = [overlay_id]
+        self.open_overlays = {overlay_id}
         self.focus = overlay_id
         self.events.append(("open", overlay_id))
 
     def escape(self) -> str:
         top = self.topmost()
         if top:
-            self.open_overlays.remove(top)
+            self.open_overlays.discard(top)
             self.events.append(("close", top))
             beneath = self.topmost()
             if beneath:
@@ -258,7 +264,7 @@ class EscapeChainTests(OverlayOrderSource):
         model.open("launcher")
         model.open("settings")
         model.open("quick_controls")
-        self.assertEqual(model.open_overlays, ["quick_controls"])
+        self.assertEqual(model.open_overlays, {"quick_controls"})
         self.assertEqual(model.escape(), "dock")
         self.assertEqual(model.events[-1], ("focus", "dock"))
         self.assertEqual(model.escape(), "none")
@@ -272,19 +278,18 @@ class EscapeChainTests(OverlayOrderSource):
         model.open("quick_controls")
         # A host path may have a second overlay registered beneath; the chain
         # must prefer it over the dock.
-        model.open_overlays = ["settings", "quick_controls"]
+        model.open_overlays = {"quick_controls", "settings"}
         self.assertEqual(model.escape(), "overlay")
         self.assertEqual(model.focus, "settings")
         self.assertEqual(model.events[-1], ("focus", "settings"))
 
-    def test_the_topmost_of_a_pair_comes_from_the_open_order_not_the_paint_order(self):
+    def test_the_topmost_of_a_pair_comes_from_the_order_not_the_test(self):
         model = EscapeChainModel(self.order)
-        model.open_overlays = ["settings", "quick_controls"]
+        model.open_overlays = {"settings", "quick_controls"}
         self.assertEqual(model.topmost(), "quick_controls")
-        # Reverse the open order, not the paint order: the later claim wins
-        # even though settings paints above quick controls.
-        model.open_overlays = ["quick_controls", "settings"]
-        self.assertEqual(model.topmost(), "settings")
+        flipped = EscapeChainModel(list(reversed(self.order)))
+        flipped.open_overlays = {"settings", "quick_controls"}
+        self.assertEqual(flipped.topmost(), "settings")
 
     def test_opening_closes_the_overlay_beneath_and_keeps_focus(self):
         for first, second in (("launcher", "settings"),
@@ -294,7 +299,7 @@ class EscapeChainTests(OverlayOrderSource):
                 model = EscapeChainModel(self.order)
                 model.open(first)
                 model.open(second)
-                self.assertEqual(model.open_overlays, [second])
+                self.assertEqual(model.open_overlays, {second})
                 self.assertEqual(model.focus, second)
 
     def test_each_step_is_an_observable_event(self):

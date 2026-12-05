@@ -86,6 +86,14 @@ public:
                                         const QString &owner) const;
     Q_INVOKABLE int liveWindowCount() const;
 
+    // The address a trusted host has published for one app's window: the
+    // lowest live window id whose owner is exactly `appId`, or 0 when the last
+    // snapshot carried no live registry or named no window for that app.
+    // Decision-only: this class never raises, activates or observes anything.
+    // A foreign window id is only ever used by the caller's raiser, and 0
+    // means "no addressable window", never "guess".
+    Q_INVOKABLE int liveWindowFor(const QString &appId) const;
+
 signals:
     void stateChanged();
 

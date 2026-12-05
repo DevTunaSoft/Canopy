@@ -16,23 +16,11 @@ from canopy_features.windows import wayland_portal_capabilities as portal
 from canopy_features.windows import window_session_snapshot as snapshot
 from canopy_features.windows import window_state_capabilities as wsc
 from canopy_features.windows import workspace_inventory as inventory
+from tests.snapshot_support import encode as _encode, plain as _plain
 
 FEATURES = wsc.WindowStateFeature
 SEV = {"OK": 0, "ATTENTION": 1, "BLOCKED": 2}
 OVERSIZE = "id-" + ("x" * (snapshot.MAX_CHARS * 2 + 1))
-
-
-def _plain(value):
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 def _switcher():

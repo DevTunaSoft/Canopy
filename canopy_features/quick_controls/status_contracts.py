@@ -51,6 +51,7 @@ __all__ = [
     "KNOWN_STATUSES",
     "MAX_JSON_BYTES",
     "MAX_OBSERVATIONS",
+    "POWER_KERNEL_STATUS",
     "TRUSTED_SOURCES",
     "UNKNOWN",
     "VOLUME_DETAIL",
@@ -59,6 +60,7 @@ __all__ = [
     "StatusSnapshot",
     "from_payload",
     "from_snapshot",
+    "power_status_token",
     "unavailable",
 ]
 
@@ -74,7 +76,24 @@ VOLUME_DETAIL = "volume"
 KNOWN_STATUSES = MappingProxyType({
     "audio": frozenset({"muted", "unmuted"}),
     "network": frozenset({"connected", "disconnected"}),
-    "power": frozenset({"charging", "discharging"}),
+    # Five kernel battery states, five tokens. "Full" is plugged in and topped
+    # off; "not_charging" is plugged in and held below full. Both are
+    # observations, so neither may be rendered as "unknown".
+    "power": frozenset({"charging", "discharging", "full", "not_charging"}),
+})
+
+# One state, one spelling. Kernel and firmware spell the same fact several
+# ways ("Not charging", "not-charging", trailing whitespace, mixed case); they
+# are accepted here and normalised to the single contract token. This is the
+# only place the aliases are known: no panel may invent a second spelling.
+POWER_KERNEL_STATUS = MappingProxyType({
+    "charging": "charging",
+    "discharging": "discharging",
+    "full": "full",
+    "not charging": "not_charging",
+    "not-charging": "not_charging",
+    "not_charging": "not_charging",
+    "unknown": UNKNOWN,
 })
 MAX_OBSERVATIONS = 8
 MAX_JSON_BYTES = 4096
@@ -106,6 +125,38 @@ def _source(value) -> str:
     if not 1 <= size <= producer.MAX_SOURCE_BYTES:
         raise StatusContractError("status source exceeds its byte bound")
     return value
+
+
+# A kernel `status` word is a single short line ("Not charging"); anything
+# longer than this is not that file and is refused instead of searched.
+MAX_POWER_WORD_BYTES = 32
+
+
+def power_status_token(value):
+    """Normalise one kernel battery word to the contract's single spelling.
+
+    ``None`` means "no power word was supplied" and returns ``None`` so the
+    caller can fall back to the boolean fact. A word this contract does not
+    know is refused by name rather than widened into ``unknown``: an
+    unclassified firmware string is not the same fact as "the host said
+    nothing", and the two must not be merged.
+    """
+    if value is None:
+        return None
+    if type(value) is not str:
+        raise StatusContractError("power status must be a string or None")
+    if not value.strip():
+        return None
+    try:
+        size = len(value.encode("utf-8", "strict"))
+    except UnicodeError:
+        raise StatusContractError("invalid power status encoding") from None
+    if not 0 < size <= MAX_POWER_WORD_BYTES:
+        raise StatusContractError("power status exceeds its byte bound")
+    token = POWER_KERNEL_STATUS.get(" ".join(value.split()).lower())
+    if token is None:
+        raise StatusContractError("unrecognised power status")
+    return token
 
 
 @dataclass(frozen=True)
@@ -209,8 +260,15 @@ class StatusSnapshot:
                      for record in self.records if record.observed)
 
 
-def from_snapshot(snapshot, *, observations=()):
-    """Project a trusted producer snapshot plus trusted audio observations."""
+def from_snapshot(snapshot, *, observations=(), battery_status=None):
+    """Project a trusted producer snapshot plus trusted audio observations.
+
+    ``battery_status`` is the kernel's own word for the battery, for callers
+    that read it. The producer's boolean can only say "charging" or not, and
+    ``Full`` and ``Not charging`` are neither: without the word the contract
+    has no choice but ``unknown``. With it, the state is named. A word that
+    contradicts the boolean fact is refused rather than picked between.
+    """
     if type(snapshot) is not producer.HostStatusSnapshot:
         raise StatusContractError("snapshot must be a trusted producer snapshot")
     if type(observations) not in (tuple, list):
@@ -237,6 +295,8 @@ def from_snapshot(snapshot, *, observations=()):
     if snapshot.is_unavailable:
         if audio_supplied:
             raise StatusContractError("an absence event cannot carry a status")
+        if battery_status is not None:
+            raise StatusContractError("an absence event cannot carry a status")
         records = tuple(StatusRecord(domain, UNKNOWN) for domain in DOMAINS)
         return StatusSnapshot(snapshot.source, records)
 
@@ -244,8 +304,14 @@ def from_snapshot(snapshot, *, observations=()):
     network_status = (UNKNOWN if connected is None else
                       "connected" if connected else "disconnected")
     charging = snapshot.battery_charging
-    power_status = (UNKNOWN if charging is None else
-                    "charging" if charging else "discharging")
+    power_status = power_status_token(battery_status)
+    if power_status is None:
+        power_status = (UNKNOWN if charging is None else
+                        "charging" if charging else "discharging")
+    elif charging is True and power_status != "charging":
+        raise StatusContractError("power status contradicts the charging fact")
+    elif charging is False and power_status == "charging":
+        raise StatusContractError("power status contradicts the charging fact")
     volume = snapshot.volume_percent
     detail_kind = VOLUME_DETAIL if volume is not None else None
 
@@ -257,13 +323,14 @@ def from_snapshot(snapshot, *, observations=()):
     return StatusSnapshot(snapshot.source, records)
 
 
-def from_payload(payload, *, source, observations=()):
+def from_payload(payload, *, source, observations=(), battery_status=None):
     """Project a trusted source mapping through the existing producer gate."""
     try:
         snapshot = producer.from_payload(payload, source=source)
     except producer.ProducerError as exc:
         raise StatusContractError(str(exc)) from None
-    return from_snapshot(snapshot, observations=observations)
+    return from_snapshot(snapshot, observations=observations,
+                         battery_status=battery_status)
 
 
 def unavailable(*, source):

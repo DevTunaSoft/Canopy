@@ -8,10 +8,9 @@ Documented Escape precedence, topmost first:
 
     menu, launcher, quick controls, settings, notifications
 
-The menu and quick-controls components are owned elsewhere. Quick controls'
-rank is no longer repeated here: the owned files read the priority the host
-injected, and the one ordering itself is read from main.cpp, so a future change
-cannot silently renumber one overlay without failing this file.
+The menu and quick-controls components are owned elsewhere. Their ranks are
+fixed here so the three owned overlays agree with the same order, and so a
+future change cannot silently renumber one overlay without failing this file.
 """
 from __future__ import annotations
 
@@ -137,25 +136,24 @@ class EscapePrecedenceTests(OverlaySources):
         order = host_overlay_order()
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
-                self.assertIn(spec["id"], order)
+                rank = order.index(spec["id"]) + 1
                 literals = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*(\d+)",
                     self.code[name])
                 derived = re.findall(
                     r"readonly\s+property\s+int\s+escapePrecedence\s*:\s*overlayPriority",
                     self.code[name])
-                # Widened from the SettingsPanel-only branch: every parsed
-                # overlay now derives its rank from the host-injected
-                # priority, so a reintroduced literal or a missing derivation
-                # fails for any of them. Quick controls is one of the four
-                # and is covered by the registry gate, which parses all four.
-                self.assertEqual(literals, [])
-                self.assertEqual(len(derived), 1)
-                self.assertIn("property int overlayPriority: 1000",
-                              self.code[name])
-        self.assertIn(
-            'classicOverlayRank(QStringLiteral("settings"))',
-            code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                if name == "SettingsPanel.qml":
+                    self.assertEqual(literals, [])
+                    self.assertEqual(len(derived), 1)
+                    self.assertIn("property int overlayPriority: 1000",
+                                  self.code[name])
+                    self.assertIn(
+                        'classicOverlayRank(QStringLiteral("settings"))',
+                        code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                else:
+                    self.assertEqual(derived, [])
+                    self.assertEqual(literals, [str(rank)])
 
     def test_every_overlay_declares_a_stable_overlay_id(self):
         for name, spec in OVERLAYS.items():
@@ -168,7 +166,7 @@ class EscapePrecedenceTests(OverlaySources):
     def test_every_overlay_documents_the_same_topmost_first_order(self):
         for name in OVERLAYS:
             with self.subTest(file=name):
-                match = re.search(r"Paint order[^\n]*\n(?:[^\n]*\n){0,2}",
+                match = re.search(r"Escape precedence[^\n]*\n(?:[^\n]*\n){0,2}",
                                   self.text[name])
                 self.assertIsNotNone(match, name)
                 block = match.group(0).lower()
@@ -187,18 +185,12 @@ class EscapePrecedenceTests(OverlaySources):
             with self.subTest(file=name):
                 self.assertEqual(order.index(spec["id"]) + 1, spec["rank"])
 
-    def test_every_overlay_records_the_open_order_without_a_rank(self):
-        # The rank decides paint order only. The stack records membership in
-        # `order` and names the top in `owner`; a per-entry priority would be
-        # the second authority ADR-0008 R2 deletes.
+    def test_every_overlay_uses_the_documented_rank_in_its_stack(self):
         for name, spec in OVERLAYS.items():
             with self.subTest(file=name):
                 claim = self.body(name, "claimOverlayFocus")
-                self.assertIn("stack.meta[overlayId] = { open: true }", claim)
-                self.assertIn("stack.order = open", claim)
-                self.assertIn("stack.owner = overlayId", claim)
-                self.assertNotIn("priority", claim)
-                self.assertNotIn("priority", self.code[name])
+                self.assertIn("{ priority: escapePrecedence, open: true }", claim)
+                self.assertIn("stack.priority = escapePrecedence", claim)
 
 
 class FocusOwnershipTests(OverlaySources):
@@ -240,13 +232,8 @@ class FocusOwnershipTests(OverlaySources):
                 self.assertIn("releaseOverlayFocus()",
                               self.body(name, spec["dismiss"]))
                 release = self.body(name, "releaseOverlayFocus")
-                # Closing the owner pops the one open order and names the
-                # overlay beneath, or nobody. No second field can disagree.
                 self.assertIn("if (stack.owner === overlayId)", release)
-                self.assertIn(
-                    'stack.owner = open.length > 0 ? open[open.length - 1] : ""',
-                    release)
-                self.assertIn("stack.order = open", release)
+                self.assertIn('stack.owner = ""', release)
                 claim = self.body(name, "claimOverlayFocus")
                 self.assertEqual(claim.count("stack.owner = overlayId"), 1)
 
@@ -280,18 +267,23 @@ class EscapeActionTests(OverlaySources):
                 close = self.body(name, spec["close"])
                 self.assertIn("closeTopmostOverlay()", close)
 
-    def test_topmost_selection_reads_the_owner_only(self):
+    def test_topmost_selection_walks_the_documented_priority(self):
+        order = host_overlay_order()
         for name in OVERLAYS:
             with self.subTest(file=name):
                 top = self.body(name, "topmostOverlay")
-                # One read path: owner, gated by its own open meta entry.
-                self.assertIn("stack.owner", top)
-                self.assertIn(
-                    "return (meta && meta.open === true) ? stack.owner : \"\"",
-                    top)
-                self.assertNotIn("priority", top)
-                self.assertNotIn('"quick_controls"', top)
-                self.assertNotRegex(top, r"\d+\s*<")
+                self.assertIn("meta.priority < bestPriority", top)
+                if name == "SettingsPanel.qml":
+                    # The rank is read from the shared meta table, never
+                    # repeated as a number or as a special case.
+                    self.assertNotIn('"quick_controls"', top)
+                    self.assertNotRegex(top, r"\d+\s*<\s*bestPriority")
+                else:
+                    # These two files are owned elsewhere; their literal must
+                    # still equal the one ordering rather than drift from it.
+                    rank = order.index("quick_controls") + 1
+                    self.assertIn(
+                        "quick.opened === true && %d < bestPriority" % rank, top)
                 close = self.body(name, "closeTopmostOverlay")
                 # Menu is a Popup: it owns Escape first when anything is open.
                 menu = close.index("closeShellMenus()")

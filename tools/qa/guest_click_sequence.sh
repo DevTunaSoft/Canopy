@@ -110,7 +110,7 @@ DOCK_EDGE_INSET=32
 # (Main.qml, canopyApprovedMode false) and is the order the script clicks.
 TILES=(
     "Files|preview"
-    "Browser|refused:intent_reject"
+    "Browser|refused:unavailable"
     "Settings|panel"
     "Photos|refused:unavailable"
     "Terminal|launched"

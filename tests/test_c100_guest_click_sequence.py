@@ -54,7 +54,7 @@ BASE_VOCABULARY = ("launched", "focused", "preview", "panel")
 # trunk f000eef7: one `CANOPY_DOCK_ACTIVATED` line per click, naming its tile.
 MEASURED = {
     "Files": 'CANOPY_DOCK_ACTIVATED "Files" preview',
-    "Browser": 'CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject',
+    "Browser": 'CANOPY_DOCK_ACTIVATED "Browser" refused:unavailable',
     "Settings": 'CANOPY_DOCK_ACTIVATED "Settings" panel',
     "Photos": 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable',
     "Terminal": 'CANOPY_DOCK_ACTIVATED "Terminal" launched',
@@ -63,7 +63,7 @@ MEASURED = {
 
 EXPECTED = {
     "Files": "preview",
-    "Browser": "refused:intent_reject",
+    "Browser": "refused:unavailable",
     "Settings": "panel",
     "Photos": "refused:unavailable",
     "Terminal": "launched",
@@ -319,13 +319,13 @@ case "$verb" in
             case "$n" in
                 0)
                     if [ "$mode" = misattributed ]; then
-                        printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject' >>"$root/log"
+                        printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Browser" refused:unavailable' >>"$root/log"
                     elif [ "$mode" = wrong_category ]; then
                         printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Files" launched' >>"$root/log"
                     else
                         printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Files" preview' >>"$root/log"
                     fi ;;
-                1) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject' >>"$root/log" ;;
+                1) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Browser" refused:unavailable' >>"$root/log" ;;
                 2) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Settings" panel' >>"$root/log" ;;
                 3) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable' >>"$root/log" ;;
                 4) printf '%s\n' 'CANOPY_DOCK_ACTIVATED "Terminal" launched' >>"$root/log" ;;

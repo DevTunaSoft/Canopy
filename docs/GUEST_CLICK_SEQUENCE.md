@@ -19,7 +19,7 @@ click:
 | Tile | Measured line | Outcome |
 |---|---|---|
 | Files | `CANOPY_DOCK_ACTIVATED "Files" preview` | `preview` |
-| Browser | `CANOPY_DOCK_ACTIVATED "Browser" refused:intent_reject` | `refused:intent_reject` |
+| Browser | `CANOPY_DOCK_ACTIVATED "Browser" refused:unavailable` | `refused:unavailable` |
 | Settings | `CANOPY_DOCK_ACTIVATED "Settings" panel` | `panel` |
 | Photos | `CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable` | `refused:unavailable` |
 | Terminal | `CANOPY_DOCK_ACTIVATED "Terminal" launched` | `launched` |
@@ -27,7 +27,13 @@ click:
 
 Those six outcomes are the `expected` column today. They are the current
 truth, not the desired product: three tiles refuse, one opens a panel, one
-opens the in-window preview and one launches. A click that produces **no
+opens the in-window preview and one launches.
+
+Browser's row moved from `refused:intent_reject` to `refused:unavailable` with
+#1141 (`a9a74c13`, "the Browser tile answers "no browser" with the machine's
+fact"): the tile no longer reports the intent gate's token when the machine has
+no browser at all, it says the machine has none. The card the person sees is
+the same ("Browser could not be launched"); the token is now the honest one. A click that produces **no
 activation line for its tile** is `SILENT`, and `SILENT` fails the run. That is
 the whole point -- the product is silent or wrong on part of the dock, and this
 script says so out loud instead of turning a no-op into a green.

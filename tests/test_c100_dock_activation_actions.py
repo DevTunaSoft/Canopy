@@ -656,15 +656,17 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
             "main.cpp must declare exactly one QProcess object")
         self.assertIn("QProcess probe;", cpp)
         # The one spawn site is the probe's argv-only start, and it is reached
-        # only from the document reader the probe suite pins. The other
-        # member start() in this file is the QElapsedTimer that measures the
-        # probe's own deadline, which starts no process.
-        starts = set(re.findall(
-            r"([A-Za-z_]\w*)\s*(?:\.|->)\s*start\s*\(", cpp))
-        timers = set(re.findall(r"\bQElapsedTimer\s+(\w+)\s*;", cpp))
+        # only from the document reader the probe suite pins. Other member
+        # start() calls in this file are timers (the QElapsedTimer that measures
+        # the probe's deadline, the host's own timers), so the claim is stated
+        # over QProcess objects: nothing but `probe` is ever started.
+        children = set(re.findall(
+            r"\bQProcess\s+\*?\s*(\w+)\s*[;\(]", cpp))
+        starts = {match.group(1) for match in re.finditer(
+            r"([A-Za-z_]\w*)\s*(?:\.|->)\s*start\s*\(", cpp)}
         self.assertEqual(
-            starts - timers, {"probe"},
-            "the only non-timer start() must be the probe child")
+            starts & children, {"probe"},
+            "the only QProcess start() must be the probe child")
         self.assertNotIn("new QProcess", cpp)
         self.assertIn("readCanopyStatusDocument", cpp)
 

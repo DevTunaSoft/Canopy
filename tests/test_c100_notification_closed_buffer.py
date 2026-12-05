@@ -53,6 +53,7 @@ from canopy_features.notifications.panel_model import (
     STATUS_OK,
     NotificationPanelModel,
 )
+from tests.notification_support import FakeClock, FakeStore
 
 ROOT = Path(__file__).resolve().parents[1]
 BUFFER_SOURCE = (ROOT / "canopy_features" / "notifications"
@@ -62,40 +63,6 @@ QML = (ROOT / "prototype" / "classic"
 
 TOPIC = "app.catalog.changed"
 SOURCE = "host-events"
-
-
-class FakeStore:
-    """The narrow dismissal handle the panel model accepts."""
-
-    def __init__(self, dismissed=()):
-        self.dismissed = set(dismissed)
-        self.status = STATUS_OK
-        self.writable = True
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self.dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self.dismissed.add(identity)
-        return True
-
-
-class FakeClock:
-    """A clock the test moves; counts how often the buffer asks for the time."""
-
-    def __init__(self, now=1000.0):
-        self.now = now
-        self.calls = 0
-
-    def __call__(self):
-        self.calls += 1
-        return self.now
-
-    def advance(self, seconds):
-        self.now += seconds
 
 
 def record(identifier, **overrides):

@@ -74,6 +74,18 @@ merge. A green guard only proves the bytes are pinned; it is not approval of a
 replacement. Never add, replace, recompress, symlink or regenerate art, and the
 owner-icons manifest is a preview opt-in, not approval of the default UI.
 
+## Run the full Python suite
+
+```bash
+python tools/run_tests.py
+```
+
+This executes every test that `python -m unittest discover -s tests` executes,
+sharded over `os.cpu_count()` worker processes on module boundaries, and prints
+one verdict with the failing test ids. A shard that dies, times out or writes
+no result is a failure. `--jobs 1` is the serial reference run; see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the serial-phase rules.
+
 ## Run the gates without the full suite
 
 ```bash

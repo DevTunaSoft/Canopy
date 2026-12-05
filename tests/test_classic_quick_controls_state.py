@@ -308,7 +308,7 @@ class QmlOverlayContractTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# Explicit control state: available / pending / unavailable-with-reason.
+# Explicit control state: available / pending / read-only / unavailable.
 #
 # The presentation state is a pure function of what a trusted host may supply:
 # the observation token, whether a status was actually observed, and the
@@ -316,14 +316,30 @@ class QmlOverlayContractTests(unittest.TestCase):
 # the QML function implements; every case is enumerated, including a hostile
 # non-string reason, and the QML reason table is parsed and compared to this
 # module's source of truth.
+#
+# READ_ONLY is what a row paints when the host reported a status Classic may
+# not change. It is not a fifth kind of denial: the badge reports the host's
+# state and the denial stays on the control, so a live status can never be
+# labelled UNAVAILABLE (PR #1012).
 # ---------------------------------------------------------------------------
 STATE_AVAILABLE = "available"
 STATE_PENDING = "pending"
+STATE_READ_ONLY = "read-only"
 STATE_UNAVAILABLE = "unavailable"
 STATE_LABELS = {
     STATE_AVAILABLE: "AVAILABLE",
     STATE_PENDING: "PENDING",
+    STATE_READ_ONLY: "Read-only",
     STATE_UNAVAILABLE: "UNAVAILABLE",
+}
+# The exact QML expression each badge word is painted from. READ_ONLY paints
+# the SettingsPanel marker property rather than a fresh literal: both panels
+# must name the same host state with one word.
+STATE_LABEL_EXPRESSIONS = {
+    STATE_AVAILABLE: '"AVAILABLE"',
+    STATE_PENDING: '"PENDING"',
+    STATE_READ_ONLY: "readonlyMarker",
+    STATE_UNAVAILABLE: '"UNAVAILABLE"',
 }
 STATE_BY_REASON = {
     REASON_OK: STATE_AVAILABLE,
@@ -345,17 +361,24 @@ def control_state(observed, reason, has_adapter):
     """Pure state mapping mirrored by QuickControlsOverlay.qml.
 
     AVAILABLE needs a host grant *and* an observation; PENDING means a status
-    interface exists but has not answered; everything else is UNAVAILABLE and
-    keeps its reason. Never raises: a non-string or unlisted reason is
-    unavailable, exactly as the QML table lookup degrades.
+    interface exists but has not answered; an observation the host actually
+    made is READ_ONLY whatever the control's reason, because the row is
+    describing the host and not the denial; everything else is UNAVAILABLE and
+    keeps its reason. Never raises: a non-string or unlisted reason is never
+    AVAILABLE, exactly as the QML table lookup degrades.
     """
+    if isinstance(reason, str):
+        if reason == REASON_OK:
+            return STATE_AVAILABLE if observed is True else STATE_PENDING
+        if has_adapter and observed is not True \
+                and reason == "no-host-observation":
+            return STATE_PENDING
+    # The observation wins the badge before the reason table is read, so no
+    # observed row can fall through to UNAVAILABLE.
+    if observed is True:
+        return STATE_READ_ONLY
     if not isinstance(reason, str):
         return STATE_UNAVAILABLE
-    if reason == REASON_OK:
-        return STATE_AVAILABLE if observed is True else STATE_PENDING
-    if has_adapter and observed is not True \
-            and reason == "no-host-observation":
-        return STATE_PENDING
     return STATE_BY_REASON.get(reason, STATE_UNAVAILABLE)
 
 
@@ -377,12 +400,16 @@ class ControlStateMappingTests(unittest.TestCase):
         for reason, mapped in STATE_BY_REASON.items():
             for observed in (True, False):
                 for has_adapter in (True, False):
-                    expected = mapped
                     if reason == REASON_OK:
                         expected = STATE_AVAILABLE if observed else STATE_PENDING
                     elif (has_adapter and not observed
                           and reason == "no-host-observation"):
                         expected = STATE_PENDING
+                    elif observed:
+                        # An observed status wins the badge over every denial.
+                        expected = STATE_READ_ONLY
+                    else:
+                        expected = mapped
                     with self.subTest(reason=reason, observed=observed,
                                       has_adapter=has_adapter):
                         self.assertEqual(
@@ -401,46 +428,69 @@ class ControlStateMappingTests(unittest.TestCase):
             control_state(False, "no-host-observation", False),
             STATE_UNAVAILABLE)
 
-    def test_no_host_backend_never_becomes_available(self):
+    def test_a_denied_control_never_becomes_available(self):
         for reason in (REASON_NO_HOST_INTERFACE, REASON_PRIVILEGED_HOST_CHANGE,
                        REASON_BRIDGE_DISABLED, "capability-denied"):
             for observed in (True, False):
                 for has_adapter in (True, False):
+                    state = control_state(observed, reason, has_adapter)
                     with self.subTest(reason=reason, observed=observed,
                                       has_adapter=has_adapter):
+                        self.assertNotEqual(state, STATE_AVAILABLE)
+                        # An observation only ever earns READ_ONLY: the badge
+                        # reports what the host said, never a granted control.
                         self.assertEqual(
-                            control_state(observed, reason, has_adapter),
-                            STATE_UNAVAILABLE)
+                            state,
+                            STATE_READ_ONLY if observed else STATE_UNAVAILABLE)
 
     def test_hostile_reasons_fail_closed_without_raising(self):
         for reason in (None, 7, "", "reboot", ["ok"], {"ok": True}):
-            with self.subTest(reason=repr(reason)):
-                self.assertEqual(control_state(True, reason, True),
-                                 STATE_UNAVAILABLE)
+            for observed in (True, False):
+                with self.subTest(reason=repr(reason), observed=observed):
+                    state = control_state(observed, reason, True)
+                    self.assertNotEqual(state, STATE_AVAILABLE)
+                    self.assertEqual(
+                        state,
+                        STATE_READ_ONLY if observed else STATE_UNAVAILABLE)
 
-    def test_labels_are_the_three_visible_state_words(self):
+    def test_labels_are_the_four_visible_state_words(self):
         self.assertIn("function stateLabel(state)", QML)
         for state, label in STATE_LABELS.items():
+            expression = STATE_LABEL_EXPRESSIONS[state]
+            qml_state = "state" + "".join(
+                part.capitalize() for part in state.split("-"))
             with self.subTest(state=state):
-                self.assertIn('case %s: return "%s"'
-                              % ("state" + state.capitalize(), label), QML)
+                self.assertIn('case %s: return %s' % (qml_state, expression),
+                              QML)
+        # READ_ONLY and UNAVAILABLE are different words: an observed row must
+        # never paint the badge that says nothing was observed.
+        self.assertNotEqual(STATE_LABELS[STATE_READ_ONLY],
+                            STATE_LABELS[STATE_UNAVAILABLE])
 
     def test_qml_mapping_is_the_same_pure_function(self):
         for marker in (
                 "readonly property string stateAvailable: \"available\"",
                 "readonly property string statePending: \"pending\"",
+                "readonly property string stateReadOnly: \"read-only\"",
                 "readonly property string stateUnavailable: \"unavailable\"",
                 "function controlState(observed, reason, hasAdapter)",
                 'if (reason === "ok")',
                 "return observed === true ? stateAvailable : statePending",
                 'if (hasAdapter && observed !== true '
                 '&& reason === "no-host-observation")',
+                "if (observed === true)\n            return stateReadOnly",
                 "var mapped = stateByReason[reason]",
                 "return mapped === undefined ? stateUnavailable : mapped",
                 "function stateFor(domain)",
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, QML)
+        # The observation is decided before the reason table is consulted, so
+        # no observed row can fall through to UNAVAILABLE.
+        control = qml_function(
+            QML, "controlState(observed, reason, hasAdapter)")
+        self.assertLess(control.index("return stateReadOnly"),
+                        control.index("var mapped = stateByReason[reason]"))
         # A control can only be enabled with a real host backend.
         self.assertIn("&& actionBridge && typeof actionBridge.request "
                       '=== "function"', QML)
@@ -672,7 +722,54 @@ OBSERVED_LABELS = {
     "session": {"active": "Active", "locked": "Locked",
                 "suspended": "Suspended", "unknown": "Unknown — no host status"},
 }
-DISCLOSURE_BY_REASON = dict(DISCLOSURES)
+SETTINGS_PANEL = (ROOT / "prototype" / "classic"
+                  / "SettingsPanel.qml").read_text(encoding="utf-8")
+
+# One representative host observation per domain, shaped like the provider's
+# `view(domain)` map. Every bounded detail kind the row accepts appears once so
+# the observation sentence is exercised by value, not assumed.
+OBSERVED_VIEWS = {
+    "network": {"status": "connected", "detail_kind": "interface",
+                "detail_value": "enp0s3"},
+    "audio": {"status": "muted"},
+    "power": {"status": "discharging", "detail_kind": "battery",
+              "detail_value": 80},
+    "session": {"status": "active"},
+}
+
+# The no-status vocabulary, quoted from SettingsPanel.qml's read-only
+# vocabulary. Three facts, three sentences: no probe is connected, the probe
+# could not be read, or the probe answered "nothing" for its domain. None of
+# them describes a control, and none of them is a control disclosure.
+READONLY_MARKER = "Read-only"
+STATUS_SOURCE_ABSENT = "Unavailable — no host status source is connected"
+STATUS_SOURCE_UNREADABLE = "Unavailable — host status could not be read"
+STATUS_UNREPORTED = {
+    "network": "Unavailable — no network status was observed",
+    "audio": "Unavailable — no sound device was observed",
+    "power": "Unavailable — no battery was observed",
+    "session": "Unavailable — no session status was observed",
+}
+STATUS_SOURCE_SENTENCES = (STATUS_SOURCE_ABSENT, STATUS_SOURCE_UNREADABLE,
+                           *STATUS_UNREPORTED.values())
+# The bounded control disclosure. It is the control's sentence, never a row's.
+CONTROL_DISCLOSURE = "Unavailable — no host control interface"
+
+
+def qml_property(name):
+    """One `readonly property string <name>: "<literal>"` from the overlay."""
+    match = re.search(r'readonly property string %s:\s*\n?\s*"([^"]*)"'
+                      % re.escape(name), QML)
+    if match is None:
+        raise AssertionError(
+            "QuickControlsOverlay.qml publishes no string property " + name)
+    return match.group(1)
+
+
+def qml_switch_table(signature):
+    """The `case "x": return "y"` mapping of one QML switch function."""
+    return dict(re.findall(r'case "([^"]+)": return "([^"]*)"',
+                           qml_function(QML, signature)))
 
 
 def observed_sentence(observed_label, detail_kind=None, detail_value=None):
@@ -697,16 +794,39 @@ def observed_sentence(observed_label, detail_kind=None, detail_value=None):
     return observed_label
 
 
-def row_sentence(state, disclosure, observed_label, observed,
-                 detail_kind=None, detail_value=None):
-    """The row sentence, as a pure function of badge state + observation."""
+def status_source_sentence(domain, has_adapter=True,
+                           view_source="host-status"):
+    """Mirror of statusSourceSentence(): which status is missing, and why."""
+    if not has_adapter:
+        # No probe is registered at all.
+        return STATUS_SOURCE_ABSENT
+    if view_source == "none":
+        # A probe exists but produced no readable view (the fallback view).
+        return STATUS_SOURCE_UNREADABLE
+    return STATUS_UNREPORTED[domain]
+
+
+def row_sentence(state, domain, view, observed, has_adapter=True,
+                 view_source="host-status"):
+    """The row's status line, as a pure function of the badge state.
+
+    Mirrors sentenceFor() for the observation fixtures below: PENDING says the
+    host has not answered, READ_ONLY and AVAILABLE report what the host said,
+    and UNAVAILABLE says which status is missing. No branch takes a control
+    disclosure, so a denial can never be rendered as a host state.
+    """
+    observation = observed_sentence(OBSERVED_LABELS[domain][view["status"]],
+                                    view.get("detail_kind"),
+                                    view.get("detail_value"))
     if state == STATE_PENDING:
         return ROW_PENDING
-    if observed is True:
-        return observed_sentence(observed_label, detail_kind, detail_value)
+    if state == STATE_READ_ONLY:
+        return observation
     if state == STATE_UNAVAILABLE:
-        return disclosure
-    return observed_sentence(observed_label, detail_kind, detail_value)
+        # A row may not claim there is no status while it is holding one.
+        return observation if observed is True else status_source_sentence(
+            domain, has_adapter, view_source)
+    return observation
 
 
 def qml_function(source, signature, terminator="\n    }\n"):
@@ -723,12 +843,18 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         self.assertNotIn("viewFor(", status)
         self.assertNotIn("status_label", status)
         sentence = qml_function(QML, "sentenceFor(state, domain)")
+        # The row's two visible halves are status facts, and the control's
+        # disclosure is a statement about what Classic may change. No branch
+        # here may reach it, or a live status can be labelled with a denial.
+        self.assertNotIn("disclosureFor(", sentence)
         self.assertIn("if (state === stateUnavailable) {", sentence)
+        self.assertIn("return statusSourceSentence(domain)", sentence)
+        self.assertIn('return "Pending — waiting for the host to report a status"',
+                      sentence)
+        # UNAVAILABLE still refuses to contradict itself: if a caller ever
+        # pairs the state with an observation, the observation wins.
         self.assertIn("if (view.observed === true)\n"
                       "                return observedSentence(domain, view)",
-                      sentence)
-        self.assertIn("return disclosureFor(domain)", sentence)
-        self.assertIn('return "Pending — waiting for the host to report a status"',
                       sentence)
         observed = qml_function(QML, "observedSentence(domain, view)")
         self.assertIn("var label = labelForStatus(view.status)", observed)
@@ -742,6 +868,190 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         self.assertIn("text: quickControls.stateLabel(", QML)
         self.assertIn("quickControls.stateFor(modelData))", QML)
         self.assertIn("text: quickControls.statusFor(modelData)", QML)
+
+    def test_every_state_maps_to_one_sentence_in_every_domain(self):
+        """The state -> sentence mapping, by value, for every row state.
+
+        This replaces an assertion that named `return disclosureFor(domain)`
+        inside sentenceFor(). Naming a call proved nothing about the words and
+        the call it named was the defect: the UNAVAILABLE branch swallowed the
+        control's disclosure, so a row with a live status read "Unavailable —
+        no host control interface". What the old assertion was reaching for is
+        asserted here instead — one badge state, one sentence, chosen by the
+        panel and not by a free-floating string.
+        """
+        # The vocabulary is the panel's own, published as string properties,
+        # and READ_ONLY is a distinct word from UNAVAILABLE.
+        self.assertEqual(qml_property("readonlyMarker"), READONLY_MARKER)
+        self.assertEqual(qml_property("statusSourceAbsent"),
+                         STATUS_SOURCE_ABSENT)
+        self.assertEqual(qml_property("statusSourceUnreadable"),
+                         STATUS_SOURCE_UNREADABLE)
+        self.assertEqual(qml_switch_table("unreportedStatusFor(domain)"),
+                         STATUS_UNREPORTED)
+        self.assertEqual(set(STATUS_UNREPORTED), set(DOMAINS))
+        self.assertEqual(len(set(STATUS_UNREPORTED.values())), len(DOMAINS))
+        # The observation half is the panel's too: every status token buys one
+        # fixed word, and no domain invents its own.
+        published_words = qml_switch_table("labelForStatus(status)")
+        for domain in DOMAINS:
+            for token, word in OBSERVED_LABELS[domain].items():
+                if token == "unknown":
+                    continue
+                with self.subTest(domain=domain, token=token):
+                    self.assertEqual(published_words.get(token), word)
+        for domain in DOMAINS:
+            view = OBSERVED_VIEWS[domain]
+            observation = observed_sentence(
+                OBSERVED_LABELS[domain][view["status"]],
+                view.get("detail_kind"), view.get("detail_value"))
+            with self.subTest(domain=domain, state=STATE_AVAILABLE):
+                self.assertEqual(
+                    row_sentence(STATE_AVAILABLE, domain, view, True),
+                    observation)
+                self.assertNotIn(observation, STATUS_SOURCE_SENTENCES)
+            with self.subTest(domain=domain, state=STATE_READ_ONLY):
+                self.assertEqual(
+                    row_sentence(STATE_READ_ONLY, domain, view, True),
+                    observation)
+            with self.subTest(domain=domain, state=STATE_PENDING):
+                self.assertEqual(
+                    row_sentence(STATE_PENDING, domain, view, False),
+                    ROW_PENDING)
+            with self.subTest(domain=domain, state=STATE_UNAVAILABLE):
+                sentence = row_sentence(STATE_UNAVAILABLE, domain, view, False)
+                # A registered probe that reported nothing names the missing
+                # status of this domain, not a generic absence.
+                self.assertEqual(sentence, STATUS_UNREPORTED[domain])
+                self.assertIn(sentence, STATUS_SOURCE_SENTENCES)
+                self.assertNotEqual(sentence, CONTROL_DISCLOSURE)
+                self.assertNotIn("control interface", sentence)
+
+    def test_a_no_status_row_says_one_of_the_settings_panel_sentences(self):
+        """Every no-status row picks one of three status sentences, per domain.
+
+        The sentence is chosen by statusSourceSentence()/unreportedStatusFor(),
+        so the switch's mapping is asserted for each domain rather than the
+        presence of a call. A row that observed nothing may only say which
+        status is missing — never what a control may change.
+        """
+        for domain in DOMAINS:
+            cases = (
+                # (probe registered, view source, sentence)
+                (False, "none", STATUS_SOURCE_ABSENT),
+                (False, "host-status", STATUS_SOURCE_ABSENT),
+                (True, "host-status", STATUS_UNREPORTED[domain]),
+                (True, "none", STATUS_SOURCE_UNREADABLE),
+            )
+            for has_adapter, source, sentence in cases:
+                with self.subTest(domain=domain, has_adapter=has_adapter,
+                                  source=source):
+                    self.assertEqual(
+                        row_sentence(STATE_UNAVAILABLE, domain,
+                                     OBSERVED_VIEWS[domain], False,
+                                     has_adapter, source),
+                        sentence)
+                    self.assertIn(sentence, STATUS_SOURCE_SENTENCES)
+                    self.assertNotEqual(sentence, CONTROL_DISCLOSURE)
+                    # A status sentence is about the host, so it never
+                    # mentions a control interface.
+                    self.assertNotIn("control interface", sentence)
+
+    def test_the_no_status_words_are_the_settings_panels_words(self):
+        """The quoted literals above are SettingsPanel.qml's, when it is here.
+
+        The settings panel's read-only vocabulary lands on its own branch; on a
+        base that predates it these literals are that panel's own sentences,
+        quoted, and the shared status words are still pinned above.
+        """
+        # Six distinct sentences — two generic, four per-domain — and the two
+        # generic ones are not reused as a domain's "nothing was reported"
+        # sentence.
+        self.assertEqual(len(set(STATUS_SOURCE_SENTENCES)),
+                         len(STATUS_SOURCE_SENTENCES))
+        self.assertNotIn(STATUS_SOURCE_ABSENT, STATUS_UNREPORTED.values())
+        self.assertNotIn(STATUS_SOURCE_UNREADABLE, STATUS_UNREPORTED.values())
+        if "readonlyMarker" not in SETTINGS_PANEL:
+            return
+        for sentence in (READONLY_MARKER, *STATUS_SOURCE_SENTENCES):
+            with self.subTest(panel_literal=sentence):
+                self.assertIn('"%s"' % sentence, SETTINGS_PANEL)
+
+    def test_an_observed_but_denied_row_is_read_only_with_the_status_as_detail(
+            self):
+        for domain in DOMAINS:
+            view = OBSERVED_VIEWS[domain]
+            observation = observed_sentence(
+                OBSERVED_LABELS[domain][view["status"]],
+                view.get("detail_kind"), view.get("detail_value"))
+            with self.subTest(domain=domain):
+                state = control_state(True, REASON_NO_HOST_INTERFACE, True)
+                self.assertEqual(state, STATE_READ_ONLY)
+                self.assertEqual(STATE_LABELS[state], READONLY_MARKER)
+                self.assertEqual(STATE_LABEL_EXPRESSIONS[state],
+                                 "readonlyMarker")
+                # The status is the row's detail: the sentence is the host's
+                # observation, not the control's denial.
+                self.assertEqual(
+                    row_sentence(state, domain, view, True), observation)
+                self.assertNotEqual(row_sentence(state, domain, view, True),
+                                    CONTROL_DISCLOSURE)
+                self.assertNotIn("Unavailable", observation)
+
+    def test_the_control_disclosure_appears_only_on_the_control_line(self):
+        # Nothing on the row side reads a disclosure.
+        for function in ("statusFor(domain)", "sentenceFor(state, domain)",
+                         "statusSourceSentence(domain)",
+                         "unreportedStatusFor(domain)"):
+            with self.subTest(function=function):
+                self.assertNotIn("disclosure", qml_function(QML, function))
+        # It lives on the control: the default disclosure and the row's
+        # accessible description.
+        self.assertIn('return "%s"' % CONTROL_DISCLOSURE,
+                      qml_function(QML, "defaultControlDisclosure(domain)"))
+        self.assertIn("Accessible.description: quickControls.disclosureFor("
+                      "modelData)", QML)
+        self.assertIn("text: quickControls.disclosureFor(modelData)", QML)
+        # And no state, in no domain, can put it on the status line.
+        for domain in DOMAINS:
+            for state in (STATE_AVAILABLE, STATE_READ_ONLY, STATE_PENDING,
+                          STATE_UNAVAILABLE):
+                observed = state in (STATE_AVAILABLE, STATE_READ_ONLY)
+                with self.subTest(domain=domain, state=state):
+                    self.assertNotEqual(
+                        row_sentence(state, domain, OBSERVED_VIEWS[domain],
+                                     observed),
+                        CONTROL_DISCLOSURE)
+
+    def test_every_row_sentence_is_chosen_by_the_row_state(self):
+        """No row sentence is a free-floating string.
+
+        Each state's sentence is one the panel publishes for that state: an
+        observation for AVAILABLE/READ_ONLY, the pending sentence for PENDING,
+        and a status-source sentence for UNAVAILABLE. A sentence outside those
+        three families would be the "second model" the badge cannot vouch for.
+        """
+        self.assertIn(ROW_PENDING, QML)
+        for state in (STATE_AVAILABLE, STATE_READ_ONLY, STATE_PENDING,
+                      STATE_UNAVAILABLE):
+            for domain in DOMAINS:
+                observed = state in (STATE_AVAILABLE, STATE_READ_ONLY)
+                sentence = row_sentence(state, domain, OBSERVED_VIEWS[domain],
+                                        observed)
+                with self.subTest(state=state, domain=domain):
+                    if state == STATE_PENDING:
+                        self.assertEqual(sentence, ROW_PENDING)
+                    elif state == STATE_UNAVAILABLE:
+                        self.assertIn(sentence, STATUS_SOURCE_SENTENCES)
+                    else:
+                        self.assertEqual(
+                            sentence,
+                            observed_sentence(
+                                OBSERVED_LABELS[domain][OBSERVED_VIEWS[domain]
+                                                        ["status"]],
+                                OBSERVED_VIEWS[domain].get("detail_kind"),
+                                OBSERVED_VIEWS[domain].get("detail_value")))
+                        self.assertNotIn(sentence, STATUS_SOURCE_SENTENCES)
 
     def test_available_pending_and_unavailable_rows_read_one_state(self):
         cases = (
@@ -763,36 +1073,34 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         for reason, observed, has_adapter, domain, token, detail in cases:
             state = control_state(observed, reason, has_adapter)
             badge = STATE_LABELS[state]
-            if reason in DISCLOSURE_BY_REASON and state != STATE_PENDING:
-                disclosure = DISCLOSURE_BY_REASON[reason]
-            else:
-                disclosure = DISCLOSURES[REASON_NO_HOST_INTERFACE]
             kind, value = (detail if detail else (None, None))
-            sentence = row_sentence(state, disclosure,
-                                    OBSERVED_LABELS[domain][token], observed,
-                                    kind, value)
+            view = dict(OBSERVED_VIEWS[domain], status=token)
+            if kind is None:
+                view.pop("detail_kind", None)
+                view.pop("detail_value", None)
+            else:
+                view["detail_kind"], view["detail_value"] = kind, value
+            sentence = row_sentence(state, domain, view, observed,
+                                    has_adapter)
             with self.subTest(reason=reason, observed=observed,
                               has_adapter=has_adapter, state=state):
+                # The badge and the sentence are two outputs of one state.
                 self.assertEqual(badge == "PENDING", sentence == ROW_PENDING)
+                self.assertNotEqual(sentence, CONTROL_DISCLOSURE)
                 if state == STATE_PENDING:
                     self.assertEqual(sentence, ROW_PENDING)
                 elif observed is True:
-                    # The observation is shown; the badge still names the
-                    # control state, and the disclosure line below keeps the
-                    # exact bounded denial.
                     self.assertEqual(
                         sentence, observed_sentence(
                             OBSERVED_LABELS[domain][token], kind, value))
-                    self.assertIn(disclosure, QML)
                 elif state == STATE_UNAVAILABLE:
-                    self.assertEqual(sentence, disclosure)
-                    self.assertIn(sentence, DISCLOSURES.values())
+                    self.assertIn(sentence, STATUS_SOURCE_SENTENCES)
                 else:
                     self.assertEqual(badge, "AVAILABLE")
                     self.assertTrue(sentence.startswith(
                         OBSERVED_LABELS[domain][token]))
 
-    def test_unavailable_sentence_keeps_every_existing_disclosure(self):
+    def test_a_no_status_row_keeps_every_disclosure_on_the_control(self):
         for reason, disclosure in DISCLOSURES.items():
             if reason == REASON_OK:
                 # "ok" is the only reason that can be AVAILABLE or PENDING;
@@ -801,15 +1109,17 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
                                  STATE_PENDING)
                 continue
             # With no observation at all, every other reason stays unavailable
-            # and keeps its own bounded disclosure as the row sentence.
+            # and says which status is missing; the bounded disclosure is
+            # unchanged and still published for the control line.
             state = control_state(False, reason, False)
-            sentence = row_sentence(state, disclosure,
-                                    OBSERVED_LABELS["network"]["unknown"], False)
+            sentence = row_sentence(
+                state, "network", dict(OBSERVED_VIEWS["network"],
+                                       status="unknown"), False, False)
             with self.subTest(reason=reason, state=state):
                 self.assertEqual(state, STATE_UNAVAILABLE)
-                self.assertEqual(sentence, disclosure)
-                self.assertIn(sentence, QML)
-
+                self.assertIn(sentence, STATUS_SOURCE_SENTENCES)
+                self.assertNotEqual(sentence, disclosure)
+                self.assertIn(disclosure, QML)
 
 
 # ---------------------------------------------------------------------------

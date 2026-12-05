@@ -95,6 +95,11 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
         report = analyze(source, "sample.cpp")
         self.assertEqual(report.errors, [])
 
+    def test_prefixed_cpp_raw_string_is_ignored(self):
+        source = 'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n'
+        report = analyze(source, "sample.cpp")
+        self.assertEqual(report.errors, [])
+
     def test_cpp_char_literal_brace_is_ignored(self):
         source = "char open = '{';\nchar close = '}';\nint f() { return 0; }\n"
         report = analyze(source, "sample.cpp")

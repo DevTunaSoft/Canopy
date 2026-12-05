@@ -280,7 +280,18 @@ def _scan_cpp_code(source: str, chars: list[str], index: int) -> int:
             cursor = end
             continue
         if token == 'R"':
-            if start > 0 and (source[start - 1].isalnum() or source[start - 1] == "_"):
+            prefix_ok = True
+            if start > 0:
+                previous = source[start - 1]
+                if previous in "uUL8":
+                    before = start - 2
+                    if previous == "8" and before >= 0 and source[before] in "uUL":
+                        before -= 1
+                    prefix_ok = before < 0 or not (
+                        source[before].isalnum() or source[before] == "_")
+                elif previous.isalnum() or previous == "_":
+                    prefix_ok = False
+            if not prefix_ok:
                 cursor = start + 1
                 continue
             raw = _CPP_RAW.match(source, start)

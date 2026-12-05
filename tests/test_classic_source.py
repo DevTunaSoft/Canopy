@@ -55,7 +55,13 @@ class ClassicSourceTests(unittest.TestCase):
         self.assertIn('if (applicationName === "Files")', desktop)
         self.assertIn("filesPreview.visible = !filesPreview.visible", desktop)
         self.assertIn('previewActive: modelData.title === "Files" && filesPreview.visible', desktop)
-        self.assertNotIn('QProcess', (ROOT / "main.cpp").read_text())
+        # Exactly one child exists in the shell: the argv-only
+        # `canopy-status probe` consumer pinned in
+        # tests/test_c100_probe_consumption.py. The Files dock still launches
+        # no application, and nothing is ever detached.
+        source = (ROOT / "main.cpp").read_text()
+        self.assertEqual(source.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", source)
 
     def test_runtime_dock_toggle_is_checked_in_screenshot_smoke(self):
         cpp = (ROOT / "main.cpp").read_text()

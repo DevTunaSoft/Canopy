@@ -697,9 +697,11 @@ class GioMarkerJobTests(unittest.TestCase):
         step = self._step("Verify the Files dock leads to the preview")
         self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview', step)
         self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", step)
-        # Qt logs to stderr: without 2>&1 the captured text is empty and the
-        # grep passes on nothing.
-        self.assertIn("2>&1)", step)
+        # Qt logs to stderr and a failed fixture must show its reason, so the
+        # run is captured to a file and echoed before the assertions.
+        self.assertIn("2>&1", step)
+        self.assertIn("cat test-artifacts/files-dock-fixture.log", step)
+        self.assertIn('test "$fixture_rc" -eq 0', step)
         # The desktop entry would create the marker if anything spawned it.
         self.assertIn('test ! -f "$dock_marker"', step)
         self.assertNotIn('test -f "$dock_marker"', step)
@@ -707,7 +709,8 @@ class GioMarkerJobTests(unittest.TestCase):
     def test_browser_asserts_a_real_launch(self):
         step = self._step("Verify Browser dock reaches the real GIO launcher")
         self.assertIn('CANOPY_DOCK_ACTIVATED "Browser" launched', step)
-        self.assertIn("2>&1)", step)
+        self.assertIn("2>&1", step)
+        self.assertIn("cat test-artifacts/browser-dock-fixture.log", step)
         self.assertIn('test -f "$browser_marker"', step)
 
     def test_the_files_fixture_proves_the_preview_opened(self):

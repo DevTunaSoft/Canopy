@@ -256,13 +256,21 @@ jobs:
           dock_marker="$PWD/test-artifacts/gio-dock-launch-marker"
           rm -f "$dock_marker"
           printf '[Desktop Entry]\nType=Application\nName=Canopy Files Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$dock_marker" > test-artifacts/gio-xdg/applications/nemo.desktop
-          output=$(XDG_DATA_HOME="$PWD/test-artifacts/gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/gio-xdg" \
-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-files-dock-fixture 2>&1)
-          echo "$output"
+          # Qt logs to stderr and the fixture's own exit code matters, so the
+          # run is captured to a file and echoed before any assertion: a failure
+          # must show its reason instead of an empty log.
+          set +e
+          XDG_DATA_HOME="$PWD/test-artifacts/gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/gio-xdg" \
+            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-files-dock-fixture \
+            > test-artifacts/files-dock-fixture.log 2>&1
+          fixture_rc=$?
+          set -e
+          cat test-artifacts/files-dock-fixture.log
+          test "$fixture_rc" -eq 0
           # Files leads to the in-window preview: exactly one activation line,
           # the preview outcome, and the preview really opened.
-          echo "$output" | grep -q 'CANOPY_DOCK_ACTIVATED "Files" preview'
-          echo "$output" | grep -q 'FILES_DOCK_PREVIEW_FIXTURE_PASS'
+          grep -q 'CANOPY_DOCK_ACTIVATED "Files" preview' test-artifacts/files-dock-fixture.log
+          grep -q 'FILES_DOCK_PREVIEW_FIXTURE_PASS' test-artifacts/files-dock-fixture.log
           # A preview is not a launch. The desktop entry above would create this
           # marker if anything spawned it, so its absence is the proof.
           test ! -f "$dock_marker"
@@ -275,13 +283,18 @@ jobs:
           browser_marker="$PWD/test-artifacts/browser-dock-launch-marker"
           rm -f "$browser_marker"
           printf '[Desktop Entry]\nType=Application\nName=Canopy Browser Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$browser_marker" > test-artifacts/browser-gio-xdg/applications/firefox.desktop
-          output=$(XDG_DATA_HOME="$PWD/test-artifacts/browser-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/browser-gio-xdg" \
-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-fixture 2>&1)
-          echo "$output"
+          set +e
+          XDG_DATA_HOME="$PWD/test-artifacts/browser-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/browser-gio-xdg" \
+            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-fixture \
+            > test-artifacts/browser-dock-fixture.log 2>&1
+          fixture_rc=$?
+          set -e
+          cat test-artifacts/browser-dock-fixture.log
+          test "$fixture_rc" -eq 0
           # Browser is a launch, not a preview: the one activation line says so
           # and the GIO service really started the desktop entry.
-          echo "$output" | grep -q 'CANOPY_DOCK_ACTIVATED "Browser" launched'
-          echo "$output" | grep -q 'BROWSER_DOCK_LAUNCH_FIXTURE_PASS'
+          grep -q 'CANOPY_DOCK_ACTIVATED "Browser" launched' test-artifacts/browser-dock-fixture.log
+          grep -q 'BROWSER_DOCK_LAUNCH_FIXTURE_PASS' test-artifacts/browser-dock-fixture.log
           test -f "$browser_marker"
 
       - name: Verify Browser dock refusal is visible without a browser

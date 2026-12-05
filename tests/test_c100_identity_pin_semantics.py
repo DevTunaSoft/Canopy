@@ -54,6 +54,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from tests import load_safety
 from pathlib import Path
 
 from canopy_features.settings import persisted_preferences as prefs
@@ -238,6 +240,13 @@ def copy_gate_source(target):
     shutil.copytree(ROOT / APPROVED_REL, target / APPROVED_REL, ignore=ignore)
     (target / "tests").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(Path(__file__), target / "tests" / "test_c100_identity_pin_semantics.py")
+    # The module under test imports the shared load-safety runner, so the copy
+    # has to carry it: a subset copy that cannot import is not a gate, it is an
+    # ImportError wearing a product failure's clothes.
+    shutil.copyfile(ROOT / "tests" / "load_safety.py", target / "tests" / "load_safety.py")
+    init = ROOT / "tests" / "__init__.py"
+    if init.exists():
+        shutil.copyfile(init, target / "tests" / "__init__.py")
     for relative in TAGLINE_FILES:
         shutil.copyfile(ROOT / relative, target / relative)
     return target
@@ -327,11 +336,14 @@ class ClassicIdentityPinTests(unittest.TestCase):
                                      'CLASSIC_BUILTIN_ID = "org.canopy.classic.v2"', 1)
             self.assertNotEqual(mutated, source)
             module.write_text(mutated, encoding="utf-8")
-            result = subprocess.run(
+            # A nested interpreter is bounded by its exit status, not by a
+            # wall-clock schedule: on a loaded host the same run takes longer
+            # and a 180 s bound would turn slowness into a product failure.
+            result = load_safety.run_guarded(
                 [sys.executable, "-m", "unittest",
                  "tests.test_c100_identity_pin_semantics."
                  "ClassicIdentityPinTests.test_current_tree_has_no_identity_problems"],
-                cwd=str(tree), capture_output=True, text=True, timeout=180,
+                cwd=str(tree),
                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
             )
             self.assertNotEqual(result.returncode, 0, result.stdout)

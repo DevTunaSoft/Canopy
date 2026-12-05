@@ -10,14 +10,33 @@ mod common;
 use canopy_status::read::is_within;
 use canopy_status::snapshot::{self, Refusal, Status};
 use canopy_status::{HostPaths, MAX_CARDS_BYTES, MAX_ROUTE_BYTES};
-use common::{battery, default_route, no_default_route, Fixture, CARDS};
+use common::{battery, default_route, no_default_route, Answer, Fixture, Mixer, CARDS};
 
 const UNKNOWN_LABEL: &str = "Unknown \\u2014 no host status";
 
 /// One domain row exactly as `StatusRecord.to_dict()` serializes it.
 fn record(domain: &str, status: &str, label: &str) -> String {
+    record_detail(domain, status, label, None, None)
+}
+
+/// One row with a measured detail pair (`volume` + percentage).
+fn record_detail(
+    domain: &str,
+    status: &str,
+    label: &str,
+    detail_kind: Option<&str>,
+    detail_value: Option<u8>,
+) -> String {
+    let kind = match detail_kind {
+        Some(kind) => format!("\"{kind}\""),
+        None => "null".to_string(),
+    };
+    let value = match detail_value {
+        Some(value) => value.to_string(),
+        None => "null".to_string(),
+    };
     format!(
-        "{{\"detail_kind\":null,\"detail_value\":null,\"domain\":\"{domain}\",\
+        "{{\"detail_kind\":{kind},\"detail_value\":{value},\"domain\":\"{domain}\",\
          \"observed\":{},\"status\":\"{status}\",\"status_label\":\"{label}\"}}",
         status != "unknown"
     )
@@ -118,11 +137,32 @@ fn the_document_is_ascii_and_under_the_cap() {
 }
 
 #[test]
-fn detail_fields_are_never_invented() {
+fn detail_fields_are_only_ever_measured() {
     // `#1078`: a volume detail no probe can emit is the defect this refuses.
+    // Here the mixer is not installed, so no volume is claimed.
     let document = healthy("shape-detail").snapshot().to_json();
     assert!(!document.contains("\"volume\""));
     assert!(!document.contains("detail_kind\":\""));
+    assert_eq!(document.matches("\"detail_value\":null").count(), 3);
+}
+
+#[test]
+fn a_measured_volume_publishes_the_detail_pair() {
+    let fixture = healthy("audio-volume");
+    let mixer = Mixer::absent("volume")
+        .install("wpctl")
+        .answer(0, &Answer::answered("Volume: 0.42\n"));
+    let document = fixture.snapshot_with_mixer(&mixer).to_json();
+    assert_eq!(
+        document,
+        format!(
+            "{{\"domains\":{{\"audio\":{},\"network\":{},\"power\":{}}},\
+             \"source\":\"host-status-file\"}}",
+            record_detail("audio", "unmuted", "Sound on", Some("volume"), Some(42)),
+            record("network", "connected", "Connected"),
+            record("power", "discharging", "On battery"),
+        )
+    );
 }
 
 // ---- network -------------------------------------------------------------
@@ -223,13 +263,23 @@ fn an_interface_scan_with_no_readable_state_is_refused() {
 
 // ---- audio ---------------------------------------------------------------
 
+/// The default entry point, [`snapshot::probe`], threads no mixer at all; this
+/// is the document trunk's callers get when they omit one.
+fn default_snapshot(fixture: &Fixture) -> canopy_status::snapshot::Snapshot {
+    let paths = HostPaths::rooted(fixture.path("")).expect("root fixture");
+    snapshot::probe(&paths)
+}
+
 #[test]
-fn a_card_is_pending_volume_not_a_mute_status() {
-    // `#1078`: card presence is not an unmuted fact.
-    let fixture = healthy("audio-card");
-    let snapshot = fixture.snapshot();
+fn the_default_probe_names_a_card_as_pending_volume() {
+    // `#1078`: card presence is not a mute fact, so the default document says
+    // a measurement is pending instead of guessing one.
+    let fixture = healthy("audio-default-card");
+    let snapshot = default_snapshot(&fixture);
     let record = snapshot.record("audio").expect("audio is in the contract");
     assert_eq!(record.status(), Status::Unknown);
+    assert_eq!(record.detail_kind(), None);
+    assert_eq!(record.detail_value(), None);
     assert_eq!(
         snapshot.diagnostics().first().expect("audio line is first"),
         "probe audio pending=volume"
@@ -237,7 +287,139 @@ fn a_card_is_pending_volume_not_a_mute_status() {
 }
 
 #[test]
+fn the_default_probe_reports_an_empty_card_list_as_no_card() {
+    let fixture = Fixture::new("audio-default-empty");
+    fixture.file("proc/asound/cards", "\n");
+    let snapshot = default_snapshot(&fixture);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio unobserved=no-card"
+    );
+}
+
+#[test]
+fn the_default_probe_refuses_a_missing_card_list_by_name() {
+    // Absent is a refusal, never an observation that the host has no cards.
+    let fixture = Fixture::new("audio-default-absent");
+    let snapshot = default_snapshot(&fixture);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio refused=file-absent"
+    );
+}
+
+#[test]
+fn a_card_without_a_mixer_is_unknown_and_names_no_mixer() {
+    // `#1078`: card presence is not an unmuted fact, and a missing client is
+    // not a pending measurement.
+    let fixture = healthy("audio-card");
+    let snapshot = fixture.snapshot();
+    let record = snapshot.record("audio").expect("audio is in the contract");
+    assert_eq!(record.status(), Status::Unknown);
+    assert_eq!(record.detail_kind(), None);
+    assert_eq!(record.detail_value(), None);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio volume=no-mixer"
+    );
+}
+
+#[test]
+fn a_muted_sink_reports_its_status_and_percentage() {
+    let fixture = healthy("audio-muted");
+    let mixer = Mixer::absent("muted").install("pactl").answer(
+        0,
+        &Answer::answered(
+            "Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: 27525 /  42% / -23.85 dB\n",
+        ),
+    );
+    let mixer = mixer.answer(1, &Answer::answered("Mute: yes\n"));
+    let snapshot = fixture.snapshot_with_mixer(&mixer);
+    let record = snapshot.record("audio").expect("audio is in the contract");
+    assert_eq!(record.status(), Status::Muted);
+    assert_eq!(record.status().label(), "Muted");
+    assert_eq!(record.detail_kind(), Some("volume"));
+    assert_eq!(record.detail_value(), Some(42));
+    assert!(record.status().observed());
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio volume=muted"
+    );
+}
+
+#[test]
+fn an_unmuted_sink_reports_sound_on_and_keeps_the_percentage() {
+    let fixture = healthy("audio-unmuted");
+    let mixer = Mixer::absent("unmuted")
+        .install("wpctl")
+        .answer(0, &Answer::answered("Volume: 0.07\n"));
+    let snapshot = fixture.snapshot_with_mixer(&mixer);
+    let record = snapshot.record("audio").expect("audio is in the contract");
+    assert_eq!(record.status(), Status::Unmuted);
+    assert_eq!(record.status().label(), "Sound on");
+    assert_eq!(record.detail_value(), Some(7));
+}
+
+#[test]
+fn a_mixer_gap_never_claims_a_volume() {
+    for (tag, answer, name) in [
+        (
+            "too-large",
+            Answer::oversized("Volume: 0.42\n"),
+            "volume-too-large",
+        ),
+        ("timeout", Answer::timed_out(), "mixer-timeout"),
+        ("error", Answer::failed(2, "boom\n"), "mixer-error"),
+        ("garbled", Answer::answered("hello\n"), "volume-unparsable"),
+        (
+            "no-sink",
+            Answer::failed(1, "Failure: No such entity\n"),
+            "no-default-sink",
+        ),
+        (
+            "over-range",
+            Answer::answered("Volume: front-left: 100000 / 153% / 6.00 dB\n"),
+            "volume-out-of-range",
+        ),
+    ] {
+        let fixture = healthy(&format!("audio-gap-{tag}"));
+        let mixer = Mixer::absent(&format!("gap-{tag}"))
+            .install("pactl")
+            .answer(0, &answer);
+        let snapshot = fixture.snapshot_with_mixer(&mixer);
+        let record = snapshot.record("audio").expect("audio is in the contract");
+        assert_eq!(record.status(), Status::Unknown, "{tag}");
+        assert_eq!(record.detail_kind(), None, "{tag}");
+        assert_eq!(record.detail_value(), None, "{tag}");
+        assert_eq!(
+            snapshot.diagnostics().first().expect("audio line is first"),
+            &format!("probe audio volume={name}"),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
+fn a_mute_gap_withholds_the_level_it_could_not_label() {
+    let fixture = healthy("audio-mute-gap");
+    let mixer = Mixer::absent("mute-gap")
+        .install("pactl")
+        .answer(0, &Answer::answered("Volume: mono: 1 / 40% / -1.00 dB\n"))
+        .answer(1, &Answer::answered("garbled\n"));
+    let snapshot = fixture.snapshot_with_mixer(&mixer);
+    let record = snapshot.record("audio").expect("audio is in the contract");
+    assert_eq!(record.status(), Status::Unknown);
+    assert_eq!(record.detail_value(), None);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio volume=mute-unreadable"
+    );
+}
+
+#[test]
 fn a_missing_card_list_is_refused_by_name() {
+    // An absent file is a refusal, not an observation that the host has no
+    // cards; a card list that was read whole and is empty is the observation.
     let fixture = Fixture::new("audio-absent");
     let (status, line) = status_of(&fixture, "audio");
     assert_eq!(status, Status::Unknown);
@@ -245,12 +427,39 @@ fn a_missing_card_list_is_refused_by_name() {
 }
 
 #[test]
-fn a_card_list_read_whole_with_no_card_is_unobserved() {
+fn a_card_list_read_whole_with_no_card_is_no_audio_cards() {
     let fixture = Fixture::new("audio-empty");
     fixture.file("proc/asound/cards", "\n");
     let (status, line) = status_of(&fixture, "audio");
     assert_eq!(status, Status::Unknown);
-    assert_eq!(line, "probe audio unobserved=no-card");
+    assert_eq!(line, "probe audio volume=no-audio-cards");
+}
+
+#[test]
+fn the_kernels_own_no_cards_marker_is_no_audio_cards() {
+    // `--- no soundcards ---` is the kernel's answer, not a malformed file.
+    let fixture = Fixture::new("audio-marker");
+    fixture.file("proc/asound/cards", "--- no soundcards ---\n");
+    let (status, line) = status_of(&fixture, "audio");
+    assert_eq!(status, Status::Unknown);
+    assert_eq!(line, "probe audio volume=no-audio-cards");
+}
+
+#[test]
+fn no_audio_cards_never_forks() {
+    let fixture = Fixture::new("audio-no-cards-fork");
+    fixture.file("proc/asound/cards", "--- no soundcards ---\n");
+    let mixer = Mixer::absent("never-asked").install("wpctl");
+    let snapshot = fixture.snapshot_with_mixer(&mixer);
+    assert_eq!(
+        snapshot.record("audio").expect("audio").status(),
+        Status::Unknown
+    );
+    // The fixture has no answer queued: a fork here would be `mixer-error`.
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line"),
+        "probe audio volume=no-audio-cards"
+    );
 }
 
 #[test]
@@ -304,21 +513,23 @@ fn discharging_maps_to_discharging() {
 }
 
 #[test]
-fn full_is_unknown_because_the_contract_cannot_express_it() {
+fn full_is_fully_charged_not_unknown() {
     let fixture = Fixture::new("power-full");
     battery(&fixture, "BAT0", "100\n", "Full\n");
     let (status, line) = status_of(&fixture, "power");
-    assert_eq!(status, Status::Unknown);
-    assert_eq!(line, "probe power unobserved=full");
+    assert_eq!(status, Status::Full);
+    assert_eq!(status.label(), "Fully charged");
+    assert_eq!(line, "probe power status=full");
 }
 
 #[test]
-fn not_charging_is_unknown_because_the_contract_cannot_express_it() {
+fn not_charging_is_named_not_unknown() {
     let fixture = Fixture::new("power-not-charging");
     battery(&fixture, "BAT0", "79\n", "Not charging\n");
     let (status, line) = status_of(&fixture, "power");
-    assert_eq!(status, Status::Unknown);
-    assert_eq!(line, "probe power unobserved=not-charging");
+    assert_eq!(status, Status::NotCharging);
+    assert_eq!(status.label(), "Plugged in, not charging");
+    assert_eq!(line, "probe power status=not_charging");
 }
 
 #[test]
@@ -416,7 +627,7 @@ fn every_refusal_is_unknown_and_never_a_positive_status() {
             assert!(
                 line.contains("refused=")
                     || line.contains("unobserved=")
-                    || line.contains("pending="),
+                    || line.contains("volume="),
                 "{tag}: unknown status without a named outcome: {line}"
             );
         }
@@ -429,7 +640,7 @@ fn diagnostics_carry_one_line_per_domain_in_order() {
     assert_eq!(
         snapshot.diagnostics(),
         vec![
-            "probe audio pending=volume".to_string(),
+            "probe audio volume=no-mixer".to_string(),
             "probe network status=connected".to_string(),
             "probe power status=discharging".to_string(),
         ]

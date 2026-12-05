@@ -2,16 +2,23 @@
 
 PR #1114 gave every Classic dock tile one outcome and one log line in the
 grammar ``launched | focused | preview | panel | refused:<reason>``, and named
-``focused`` as *documented, not produced*. #1099 implemented the raise and
-#1115 produces its input. This module tests the table where those three meet,
-without depending on any of them:
+``focused`` as *documented, not produced*. #1099 implemented the raise, #1115
+produces its input, and the two surfaces are merged: the raise now reports on
+#1114's ``DockDisclosure`` card and speaks through #1114's
+``logDockActivated()`` vocabulary. This module tests the table where those
+pieces meet, without depending on any of them:
 
     decided state  ->  intent      ->  CANOPY_DOCK_ACTIVATED line  ->  surface
 
-Everything here is a pure fold over ``canopy_features.dock.dock_activation_outcome``;
-no Qt, no display, no X server, no window manager and no guest is touched. The
-tests are SYNTHETIC: the facts are constructed below, so this is a contract
-proof, not runtime evidence that a window came forward.
+Everything in the first half is a pure fold over
+``canopy_features.dock.dock_activation_outcome``; no Qt, no display, no X
+server, no window manager and no guest is touched. The tests are SYNTHETIC: the
+facts are constructed below, so that half is a contract proof, not runtime
+evidence that a window came forward. ``MergedSurfaceTests`` then reads the
+compiled host source and asserts that the shell really speaks this table
+through the merged mechanism -- ``reportDockFocus()`` -> ``logDockActivated()``
+and ``DockDisclosure::show()`` -- and not through the deleted
+``openLauncher``/``selectionMessage`` surface.
 
 The six required states, plus the in-window tiles and the ordering rule, are
 enumerated in ``STATE_TABLE`` and asserted row by row.
@@ -32,6 +39,52 @@ from canopy_features.dock import dock_activation_outcome as table
 
 LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
 
+CLASSIC = ROOT / "prototype" / "classic"
+MAIN_CPP = CLASSIC / "main.cpp"
+
+# The application adapters that can answer FOCUS: four carry the intent gate,
+# two (#1114's ungated adapters) test liveness directly.
+APP_BRIDGES = (
+    "FilesDockLaunchBridge",
+    "BrowserDockLaunchBridge",
+    "MailDockLaunchBridge",
+    "IntentDockBridge",
+    "RemainingDockLaunchBridge",
+    "TerminalDockLaunchBridge",
+)
+
+
+def class_body(source: str, name: str) -> str:
+    """The brace-balanced body of ``class <name>``."""
+    start = source.index("class " + name)
+    opening = source.index("{", start)
+    depth = 0
+    for index in range(opening, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        if depth == 0:
+            return source[opening:index + 1]
+    raise AssertionError("unbalanced body for " + name)
+
+
+def function_body(source: str, signature: str) -> str:
+    """The brace-balanced body of the first *definition* of ``signature``."""
+    pos = 0
+    while True:
+        start = source.find(signature, pos)
+        if start < 0:
+            raise AssertionError("signature not found: " + signature)
+        brace = source.find("{", start)
+        semi = source.find(";", start)
+        if brace != -1 and (semi == -1 or brace < semi):
+            opening = brace
+            break
+        pos = (semi + 1) if semi != -1 else (start + 1)
+    depth = 0
+    for index in range(opening, len(source)):
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        if depth == 0:
+            return source[opening:index + 1]
+    raise AssertionError("unbalanced body for " + signature)
 
 def window(window_id=11, owner="Browser", pid_app=None, class_app=None):
     """One observer row; by default both evidence channels agree with `owner`."""
@@ -503,6 +556,79 @@ class HostileInputTests(unittest.TestCase):
                           reason="no_window",
                           message="Files is running; focus is unavailable",
                           focus_log='CANOPY_DOCK_ACTIVATED "Files" preview')
+
+
+class MergedSurfaceTests(unittest.TestCase):
+    """The compiled shell speaks this table through #1114's merged surface.
+
+    Source contract, NOT runtime evidence: this reads the bytes the Qt build
+    compiles and asserts that the outcome table above is the one the shell
+    implements -- ``focused`` as a first-class token on ``logDockActivated()``,
+    refusals on ``DockDisclosure::show()``, and no bridge on the deleted
+    ``openLauncher``/``selectionMessage`` surface.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = MAIN_CPP.read_text(encoding="utf-8")
+        cls.focus = function_body(
+            cls.cpp, "static bool reportDockFocus(WindowActivationState &state,")
+
+    def test_focused_is_a_token_the_shell_really_emits(self):
+        # Exactly one producer, and it is the focus path -- not a comment or a
+        # fixture string standing in for behaviour.
+        self.assertEqual(
+            self.cpp.count('logDockActivated(name, QStringLiteral("focused"))'),
+            1)
+        self.assertIn('logDockActivated(name, QStringLiteral("focused"))',
+                      self.focus)
+
+    def test_every_focus_refusal_reason_is_documented_in_the_table(self):
+        emitted = set(re.findall(r'"refused:([a-z_]+)"', self.focus))
+        self.assertEqual(emitted, {"unsupported", "no_window", "raise_failed"})
+        self.assertTrue(emitted <= table.REASONS,
+                        "undocumented refusal reason: %r"
+                        % (emitted - table.REASONS))
+
+    def test_the_no_grant_reason_is_reachable_from_the_shell(self):
+        # A running tile without the ("Canopy", tile) grant never launches and
+        # never raises: the table names that cause, and so must the shell.
+        self.assertIn('refused:no_grant', self.cpp)
+        self.assertIn("no_grant", table.REASONS)
+
+    def test_refusals_go_through_the_card_and_the_shared_sentence(self):
+        # The same DockDisclosure and the same activationRefusal() composer
+        # #1114 uses; no parallel surface and no invented sentence.
+        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
+                      self.focus)
+        refusal = function_body(
+            self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
+        self.assertIn("is running; focus is unavailable", refusal)
+
+    def test_no_app_bridge_is_left_on_the_deleted_surface(self):
+        for bridge in APP_BRIDGES:
+            with self.subTest(bridge=bridge):
+                body = class_body(self.cpp, bridge)
+                self.assertNotIn('setProperty("selectionMessage"', body)
+                self.assertNotIn('"openLauncher"', body)
+                self.assertIn("reportDockFocus(", body)
+        self.assertEqual(self.cpp.count('setProperty("selectionMessage"'), 1)
+
+    def test_liveness_is_tested_before_launch_in_every_app_bridge(self):
+        # #1121's binding rule: live evidence means FOCUS, never LAUNCH, so a
+        # running app is never started twice and a stopped app never focuses.
+        for bridge in APP_BRIDGES:
+            with self.subTest(bridge=bridge):
+                body = class_body(self.cpp, bridge)
+                liveness = min(body.index("isRunning(name)"),
+                               body.index("resolveActivation("))
+                self.assertLess(liveness, body.index("m_launcher.launch(name)"))
+
+    def test_the_raise_never_claims_observed_focus(self):
+        self.assertEqual(self.focus.count("CANOPY_DOCK_FOCUS_RAISE_REQUESTED"), 1)
+        self.assertNotIn("CANOPY_DOCK_FOCUS_CONFIRMED", self.cpp)
+        # `focused` is the request basis the table records, not a read-back.
+        self.assertEqual(table.VERIFICATION_REQUEST, "request")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,8 @@ import re
 import unittest
 from pathlib import Path
 
+from tests.qml_source_support import function_block
+
 ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
@@ -43,20 +45,6 @@ def normalized(source: str) -> str:
 def code_only(source: str) -> str:
     """Drop // comments so a comment mentioning a percentage cannot mask one."""
     return "\n".join(re.sub(r"//.*$", "", line) for line in source.split("\n"))
-
-
-def function_block(source: str, name: str) -> str:
-    lines = normalized(source).split("\n")
-    starts = [i for i, line in enumerate(lines)
-              if line.strip().startswith("function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    depth = 0
-    for index in range(starts[0], len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > starts[0]:
-            return "\n".join(lines[starts[0]:index + 1])
-    raise AssertionError("unbalanced function " + name)
 
 
 class QuickControlsPowerRowContract(unittest.TestCase):

@@ -17,6 +17,7 @@ from pathlib import Path
 from canopy_features.accessibility import reduced_motion_contract
 from canopy_features.settings.persisted_preferences import KEYS
 from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
+from tests.qml_source_support import function_block
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -27,8 +28,22 @@ OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 # exact base tip 7535c0e9bc030d8fdf500967e56e385530bede96. All geometry,
 # colours, fonts, object names, labels and component order live in this half.
 RENDERED_VISUAL_SHA256 = {
+    # Pin refreshed for the power vocabulary: the no-options badge now reads
+    # rowBadgeFor(modelData), so a Row that carries a real host observation
+    # says "Read-only" instead of "Unavailable". Geometry, colours, fonts and
+    # component order are unchanged.
+    # Old pin: adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7
     "SettingsPanel.qml":
-        "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b",
+        # Merged with the post-#1114 trunk: the no-options badge now reads
+        # rowBadgeFor(modelData) through rowBadgeText(), so a Row that carries a
+        # real host observation says "Read-only" instead of "Unavailable" and
+        # the visible word cannot drift from the announced one. Geometry,
+        # colours, fonts and component order are unchanged.
+        # Old pin (branch, power vocabulary):
+        # 220c1ffd0d0da28b3a1720c02e19ebbfd898bb2cb75a2ef048843c0efc83cad8
+        # Old pin (trunk, keyboard/focus-ring half):
+        # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
+        "5cbc1d1e07044a5a66132f40ae3fa1e147b31d04a4d0e6d84e8b0bf31eace162",
     "QuickControlsOverlay.qml":
         "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
 }
@@ -55,20 +70,6 @@ def rendered_visual_half(source: str) -> str:
         if line.strip() == "visible: opened":
             return "\n".join(lines[index:])
     raise AssertionError("no rendered visual boundary")
-
-
-def function_block(source: str, name: str) -> str:
-    lines = normalized(source).split("\n")
-    starts = [i for i, line in enumerate(lines)
-              if line.strip().startswith("function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    depth = 0
-    for index in range(starts[0], len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > starts[0]:
-            return "\n".join(lines[starts[0]:index + 1])
-    raise AssertionError("unbalanced function " + name)
 
 
 class RenderedVisualLockTests(unittest.TestCase):

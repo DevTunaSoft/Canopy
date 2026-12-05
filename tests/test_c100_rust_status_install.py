@@ -28,6 +28,7 @@ import unittest
 from unittest import mock
 
 from canopy_features.quick_controls import rust_status_adapter as adapter
+from tests.fixture_files_support import cargo_executable as _cargo
 
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "rust" / "canopy-status"
@@ -88,17 +89,6 @@ def _toml():
 
 def _readme():
     return README.read_text(encoding="utf-8")
-
-
-def _cargo():
-    exe = "cargo.exe" if os.name == "nt" else "cargo"
-    candidate = shutil.which("cargo")
-    if candidate:
-        return candidate
-    fallback = Path.home() / ".cargo" / "bin" / exe
-    if fallback.is_file():
-        return str(fallback)
-    return None
 
 
 class VersionContractTests(unittest.TestCase):

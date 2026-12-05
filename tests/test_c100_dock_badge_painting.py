@@ -33,6 +33,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.84 s, the median child
+# 0.71 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN_QML = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
@@ -175,21 +187,26 @@ class FrozenAssetTests(unittest.TestCase):
                          self.pins.APPROVED_DOCK_FNV64)
 
     def test_frozen_tile_digest_unchanged(self):
-        committed = subprocess.check_output(
-            ["git", "-C", str(ROOT), "show", "HEAD:prototype/classic/DockTile.qml"])
+        committed = run_required(
+            ["git", "-C", str(ROOT), "show", "HEAD:prototype/classic/DockTile.qml"],
+            CHILD_TIMEOUT_SECONDS, label="git show DockTile.qml", text=False).stdout
         self.assertEqual(git_blob_sha1(committed),
                          self.pins.DOCK_TILE_GIT_BLOB_SHA1)
-        changed = subprocess.run(
+        status = run_required(
             ["git", "-C", str(ROOT), "status", "--porcelain", "--",
              "prototype/classic/DockTile.qml"],
-            capture_output=True, text=True, check=True).stdout.strip()
+            CHILD_TIMEOUT_SECONDS, label="git status DockTile.qml")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        changed = status.stdout.strip()
         self.assertEqual(changed, "", "the frozen tile must not change")
         self.assertNotIn("badge", DOCK_TILE.read_text(encoding="utf-8").lower())
 
     def test_approved_manifest_digest_unchanged(self):
-        committed = subprocess.check_output(
+        committed = run_required(
             ["git", "-C", str(ROOT), "show",
-             "HEAD:prototype/classic/assets/approved/manifest.json"])
+             "HEAD:prototype/classic/assets/approved/manifest.json"],
+            CHILD_TIMEOUT_SECONDS, label="git show approved manifest",
+            text=False).stdout
         self.assertEqual(git_blob_sha1(committed),
                          self.pins.APPROVED_MANIFEST_GIT_BLOB_SHA1)
 

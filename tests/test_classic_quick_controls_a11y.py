@@ -58,6 +58,8 @@ import re
 import unittest
 from pathlib import Path
 
+from tests.qml_source_support import block_body, block_containing, strip_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
@@ -89,75 +91,6 @@ def overlay_text() -> str:
     # autocrlf must not turn every negative control into a missing needle.
     return (OVERLAY.read_text(encoding="utf-8")
             .replace("\r\n", "\n").replace("\r", "\n"))
-
-
-def strip_comments(text: str) -> str:
-    """Drop // and /* */ comments without touching string contents."""
-    out = []
-    i = 0
-    quote = None
-    while i < len(text):
-        char = text[i]
-        if quote:
-            out.append(char)
-            if char == "\\" and i + 1 < len(text):
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if char == quote:
-                quote = None
-            i += 1
-            continue
-        if char in "\"'":
-            quote = char
-            out.append(char)
-            i += 1
-            continue
-        if text.startswith("//", i):
-            while i < len(text) and text[i] != "\n":
-                i += 1
-            continue
-        if text.startswith("/*", i):
-            close = text.find("*/", i + 2)
-            i = len(text) if close < 0 else close + 2
-            continue
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def block_body(text: str, open_brace: int):
-    """Return the text between a balanced pair of braces and its end index."""
-    depth = 0
-    i = open_brace
-    while i < len(text):
-        char = text[i]
-        if char == '"':
-            i += 1
-            while i < len(text):
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text[i] == '"':
-                    break
-                i += 1
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return text[open_brace + 1:i], i
-        i += 1
-    raise AssertionError("unbalanced braces at offset %d" % open_brace)
-
-
-def block_containing(source: str, needle: str) -> str:
-    index = source.index(needle)
-    open_brace = source.rfind("{", 0, index)
-    if open_brace < 0:
-        raise AssertionError("no block around %r" % needle)
-    body, _ = block_body(source, open_brace)
-    return body
 
 
 def instances(body: str, pattern):

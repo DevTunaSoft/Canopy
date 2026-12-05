@@ -47,6 +47,7 @@ from canopy_features.notifications.panel_model import (
     NotificationPanelModel,
     panel_identity,
 )
+from tests.notification_support import FakeStore
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = (ROOT / "canopy_features" / "notifications"
@@ -78,31 +79,14 @@ def notify(app_name=APP, replaces_id=0, icon="", summary=SUMMARY, body=BODY,
                             expire_timeout, assigned_id=assigned_id, **kwargs)
 
 
-class FakeStore:
-    """The panel model's five-member handle, backed by a set."""
-
-    def __init__(self, dismissed=(), *, status=STATUS_OK, writable=True):
-        self._dismissed = set(dismissed)
-        self.status = status
-        self.writable = writable
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self._dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self._dismissed.add(identity)
-        return True
-
-
 class AcceptanceTests(unittest.TestCase):
     def test_accepts_a_complete_notification(self):
         row = notify()
         self.assertIsInstance(row, NotifyRow)
         self.assertFalse(row.refused)
-        self.assertEqual(row.source, APP)
+        # The producer identity is fixed; the sender is display content.
+        self.assertEqual(row.source, "host-events")
+        self.assertEqual(row.app, APP)
         self.assertEqual(row.title, SUMMARY)
         self.assertEqual(row.body, BODY)
 
@@ -235,7 +219,8 @@ class ReplacesIdentityTests(unittest.TestCase):
 class BoundTests(unittest.TestCase):
     def test_app_name_at_the_model_limit_is_accepted(self):
         row = notify(app_name="a" * MAX_APP_CHARS)
-        self.assertEqual(len(row.source), MAX_APP_CHARS)
+        self.assertEqual(len(row.app), MAX_APP_CHARS)
+        self.assertEqual(row.source, "host-events")
 
     def test_app_name_over_the_model_limit_is_refused(self):
         refusal = notify(app_name="a" * (MAX_APP_CHARS + 1))
@@ -449,6 +434,7 @@ class ContractTests(unittest.TestCase):
             notify(replaces_id=0, assigned_id=None).code,
             notify(replaces_id=7, assigned_id=8,
                    known_id=lambda value: True).code,
+            notify(arrival=-1).code,
         }
         self.assertEqual(produced, set(REFUSAL_CODES))
 

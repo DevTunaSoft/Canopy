@@ -16,9 +16,13 @@
 //! `truncated` each have a defined wire value and a non-empty reason token.
 //! Unknown values are JSON `null`; this crate never emits an empty string.
 //!
-//! The crate performs no writes, spawns no process, opens no socket and reads
-//! no clock. `probe` takes its paths and environment explicitly, so tests and
-//! `--self-test` run against a fixture tree with no real `/sys` or `/proc`.
+//! The crate performs no writes and opens no socket. It does not read a clock
+//! to decide a fact; the only clock it consults is the mixer deadline.
+//! [`volume::MixerClient`] is the one place that starts a child: at most one
+//! `wpctl` fork (two `pactl` forks on a host without `wpctl`) per refresh, with
+//! a hard deadline, a captured-output cap, and a cached absence. Every other
+//! read goes through [`read::read_bounded`], so `probe` and `--self-test` run
+//! against a fixture tree with no real `/sys` or `/proc`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -29,12 +33,15 @@ pub mod parse;
 pub mod read;
 mod selftest;
 mod serialize;
+pub mod snapshot;
+pub mod volume;
 
 pub use model::{
     AudioStatus, HostStatus, NetworkStatus, PowerState, PowerStatus, Reason, SessionStatus,
     SessionType, Signal, State, DOMAINS, SCHEMA,
 };
 pub use read::{list_bounded, read_bounded, read_bounded_from, ListError, ReadError};
+pub use volume::{MixerClient, VolumeReading, VolumeState};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -111,6 +118,11 @@ impl HostPaths {
     /// `/proc/net/route` under the root.
     pub fn proc_route(&self) -> PathBuf {
         self.root.join("proc").join("net").join("route")
+    }
+
+    /// `/proc/net/dev` under the root.
+    pub fn proc_net_dev(&self) -> PathBuf {
+        self.root.join("proc").join("net").join("dev")
     }
 
     /// `/sys/class/net` under the root.
@@ -389,11 +401,11 @@ fn probe_power(paths: &HostPaths) -> PowerStatus {
     let over_candidates = candidates.len() > MAX_POWER_DEVICES;
     for name in candidates.iter().take(MAX_POWER_DEVICES) {
         let base = paths.sys_power_supply().join(name);
-        // A symlinked device directory can escape the declared tree.
-        match std::fs::symlink_metadata(&base) {
-            Ok(meta) if meta.file_type().is_symlink() => continue,
-            Ok(_) => {}
-            Err(_) => continue,
+        // `/sys/class/power_supply/BAT0` is a symlink on a real host, so it is
+        // followed while its target stays inside the declared tree; a fixture
+        // link that escapes the root is skipped.
+        if !read::is_within(paths.root(), &base) {
+            continue;
         }
         let kind = match read::read_bounded(&base.join("type"), MAX_TYPE_BYTES) {
             Ok(kind) => kind,

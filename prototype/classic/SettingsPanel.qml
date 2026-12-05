@@ -150,6 +150,78 @@ FocusScope {
         }
     }
 
+    // ---- The one power vocabulary both panels quote ----------------------
+    // Power is the only settings row whose state is an observation rather than
+    // a preference. Its words come from STATUS_LABELS in
+    // canopy_features/system/quick_controls_state.py, which QuickControlsOverlay
+    // mirrors in labelForStatus(); this panel maps the same five tokens through
+    // one function instead of inventing a battery word in the row code. A
+    // token the vocabulary does not name yields "" (no information), never a
+    // guessed label.
+    function powerStatusLabel(status) {
+        switch (status) {
+        case "charging": return "Charging"
+        case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
+        default: return ""
+        }
+    }
+
+    // The same read-only host-status probe Quick Controls reads. It is the
+    // compiled mirror of canopy_features/quick_controls/host_status_provider.py,
+    // registered on the engine root context before this panel is created (see
+    // main.cpp), so no second probe, timer or injected property is needed.
+    // Absent is absent: the row keeps its honest "no information" line.
+    function hostStatusAdapter() {
+        if (typeof canopyHostStatus === "undefined" || canopyHostStatus === null)
+            return null
+        return typeof canopyHostStatus.view === "function"
+                ? canopyHostStatus : null
+    }
+
+    // One bounded power sentence, or "" when the host reported nothing (or
+    // when the key is not the Power row). The token and the label it published
+    // must agree with the shared vocabulary, so a hostile probe cannot rename
+    // a state. The percentage is quoted only when it is an exact integer in
+    // 0..100; no zero is ever synthesised.
+    function hostStateSentence(key) {
+        if (key !== "power")
+            return ""
+        var adapter = hostStatusAdapter()
+        if (adapter === null)
+            return ""
+        var view = null
+        try {
+            view = adapter.view("power")
+        } catch (error) {
+            return ""
+        }
+        if (!view || typeof view !== "object" || view.domain !== "power")
+            return ""
+        var label = powerStatusLabel(view.status)
+        if (label === "" || view.status_label !== label)
+            return ""
+        var value = view.detail_value
+        if (view.detail_kind === "battery" && typeof value === "number"
+                && value >= 0 && value <= 100 && Math.floor(value) === value)
+            return label + " · " + value + "%"
+        return label
+    }
+
+    // The badge names what the row is, not what the panel failed to do. A row
+    // carrying a real host observation is read-only; every other word comes
+    // from rowBadgeText(), the one vocabulary the row's announcement also
+    // quotes, so the badge beside the row and the word a screen reader hears
+    // can never disagree. readonlyMarker is that vocabulary's spelling of the
+    // read-only word.
+    readonly property string readonlyMarker: "Read-only"
+    function rowBadgeFor(key) {
+        if (viewFor(key).readOnly === true)
+            return readonlyMarker
+        return rowBadgeText(key)
+    }
+
     function allowedValues(key) {
         if (key === "reduced_motion")
             return ["unset", "full", "reduce"]
@@ -178,6 +250,23 @@ FocusScope {
         // durable value rather than the last click.
         if (storeRevision < 0)
             return fallbackView(key)
+        // Power is an observation, not a preference: the host-status probe has
+        // the battery fact, and the vocabulary names it. A row that shows a
+        // real state carries readOnly, so its badge says "Read-only" instead
+        // of "Unavailable" — the row has no control to be unavailable for.
+        if (key === "power") {
+            var power = hostStateSentence("power")
+            if (power !== "")
+                return {
+                    key: "power",
+                    title: titleFor("power"),
+                    value: "",
+                    available: false,
+                    readOnly: true,
+                    disclosure: power,
+                    source: "host-status"
+                }
+        }
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -976,10 +1065,12 @@ FocusScope {
                                 objectName: "canopySettingsUnavailableButton"
                                 visible: optionButtons.count === 0
                                 Layout.preferredHeight: 24
-                                text: "Unavailable"
+                                text: settingsPanel.rowBadgeFor(modelData)
                                 enabled: false
                                 Accessible.name: settingsPanel.titleFor(modelData)
-                                        + " unavailable"
+                                        + " "
+                                        + settingsPanel.rowBadgeFor(
+                                              modelData).toLowerCase()
                                 Accessible.description: disclosureLabel.text
                                 background: Rectangle {
                                     radius: 8

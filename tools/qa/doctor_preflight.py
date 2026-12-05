@@ -181,6 +181,41 @@ def _brace_body(code: str, start: int, label: str) -> Tuple[str, int]:
     raise GateError("%s: unbalanced braces" % label)
 
 
+def _overlay_instance_spans(body: str) -> List[Tuple[int, int]]:
+    """Character spans of each ``OverlayType { ... }`` instance in ``body``.
+
+    ``body`` is already comment-scrubbed but still carries strings, so the
+    brace walk skips quoted text. Only a ``z:`` inside one of these spans is a
+    stacking declaration about an overlay.
+    """
+    opener = re.compile(r"(?m)^[ \t]*(?:%s)[ \t]*\{"
+                        % "|".join(OVERLAY_TYPES))
+    spans: List[Tuple[int, int]] = []
+    for match in opener.finditer(body):
+        depth = 0
+        quote = ""
+        index = match.end() - 1
+        while index < len(body):
+            character = body[index]
+            if quote:
+                if character == "\\":
+                    index += 2
+                    continue
+                if character == quote:
+                    quote = ""
+            elif character in "\"'":
+                quote = character
+            elif character == "{":
+                depth += 1
+            elif character == "}":
+                depth -= 1
+                if depth == 0:
+                    spans.append((match.start(), index))
+                    break
+            index += 1
+    return spans
+
+
 # --------------------------------------------------------------------- gate 1
 
 
@@ -551,7 +586,15 @@ def check_overlay_registry(root: Path) -> GateResult:
                        for name in names)
         if not (instantiates or declares):
             continue
+        # A stacking declaration only counts when it is a property of an
+        # overlay instance. A scene layer such as Main.qml's dockBadgeLayer
+        # legitimately carries `z: 10` between the dock surface and the
+        # overlays, and flagging it would make the gate fail on a file that
+        # also happens to instantiate LauncherOverlay/NotificationCenter.
+        spans = _overlay_instance_spans(body)
         for match in re.finditer(r"(?m)^[ \t]*z:\s*(\d+)\s*$", body):
+            if not any(start <= match.start() <= end for start, end in spans):
+                continue
             key = (path.name, match.group(1))
             if key in LEGACY_OVERLAY_Z:
                 seen_legacy.add(key)

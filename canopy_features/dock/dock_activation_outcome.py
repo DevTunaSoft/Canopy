@@ -26,7 +26,8 @@ The table (one row per click)
 | state | facts | intent | token | what the person sees |
 |---|---|---|---|---|
 | not installed | installed=false | REJECT | `refused:unavailable` | "Photos is not installed on this system" |
-| stopped | installed=true, no liveness evidence | LAUNCH | `launched` | the application starts |
+| stopped | installed=true, launch accepted, process observed alive | LAUNCH | `launched` | the application is running |
+| stopped, launch unobserved | installed=true, launch accepted, no process observed | LAUNCH | `refused:launch_unverified` | "Mail — the launch could not be verified" |
 | stopped, launch refused | launcher launch returned false | LAUNCH | `refused:unavailable` | "Mail could not be launched" |
 | running, attributed | owner row for the tile, xcb, grant, window id | FOCUS | `focused` | the app's window comes forward |
 | running, no window | running=true, no addressable window id | FOCUS | `refused:no_window` | "Browser is running; focus is unavailable" |
@@ -34,6 +35,24 @@ The table (one row per click)
 | Wayland | running=true, backend=wayland | FOCUS | `refused:unsupported` | "Terminal is running; focus is unavailable" |
 | xcb, no grant | running=true, no ("Canopy", tile) grant | REJECT | `refused:no_grant` | "Terminal is running; focus is unavailable" |
 | launcher off | running=true, launcher_enabled=false | IGNORE | `refused:intent_ignore` | "Browser activation ignored: launcher disabled" |
+
+``launched`` requires an observation, not an acceptance
+-------------------------------------------------------
+An accepted request is not a start. GIO's ``g_app_info_launch()`` returns TRUE
+when the hand-off was accepted -- it can reach a D-Bus activation that nobody
+answers and still return TRUE -- so a click built on that bool claimed
+``launched`` for a spawn nobody watched (measured on the guest at 4eaf1fba: no
+process, no window, a ``launched`` line). ``launch_accepted`` is therefore only
+the first gate. ``launch_observed`` is the second and it is the one that earns
+``launched``: ``True`` means a process was seen and was still alive after the
+caller's bounded wait. ``None`` and ``False`` both mean "not observed" and
+resolve to ``refused:launch_unverified`` with a card naming the tile, because a
+click that proves nothing must not be silent.
+
+What ``launch_observed=True`` does not prove: a live pid is not a window. A
+terminal that failed to connect to the display and is still retrying is alive
+and windowless. Until #1115's window observer lands, "alive after N ms" is the
+strongest claim this tree can make and is never described as a window.
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
@@ -119,7 +138,8 @@ REFUSAL_PREFIX = "refused:"
 
 # Every reason the table can carry inside `refused:<reason>`. The first three
 # already exist in #1114; the focus reasons are new values under the existing
-# `refused:` form, not new bare tokens.
+# `refused:` form, not new bare tokens. `launch_unverified` is the launch
+# counterpart of `raise_failed`: the request was accepted, nothing was observed.
 REASONS = frozenset({
     "unavailable",       # not installed, or the launcher refused (existing)
     "intent_ignore",     # launcher disabled on a running app (existing)
@@ -127,6 +147,7 @@ REASONS = frozenset({
     "no_preview",        # Files view unavailable (existing)
     "no_target",         # Settings panel unavailable (existing)
     "no_trash_location",  # no session Trash folder (existing)
+    "launch_unverified",  # accepted, but no live process was observed
     "no_grant",          # running, but ("Canopy", tile) was never granted
     "unsupported",       # the backend cannot carry an activation request
     "no_window",         # no addressable window owned by the tile
@@ -217,6 +238,11 @@ class ClickFacts:
     raise_accepted: Optional[bool] = None
     read_back: Optional[bool] = None
     launch_accepted: Optional[bool] = None
+    # Did the caller *see* a live process after its bounded wait? None and
+    # False both mean "not observed"; only True can produce `launched`. GIO
+    # cannot supply it, which is why every GIO-only tile resolves to
+    # `refused:launch_unverified` instead of claiming a start.
+    launch_observed: Optional[bool] = None
     surface_available: bool = True
 
     def __post_init__(self) -> None:
@@ -244,7 +270,8 @@ class ClickFacts:
             seen.add(window.window_id)
         for name, value in (("raise_accepted", self.raise_accepted),
                             ("read_back", self.read_back),
-                            ("launch_accepted", self.launch_accepted)):
+                            ("launch_accepted", self.launch_accepted),
+                            ("launch_observed", self.launch_observed)):
             if value is not None:
                 _check_bool(value, name)
 
@@ -396,10 +423,16 @@ def decide(facts: ClickFacts) -> Outcome:
             raise OutcomeError(
                 "launch_accepted is required: a click cannot log launched "
                 "without a launch attempt")
-        if facts.launch_accepted:
-            return Outcome(facts.tile, intent, "launched")
-        return _refusal(facts, intent, "unavailable",
-                        facts.tile + " could not be launched")
+        if not facts.launch_accepted:
+            return _refusal(facts, intent, "unavailable",
+                            facts.tile + " could not be launched")
+        # An accepted request is not a start. Only an observed live process
+        # earns `launched`; anything less is the honest unverified refusal,
+        # with a card naming the tile because the click must not be silent.
+        if facts.launch_observed is not True:
+            return _refusal(facts, intent, "launch_unverified",
+                            facts.tile + " \u2014 the launch could not be verified")
+        return Outcome(facts.tile, intent, "launched")
 
     if intent == "REJECT" and is_running(facts):
         # Running without an authorization grant. No raise is attempted, so

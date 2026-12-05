@@ -228,8 +228,11 @@ class TerminalProbeTests(unittest.TestCase):
         self.assertNotIn('QStringLiteral(".")', search)
 
     def test_launch_uses_an_absolute_program_and_no_shell(self):
-        body = function_body(TERMINAL_CPP, "bool TerminalBackend::open()")
-        self.assertIn("QProcess::startDetached(found.path, QStringList())", body)
+        body = function_body(TERMINAL_CPP, "LaunchOutcome TerminalBackend::open()")
+        # The pid out-parameter is what makes the spawn observable; the program
+        # is still the resolved absolute path and the argument list is empty.
+        self.assertIn("QProcess::startDetached(found.path, QStringList(),", body)
+        self.assertIn("&pid)", body)
         self.assertEqual(TERMINAL_CPP.count("QProcess::startDetached"), 1)
         for shell in ("/bin/sh", "sh -c", "cmd.exe", "std::system", "popen(", "system("):
             with self.subTest(shell=shell):
@@ -239,13 +242,21 @@ class TerminalProbeTests(unittest.TestCase):
         self.assertNotIn("toUtf8()", body)
 
     def test_success_is_reported_only_after_the_os_accepts_the_spawn(self):
-        body = function_body(TERMINAL_CPP, "bool TerminalBackend::open()")
+        body = function_body(TERMINAL_CPP, "LaunchOutcome TerminalBackend::open()")
         started = body.index("const bool started = QProcess::startDetached")
         failure = body.index("CANOPY_TERMINAL_LAUNCH_FAILED")
         success = body.index("CANOPY_TERMINAL_LAUNCH_REQUESTED")
+        observed = body.index("CANOPY_TERMINAL_LAUNCH_OBSERVED")
         self.assertLess(started, failure)
         self.assertLess(failure, success)
-        self.assertIn("return false;", body[failure:success])
+        self.assertIn("return LaunchOutcome::refusal(", body[failure:success])
+        # Accepted is not started: the request is logged, then the child is
+        # watched, and only the surviving child is reported as observed.
+        self.assertLess(success, observed)
+        self.assertIn("LaunchObservation::observeSurvival(pid)", body)
+        self.assertIn("return LaunchOutcome::acceptedUnverified();",
+                      body[success:observed])
+        self.assertIn("return LaunchOutcome::observedStart(pid);", body[observed:])
 
     def test_the_launcher_keeps_its_gio_only_contract(self):
         # The GIO launcher is reviewed and pinned as "never spawns". The
@@ -269,13 +280,14 @@ class TerminalProbeTests(unittest.TestCase):
 class UnavailableReportingTests(unittest.TestCase):
     """D4: failure is reported as failure, on its own honest surface."""
 
-    def test_missing_binary_returns_false_and_names_the_probe(self):
-        body = function_body(TERMINAL_CPP, "bool TerminalBackend::open()")
+    def test_missing_binary_is_refused_and_names_the_probe(self):
+        body = function_body(TERMINAL_CPP, "LaunchOutcome TerminalBackend::open()")
         missing = body.index("CANOPY_TERMINAL_UNAVAILABLE")
         started = body.index("const bool started = QProcess::startDetached")
         self.assertLess(missing, started)
         self.assertIn("found.path.isEmpty()", body[:missing])
-        self.assertIn("return false;", body[missing:started])
+        self.assertIn('LaunchOutcome::refusal(QStringLiteral("unavailable"))',
+                      body[missing:started])
 
     def test_reason_names_every_probed_program_without_a_path(self):
         body = function_body(TERMINAL_CPP, "QString TerminalBackend::reason() const")
@@ -296,16 +308,24 @@ class UnavailableReportingTests(unittest.TestCase):
         self.assertIn("CANOPY_TERMINAL_DOCK_UNAVAILABLE", body)
         self.assertIn('m_disclosure->show(', body)
 
-    def test_a_startable_desktop_entry_wins_before_the_probe(self):
-        # GIO first (the session's own terminal configuration), then the ordered
-        # probe, and only then the disclosure. A route that worked shows no
-        # failure card, and the launcher is never opened.
+    def test_the_observable_probe_wins_before_the_gio_handoff(self):
+        # The order follows what each route can prove, not a taste in
+        # terminals. TerminalBackend spawns the process itself and receives a
+        # pid, so it can report an observed start; the GIO entry only returns
+        # an accepted request and has no pid. On the guest at 4eaf1fba the GIO
+        # route was tried first, was accepted, reached nothing, and the tile
+        # logged `launched`. GIO stays as the fallback and can only ever earn
+        # `refused:launch_unverified`.
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
-        gio = body.index("m_launcher.canLaunch(name) && m_launcher.launch(name)")
         probe = body.index("m_backend.open()")
-        surface = body.index("m_disclosure->show(")
-        self.assertLess(gio, probe)
-        self.assertLess(probe, surface)
+        gio = body.index("m_launcher.launchOutcome(name)")
+        surface = body.rindex("m_disclosure->show(")
+        self.assertLess(probe, gio)
+        self.assertLess(gio, surface)
+        # Only the probed route may claim a start.
+        self.assertEqual(
+            body.count('logDockActivated(name, QStringLiteral("launched"))'), 1)
+        self.assertIn("refused:launch_unverified", body)
 
     def test_the_disclosure_message_is_honest_and_bounded(self):
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
@@ -386,7 +406,7 @@ class CompiledFixtureTests(unittest.TestCase):
             environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
             completed = subprocess.run(
                 [binary] + arguments, capture_output=True, text=True,
-                timeout=180, env=environment,
+                errors="replace", timeout=180, env=environment,
             )
             return ("rc=%d\n" % completed.returncode
                     + completed.stdout + completed.stderr
@@ -421,6 +441,39 @@ class CompiledFixtureTests(unittest.TestCase):
                        "TERMINAL_DOCK_PROBE_FIXTURE_PASS"):
             self.assertIn(marker, output)
         self.assertNotIn("TERMINAL_DOCK_FIXTURE_FAIL", output)
+
+    def test_compiled_terminal_launch_outcomes_are_told_apart(self):
+        """A child that exits and one that survives must not share a token.
+
+        Both cases drive the real Terminal tile through the real bridge; the
+        only difference is whether the spawned child is still there when the
+        bounded observation window closes.
+        """
+        binary = os.environ.get("CANOPY_CLASSIC_BINARY")
+        if not binary or not Path(binary).is_file():
+            self.skipTest("set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        cases = (
+            ("--self-test-terminal-dock-exit",
+             "TERMINAL_DOCK_OUTCOME_FIXTURE_PASS refused:launch_unverified",
+             False),
+            ("--self-test-terminal-dock-survive",
+             "TERMINAL_DOCK_OUTCOME_FIXTURE_PASS launched",
+             True),
+        )
+        for flag, marker, launched in cases:
+            with self.subTest(flag=flag):
+                output = self._run(binary, [
+                    "--enable-system-apps",
+                    "--approved-art-dir", str(SOURCE / "assets" / "approved"),
+                    flag,
+                ])
+                self.assertIn("rc=0", output)
+                self.assertIn(marker, output)
+                self.assertNotIn("TERMINAL_DOCK_OUTCOME_FIXTURE_FAIL", output)
+                if launched:
+                    self.assertIn('CANOPY_DOCK_ACTIVATED "Terminal" launched', output)
+                else:
+                    self.assertNotIn('CANOPY_DOCK_ACTIVATED "Terminal" launched', output)
 
 
 if __name__ == "__main__":

@@ -128,10 +128,103 @@ Ran 21 tests ... OK; rc=0
 digests quoted above are historical for this head. The current values, computed
 with sha256 over the committed file bytes at this head, are:
 
-- `SystemAppLauncher.cpp` `29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374`
-- `SystemAppLauncher.h` `4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75`
+- `SystemAppLauncher.cpp` `c290184d868ef11dd1032ddd1e31f2393f2b5b3ed6ed03ee9febc8b76b937bfe`
+- `SystemAppLauncher.h` `1fce0fcb0832f566dacb2a633815f407badebceeb6c2eb3eb2ea9f8ba5a7c034`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
 and `tools/qa/fake_gio_evidence_gate.py`, carry these values. The fixture case
 contract is unchanged: 11 mapping and refusal cases plus the no-GIO fallback
 case, all passing locally.
+
+
+## Launch outcome: accepted is not started (2026-12-05)
+
+Measured on the guest at `4eaf1fba` (a build containing #1114) with
+`--enable-system-apps`: a click on the Terminal tile logged
+`CANOPY_APP_LAUNCH_REQUESTED: "Terminal"`, `CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED`
+and `CANOPY_DOCK_ACTIVATED "Terminal" launched`, while **no process and no
+window appeared**. `konsole` was installed and `DISPLAY=:0 setsid konsole`
+opened a window immediately from the same shell. The TerminalBackend line
+`CANOPY_TERMINAL_LAUNCH_REQUESTED <program>` never printed, so the GIO route was
+taken and claimed the start.
+
+Mechanism: the GIO launch call returns TRUE when the request was *accepted* (it
+hands off to D-Bus activation or the desktop entry's launcher), not when a
+window exists. From an SSH session without `DBUS_SESSION_BUS_ADDRESS` the
+hand-off reaches nothing, the call still returns TRUE, and every bridge above it
+logged `launched`.
+
+### What changed
+
+- `LaunchOutcome` (`prototype/classic/LaunchOutcome.h`) replaces the bool on
+  `SystemAppLauncher`. It is one of three states: `Refused`, `Accepted` (the OS
+  took the request, no pid), or `Started` (a pid was returned **and** the
+  process was still alive after a bounded wait). `launch()` remains as
+  `launchOutcome(...).accepted()`, so callers that cannot observe keep their
+  behaviour and cannot claim more.
+- `LaunchObservation` (`prototype/classic/LaunchObservation.{h,cpp}`) is the
+  only liveness probe: `kill(pid, 0)` plus the `/proc/<pid>/stat` state letter
+  on Linux (a zombie is not a running application), `OpenProcess` +
+  `WaitForSingleObject` on Windows, and a flat "not observed" on any other
+  host. The survivor window is 350 ms, polled every 25 ms, on the click path.
+- The dock bridges log `CANOPY_DOCK_ACTIVATED "<tile>" launched` **only** for
+  `Started`. `Accepted` logs `refused:launch_unverified`, a closed-vocabulary
+  reason beside `raise_failed`, and shows the dock card
+  `"<Tile> — the launch could not be verified"`. `Refused` keeps its existing
+  reason and text.
+- `dock_activation_outcome.decide()` gained `launch_observed`; `launched`
+  requires `launch_accepted is True and launch_observed is True`, and anything
+  less falls to `refused:launch_unverified`. A missing observation is not a
+  licence to guess: `None` and `False` are the same answer.
+
+### Route ordering, and what each route can prove
+
+The Terminal bridge now probes `TerminalBackend` first and keeps the GIO
+desktop entry as the fallback. That is not a preference between terminals, it is
+the only order in which the stronger claim can be made: `TerminalBackend`
+resolves a real binary and calls `QProcess::startDetached(..., &pid)`, so it has
+a pid to watch; GIO reports an accepted request and has no pid at all. The probe
+still passes an absolute program path, an empty argument list, no shell, exactly
+one `startDetached`, and keeps `CANOPY_TERMINAL_LAUNCH_FAILED` /
+`CANOPY_TERMINAL_UNAVAILABLE` ahead of any success marker. The ordering is
+pinned by a source-contract test (`test_the_observable_probe_wins_before_the_gio_handoff`)
+and by the two compiled fixtures below.
+
+### What this does **not** prove
+
+A live pid is not a window. A process that is alive and windowless — a terminal
+that failed to connect to the display and is still retrying, a launcher that
+forked a helper — is reported as `launched` by every datum this change adds.
+Until the window observer from #1115 lands, "alive after 350 ms" is the
+strongest claim this tree can make, and it is never described as a window
+anywhere in the code, the card or the token. No window, focus, visual, screen
+reader or performance claim is made here; those are `NOT_RUN`.
+
+### Source pins at this head
+
+`SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed, so the digests quoted
+above are historical. Current values, sha256 over the committed bytes:
+
+- `SystemAppLauncher.cpp` `c290184d868ef11dd1032ddd1e31f2393f2b5b3ed6ed03ee9febc8b76b937bfe`
+- `SystemAppLauncher.h` `1fce0fcb0832f566dacb2a633815f407badebceeb6c2eb3eb2ea9f8ba5a7c034`
+
+`tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt` and
+`tools/qa/fake_gio_evidence_gate.py` carry these values. `run_fixture.sh` also
+exports `LaunchOutcome.h` when the TIP provides it, and fails closed on a TIP
+whose launcher includes it without providing it.
+
+### Fixtures for the two outcomes
+
+- `--self-test-terminal-dock-exit`: a throwaway `konsole` on an isolated PATH
+  that does no work and exits. The click must log
+  `refused:launch_unverified`, name Terminal on the dock card and never log
+  `launched`. This is the guest defect as a compiled case.
+- `--self-test-terminal-dock-survive`: the same script delayed past the window.
+  The click must log `launched` with `CANOPY_TERMINAL_LAUNCH_OBSERVED` and show
+  no card.
+- `canopy-terminal-backend-test` (QTest, offline) asserts the same split at the
+  backend level, plus the zombie rule, the bounded window and the impossible-pid
+  guards.
+
+Both fixtures drive the real tile signal and read the real activation line; the
+only variable is whether the child is still there when the window closes.

@@ -65,8 +65,11 @@ STATE_TABLE = (
      lambda: facts("Photos", installed=False, launch_accepted=False),
      "REJECT", "refused:unavailable"),
     ("installed, stopped",
-     lambda: facts("Mail", launch_accepted=True),
+     lambda: facts("Mail", launch_accepted=True, launch_observed=True),
      "LAUNCH", "launched"),
+    ("installed, accepted but unobserved",
+     lambda: facts("Mail", launch_accepted=True),
+     "LAUNCH", "refused:launch_unverified"),
     ("installed, launch refused",
      lambda: facts("Mail", launch_accepted=False),
      "LAUNCH", "refused:unavailable"),
@@ -140,6 +143,34 @@ class VocabularyTests(unittest.TestCase):
                 self.assertIn(outcome.reason, table.REASONS)
                 self.assertEqual(outcome.reason, token.split(":", 1)[1])
 
+    def test_an_accepted_launch_that_was_not_observed_is_never_launched(self):
+        # The measured guest defect: GIO accepted the request, nothing was
+        # spawned or seen, and the tile said `launched`.
+        outcome = table.decide(facts("Mail", launch_accepted=True))
+        self.assertEqual(outcome.token, "refused:launch_unverified")
+        self.assertEqual(outcome.reason, "launch_unverified")
+        self.assertFalse(outcome.token == "launched")
+        # A refusal must name its tile on a surface.
+        self.assertTrue(outcome.message.startswith("Mail "))
+        self.assertIn("could not be verified", outcome.message)
+        # Fails closed: `False` is the same answer as "no observation".
+        self.assertEqual(
+            table.decide(facts("Mail", launch_accepted=True,
+                               launch_observed=False)).token,
+            "refused:launch_unverified")
+
+    def test_only_an_observed_process_earns_launched(self):
+        for observed in (True,):
+            with self.subTest(observed=observed):
+                self.assertEqual(
+                    table.decide(facts("Mail", launch_accepted=True,
+                                       launch_observed=observed)).token,
+                    "launched")
+        # A launch refused outright keeps its existing reason and text.
+        refused = table.decide(facts("Mail", launch_accepted=False))
+        self.assertEqual(refused.token, "refused:unavailable")
+        self.assertEqual(refused.message, "Mail could not be launched")
+
     def test_the_table_is_total(self):
         # Every row resolves, and every row resolves to the token it documents.
         for label, make, intent, token in STATE_TABLE:
@@ -161,7 +192,8 @@ class StateTests(unittest.TestCase):
         self.assertIn("not installed", outcome.message)
 
     def test_installed_and_stopped_launches(self):
-        outcome = table.decide(facts("Mail", launch_accepted=True))
+        outcome = table.decide(facts("Mail", launch_accepted=True,
+                                     launch_observed=True))
         self.assertEqual(outcome.intent, "LAUNCH")
         self.assertEqual(outcome.token, "launched")
         self.assertEqual(outcome.window_id, 0)

@@ -57,6 +57,17 @@ if [ ! -f "$SRC/SafeUriOpen.h" ] && grep -q 'SafeUriOpen.h' "$SRC/SystemAppLaunc
   echo "FAIL: SystemAppLauncher.cpp includes SafeUriOpen.h but $TIP does not provide it" >&2
   exit 1
 fi
+# LaunchOutcome.h is the launcher's outcome type, included by the launcher since
+# that change. Older TIPs return a bool and have no such header, so the export
+# is conditional; a TIP that includes it without providing it fails closed.
+if git -C "$REPO" cat-file -e "$TIP:prototype/classic/LaunchOutcome.h" 2>/dev/null; then
+  git -C "$REPO" show "$TIP:prototype/classic/LaunchOutcome.h" > "$SRC/LaunchOutcome.h"
+  (cd "$SRC" && sha256sum LaunchOutcome.h) \
+    | tee "$OUTPUT_DIR/source-sha256-launchoutcome.txt"
+elif grep -q 'LaunchOutcome.h' "$SRC/SystemAppLauncher.h" "$SRC/SystemAppLauncher.cpp"; then
+  echo "FAIL: the launcher includes LaunchOutcome.h but $TIP does not provide it" >&2
+  exit 1
+fi
 (cd "$SRC" && sha256sum SystemAppLauncher.cpp SystemAppLauncher.h) \
   | tee "$OUTPUT_DIR/source-sha256-check.txt"
 PIN_OK=1

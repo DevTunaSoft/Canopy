@@ -5,6 +5,8 @@
 #include <QFileInfo>
 #include <QProcess>
 
+#include "LaunchObservation.h"
+
 namespace {
 
 // Fixed standard locations, consulted only when PATH is unusable. Never the
@@ -177,24 +179,42 @@ QString TerminalBackend::reason() const
     return reason;
 }
 
-bool TerminalBackend::open()
+LaunchOutcome TerminalBackend::open()
 {
     if (!m_enabled) {
         qWarning() << "CANOPY_TERMINAL_DISABLED";
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("disabled"));
     }
     const Probe found = probeFirst();
     if (found.path.isEmpty()) {
         qWarning() << "CANOPY_TERMINAL_UNAVAILABLE";
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("unavailable"));
     }
     // Absolute resolved program + empty argv list + no shell. Detached so the
-    // desktop never waits on the terminal.
-    const bool started = QProcess::startDetached(found.path, QStringList());
+    // desktop never waits on the terminal; the pid out-parameter is the only
+    // handle this tree can observe.
+    qint64 pid = 0;
+    const bool started = QProcess::startDetached(found.path, QStringList(),
+                                                 QString(), &pid);
     if (!started) {
         qWarning() << "CANOPY_TERMINAL_LAUNCH_FAILED";
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("failed"));
     }
     qInfo() << "CANOPY_TERMINAL_LAUNCH_REQUESTED" << found.program;
-    return true;
+    // Accepted is not started. Watch the child for one short bounded window:
+    // a terminal that exits immediately (no display, a broken wrapper, an
+    // instance that handed the request to a running process and quit) is
+    // Accepted, and the dock must not call that `launched`.
+    if (pid <= 0) {
+        qWarning() << "CANOPY_TERMINAL_LAUNCH_UNVERIFIED" << found.program;
+        return LaunchOutcome::acceptedUnverified();
+    }
+    if (!LaunchObservation::observeSurvival(pid)) {
+        qWarning() << "CANOPY_TERMINAL_LAUNCH_UNVERIFIED" << found.program << pid;
+        return LaunchOutcome::acceptedUnverified();
+    }
+    // Still alive after the window. This is the strongest claim available
+    // here and it is NOT a window: see LaunchOutcome::Started.
+    qInfo() << "CANOPY_TERMINAL_LAUNCH_OBSERVED" << found.program << pid;
+    return LaunchOutcome::observedStart(pid);
 }

@@ -25,10 +25,10 @@ class FakeGioEvidenceError(ValueError):
 
 SOURCE_SHA256 = {
     "SystemAppLauncher.cpp": (
-        "29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374"
+        "c290184d868ef11dd1032ddd1e31f2393f2b5b3ed6ed03ee9febc8b76b937bfe"
     ),
     "SystemAppLauncher.h": (
-        "4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75"
+        "1fce0fcb0832f566dacb2a633815f407badebceeb6c2eb3eb2ea9f8ba5a7c034"
     ),
 }
 

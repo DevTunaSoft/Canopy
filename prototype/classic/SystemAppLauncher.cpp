@@ -82,14 +82,14 @@ bool SystemAppLauncher::canLaunch(const QString &dockName) const {
 #endif
 }
 
-bool SystemAppLauncher::launch(const QString &dockName) const {
+LaunchOutcome SystemAppLauncher::launchOutcome(const QString &dockName) const {
 #ifdef CANOPY_HAVE_GIO
     if (!m_enabled)
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("disabled"));
     const QStringList choices = candidatesFor(dockName);
     if (choices.isEmpty()) {
         qWarning() << "CANOPY_APP_LAUNCH_REJECTED: unknown dock action";
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("unknown_action"));
     }
     for (const QString &id : choices) {
         const QByteArray utf8 = id.toUtf8();
@@ -107,19 +107,33 @@ bool SystemAppLauncher::launch(const QString &dockName) const {
             g_error_free(error);  // Do not expose paths or command lines in logs.
         g_object_unref(info);
         if (started) {
+            // The GIO launcher returned TRUE because the request was
+            // ACCEPTED, not because a process or a window exists: with no
+            // DBUS_SESSION_BUS_ADDRESS the hand-off reaches nothing and the
+            // call still returns TRUE (measured on the guest at 4eaf1fba).
+            // The token stays exactly `CANOPY_APP_LAUNCH_REQUESTED` so the
+            // fake-GIO fixture keeps its spelling; the return value is what
+            // stops the dock from calling this a start.
             qInfo() << "CANOPY_APP_LAUNCH_REQUESTED:" << dockName;
-            return true;
+            return LaunchOutcome::acceptedUnverified();
         }
         // Don't automatically launch a different app if a present entry failed.
         qWarning() << "CANOPY_APP_LAUNCH_FAILED:" << dockName;
-        return false;
+        return LaunchOutcome::refusal(QStringLiteral("failed"));
     }
     qWarning() << "CANOPY_APP_LAUNCH_UNAVAILABLE:" << dockName;
-    return false;
+    return LaunchOutcome::refusal(QStringLiteral("unavailable"));
 #else
     Q_UNUSED(dockName);
-    return false;
+    // GIO is compiled out: this build can start nothing, so it says so.
+    return LaunchOutcome::refusal(QStringLiteral("disabled"));
 #endif
+}
+
+bool SystemAppLauncher::launch(const QString &dockName) const {
+    // The frozen QML surfaces ask one question and it is answered exactly:
+    // did the request leave this process. It is never a window claim.
+    return launchOutcome(dockName).accepted();
 }
 
 bool SystemAppLauncher::launchUri(const QString &dockName, const QString &uri) const {

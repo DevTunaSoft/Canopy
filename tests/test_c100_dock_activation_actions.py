@@ -304,8 +304,12 @@ class PerTileActionSourceTests(unittest.TestCase):
     def test_mail_tile_action_is_the_gio_launch(self):
         body = self._bridge("class MailDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Mail"))', body)
-        self.assertIn("m_launcher.launch(name)", body)
+        self.assertIn("m_launcher.launchOutcome(name)", body)
         self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        # GIO cannot report a pid, so an accepted request is a refusal with a
+        # visible card, never `launched`.
+        self.assertIn("refused:launch_unverified", body)
+        self.assertIn("launchUnverifiedText(name)", body)
 
     def test_calendar_and_photos_share_one_launch_adapter(self):
         body = self._bridge(
@@ -322,13 +326,23 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
         self.assertIn('"refused:intent_"', body)
 
-    def test_terminal_tile_action_tries_gio_then_the_probe(self):
+    def test_terminal_tile_action_probes_first_then_falls_back_to_gio(self):
+        # Ordering is the contract, and it follows what each route can prove:
+        # the probe spawns the process itself and gets a pid, so it is the only
+        # route that can earn `launched`; GIO reports an accepted request and
+        # nothing else. The measured guest defect was the opposite order.
         body = self._bridge(
             "class TerminalDockLaunchBridge final : public QObject")
-        self.assertIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
-                      body)
-        self.assertIn("m_backend.open()", body)
-        self.assertEqual(body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
+        probe = body.index("m_backend.open()")
+        gio = body.index("m_launcher.launchOutcome(name)")
+        self.assertLess(probe, gio)
+        self.assertNotIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
+                         body)
+        # Exactly one route may claim a start, and it is the observed one.
+        self.assertEqual(
+            body.count('logDockActivated(name, QStringLiteral("launched"))'), 1)
+        self.assertEqual(
+            body.count('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'), 2)
         self.assertIn("refused:no_terminal", body)
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
@@ -341,7 +355,8 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn("refused:no_target", body)
         fallback = self._bridge(
             "class SettingsAppLaunchFallback final : public QObject")
-        self.assertIn('m_launcher.launch(QStringLiteral("Settings"))', fallback)
+        self.assertIn('m_launcher.launchOutcome(QStringLiteral("Settings"))',
+                      fallback)
 
     def test_trash_tile_action_is_the_files_view_location(self):
         body = self._bridge(
@@ -386,11 +401,15 @@ class DockActivationLoggingTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, body)
 
-    def test_outcome_vocabulary_is_the_five_documented_tokens(self):
+    def test_outcome_vocabulary_is_the_documented_tokens(self):
         tokens = set(re.findall(r'logDockActivated\([^;]*?"(\w+)"\)', self.cpp))
         tokens |= set(re.findall(r'"(refused:[\w_]+)"', self.cpp))
         self.assertTrue({"launched", "preview", "panel"} <= tokens)
         self.assertTrue(any(token.startswith("refused:") for token in tokens))
+        # The new closed-vocabulary reason: a launch that was accepted but
+        # never observed. It is a reason under `refused:`, not a new bare
+        # token, and it is produced by the source above.
+        self.assertIn("refused:launch_unverified", tokens)
         for token in tokens:
             with self.subTest(token=token):
                 self.assertTrue(token in OUTCOME_TOKENS

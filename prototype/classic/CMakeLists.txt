@@ -10,7 +10,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(GIO_UNIX QUIET IMPORTED_TARGET gio-unix-2.0)
 endif()
 qt_standard_project_setup()
-qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h SafeUriOpen.cpp SafeUriOpen.h)
+qt_add_executable(canopy-classic-spike main.cpp LauncherModel.cpp LauncherModel.h WindowActivationState.cpp WindowActivationState.h RoundedDockIconProvider.cpp RoundedDockIconProvider.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h SafeUriOpen.cpp SafeUriOpen.h)
 qt_add_qml_module(canopy-classic-spike
     URI Canopy.Classic
     VERSION 1.0
@@ -42,6 +42,8 @@ target_sources(canopy-classic-spike PRIVATE
 target_sources(canopy-classic-spike PRIVATE
     TerminalBackend.cpp
     TerminalBackend.h
+    LaunchObservation.cpp
+    LaunchObservation.h
 )
 # Opt-in native host-event source: compiled observer of real platform/GIO/GDBus
 # signals. It is wired only by --native-host-events; no QML/asset input changes.
@@ -114,4 +116,25 @@ if(Qt6Test_FOUND)
     set_target_properties(canopy-file-manager-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
     add_test(NAME canopy-file-manager-backend-test COMMAND canopy-file-manager-backend-test)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Offline QTest for the terminal probe's launch outcome. Same throwaway-PATH
+# pattern as the file-manager probe, plus the two cases the dock depends on: a
+# child that exits inside the observation window is Accepted (never Started)
+# and one that survives it is Started with its pid. No terminal, display or
+# desktop entry is involved.
+if(Qt6Test_FOUND)
+    qt_add_executable(canopy-terminal-backend-test
+        tests/TerminalBackendTest.cpp
+        TerminalBackend.cpp
+        TerminalBackend.h
+        LaunchObservation.cpp
+        LaunchObservation.h
+        LaunchOutcome.h
+    )
+    target_include_directories(canopy-terminal-backend-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(canopy-terminal-backend-test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(canopy-terminal-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-terminal-backend-test COMMAND canopy-terminal-backend-test)
+    set_tests_properties(canopy-terminal-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

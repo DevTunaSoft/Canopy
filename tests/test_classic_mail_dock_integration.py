@@ -30,7 +30,7 @@ class ClassicMailDockIntegrationTests(unittest.TestCase):
         cpp = self.cpp
         self.assertIn("class MailDockLaunchBridge final : public QObject", cpp)
         self.assertIn('if (name != QStringLiteral("Mail"))', cpp)
-        self.assertIn("m_launcher.launch(name)", cpp)
+        self.assertIn("m_launcher.launchOutcome(name)", cpp)
         self.assertIn(
             "QObject::connect(mailLaunchTile, SIGNAL(activated(QString)),",
             cpp,

@@ -42,7 +42,7 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
         self.assertIn('name == QStringLiteral("Photos")', cpp)
         self.assertIn('name == QStringLiteral("Terminal")', cpp)
         self.assertIn("name != m_name", cpp)
-        self.assertIn("m_launcher.launch(name)", cpp)
+        self.assertIn("m_launcher.launchOutcome(name)", cpp)
         self.assertIn("CANOPY_REMAINING_DOCK_REJECTED", cpp)
         self.assertIn("CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED", cpp)
         self.assertIn("CANOPY_REMAINING_DOCK_LAUNCH_REFUSED", cpp)

@@ -177,14 +177,61 @@ class FoldTests(unittest.TestCase):
                 6000: "/usr/bin/firefox"}))
         fields = observer.snapshot_fields(obs)
         self.assertEqual(fields["owners"],
-                         [{"pid": 4242, "app_id": "Files"},
+                         [{"pid": 6000, "app_id": "Browser"},
+                          {"pid": 4242, "app_id": "Files"},
                           {"pid": 5000, "app_id": "Files"}])
-        self.assertEqual(fields["grants"], [["Canopy", "Files"]])
+        self.assertEqual(fields["grants"], [["Canopy", "Browser"],
+                                           ["Canopy", "Files"]])
         self.assertEqual(fields["windowRefs"],
                          [{"window_id": 7, "serial": 1, "owner": "Files"},
                           {"window_id": 8, "serial": 2, "owner": "Files"}])
         self.assertEqual((obs.observed, obs.attributed, obs.missing_pid,
                           obs.conflicts), (4, 2, 1, 1))
+
+    def test_pid_class_disagreement_marks_the_app_running_without_a_window(self):
+        # The pid's executable names Browser; WM_CLASS says Files. The window
+        # is never attributed -- no ref, no address, nothing the shell may
+        # raise -- but the pid is still proof that Browser runs, so a FOCUS
+        # click must refuse rather than launch a second instance.
+        obs = observer.build_observation(
+            [observer.ClientWindow(9, 6000, "Nautilus")],
+            executable_for_pid=_lookup({6000: "/usr/bin/firefox"}))
+        self.assertEqual(obs.owners, (observer.Owner(6000, "Browser"),))
+        self.assertEqual(obs.refs, ())
+        self.assertEqual(observer.addressable_window(obs, "Browser"), 0)
+        self.assertEqual((obs.attributed, obs.conflicts), (0, 1))
+        self.assertTrue(observer.focus_reachable(obs, "Browser"))
+        self.assertFalse(observer.focus_reachable(obs, "Files"))
+        fields = observer.snapshot_fields(obs)
+        self.assertEqual(fields["grants"], [["Canopy", "Browser"]])
+        self.assertEqual(fields["windowRefs"], [])
+        self.assertEqual(fields["owners"], [{"pid": 6000, "app_id": "Browser"}])
+
+    def test_conflict_liveness_keeps_one_row_per_pid(self):
+        # The same pid also owns an attributed window. Liveness merges into
+        # the one row that pid already has; it never becomes a second owner.
+        obs = observer.build_observation(
+            [observer.ClientWindow(9, 6000, "Nautilus"),
+             observer.ClientWindow(10, 6000, "Navigator")],
+            executable_for_pid=_lookup({6000: "/usr/bin/firefox"}))
+        self.assertEqual(obs.owners, (observer.Owner(6000, "Browser"),))
+        self.assertEqual([ref.window_id for ref in obs.refs], [10])
+        self.assertEqual(observer.addressable_window(obs, "Browser"), 10)
+        self.assertEqual(obs.conflicts, 1)
+
+    def test_conflict_liveness_never_adds_a_ninth_pid_for_one_app(self):
+        # The compiled parser refuses a snapshot with nine pids for one app,
+        # so liveness must stop at the same bound the referenced path uses.
+        windows = [observer.ClientWindow(1 + index, 4000 + index, "Navigator")
+                   for index in range(8)]
+        windows.append(observer.ClientWindow(9, 9000, "Nautilus"))  # conflict
+        executables = {4000 + index: "/usr/bin/firefox" for index in range(8)}
+        executables[9000] = "/usr/bin/firefox"
+        obs = observer.build_observation(
+            windows, executable_for_pid=_lookup(executables))
+        self.assertEqual([o.pid for o in obs.owners], [4000 + i for i in range(8)])
+        self.assertEqual(len(obs.refs), 8)
+        self.assertEqual((obs.conflicts, obs.over_limit), (1, 1))
 
     def test_owners_are_one_row_per_pid_while_refs_keep_both_windows(self):
         # Two windows of one pid: the compiled parser refuses duplicate pids.
@@ -355,6 +402,27 @@ class CompiledSourceContractTests(unittest.TestCase):
         fold = _function(self.cpp, "static WindowObservation foldObservedWindows")
         self.assertLess(fold.index("if (window.pid < 1)"),
                         fold.index("attributeObservedWindow(window)"))
+
+    def test_a_conflict_window_still_publishes_its_pids_liveness(self):
+        # Same rule as the Python fold: the disagreed window earns no ref and
+        # no serial, but its pid's executable still names a running app, so
+        # the owner row must exist and the window must stay unaddressable.
+        fold = _function(self.cpp, "static WindowObservation foldObservedWindows")
+        conflict = fold.index("if (attribution.conflict)")
+        insert = fold.index("liveOnly.insert(window.pid, "
+                            "appForExecutable(window.executable));")
+        self.assertLess(conflict, insert)
+        self.assertLess(insert, fold.index("candidates.append("))
+        branch = fold[conflict:insert + 80]
+        self.assertNotIn("refMaps.append(", branch)
+        self.assertNotIn("serials.value(", branch)
+        # Liveness is merged after the fold, and under the same bounds as a
+        # referenced pid, so it can never displace a real window or make the
+        # compiled parser refuse the snapshot.
+        merge = fold.index("liveOnly.constBegin()")
+        self.assertLess(fold.index("refPid.insert("), merge)
+        self.assertIn("kObservedMaxOwners", fold[merge:merge + 400])
+        self.assertIn("kObservedMaxPidsPerApp", fold[merge:merge + 400])
 
     def test_snapshot_shape_is_exactly_the_three_host_lists(self):
         body = _function(self.cpp, "static QVariantMap observedActivationSnapshot")

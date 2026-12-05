@@ -1226,7 +1226,10 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
 //      app "running" and is dropped rather than given a borrowed pid. Class
 //      decides when the pid's executable is unrecognized (wrapper, sandbox)
 //      or when class is the only recognized evidence.
-//   3. Both resolve and disagree: the window is unattributed. Neither wins.
+//   3. Both resolve and disagree: the window is unattributed. Neither wins,
+//      and it earns no reference -- but its pid still proves the
+//      executable's app is running, so FOCUS refuses instead of
+//      launching a second instance.
 //   4. A token claimed by two approved apps (evolution: Mail and Calendar) is
 //      ambiguous and never attributed.
 
@@ -1427,6 +1430,11 @@ static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
     };
     QVector<Candidate> candidates;
     QHash<int, QSet<QString>> pidApps;
+    // Liveness without a reference: a conflicted window still has a pid
+    // whose executable names a running app. Declared before the fold
+    // because that branch writes to it.
+    QHash<int, QString> liveOnly;
+    QHash<int, QString> ownerApp;
     for (const ObservedWindow &window : unique) {
         if (window.pid < 1) {
             ++result.missingPid;  // an owner is a pid; class alone cannot be one
@@ -1435,6 +1443,12 @@ static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
         const WindowAttribution attribution = attributeObservedWindow(window);
         if (attribution.conflict) {
             ++result.conflicts;
+            // The window is never attributed: no ref, no serial, nothing
+            // the shell may raise. The pid still proves the executable's
+            // app is running, so FOCUS refuses (no_window) instead of
+            // launching a second instance. Merged after the fold so a
+            // window this pid does own decides the app.
+            liveOnly.insert(window.pid, appForExecutable(window.executable));
             continue;
         }
         if (attribution.appId.isEmpty()) {
@@ -1454,7 +1468,6 @@ static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
     }
 
     QHash<QString, QSet<int>> appPids;
-    QHash<int, QString> ownerApp;
     QHash<int, int> refPid;
     QVector<QPair<int, QString>> ownerRows;
     QVector<QVariantMap> refMaps;
@@ -1487,6 +1500,23 @@ static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
         ref.insert(QStringLiteral("serial"), serial);
         ref.insert(QStringLiteral("owner"), candidate.appId);
         refMaps.append(ref);
+    }
+
+    // A conflicted pid adds liveness, never a window. It obeys the same
+    // bounds as a referenced pid: the compiled parser refuses a snapshot
+    // with a ninth pid for one app or more than kObservedMaxOwners rows.
+    for (auto it = liveOnly.constBegin(); it != liveOnly.constEnd(); ++it) {
+        if (ownerApp.contains(it.key()))
+            continue;
+        QSet<int> &livePids = appPids[it.value()];
+        if (ownerApp.size() >= kObservedMaxOwners
+                || (!livePids.contains(it.key())
+                    && livePids.size() >= kObservedMaxPidsPerApp)) {
+            ++result.overLimit;
+            continue;
+        }
+        livePids.insert(it.key());
+        ownerApp.insert(it.key(), it.value());
     }
 
     ownerRows.reserve(ownerApp.size());
@@ -5915,7 +5945,9 @@ int main(int argc, char *argv[]) {
                 || byPid.via != QStringLiteral("pid")
                 || byClass.appId != QStringLiteral("Files")
                 || byClass.via != QStringLiteral("class")
-                || disagree.conflict || !disagree.appId.isEmpty()
+                // A disagreement is a conflict with no app: the window
+                // is unattributed, never silently assigned a side.
+                || !disagree.conflict || !disagree.appId.isEmpty()
                 || !ambiguous.appId.isEmpty()) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: attribution rule";
             return 1;
@@ -5930,10 +5962,14 @@ int main(int argc, char *argv[]) {
             }
             return 0;
         };
-        if (folded.observed != 5 || folded.owners.size() != 2
-                || folded.windowRefs.size() != 2 || folded.grants.size() != 1
+        // Window 9 disagrees (firefox pid, Nautilus class): it earns no
+        // ref and no serial, but its pid still makes Browser running.
+        if (folded.observed != 5 || folded.owners.size() != 3
+                || folded.windowRefs.size() != 2 || folded.grants.size() != 2
+                || folded.attributed != 2
                 || folded.missingPid != 1 || folded.conflicts != 1
-                || serialFor(folded, 7) != 1 || serialFor(folded, 8) != 2) {
+                || serialFor(folded, 7) != 1 || serialFor(folded, 8) != 2
+                || serialFor(folded, 9) != 0) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: fold bounds"
                         << folded.observed << folded.owners.size()
                         << folded.windowRefs.size() << folded.grants.size()
@@ -5962,7 +5998,12 @@ int main(int argc, char *argv[]) {
                        != QStringLiteral("FOCUS")
                 || fixtureState.referenceStatus(7, serialFor(folded, 7),
                                                 QStringLiteral("Files"))
-                       != QStringLiteral("LIVE")) {
+                       != QStringLiteral("LIVE")
+                // The contested pid is live evidence for Browser, but it
+                // addresses no window: FOCUS with nothing to raise.
+                || fixtureState.resolveActivation(
+                       QStringLiteral("Browser"), QStringLiteral("Canopy"))
+                       != QStringLiteral("FOCUS")) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: focus not reachable";
             return 1;
         }

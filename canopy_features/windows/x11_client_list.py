@@ -22,6 +22,9 @@ Attribution rule (the part that must never guess):
    executable is unknown, or when class is the only recognized evidence.
 3. When pid and class both resolve and disagree, the window is *unattributed*.
    Neither wins: raising the wrong application is worse than raising nothing.
+   The window earns no reference and no serial, but its pid still proves the
+   executable's app is running, so FOCUS refuses (``no_window``) instead of
+   launching a second instance.
 4. A window without ``_NET_WM_PID`` cannot produce a real owner, because an
    owner is a pid. Class alone is not enough to claim an app is running; such
    a window is counted and dropped, never published with a borrowed pid.
@@ -351,6 +354,7 @@ def build_observation(
         unique.append(("window", window))
 
     candidates = []  # (window, app, via)
+    live_only = []  # Owner rows for a conflicted window's pid
     missing_pid = conflicts = unknown = unpublishable = 0
     for tag, window in unique:
         if tag == "unpublishable":
@@ -369,7 +373,14 @@ def build_observation(
                 executable = resolved
         app, via, reason = _attribute_with_reason(window, executable)
         if reason == "conflict":
+            # The window is never attributed: no ref, no serial, nothing the
+            # shell may raise. The pid is still proof that the executable's
+            # app is running, so FOCUS must refuse instead of launching a
+            # second instance -- liveness only.
             conflicts += 1
+            live_only.append(Owner(
+                window.pid,
+                app_for_executable(executable) or app_for_class(window.wm_class)))
             continue
         if not app:
             unknown += 1
@@ -410,6 +421,18 @@ def build_observation(
     unique_owners = {}
     for ref, pid in pairs:
         unique_owners.setdefault(pid, Owner(pid, ref.owner))
+    # A conflicted pid adds liveness, never a window. It obeys the same bounds
+    # as a referenced pid: the compiled parser refuses a snapshot with a ninth
+    # pid for one app or more than MAX_OWNERS rows.
+    for owner in live_only:
+        if owner.pid in unique_owners:
+            continue
+        pids = by_app_pids[owner.app_id]
+        if len(unique_owners) >= MAX_OWNERS or len(pids) >= MAX_PIDS_PER_APP:
+            over_limit += 1
+            continue
+        pids.add(owner.pid)
+        unique_owners[owner.pid] = owner
     owners = sorted(unique_owners.values(), key=lambda owner: (owner.app_id, owner.pid))
     if len(owners) > MAX_OWNERS:
         kept_pids = {owner.pid for owner in owners[:MAX_OWNERS]}

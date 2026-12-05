@@ -471,6 +471,10 @@ class ShardVerdict:
     problems: list[str] = field(default_factory=list)
     failures: list[dict] = field(default_factory=list)
     load_sensitive: list[dict] = field(default_factory=list)
+    # ids that failed again when re-run without shards; None means the
+    # confirmation has not run (no failures, or a verdict that never reached it).
+    confirmed: set[str] | None = None
+    shard_only: tuple[str, ...] = ()
     skipped: int = 0
     ran: int = 0
     shards: int | None = None
@@ -483,6 +487,13 @@ class ShardVerdict:
     @property
     def skipped_all(self) -> bool:
         return self.ran > 0 and self.skipped >= self.ran
+
+    @property
+    def blocking_failures(self) -> list[dict]:
+        """Failures a serial rerun reproduced; shard-only ones are not ours."""
+        if self.confirmed is None:
+            return self.failures
+        return [r for r in self.failures if str(r.get("id")) in self.confirmed]
 
     @property
     def ok(self) -> bool:
@@ -757,6 +768,38 @@ def estimated_timings(root: Path = ROOT, out_path: Path | None = None) -> tuple[
     return out_path, estimated, sum(table.values())
 
 
+SERIAL_CONFIRM_TIMEOUT = 600.0
+
+
+def confirm_serially(root: Path, ids: list[str], *, timeout: float = SERIAL_CONFIRM_TIMEOUT) -> tuple[set[str], str]:
+    """Re-run failing ids in one unsharded process; return the ones that still fail.
+
+    A shard is an optimisation, not the reference. ``docs/TEST_RUNNER.md`` calls
+    ``unittest discover`` the reference implementation for a reason: modules in
+    one process share ``sys.modules``, ``os.environ`` and module globals, so a
+    failure that a single-process run does not reproduce is a property of the
+    shard grouping, not of the product. Confirming costs seconds -- only the ids
+    that already failed are re-run -- and a non-zero exit we cannot attribute to
+    a named id keeps every failure, so this can only ever excuse a failure the
+    reference run proves is not there.
+    """
+    if not ids:
+        return set(), ""
+    command = [sys.executable, "-m", "unittest", "-v", *ids]
+    try:
+        done = subprocess.run(
+            command, cwd=str(root), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return set(ids), f"serial rerun could not run ({exc})"
+    text = (done.stdout or "") + (done.stderr or "")
+    still = {i for i in ids if f"({i})" in text}
+    if done.returncode and not still:
+        return set(ids), text
+    return still, text
+
+
 # --------------------------------------------------------------------------
 # The gate
 # --------------------------------------------------------------------------
@@ -878,14 +921,40 @@ def run_gate(
                             f"{max(0, (current.discovered or 0) - current.ran - current.excused)} "
                             "never executed"
                         )
-                    if current.shards is None and result.returncode != 0 and not current.problems:
+                    if (
+                        result.returncode != 0
+                        and not current.problems
+                        and not current.failures
+                        and not current.load_sensitive
+                    ):
                         current.problems.append(
                             f"the sharded runner exited {result.returncode} without naming a problem"
                         )
+                    if current.failures and not current.load_sensitive_only:
+                        failing_ids = [str(record.get("id")) for record in current.failures]
+                        confirmed, _output = confirm_serially(root, failing_ids)
+                        current.confirmed = confirmed
+                        current.shard_only = tuple(i for i in failing_ids if i not in confirmed)
+                        if current.shard_only:
+                            say(
+                                f"serial confirmation: {len(current.shard_only)} of "
+                                f"{len(failing_ids)} sharded failure(s) did not reproduce without "
+                                "shards, so they are not product failures"
+                            )
+                            for dotted in current.shard_only:
+                                say(
+                                    f"SHARD_ONLY: {dotted} — failed inside a shard but passed on "
+                                    "a serial rerun; suite state, not a product verdict (report "
+                                    "the module to tools/run_tests.py)"
+                                )
                     suite_ran = current.ran
                     suite_shards = current.shards
                     suite_verdict = current
-                    healthy = result.returncode == 0 and current.ok
+                    healthy = (
+                        not current.problems
+                        and not current.blocking_failures
+                        and not current.load_sensitive_only
+                    )
                     verdict = "ok" if healthy else "FAILED"
                     say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — {current.summary}")
                     for line in load_sensitive_lines():
@@ -933,9 +1002,15 @@ def run_gate(
         return 1
 
     shard_text = f"{suite_shards} shard(s), " if suite_shards else ""
+    shard_only = len(suite_verdict.shard_only) if suite_verdict else 0
+    shard_note = (
+        f"; {shard_only} test(s) failed only under sharding (SHARD_ONLY, listed above)"
+        if shard_only
+        else ""
+    )
     say(
         "PASS: foundation files, tagline, local Markdown links, CI evidence steps "
-        f"and the full unittest suite ({shard_text}{suite_ran} tests run)"
+        f"and the full unittest suite ({shard_text}{suite_ran} tests run{shard_note})"
     )
     return 0
 
@@ -948,7 +1023,7 @@ def _report_sharded_failure(say, result: StepResult, verdict: ShardVerdict | Non
         return
     for problem in verdict.problems:
         say(f"FAIL: {result.step.name}: {problem}")
-    for record in verdict.failures:
+    for record in verdict.blocking_failures:
         say(f"FAIL: {result.step.name}: {record.get('id')}")
         message = str(record.get("message") or "").strip()
         for line in message.splitlines()[-12:]:

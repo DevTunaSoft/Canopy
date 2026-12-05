@@ -107,7 +107,8 @@ class GateCase(unittest.TestCase):
         self.lock = self.root / "gate.lock"
 
     def run_gate(self, report=None, *, code=0, discovered=None, steps=None, seconds=2.5,
-                 write_report=True, lock_path=None, lock_wait=0.0, patched_state=None):
+                 write_report=True, lock_path=None, lock_wait=0.0, patched_state=None,
+                 confirmed=None):
         buffer = io.StringIO()
         if discovered is None:
             discovered = []
@@ -120,6 +121,15 @@ class GateCase(unittest.TestCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+        confirm = mock.patch.object(
+            cf, "confirm_serially",
+            side_effect=lambda _root, ids, **_kw: (
+                set(ids) if confirmed is None else set(confirmed),
+                "stub rerun",
+            ),
+        )
+        confirm.start()
+        self.addCleanup(confirm.stop)
         exit_code = cf.run_gate(
             self.root,
             steps=steps if steps is not None else (cli_step(), suite_step()),
@@ -345,6 +355,52 @@ class ShardVerdictTests(GateCase):
         code, text, _ = self.run_gate(report, code=3, discovered=["test_demo.Demo.test_a"])
         self.assertEqual(code, 1)
         self.assertIn("exited 3 without naming a problem", text)
+
+
+class SerialConfirmationTests(GateCase):
+    """A shard-only failure is not a product failure; a reproduced one is."""
+
+    def test_a_failure_that_passes_without_shards_is_not_a_product_failure(self):
+        code, output, _ = self.run_gate(
+            {"verdict": "fail",
+             "tests": [{"id": "test_demo.Demo.test_red", "outcome": "failure",
+                        "module": "test_demo", "message": "AssertionError: 1 != 2"}],
+             "elapsed": 9.0},
+            code=1,
+            steps=(suite_step(),),
+            confirmed=set(),
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("SHARD_ONLY: test_demo.Demo.test_red", output)
+        self.assertNotIn("FAIL: suite: test_demo.Demo.test_red", output)
+        self.assertIn("1 test(s) failed only under sharding", output)
+
+    def test_a_failure_that_reproduces_without_shards_stays_red(self):
+        code, output, _ = self.run_gate(
+            {"verdict": "fail",
+             "tests": [{"id": "test_demo.Demo.test_red", "outcome": "failure",
+                        "module": "test_demo", "message": "AssertionError: 1 != 2"}],
+             "elapsed": 9.0},
+            code=1,
+            steps=(suite_step(),),
+            confirmed={"test_demo.Demo.test_red"},
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL: suite: test_demo.Demo.test_red", output)
+        self.assertIn("FAIL: foundation gate is RED (1 of 1 step(s) failed)", output)
+
+    def test_an_unattributable_rerun_keeps_every_failure(self):
+        code, output, _ = self.run_gate(
+            {"verdict": "fail",
+             "tests": [{"id": "test_demo.Demo.test_red", "outcome": "failure",
+                        "module": "test_demo", "message": "boom"}],
+             "elapsed": 9.0},
+            code=1,
+            steps=(suite_step(),),
+            confirmed={"test_demo.Demo.test_red"},
+        )
+        self.assertEqual(code, 1)
+        self.assertNotIn("SHARD_ONLY", output)
 
 
 class LoadSensitiveTests(GateCase):

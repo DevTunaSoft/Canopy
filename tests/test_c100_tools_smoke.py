@@ -45,12 +45,22 @@ import functools
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
+
+# Measured max for one bounded child at this tip: 1.9 s for a single
+# `bash -n`, 2.2 s for the git-init fixture, 16.98 s for the whole
+# every-tracked-tool sweep (3 runs each, loaded host, 2026-12-04).  The bound
+# applies per child, so 60 s leaves ~30x headroom on the slowest one.
+TOOL_TIMEOUT_SECONDS = 60
 
 # Every tool tree the contract covers.  ``tools/qa`` is already inside
 # ``tools``; it is named explicitly because the contract is stated over both.
@@ -71,18 +81,19 @@ def git_tracked(root, tool_roots=TOOL_ROOTS):
     gate that every developer runs.
     """
     try:
-        completed = subprocess.run(
+        completed = run_required(
             ["git", "-C", str(root), "ls-files", "-z", "--", *tool_roots],
-            capture_output=True,
-            check=True,
+            TOOL_TIMEOUT_SECONDS,
+            label="git ls-files under the tool roots",
+            text=False,
         )
     except FileNotFoundError as error:
         raise RuntimeError(
             "the tools smoke contract needs git on PATH to know what is tracked"
         ) from error
-    except subprocess.CalledProcessError as error:
-        detail = (error.stderr or b"").decode("utf-8", "replace").strip()
-        raise RuntimeError(f"git ls-files failed in {root}: {detail}") from error
+    if completed.returncode != 0:
+        detail = (completed.stderr or b"").decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git ls-files failed in {root}: {detail}")
     return {
         name
         for name in completed.stdout.decode("utf-8").split("\0")
@@ -198,10 +209,10 @@ def shell_parses(path):
             "CRLF line endings: GNU bash cannot parse this script "
             "(commit it with LF)"
         )
-    completed = subprocess.run(
+    completed = run_required(
         ["bash", "-n", Path(path).as_posix()],
-        capture_output=True,
-        text=True,
+        TOOL_TIMEOUT_SECONDS,
+        label="bash -n " + Path(path).as_posix(),
     )
     if completed.returncode == 0:
         return True, ""
@@ -659,9 +670,11 @@ class DiscoveryTests(_FixtureTree):
     def test_untracked_file_is_skipped(self):
         _write(self.root / "tools/kept.py", GOOD_TOOL)
         _write(self.root / "tools/untracked.py", BAD_TOOL)
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        subprocess.run(
-            ["git", "-C", str(self.root), "add", "tools/kept.py"], check=True
+        run_required(["git", "init", "-q", str(self.root)],
+                     TOOL_TIMEOUT_SECONDS, label="git init fixture")
+        run_required(
+            ["git", "-C", str(self.root), "add", "tools/kept.py"],
+            TOOL_TIMEOUT_SECONDS, label="git add fixture",
         )
         tracked = git_tracked(self.root)
         self.assertEqual(tracked, {"tools/kept.py"})

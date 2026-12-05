@@ -27,6 +27,7 @@ The table (one row per click)
 |---|---|---|---|---|
 | not installed | installed=false | REJECT | `refused:unavailable` | "Photos is not installed on this system" |
 | stopped | installed=true, launch accepted, process observed alive | LAUNCH | `launched` | the application is running |
+| stopped, launch unobservable | installed=true, launch accepted, no process name to watch | LAUNCH | `requested` | nothing extra: the request left |
 | stopped, launch unobserved | installed=true, launch accepted, no process observed | LAUNCH | `refused:launch_unverified` | "Mail — the launch could not be verified" |
 | stopped, launch refused | launcher launch returned false | LAUNCH | `refused:unavailable` | "Mail could not be launched" |
 | running, attributed | owner row for the tile, xcb, grant, window id | FOCUS | `focused` | the app's window comes forward |
@@ -53,6 +54,26 @@ What ``launch_observed=True`` does not prove: a live pid is not a window. A
 terminal that failed to connect to the display and is still retrying is alive
 and windowless. Until #1115's window observer lands, "alive after N ms" is the
 strongest claim this tree can make and is never described as a window.
+
+A name-based observation does not prove more than a pid one. The GIO route
+watches the process name it resolved from the same desktop entry, so
+``launch_observed=True`` there means "a live process of that name started after
+the request". It still does not cover a launcher process that forks the real
+application and exits, a single-instance application that hands the request to
+an instance that was already running, or an application whose executable name
+differs from its process name. Those clicks report a weaker token than the
+truth; none of them reports a failure.
+
+``requested`` is the third answer
+---------------------------------
+A GIO launch can be accepted for an entry that names no program at all (no
+Exec, no desktop id). Nothing can then be observed, so neither ``launched`` nor
+a refusal is true: the application may well be on screen. ``launch_unobservable``
+marks that click and it resolves to the bare token ``requested`` -- no card, no
+refusal reason, and no claim beyond "the request left this process". It is
+deliberately not folded into ``refused:launch_unverified``: that one is shown on
+the dock card as a failure to verify, which for an unobservable entry would be
+the same lie in the opposite direction.
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
@@ -130,9 +151,10 @@ __all__ = [
 ]
 
 # The bare outcome tokens. PR #1114 shipped the first three and documented
-# `focused`; this table adds exactly that one token, so the set below is
-# #1114's vocabulary with `focused` made real.
-BARE_OUTCOMES = ("launched", "focused", "preview", "panel")
+# `focused`; this table adds exactly that one token, and `requested`: the launch
+# whose entry named no program to watch, so neither a start nor a failure can
+# be claimed.
+BARE_OUTCOMES = ("launched", "focused", "preview", "panel", "requested")
 OUTCOMES = frozenset(BARE_OUTCOMES)
 REFUSAL_PREFIX = "refused:"
 
@@ -239,10 +261,15 @@ class ClickFacts:
     read_back: Optional[bool] = None
     launch_accepted: Optional[bool] = None
     # Did the caller *see* a live process after its bounded wait? None and
-    # False both mean "not observed"; only True can produce `launched`. GIO
-    # cannot supply it, which is why every GIO-only tile resolves to
-    # `refused:launch_unverified` instead of claiming a start.
+    # False both mean "not observed"; only True can produce `launched`. The GIO
+    # route supplies it from a process name it resolved from the same desktop
+    # entry, because g_app_info_launch() reports no pid.
     launch_observed: Optional[bool] = None
+    # True when the launch was accepted but the entry named no program at all to
+    # watch (no Exec, no desktop id). Nothing may then be claimed beyond the
+    # request itself: the click is `requested`, never `launched` and never a
+    # failure. Only valid together with launch_accepted=True.
+    launch_unobservable: bool = False
     surface_available: bool = True
 
     def __post_init__(self) -> None:
@@ -251,7 +278,7 @@ class ClickFacts:
         if self.tile not in TILES:
             raise OutcomeError("unknown dock tile: " + self.tile)
         for name in ("installed", "running", "authorised", "launcher_enabled",
-                     "surface_available"):
+                     "surface_available", "launch_unobservable"):
             _check_bool(getattr(self, name), name)
         if type(self.backend) is not str:
             raise TypeError("backend must be a string")
@@ -274,6 +301,12 @@ class ClickFacts:
                             ("launch_observed", self.launch_observed)):
             if value is not None:
                 _check_bool(value, name)
+        # An unobservable launch is by definition one the OS accepted; a caller
+        # that pairs it with a refusal would be asking for both the request and
+        # the absence of one.
+        if self.launch_unobservable and self.launch_accepted is not True:
+            raise OutcomeError(
+                "launch_unobservable requires an accepted launch")
 
 
 @dataclass(frozen=True)
@@ -426,6 +459,11 @@ def decide(facts: ClickFacts) -> Outcome:
         if not facts.launch_accepted:
             return _refusal(facts, intent, "unavailable",
                             facts.tile + " could not be launched")
+        # Accepted, but the entry named no program to watch. Neither a start
+        # nor a failure is true, so the click claims only the request and shows
+        # nothing: `requested` is the honest third answer.
+        if facts.launch_unobservable:
+            return Outcome(facts.tile, intent, "requested")
         # An accepted request is not a start. Only an observed live process
         # earns `launched`; anything less is the honest unverified refusal,
         # with a card naming the tile because the click must not be silent.

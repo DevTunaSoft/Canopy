@@ -86,10 +86,14 @@ MERGED_SHA256 = {
         # registration (#1122) and the dock refusal surface (#1114) are now in
         # the same main.cpp. Merged again with the honest launch outcome: the
         # dock bridges read a LaunchOutcome, so an accepted-but-unwatched
-        # request is a named refusal instead of `launched`. No display-response,
-        # geometry, QML art or approved-dock byte changed by any half.
+        # request is a named refusal instead of `launched`. Now the GIO route is
+        # observed by process name and an entry that names no program resolves
+        # to the bare `requested` token (no card), so no click is told it failed
+        # when it may have opened. No display-response, geometry, QML art or
+        # approved-dock byte changed by any half.
+        # Old pin: 3008d62ab9f3f0a3b2bdd39ca8674f04de1b5804be7f1b4274a339e187666bee
         # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
-        "3008d62ab9f3f0a3b2bdd39ca8674f04de1b5804be7f1b4274a339e187666bee",
+        "a025e5671e7bda981c0a6eb0fcfacc7c5a87c7e0ea254af3221b95160bcf61d0",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

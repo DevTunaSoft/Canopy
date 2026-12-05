@@ -118,11 +118,14 @@ if(Qt6Test_FOUND)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-# Offline QTest for the terminal probe's launch outcome. Same throwaway-PATH
-# pattern as the file-manager probe, plus the two cases the dock depends on: a
-# child that exits inside the observation window is Accepted (never Started)
-# and one that survives it is Started with its pid. No terminal, display or
-# desktop entry is involved.
+# Offline QTest for both launch observations the dock uses. Same
+# throwaway-PATH pattern as the file-manager probe, plus the cases the dock
+# depends on: a child that exits inside the observation window is Accepted
+# (never Started), one that survives it is Started with its pid, and the GIO
+# route's name-based observation (a process named like the launched entry that
+# is still there when the window closes) is Started, while one that already
+# exited or predates the request is not. No terminal, display, desktop entry or
+# application is involved.
 if(Qt6Test_FOUND)
     qt_add_executable(canopy-terminal-backend-test
         tests/TerminalBackendTest.cpp

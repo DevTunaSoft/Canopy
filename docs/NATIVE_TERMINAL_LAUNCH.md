@@ -157,11 +157,12 @@ logged `launched`.
 ### What changed
 
 - `LaunchOutcome` (`prototype/classic/LaunchOutcome.h`) replaces the bool on
-  `SystemAppLauncher`. It is one of three states: `Refused`, `Accepted` (the OS
-  took the request, no pid), or `Started` (a pid was returned **and** the
-  process was still alive after a bounded wait). `launch()` remains as
-  `launchOutcome(...).accepted()`, so callers that cannot observe keep their
-  behaviour and cannot claim more.
+  `SystemAppLauncher`. It is one of four states: `Refused` (the OS said no),
+  `Requested` (accepted, but the entry named no program at all to watch),
+  `Accepted` (the OS took the request and nothing was observed), or `Started`
+  (a process was observed: a returned pid for an owned spawn, a matching
+  process name for GIO). `launch()` remains as `launchOutcome(...).accepted()`,
+  so callers that cannot observe keep their behaviour and cannot claim more.
 - `LaunchObservation` (`prototype/classic/LaunchObservation.{h,cpp}`) is the
   only liveness probe: `kill(pid, 0)` plus the `/proc/<pid>/stat` state letter
   on Linux (a zombie is not a running application), `OpenProcess` +
@@ -181,14 +182,103 @@ logged `launched`.
 
 The Terminal bridge now probes `TerminalBackend` first and keeps the GIO
 desktop entry as the fallback. That is not a preference between terminals, it is
-the only order in which the stronger claim can be made: `TerminalBackend`
+the only order in which the cheaper observation runs first: `TerminalBackend`
 resolves a real binary and calls `QProcess::startDetached(..., &pid)`, so it has
-a pid to watch; GIO reports an accepted request and has no pid at all. The probe
-still passes an absolute program path, an empty argument list, no shell, exactly
-one `startDetached`, and keeps `CANOPY_TERMINAL_LAUNCH_FAILED` /
+a pid to watch at no scanning cost; GIO reports an accepted request and no pid,
+so it is observed by process name (next section), which costs one `/proc` scan.
+The probe still passes an absolute program path, an empty argument list, no
+shell, exactly one `startDetached`, and keeps `CANOPY_TERMINAL_LAUNCH_FAILED` /
 `CANOPY_TERMINAL_UNAVAILABLE` ahead of any success marker. The ordering is
 pinned by a source-contract test (`test_the_observable_probe_wins_before_the_gio_handoff`)
 and by the two compiled fixtures below.
+
+## GIO launches: observed by process name (2026-12-05)
+
+The change above was correct about GIO and wrong about the user's experience:
+Browser, Mail, Photos, Calendar, Music and the Terminal fallback all go through
+`g_app_info_launch()`, which returns acceptance and no pid. Reporting that as
+`refused:launch_unverified` would have shown "<Tile> — the launch could not be
+verified" **on every click, including the ones that opened the application** —
+the same lie as the original bug, in the other direction. So the GIO route is
+now observed instead of written off.
+
+### How
+
+- The program name is resolved from the same `GAppInfo` that is launched:
+  `g_app_info_get_executable()`, and the desktop id's basename when the entry
+  has no executable. `LaunchObservation::processNameFor()` does that trimming,
+  so the name is the one the kernel carries, not a guess from the tile label.
+- The clock is read **before** the request (`/proc/uptime` on Linux). After the
+  request the code waits out `kStartWindowMs` (350 ms) once and makes **one**
+  directory scan of `/proc`: it reads each `/proc/<pid>/comm` (compared
+  truncated to 15 bytes, i.e. `TASK_COMM_LEN - 1`), parses `starttime` (field
+  22) from `/proc/<pid>/stat`, and keeps the lowest pid whose name matches and
+  whose start time is not older than the request stamp. Zombies and `X` states
+  are dead. No `while` loop, no shell, no `ps`; Windows uses
+  `CreateToolhelp32Snapshot` + `GetProcessTimes`.
+- 350 ms is the same window the pid route already used (`kSurvivalWindowMs`),
+  and `static_assert(kStartWindowMs == kSurvivalWindowMs)` keeps them equal:
+  one number for "the shell held its breath this long", so the two routes
+  cannot drift into claiming different things about the same moment. It is long
+  enough for a fork/exec to appear in `/proc` and short enough not to stall the
+  click path; it is a **named constant**, not a scattered literal.
+- One clock tick of slack is allowed when comparing `starttime` to `/proc/uptime`
+  because both are truncated to the same 10 ms granularity.
+
+### The three outcomes on the GIO route
+
+| Observation | Token | Surface |
+|---|---|---|
+| a live process of the entry's name, started after the request | `launched` | none (the tile reports a start) |
+| GIO returned FALSE | `refused:unavailable` | the existing unavailable sentence |
+| GIO accepted, no matching process appeared | `refused:launch_unverified` | the dock card naming the tile |
+| no program name could be resolved at all | `requested` | none |
+
+`requested` is the state the task calls `CANOPY_APP_LAUNCH_UNOBSERVABLE`. It is
+logged as `CANOPY_APP_LAUNCH_UNOBSERVABLE: "<tile>"`, becomes
+`CANOPY_DOCK_ACTIVATED "<tile>" requested`, and shows nothing. It exists because
+guessing would be a lie in one direction or the other: an entry that names no
+program cannot be watched, so neither "it started" nor "it failed" is supported
+by evidence. `dock_activation_outcome` gained the matching
+`launch_unobservable` fact (valid only with `launch_accepted=True`), the bare
+token `requested`, and a fold test that asserts the click produces no card.
+
+### Tests that prove each outcome
+
+- `launched`: `canopy-terminal-backend-test` case
+  `fixtureProcessNamedLikeTheLaunchIsAnObservedStart` spawns a real process
+  under the resolved name that outlives the window and requires its pid to come
+  back; `--self-test-terminal-dock-survive` drives the tile itself.
+- `refused:launch_unverified`: `fixtureProcessThatExitsImmediatelyIsNotAnObservedStart`
+  (a process that is gone before the window closes) and
+  `--self-test-terminal-dock-exit` on the dock path.
+- `requested`: `anUnobservableEntryIsARequestNeitherAStartNorAFailure` proves the
+  state cannot be read as a start or a failure, and the Python source contract
+  `test_every_launch_bridge_handles_the_unobservable_outcome_before_a_card`
+  proves every launch bridge logs it and shows nothing.
+- The name resolution itself: `programNameIsResolvedFromTheEntryNotGuessed`, and
+  `aProcessThatStartedBeforeTheRequestIsNotMatched` for the hand-off case.
+- The fake-GIO fixture stays green with the same 11 cases and the same
+  `GIO_LAUNCH_FIXTURE_PASS` spelling; it now records the two extra read calls
+  (`executable <id>`, `id <id>`) in its exact call log, because it starts no
+  process and therefore reports `unverified` for an accepted request.
+
+### What a matching process still does **not** prove
+
+A matching name is weaker than a pid, and neither is a window:
+
+- a launcher process that forks the real application and exits leaves the
+  matching name behind only briefly, and may be gone before the scan;
+- a single-instance application hands the request to an instance that was
+  already running, which the start-time comparison correctly refuses to count;
+- an application whose process name differs from its `Exec` basename (a wrapper
+  script is reported as its interpreter) will not be seen, and reports
+  `refused:launch_unverified` even though it opened;
+- and in every case a live process may still have no window.
+
+Those clicks report a weaker token than the truth, and none of them reports a
+failure where none happened. Window observation is still #1115 and remains
+`NOT_RUN` here.
 
 ### What this does **not** prove
 
@@ -202,18 +292,24 @@ reader or performance claim is made here; those are `NOT_RUN`.
 
 ### Source pins at this head
 
-`SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed, so the digests quoted
-above are historical. Current values, sha256 over the committed bytes:
+`SystemAppLauncher.cpp`, `SystemAppLauncher.h` and the shared observation
+changed, so the digests quoted above are historical. Current values, sha256 over
+the committed bytes:
 
-- `SystemAppLauncher.cpp` `c290184d868ef11dd1032ddd1e31f2393f2b5b3ed6ed03ee9febc8b76b937bfe`
-- `SystemAppLauncher.h` `1fce0fcb0832f566dacb2a633815f407badebceeb6c2eb3eb2ea9f8ba5a7c034`
+- `SystemAppLauncher.cpp` `f06094d74321d3d977b09f608e985ffe08949532e102cda6c80817caa078f2cf`
+- `SystemAppLauncher.h` `edf7a24fe17a3559103387b90dc4b62c9f3d97df0409eb214f2aa1e415c1cf4e`
+- `LaunchObservation.cpp` `0e9e3a044e67c2d78eab092820dafe073a7d5ddc5aefed593fda142fbfc17442`
+- `LaunchObservation.h` `75104fdecd7ef85ded704dc63912507c4f3b36c4455b36e902a8cd5bb4f6a4b4`
 
 `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt` and
-`tools/qa/fake_gio_evidence_gate.py` carry these values. `run_fixture.sh` also
-exports `LaunchOutcome.h` when the TIP provides it, and fails closed on a TIP
-whose launcher includes it without providing it.
+`tools/qa/fake_gio_evidence_gate.py` carry the launcher values. The observation
+values are carried by `expected-observation-sha256.txt`, checked by
+`run_fixture.sh` whenever the TIP provides the files. `run_fixture.sh` also
+exports `LaunchOutcome.h` and `LaunchObservation.{h,cpp}` when the TIP provides
+them, and fails closed on a TIP whose launcher includes either without providing
+it.
 
-### Fixtures for the two outcomes
+### Fixtures for the outcomes
 
 - `--self-test-terminal-dock-exit`: a throwaway `konsole` on an isolated PATH
   that does no work and exits. The click must log
@@ -222,9 +318,15 @@ whose launcher includes it without providing it.
 - `--self-test-terminal-dock-survive`: the same script delayed past the window.
   The click must log `launched` with `CANOPY_TERMINAL_LAUNCH_OBSERVED` and show
   no card.
-- `canopy-terminal-backend-test` (QTest, offline) asserts the same split at the
-  backend level, plus the zombie rule, the bounded window and the impossible-pid
-  guards.
+- `--self-test-terminal-dock` also covers the GIO route: an entry whose `Exec`
+  is a wrapper that touches a marker and exits cannot be seen alive at the
+  window, so it must report `refused:launch_unverified` and show the card, not
+  `launched`. A GIO entry whose process is still there earns `launched`.
+- `canopy-terminal-backend-test` (QTest, offline) asserts the split for both
+  observations -- the spawned pid and the GIO name -- plus the zombie rule, the
+  bounded window, the impossible-pid guards, the hand-off case (a matching
+  process that predates the request is not a start) and the unobservable state
+  (a request is neither a start nor a failure).
 
-Both fixtures drive the real tile signal and read the real activation line; the
-only variable is whether the child is still there when the window closes.
+All of these drive the real decision code; the only variable is whether a
+process under the resolved name is still there when the window closes.

@@ -311,10 +311,12 @@ class UnavailableReportingTests(unittest.TestCase):
     def test_the_observable_probe_wins_before_the_gio_handoff(self):
         # The order follows what each route can prove, not a taste in
         # terminals. TerminalBackend spawns the process itself and receives a
-        # pid, so it can report an observed start; the GIO entry only returns
-        # an accepted request and has no pid. On the guest at 4eaf1fba the GIO
-        # route was tried first, was accepted, reached nothing, and the tile
-        # logged `launched`. GIO stays as the fallback and can only ever earn
+        # pid, so it can report an observed start; the GIO entry returns an
+        # accepted request and no pid, so it is observed by the process name it
+        # resolved from the same entry. On the guest at 4eaf1fba the GIO route
+        # was tried first, was accepted, reached nothing, and the tile logged
+        # `launched`. GIO stays the fallback and may claim `launched` only from
+        # its own observation; an accepted request nobody could see is still
         # `refused:launch_unverified`.
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
         probe = body.index("m_backend.open()")
@@ -322,9 +324,11 @@ class UnavailableReportingTests(unittest.TestCase):
         surface = body.rindex("m_disclosure->show(")
         self.assertLess(probe, gio)
         self.assertLess(gio, surface)
-        # Only the probed route may claim a start.
+        # One `launched` per route, each gated by its own observed start.
         self.assertEqual(
-            body.count('logDockActivated(name, QStringLiteral("launched"))'), 1)
+            body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
+        self.assertIn("probed.started()", body)
+        self.assertIn("gio.started()", body)
         self.assertIn("refused:launch_unverified", body)
 
     def test_the_disclosure_message_is_honest_and_bounded(self):

@@ -12,32 +12,56 @@
 // nothing and still returns TRUE. Measured on the guest at 4eaf1fba: the
 // Terminal tile logged ``CANOPY_DOCK_ACTIVATED "Terminal" launched`` while no
 // process and no window appeared, because the bool could not carry the
-// difference. This type names the three states a launcher can prove:
+// difference. This type names the four states a launcher can prove:
 //
 //   Refused   -- nothing was started. ``reason`` says why, in the closed
 //                vocabulary of ``launchRefusalReasons()``.
-//   Accepted  -- the OS accepted the request. No process, pid or window was
-//                observed. This is explicitly NOT a claim that the
-//                application opened; it is the state every GIO launch can
-//                prove at most.
-//   Started   -- a process was spawned, the OS reported its pid, and it was
-//                still alive after one bounded wait; ``pid`` carries that pid.
+//   Requested -- the OS accepted the request, but the same entry yielded no
+//                program name to watch (no Exec and no desktop id), so there
+//                is nothing this tree can observe. Neither a start nor a
+//                failure may be claimed: guessing one way would call a
+//                working launch broken, the other way a broken one working.
+//   Accepted  -- the OS accepted the request and no live process matched it
+//                inside the launch window. This is NOT a claim that the
+//                application failed to open; it is the state of a launch this
+//                tree could neither see start nor see fail.
+//   Started   -- a process was observed. ``pid`` carries the pid that was
+//                observed: the one the OS returned for a spawn this process
+//                made, or the one whose process name matched the launched
+//                entry and whose start time is after the request.
 //
-// What ``Started`` does not prove: a still-alive pid is not a window. A
-// terminal that failed to connect to the display and is still retrying is
-// alive and windowless, and would be reported Started. "Alive after N ms" is
-// the strongest claim this tree can make until #1115 adds a window observer;
-// it must never be described as "a window appeared".
+// What ``Started`` does not prove: a live process is not a window. A terminal
+// that failed to connect to the display and is still retrying is alive and
+// windowless, and would be reported Started. "Alive after N ms" is the
+// strongest claim this tree can make until #1115 adds a window observer; it
+// must never be described as "a window appeared".
+//
+// What a *matching process name* still does not prove, even when it is alive:
+//
+//   * a launcher process that forks the real application and exits -- the
+//     matched name is the launcher's, and the application that follows it is
+//     not the process that earned the claim;
+//   * a single-instance application that hands the request to an instance that
+//     was already running -- the running instance started before the request,
+//     so nothing newer matches and the click is reported Accepted even though
+//     the window did come forward;
+//   * an application whose executable name differs from its process name (a
+//     D-Bus activation, a renamed wrapper, a script that renames itself) --
+//     the name we resolved is simply not the name the process carries.
+//
+// Each of those is a case where the token is weaker than the truth; none of
+// them is a claim that the application failed.
 struct LaunchOutcome {
     enum State {
         Refused,
+        Requested,
         Accepted,
         Started,
     };
 
     State state = Refused;
     QString reason;  // launchRefusalReasons() token; empty unless Refused
-    qint64 pid = 0;  // > 0 only when the OS reported one
+    qint64 pid = 0;  // > 0 only when a process was observed
 
     bool refused() const { return state == Refused; }
     // Accepted or better: the request left this process. Never a window
@@ -45,10 +69,18 @@ struct LaunchOutcome {
     // request go through.
     bool accepted() const { return state != Refused; }
     bool started() const { return state == Started; }
+    // Accepted, but the entry named no program to watch: nothing may be
+    // claimed beyond the request itself, and no failure card is owed.
+    bool unobservable() const { return state == Requested; }
 
     static LaunchOutcome refusal(const QString &why)
     {
         return LaunchOutcome{Refused, why, 0};
+    }
+
+    static LaunchOutcome requestOnly()
+    {
+        return LaunchOutcome{Requested, QString(), 0};
     }
 
     static LaunchOutcome acceptedUnverified()

@@ -17,11 +17,15 @@ public:
     Q_INVOKABLE bool canLaunch(const QString &dockName) const;
     bool isEnabled() const { return m_enabled; }
 
-    // What one launch attempt can actually prove. GIO cannot reach
-    // LaunchOutcome::Started: g_app_info_launch() returns TRUE when the
-    // request was accepted (it hands off to D-Bus activation or to the
-    // desktop entry's own launcher) and reports no pid, so an accepted
-    // launch is Accepted, never Started. Every dock log branches on this.
+    // What one launch attempt can actually prove. g_app_info_launch() returns
+    // TRUE when the request was accepted (it hands off to D-Bus activation or
+    // to the desktop entry's own launcher) and reports no pid. This launch is
+    // therefore observed by name instead: the process name is resolved from
+    // the same GAppInfo that was launched, and one bounded scan of the process
+    // table after the request decides whether a matching live process was
+    // there. Started means that process was seen; Accepted means the request
+    // left and nothing matched it; Requested means the entry named no program
+    // to watch. Every dock log branches on this.
     LaunchOutcome launchOutcome(const QString &dockName) const;
 
 public slots:

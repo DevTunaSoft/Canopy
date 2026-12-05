@@ -338,9 +338,20 @@ class DockFocusActuationTests(unittest.TestCase):
     # -- no new helper process, no new dependency --------------------------
 
     def test_no_helper_binary_is_spawned(self):
-        for forbidden in ("QProcess", "xdotool", "wmctrl", "system(", "popen("):
+        # The activation path starts no process. `main.cpp` has held one child
+        # since #1104 -- the read-only `canopy-status probe` -- so the file-wide
+        # claim is stated exactly: every `QProcess` token belongs to that one
+        # reader, and no spawn primitive appears anywhere in the file.
+        for forbidden in ("xdotool", "wmctrl", "system(", "popen(",
+                          "startDetached", "startCommand"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, self.cpp)
+        start = self.cpp.index("static CanopyProbeOutcome readCanopyStatusDocument")
+        end = self.cpp.index("// Read-only host status backend", start)
+        outside = (self.cpp[:start] + self.cpp[end:]).replace(
+            "#include <QProcess>", "", 1)
+        self.assertNotIn("QProcess", outside,
+                         "the status probe child is the only QProcess in main.cpp")
 
     # -- compiled fixture (runs where Qt and a display exist) --------------
 

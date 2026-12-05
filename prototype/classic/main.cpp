@@ -3262,6 +3262,29 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
 }
 // END CANOPY_STATUS_PROBE_DOCUMENT
 
+// The program the shell asks the OS for, and the one place it names a binary.
+// Both spellings are `tools/ci/status_probe.py`'s: `binary_name()` is the
+// program, `ENV_OVERRIDE` is the variable that names an explicit binary. The
+// shell does not search a build tree of its own -- "which binary is evidence"
+// is answered once per tree by that resolver, and a GUI resolving a second time
+// would be the duplicate policy this change exists to remove. An operator (or a
+// test) that points `CANOPY_STATUS_BIN` at the binary the contract measured gets
+// exactly that binary in the panel; with no override the installed program is
+// the subject, and if it is absent the run is named `probe-absent`.
+static QString canopyStatusProgram() {
+    const QByteArray override_path = qgetenv("CANOPY_STATUS_BIN");
+    if (override_path.isEmpty())
+        return QStringLiteral("canopy-status");
+    if (!QFileInfo(QString::fromLocal8Bit(override_path)).isFile())
+        // The authority calls an override that names nothing a defect, not a
+        // skip. The child still cannot start, so the row keeps its fallback;
+        // this one line is the whole difference between "the operator pointed
+        // at a missing file" and "this host has no probe".
+        qWarning() << "CANOPY_STATUS_PROBE: CANOPY_STATUS_BIN names a file that "
+                      "does not exist:" << override_path;
+    return QString::fromLocal8Bit(override_path);
+}
+
 // Runs `canopy-status probe` once and parses its document. The child is
 // addressed by argv, never by a shell string, and is read under one fixed byte
 // cap and one hard deadline: a runaway or hostile child is killed and named,
@@ -3277,7 +3300,7 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
 // single-flight cache beside this call -- not a faster refresh.
 static CanopyProbeOutcome readCanopyStatusDocument(CanopyStatusDocument *document) {
     QProcess probe;
-    probe.setProgram(QStringLiteral("canopy-status"));
+    probe.setProgram(canopyStatusProgram());
     probe.setArguments({QStringLiteral("probe")});
     probe.setProcessChannelMode(QProcess::SeparateChannels);
     probe.setStandardErrorFile(QProcess::nullDevice());

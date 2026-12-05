@@ -8,7 +8,7 @@ sysfs itself, with its own bounds logic -- the duplicate reader that produced
 #1070 (a truncated route table reported the host offline) and #1078 (a volume
 detail no probe could emit). This module tests the consumer that replaces it.
 
-Two kinds of evidence, kept apart on purpose:
+Three kinds of evidence, kept apart on purpose:
 
 * **executed** -- the document reader and the run classifier are compiled from
   the *exact bytes* of `main.cpp` (between the `CANOPY_STATUS_PROBE_DOCUMENT`
@@ -16,12 +16,16 @@ Two kinds of evidence, kept apart on purpose:
   real `canopy-status` binary is driven over fixture trees for the document the
   reader must accept. No Qt is needed and none is installed here;
 * **source contract** -- the argv-only spawn, the single deadline and byte cap,
-  the fallback order and the provenance tokens are read out of the same file.
+  the fallback order and the provenance tokens are read out of the same file;
+* **the honest-panel sentences** -- `QuickControlsOverlay.qml`'s
+  `probeSentence()` is driven under `node` over the closed token set, so the
+  words a host with no binary sees are the words the file ships (skipped when
+  node is absent).
 
-What is NOT claimed: the Qt `QProcess` call itself is never executed here (no
-Qt runtime on this host, and the guest is out of scope for this change), and no
-window, overlay or row is instantiated. A test that needs a compiler or a built
-binary skips with the exact reason instead of inventing output.
+The binary itself is not resolved here: ``tools/ci/status_probe.py`` (#1142) is
+the single authority for "is there evidence", so this module asks it, and a
+defect it names (cargo present but nothing built, a stale binary, an override
+that points at nothing) is a failure here, not a silent skip.
 """
 import json
 import os
@@ -34,10 +38,12 @@ from pathlib import Path
 
 from canopy_features.quick_controls import status_contracts
 from canopy_features.system.quick_controls_state import STATUS_LABELS
+from tools.ci import status_probe
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
+QUICK = (CLASSIC / "QuickControlsOverlay.qml").read_text(encoding="utf-8")
 CRATE = ROOT / "rust" / "canopy-status"
 
 BEGIN = "// BEGIN CANOPY_STATUS_PROBE_DOCUMENT"
@@ -631,26 +637,28 @@ class ProbeRunTests(unittest.TestCase):
                          "probe-oversized")
 
 
-def probe_binary():
-    override = os.environ.get("CANOPY_STATUS_BIN")
-    if override:
-        return Path(override)
-    name = "canopy-status.exe" if os.name == "nt" else "canopy-status"
-    for profile in ("release", "debug"):
-        candidate = CRATE / "target" / profile / name
-        if candidate.is_file():
-            return candidate
-    return CRATE / "target" / "debug" / name
+# `tools/ci/status_probe.resolve()` is the one place that answers "which binary
+# is evidence" (#1142), so this module asks it instead of repeating the search.
+# A defect it names -- cargo installed and nothing built, a binary older than
+# the crate, an override naming nothing -- is a failure here; only a host that
+# genuinely cannot build the crate (no cargo, not a gate) is an honest skip.
+PROBE = status_probe.resolve(ROOT)
 
 
-BINARY = probe_binary()
-BUILD_HINT = (f"canopy-status is not built ({BINARY}); run cargo build in "
-              "rust/canopy-status or point CANOPY_STATUS_BIN at an existing one")
-
-
-@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
 class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
     """The real binary, the exact argv the shell uses, a fixture tree."""
+
+    @classmethod
+    def setUpClass(cls):
+        problems = status_probe.contract_problems(PROBE)
+        if problems:
+            raise AssertionError(
+                "the probe this module measures is not evidence: "
+                + "; ".join(problems))
+        if not PROBE.ok:
+            # The one honest skip the authority allows: this host cannot build
+            # the crate, and it is not a gate host. The reason names the paths.
+            raise unittest.SkipTest(PROBE.reason)
 
     def tree(self, **files):
         handle = tempfile.TemporaryDirectory(prefix="canopy-probe-consumer-")
@@ -665,7 +673,7 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
     def run_probe(self, *arguments):
         # `probe` is the shell's whole argument list; `--root` only points the
         # probe at the test's fixture tree.
-        return subprocess.run([str(BINARY), "probe", *arguments],
+        return subprocess.run([str(PROBE.path), "probe", *arguments],
                               capture_output=True, timeout=60, check=False)
 
     def healthy(self):
@@ -739,6 +747,117 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
         cap = re.search(r"CANOPY_STATUS_MAX_BYTES = (\d+)", block())
         self.assertIsNotNone(cap)
         self.assertLessEqual(len(completed.stdout), int(cap.group(1)))
+
+
+def js_function(source, name):
+    """One top-level QML function, from its declaration to its 4-space close."""
+    lines = source.replace("\r\n", "\n").split("\n")
+    starts = [index for index, line in enumerate(lines)
+              if line.startswith("    function " + name + "(")]
+    if len(starts) != 1:
+        raise AssertionError("%s found %d times" % (name, len(starts)))
+    block = [lines[starts[0]]]
+    for line in lines[starts[0] + 1:]:
+        block.append(line)
+        if line == "    }":
+            return "\n".join(block)
+    raise AssertionError("unterminated function " + name)
+
+
+def render_probe_sentences(tokens):
+    """Run the real panel's probeSentence under node, or None when absent."""
+    node = shutil.which("node")
+    if node is None:
+        return None
+    program = "\n".join((
+        js_function(QUICK, "probeSentence"),
+        "const tokens = " + json.dumps(tokens) + ";",
+        "console.log(JSON.stringify(tokens.map(t => probeSentence(t))));",
+    ))
+    with tempfile.TemporaryDirectory() as root:
+        script = Path(root) / "probe-sentences.js"
+        script.write_text(program, encoding="utf-8")
+        completed = subprocess.run([node, str(script)], capture_output=True,
+                                   text=True, encoding="utf-8", timeout=60,
+                                   check=False)
+    if completed.returncode != 0:
+        raise AssertionError("node refused the panel function: "
+                             + completed.stderr.strip()[:400])
+    return json.loads(completed.stdout)
+
+
+class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
+    """The words a host with no probe sees, from the QML that ships them."""
+
+    # The closed set, read from the compiled block rather than restated here.
+    TOKENS = tuple(sorted(set(re.findall(r'return "(probe-[a-z]+)"', block()))))
+
+    def sentences(self):
+        rendered = render_probe_sentences(list(self.TOKENS) + ["probe-future", ""])
+        if rendered is None:
+            self.skipTest("node is not installed; the panel sentences were not "
+                          "composed")
+        return dict(zip(list(self.TOKENS) + ["probe-future", ""], rendered))
+
+    def test_every_outcome_has_one_sentence(self):
+        sentences = self.sentences()
+        self.assertEqual(len(self.TOKENS), 7)
+        self.assertEqual(sentences["probe-ok"], "",
+                         "a probe that answered speaks for itself")
+        for token in self.TOKENS:
+            if token == "probe-ok":
+                continue
+            with self.subTest(token=token):
+                self.assertTrue(sentences[token],
+                                token + " must have a user-visible sentence")
+
+    def test_an_absent_probe_names_itself_and_not_the_host(self):
+        sentence = self.sentences()["probe-absent"]
+        self.assertEqual(
+            sentence,
+            "canopy-status is not installed — these rows come from the "
+            "built-in reader")
+        self.assertIn("canopy-status", sentence)
+        self.assertNotIn("host", sentence.lower(),
+                         "the absent binary is the subject, not the host")
+
+    def test_a_neighbouring_failure_names_what_the_child_did(self):
+        sentences = self.sentences()
+        for token in ("probe-exit", "probe-timeout", "probe-oversized",
+                      "probe-unparsable", "probe-contract"):
+            with self.subTest(token=token):
+                self.assertIn("canopy-status", sentences[token])
+                self.assertIn("built-in reader", sentences[token])
+                self.assertNotIn("host", sentences[token].lower())
+
+    def test_a_token_outside_the_vocabulary_says_nothing(self):
+        sentences = self.sentences()
+        self.assertEqual(sentences["probe-future"], "")
+        self.assertEqual(sentences[""], "")
+
+    def test_the_panel_summary_carries_the_provenance_first(self):
+        summary = js_function(QUICK, "stateSummary")
+        self.assertIn("probeSentence(probeOutcome())", summary)
+        self.assertLess(summary.index("probeSentence(probeOutcome())"),
+                        summary.index("Read-only host status from canopy-status"),
+                        "provenance must be reachable before the generic line")
+        # A document the probe answered with three refusals is the probe's own
+        # answer, and the panel says so instead of reporting a host sentence.
+        self.assertIn("canopy-status answered; every row it reports is unknown",
+                      summary)
+
+    def test_the_token_comes_from_the_backend_and_is_shape_checked(self):
+        outcome = js_function(QUICK, "probeOutcome")
+        self.assertIn("candidate.probeOutcome()", outcome)
+        self.assertIn("canopyHostStatus", outcome)
+        self.assertIn("/^probe-[a-z]{2,12}$/", outcome)
+
+    def test_the_backend_exposes_the_same_closed_token(self):
+        self.assertIn('Q_INVOKABLE QString probeOutcome() const',
+                      backend_class())
+        backend = backend_class()
+        self.assertIn("m_probeOutcome = QString::fromLatin1("
+                      "canopy_probe_outcome_token(outcome));", backend)
 
 
 class TheShellConsumesOneChildProbe(unittest.TestCase):
@@ -878,12 +997,41 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
         runner = MAIN[MAIN.index("static CanopyProbeOutcome readCanopyStatusDocument"):
                       MAIN.index("// Read-only host status backend")]
         self.assertEqual(runner.count("QProcess probe;"), 1)
-        self.assertIn('setProgram(QStringLiteral("canopy-status"))', runner)
+        self.assertIn("setProgram(canopyStatusProgram())", runner)
         self.assertIn('setArguments({QStringLiteral("probe")})', runner)
         for shell in ("/bin/sh", "sh -c", "cmd.exe", "system(", "popen",
                       "startDetached", "startCommand"):
             with self.subTest(shell=shell):
                 self.assertNotIn(shell, runner)
+
+    # -- the binary is named by the shared resolver, not by a second policy ---
+
+    def test_the_program_is_the_resolvers_binary_name(self):
+        # `status_probe.binary_name()` is the program, minus the executable
+        # suffix the resolver adds for the build tree. One spelling, one owner.
+        program = re.search(r'return QStringLiteral\("([a-z-]+)"\);',
+                            cpp_function_body(MAIN, "static QString canopyStatusProgram()"))
+        if program is None:
+            self.fail("canopyStatusProgram() names no program")
+        expected = status_probe.binary_name()
+        self.assertEqual(program.group(1),
+                         expected[:-4] if expected.endswith(".exe") else expected)
+
+    def test_the_override_variable_is_the_resolvers_override(self):
+        # The same variable the Python contract honours, so an operator (or a
+        # test) points the panel and the contract at one binary.
+        self.assertEqual(status_probe.ENV_OVERRIDE, "CANOPY_STATUS_BIN")
+        body = cpp_function_body(MAIN, "static QString canopyStatusProgram()")
+        self.assertEqual(body.count("qgetenv(\"" + status_probe.ENV_OVERRIDE + "\")"), 1)
+
+    def test_the_shell_does_not_guess_a_build_tree(self):
+        # A second search order would be a second answer to "is there evidence".
+        # The build tree is the resolver's business; the shell asks the OS for
+        # one program and honours the one override spelling.
+        for guess in ("target/debug", "target/release", "target\\debug",
+                      "target\\release"):
+            with self.subTest(guess=guess):
+                self.assertNotIn(guess, MAIN)
 
     def test_the_child_is_read_under_one_deadline_and_one_cap(self):
         runner = MAIN[MAIN.index("static CanopyProbeOutcome readCanopyStatusDocument"):

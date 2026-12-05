@@ -152,6 +152,7 @@ class Finding:
     expression: str
     reason: str
     repair: str = ""
+    guard: str = ""
 
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -677,6 +678,42 @@ def _literal_requirement(expression: str, detail: str) -> str:
     )
 
 
+def _has_literal_data(node: ast.AST) -> bool:
+    """True when an expression is written as data, not computed by a call."""
+    for child in ast.walk(node):
+        if isinstance(child, ast.Constant):
+            return True
+        if isinstance(child, (ast.List, ast.Tuple, ast.Set, ast.Dict,
+                              ast.JoinedStr)):
+            return True
+    return False
+
+
+def _literal_pin_line(
+    func: ast.FunctionDef,
+    bound: dict[str, list[tuple[str, int, ast.AST]]],
+    production: dict[str, str],
+    exclude: int,
+) -> int | None:
+    """Line of an equality in the same test that pins literal expected data.
+
+    A kept determinism comparison is only a defect in the test while the test
+    has no oracle of its own; this looks for a sibling assertion whose expected
+    operand contains literal data and is not produced by the module.  Report
+    surface only: it never changes what counts as a finding.
+    """
+    for left, right, line in _equality_operands(func):
+        if line == exclude:
+            continue
+        for expected in (left, right):
+            if not _has_literal_data(expected):
+                continue
+            if _production_derived(expected, bound, production):
+                continue
+            return line
+    return None
+
+
 def _finding(
     path: str,
     func: ast.FunctionDef,
@@ -687,6 +724,7 @@ def _finding(
     reason: str,
     production: dict[str, str],
     repair: str = "",
+    guard: str = "",
 ) -> Finding:
     return Finding(
         path=path,
@@ -698,6 +736,7 @@ def _finding(
         expression=expression,
         reason=reason,
         repair=repair,
+        guard=guard,
     )
 
 
@@ -756,6 +795,7 @@ def analyze_source(
             if pair is not None:
                 relation, compared = pair
                 if relation == "same":
+                    pin = _literal_pin_line(func, bound, production, line)
                     findings.append(
                         _finding(
                             path, func, line, "instance-pair", "self-referential",
@@ -768,6 +808,7 @@ def analyze_source(
                                 "both instances were built from the same input, so no "
                                 "independent expected value exists",
                             ),
+                            guard=(f"literal pin at line {pin}" if pin else ""),
                         )
                     )
                 else:
@@ -979,6 +1020,8 @@ def _print_text(findings: Sequence[Finding], include_legitimate: bool) -> None:
             f"{ranks[item.classification]} score={item.score:>3} "
             f"{item.path}:{item.line} {item.test} [{item.shape}] {item.expression}"
         )
+        if item.guard:
+            print(f"    guarded: {item.guard} (the test still pins a literal)")
         if item.repair:
             print(f"    repair: {item.repair}")
 
@@ -1016,7 +1059,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         _print_text(findings, args.include_legitimate)
         counts: dict[str, int] = {}
         for item in findings:
-            counts[item.classification] = counts.get(item.classification, 0) + 1
+            key = "guarded" if item.guard else item.classification
+            counts[key] = counts.get(key, 0) + 1
         summary = ", ".join(f"{name}={count}" for name, count in sorted(counts.items()))
         print(f"summary: {summary}")
     return 0 if findings else 1 if not args.json else 0

@@ -121,6 +121,13 @@ class DetectShortcutConflictsTests(unittest.TestCase):
         first = detect_shortcut_conflicts(shell=shell)
         second = detect_shortcut_conflicts(shell=shell)
         self.assertEqual(first.conflicts, second.conflicts)
+        # Alt+F2 is a reserved combo; Ctrl+W appears once, so it is neither a
+        # collision nor a duplicate. The report is sorted by kind.
+        self.assertEqual(
+            [(c.kind, c.sequence, c.actions, c.sources, c.count)
+             for c in first.conflicts],
+            [("reserved", "alt+f2", ("shell.run",), ("shell",), 1)],
+        )
         with self.assertRaises(TypeError):
             first.conflicts[0] = Conflict("x", "y", (), (), 1)
         with self.assertRaises(FrozenInstanceError):

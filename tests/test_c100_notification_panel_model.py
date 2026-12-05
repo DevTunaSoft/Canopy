@@ -6,6 +6,7 @@ file, starts a daemon or touches QML. Run:
 
     python -m unittest tests.test_c100_notification_panel_model -v
 """
+import hashlib
 import json
 import re
 import unittest
@@ -92,8 +93,23 @@ class FakeStore:
         return True
 
 
-def identity_of(row_id):
-    return panel_identity(row_id)
+# The identity contract, restated here so the tests never ask the module what
+# to expect: sha256 over the UTF-8 domain tag, the byte length of the id in
+# ASCII decimal, a ":" separator and the id bytes.
+IDENTITY_DOMAIN = b"canopy.notification.panel.v1\x00"
+
+
+def expected_identity(row_id):
+    """Return the 64-hex identity the contract specifies for ``row_id``.
+
+    Derived with :mod:`hashlib` from the documented framing, not by calling
+    :func:`panel_identity`: a change to the domain tag, the separator or the
+    length prefix changes this literal and fails the assertion.
+    """
+    raw = row_id.encode("utf-8")
+    return hashlib.sha256(
+        IDENTITY_DOMAIN + str(len(raw)).encode("ascii") + b":" + raw
+    ).hexdigest()
 
 
 class HealthyStoreTests(unittest.TestCase):
@@ -101,8 +117,8 @@ class HealthyStoreTests(unittest.TestCase):
         rows = [make_row(id="a"), make_row(id="b"), make_row(id="c")]
         view = NotificationPanelModel(FakeStore()).render(snapshot(*rows))
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("a"), identity_of("b"),
-                          identity_of("c")])
+                         [expected_identity("a"), expected_identity("b"),
+                          expected_identity("c")])
         self.assertEqual(view.status, STATUS_OK)
         self.assertEqual(view.status_line, "")
         self.assertFalse(view.degraded)
@@ -138,8 +154,11 @@ class HealthyStoreTests(unittest.TestCase):
         first = NotificationPanelModel(FakeStore()).render(snapshot(row))
         second = NotificationPanelModel(FakeStore()).render(snapshot(row))
         self.assertEqual(first.rows[0].identity, second.rows[0].identity)
-        self.assertEqual(panel_identity("stable-id"),
-                         panel_identity("stable-id"))
+        # Pin the contract value: sha256(b"canopy.notification.panel.v1\0"
+        # + b"9:stable-id"). Both instances must reproduce it, and the
+        # determinism check above no longer stands alone.
+        self.assertEqual(first.rows[0].identity, expected_identity("stable-id"))
+        self.assertEqual(second.rows[0].identity, expected_identity("stable-id"))
 
     def test_different_ids_have_different_identities(self):
         self.assertNotEqual(panel_identity("a"), panel_identity("b"))
@@ -154,16 +173,16 @@ class HealthyStoreTests(unittest.TestCase):
 class DismissalTests(unittest.TestCase):
     def test_some_dismissed_are_excluded_in_order(self):
         rows = [make_row(id="a"), make_row(id="b"), make_row(id="c")]
-        store = FakeStore(dismissed={identity_of("b")})
+        store = FakeStore(dismissed={expected_identity("b")})
         view = NotificationPanelModel(store).render(snapshot(*rows))
         self.assertEqual([row.summary for row in view.rows],
                          [TITLE, TITLE])
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("a"), identity_of("c")])
+                         [expected_identity("a"), expected_identity("c")])
 
     def test_all_dismissed_yields_no_rows_but_a_healthy_view(self):
         rows = [make_row(id="a"), make_row(id="b")]
-        store = FakeStore(dismissed={identity_of("a"), identity_of("b")})
+        store = FakeStore(dismissed={expected_identity("a"), expected_identity("b")})
         view = NotificationPanelModel(store).render(snapshot(*rows))
         self.assertEqual(view.rows, ())
         self.assertEqual(view.status, STATUS_OK)
@@ -174,7 +193,7 @@ class DismissalTests(unittest.TestCase):
         store = FakeStore()
         model = NotificationPanelModel(store)
         self.assertEqual(len(model.render(snapshot(row)).rows), 1)
-        self.assertTrue(model.dismiss(identity_of("a")))
+        self.assertTrue(model.dismiss(expected_identity("a")))
         self.assertEqual(model.render(snapshot(row)).rows, ())
 
     def test_duplicate_identity_renders_once_and_keeps_the_first(self):
@@ -188,22 +207,22 @@ class DismissalTests(unittest.TestCase):
         rows = [make_row(id="same"), make_row(id="same")]
         store = FakeStore()
         NotificationPanelModel(store).render(snapshot(*rows))
-        self.assertEqual(store.is_dismissed_calls, [identity_of("same")])
+        self.assertEqual(store.is_dismissed_calls, [expected_identity("same")])
 
     def test_duplicate_identity_dismissed_hides_every_copy(self):
         rows = [make_row(id="same"), make_row(id="same")]
-        store = FakeStore(dismissed={identity_of("same")})
+        store = FakeStore(dismissed={expected_identity("same")})
         view = NotificationPanelModel(store).render(snapshot(*rows))
         self.assertEqual(view.rows, ())
 
     def test_ordering_is_preserved_with_mixed_duplicates_and_dismissals(self):
         rows = [make_row(id="a"), make_row(id="b"), make_row(id="a"),
                 make_row(id="c"), make_row(id="d")]
-        store = FakeStore(dismissed={identity_of("b")})
+        store = FakeStore(dismissed={expected_identity("b")})
         view = NotificationPanelModel(store).render(snapshot(*rows))
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("a"), identity_of("c"),
-                          identity_of("d")])
+                         [expected_identity("a"), expected_identity("c"),
+                          expected_identity("d")])
 
 
 class IdentityFailureTests(unittest.TestCase):
@@ -274,7 +293,7 @@ class DegradedStoreTests(unittest.TestCase):
 
     def test_corrupt_store_renders_every_row_and_names_the_state(self):
         rows = [make_row(id="a"), make_row(id="b")]
-        store = FakeStore(dismissed={identity_of("a")},
+        store = FakeStore(dismissed={expected_identity("a")},
                           status=STATUS_CORRUPT)
         view = self._assert_all_rendered_without_dismissal(store, rows)
         self.assertEqual(view.status, STATUS_CORRUPT)
@@ -424,7 +443,7 @@ class BoundTests(unittest.TestCase):
         self.assertEqual(len(view.rows), MAX_ROWS)
         self.assertTrue(view.truncated)
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("id-%03d" % index)
+                         [expected_identity("id-%03d" % index)
                           for index in range(MAX_ROWS)])
 
     def test_exactly_the_bound_is_not_truncated(self):
@@ -495,9 +514,9 @@ class DismissActionTests(unittest.TestCase):
     def test_dismiss_forwards_the_identity(self):
         store = FakeStore()
         model = NotificationPanelModel(store)
-        self.assertTrue(model.dismiss(identity_of("a")))
+        self.assertTrue(model.dismiss(expected_identity("a")))
         self.assertEqual(store.dismiss_calls,
-                         [(identity_of("a"), None, None)])
+                         [(expected_identity("a"), None, None)])
 
     def test_dismiss_rejects_an_invalid_identity(self):
         store = FakeStore()
@@ -510,13 +529,13 @@ class DismissActionTests(unittest.TestCase):
     def test_dismiss_is_unavailable_on_a_degraded_store(self):
         store = FakeStore(status=STATUS_CORRUPT)
         model = NotificationPanelModel(store)
-        self.assertFalse(model.dismiss(identity_of("a")))
+        self.assertFalse(model.dismiss(expected_identity("a")))
         self.assertEqual(store.dismiss_calls, [])
 
     def test_dismiss_returns_false_when_the_store_raises(self):
         store = FakeStore(fail_on={"dismiss"})
         model = NotificationPanelModel(store)
-        self.assertFalse(model.dismiss(identity_of("a")))
+        self.assertFalse(model.dismiss(expected_identity("a")))
 
     def test_dismiss_returns_false_when_the_store_refuses(self):
         class RefusingStore(FakeStore):
@@ -524,7 +543,7 @@ class DismissActionTests(unittest.TestCase):
                 return False
 
         model = NotificationPanelModel(RefusingStore())
-        self.assertFalse(model.dismiss(identity_of("a")))
+        self.assertFalse(model.dismiss(expected_identity("a")))
 
 
 class ValueObjectTests(unittest.TestCase):
@@ -542,7 +561,7 @@ class ValueObjectTests(unittest.TestCase):
         encoded = json.dumps(view.as_dict(), sort_keys=True)
         decoded = json.loads(encoded)
         self.assertEqual(decoded["status"], STATUS_OK)
-        self.assertEqual(decoded["rows"][0]["identity"], identity_of("a"))
+        self.assertEqual(decoded["rows"][0]["identity"], expected_identity("a"))
         self.assertTrue(decoded["rows"][0]["dismiss_available"])
 
     def test_model_has_no_io_or_ui_dependencies(self):

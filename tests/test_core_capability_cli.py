@@ -61,6 +61,15 @@ class CapabilityCliTests(unittest.TestCase):
             "schema", "reliability", "readiness", "security", "launch",
             "focus", "session", "recovery", "desktop"}))
         self.assertEqual(first, second)
+        # Literal zero-count records: an empty host denies the desktop action
+        # and has launched nothing; the tokens are the documented contract.
+        self.assertEqual(first["desktop"], {
+            "status": "DENIED", "reason": "invalid_input", "declared_count": 0,
+            "action_count": 0, "argv_length": 0, "claims": []})
+        self.assertEqual(first["launch"], {
+            "status": "IDLE", "reason": "no_events", "event_count": 0,
+            "relevant_count": 0, "success_count": 0, "failure_count": 0,
+            "retry_count": 0, "claims": []})
         first["desktop"]["status"] = "APPROVED"
         self.assertEqual(second["desktop"]["status"], "DENIED")
 

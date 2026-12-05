@@ -23,6 +23,16 @@ class JournalTests(unittest.TestCase):
         second = pin.encode(original)
         self.assertEqual(first, second)
         self.assertIsInstance(first, bytes)
+        # Literal journal from the format contract: sorted-key compact ASCII
+        # JSON of the five fields plus "sha256:" over their canonical bytes.
+        self.assertEqual(
+            first,
+            b'{"after":["files","browser","terminal"],'
+            b'"before":["browser","files","terminal"],'
+            b'"checksum":"sha256:31c929602f2817c37fdc249286323543'
+            b'fefa1bc310d3b4dc740fe0f9ecc19d5a","phase":"committed",'
+            b'"transaction_id":"tx-0001","version":1}',
+        )
         decoded = pin.decode(first)
         self.assertEqual(decoded, original)
         self.assertEqual(decoded.before, BEFORE)

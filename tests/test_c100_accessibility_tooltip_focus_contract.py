@@ -80,6 +80,12 @@ class TooltipFocusContractTests(unittest.TestCase):
         first = contract.describe_tooltip(state, accessible_name="Files")
         second = contract.describe_tooltip(state, accessible_name="Files")
         self.assertEqual(first, second)
+        # Literal semantics for keyboard focus with no hover.
+        self.assertEqual(
+            (first.visible, first.via_pointer, first.via_keyboard,
+             first.role, first.screen_reader_label),
+            (True, False, True, "button", "Files"),
+        )
         # A later focus-lost event is unaffected by earlier focus state.
         lost = contract.describe_tooltip(
             contract.TooltipInput(hovered=False, active_focus=False),

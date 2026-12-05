@@ -384,6 +384,15 @@ class ShellPackLoaderTests(unittest.TestCase):
         second = apply(prepared)
         self.assertTrue(first.ok and second.ok)
         self.assertEqual(first.operations, second.operations)
+        # Literal plan: create the ui directory, then write Main.qml with the
+        # manifest mode and the caller-observed digest.
+        self.assertEqual(
+            [(op.kind.value, op.path, op.source, op.sha256, op.mode)
+             for op in first.operations],
+            [("CREATE_DIRECTORY", "/state/demo/ui", None, None, None),
+             ("WRITE_FILE", "/state/demo/ui/Main.qml",
+              "/packs/demo/ui/Main.qml", digest(QML), 0o644)],
+        )
 
     def test_forged_prepared_cannot_bypass_executable_qml_policy(self):
         forged = PreparedPack(

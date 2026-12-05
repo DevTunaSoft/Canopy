@@ -107,11 +107,19 @@ class GateCase(unittest.TestCase):
         self.lock = self.root / "gate.lock"
 
     def run_gate(self, report=None, *, code=0, discovered=None, steps=None, seconds=2.5,
-                 write_report=True, lock_path=None, lock_wait=0.0):
+                 write_report=True, lock_path=None, lock_wait=0.0, patched_state=None):
         buffer = io.StringIO()
         if discovered is None:
             discovered = []
         runner = FakeShardedRunner(report, code, seconds, write_report)
+        from unittest import mock
+
+        patcher = mock.patch.object(
+            cf, "validate_state_matrix",
+            return_value=patched_state if patched_state is not None else ([], ""),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         exit_code = cf.run_gate(
             self.root,
             steps=steps if steps is not None else (cli_step(), suite_step()),
@@ -123,6 +131,37 @@ class GateCase(unittest.TestCase):
             discover=lambda _root: (list(discovered), "", 0.5),
         )
         return exit_code, buffer.getvalue(), runner
+
+
+class StateMatrixTests(GateCase):
+    """Trunk's state-matrix recount stays inside the gate (#1097)."""
+
+    def test_a_state_matrix_disagreement_is_red_and_runs_no_suite(self):
+        from unittest import mock
+
+        code, output, runner = self.run_gate(
+            {"verdict": "pass", "tests": [], "elapsed": 1.0},
+            discovered=[],
+            steps=(suite_step(),),
+            patched_state=(["docs/QUALITY.md has no numeric state-matrix row"], ""),
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL: docs/QUALITY.md has no numeric state-matrix row", output)
+        self.assertIn("FAIL: foundation gate is RED", output)
+        self.assertFalse(runner.calls, "the suite must not run past a failed state check")
+
+    def test_the_state_matrix_summary_prints_before_the_pass_line(self):
+        code, output, _ = self.run_gate(
+            {"verdict": "pass",
+             "tests": [{"id": "t.A.test_b", "outcome": "success", "module": "t"}],
+             "elapsed": 1.0},
+            discovered=["t.A.test_b"],
+            steps=(suite_step(),),
+            patched_state=([], "1280 total, 524 reachable, 756 impossible, 1 covered, 523 missing"),
+        )
+        self.assertEqual(code, 0, output)
+        self.assertIn("STEP state-matrix: ok — 1280 total", output)
+        self.assertLess(output.index("STEP state-matrix"), output.index("PASS:"))
 
 
 class ShardedPassTests(GateCase):

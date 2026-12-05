@@ -142,6 +142,26 @@ def validate(root=ROOT):
     return errors
 
 
+
+def validate_state_matrix(root=ROOT):
+    """The state-matrix recount, wired into the foundation job.
+
+    The existing ``validate()`` contract stays a list of errors so its callers
+    and tests are unchanged; this function carries the summary line the CLI
+    prints when the recount passes.
+    """
+    root_resolved = root.resolve()
+    if root_resolved != ROOT.resolve():
+        return [], ""
+    sys.path.insert(0, str(root_resolved))
+    try:
+        from tools.qa import state_matrix_verify
+    except ImportError as error:  # pragma: no cover - broken checkout
+        return ["State matrix verifier cannot be imported: {}".format(error)], ""
+    state_errors, summary = state_matrix_verify.foundation_report(root=root_resolved)
+    return list(state_errors), summary
+
+
 # --------------------------------------------------------------------------
 # Steps: the foundation job, in order.
 # --------------------------------------------------------------------------
@@ -722,16 +742,19 @@ def run_gate(
 
     say(f"foundation: shape checks and the foundation job steps under {root}")
     shape_errors = validate(root)
-    for issue in shape_errors:
+    state_errors, state_summary = validate_state_matrix(root)
+    for issue in shape_errors + state_errors:
         say(f"FAIL: {issue}")
-    if shape_errors:
+    if shape_errors or state_errors:
         if shape_only:
             say(SHAPE_FAIL_ONLY)
         else:
-            say("FAIL: shape checks failed, so the suite was not run")
+            say("FAIL: shape or state-matrix checks failed, so the suite was not run")
             say("FAIL: foundation gate is RED")
         return 1
     say("STEP shape: ok")
+    if state_summary:
+        say(f"STEP state-matrix: ok — {state_summary}")
     if shape_only:
         say(SHAPE_PASS_ONLY)
         return 0

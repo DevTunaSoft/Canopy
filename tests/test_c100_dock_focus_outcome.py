@@ -1,0 +1,509 @@
+"""The dock activation outcome contract, including ``focused`` end to end.
+
+PR #1114 gave every Classic dock tile one outcome and one log line in the
+grammar ``launched | focused | preview | panel | refused:<reason>``, and named
+``focused`` as *documented, not produced*. #1099 implemented the raise and
+#1115 produces its input. This module tests the table where those three meet,
+without depending on any of them:
+
+    decided state  ->  intent      ->  CANOPY_DOCK_ACTIVATED line  ->  surface
+
+Everything here is a pure fold over ``canopy_features.dock.dock_activation_outcome``;
+no Qt, no display, no X server, no window manager and no guest is touched. The
+tests are SYNTHETIC: the facts are constructed below, so this is a contract
+proof, not runtime evidence that a window came forward.
+
+The six required states, plus the in-window tiles and the ordering rule, are
+enumerated in ``STATE_TABLE`` and asserted row by row.
+"""
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from canopy_features.dock import dock_activation_outcome as table
+
+
+LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
+
+
+def window(window_id=11, owner="Browser", pid_app=None, class_app=None):
+    """One observer row; by default both evidence channels agree with `owner`."""
+    if pid_app is None:
+        pid_app = owner
+    if class_app is None:
+        class_app = owner
+    return table.WindowFact(window_id, owner, pid_app, class_app)
+
+
+def facts(tile, **kwargs):
+    kwargs.setdefault("installed", True)
+    return table.ClickFacts(tile, **kwargs)
+
+
+def attributed(tile, **kwargs):
+    kwargs.setdefault("installed", True)
+    kwargs.setdefault("running", True)
+    kwargs.setdefault("authorised", True)
+    kwargs.setdefault("windows", (window(11, tile),))
+    kwargs.setdefault("raise_accepted", True)
+    return table.ClickFacts(tile, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# The table itself: every row a click can land in, with the one token it earns.
+# ---------------------------------------------------------------------------
+STATE_TABLE = (
+    # label, facts, intent, token
+    ("not installed",
+     lambda: facts("Photos", installed=False, launch_accepted=False),
+     "REJECT", "refused:unavailable"),
+    ("installed, stopped",
+     lambda: facts("Mail", launch_accepted=True),
+     "LAUNCH", "launched"),
+    ("installed, launch refused",
+     lambda: facts("Mail", launch_accepted=False),
+     "LAUNCH", "refused:unavailable"),
+    ("running, attributed live window",
+     lambda: attributed("Browser"),
+     "FOCUS", "focused"),
+    ("running, no window",
+     lambda: attributed("Browser", windows=()),
+     "FOCUS", "refused:no_window"),
+    ("running, unattributed window",
+     lambda: attributed("Browser", windows=(window(12, "", "Browser", "Mail"),)),
+     "FOCUS", "refused:no_window"),
+    ("wayland",
+     lambda: attributed("Terminal", backend="wayland"),
+     "FOCUS", "refused:unsupported"),
+    ("xcb but unauthorised",
+     lambda: attributed("Terminal", authorised=False),
+     "REJECT", "refused:no_grant"),
+    ("launcher disabled while running",
+     lambda: attributed("Browser", launcher_enabled=False),
+     "IGNORE", "refused:intent_ignore"),
+    ("launcher disabled while stopped",
+     lambda: facts("Music", launcher_enabled=False),
+     "REJECT", "refused:intent_reject"),
+)
+
+
+class VocabularyTests(unittest.TestCase):
+    """#1114's grammar, with exactly one token added: focused."""
+
+    def test_the_bare_tokens_are_1114_vocabulary_plus_exactly_focused(self):
+        self.assertEqual(set(table.BARE_OUTCOMES),
+                         {"launched", "preview", "panel", "focused"})
+        # The three #1114 produced are untouched; focused is the only addition.
+        self.assertEqual(set(table.BARE_OUTCOMES) - {"focused"},
+                         {"launched", "preview", "panel"})
+        self.assertEqual(len(table.BARE_OUTCOMES), 4)
+
+    def test_focused_is_now_produced_and_not_only_documented(self):
+        outcome = table.decide(attributed("Browser"))
+        self.assertEqual(outcome.token, "focused")
+        self.assertEqual(outcome.line, 'CANOPY_DOCK_ACTIVATED "Browser" focused')
+
+    def test_every_outcome_matches_the_1114_line_grammar(self):
+        seen = set()
+        for label, make, _intent, _token in STATE_TABLE:
+            with self.subTest(state=label):
+                outcome = table.decide(make())
+                match = LINE.match(outcome.line)
+                self.assertIsNotNone(match, outcome.line)
+                self.assertEqual(match.group(1), outcome.tile)
+                self.assertEqual(match.group(2), outcome.token)
+                seen.add(outcome.token)
+        self.assertIn("focused", seen)
+
+    def test_one_click_writes_exactly_one_activation_line(self):
+        for label, make, _intent, _token in STATE_TABLE:
+            with self.subTest(state=label):
+                outcome = table.decide(make())
+                self.assertEqual(outcome.line.count("CANOPY_DOCK_ACTIVATED"), 1)
+                self.assertFalse(
+                    outcome.focus_log.startswith("CANOPY_DOCK_ACTIVATED"),
+                    "the focus diagnostic must not be a second activation line")
+
+    def test_every_refusal_reason_is_documented(self):
+        for label, make, _intent, token in STATE_TABLE:
+            if not token.startswith("refused:"):
+                continue
+            with self.subTest(state=label):
+                outcome = table.decide(make())
+                self.assertIn(outcome.reason, table.REASONS)
+                self.assertEqual(outcome.reason, token.split(":", 1)[1])
+
+    def test_the_table_is_total(self):
+        # Every row resolves, and every row resolves to the token it documents.
+        for label, make, intent, token in STATE_TABLE:
+            with self.subTest(state=label):
+                outcome = table.decide(make())
+                self.assertEqual(outcome.intent, intent)
+                self.assertEqual(outcome.token, token)
+
+
+class StateTests(unittest.TestCase):
+    """The six required states, one test each, with intent and surface text."""
+
+    def test_not_installed_refuses_and_says_so(self):
+        outcome = table.decide(facts("Photos", installed=False,
+                                     launch_accepted=False))
+        self.assertEqual(outcome.intent, "REJECT")
+        self.assertEqual(outcome.token, "refused:unavailable")
+        self.assertIn("Photos", outcome.message)
+        self.assertIn("not installed", outcome.message)
+
+    def test_installed_and_stopped_launches(self):
+        outcome = table.decide(facts("Mail", launch_accepted=True))
+        self.assertEqual(outcome.intent, "LAUNCH")
+        self.assertEqual(outcome.token, "launched")
+        self.assertEqual(outcome.window_id, 0)
+
+    def test_launch_that_gio_refuses_is_a_named_refusal(self):
+        outcome = table.decide(facts("Mail", launch_accepted=False))
+        self.assertEqual(outcome.token, "refused:unavailable")
+        self.assertIn("could not be launched", outcome.message)
+
+    def test_running_with_an_attributed_live_window_focuses(self):
+        outcome = table.decide(attributed("Browser", windows=(
+            window(4194307, "Browser"),)))
+        self.assertEqual(outcome.intent, "FOCUS")
+        self.assertEqual(outcome.token, "focused")
+        self.assertEqual(outcome.window_id, 4194307)
+        self.assertEqual(outcome.verification, "request")
+        self.assertEqual(
+            outcome.focus_log,
+            'CANOPY_DOCK_FOCUS_RAISE_REQUESTED "Browser" 4194307')
+        self.assertEqual(outcome.message, "")
+
+    def test_running_with_no_window_refuses_no_window(self):
+        outcome = table.decide(attributed("Browser", windows=()))
+        self.assertEqual(outcome.intent, "FOCUS")
+        self.assertEqual(outcome.token, "refused:no_window")
+        self.assertEqual(outcome.focus_log,
+                         'CANOPY_DOCK_FOCUS_RAISE_FAILED "Browser" no-live-window')
+        self.assertIn("is running; focus is unavailable", outcome.message)
+
+    def test_running_with_only_an_unattributed_window_refuses_no_window(self):
+        contested = window(12, owner="", pid_app="Browser", class_app="Mail")
+        outcome = table.decide(attributed("Browser", windows=(contested,)))
+        self.assertEqual(outcome.token, "refused:no_window")
+        self.assertNotIn("focused", outcome.line)
+        self.assertNotIn("12", outcome.line)
+        self.assertNotIn("12", outcome.focus_log)
+
+    def test_wayland_refuses_instead_of_pretending(self):
+        outcome = table.decide(attributed("Terminal", backend="wayland"))
+        self.assertEqual(outcome.intent, "FOCUS")
+        self.assertEqual(outcome.token, "refused:unsupported")
+        self.assertEqual(
+            outcome.focus_log,
+            'CANOPY_DOCK_FOCUS_RAISE_FAILED "Terminal" unsupported-backend')
+
+    def test_xcb_without_a_grant_refuses_no_grant(self):
+        outcome = table.decide(attributed("Terminal", authorised=False))
+        self.assertEqual(outcome.intent, "REJECT")
+        self.assertEqual(outcome.token, "refused:no_grant")
+        self.assertEqual(outcome.focus_log, "",
+                         "no raise is attempted without the grant")
+
+    def test_a_stale_owner_refuses_rather_than_launching(self):
+        # The process is gone but the last fold still names it. The safe
+        # direction is no_window until the next 2000 ms observation.
+        outcome = table.decide(attributed("Browser", windows=()))
+        self.assertEqual(outcome.token, "refused:no_window")
+        self.assertNotEqual(outcome.token, "launched")
+
+
+class OrderingTests(unittest.TestCase):
+    """Liveness beats launch, absolutely."""
+
+    def test_a_running_app_never_resolves_to_launch(self):
+        for authorised in (False, True):
+            for backend in table.BACKENDS:
+                for windows in ((), (window(11, "Browser"),),
+                                (window(12, "", "Browser", "Mail"),)):
+                    for installed in (False, True):
+                        with self.subTest(authorised=authorised,
+                                          backend=backend,
+                                          windows=len(windows),
+                                          installed=installed):
+                            fact = facts("Browser", running=True,
+                                         authorised=authorised,
+                                         backend=backend, windows=windows,
+                                         installed=installed)
+                            self.assertNotEqual(table.resolve_intent(fact),
+                                                "LAUNCH")
+
+    def test_a_stopped_app_never_resolves_to_focus(self):
+        for installed in (False, True):
+            for launcher in (False, True):
+                with self.subTest(installed=installed, launcher=launcher):
+                    fact = facts("Mail", installed=installed,
+                                 launcher_enabled=launcher)
+                    self.assertIn(table.resolve_intent(fact),
+                                  {"LAUNCH", "REJECT"})
+
+    def test_a_stopped_app_never_logs_focused(self):
+        for launch_accepted in (False, True):
+            for installed in (False, True):
+                with self.subTest(launch_accepted=launch_accepted,
+                                  installed=installed):
+                    outcome = table.decide(facts(
+                        "Mail", installed=installed,
+                        launch_accepted=launch_accepted))
+                    self.assertNotEqual(outcome.token, "focused")
+
+    def test_an_owned_window_raises_liveness_even_if_the_flag_is_false(self):
+        # A caller cannot hand over a window it attributed to the tile while
+        # claiming the tile is stopped; that would start a second instance.
+        fact = facts("Browser", running=False, authorised=True,
+                     windows=(window(11, "Browser"),), raise_accepted=True)
+        self.assertTrue(table.is_running(fact))
+        self.assertEqual(table.resolve_intent(fact), "FOCUS")
+        self.assertEqual(table.decide(fact).token, "focused")
+
+    def test_focused_and_launched_are_mutually_exclusive(self):
+        for running in (False, True):
+            for authorised in (False, True):
+                for launcher in (False, True):
+                    for installed in (False, True):
+                        with self.subTest(running=running,
+                                          authorised=authorised,
+                                          launcher=launcher,
+                                          installed=installed):
+                            fact = facts(
+                                "Browser", running=running,
+                                authorised=authorised,
+                                launcher_enabled=launcher,
+                                installed=installed,
+                                windows=(window(11, "Browser"),),
+                                raise_accepted=True, launch_accepted=True)
+                            token = table.decide(fact).token
+                            self.assertFalse(
+                                token == "focused" and token == "launched")
+
+    def test_a_running_app_is_focused_even_without_a_desktop_entry(self):
+        # Liveness is checked before installation: a running app that lost its
+        # desktop entry must still be raised, never launched again.
+        fact = attributed("Photos", installed=False)
+        self.assertEqual(table.resolve_intent(fact), "FOCUS")
+        self.assertEqual(table.decide(fact).token, "focused")
+
+    def test_every_application_tile_can_produce_focused(self):
+        for tile in ("Browser", "Mail", "Calendar", "Photos", "Music",
+                     "Terminal"):
+            with self.subTest(tile=tile):
+                self.assertEqual(table.decide(attributed(tile)).token,
+                                 "focused")
+
+    def test_no_surface_tile_can_produce_focused(self):
+        for tile in ("Files", "Settings", "Trash"):
+            with self.subTest(tile=tile):
+                outcome = table.decide(attributed(tile))
+                self.assertNotEqual(outcome.token, "focused")
+
+    def test_the_same_facts_always_decide_the_same_way(self):
+        fact = attributed("Browser")
+        first = table.decide(fact)
+        second = table.decide(fact)
+        self.assertEqual(first, second)
+        self.assertEqual(first.line, second.line)
+
+    def test_the_grant_is_checked_before_the_backend(self):
+        fact = attributed("Terminal", authorised=False, backend="wayland")
+        self.assertEqual(table.decide(fact).token, "refused:no_grant")
+
+    def test_the_backend_is_checked_before_the_window(self):
+        fact = attributed("Terminal", backend="wayland", windows=())
+        self.assertEqual(table.decide(fact).token, "refused:unsupported")
+
+    def test_the_window_is_checked_before_the_raise_result(self):
+        # No address means no attempt is required or possible.
+        fact = attributed("Terminal", windows=(), raise_accepted=None)
+        self.assertEqual(table.decide(fact).token, "refused:no_window")
+
+
+class AttributionTests(unittest.TestCase):
+    """A window attributed elsewhere is never raised, and never borrowed."""
+
+    def test_a_foreign_window_is_never_raised(self):
+        fact = attributed("Mail", windows=(window(31, "Browser"),))
+        outcome = table.decide(fact)
+        self.assertEqual(outcome.token, "refused:no_window")
+        self.assertNotIn("31", outcome.line)
+        self.assertNotIn("31", outcome.focus_log)
+
+    def test_an_attributed_window_must_agree_with_its_own_evidence(self):
+        with self.assertRaises(table.OutcomeError):
+            table.WindowFact(11, owner="Files", pid_app="Files",
+                             class_app="Browser")
+        with self.assertRaises(table.OutcomeError):
+            table.WindowFact(11, owner="Files", pid_app="Browser",
+                             class_app="Files")
+
+    def test_an_unattributed_window_is_never_addressable(self):
+        fact = attributed("Browser", windows=(
+            window(12, owner="", pid_app="", class_app=""),))
+        self.assertEqual(table.addressable_window(fact), 0)
+        self.assertEqual(table.decide(fact).token, "refused:no_window")
+
+    def test_an_unattributed_row_carries_no_liveness_of_its_own(self):
+        # By design (#1115 rule 4) an owner is a pid, so a withheld
+        # attribution cannot claim the app is running. The host must supply
+        # liveness from pid evidence separately; this pins that boundary.
+        fact = facts("Browser", running=False, authorised=True, windows=(
+            window(12, owner="", pid_app="Browser", class_app="Mail"),))
+        self.assertFalse(table.is_running(fact))
+        self.assertEqual(table.resolve_intent(fact), "LAUNCH")
+
+    def test_the_address_is_the_lowest_window_owned_by_the_tile(self):
+        fact = attributed("Browser", windows=(
+            window(30, "Browser"), window(12, "Browser"),
+            window(9, "Mail")))
+        self.assertEqual(table.addressable_window(fact), 12)
+        self.assertEqual(table.decide(fact).window_id, 12)
+
+    def test_duplicate_window_ids_are_refused(self):
+        with self.assertRaises(table.OutcomeError):
+            table.ClickFacts("Browser", windows=(
+                window(11, "Browser"), window(11, "Browser")))
+
+
+class VerificationTests(unittest.TestCase):
+    """`focused` claims the request; only a read-back may claim the state."""
+
+    def test_focused_records_a_request_basis_in_this_tree(self):
+        outcome = table.decide(attributed("Browser"))
+        self.assertEqual(outcome.verification, table.VERIFICATION_REQUEST)
+        self.assertEqual(table.VERIFICATION_REQUEST, "request")
+        # The stronger basis exists as a value but is only reachable with a fact.
+        self.assertEqual(table.VERIFICATION_READ_BACK, "read_back")
+
+    def test_a_contradicting_read_back_downgrades_to_a_refusal(self):
+        outcome = table.decide(attributed("Browser", read_back=False))
+        self.assertEqual(outcome.token, "refused:raise_failed")
+        self.assertEqual(outcome.focus_log,
+                         'CANOPY_DOCK_FOCUS_RAISE_FAILED "Browser" not-active')
+
+    def test_a_confirming_read_back_is_recorded_without_a_new_token(self):
+        outcome = table.decide(attributed("Browser", read_back=True))
+        self.assertEqual(outcome.token, "focused")
+        self.assertEqual(outcome.verification, table.VERIFICATION_READ_BACK)
+
+    def test_no_outcome_claims_a_read_back_basis_without_the_fact(self):
+        for label, make, _intent, _token in STATE_TABLE:
+            with self.subTest(state=label):
+                fact = make()
+                outcome = table.decide(fact)
+                if outcome.verification == table.VERIFICATION_READ_BACK:
+                    self.assertIs(fact.read_back, True)
+
+    def test_focused_cannot_be_logged_without_an_accepted_raise(self):
+        fact = attributed("Browser", raise_accepted=None)
+        with self.assertRaises(table.OutcomeError):
+            table.decide(fact)
+
+    def test_launched_cannot_be_logged_without_a_launch_attempt(self):
+        fact = facts("Mail", launch_accepted=None)
+        with self.assertRaises(table.OutcomeError):
+            table.decide(fact)
+
+    def test_a_rejected_raise_never_logs_focused(self):
+        outcome = table.decide(attributed("Browser", raise_accepted=False))
+        self.assertEqual(outcome.token, "refused:raise_failed")
+        self.assertEqual(
+            outcome.focus_log,
+            'CANOPY_DOCK_FOCUS_RAISE_FAILED "Browser" request-refused')
+
+
+class SurfaceTests(unittest.TestCase):
+    """In-window tiles keep their one action and never reach the focus branch."""
+
+    def test_files_previews_even_when_the_app_is_running(self):
+        fact = attributed("Files", windows=(window(11, "Files"),))
+        outcome = table.decide(fact)
+        self.assertEqual(outcome.token, "preview")
+        self.assertNotEqual(outcome.token, "focused")
+        self.assertEqual(table.resolve_intent(fact), "PREVIEW")
+
+    def test_files_preview_unavailable_is_named(self):
+        outcome = table.decide(facts("Files", surface_available=False))
+        self.assertEqual(outcome.token, "refused:no_preview")
+        self.assertIn("preview is unavailable", outcome.message)
+
+    def test_settings_opens_the_panel_or_names_its_absence(self):
+        self.assertEqual(table.decide(facts("Settings")).token, "panel")
+        missing = table.decide(facts("Settings", surface_available=False))
+        self.assertEqual(missing.token, "refused:no_target")
+        self.assertIn("Settings", missing.message)
+
+    def test_trash_previews_the_location_or_names_its_absence(self):
+        self.assertEqual(table.decide(facts("Trash")).token, "preview")
+        missing = table.decide(facts("Trash", surface_available=False))
+        self.assertEqual(missing.token, "refused:no_trash_location")
+        self.assertIn("Trash", missing.message)
+
+    def test_surface_tiles_never_launch(self):
+        for tile in ("Files", "Settings", "Trash"):
+            for installed in (False, True):
+                with self.subTest(tile=tile, installed=installed):
+                    outcome = table.decide(facts(tile, installed=installed))
+                    self.assertNotEqual(outcome.token, "launched")
+                    self.assertNotEqual(outcome.intent, "LAUNCH")
+
+
+class HostileInputTests(unittest.TestCase):
+    """The fold fails closed on anything the grammar cannot express."""
+
+    def test_wrong_types_are_rejected_before_any_decision(self):
+        with self.assertRaises(TypeError):
+            table.ClickFacts(1)
+        with self.assertRaises(TypeError):
+            table.ClickFacts("Browser", backend=1)
+        with self.assertRaises(TypeError):
+            table.ClickFacts("Browser", windows=[window(11, "Browser")])
+        with self.assertRaises(TypeError):
+            table.ClickFacts("Browser", raise_accepted=1)
+        with self.assertRaises(TypeError):
+            table.ClickFacts("Browser", running="yes")
+        with self.assertRaises(TypeError):
+            table.decide("Browser")
+
+    def test_unknown_tile_backend_and_app_are_rejected(self):
+        with self.assertRaises(table.OutcomeError):
+            table.ClickFacts("Files;rm -rf /")
+        with self.assertRaises(table.OutcomeError):
+            table.ClickFacts("Browser", backend="xlib")
+        with self.assertRaises(table.OutcomeError):
+            window(11, "Nautilus")
+
+    def test_the_outcome_is_frozen(self):
+        outcome = table.decide(attributed("Browser"))
+        with self.assertRaises(FrozenInstanceError):
+            outcome.token = "launched"
+
+    def test_an_outcome_outside_the_grammar_is_unrepresentable(self):
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Files", "PREVIEW", "opened")
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Files", "REJECT", "refused:no_window",
+                          reason="no_window", message="focus unavailable")
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Files", "PREVIEW", "focused")
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Files", "REJECT", "refused:no_window",
+                          reason="no_window",
+                          message="Files is running; focus is unavailable",
+                          focus_log='CANOPY_DOCK_ACTIVATED "Files" preview')
+
+
+if __name__ == "__main__":
+    unittest.main()

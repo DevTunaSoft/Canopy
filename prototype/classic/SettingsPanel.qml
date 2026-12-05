@@ -20,6 +20,17 @@ FocusScope {
     property var controller: null
     property string settingsApp: "Settings"
     property string selectionMessage: ""
+    // The resolver's decision for the Open Settings action, if a caller has
+    // one: the shape settings_targets.resolve_settings_target() returns, i.e.
+    // { status: "module" | "control-centre" | "refused",
+    //   argv: ["systemsettings"] | ["systemsettings", "kcm_..."],
+    //   module: "kcm_...", title: "Network", reason: "module-targeted" }.
+    // Null means "no target": this panel's single button then means the
+    // control centre home, which is what its label has always said. A supplied
+    // but unreadable target is refused, never retargeted to the home.
+    property var settingsTarget: null
+    readonly property string settingsProgram: "systemsettings"
+    readonly property int settingsModuleMaxChars: 60
     // Bumped after every read or save attempt. Every row binds through
     // viewFor(), which reads this property, so a rejected write re-evaluates
     // the row against the durable value instead of leaving a stale check mark.
@@ -58,10 +69,68 @@ FocusScope {
         return null
     }
 
+    // The argv-shaped settings entry (`SettingsTargetLaunch` in main.cpp,
+    // published as `canopySettingsTargetLauncher`). Both slots are required:
+    // a build that publishes only one of them cannot route a page or the home
+    // without guessing, so it counts as no entry at all.
+    function settingsEntryAvailable() {
+        return typeof canopySettingsTargetLauncher !== "undefined"
+                && canopySettingsTargetLauncher !== null
+                && typeof canopySettingsTargetLauncher.launchProgram === "function"
+                && typeof canopySettingsTargetLauncher.launchControlCentre === "function"
+    }
+
+    // Four readings of settingsTarget, three of them visible states:
+    //   "page"    a resolver page target: <program> <module>, module well formed
+    //   "home"    the resolver's control centre target: <program> and no module
+    //   "absent"  no target supplied: the button means the control centre home
+    //   "invalid" a target was supplied and cannot be read: refuse, never
+    //             retarget to the home. A page request never degrades.
+    function settingsTargetState() {
+        var target = settingsTarget
+        if (target === null || target === undefined)
+            return "absent"
+        if (typeof target !== "object")
+            return "invalid"
+        var argv = target.argv
+        if (!argv || typeof argv.length !== "number")
+            return "invalid"
+        if (argv.length < 1 || argv.length > 2 || argv[0] !== settingsProgram)
+            return "invalid"
+        if (argv.length === 1)
+            return "home"
+        var module = argv[1]
+        if (typeof module !== "string"
+                || module.length < 5
+                || module.length > 4 + settingsModuleMaxChars)
+            return "invalid"
+        if (!/^kcm_[a-z0-9_]+$/.test(module))
+            return "invalid"
+        return "page"
+    }
+
+    // The page's name for the status line: the resolver's bounded title when it
+    // supplied one, otherwise the module id. Never a fabricated page name.
+    function settingsPageLabel() {
+        var target = settingsTarget
+        var module = settingsTargetState() === "page" ? target.argv[1] : ""
+        var title = (target && typeof target === "object"
+                && typeof target.title === "string") ? target.title : ""
+        if (title.length > 0 && title.length <= 64)
+            return title
+        return module
+    }
+
     function bridgeReady() {
-        return typeof canopySystemLaunchEnabled !== "undefined"
-                && canopySystemLaunchEnabled === true
-                && typeof canopySystemLauncher !== "undefined"
+        if (typeof canopySystemLaunchEnabled === "undefined"
+                || canopySystemLaunchEnabled !== true)
+            return false
+        if (settingsEntryAvailable())
+            return true
+        // A build without the argv entry can still offer the dock-label
+        // launcher. The button stays clickable so the refusal is shown and
+        // spoken instead of being a dead, disabled control.
+        return typeof canopySystemLauncher !== "undefined"
                 && canopySystemLauncher !== null
                 && typeof canopySystemLauncher.canLaunch === "function"
                 && canopySystemLauncher.canLaunch(settingsApp)
@@ -301,20 +370,47 @@ FocusScope {
         return false
     }
 
+    // Open Settings. One action, one executor, exactly one call:
+    //   * a resolver page target -> launchProgram(program, [module])
+    //   * the control centre home (or no target) -> launchControlCentre()
+    //   * no host entry at all -> a visible refusal, and nothing is started
+    // A page that the entry refuses is reported as a failed page. It is never
+    // retried on the home slot: that would open a different page than the one
+    // the row resolved, which is the defect this routing exists to remove.
     function openSystemSettings() {
-        if (!bridgeReady()) {
-            selectionMessage = "System Settings — "
-                    + "Unavailable — host control bridge disabled"
-            settingsLaunchFailed("system_settings")
+        if (!settingsEntryAvailable()) {
+            selectionMessage = "System Settings — Unavailable — this build has "
+                    + "no settings-page launch entry"
+            settingsLaunchFailed("settings_target_entry_missing")
             return
         }
-        // Existing opt-in host bridge only: no process API or shell command.
-        if (canopySystemLauncher.launch(settingsApp))
-            selectionMessage = "Opened system Settings through the host bridge"
-        else {
-            selectionMessage = "Settings bridge could not open system Settings"
-            settingsLaunchFailed("system_settings")
+        var state = settingsTargetState()
+        if (state === "invalid") {
+            selectionMessage = "System Settings — Unavailable — the resolved "
+                    + "settings target could not be read; nothing was opened"
+            settingsLaunchFailed("settings_target_invalid")
+            return
         }
+        if (state === "page") {
+            var module = settingsTarget.argv[1]
+            var page = settingsPageLabel()
+            if (canopySettingsTargetLauncher.launchProgram(settingsProgram,
+                                                           [module])) {
+                selectionMessage = "Opened the " + page
+                        + " settings page through the host bridge"
+                return
+            }
+            selectionMessage = "System Settings — could not open the " + page
+                    + " page; nothing was opened"
+            settingsLaunchFailed("settings_target_page")
+            return
+        }
+        if (canopySettingsTargetLauncher.launchControlCentre()) {
+            selectionMessage = "Opened system Settings through the host bridge"
+            return
+        }
+        selectionMessage = "Settings bridge could not open system Settings"
+        settingsLaunchFailed("settings_target_home")
     }
 
     function openPanel() {

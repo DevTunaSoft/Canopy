@@ -113,7 +113,37 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11",
+        # #1038: readBoundedOwnerIcon replaces both pre-read st_size refusals
+        # with one bounded read, and absent / unsafe / too-large get three
+        # distinct sentences. Refusal path only; no display, geometry, QML or
+        # approved-art bytes changed.
+        # Merged with the browser-dock-intent trunk (#1141): the Browser
+        # catalogue gained the snap desktop ids in SystemAppLauncher.cpp, so
+        # main.cpp carries the #1038 refusal split and that trunk's main.cpp
+        # unchanged elsewhere. No display, geometry, QML or approved-art bytes
+        # changed by either half.
+        # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
+        # Settings argv entry: main.cpp gains one allowlisted launch entry
+        # (SettingsTargetLaunch), its pure guard and its context property. No
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
+        # Settings target producer: main.cpp gains the resolver table, its
+        # QVariantMap adapter and the canopySettingsTarget context property,
+        # registered before engine.load() and before the panel is created. No
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: 18637489a81d1623525389849913439e382b03b035e8a4ac5c02f2423c3d8753
+        # Merged with the settings-target chain (#1063/#1098/#1110): main.cpp
+        # now also carries the settings-target producer (the DOMAIN_TARGETS
+        # mirror, its QVariantMap adapter and the canopySettingsTarget context
+        # property registered before engine.load()). No display-response,
+        # geometry, QML art or approved-dock byte changed by either half.
+        # Old pin: a49ff5e5cef7ad710d8ead8ff9d1e20ab5c9eb2e955fe022de36e703eefff958
+        # Merged again with trunk b3963d43 (#1115 window observer, #1135
+        # subprocess timeouts, #1012 quick-controls rows). main.cpp carries
+        # both halves; the pin is the sha256 of the merged file.
+        # Old pin (settings branch): 3be44b4aa0a308e9c9c7562b7a69de75e028bc224dc896da5e00714f86ea6c9f
+        # Old pin (trunk): 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11
+        "a3841042131ab5612eb2446b0aca41d8a251b6125b6e4f3340e0a8a77a6750c8",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

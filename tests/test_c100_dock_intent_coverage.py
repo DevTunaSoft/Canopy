@@ -405,7 +405,7 @@ INVENTORY = (
                     "settingsLaunchFailed(domain)",
                     "quick-control settings button"),
             Emitter(Surface.PANEL, "prototype/classic/SettingsPanel.qml",
-                    'settingsLaunchFailed("system_settings")',
+                    'settingsLaunchFailed("settings_target_',
                     "settings panel system button"),
         ),
         handler=None,

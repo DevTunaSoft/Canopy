@@ -81,7 +81,15 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
         # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
-        "dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9",
+        # Merged with the settings-target chain (#1063/#1098/#1110): the panel
+        # gains the resolver-target reader (settingsTargetState), the page label
+        # and the one Open Settings route through canopySettingsTargetLauncher;
+        # this trunk's five-state power vocabulary and host sentence are kept
+        # unchanged. The only new rendered strings are the route's own status
+        # lines; geometry, colour, font and elision do not change.
+        # Old pin: b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a
+        # Old pin: dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9
+        "cf12877eb91aa8ca6b1efaf46a0afbdc51bcbb4c275a2b0f9871414893f1d202",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

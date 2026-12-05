@@ -872,8 +872,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     repo = Path(args.repo).resolve()
     try:
         if args.fixture:
-            with open(args.fixture, encoding="utf-8") as handle:
-                provider = FixtureProvider(json.load(handle))
+            try:
+                with open(args.fixture, encoding="utf-8") as handle:
+                    provider = FixtureProvider(json.load(handle))
+            except (OSError, ValueError) as exc:
+                raise PlanError(f"cannot read fixture {args.fixture}: {exc}") from exc
             if not args.prs:
                 args.prs = [row.number for row in provider.rows]
         else:

@@ -257,7 +257,7 @@ jobs:
           rm -f "$dock_marker"
           printf '[Desktop Entry]\nType=Application\nName=Canopy Files Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$dock_marker" > test-artifacts/gio-xdg/applications/nemo.desktop
           output=$(XDG_DATA_HOME="$PWD/test-artifacts/gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/gio-xdg" \
-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-files-dock-fixture)
+            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-files-dock-fixture 2>&1)
           echo "$output"
           # Files leads to the in-window preview: exactly one activation line,
           # the preview outcome, and the preview really opened.
@@ -276,7 +276,7 @@ jobs:
           rm -f "$browser_marker"
           printf '[Desktop Entry]\nType=Application\nName=Canopy Browser Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$browser_marker" > test-artifacts/browser-gio-xdg/applications/firefox.desktop
           output=$(XDG_DATA_HOME="$PWD/test-artifacts/browser-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/browser-gio-xdg" \
-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-fixture)
+            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-fixture 2>&1)
           echo "$output"
           # Browser is a launch, not a preview: the one activation line says so
           # and the GIO service really started the desktop entry.

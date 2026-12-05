@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -40,6 +39,11 @@ from canopy_features.immutable_install.executor import (
     install_key,
     main,
 )
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ECOSYSTEM = "flatpak_flathub"
 GRANTS = ("install", "permissions")
@@ -405,9 +409,9 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
                          ("stale-owner-nonce",))
         self.assertEqual(_tree_bytes(self.w.root), before)
         env = dict(os.environ, PYTHONPATH=str(WORKTREE))
-        help_run = subprocess.run(
-            [sys.executable, "-m", MODULE, "--help"], capture_output=True,
-            text=True, env=env, timeout=30, check=False)
+        help_run = run_required(
+            [sys.executable, "-m", MODULE, "--help"], 30, env=env,
+            label="python -m " + MODULE + " --help")
         self.assertEqual(help_run.returncode, 0)
         help_text = help_run.stdout.lower()
         for forbidden in ("stage", "activate", "rollback", "checkpoint", "prepare"):
@@ -742,9 +746,9 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
     # 18 -- CLI ------------------------------------------------------------
     def test_18_cli_inspect_and_supervisor_recover_are_read_only(self):
         env = dict(os.environ, PYTHONPATH=str(WORKTREE))
-        inspect = subprocess.run(
+        inspect = run_required(
             [sys.executable, "-m", MODULE, "--root", str(self.w.root), "inspect"],
-            capture_output=True, text=True, env=env, timeout=30, check=False)
+            30, env=env, label="python -m " + MODULE + " inspect")
         self.assertEqual(inspect.returncode, 0, inspect.stderr)
         lines = [line for line in inspect.stdout.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1)
@@ -752,10 +756,10 @@ class ImmutableInstallExecutorTests(unittest.TestCase):
         self.assertEqual(document["state"], "NONE")
         self.assertEqual(document["guest_acceptance"], "NOT_RUN")
         before = _tree_bytes(self.w.root)
-        recover = subprocess.run(
+        recover = run_required(
             [sys.executable, "-m", MODULE, "--root", str(self.w.root),
-             "recover", "--owner-nonce", "nonce-" + "5" * 32],
-            capture_output=True, text=True, env=env, timeout=30, check=False)
+            "recover", "--owner-nonce", "nonce-" + "5" * 32],
+            30, env=env, label="python -m " + MODULE + " recover")
         self.assertEqual(recover.returncode, 2, recover.stderr)
         self.assertEqual(len([line for line in recover.stdout.splitlines()
                               if line.strip()]), 1)
@@ -776,10 +780,10 @@ class ImmutableInstallDurableRecoveryTests(unittest.TestCase):
         base = self.base / name
         World(base)
         env = dict(os.environ, PYTHONPATH=str(WORKTREE))
-        run = subprocess.run(
+        run = run_required(
             [sys.executable, "-c", _CHILD_CRASH_SCRIPT, str(base), target],
-            cwd=str(WORKTREE), env=env, capture_output=True, text=True,
-            timeout=120, check=False)
+            120, cwd=str(WORKTREE), env=env,
+            label="python -c immutable install crash child")
         self.assertEqual(run.returncode, 97, (run.stdout, run.stderr))
         return World(base)
 

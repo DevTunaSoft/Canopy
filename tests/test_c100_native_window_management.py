@@ -26,6 +26,11 @@ from canopy_features.windows.native_window_management import (
     SnapshotError, parse_snapshot,
 )
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 MODULE_PATH = Path(__file__).resolve().parents[1] / "canopy_features" / "windows" / "native_window_management.py"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -594,9 +599,10 @@ class PurityTests(unittest.TestCase):
             "import canopy_features.windows.native_window_management; "
             "print(json.dumps(sorted(set(sys.modules) - before)))"
         )
-        completed = subprocess.run(
-            [sys.executable, "-c", script], cwd=REPO_ROOT,
-            capture_output=True, text=True, check=True, timeout=60)
+        completed = run_required(
+            [sys.executable, "-c", script], 60, cwd=REPO_ROOT,
+            label="python -c import canopy_features.windows.native_window_management")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
         loaded = json.loads(completed.stdout.strip().splitlines()[-1])
         roots = {name.split(".")[0] for name in loaded}
         self.assertEqual(roots & forbidden, set())

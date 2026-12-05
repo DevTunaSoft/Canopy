@@ -134,21 +134,30 @@ FIVE_TILES = ("Browser", "Mail", "Files", "Terminal", "Settings")
 
 # Bridges that consult the resolver once per click, and the tiles that use
 # them. A tile must appear in exactly one of these two tables.
+#
+# Six bridges read the gate on the trunk this lands on (post-#1099 the running
+# tiles resolve FOCUS through it, post-#1114 every activation is logged). Only
+# the Settings panel bridge is ungated: it opens an in-process panel, not a GIO
+# application, so the gate would answer REJECT on every click.
 GATED_BRIDGES = {
     "FilesDockLaunchBridge": "Files",
     "BrowserDockLaunchBridge": "Browser",
     "MailDockLaunchBridge": "Mail",
+    "TerminalDockLaunchBridge": "Terminal",
+    "RemainingDockLaunchBridge": ("Calendar", "Photos"),
     "IntentDockBridge": "Music",
 }
 
 UNGATED_BRIDGES = {
-    "RemainingDockLaunchBridge": ("Calendar", "Photos"),
-    "TerminalDockLaunchBridge": ("Terminal",),
     "SettingsDockLaunchBridge": ("Settings",),
 }
 
-MAIN_CPP_SHA256 = "d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0"
-MAIN_CPP_GIT_BLOB = "6ff6ee394045cf57fdf91ff74b7a1020e99be652"
+# The post-#1114/#1141 trunk bytes. This change edits no C++: no click on any
+# tile resolves differently and no line of the activation log moves. Previous
+# (pre-#1114) pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0,
+# git blob 6ff6ee394045cf57fdf91ff74b7a1020e99be652.
+MAIN_CPP_SHA256 = "e723736bf7e7ef749ad4688ea1cafcd2353240e0b651a42e049ba96f4786d3ed"
+MAIN_CPP_GIT_BLOB = "7f22096c6eefaccf67e584e38da2365a5fc10a71"
 
 
 @dataclass(frozen=True)
@@ -376,14 +385,19 @@ class SingleConsultTests(unittest.TestCase):
         self.assertEqual(max(counts.values()), 1, counts)
 
     def test_ungated_tiles_are_recorded_not_silent(self):
-        # The honest gap: five tiles have no intent decision. They are named
-        # here so a future gate has to update this table rather than drift.
+        # The honest gap: Settings has no intent decision, and Trash is the
+        # direct launcher connection (a location, not an approved app id).
+        # Both are named here so a future gate has to update this table rather
+        # than drift.
         for bridge, tiles in UNGATED_BRIDGES.items():
             with self.subTest(bridge=bridge):
                 self.assertEqual(_resolve_calls(_class_block(bridge)), 0)
                 self.assertTrue(tiles)
+        gated = set()
+        for value in GATED_BRIDGES.values():
+            gated.update((value,) if isinstance(value, str) else value)
         self.assertEqual(
-            set(DOCK_TILES) - set(GATED_BRIDGES.values()) - {"Trash"},
+            set(DOCK_TILES) - gated - {"Trash"},
             set().union(*UNGATED_BRIDGES.values()))
 
     def test_every_dock_tile_is_connected_exactly_once(self):
@@ -484,9 +498,11 @@ class SourceMarkerTests(unittest.TestCase):
         names = set(re.findall(r'QStringLiteral\("([^"]+)"\)', body))
         self.assertEqual(names, set(APPROVED_DOCK_NAMES))
 
-    def test_resolver_is_reached_from_main_cpp_exactly_five_times(self):
-        # Four bridges (once per click) and one read-only property refresh.
-        self.assertEqual(len(re.findall(r"resolveActivation\(", MAIN_CPP_TEXT)), 5)
+    def test_resolver_is_reached_from_main_cpp_exactly_seven_times(self):
+        # Six bridges (once per click) and one read-only tile-property refresh.
+        # The bridge count is asserted against GATED_BRIDGES above, so this is
+        # the arithmetic that ties the two together.
+        self.assertEqual(len(re.findall(r"resolveActivation\(", MAIN_CPP_TEXT)), 7)
 
 
 # ---------------------------------------------------------------------------

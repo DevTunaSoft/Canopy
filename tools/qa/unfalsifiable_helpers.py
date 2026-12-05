@@ -10,11 +10,27 @@ Three shapes are reported:
     non-determinism or a side effect inside the call can separate them.
 
 ``self-referential``
-    The expected operand is produced by the module under test -- directly, via
-    a test-local helper/fixture that calls the module, or via a fixture
-    attribute built in ``setUp``.  The assertion can only fail if that helper
-    is non-deterministic or drifts from the actual call path, so it tracks no
-    independent contract.
+    The expected operand is produced by the module under test, in one of four
+    shapes:
+
+    ``fixture-expectation``
+        A test-local helper or fixture calls the module to build the expected
+        value (``assertEqual(view.rows, [identity_of("a")])``).
+    ``setup-fixture``
+        ``setUp`` builds the expected value by calling the module.
+    ``copied-helper``
+        A test-local helper's body is a verbatim copy of the production
+        function it stands in for, so it cannot disagree with the module.
+    ``instance-pair``
+        Two locals are built by the module and compared through their
+        attributes.  Built from the *same* input they are one value computed
+        twice; built from *different* inputs the comparison can fail and is
+        reported as ``legitimate`` instead.
+
+    The assertion can only fail if the helper is non-deterministic or drifts
+    from the actual call path, so it tracks no independent contract.  Every
+    such finding carries a ``repair`` naming the expression that must become a
+    literal expected value.
 
 ``legitimate``
     A round trip whose oracle is the original input, or a before/after
@@ -42,7 +58,7 @@ import json
 import sys
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Iterable, Iterator, Sequence
+from typing import Any, Iterable, Iterator, Sequence
 
 PRODUCTION_ROOTS = (
     "canopy_core",
@@ -135,6 +151,7 @@ class Finding:
     score: int
     expression: str
     reason: str
+    repair: str = ""
 
     def as_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -415,6 +432,251 @@ def _is_round_trip(func: ast.FunctionDef, expected: ast.AST, actual: ast.AST) ->
     return False
 
 
+def _receiver_root(node: ast.AST) -> str | None:
+    """The local variable an attribute/subscript chain is read through."""
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+    if isinstance(node, ast.Call):
+        return _receiver_root(node.func)
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _prior_binding(
+    bound: dict[str, list[tuple[str, int, ast.AST]]], name: str, line: int
+) -> tuple[int, ast.AST] | None:
+    """The last call bound to ``name`` before ``line``, with its line."""
+    entries = [entry for entry in bound.get(name, []) if entry[1] < line]
+    if not entries:
+        return None
+    _, line_no, node = max(entries, key=lambda entry: entry[1])
+    return line_no, node
+
+
+def _calls_between(
+    func: ast.FunctionDef,
+    first: int,
+    second: int,
+    bound: dict[str, list[tuple[str, int, ast.AST]]],
+) -> bool:
+    """True when a statement between two lines does real work.
+
+    Assertions that only compare values are not work; an assertion that
+    invokes the system under test is, exactly as in ``_has_intervening_work``.
+    """
+    for statement in _statements_between(func, first, second):
+        if isinstance(statement, ast.Assert):
+            continue
+        if (
+            isinstance(statement, ast.Expr)
+            and isinstance(statement.value, ast.Call)
+            and isinstance(statement.value.func, ast.Attribute)
+            and statement.value.func.attr.startswith("assert")
+        ):
+            arguments = list(statement.value.args) + [kw.value for kw in statement.value.keywords]
+            if not _invokes_action(arguments, bound):
+                continue
+        if any(isinstance(child, ast.Call) for child in ast.walk(statement)):
+            return True
+    return False
+
+
+def _call_signature(node: ast.AST) -> tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]:
+    """Every call in an expression with its callee, arguments and keywords.
+
+    Two bindings with the same signature are the same computation applied to
+    the same input; two with different signatures consume different inputs.
+    """
+    calls: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = []
+    for child in ast.walk(node):
+        if not isinstance(child, ast.Call):
+            continue
+        calls.append(
+            (
+                _unparse(child.func),
+                tuple(_unparse(argument) for argument in child.args),
+                tuple(f"{keyword.arg}={_unparse(keyword.value)}" for keyword in child.keywords),
+            )
+        )
+    return tuple(sorted(calls))
+
+
+def _instance_pair(
+    left: ast.AST,
+    right: ast.AST,
+    bound: dict[str, list[tuple[str, int, ast.AST]]],
+    line: int,
+    production: dict[str, str],
+    func: ast.FunctionDef,
+    invariant_test: bool,
+) -> tuple[str, str] | None:
+    """Two locals built by the module and compared with each other.
+
+    Returns ``(relation, compared)`` where relation is ``same`` when both were
+    built from the same input, or ``different`` when the inputs differ.  Two
+    instances built from different inputs can disagree, which is the only
+    reason the comparison carries information.
+    """
+    left_root = _receiver_root(left)
+    right_root = _receiver_root(right)
+    if not left_root or not right_root or left_root == right_root:
+        return None
+    if "self" in {left_root, right_root}:
+        return None
+    # A before/after read pair is the existing legitimate-invariant shape.
+    if invariant_test or {left_root, right_root} & PRIOR_SNAPSHOT_NAMES:
+        return None
+    left_binding = _prior_binding(bound, left_root, line)
+    right_binding = _prior_binding(bound, right_root, line)
+    if left_binding is None or right_binding is None:
+        return None
+    left_line, left_call = left_binding
+    right_line, right_call = right_binding
+    if not (
+        _call_uses_production(left_call, production)
+        and _call_uses_production(right_call, production)
+    ):
+        return None
+    # Work between the two reads (or after the later one) means a real
+    # mutation sits between them; the comparison is a before/after invariant.
+    if _calls_between(func, min(left_line, right_line), max(left_line, right_line), bound):
+        return None
+    if _has_intervening_work(func, max(left_line, right_line), line, bound):
+        return None
+    relation = "same" if _call_signature(left_call) == _call_signature(right_call) else "different"
+    return relation, f"{_unparse(left)} vs {_unparse(right)}"
+
+
+def _production_module_source(production_source: Any, module: str) -> str | None:
+    """Read one production module's source through a mapping or resolver."""
+    if production_source is None:
+        return None
+    if callable(production_source):
+        try:
+            return production_source(module)
+        except OSError:
+            return None
+    try:
+        return production_source.get(module)  # type: ignore[union-attr]
+    except AttributeError:
+        return None
+
+
+def _module_functions(tree: ast.Module) -> dict[str, ast.FunctionDef]:
+    """Module-level functions and class methods, keyed by their short name."""
+    functions: dict[str, ast.FunctionDef] = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            functions.setdefault(node.name, node)
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef):
+                    functions.setdefault(item.name, item)
+    return functions
+
+
+def _imported_production_functions(
+    tree: ast.Module, production_source: object
+) -> dict[str, tuple[str, ast.FunctionDef]]:
+    """Map each imported production symbol to its definition, when readable.
+
+    Nothing is imported or executed: the module file is parsed from disk (or
+    from a caller-supplied source map) so the helper-vs-implementation body
+    comparison stays static.
+    """
+    found: dict[str, tuple[str, ast.FunctionDef]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith(PRODUCTION_ROOTS):
+            source = _production_module_source(production_source, node.module)
+            parsed = _parse(source) if source else None
+            definitions = _module_functions(parsed) if parsed else {}
+            for alias in node.names:
+                definition = definitions.get(alias.name)
+                if definition is not None:
+                    found[alias.asname or alias.name] = (f"{node.module}.{alias.name}", definition)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if not alias.name.startswith(PRODUCTION_ROOTS):
+                    continue
+                source = _production_module_source(production_source, alias.name)
+                parsed = _parse(source) if source else None
+                if parsed is None:
+                    continue
+                prefix = alias.asname or alias.name.split(".")[0]
+                for name, definition in _module_functions(parsed).items():
+                    found[f"{prefix}.{name}"] = (f"{alias.name}.{name}", definition)
+    return found
+
+
+def _body_fingerprint(func: ast.FunctionDef) -> str | None:
+    """Normalized body text, ignoring a leading docstring and formatting."""
+    body = list(func.body)
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        body = body[1:]
+    if not body:
+        return None
+    return "\n".join(_unparse(statement) for statement in body)
+
+
+def _copied_helpers(
+    helpers: dict[str, ast.FunctionDef],
+    production_functions: dict[str, tuple[str, ast.FunctionDef]],
+) -> dict[str, str]:
+    """Test-local helpers whose body is a verbatim copy of a production one."""
+    copied: dict[str, str] = {}
+    if not production_functions:
+        return copied
+    for helper_name, helper in helpers.items():
+        fingerprint = _body_fingerprint(helper)
+        if not fingerprint:
+            continue
+        for production_name, definition in production_functions.values():
+            if _body_fingerprint(definition) == fingerprint:
+                copied[helper_name] = production_name
+                break
+    return copied
+
+
+def _copied_helper_call(node: ast.AST, copied: dict[str, str]) -> tuple[str, str] | None:
+    """The first call in ``node`` to a helper copied from production."""
+    for child in ast.walk(node):
+        name = _call_name(child)
+        if not name:
+            continue
+        for helper, production_name in copied.items():
+            if _matches_helper(name, helper):
+                return helper, production_name
+    return None
+
+
+def _module_resolver(root: Path):
+    """Read ``<root>/<dotted/module>.py`` for imported production modules."""
+
+    def resolve(module: str) -> str | None:
+        relative = Path(*module.split("."))
+        for candidate in (root / relative.with_suffix(".py"), root / relative / "__init__.py"):
+            if candidate.is_file():
+                try:
+                    return candidate.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    return None
+        return None
+
+    return resolve
+
+
+def _literal_requirement(expression: str, detail: str) -> str:
+    """Say exactly which expectation must be written as a literal instead."""
+    return (
+        f"`{expression}` must be a literal expected value, not a call: {detail}; "
+        "write the exact string, list or dict the contract defines"
+    )
+
+
 def _finding(
     path: str,
     func: ast.FunctionDef,
@@ -424,6 +686,7 @@ def _finding(
     expression: str,
     reason: str,
     production: dict[str, str],
+    repair: str = "",
 ) -> Finding:
     return Finding(
         path=path,
@@ -434,11 +697,22 @@ def _finding(
         score=_score(func, production),
         expression=expression,
         reason=reason,
+        repair=repair,
     )
 
 
-def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
-    """Return every unfalsifiable-equality finding in one Python source string."""
+def analyze_source(
+    source: str,
+    path: str = "<memory>",
+    production_source: object = None,
+) -> list[Finding]:
+    """Return every unfalsifiable-equality finding in one Python source string.
+
+    ``production_source`` is an optional ``{module: source}`` map or a
+    ``resolve(module) -> source`` callable used only to compare a test-local
+    helper's body with the production function it shadows.  Nothing is
+    imported or executed; missing sources simply disable that shape.
+    """
     tree = _parse(source)
     if tree is None:
         return []
@@ -452,6 +726,7 @@ def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
     identities = {
         name: node for name, node in helpers.items() if _function_returns_parameter(node)
     }
+    copied = _copied_helpers(helpers, _imported_production_functions(tree, production_source))
 
     findings: list[Finding] = []
     for func in _test_functions(tree):
@@ -472,6 +747,39 @@ def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
                         production,
                     )
                 )
+                continue
+
+            # 2. Two instances of the module compared through their fields.
+            #    Same input means one value computed twice; different inputs
+            #    mean the comparison can actually fail.
+            pair = _instance_pair(left, right, bound, line, production, func, invariant_test)
+            if pair is not None:
+                relation, compared = pair
+                if relation == "same":
+                    findings.append(
+                        _finding(
+                            path, func, line, "instance-pair", "self-referential",
+                            compared,
+                            "both sides are built by the module from the same input; "
+                            "the comparison is true by construction",
+                            production,
+                            repair=_literal_requirement(
+                                right_text,
+                                "both instances were built from the same input, so no "
+                                "independent expected value exists",
+                            ),
+                        )
+                    )
+                else:
+                    findings.append(
+                        _finding(
+                            path, func, line, "instance-pair", "legitimate",
+                            compared,
+                            "the two instances are built from different inputs, so the "
+                            "comparison can fail and carries real coverage",
+                            production,
+                        )
+                    )
                 continue
 
             for expected, actual in ((left, right), (right, left)):
@@ -518,17 +826,51 @@ def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
                 #    calling the module under test.
                 helper = _expectation_helper(expected, wrappers)
                 if helper is not None and _production_derived(actual, bound, production):
+                    built = next(
+                        (
+                            child
+                            for child in ast.walk(expected)
+                            if isinstance(child, ast.Call)
+                            and _matches_helper(_call_name(child) or "", helper)
+                        ),
+                        None,
+                    )
                     findings.append(
                         _finding(
                             path, func, line, "fixture-expectation", "self-referential",
                             expected_text,
                             f"expected value comes from '{helper}', which calls the module under test",
                             production,
+                            repair=_literal_requirement(
+                                _unparse(built) if built is not None else expected_text,
+                                f"'{helper}' is a test-local wrapper around the module, so it "
+                                "returns whatever the module returns",
+                            ),
                         )
                     )
                     break
 
-                # 5. A genuine round trip: the pair is the contract, the input is the oracle.
+                # 5. A test-local helper whose body is a verbatim copy of the
+                #    production function: it cannot disagree with the module.
+                copied_match = _copied_helper_call(expected, copied)
+                if copied_match is not None and _production_derived(actual, bound, production):
+                    helper_name, production_name = copied_match
+                    findings.append(
+                        _finding(
+                            path, func, line, "copied-helper", "self-referential",
+                            expected_text,
+                            f"helper '{helper_name}' has the same body as "
+                            f"'{production_name}' under test, so the oracle repeats the implementation",
+                            production,
+                            repair=_literal_requirement(
+                                expected_text,
+                                f"'{helper_name}' duplicates '{production_name}' and moves with it",
+                            ),
+                        )
+                    )
+                    break
+
+                # 6. A genuine round trip: the pair is the contract, the input is the oracle.
                 if _is_round_trip(func, expected, actual):
                     findings.append(
                         _finding(
@@ -582,6 +924,11 @@ def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
                                 _unparse(expected),
                                 f"'{expected.attr}' is built in setUp by the module under test",
                                 production,
+                                repair=_literal_requirement(
+                                    f"self.{expected.attr}",
+                                    f"it is assigned in setUp by "
+                                    f"'{_unparse(fixture_attrs[expected.attr])}'",
+                                ),
                             )
                         )
 
@@ -604,14 +951,14 @@ def analyze_source(source: str, path: str = "<memory>") -> list[Finding]:
     ]
 
 
-def analyze_paths(paths: Iterable[Path]) -> list[Finding]:
+def analyze_paths(paths: Iterable[Path], production_source: object = None) -> list[Finding]:
     """Analyze files, or every ``test_*.py`` below a directory."""
     findings: list[Finding] = []
     for path in paths:
         candidates = sorted(path.rglob("test_*.py")) if path.is_dir() else [path]
         for candidate in candidates:
             source = candidate.read_text(encoding="utf-8", errors="replace")
-            findings.extend(analyze_source(source, str(candidate)))
+            findings.extend(analyze_source(source, str(candidate), production_source))
     return findings
 
 
@@ -632,6 +979,8 @@ def _print_text(findings: Sequence[Finding], include_legitimate: bool) -> None:
             f"{ranks[item.classification]} score={item.score:>3} "
             f"{item.path}:{item.line} {item.test} [{item.shape}] {item.expression}"
         )
+        if item.repair:
+            print(f"    repair: {item.repair}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -647,9 +996,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="also print round-trip and before/after controls",
     )
+    parser.add_argument(
+        "--production-root",
+        type=Path,
+        default=Path("."),
+        help="repository root used to read production sources for helper-body comparison",
+    )
     args = parser.parse_args(argv)
 
-    findings = [item for item in rank(analyze_paths(args.paths)) if item.score >= args.min_score]
+    resolver = _module_resolver(args.production_root)
+    findings = [
+        item
+        for item in rank(analyze_paths(args.paths, resolver))
+        if item.score >= args.min_score
+    ]
     if args.json:
         print(json.dumps([item.as_dict() for item in findings], indent=2))
     else:

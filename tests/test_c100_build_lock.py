@@ -38,6 +38,75 @@ BASH = shutil.which("bash") or ""
 HOST = socket.gethostname()
 POLL = "0.2"
 
+# A `ps` that never answers: models the ps -W fallback wedging on a loaded
+# Windows host. No assertion in this module may depend on it returning.
+FAKE_PS = "#!/bin/sh\n# liveness probe that never answers\nsleep 600\n"
+
+# After a hard kill, how long the killed tree is given to drop the inherited
+# stdout/stderr handles before they are closed and abandoned. Bounded: a hung
+# test helper is a defect in the suite, not a slow test.
+REAP_TIMEOUT = 15.0
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the process *and its descendants*.
+
+    `proc.kill()` on Windows terminates only the direct child. build_locked.sh
+    spawns ps/timeout/rm, so a wedged probe would survive and keep the test
+    pipes open. taskkill /T /F is the only reliable tree kill here.
+    """
+    if os.name == "nt":
+        killer = shutil.which("taskkill")
+        if killer:
+            try:
+                subprocess.run([killer, "/F", "/T", "/PID", str(proc.pid)],
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_bounded(argv: list[str], timeout: float, env=None) -> subprocess.CompletedProcess:
+    """subprocess.run, but a wedged child can never hang the suite.
+
+    subprocess.run(timeout=...) is not a bound on Windows: it raises after the
+    timeout, then reaps with an unbounded communicate() that waits for every
+    inherited pipe handle to close. A script whose `ps` child is stuck keeps
+    those handles, so the *test process* blocks forever inside the timeout
+    handler. This helper kills the whole tree first, reaps with a second hard
+    bound, then abandons the pipes. It always returns; a child that had to be
+    killed comes back with returncode -9 and a marker in stderr, so the test
+    that expected output fails loudly instead of hanging.
+    """
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, env=env)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    except subprocess.TimeoutExpired:
+        pass
+    _kill_tree(proc)
+    try:
+        out, err = proc.communicate(timeout=REAP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        out, err = "", ""
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+    marker = "\n<run_bounded: killed after %.0fs; the child did not terminate>\n" % timeout
+    return subprocess.CompletedProcess(argv, -9, out or "", (err or "") + marker)
+
 
 def _bash_ok() -> bool:
     return BASH is not None and SCRIPT.is_file()
@@ -51,11 +120,39 @@ class BuildLockTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     # -- helpers ---------------------------------------------------------
-    def run_script(self, *args: str, timeout: float = 120.0) -> subprocess.CompletedProcess:
-        return subprocess.run(
+    def run_script(self, *args: str, timeout: float | None = None,
+                   env=None) -> subprocess.CompletedProcess:
+        """Run the lock script with a bound that always expires.
+
+        The default bound is the caller's own --wait budget plus one probe
+        timeout and generous start-up headroom, so a script that ignores its
+        deadline is reported as a killed child instead of stalling the module.
+        """
+        if timeout is None:
+            budget = 60.0
+            for index, arg in enumerate(args):
+                if arg == "--wait" and index + 1 < len(args):
+                    try:
+                        budget = float(args[index + 1])
+                    except ValueError:
+                        pass
+            timeout = budget + 60.0
+        return run_bounded(
             [BASH, str(SCRIPT), "--lock", str(self.lock), *args],
-            capture_output=True, text=True, timeout=timeout,
+            timeout=timeout, env=env,
         )
+
+    def wedged_ps_env(self, probe_timeout: str = "1") -> dict:
+        """PATH whose `ps` never answers, plus the probe ceiling to honour it."""
+        bindir = pathlib.Path(self.tmp.name) / "bin"
+        bindir.mkdir(exist_ok=True)
+        shim = bindir / "ps"
+        shim.write_text(FAKE_PS, encoding="utf-8", newline="\n")
+        os.chmod(shim, 0o755)
+        env = dict(os.environ)
+        env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+        env["CANOPY_BUILD_LOCK_PROBE_TIMEOUT"] = probe_timeout
+        return env
 
     def start_event_holder(self) -> subprocess.Popen:
         """A holder that lives until the test releases it, never on a timer.
@@ -116,8 +213,11 @@ class BuildLockTests(unittest.TestCase):
             try:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=10)
+                _kill_tree(proc)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
         for pipe in (proc.stdout, proc.stderr):
             if pipe is not None:
                 pipe.close()
@@ -448,14 +548,173 @@ class BuildLockTests(unittest.TestCase):
 
     # -- staleness bounds ------------------------------------------------
     def test_dead_owner_lock_is_reclaimed_automatically(self) -> None:
+        """Reclaim is the event "the owner is dead", not the budget expiring."""
         self.write_record(pid=999_999_999)
-        result = self.run_script("--wait", "20", "--poll", POLL, "--", "echo", "reclaimed")
+        started = time.time()
+        result = self.run_script("--wait", "300", "--poll", POLL, "--", "echo", "reclaimed")
+        elapsed = time.time() - started
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "reclaimed")
         self.assertIn("BUILD_LOCK_STALE", result.stderr)
         self.assertIn("no longer running", result.stderr)
         self.assertIn("BUILD_LOCK_RECLAIMED", result.stderr)
         self.assertFalse(self.lock.exists())
+        # A 300s budget that had to be waited out would be a hang for every
+        # caller behind a crashed holder; the dead owner is reclaimed on
+        # observation instead.
+        self.assertLess(elapsed, 120.0,
+                        "reclaim waited on the budget instead of the dead owner")
+
+    def test_live_owner_is_refused_and_the_child_is_reaped(self) -> None:
+        """The live case uses a real child this test started, and it is reaped."""
+        holder = self.start_event_holder()
+        result = self.run_script("--wait", "1", "--poll", POLL, "--", "echo", "must-not-run")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout.strip(), "", "a live lock must never be broken")
+        self.assertIn("is busy", result.stderr)
+        self.assertTrue(self.lock.exists())
+        self.assertIsNone(holder.poll(), "the live holder must not be disturbed")
+        # Reap it ourselves: release the event, then observe the exit event.
+        self.release.touch(exist_ok=True)
+        holder.wait(timeout=60)
+        self.assertIsNotNone(holder.poll(), "the holder must be reaped by the test")
+        self.assertFalse(self.lock.exists())
+
+    def test_unreadable_owner_pid_is_named_and_reclaimed(self) -> None:
+        """A pid that is not a number cannot name a live process; say so, reclaim."""
+        self.write_record(pid="not-a-pid")
+        status = self.run_script("--status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("BUILD_LOCK_STATUS: stale", status.stdout)
+        self.assertIn("not a number", status.stdout)
+        self.assertIn("unreadable pid", status.stdout)
+        result = self.run_script("--wait", "20", "--poll", POLL, "--", "echo", "recovered")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "recovered")
+        self.assertIn("BUILD_LOCK_RECLAIMED", result.stderr)
+
+    def test_stale_lock_without_a_pid_is_reclaimed_after_the_bound(self) -> None:
+        """A record with no pid at all is bounded by --unrecorded-stale-after."""
+        self.lock.write_text("version=1\ntoken=orphan\n", encoding="utf-8")
+        self.age_the_lock(600)
+        status = self.run_script("--status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("BUILD_LOCK_STATUS: stale", status.stdout)
+        self.assertIn("no owner record", status.stdout)
+        result = self.run_script("--wait", "20", "--poll", POLL, "--", "echo", "after-orphan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "after-orphan")
+        self.assertFalse(self.lock.exists())
+
+    # -- bounded liveness (the hang regression) --------------------------
+    def test_wedged_liveness_probe_fails_by_name_within_the_deadline(self) -> None:
+        """The ps fallback wedges: the script must fail by name, not block.
+
+        Before the fix, `ps -W` ran unbounded before the budget was consulted,
+        so --wait 2 blocked for as long as ps did (forever, here).
+        """
+        env = self.wedged_ps_env()
+        self.write_record(pid=999_999_999)
+        started = time.time()
+        result = self.run_script("--wait", "2", "--probe-timeout", "1",
+                                 "--poll", POLL, "--", "echo", "x",
+                                 timeout=90, env=env)
+        elapsed = time.time() - started
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("BUILD_LOCK_PROBE_TIMEOUT", result.stderr)
+        self.assertIn("did not answer within 1s", result.stderr)
+        self.assertIn("still held after 2s", result.stderr)
+        self.assertEqual(result.stdout.strip(), "", "an unverifiable lock is never broken")
+        self.assertTrue(self.lock.exists(), "an unverifiable lock must survive")
+        self.assertLess(elapsed, 90.0, "the probe ceiling did not bound the wait")
+
+    def test_status_reports_an_unverifiable_owner_without_claiming_alive(self) -> None:
+        env = self.wedged_ps_env()
+        self.write_record(pid=999_999_999)
+        result = self.run_script("--status", timeout=60, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("BUILD_LOCK_STATUS: unknown", result.stdout)
+        self.assertIn("unverified", result.stdout)
+        self.assertNotIn("(alive)", result.stdout)
+
+    def test_clear_refuses_a_lock_it_cannot_verify(self) -> None:
+        env = self.wedged_ps_env()
+        self.write_record(pid=999_999_999)
+        result = self.run_script("--clear", timeout=60, env=env)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("BUILD_LOCK_PROBE_TIMEOUT", result.stderr)
+        self.assertIn("REFUSED", result.stderr)
+        self.assertTrue(self.lock.exists(), "an unverifiable lock must never be cleared")
+
+    def test_reclaim_retries_are_bounded_when_the_lock_keeps_changing(self) -> None:
+        """A stale lock that is rewritten under every removal attempt is named."""
+        stop = threading.Event()
+
+        def churn() -> None:
+            counter = 0
+            while not stop.is_set():
+                counter += 1
+                try:
+                    self.lock.write_text(
+                        "version=1\npid=999999999\nhost=%s\nstart=\ntoken=churn%d\n"
+                        "epoch=%d\nts=2026-12-03T20:00:00Z\ncwd=/tmp\ncmd=x\n"
+                        % (HOST, counter, int(time.time())),
+                        encoding="utf-8")
+                except OSError:
+                    pass
+                time.sleep(0.01)
+
+        writer = threading.Thread(target=churn, daemon=True)
+        writer.start()
+        self.addCleanup(stop.set)
+        try:
+            started = time.time()
+            result = self.run_script("--wait", "2", "--probe-timeout", "1",
+                                     "--poll", POLL, "--", "echo", "x", timeout=90)
+        finally:
+            stop.set()
+            writer.join(timeout=10)
+        elapsed = time.time() - started
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(
+            "BUILD_LOCK_RECLAIM_FAILED" in result.stderr
+            or "still held after 2s" in result.stderr,
+            "a lost reclaim race must end in a named failure: %r" % result.stderr)
+        self.assertLess(elapsed, 90.0, "the reclaim retry loop is not bounded")
+        self.assertLess(len(result.stderr.splitlines()), 200,
+                        "the reclaim retry loop spammed stderr (it was spinning)")
+
+    def test_negative_control_without_the_probe_ceiling_hangs(self) -> None:
+        """Negative control: remove the deadline and the same script never returns.
+
+        This is what the suite did before the fix. It is safe to run because
+        run_bounded kills the whole tree; it is skipped where a tree kill is not
+        available, since then the control could leak a sleeping process.
+        """
+        if os.name == "nt" and not shutil.which("taskkill"):
+            self.skipTest("taskkill is unavailable, so the wedged child cannot be reaped")
+        env = self.wedged_ps_env(probe_timeout="0")
+        self.write_record(pid=999_999_999)
+        started = time.time()
+        result = self.run_script("--wait", "2", "--probe-timeout", "0",
+                                 "--poll", POLL, "--", "echo", "x",
+                                 timeout=8, env=env)
+        elapsed = time.time() - started
+        self.assertEqual(result.returncode, -9,
+                         "without a probe ceiling the script must not terminate")
+        self.assertIn("run_bounded: killed", result.stderr)
+        self.assertGreaterEqual(elapsed, 7.0)
+
+    def test_run_bounded_kills_a_wedged_child(self) -> None:
+        """The harness itself is bounded: a child that ignores its timeout dies."""
+        started = time.time()
+        result = run_bounded([BASH, "-c", "sleep 300"], timeout=2)
+        self.assertLess(time.time() - started, 40.0, "run_bounded did not return")
+        self.assertEqual(result.returncode, -9)
+        self.assertIn("run_bounded: killed", result.stderr)
+
+    def test_probe_timeout_flag_is_validated(self) -> None:
+        self.assertEqual(self.run_script("--probe-timeout", "soon").returncode, 2)
 
     def test_lock_without_owner_record_past_bound_is_stale(self) -> None:
         self.lock.write_text("", encoding="utf-8")
@@ -470,10 +729,10 @@ class BuildLockTests(unittest.TestCase):
         self.age_the_lock(30)
         default = self.run_script("--status")
         self.assertIn("busy", default.stdout)
-        tight = subprocess.run(
+        tight = run_bounded(
             [BASH, str(SCRIPT), "--lock", str(self.lock), "--status",
              "--unrecorded-stale-after", "10"],
-            capture_output=True, text=True, timeout=60,
+            timeout=60,
         )
         self.assertIn("stale", tight.stdout)
 

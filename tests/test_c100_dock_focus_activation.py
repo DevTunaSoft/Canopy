@@ -156,6 +156,26 @@ class DockFocusActuationTests(unittest.TestCase):
         self.assertIn("if (!foreign)", self.raiser)
         self.assertIn("return false;  // no display", self.raiser)
 
+    def test_the_activation_request_is_pager_sourced(self):
+        # Qt's requestActivate() sends _NET_ACTIVE_WINDOW with source
+        # indication 1 (application), which KWin's focus-stealing prevention
+        # may decline for a window the requestor does not own. The click is a
+        # user action, so the message is sent with source 2 (pager).
+        self.assertIn("canopyActivateWindowPaged(quint32(windowId))",
+                      self.raiser)
+        start = self.cpp.index(
+            "static bool canopyActivateWindowPaged(quint32 windowId)\n{",
+            self.cpp.index("}  // namespace canopy_x11"))
+        body = self.cpp[start:self.cpp.index("\n}\n", start)]
+        self.assertIn('"_NET_ACTIVE_WINDOW"', body)
+        self.assertIn("event.data32[0] = 2;", body)
+        self.assertIn("canopy_x11::kClientMessage", body)
+        self.assertIn("xcb_send_event", body)
+        # The send is a request on Qt's own connection: no second X
+        # connection and no helper process is opened for it.
+        self.assertIn("QX11Application", body)
+        self.assertNotIn("QProcess", body)
+
     def test_success_is_logged_as_requested_never_observed(self):
         self.assertIn('"CANOPY_DOCK_FOCUS_RAISE_REQUESTED', self.report)
         for overclaim in ("focus granted", "window raised:", "FOCUS_CONFIRMED"):

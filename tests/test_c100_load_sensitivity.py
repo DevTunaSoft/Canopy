@@ -12,8 +12,10 @@ Rules enforced here:
    wall-clock bound at all: they wait for exit or for output.
 2. No test module may bound an interpreter or compiler child by wall clock.
    Those children run work whose duration is set by the data and the host, so
-   any number is a schedule. The exceptions below are pre-existing bounds
-   outside this change; each entry must stay justified and stay present.
+   any number is a schedule. The exception registry is empty: the nine
+   pre-existing bounds it carried were converted by #1135, and this module's
+   own scanner is proved on synthetic source text so an empty tree cannot be
+   confused with a broken detector.
 3. The shared runner in ``tests.load_safety`` is proved, behaviourally, to be
    a silence hang guard and not a total-duration bound: a slow child that
    keeps printing is allowed to finish, a silent child is killed.
@@ -52,37 +54,14 @@ FAMILY = (
 )
 
 #: Modules that still bound an interpreter/compiler child by wall clock.
-#: Each is pre-existing, outside this change's owned paths, and carries the
-#: follow-up that will convert it. A stale entry fails the contract.
-EXCEPTIONS = {
-    "tests/test_c100_build_lock.py": (
-        "bounds the bash build lock and a pytest holder child; pre-existing, "
-        "outside this change; follow-up: convert to tests.load_safety"),
-    "tests/test_c100_classic_keyboard_accessibility.py": (
-        "bounds the keyboard gate driver child; pre-existing, outside this "
-        "change; follow-up: convert to tests.load_safety"),
-    "tests/test_c100_launcher_apps_portability.py": (
-        "bounds two unittest probe children; pre-existing, outside this "
-        "change; follow-up: convert to tests.load_safety"),
-    "tests/test_c100_notification_state_probe.py": (
-        "bounds the notification state probe child; pre-existing, outside "
-        "this change; follow-up: convert to tests.load_safety"),
-    "tests/test_c100_rust_status_install.py": (
-        "bounds cargo, bash and install-script children; pre-existing, "
-        "outside this change; follow-up: convert to tests.load_safety"),
-    "tests/test_c100_rust_status_resolution.py": (
-        "bounds bash resolution children; pre-existing, outside this change; "
-        "follow-up: convert to tests.load_safety"),
-    "tests/test_c100_test_shards.py": (
-        "bounds a python child-payload runner; pre-existing, outside this "
-        "change; follow-up: convert to tests.load_safety"),
-    "tests/test_classic_launcher_grid.py": (
-        "bounds a g++ compile of the launcher probe; pre-existing, outside "
-        "this change; follow-up: convert to tests.load_safety"),
-    "tests/test_classic_launcher_search.py": (
-        "bounds a g++ compile of the launcher probe; pre-existing, outside "
-        "this change; follow-up: convert to tests.load_safety"),
-}
+#: Empty: the nine entries this list carried (the build lock, the keyboard
+#: gate, the launcher portability probes, the notification state probe, the
+#: cargo/install and resolution children, the sharded runner and both launcher
+#: probes) were converted to ``run_bounded``/``run_required``, so no test
+#: module schedules an interpreter or compiler child any more.  An entry here
+#: has to name a site that still matches; a stale one fails
+#: ``test_exception_entries_are_not_stale``.
+EXCEPTIONS = {}
 
 #: A child is an interpreter or a compiler when its argv names one of these.
 INTERPRETERS = {
@@ -123,9 +102,8 @@ def sleeps(source):
     return found
 
 
-def interpreter_bounds(path):
-    """Calls that give an interpreter/compiler child a wall-clock bound."""
-    source = path.read_text(encoding="utf-8")
+def interpreter_bounds_in_source(source, label):
+    """Calls in *source* that give an interpreter/compiler child a clock bound."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -154,9 +132,14 @@ def interpreter_bounds(path):
         names_a_child = names_a_child or any(
             token.endswith(".sh") for token in lowered)
         if names_a_child:
-            hits.append((path.relative_to(ROOT).as_posix(), node.lineno,
-                         bound.value))
+            hits.append((label, node.lineno, bound.value))
     return hits
+
+
+def interpreter_bounds(path):
+    """Calls that give an interpreter/compiler child a wall-clock bound."""
+    return interpreter_bounds_in_source(
+        path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
 
 
 def module_paths():
@@ -242,8 +225,31 @@ class RepoWideNoInterpreterScheduleTests(unittest.TestCase):
         unowned = sorted(set(offenders) - set(EXCEPTIONS))
         self.assertEqual(unowned, [],
                          "bound an interpreter child by wall clock: %r" % unowned)
-        self.assertGreaterEqual(len(offenders), 1,
-                                "the scanner matched nothing; it is broken")
+
+    def test_the_scanner_still_flags_a_synthetic_schedule(self):
+        """The repo is clean, so the scanner proves itself on source text.
+
+        A registry that empties out must not empty out because the scanner
+        stopped matching: the same detector is run over a schedule and over
+        the signal runner, and only the schedule may be reported.
+        """
+        schedule = textwrap.dedent(
+            """
+            import subprocess
+            subprocess.run(["python", "-c", "print(1)"], timeout=30)
+            """
+        )
+        signal = textwrap.dedent(
+            """
+            from tests.load_safety import run_guarded
+            run_guarded(["python", "-c", "print(1)"])
+            """
+        )
+        self.assertEqual(
+            [line for _, line, _ in
+             interpreter_bounds_in_source(schedule, "synthetic")],
+            [3])
+        self.assertEqual(interpreter_bounds_in_source(signal, "synthetic"), [])
 
     def test_exception_entries_are_justified(self):
         for module, reason in EXCEPTIONS.items():

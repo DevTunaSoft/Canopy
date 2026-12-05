@@ -120,9 +120,9 @@ def _bash(snippet, cwd=None):
 
 
 def _run(*args, cwd=None, env=None, timeout=180):
-    return subprocess.run([BASH, str(SCRIPT), *args], capture_output=True,
-                          text=True, cwd=str(cwd) if cwd else None,
-                          timeout=timeout, env=env)
+    return run_bounded([BASH, str(SCRIPT), *args], timeout,
+                       label="bash the click-sequence script",
+                       cwd=str(cwd) if cwd else None, env=env)
 
 
 # ---------------------------------------------------------------------------

@@ -91,12 +91,11 @@ FocusScope {
     // The vocabulary below is SettingsPanel.qml's read-only vocabulary, quoted
     // verbatim so both panels describe one host in one set of words. A status
     // sentence is never a control disclosure and a control disclosure is never
-    // a status sentence.
+    // a status sentence. Trunk's SettingsPanel publishes hostStateSentence()
+    // for the Power row only; the overlay owns the other three status lines.
     readonly property string readonlyMarker: "Read-only"
     readonly property string statusSourceAbsent:
         "Unavailable — no host status source is connected"
-    readonly property string statusSourceUnreadable:
-        "Unavailable — host status could not be read"
 
     function stateLabel(state) {
         switch (state) {
@@ -208,16 +207,18 @@ FocusScope {
         return observedSentence(domain, view)
     }
 
-    // The status half of the row: why there is no status to show. Same words
-    // and same order as SettingsPanel.qml's hostStateSentence(), because both
-    // panels are describing the same probe.
+    // The status half of the row: why there is no status to show. A registered
+    // probe that ran and found nothing is not a read failure — it is the
+    // absence of a network/sound/battery/session observation, and the row says
+    // exactly which one. Only a domain with no trusted adapter at all gets the
+    // "no source is connected" sentence.
     function statusSourceSentence(domain) {
         if (!adapterPresentFor(domain))
             return statusSourceAbsent
-        // A registered probe that still refuses a bounded view did not report
-        // "nothing"; it could not be read.
-        if (viewFor(domain).source === "none")
-            return statusSourceUnreadable
+        // Defensive: a caller that hands UNAVAILABLE a live observation still
+        // gets the observation, never "nothing was observed".
+        if (viewFor(domain).observed === true)
+            return observedSentence(domain, viewFor(domain))
         return unreportedStatusFor(domain)
     }
 
@@ -227,7 +228,7 @@ FocusScope {
         case "audio": return "Unavailable — no sound device was observed"
         case "power": return "Unavailable — no battery was observed"
         case "session": return "Unavailable — no session status was observed"
-        default: return statusSourceUnreadable
+        default: return "Unavailable — no host status was observed"
         }
     }
 

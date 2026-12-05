@@ -15,14 +15,17 @@ not the observed *status*. This gate freezes the split:
 
 * a row with a status reads ``Read-only`` (the SettingsPanel marker) and shows
   the status itself as its detail;
-* a row without a status reads the SettingsPanel sentence for the missing
-  source — it never borrows the control's disclosure;
+* a row without a status names the observation that is missing (or, when no
+  adapter is registered, says no status source is connected) — it never
+  borrows the control's disclosure;
 * a row with a control is never ``Read-only``, and a row with neither says
   both plainly;
 * ``Unavailable — no host control interface`` survives only as the control
   disclosure.
 
-Also pinned here: the status words are SettingsPanel.qml's, byte for byte.
+Also pinned here: the status words are the vocabulary trunk's SettingsPanel
+and QuickControlsOverlay both publish; the cross-file test compares against
+what that panel actually exposes.
 
 This gate is STATIC / SYNTHETIC. It reads checked-in QML, never compiles Qt,
 never starts a session and makes no Mint, screen-reader or AT-SPI claim.
@@ -42,15 +45,12 @@ QML = OVERLAY_PATH.read_text(encoding="utf-8")
 
 DOMAINS = ("network", "audio", "power", "session")
 
-# The settings panel's read-only vocabulary, quoted from SettingsPanel.qml
-# (feat/settings-host-status-20261204, a5a380bf) where it is published as
-# `readonlyMarker`, `hostStatusAbsent`, `hostStatusUnreadable`,
-# `hostStatusLabel()` and `hostUnreportedSentence()`. When that panel is on the
-# branch, the cross-file tests below compare against it directly instead of
-# against this copy.
+# The settings panel's read-only vocabulary. Trunk publishes `readonlyMarker`
+# and `powerStatusLabel()`; this overlay mirrors them and owns its own bounded
+# missing-observation sentences for the three rows the panel does not speak
+# for. The cross-file test below compares against the panel's real surface.
 SETTINGS_READONLY = "Read-only"
 SETTINGS_ABSENT = "Unavailable — no host status source is connected"
-SETTINGS_UNREADABLE = "Unavailable — host status could not be read"
 SETTINGS_UNREPORTED = {
     "network": "Unavailable — no network status was observed",
     "audio": "Unavailable — no sound device was observed",
@@ -310,17 +310,19 @@ class RowSemanticsTests(unittest.TestCase):
                 self.assertIn("no host status source is connected", joined)
                 self.assertIn("no host control interface", joined)
 
-    def test_the_missing_status_sentences_are_the_settings_panels(self):
+    def test_a_missing_status_names_what_was_not_observed(self):
         self.assertEqual(property_value("readonlyMarker"), SETTINGS_READONLY)
         self.assertEqual(property_value("statusSourceAbsent"), SETTINGS_ABSENT)
-        self.assertEqual(property_value("statusSourceUnreadable"),
-                         SETTINGS_UNREADABLE)
         self.assertEqual(unreported(), SETTINGS_UNREPORTED)
         source = function_body("statusSourceSentence")
         self.assertIn("if (!adapterPresentFor(domain))", source)
         self.assertIn("return statusSourceAbsent", source)
-        self.assertIn('viewFor(domain).source === "none"', source)
-        self.assertIn("return statusSourceUnreadable", source)
+        # A registered probe that runs and finds no battery/card is not a read
+        # failure: it names the absent observation instead of claiming an
+        # error, and a live observation is never re-labelled "nothing".
+        self.assertIn("return unreportedStatusFor(domain)", source)
+        self.assertNotIn('source === "none"', source)
+        self.assertNotIn("statusSourceUnreadable", source)
 
     def test_the_status_words_are_the_settings_panels_word_for_word(self):
         self.assertEqual(observed_labels(), SETTINGS_STATUS_WORDS)

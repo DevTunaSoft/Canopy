@@ -61,14 +61,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
         # "UNAVAILABLE", and a row with nothing observed names the missing
-        # status source instead of borrowing the control's disclosure. This
-        # keeps labelForStatus()'s fifth kernel state ("Fully charged",
-        # "Plugged in, not charging") added by the power vocabulary. No
-        # geometry, colour, font or elision changed; the two visible strings
-        # are the row badge and its status line.
+        # observation ("no sound device was observed", never the control's
+        # disclosure). This keeps labelForStatus()'s fifth kernel state
+        # ("Fully charged", "Plugged in, not charging") added by the power
+        # vocabulary. No geometry, colour, font or elision changed; the two
+        # visible strings are the row badge and its status line.
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
-        "98c9537e5084b0a38fb81f4f40e07643c1962c4021f13eb6d08c7cac1cba2f27",
+        "65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).

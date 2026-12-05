@@ -238,6 +238,18 @@ class CompiledSourceContractTests(unittest.TestCase):
         self.assertIn("processEvents", body)
         self.assertGreaterEqual(body.count("observe()"), 1)
 
+    def test_an_observation_never_opens_a_card_or_changes_the_token(self):
+        # Everything after the accepted-raise diagnostic is observational:
+        # the fold's token is written with the detail, and neither a refusal
+        # nor a disclosure call may appear after it.
+        focus = self.cpp.index("static bool reportDockFocus(WindowActivationState &state,")
+        end = self.cpp.index("\n}\n", focus)
+        start = self.cpp.rindex("logDockCompanion(decision);", focus, end)
+        tail = self.cpp[start:end]
+        self.assertIn("logDockDecision(decision, observedDetail)", tail)
+        self.assertNotIn("refused:", tail)
+        self.assertNotIn("disclosure->show", tail)
+
 
 @unittest.skipUnless(
     os.environ.get("CANOPY_X11_ACTIVE_WINDOW_LIVE") == "1" and os.environ.get("DISPLAY"),

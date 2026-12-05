@@ -39,7 +39,6 @@ import json
 import math
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -225,9 +224,9 @@ def render_cases(cases):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "volume_sentence.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run(
-            [node, str(script)], capture_output=True, text=True,
-            encoding="utf-8", timeout=120, check=False)
+        completed = run_bounded(
+            [node, str(script)], 120, encoding="utf-8",
+            label="node running the volume sentence functions")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel functions: "
                              + completed.stderr.strip()[:400])

@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +36,11 @@ from pathlib import Path
 from canopy_features.quick_controls import host_status_producer as producer
 from canopy_features.quick_controls import status_contracts as contracts
 from canopy_features.system import quick_controls_state as state
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
@@ -79,9 +83,11 @@ def run_js(program: str):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "power_vocabulary.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run(
-            [node, str(script)], capture_output=True, text=True,
-            encoding="utf-8", timeout=60, check=False)
+        # node can spawn; a direct timed call would kill only the interpreter and
+        # leave whatever it started holding the pipes.
+        completed = run_required(
+            [node, str(script)], 60,
+            label="node running the panel label function")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel function: "
                              + completed.stderr.strip()[:400])

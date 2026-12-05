@@ -34,7 +34,6 @@ import inspect
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -44,6 +43,11 @@ from canopy_features.quick_controls import host_status_producer as producer
 from canopy_features.quick_controls import host_status_provider as provider
 from canopy_features.quick_controls import status_contracts as contracts
 from canopy_features.system.quick_controls_state import Observation
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
@@ -201,9 +205,9 @@ def render_sentences(views):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "sentences.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run([node, str(script)], capture_output=True,
-                                   text=True, encoding="utf-8", timeout=60,
-                                   check=False)
+        completed = run_required([node, str(script)], timeout=60,
+                                 encoding="utf-8",
+                                 label="node sentences.js")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel function: "
                              + completed.stderr.strip()[:400])

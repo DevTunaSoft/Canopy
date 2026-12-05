@@ -50,7 +50,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,7 +58,13 @@ from pathlib import Path
 from canopy_features.settings import persisted_preferences as prefs
 from canopy_features.settings import shell_pack_manifest as m
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
+TESTS_DIR = Path(__file__).resolve().parent
 APPROVED_REL = Path("prototype/classic/assets/approved")
 
 # Identity input #1: the approved artwork that must be present, exactly this
@@ -238,6 +243,10 @@ def copy_gate_source(target):
     shutil.copytree(ROOT / APPROVED_REL, target / APPROVED_REL, ignore=ignore)
     (target / "tests").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(Path(__file__), target / "tests" / "test_c100_identity_pin_semantics.py")
+    # This gate launches a child, so it imports the bounded-subprocess helpers
+    # from that module; the copy would fail to import without it.
+    shutil.copyfile(TESTS_DIR / "test_c100_subprocess_bounds.py",
+                    target / "tests" / "test_c100_subprocess_bounds.py")
     for relative in TAGLINE_FILES:
         shutil.copyfile(ROOT / relative, target / relative)
     return target
@@ -327,12 +336,13 @@ class ClassicIdentityPinTests(unittest.TestCase):
                                      'CLASSIC_BUILTIN_ID = "org.canopy.classic.v2"', 1)
             self.assertNotEqual(mutated, source)
             module.write_text(mutated, encoding="utf-8")
-            result = subprocess.run(
+            result = run_required(
                 [sys.executable, "-m", "unittest",
                  "tests.test_c100_identity_pin_semantics."
                  "ClassicIdentityPinTests.test_current_tree_has_no_identity_problems"],
-                cwd=str(tree), capture_output=True, text=True, timeout=180,
+                timeout=180, cwd=str(tree),
                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+                label="the identity test in the mutated copy",
             )
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn("Classic identity field changed: builtin_id",

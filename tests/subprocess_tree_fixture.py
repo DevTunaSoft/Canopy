@@ -2,10 +2,10 @@
 
 ``tests/test_*.py`` may not call ``subprocess.run(timeout=)`` against a child
 that can spawn: on Windows that bound kills the direct child only, and
-``tests/test_c100_subprocess_bounds.py`` fails the tree for it.  The negative
-control in ``test_c100_subprocess_tree_bound.py`` has to exercise exactly that
-defect, so the two calls live here -- outside the scanned glob, named for what
-they are, and importing nothing from the suite.
+``tests/test_c100_subprocess_tree_bound.py`` fails the tree for it.  That
+module's own negative control has to exercise exactly that defect, so the two
+calls live here -- outside the scanned glob, named for what they are, and
+importing nothing from the suite.
 
 Nothing else in the tree imports this module.
 """

@@ -132,9 +132,30 @@ class RealVerdictTests(unittest.TestCase):
             self.assertNotIn(marker, rendered)
 
     def test_deterministic_bytes(self):
-        snap = snapshot()
-        self.assertEqual(json.dumps(gate.evaluate(snap), sort_keys=True),
-                         json.dumps(gate.evaluate(snap), sort_keys=True))
+        expected = {
+            "status": "RELEASE_READINESS_REPORTED",
+            "schema": 1,
+            "release_ready": False,
+            "blocker_count": 5,
+            "blocker_tokens": ("MINT_HOLD", "P0_HOLD", "R086_HOLD",
+                               "RUNNER_HOLD", "VISUAL_HOLD"),
+            "dependency_hold_reasons": (),
+            "held_pr_count": 0,
+            "gates_checked": 7,
+            "release_approved": False,
+            "linux_mint_acceptance_proven": False,
+            "owner_visual_approval": False,
+            "real_mint_run_proven": False,
+            "runner_proven": False,
+            "merge_performed": False,
+            "network_accessed": False,
+            "process_launched": False,
+        }
+        for _ in range(2):
+            observed = gate.evaluate(snapshot())
+            self.assertEqual(observed, expected)
+            self.assertEqual(json.dumps(observed, sort_keys=True),
+                             json.dumps(expected, sort_keys=True))
 
     def test_blocker_tokens_sorted_and_unique(self):
         out = gate.evaluate(snapshot())

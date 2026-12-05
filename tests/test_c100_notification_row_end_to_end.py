@@ -61,6 +61,7 @@ from canopy_features.notifications.host_snapshot_producer import (
 from canopy_features.notifications.panel_model import NotificationPanelModel
 
 from tools.qa import notification_source as notify_source
+from tests.qt_toolchain_support import qt_toolchain as _toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -289,40 +290,6 @@ int main(int argc, char **argv)
     return 0;
 }
 """
-
-
-def _toolchain():
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if qmake:
-        def query(flag):
-            result = subprocess.run([qmake, "-query", flag],
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=30,
-                                    check=False)
-            return result.stdout.decode("utf-8", "replace").strip()
-        includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    else:
-        base = Path(gpp).resolve().parent.parent
-        includes, libs = str(base / "include" / "qt6"), str(base / "lib")
-    if not includes or not libs or not Path(includes).is_dir() \
-            or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
 
 
 def _compile_probe(folder: Path):

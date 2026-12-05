@@ -1,0 +1,147 @@
+"""Shared text helpers for source-contract tests.
+
+Every helper here was byte-identical (or differed only in a parameter name) in
+several test modules before it was consolidated: ``strip_comments`` and
+``block_body`` in three Classic a11y/menu modules, ``function_block`` in three
+quick-controls wiring modules, ``function_body`` in the notification modules.
+The copies drifted by formatting only, so one implementation is the honest
+shape: a parser fix now lands once instead of once per PR.
+
+Nothing here asserts anything. The assertions stay in the test modules, which
+is why moving a helper here cannot change what a test proves.
+"""
+from __future__ import annotations
+
+import re
+
+
+def normalized(source: str) -> str:
+    """LF-only text, so one body slice is stable on a CRLF checkout."""
+    return source.replace("\r\n", "\n")
+
+
+def strip_comments(text: str) -> str:
+    """Drop // and /* */ comments without touching string contents."""
+    out = []
+    i = 0
+    quote = None
+    while i < len(text):
+        char = text[i]
+        if quote:
+            out.append(char)
+            if char == "\\" and i + 1 < len(text):
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if char == quote:
+                quote = None
+            i += 1
+            continue
+        if char in "\"'":
+            quote = char
+            out.append(char)
+            i += 1
+            continue
+        if text.startswith("//", i):
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        if text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            i = len(text) if close < 0 else close + 2
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def block_body(text: str, open_brace: int) -> tuple[str, int]:
+    """Return the text between a balanced pair of braces and its end index."""
+    depth = 0
+    i = open_brace
+    while i < len(text):
+        char = text[i]
+        if char == '"':
+            i += 1
+            while i < len(text):
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == '"':
+                    break
+                i += 1
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace + 1:i], i
+        i += 1
+    raise AssertionError("unbalanced braces at offset %d" % open_brace)
+
+
+def block_containing(source: str, needle: str) -> str:
+    """The brace-balanced block whose opening brace precedes ``needle``."""
+    index = source.index(needle)
+    open_brace = source.rfind("{", 0, index)
+    if open_brace < 0:
+        raise AssertionError("no block around %r" % needle)
+    body, _ = block_body(source, open_brace)
+    return body
+
+
+def function_block(source: str, name: str) -> str:
+    """The whole ``function name(...) { ... }`` text, braces included."""
+    lines = normalized(source).split("\n")
+    starts = [i for i, line in enumerate(lines)
+              if line.strip().startswith("function " + name + "(")]
+    if len(starts) != 1:
+        raise AssertionError("%s found %d times" % (name, len(starts)))
+    depth = 0
+    for index in range(starts[0], len(lines)):
+        depth += lines[index].count("{") - lines[index].count("}")
+        if depth == 0 and index > starts[0]:
+            return "\n".join(lines[starts[0]:index + 1])
+    raise AssertionError("unbalanced function " + name)
+
+
+def function_body(source: str, header: str) -> str:
+    """Balanced-brace body of one QML/JS function, header excluded."""
+    if source.count(header) != 1:
+        raise AssertionError("header %r found %d times"
+                             % (header, source.count(header)))
+    start = source.index(header)
+    brace = source.index("{", start)
+    depth = 0
+    for index in range(brace, len(source)):
+        char = source[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace + 1:index]
+    raise AssertionError("unbalanced function body for " + header)
+
+
+def string_property(body: str, name: str) -> str:
+    """A literal ``name: "value"`` binding's value, or "" when absent."""
+    match = re.search(r'(?m)^[ \t]*%s:\s*"([^"]*)"' % re.escape(name), body)
+    return match.group(1) if match else ""
+
+
+def property_expression(body: str, name: str) -> str:
+    """Return a (possibly multi-line) property value, whitespace-normalised."""
+    match = re.search(r"(?m)^[ \t]*%s:[ \t]*(.+)$" % re.escape(name), body)
+    if not match:
+        return ""
+    value = [match.group(1)]
+    # A binding may continue on following, more-indented lines.
+    lines = body[match.end():].splitlines()[1:]
+    for line in lines:
+        if not line.strip():
+            break
+        if re.match(r"^[ \t]*(?:Accessible\.|property |readonly |id:|[a-zA-Z]+\.[a-zA-Z]+:|[a-zA-Z]+:)", line):
+            break
+        value.append(line)
+    return " ".join(part.strip() for part in value).strip()

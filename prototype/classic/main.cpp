@@ -12,6 +12,9 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -34,6 +37,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QVector>
+#include <QLibrary>
 #include <QQmlContext>
 #include <QQmlComponent>
 #include <QPointer>
@@ -56,6 +60,14 @@
 #include <QStandardPaths>
 #include <QThread>
 
+#if defined(Q_OS_LINUX)
+// QNativeInterface::QX11Application: the xcb connection Qt's own platform
+// plugin already owns. Public API since Qt 6.2; no direct xcb headers needed
+// for the connection type itself.
+#include <QtGui/qguiapplication_platform.h>
+#endif
+
+static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
                                  const QString &name,
                                  const QString &intent);
@@ -1121,7 +1133,8 @@ private:
 // observes or actuates; the shell supplies only facts it already owns:
 // the Qt platform backend and the GIO launcher allowlist. No process or
 // window telemetry is invented: owners/grants/focus stay empty unless a
-// trusted host snapshot is explicitly supplied.
+// trusted host snapshot is explicitly supplied. The one trusted supplier is
+// the client-list observer below, which publishes only windows it read.
 static QString activationBackendId()
 {
     const QString platform = QGuiApplication::platformName().toLower();
@@ -1168,6 +1181,825 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
     snapshot.insert(QStringLiteral("grants"), QVariantList());
     return snapshot;
 }
+
+// ---------------------------------------------------------------------------
+// Window observer: the EWMH client list
+// ---------------------------------------------------------------------------
+//
+// The dock must answer two questions it cannot invent: is this app running,
+// and which live window belongs to it? The shell creates exactly one
+// QQuickWindow; every dock app is started by SystemAppLauncher through GIO,
+// so each app window belongs to another process. The window manager already
+// knows them: `_NET_CLIENT_LIST` on the root window, with `_NET_WM_PID` and
+// `WM_CLASS` on each client. This reader publishes only what those properties
+// say, and publishes nothing when they are missing.
+//
+// Why this is not a new dependency and not a helper process:
+//   * the xcb connection is Qt's own, obtained through the public
+//     QNativeInterface::QX11Application; no second X connection is opened;
+//   * Qt has no public API to enumerate foreign windows or read arbitrary
+//     properties (QWindow::fromWinId needs an id we do not have yet, and
+//     QGuiApplication::allWindows() contains only this process's windows), so
+//     the three protocol requests are resolved from libxcb, which the qxcb
+//     platform plugin has already mapped into this process. No link flag, no
+//     CMake change, no package, no xdotool, no wmctrl, no shell, no child
+//     process;
+//   * nothing is read unless the platform is xcb. Wayland is refused with the
+//     sentence below and never silently no-ops. On a Wayland session that runs
+//     this shell through XWayland the platform is xcb and only XWayland
+//     clients appear in the list: native Wayland windows are simply not
+//     observable, so those apps are never reported running. Partial truth,
+//     never a false one.
+//
+// Cost, stated so it can be bounded: one `_NET_CLIENT_LIST` read per refresh;
+// per-window pid/class reads only for windows whose entry is new or still
+// incomplete, pipelined as 2N cookies before the first reply. The window list
+// is capped at 64. Refresh is every 2000 ms with a coarse timer. It is
+// explicitly NOT per-frame: at 60 Hz a 20-window desktop would issue about
+// 2,400 X requests and 20 replies per frame for a list that changes on human
+// timescales, turning an idle dock into a load generator for no gain.
+//
+// Attribution, in order, because a wrong raise is worse than no raise:
+//   1. PID is primary: /proc/<pid>/exe basename in exactly one approved app.
+//   2. WM_CLASS is the fallback, but only for a window that has a pid. An
+//      owner row is a pid, so a window with no _NET_WM_PID cannot make its
+//      app "running" and is dropped rather than given a borrowed pid. Class
+//      decides when the pid's executable is unrecognized (wrapper, sandbox)
+//      or when class is the only recognized evidence.
+//   3. Both resolve and disagree: the window is unattributed. Neither wins.
+//   4. A token claimed by two approved apps (evolution: Mail and Calendar) is
+//      ambiguous and never attributed.
+
+struct ObservedWindow {
+    int windowId = 0;
+    int pid = 0;
+    QString executable;  // /proc/<pid>/exe target, empty when unreadable
+    QString wmClass;     // normalized WM_CLASS class half, empty when absent
+};
+
+struct AppToken {
+    const char *token;
+    const char *app;
+};
+
+// Mirrors canopy_features/windows/x11_client_list.py APP_EXECUTABLES. Only the
+// families SystemAppLauncher.cpp already resolves for the approved dock names
+// are listed: an app outside that set can never become a focus target.
+static const AppToken kExecutableTokens[] = {
+    {"firefox", "Browser"}, {"firefox-esr", "Browser"},
+    {"firefox-bin", "Browser"}, {"chromium", "Browser"},
+    {"chromium-browser", "Browser"}, {"google-chrome", "Browser"},
+    {"google-chrome-stable", "Browser"}, {"epiphany", "Browser"},
+    {"epiphany-browser", "Browser"},
+    {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
+    {"evolution", "Mail"},
+    {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
+    {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
+    {"rhythmbox", "Music"}, {"lollypop", "Music"},
+    {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
+    {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    {"cinnamon-settings", "Settings"},
+    {"gnome-control-center", "Settings"},
+    {"xfce4-settings-manager", "Settings"},
+};
+
+// Mirrors APP_CLASSES in the same module.
+static const AppToken kClassTokens[] = {
+    {"firefox", "Browser"}, {"navigator", "Browser"},
+    {"chromium", "Browser"}, {"google-chrome", "Browser"},
+    {"epiphany", "Browser"}, {"epiphany-browser", "Browser"},
+    {"thunderbird", "Mail"}, {"evolution", "Mail"},
+    {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    {"org.gnome.nautilus", "Files"},
+    {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
+    {"evolution", "Calendar"},
+    {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
+    {"org.gnome.loupe", "Photos"},
+    {"rhythmbox", "Music"}, {"lollypop", "Music"},
+    {"org.gnome.rhythmbox3", "Music"},
+    {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
+    {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    {"cinnamon-settings", "Settings"},
+    {"gnome-control-center", "Settings"},
+    {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},
+};
+
+static constexpr int kObservedMaxWindows = 64;
+static constexpr int kObservedMaxOwners = 64;
+static constexpr int kObservedMaxPidsPerApp = 8;
+static constexpr int kObservedMaxPid = 2147483647;
+static constexpr int kObservedMaxSerial = 2147483647;
+static constexpr int kWindowObserverIntervalMs = 2000;
+static constexpr quint32 kX11AtomCardinal = 6;
+static constexpr quint32 kX11AtomString = 31;
+static constexpr quint32 kX11AtomWindow = 33;
+
+// The one refusal sentence, kept in one place so the Wayland path, the log and
+// the self-test cannot drift apart.
+static QString windowObserverRefusalReason()
+{
+    return QStringLiteral("activation unsupported on this platform");
+}
+
+static QString appForToken(const QString &token, const AppToken *table, int count)
+{
+    QString match;
+    for (int index = 0; index < count; ++index) {
+        if (token != QLatin1String(table[index].token))
+            continue;
+        const QString app = QString::fromLatin1(table[index].app);
+        if (match.isEmpty()) {
+            match = app;
+        } else if (match != app) {
+            return QString();  // two approved apps claim the token: ambiguous
+        }
+    }
+    return match;
+}
+
+static QString appForExecutable(const QString &path)
+{
+    QString base = path.trimmed();
+    if (base.endsWith(QStringLiteral(" (deleted)")))
+        base.chop(int(qstrlen(" (deleted)")));
+    base = base.section(QLatin1Char('/'), -1).toLower().trimmed();
+    if (base.isEmpty())
+        return QString();
+    return appForToken(base, kExecutableTokens,
+                       int(sizeof(kExecutableTokens) / sizeof(AppToken)));
+}
+
+static QString appForWindowClass(const QString &raw)
+{
+    // WM_CLASS is instance\0class\0. The class half is the stable identity;
+    // fall back to instance only when class is empty.
+    QString classPart = raw;
+    const QStringList parts = raw.split(QChar::Null);
+    if (parts.size() > 1 && !parts.at(1).isEmpty())
+        classPart = parts.at(1);
+    else if (!parts.isEmpty())
+        classPart = parts.at(0);
+    classPart = classPart.toLower().trimmed();
+    if (classPart.size() > 128)
+        classPart.truncate(128);
+    if (classPart.isEmpty())
+        return QString();
+    return appForToken(classPart, kClassTokens,
+                       int(sizeof(kClassTokens) / sizeof(AppToken)));
+}
+
+struct WindowAttribution {
+    QString appId;
+    QString via;       // "pid" or "class"
+    bool conflict = false;
+};
+
+static WindowAttribution attributeObservedWindow(const ObservedWindow &window)
+{
+    const QString pidApp = appForExecutable(window.executable);
+    const QString classApp = appForWindowClass(window.wmClass);
+    if (!pidApp.isEmpty() && !classApp.isEmpty()) {
+        if (pidApp != classApp)
+            return WindowAttribution{QString(), QString(), true};
+        return WindowAttribution{pidApp, QStringLiteral("pid"), false};
+    }
+    if (!pidApp.isEmpty())
+        return WindowAttribution{pidApp, QStringLiteral("pid"), false};
+    if (!classApp.isEmpty())
+        return WindowAttribution{classApp, QStringLiteral("class"), false};
+    return WindowAttribution{};
+}
+
+struct WindowObservation {
+    QVariantList owners;
+    QVariantList windowRefs;
+    QVariantList grants;
+    QHash<int, int> serials;
+    int nextSerial = 1;
+    int observed = 0;
+    int attributed = 0;
+    int missingPid = 0;
+    int conflicts = 0;
+    int unknown = 0;
+    int duplicates = 0;
+    int overLimit = 0;
+};
+
+// Fold one read into the exact three lists WindowActivationState accepts.
+// Pure: no I/O, no clock, no state outside the returned value; the serial map
+// is threaded explicitly so a caller can carry it between reads.
+static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
+                                             QHash<int, int> serials,
+                                             int nextSerial)
+{
+    WindowObservation result;
+    result.nextSerial = nextSerial;
+    result.observed = windows.size();
+
+    std::sort(windows.begin(), windows.end(),
+              [](const ObservedWindow &left, const ObservedWindow &right) {
+                  return left.windowId < right.windowId;
+              });
+
+    QVector<ObservedWindow> unique;
+    QSet<int> seenIds;
+    for (const ObservedWindow &window : windows) {
+        if (window.windowId < 1 || window.windowId > kObservedMaxPid) {
+            ++result.overLimit;  // not addressable by the 32-bit signed state
+            continue;
+        }
+        if (seenIds.contains(window.windowId)) {
+            ++result.duplicates;
+            continue;
+        }
+        if (unique.size() >= kObservedMaxWindows) {
+            ++result.overLimit;
+            continue;
+        }
+        seenIds.insert(window.windowId);
+        unique.append(window);
+    }
+
+    struct Candidate {
+        ObservedWindow window;
+        QString appId;
+    };
+    QVector<Candidate> candidates;
+    QHash<int, QSet<QString>> pidApps;
+    for (const ObservedWindow &window : unique) {
+        if (window.pid < 1) {
+            ++result.missingPid;  // an owner is a pid; class alone cannot be one
+            continue;
+        }
+        const WindowAttribution attribution = attributeObservedWindow(window);
+        if (attribution.conflict) {
+            ++result.conflicts;
+            continue;
+        }
+        if (attribution.appId.isEmpty()) {
+            ++result.unknown;
+            continue;
+        }
+        candidates.append(Candidate{window, attribution.appId});
+        pidApps[window.pid].insert(attribution.appId);
+    }
+
+    // A pid that produced two different app verdicts is contradictory
+    // evidence. Drop every window of that pid rather than pick one.
+    QSet<int> contradicted;
+    for (auto it = pidApps.constBegin(); it != pidApps.constEnd(); ++it) {
+        if (it.value().size() > 1)
+            contradicted.insert(it.key());
+    }
+
+    QHash<QString, QSet<int>> appPids;
+    QHash<int, QString> ownerApp;
+    QHash<int, int> refPid;
+    QVector<QPair<int, QString>> ownerRows;
+    QVector<QVariantMap> refMaps;
+    for (const Candidate &candidate : candidates) {
+        const int pid = candidate.window.pid;
+        if (contradicted.contains(pid)) {
+            ++result.conflicts;
+            continue;
+        }
+        QSet<int> &pids = appPids[candidate.appId];
+        if (!pids.contains(pid) && pids.size() >= kObservedMaxPidsPerApp) {
+            ++result.overLimit;
+            continue;
+        }
+        int serial = serials.value(candidate.window.windowId, 0);
+        if (serial < 1) {
+            if (nextSerial >= kObservedMaxSerial) {
+                ++result.overLimit;
+                continue;
+            }
+            serial = nextSerial;
+            ++nextSerial;
+        }
+        pids.insert(pid);
+        refPid.insert(candidate.window.windowId, pid);
+        if (!ownerApp.contains(pid))
+            ownerApp.insert(pid, candidate.appId);
+        QVariantMap ref;
+        ref.insert(QStringLiteral("window_id"), candidate.window.windowId);
+        ref.insert(QStringLiteral("serial"), serial);
+        ref.insert(QStringLiteral("owner"), candidate.appId);
+        refMaps.append(ref);
+    }
+
+    ownerRows.reserve(ownerApp.size());
+    for (auto it = ownerApp.constBegin(); it != ownerApp.constEnd(); ++it)
+        ownerRows.append(qMakePair(it.key(), it.value()));
+    std::sort(ownerRows.begin(), ownerRows.end(),
+              [](const QPair<int, QString> &left, const QPair<int, QString> &right) {
+                  if (left.second != right.second)
+                      return left.second < right.second;
+                  return left.first < right.first;
+              });
+    if (ownerRows.size() > kObservedMaxOwners) {
+        ownerRows.resize(kObservedMaxOwners);
+        ++result.overLimit;
+    }
+    QSet<int> keptPids;
+    for (const QPair<int, QString> &row : ownerRows) {
+        keptPids.insert(row.first);
+        QVariantMap owner;
+        owner.insert(QStringLiteral("pid"), row.first);
+        owner.insert(QStringLiteral("app_id"), row.second);
+        result.owners.append(owner);
+    }
+
+    QSet<QString> apps;
+    for (const QPair<int, QString> &row : ownerRows)
+        apps.insert(row.second);
+    QStringList sortedApps;
+    for (const QString &app : apps)
+        sortedApps.append(app);
+    sortedApps.sort();
+    for (const QString &app : sortedApps) {
+        QVariantList grant;
+        grant.append(QStringLiteral("Canopy"));
+        grant.append(app);
+        result.grants.append(grant);
+    }
+
+    for (const QVariantMap &ref : refMaps) {
+        const int windowId = ref.value(QStringLiteral("window_id")).toInt();
+        if (!keptPids.contains(refPid.value(windowId)))
+            continue;  // owner cap dropped this pid; never publish a bare ref
+        result.windowRefs.append(ref);
+    }
+    // Serializable order for deterministic snapshots and comparisons.
+    std::sort(result.windowRefs.begin(), result.windowRefs.end(),
+              [](const QVariant &left, const QVariant &right) {
+                  return left.toMap().value(QStringLiteral("window_id")).toInt()
+                          < right.toMap().value(QStringLiteral("window_id")).toInt();
+              });
+    result.attributed = result.windowRefs.size();
+    // Only the published windows keep a serial. A window dropped by the owner
+    // cap must not come back later under its old generation.
+    QHash<int, int> publishedSerials;
+    for (const QVariant &ref : result.windowRefs) {
+        const QVariantMap map = ref.toMap();
+        publishedSerials.insert(map.value(QStringLiteral("window_id")).toInt(),
+                                map.value(QStringLiteral("serial")).toInt());
+    }
+    result.serials = publishedSerials;
+    for (auto it = result.serials.constBegin(); it != result.serials.constEnd(); ++it)
+        nextSerial = qMax(nextSerial, it.value() + 1);
+    result.nextSerial = nextSerial;
+    return result;
+}
+
+// Replace the observer's three lists in the otherwise unchanged host snapshot.
+static QVariantMap observedActivationSnapshot(SystemAppLauncher &launcher,
+                                              const QString &backend,
+                                              int sequence,
+                                              const WindowObservation &observation)
+{
+    QVariantMap snapshot = hostActivationSnapshot(launcher, backend, sequence);
+    snapshot.insert(QStringLiteral("owners"), observation.owners);
+    snapshot.insert(QStringLiteral("grants"), observation.grants);
+    snapshot.insert(QStringLiteral("windowRefs"), observation.windowRefs);
+    return snapshot;
+}
+
+#if defined(Q_OS_LINUX)
+namespace canopy_x11 {
+
+// Opaque protocol types. The connection comes from Qt; these pointers are only
+// ever passed back to libxcb, never dereferenced here.
+struct Connection;
+struct Cookie {
+    quint32 sequence;
+};
+struct InternAtomReply {
+    quint8 responseType;
+    quint8 pad0;
+    quint16 sequence;
+    quint32 length;
+    quint32 atom;
+};
+struct GetPropertyReply {
+    quint8 responseType;
+    quint8 format;
+    quint16 sequence;
+    quint32 length;
+    quint32 type;
+    quint32 bytesAfter;
+    quint32 valueLength;
+    quint8 pad[12];
+};
+struct QueryTreeReply {
+    quint8 responseType;
+    quint8 pad0;
+    quint16 sequence;
+    quint32 length;
+    quint32 root;
+    quint32 parent;
+    quint16 childrenLength;
+    quint8 pad1[14];
+};
+
+using InternAtomFn = Cookie (*)(Connection *, quint8, quint16, const char *);
+using InternAtomReplyFn = InternAtomReply *(*)(Connection *, Cookie, void *);
+using GetPropertyFn = Cookie (*)(Connection *, quint8, quint32, quint32,
+                                 quint32, quint32, quint32);
+using GetPropertyReplyFn = GetPropertyReply *(*)(Connection *, Cookie, void *);
+using QueryTreeFn = Cookie (*)(Connection *, quint32);
+using QueryTreeReplyFn = QueryTreeReply *(*)(Connection *, Cookie, void *);
+using FlushFn = int (*)(Connection *);
+
+// xcb_get_property_value[_length] are static inline in the xcb headers, so
+// they are not exported symbols. The reply layout above makes both exact:
+// the value starts immediately after the 32-byte reply header.
+inline int propertyLength(const GetPropertyReply *reply)
+{
+    return reply->format ? int(reply->valueLength) * (reply->format / 8) : 0;
+}
+inline const char *propertyValue(const GetPropertyReply *reply)
+{
+    return reinterpret_cast<const char *>(reply + 1);
+}
+
+}  // namespace canopy_x11
+
+class X11ClientListReader final {
+public:
+    bool attach(QWindow *shellWindow);
+    bool read(QVector<ObservedWindow> &out);
+    QString reason() const { return m_reason; }
+
+private:
+    bool loadSymbols();
+    bool internAtoms();
+    bool resolveRoot(QWindow *shellWindow);
+    quint32 intern(const char *name, bool onlyIfExists);
+    void remember(const QVector<int> &ids);
+
+    QLibrary m_library;
+    canopy_x11::Connection *m_connection = nullptr;
+    canopy_x11::InternAtomFn m_internAtom = nullptr;
+    canopy_x11::InternAtomReplyFn m_internAtomReply = nullptr;
+    canopy_x11::GetPropertyFn m_getProperty = nullptr;
+    canopy_x11::GetPropertyReplyFn m_getPropertyReply = nullptr;
+    canopy_x11::QueryTreeFn m_queryTree = nullptr;
+    canopy_x11::QueryTreeReplyFn m_queryTreeReply = nullptr;
+    canopy_x11::FlushFn m_flush = nullptr;
+    quint32 m_root = 0;
+    quint32 m_clientListAtom = 0;
+    quint32 m_pidAtom = 0;
+    quint32 m_classAtom = 0;
+    QVector<int> m_lastIds;
+    QHash<int, ObservedWindow> m_cache;
+    QString m_reason;
+};
+
+bool X11ClientListReader::loadSymbols()
+{
+    m_library.setFileName(QStringLiteral("xcb"));
+    if (!m_library.load()) {
+        // The qxcb plugin already loaded libxcb; if it cannot be resolved this
+        // is not an X11 shell at all, so refusing is the honest result.
+        m_reason = QStringLiteral("libxcb unavailable");
+        return false;
+    }
+    m_internAtom = reinterpret_cast<canopy_x11::InternAtomFn>(
+                m_library.resolve("xcb_intern_atom"));
+    m_internAtomReply = reinterpret_cast<canopy_x11::InternAtomReplyFn>(
+                m_library.resolve("xcb_intern_atom_reply"));
+    m_getProperty = reinterpret_cast<canopy_x11::GetPropertyFn>(
+                m_library.resolve("xcb_get_property"));
+    m_getPropertyReply = reinterpret_cast<canopy_x11::GetPropertyReplyFn>(
+                m_library.resolve("xcb_get_property_reply"));
+    m_queryTree = reinterpret_cast<canopy_x11::QueryTreeFn>(
+                m_library.resolve("xcb_query_tree"));
+    m_queryTreeReply = reinterpret_cast<canopy_x11::QueryTreeReplyFn>(
+                m_library.resolve("xcb_query_tree_reply"));
+    m_flush = reinterpret_cast<canopy_x11::FlushFn>(
+                m_library.resolve("xcb_flush"));
+    if (!m_internAtom || !m_internAtomReply || !m_getProperty
+            || !m_getPropertyReply || !m_queryTree || !m_queryTreeReply
+            || !m_flush) {
+        m_reason = QStringLiteral("libxcb symbols unavailable");
+        return false;
+    }
+    return true;
+}
+
+quint32 X11ClientListReader::intern(const char *name, bool onlyIfExists)
+{
+    const canopy_x11::Cookie cookie = m_internAtom(
+        m_connection, onlyIfExists ? 1 : 0,
+        quint16(qstrlen(name)), name);
+    auto *reply = m_internAtomReply(m_connection, cookie, nullptr);
+    if (!reply)
+        return 0;
+    const quint32 atom = reply->atom;
+    std::free(reply);
+    return atom;
+}
+
+bool X11ClientListReader::internAtoms()
+{
+    // The client list is never invented: if the WM has not interned
+    // _NET_CLIENT_LIST, this session has no EWMH list and the observer stops.
+    m_clientListAtom = intern("_NET_CLIENT_LIST", true);
+    // _NET_WM_PID and WM_CLASS are client-set properties. Their atoms may not
+    // exist yet in a fresh session, so they are interned (the standard, benign
+    // client action) rather than assumed to be present.
+    m_pidAtom = intern("_NET_WM_PID", false);
+    m_classAtom = intern("WM_CLASS", false);
+    if (m_clientListAtom == 0) {
+        m_reason = QStringLiteral("_NET_CLIENT_LIST absent");
+        return false;
+    }
+    if (m_pidAtom == 0) {
+        m_reason = QStringLiteral("_NET_WM_PID absent");
+        return false;
+    }
+    if (m_classAtom == 0) {
+        m_reason = QStringLiteral("WM_CLASS absent");
+        return false;
+    }
+    return true;
+}
+
+bool X11ClientListReader::resolveRoot(QWindow *shellWindow)
+{
+    if (!shellWindow || shellWindow->winId() == 0) {
+        m_reason = QStringLiteral("no shell window");
+        return false;
+    }
+    const canopy_x11::Cookie cookie = m_queryTree(
+        m_connection, quint32(shellWindow->winId()));
+    auto *reply = m_queryTreeReply(m_connection, cookie, nullptr);
+    if (!reply) {
+        m_reason = QStringLiteral("root window query failed");
+        return false;
+    }
+    m_root = reply->root;
+    std::free(reply);
+    if (m_root == 0) {
+        m_reason = QStringLiteral("root window absent");
+        return false;
+    }
+    return true;
+}
+
+bool X11ClientListReader::attach(QWindow *shellWindow)
+{
+    QGuiApplication *gui = qobject_cast<QGuiApplication *>(
+        QCoreApplication::instance());
+    auto *native = gui
+            ? gui->nativeInterface<QNativeInterface::QX11Application>()
+            : nullptr;
+    if (!native || !native->display()) {
+        m_reason = QStringLiteral("no xcb connection");
+        return false;
+    }
+    m_connection = reinterpret_cast<canopy_x11::Connection *>(native->display());
+    return loadSymbols() && internAtoms() && resolveRoot(shellWindow);
+}
+
+void X11ClientListReader::remember(const QVector<int> &ids)
+{
+    m_lastIds = ids;
+    QHash<int, ObservedWindow> kept;
+    for (int id : ids) {
+        const auto it = m_cache.constFind(id);
+        if (it != m_cache.constEnd())
+            kept.insert(id, it.value());
+    }
+    m_cache = kept;
+}
+
+bool X11ClientListReader::read(QVector<ObservedWindow> &out)
+{
+    out.clear();
+    m_reason.clear();
+    if (!m_connection)
+        return false;
+
+    const canopy_x11::Cookie listCookie = m_getProperty(
+        m_connection, 0, m_root, m_clientListAtom, kX11AtomWindow, 0,
+        kObservedMaxWindows);
+    auto *listReply = m_getPropertyReply(m_connection, listCookie, nullptr);
+    if (!listReply) {
+        m_reason = QStringLiteral("client list read failed");
+        return false;
+    }
+    if (listReply->type == 0 || listReply->format != 32) {
+        std::free(listReply);
+        m_reason = QStringLiteral("_NET_CLIENT_LIST unavailable");
+        return false;
+    }
+    const int count = canopy_x11::propertyLength(listReply) / 4;
+    const bool truncated = listReply->bytesAfter > 0 || count > kObservedMaxWindows;
+    QVector<int> ids;
+    const char *listBytes = canopy_x11::propertyValue(listReply);
+    for (int index = 0; index < count && ids.size() < kObservedMaxWindows;
+         ++index) {
+        quint32 id = 0;
+        std::memcpy(&id, listBytes + index * 4, 4);
+        if (id >= 1 && id <= quint32(kObservedMaxPid))
+            ids.append(int(id));
+    }
+    std::free(listReply);
+
+    const bool listChanged = ids != m_lastIds;
+    QVector<int> need;
+    for (int id : ids) {
+        const auto it = m_cache.constFind(id);
+        if (listChanged || it == m_cache.constEnd() || it->pid < 1
+                || it->wmClass.isEmpty()) {
+            need.append(id);
+        }
+    }
+
+    if (!need.isEmpty()) {
+        QVector<canopy_x11::Cookie> pidCookies;
+        QVector<canopy_x11::Cookie> classCookies;
+        pidCookies.reserve(need.size());
+        classCookies.reserve(need.size());
+        for (int id : need) {
+            pidCookies.append(m_getProperty(m_connection, 0, quint32(id),
+                                            m_pidAtom, kX11AtomCardinal, 0, 1));
+            classCookies.append(m_getProperty(m_connection, 0, quint32(id),
+                                              m_classAtom, kX11AtomString, 0, 32));
+        }
+        m_flush(m_connection);  // one flush: the 2N requests travel together
+
+        for (int index = 0; index < need.size(); ++index) {
+            ObservedWindow window;
+            window.windowId = need.at(index);
+
+            auto *pidReply = m_getPropertyReply(m_connection, pidCookies.at(index),
+                                               nullptr);
+            if (pidReply) {
+                if (pidReply->format == 32
+                        && canopy_x11::propertyLength(pidReply) >= 4) {
+                    quint32 pid = 0;
+                    std::memcpy(&pid, canopy_x11::propertyValue(pidReply), 4);
+                    if (pid >= 1 && pid <= quint32(kObservedMaxPid))
+                        window.pid = int(pid);
+                }
+                std::free(pidReply);
+            }
+
+            auto *classReply = m_getPropertyReply(m_connection,
+                                                 classCookies.at(index), nullptr);
+            if (classReply) {
+                if (classReply->format == 8) {
+                    const int length = canopy_x11::propertyLength(classReply);
+                    if (length > 0) {
+                        window.wmClass = QString::fromUtf8(
+                            canopy_x11::propertyValue(classReply), length);
+                    }
+                }
+                std::free(classReply);
+            }
+            if (window.wmClass.size() > 128)
+                window.wmClass.truncate(128);
+            if (window.pid > 0) {
+                window.executable = QFileInfo(
+                    QStringLiteral("/proc/%1/exe").arg(window.pid))
+                        .symLinkTarget();
+            }
+            m_cache.insert(window.windowId, window);
+        }
+    }
+
+    remember(ids);
+    if (truncated)
+        m_reason = QStringLiteral("_NET_CLIENT_LIST truncated at 64");
+    out.reserve(ids.size());
+    for (int id : ids) {
+        const auto it = m_cache.constFind(id);
+        if (it != m_cache.constEnd())
+            out.append(it.value());
+        else
+            out.append(ObservedWindow{id, 0, QString(), QString()});
+    }
+    return true;
+}
+#endif  // Q_OS_LINUX
+
+// Refreshes the trusted host snapshot from the client list. Exactly one timer,
+// coarse, 2 s; no per-frame read and no read at all when the platform is not
+// xcb. An unchanged observation is not re-applied, so an idle desktop produces
+// no stateChanged signals and no dock repaints.
+class WindowObservationFeed final : public QObject {
+    Q_OBJECT
+public:
+    WindowObservationFeed(WindowActivationState &state,
+                          SystemAppLauncher &launcher, const QString &backend,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_state(state), m_launcher(launcher),
+          m_backend(backend)
+    {
+        m_timer.setInterval(kWindowObserverIntervalMs);
+        m_timer.setTimerType(Qt::CoarseTimer);
+        connect(&m_timer, &QTimer::timeout, this, &WindowObservationFeed::refresh);
+    }
+
+    void start(QWindow *shellWindow)
+    {
+        if (m_backend != QStringLiteral("x11")) {
+            // Wayland has no client-addressable window list; activation needs
+            // the xdg-activation/Activation portal, which this tree does not
+            // have. Refuse in the user's words instead of no-opping.
+            qInfo() << "CANOPY_WINDOW_OBSERVER_REFUSED:"
+                    << windowObserverRefusalReason()
+                    << m_backend;
+            return;
+        }
+#if defined(Q_OS_LINUX)
+        if (!m_reader.attach(shellWindow)) {
+            qWarning() << "CANOPY_WINDOW_OBSERVER_UNAVAILABLE:"
+                       << m_reader.reason();
+            return;
+        }
+        m_sequence = 2;  // 1 is the startup snapshot published by the host
+        refresh();
+        m_timer.start();
+        qInfo() << "CANOPY_WINDOW_OBSERVER_READY: _NET_CLIENT_LIST"
+                << kWindowObserverIntervalMs << "ms";
+#else
+        Q_UNUSED(shellWindow);
+        qWarning() << "CANOPY_WINDOW_OBSERVER_UNAVAILABLE:"
+                   << QStringLiteral("no X11 client list on this build");
+#endif
+    }
+
+private slots:
+    void refresh()
+    {
+#if defined(Q_OS_LINUX)
+        QVector<ObservedWindow> windows;
+        if (!m_reader.read(windows)) {
+            // Hold the last observation: a window does not disappear because
+            // one property read failed, and publishing "nothing is running"
+            // would turn the next click into a second launch. Nothing is
+            // re-applied, and the 2 s cadence bounds how long a closed id can
+            // survive; the raiser's fromWinId fails harmlessly on a dead id.
+            qWarning() << "CANOPY_WINDOW_OBSERVER_READ_FAILED:"
+                       << m_reader.reason();
+            return;
+        }
+        const WindowObservation observation =
+                foldObservedWindows(windows, m_serials, m_nextSerial);
+        if (m_applied && observation.owners == m_lastOwners
+                && observation.windowRefs == m_lastRefs
+                && observation.grants == m_lastGrants) {
+            return;
+        }
+        if (m_sequence >= kObservedMaxSerial) {
+            qWarning() << "CANOPY_WINDOW_OBSERVER_SEQUENCE_EXHAUSTED";
+            return;
+        }
+        const QVariantMap snapshot = observedActivationSnapshot(
+            m_launcher, m_backend, m_sequence, observation);
+        if (!m_state.applySnapshot(snapshot)) {
+            qWarning() << "CANOPY_WINDOW_OBSERVER_SNAPSHOT_REJECTED";
+            return;
+        }
+        ++m_sequence;
+        m_serials = observation.serials;
+        m_nextSerial = observation.nextSerial;
+        m_lastOwners = observation.owners;
+        m_lastRefs = observation.windowRefs;
+        m_lastGrants = observation.grants;
+        m_applied = true;
+        qInfo() << "CANOPY_WINDOW_OBSERVER_APPLIED"
+                << "observed" << observation.observed
+                << "attributed" << observation.attributed
+                << "owners" << observation.owners.size()
+                << "refs" << observation.windowRefs.size();
+#else
+        qWarning() << "CANOPY_WINDOW_OBSERVER_UNAVAILABLE:"
+                   << QStringLiteral("no X11 client list on this build");
+#endif
+    }
+
+private:
+    WindowActivationState &m_state;
+    SystemAppLauncher &m_launcher;
+    QString m_backend;
+    QTimer m_timer;
+#if defined(Q_OS_LINUX)
+    X11ClientListReader m_reader;
+#endif
+    QHash<int, int> m_serials;
+    int m_nextSerial = 1;
+    int m_sequence = 1;
+    bool m_applied = false;
+    QVariantList m_lastOwners;
+    QVariantList m_lastRefs;
+    QVariantList m_lastGrants;
+};
 
 static bool applyActivationJson(WindowActivationState &state,
                                 const QByteArray &json)
@@ -4619,6 +5451,20 @@ int main(int argc, char *argv[]) {
         });
     }
     qInfo() << "CANOPY_CLASSIC_WINDOW_READY";
+    // The observer is the trusted producer the dock's FOCUS decision was
+    // missing: on xcb it publishes _NET_CLIENT_LIST as owners + windowRefs.
+    // An explicit host snapshot file is authoritative; it is never overridden.
+    const bool windowObserverFixture = args.contains(
+        QStringLiteral("--self-test-window-observer-fixture"));
+    if (windowObserverFixture) {
+        // The self-test drives the fold directly; no timer starts.
+    } else if (args.contains(QStringLiteral("--window-activation-snapshot"))) {
+        qInfo() << "CANOPY_WINDOW_OBSERVER_DEFERRED: explicit host snapshot";
+    } else {
+        auto *windowObserver = new WindowObservationFeed(
+            activationState, systemLauncher, activationBackend, &app);
+        windowObserver->start(window);
+    }
     if (ownerIconsMode) {
         // Dark frosted slate dock from the owner's scratch preview:
         // rgba(31,42,51,.64) face and rgba(198,216,228,.20) edge. Applied
@@ -5029,6 +5875,125 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: the dock card keeps every message it owes";
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (windowObserverFixture) {
+        const QString nautilus = QString::fromLatin1("Nautilus\0Nautilus\0", 18);
+        QVector<ObservedWindow> synthetic;
+        synthetic.append(ObservedWindow{7, 4242,
+                                        QStringLiteral("/usr/bin/nemo"), nautilus});
+        synthetic.append(ObservedWindow{8, 5000,
+                                        QStringLiteral("/usr/bin/wrapper"),
+                                        QStringLiteral("thunar")});
+        synthetic.append(ObservedWindow{9, 6000,
+                                        QStringLiteral("/usr/bin/firefox"), nautilus});
+        synthetic.append(ObservedWindow{10, 0, QString(), nautilus});
+        synthetic.append(ObservedWindow{11, 7000,
+                                        QStringLiteral("/usr/bin/evolution"),
+                                        QStringLiteral("Evolution")});
+
+        const WindowAttribution byPid = attributeObservedWindow(synthetic.at(0));
+        const WindowAttribution byClass = attributeObservedWindow(synthetic.at(1));
+        const WindowAttribution disagree = attributeObservedWindow(synthetic.at(2));
+        const WindowAttribution ambiguous = attributeObservedWindow(synthetic.at(4));
+        if (byPid.appId != QStringLiteral("Files")
+                || byPid.via != QStringLiteral("pid")
+                || byClass.appId != QStringLiteral("Files")
+                || byClass.via != QStringLiteral("class")
+                || disagree.conflict || !disagree.appId.isEmpty()
+                || !ambiguous.appId.isEmpty()) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: attribution rule";
+            return 1;
+        }
+
+        const WindowObservation folded = foldObservedWindows(synthetic, {}, 1);
+        const auto serialFor = [](const WindowObservation &observation, int id) {
+            for (const QVariant &value : observation.windowRefs) {
+                const QVariantMap ref = value.toMap();
+                if (ref.value(QStringLiteral("window_id")).toInt() == id)
+                    return ref.value(QStringLiteral("serial")).toInt();
+            }
+            return 0;
+        };
+        if (folded.observed != 5 || folded.owners.size() != 2
+                || folded.windowRefs.size() != 2 || folded.grants.size() != 1
+                || folded.missingPid != 1 || folded.conflicts != 1
+                || serialFor(folded, 7) != 1 || serialFor(folded, 8) != 2) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: fold bounds"
+                        << folded.observed << folded.owners.size()
+                        << folded.windowRefs.size() << folded.grants.size()
+                        << folded.missingPid << folded.conflicts;
+            return 1;
+        }
+
+        // The folded output must satisfy the compiled state component and
+        // make FOCUS reachable for the attributed app.
+        QVariantMap snapshot;
+        snapshot.insert(QStringLiteral("schema"), WindowActivationState::kSchema);
+        snapshot.insert(QStringLiteral("backend"), QStringLiteral("x11"));
+        snapshot.insert(QStringLiteral("negotiation"), QStringLiteral("SUPPORTED"));
+        snapshot.insert(QStringLiteral("sequence"), 1);
+        snapshot.insert(QStringLiteral("launcherEnabled"), true);
+        snapshot.insert(QStringLiteral("installed"),
+                        QVariantList{QStringLiteral("Files")});
+        snapshot.insert(QStringLiteral("owners"), folded.owners);
+        snapshot.insert(QStringLiteral("grants"), folded.grants);
+        snapshot.insert(QStringLiteral("windowRefs"), folded.windowRefs);
+        WindowActivationState fixtureState;
+        if (!fixtureState.applySnapshot(snapshot)
+                || fixtureState.status() != QStringLiteral("READY")
+                || fixtureState.resolveActivation(
+                       QStringLiteral("Files"), QStringLiteral("Canopy"))
+                       != QStringLiteral("FOCUS")
+                || fixtureState.referenceStatus(7, serialFor(folded, 7),
+                                                QStringLiteral("Files"))
+                       != QStringLiteral("LIVE")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: focus not reachable";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: client list fold makes FOCUS reachable";
+
+        // Shrinking list: 8 leaves and returns; its retired serial is never
+        // reissued, so an old reference cannot revive a recycled X id.
+        QVector<ObservedWindow> twoWindows{synthetic.at(0), synthetic.at(1)};
+        const WindowObservation broad = foldObservedWindows(twoWindows, {}, 1);
+        const WindowObservation shrunk = foldObservedWindows(
+            QVector<ObservedWindow>{synthetic.at(0)},
+            broad.serials, broad.nextSerial);
+        const WindowObservation regrown = foldObservedWindows(
+            QVector<ObservedWindow>{synthetic.at(1)},
+            shrunk.serials, shrunk.nextSerial);
+        if (serialFor(shrunk, 8) != 0
+                || serialFor(regrown, 8) <= serialFor(broad, 8)) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: serial reuse";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: shrink/regrow mints a new generation";
+
+        // Negative control: an empty list must NOT reach FOCUS. If it did,
+        // this test would pass for a reader that invents windows.
+        const WindowObservation none = foldObservedWindows({}, {}, 1);
+        QVariantMap emptySnapshot = snapshot;
+        emptySnapshot.insert(QStringLiteral("sequence"), 2);
+        emptySnapshot.insert(QStringLiteral("owners"), none.owners);
+        emptySnapshot.insert(QStringLiteral("grants"), none.grants);
+        emptySnapshot.insert(QStringLiteral("windowRefs"), none.windowRefs);
+        if (!fixtureState.applySnapshot(emptySnapshot)
+                || fixtureState.resolveActivation(
+                       QStringLiteral("Files"), QStringLiteral("Canopy"))
+                       != QStringLiteral("LAUNCH")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: negative control";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: empty client list cannot reach FOCUS";
+
+        if (windowObserverRefusalReason()
+                != QStringLiteral("activation unsupported on this platform")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: refusal sentence";
+            return 1;
+        }
+        qInfo() << "WINDOW_OBSERVER_SELF_TEST_PASS"
+                << "attribution=ok focus=reachable shrink=ok negative=ok";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     const bool activationFixture = args.contains(

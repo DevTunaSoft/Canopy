@@ -1,0 +1,420 @@
+"""Behaviour and source contracts for the Classic shell's window observer.
+
+What this proves
+----------------
+The dock's FOCUS decision needs a running app with a real pid and a live
+window id. ``#1099`` implemented the raise and named the missing producer:
+the host published ``owners: []`` and no ``windowRefs``. This module tests the
+producer: the EWMH client-list reader specified by
+``canopy_features/windows/x11_client_list.py`` and mirrored in
+``prototype/classic/main.cpp``.
+
+PROVEN, synthetically:
+
+* a client list folds into the exact three host lists the compiled
+  ``WindowActivationState`` parses (``owners``, ``grants``, ``windowRefs``);
+* PID is primary and WM_CLASS is the fallback, and a disagreement between
+  them leaves the window unattributed instead of guessing;
+* a window without ``_NET_WM_PID`` cannot produce an owner and is dropped;
+* a list that shrinks drops the retired reference, and a window that returns
+  gets a new serial, so a recycled X id can never revive an old reference;
+* an empty list cannot reach FOCUS (the negative control);
+* Wayland is refused with the exact sentence, never a silent no-op;
+* the compiled source reads ``_NET_CLIENT_LIST`` / ``_NET_WM_PID`` /
+  ``WM_CLASS`` through Qt's own xcb connection with no helper process, and
+  refreshes on a 2 s coarse timer, not per frame.
+
+NOT PROVEN
+----------
+* NOT_RUN: no Qt build and no X server exist on the machine that ran these
+  tests. The compiled self-test (``--self-test-window-observer-fixture``)
+  exercises the fold but was not executed here, and no real window was ever
+  observed or raised.
+* SYNTHETIC: every client list below is constructed in Python. No latency,
+  X round-trip count or window-manager behaviour is measured here.
+"""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+from canopy_features.windows import x11_client_list as observer
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = ROOT / "prototype" / "classic" / "main.cpp"
+
+
+def _exe(path):
+    return path
+
+
+def _lookup(mapping):
+    def resolve(pid):
+        return mapping.get(pid)
+    return resolve
+
+
+def _files_window(window_id=7, pid=4242, wm_class="Nautilus"):
+    return observer.ClientWindow(window_id, pid, wm_class)
+
+
+def _block(text: str, start: int) -> str:
+    open_at = text.index("{", start)
+    depth = 0
+    for index in range(open_at, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_at:index + 1]
+    raise AssertionError("unbalanced block")
+
+
+def _function(text: str, signature: str) -> str:
+    return _block(text, text.index(signature))
+
+
+class WmClassParsingTests(unittest.TestCase):
+    def test_two_nul_separated_strings_use_the_class_half(self):
+        self.assertEqual(observer.normalize_wm_class("Navigator\0Firefox\0"),
+                         "firefox")
+
+    def test_instance_is_used_only_when_class_is_empty(self):
+        self.assertEqual(observer.normalize_wm_class("Nautilus\0\0"), "nautilus")
+        self.assertEqual(observer.normalize_wm_class(b"Konsole"), "konsole")
+
+    def test_control_characters_are_sanitized_and_bounded(self):
+        self.assertEqual(observer.normalize_wm_class("Evil\x01Class\x7f"),
+                         "evil class")
+        self.assertEqual(len(observer.normalize_wm_class("X" * 400)), 128)
+
+    def test_non_text_class_is_empty_never_guessed(self):
+        for bad in (None, 1, [], {}, b""):
+            with self.subTest(bad=repr(bad)):
+                self.assertEqual(observer.normalize_wm_class(bad), "")
+
+    def test_executable_basename_strips_path_and_deleted_suffix(self):
+        self.assertEqual(observer.executable_basename("/usr/bin/nemo"), "nemo")
+        self.assertEqual(
+            observer.executable_basename("/app/bin/firefox (deleted)"), "firefox")
+        self.assertEqual(observer.executable_basename("/usr/bin/"), "")
+        self.assertEqual(observer.executable_basename(None), "")
+
+
+class ClientWindowValidationTests(unittest.TestCase):
+    def test_window_id_and_pid_bounds_are_strict(self):
+        for bad in (0, -1, 2 ** 32):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                observer.ClientWindow(bad, 10)
+        for bad in (-1, 2 ** 31):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                observer.ClientWindow(7, bad)
+
+    def test_bool_is_not_an_integer_identifier(self):
+        with self.assertRaises(ValueError):
+            observer.ClientWindow(True, 10)
+        with self.assertRaises(TypeError):
+            observer.ClientWindow(7, 10, wm_class=b"Nautilus")
+
+
+class AttributionTests(unittest.TestCase):
+    def test_pid_is_primary_even_when_class_also_matches(self):
+        result = observer.attribute(_files_window(), "/usr/bin/nemo")
+        self.assertEqual((result.app_id, result.via), ("Files", "pid"))
+
+    def test_class_fallback_when_executable_is_unrecognized(self):
+        # Wrappers and sandboxes have unhelpful /proc/<pid>/exe basenames.
+        result = observer.attribute(_files_window(wm_class="thunar"),
+                                    "/usr/bin/bwrap")
+        self.assertEqual((result.app_id, result.via), ("Files", "class"))
+
+    def test_pid_wins_when_class_is_unrecognized(self):
+        result = observer.attribute(_files_window(wm_class="SomeToolkit"),
+                                    "/usr/bin/firefox")
+        self.assertEqual((result.app_id, result.via), ("Browser", "pid"))
+
+    def test_disagreement_is_unattributed(self):
+        # pid says Browser, class says Files. Neither wins.
+        self.assertIsNone(observer.attribute(_files_window(), "/usr/bin/firefox"))
+
+    def test_ambiguous_token_is_never_attributed(self):
+        # evolution is both Mail and Calendar in the approved table.
+        self.assertEqual(observer.app_for_executable("/usr/bin/evolution"), "")
+        self.assertEqual(observer.app_for_class("Evolution"), "")
+        self.assertIsNone(
+            observer.attribute(observer.ClientWindow(9, 6000, "Evolution"),
+                               "/usr/bin/evolution"))
+
+    def test_unapproved_application_is_never_a_focus_target(self):
+        self.assertIsNone(
+            observer.attribute(observer.ClientWindow(9, 6000, "Slack"),
+                               "/usr/bin/slack"))
+
+    def test_missing_pid_cannot_be_attributed_by_class_alone(self):
+        # The fold drops it: an owner row is a pid, and borrowing one would
+        # claim an app is running when the shell does not know that.
+        obs = observer.build_observation([observer.ClientWindow(10, 0, "Nautilus")])
+        self.assertEqual(obs.owners, ())
+        self.assertEqual(obs.refs, ())
+        self.assertEqual(obs.missing_pid, 1)
+        self.assertFalse(observer.focus_reachable(obs, "Files"))
+
+
+class FoldTests(unittest.TestCase):
+    def test_synthetic_client_list_folds_to_the_exact_host_shape(self):
+        windows = [
+            _files_window(8, 5000, "thunar"),
+            _files_window(7, 4242, "Nautilus"),
+            observer.ClientWindow(9, 6000, "Nautilus"),      # conflict
+            observer.ClientWindow(10, 0, "Nautilus"),        # no pid
+        ]
+        obs = observer.build_observation(
+            windows, executable_for_pid=_lookup({
+                4242: "/usr/bin/nemo", 5000: "/usr/bin/bwrap",
+                6000: "/usr/bin/firefox"}))
+        fields = observer.snapshot_fields(obs)
+        self.assertEqual(fields["owners"],
+                         [{"pid": 4242, "app_id": "Files"},
+                          {"pid": 5000, "app_id": "Files"}])
+        self.assertEqual(fields["grants"], [["Canopy", "Files"]])
+        self.assertEqual(fields["windowRefs"],
+                         [{"window_id": 7, "serial": 1, "owner": "Files"},
+                          {"window_id": 8, "serial": 2, "owner": "Files"}])
+        self.assertEqual((obs.observed, obs.attributed, obs.missing_pid,
+                          obs.conflicts), (4, 2, 1, 1))
+
+    def test_owners_are_one_row_per_pid_while_refs_keep_both_windows(self):
+        # Two windows of one pid: the compiled parser refuses duplicate pids.
+        obs = observer.build_observation(
+            [_files_window(7, 4242), _files_window(8, 4242)],
+            executable_for_pid=_lookup({4242: "/usr/bin/nemo"}))
+        self.assertEqual(len(obs.owners), 1)
+        self.assertEqual(len(obs.refs), 2)
+        self.assertEqual(observer.addressable_window(obs, "Files"), 7)
+
+    def test_snapshot_fields_are_deterministic_and_ordered(self):
+        windows = [_files_window(9, 5000), _files_window(7, 4242)]
+        first = observer.snapshot_fields(observer.build_observation(
+            windows, executable_for_pid=_lookup({
+                4242: "/usr/bin/nemo", 5000: "/usr/bin/nemo"})))
+        second = observer.snapshot_fields(observer.build_observation(
+            list(reversed(windows)), executable_for_pid=_lookup({
+                4242: "/usr/bin/nemo", 5000: "/usr/bin/nemo"})))
+        self.assertEqual(first, second)
+        self.assertEqual([ref["window_id"] for ref in first["windowRefs"]],
+                         [7, 9])
+
+    def test_duplicate_window_ids_are_counted_once(self):
+        obs = observer.build_observation(
+            [_files_window(7, 4242), _files_window(7, 4242)],
+            executable_for_pid=_lookup({4242: "/usr/bin/nemo"}))
+        self.assertEqual(len(obs.refs), 1)
+        self.assertEqual(obs.duplicates, 1)
+
+    def test_unpublishable_high_window_id_is_dropped(self):
+        obs = observer.build_observation(
+            [observer.ClientWindow(2 ** 31, 4242, "Nautilus")],
+            executable_for_pid=_lookup({4242: "/usr/bin/nemo"}))
+        self.assertEqual(obs.refs, ())
+        self.assertEqual(obs.unpublishable, 1)
+
+    def test_ninth_pid_for_one_app_is_refused(self):
+        windows = [observer.ClientWindow(100 + index, 4000 + index, "Nautilus")
+                   for index in range(9)]
+        obs = observer.build_observation(
+            windows, executable_for_pid=_lookup(
+                {4000 + index: "/usr/bin/nemo" for index in range(9)}))
+        self.assertEqual(len(obs.owners), observer.MAX_PIDS_PER_APP)
+        self.assertEqual(obs.over_limit, 1)
+
+    def test_window_list_shrinks_and_drops_the_retired_reference(self):
+        first = observer.build_observation(
+            [_files_window(7, 4242), _files_window(8, 5000)],
+            executable_for_pid=_lookup({
+                4242: "/usr/bin/nemo", 5000: "/usr/bin/nemo"}))
+        second = observer.build_observation(
+            [_files_window(7, 4242)], executable_for_pid=_lookup(
+                {4242: "/usr/bin/nemo"}), previous=first)
+        self.assertEqual([ref.window_id for ref in second.refs], [7])
+        self.assertEqual(second.refs[0].serial, first.refs[0].serial)
+        self.assertEqual(second.next_serial, first.next_serial)
+
+    def test_regrown_window_never_reuses_its_retired_serial(self):
+        first = observer.build_observation(
+            [_files_window(7, 4242), _files_window(8, 5000)],
+            executable_for_pid=_lookup({
+                4242: "/usr/bin/nemo", 5000: "/usr/bin/nemo"}))
+        shrunk = observer.build_observation(
+            [_files_window(7, 4242)], executable_for_pid=_lookup(
+                {4242: "/usr/bin/nemo"}), previous=first)
+        regrown = observer.build_observation(
+            [_files_window(8, 5000)], executable_for_pid=_lookup(
+                {5000: "/usr/bin/nemo"}), previous=shrunk)
+        old = next(ref.serial for ref in first.refs if ref.window_id == 8)
+        new = regrown.refs[0].serial
+        self.assertGreater(new, old)
+        self.assertEqual(regrown.refs[0].serial, shrunk.next_serial)
+        self.assertEqual(regrown.next_serial, shrunk.next_serial + 1)
+
+
+class ReachabilityTests(unittest.TestCase):
+    def test_focus_reachable_for_an_attributed_running_app(self):
+        obs = observer.build_observation(
+            [_files_window()], executable_for_pid=_lookup(
+                {4242: "/usr/bin/nemo"}))
+        self.assertTrue(observer.focus_reachable(obs, "Files"))
+        self.assertEqual(observer.addressable_window(obs, "Files"), 7)
+
+    def test_negative_control_empty_list_cannot_reach_focus(self):
+        obs = observer.build_observation([], executable_for_pid=_lookup({}))
+        self.assertTrue(obs.ok)
+        self.assertEqual(obs.owners, ())
+        self.assertEqual(obs.grants, ())
+        self.assertEqual(obs.refs, ())
+        self.assertFalse(observer.focus_reachable(obs, "Files"))
+        self.assertEqual(observer.addressable_window(obs, "Files"), 0)
+
+    def test_focus_not_reachable_when_the_launcher_is_disabled(self):
+        obs = observer.build_observation(
+            [_files_window()], executable_for_pid=_lookup(
+                {4242: "/usr/bin/nemo"}))
+        self.assertFalse(observer.focus_reachable(
+            obs, "Files", launcher_enabled=False))
+
+    def test_no_grant_means_no_focus_even_with_a_live_window(self):
+        obs = observer.build_observation(
+            [_files_window()], executable_for_pid=_lookup(
+                {4242: "/usr/bin/nemo"}))
+        without_grant = observer.Observation(
+            obs.status, obs.reason, obs.owners, obs.refs, (), obs.next_serial)
+        self.assertFalse(observer.focus_reachable(without_grant, "Files"))
+        self.assertEqual(observer.addressable_window(without_grant, "Files"), 7)
+
+
+class PlatformRefusalTests(unittest.TestCase):
+    def test_wayland_refuses_with_the_exact_sentence(self):
+        obs = observer.build_observation([_files_window()], backend="wayland")
+        self.assertEqual(obs.status, observer.STATUS_UNSUPPORTED)
+        self.assertEqual(obs.reason, "activation unsupported on this platform")
+        self.assertEqual(obs.owners, ())
+        self.assertEqual(obs.refs, ())
+        self.assertFalse(observer.focus_reachable(obs, "Files"))
+
+    def test_headless_and_unknown_backends_refuse(self):
+        for backend in ("headless", "unknown", ""):
+            with self.subTest(backend=backend):
+                obs = observer.build_observation([], backend=backend)
+                self.assertEqual(obs.status, observer.STATUS_UNSUPPORTED)
+                self.assertEqual(obs.reason, observer.HEADLESS_REASON)
+                self.assertFalse(obs.ok)
+
+    def test_backend_must_be_a_string(self):
+        for bad in (None, 1, True, []):
+            with self.subTest(bad=repr(bad)), self.assertRaises(TypeError):
+                observer.build_observation([], backend=bad)
+
+
+class CompiledSourceContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = MAIN.read_text(encoding="utf-8")
+
+    def test_reads_the_ewmh_client_list_and_both_attributes(self):
+        for marker in ("_NET_CLIENT_LIST", "_NET_WM_PID", "WM_CLASS"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.cpp)
+        for symbol in ("xcb_get_property", "xcb_intern_atom", "xcb_query_tree"):
+            with self.subTest(symbol=symbol):
+                self.assertIn('resolve("%s")' % symbol, self.cpp)
+
+    def test_uses_qts_own_connection_not_a_second_or_a_helper(self):
+        self.assertIn("QNativeInterface::QX11Application", self.cpp)
+        self.assertIn("native->display()", self.cpp)
+        # No spawned process, no external window tool, no shell.
+        for forbidden in ("QProcess::", "popen(", "system(", "xdotool ",
+                          "wmctrl "):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.cpp)
+        self.assertNotIn("xcb_connect(", self.cpp)
+
+    def test_attribution_rule_matches_the_python_spec(self):
+        body = _function(self.cpp, "static WindowAttribution attributeObservedWindow")
+        pid = body.index("appForExecutable")
+        klass = body.index("appForWindowClass")
+        conflict = body.index("pidApp != classApp")
+        self.assertLess(pid, klass)
+        self.assertIn("return WindowAttribution{QString(), QString(), true};",
+                      body[conflict - 40:conflict + 120])
+        # A pid is required before attribution is even attempted.
+        fold = _function(self.cpp, "static WindowObservation foldObservedWindows")
+        self.assertLess(fold.index("if (window.pid < 1)"),
+                        fold.index("attributeObservedWindow(window)"))
+
+    def test_snapshot_shape_is_exactly_the_three_host_lists(self):
+        body = _function(self.cpp, "static QVariantMap observedActivationSnapshot")
+        for key in ("owners", "grants", "windowRefs"):
+            with self.subTest(key=key):
+                self.assertIn('snapshot.insert(QStringLiteral("%s")' % key, body)
+        self.assertNotIn('"focus"', body)
+
+    def test_wayland_refusal_precedes_every_xcb_read(self):
+        body = _function(self.cpp, "void start(QWindow *shellWindow)")
+        guard = body.index('m_backend != QStringLiteral("x11")')
+        attach = body.index("m_reader.attach")
+        self.assertLess(guard, attach)
+        self.assertIn("windowObserverRefusalReason()", body)
+        reason = _function(self.cpp, "static QString windowObserverRefusalReason")
+        self.assertIn('QStringLiteral("activation unsupported on this platform")',
+                      reason)
+
+    def test_bounds_and_cadence_match_the_python_spec(self):
+        def constant(name):
+            match = re.search(r"%s = (\d+);" % name, self.cpp)
+            self.assertIsNotNone(match, name)
+            return int(match.group(1))
+
+        self.assertEqual(constant("kObservedMaxWindows"),
+                         observer.MAX_OBSERVED_WINDOWS)
+        self.assertEqual(constant("kObservedMaxOwners"), observer.MAX_OWNERS)
+        self.assertEqual(constant("kObservedMaxPidsPerApp"),
+                         observer.MAX_PIDS_PER_APP)
+        self.assertEqual(constant("kWindowObserverIntervalMs"), 2000)
+        self.assertIn("Qt::CoarseTimer", self.cpp)
+        # Two seconds, not a per-frame read: no 16 ms refresh anywhere.
+        self.assertNotIn("kWindowObserverIntervalMs = 16", self.cpp)
+
+    def test_executable_table_matches_the_python_spec(self):
+        table = _block(self.cpp, self.cpp.index("kExecutableTokens[]"))
+        for token in ("nemo", "nautilus", "thunar", "firefox", "evolution",
+                      "gnome-control-center"):
+            with self.subTest(token=token):
+                self.assertIn('{"%s", ' % token, table)
+        # evolution is listed twice (Mail and Calendar) so it stays ambiguous.
+        self.assertEqual(table.count('{"evolution", '), 2)
+
+    def test_observer_is_started_only_for_a_non_override_run(self):
+        self.assertIn("--self-test-window-observer-fixture", self.cpp)
+        self.assertIn("CANOPY_WINDOW_OBSERVER_DEFERRED", self.cpp)
+        self.assertIn("windowObserver->start(window);", self.cpp)
+        # The explicit host snapshot file must win over the observer.
+        defer = self.cpp.index("CANOPY_WINDOW_OBSERVER_DEFERRED")
+        start = self.cpp.index("windowObserver->start(window);")
+        self.assertLess(defer, start)
+
+    def test_compiled_fixture_covers_fold_shrink_and_negative_control(self):
+        for marker in (
+                "WINDOW_OBSERVER_FIXTURE_FAIL: attribution rule",
+                "WINDOW_OBSERVER_FIXTURE_FAIL: serial reuse",
+                "WINDOW_OBSERVER_FIXTURE_FAIL: negative control",
+                "SELF_TEST_PASS: client list fold makes FOCUS reachable",
+                "SELF_TEST_PASS: empty client list cannot reach FOCUS",
+                "WINDOW_OBSERVER_SELF_TEST_PASS"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.cpp)
+
+
+if __name__ == "__main__":
+    unittest.main()

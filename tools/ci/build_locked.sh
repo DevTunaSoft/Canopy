@@ -353,15 +353,24 @@ load_record() {
         esac
     done <"$LOCK_PATH"
     if [ -z "$REC_PID" ]; then
-        # Legacy tag written by older callers: "<name> <pid> <iso>".
-        local first
-        first=$(head -n 1 "$LOCK_PATH" 2>/dev/null || true)
+        # Legacy tag written by older callers: "<name> <pid> <iso>". The first
+        # line and the numeric field are taken with builtins: `head` and `awk`
+        # are two process spawns per read on a host where a spawn costs ~1s.
+        local first="" field
+        { IFS= read -r first; } <"$LOCK_PATH" 2>/dev/null || true
         case "$first" in
             *pid=*) : ;;
             *)
-                REC_PID=$(printf '%s\n' "$first" \
-                    | awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+$/) { print $i; exit } }')
-                [ -n "$REC_PID" ] && REC_LEGACY=1
+                local n=0
+                for field in $first; do
+                    n=$(( n + 1 ))
+                    # Field 1 is the tag name, never the pid.
+                    [ "$n" -gt 1 ] || continue
+                    case "$field" in
+                        ''|*[!0-9]*) : ;;
+                        *) REC_PID=$field; REC_LEGACY=1; break ;;
+                    esac
+                done
                 ;;
         esac
     fi
@@ -594,13 +603,15 @@ print_status() {
 
 # Remove the lock only if its contents did not change between the staleness
 # decision and the removal, so a fresh holder that won the race is not deleted.
+# Both samples are read with one bash builtin each: a `cksum` spawn per sample
+# costs about a second on a loaded host, and the comparison only needs bytes.
 remove_if_unchanged() {
-    local before after
-    # One fingerprint per sample (two forks per attempt, not four): the token
-    # line is what must not change under us. A missing/unreadable file fails.
-    before=$(cksum <"$LOCK_PATH" 2>/dev/null) || return 1
+    local before="" after=""
+    [ -r "$LOCK_PATH" ] || return 1
+    IFS= read -r -d '' before <"$LOCK_PATH" 2>/dev/null || true
     sleep 0.05 2>/dev/null || sleep 1
-    after=$(cksum <"$LOCK_PATH" 2>/dev/null) || return 1
+    [ -r "$LOCK_PATH" ] || return 1
+    IFS= read -r -d '' after <"$LOCK_PATH" 2>/dev/null || true
     [ "$before" = "$after" ] || return 1
     rm -f -- "$LOCK_PATH" 2>/dev/null
 }
@@ -624,6 +635,9 @@ build_record() {
 # so the record and the lock appear together or not at all.
 TMP_LOCK_FILE=""
 try_create_lock() {
+    # While the lock exists, link(2) is guaranteed to fail; checking first
+    # keeps each waiting poll from paying for two process spawns.
+    [ -e "$LOCK_PATH" ] && return 1
     local tmp="$LOCK_PATH.tmp.$$.$RANDOM"
     TMP_LOCK_FILE=$tmp
     if ! build_record >"$tmp" 2>/dev/null; then
@@ -661,8 +675,12 @@ release_lock() {
     LOCK_ACQUIRED=0
     [ -n "${TOKEN:-}" ] || return 0
     [ -e "$LOCK_PATH" ] || return 0
-    local held
-    held=$(grep -m1 '^token=' "$LOCK_PATH" 2>/dev/null || true)
+    local line held=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            token=*) held=$line; break ;;
+        esac
+    done <"$LOCK_PATH" 2>/dev/null
     if [ "$held" = "token=$TOKEN" ]; then
         rm -f -- "$LOCK_PATH" 2>/dev/null
     fi
@@ -746,7 +764,12 @@ trap 'on_signal INT 130' INT
 trap 'on_signal TERM 143' TERM
 trap 'on_signal HUP 129' HUP
 
-mkdir -p -- "$(dirname -- "$LOCK_PATH")" 2>/dev/null \
+# The directory is usually the caller's own scratch dir and already exists, so
+# test it with a builtin first: `dirname` plus `mkdir` are two spawns per call.
+LOCK_DIR=${LOCK_PATH%/*}
+[ "$LOCK_DIR" = "$LOCK_PATH" ] && LOCK_DIR="."
+[ -d "$LOCK_DIR" ] \
+    || mkdir -p -- "$LOCK_DIR" 2>/dev/null \
     || die "cannot create lock directory for $LOCK_PATH"
 
 DEADLINE=$(( NOW + WAIT_SECS ))

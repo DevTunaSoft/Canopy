@@ -325,7 +325,10 @@ class UnavailableReportingTests(unittest.TestCase):
         self.assertIn('Accessible.role: Accessible.AlertMessage', card)
         self.assertIn("Accessible.ignored: !card.opened", card)
         disclosure = class_body(MAIN, "class DockDisclosure final : public QObject")
-        self.assertIn("QTimer::singleShot(9000", disclosure)
+        # Bounded, and the bound is still nine seconds: one message is owed one
+        # dwell, and the timer is the card's own.
+        self.assertIn("kDefaultDwellMs = 9000", disclosure)
+        self.assertIn("QTimer::singleShot(m_dwellMs, card", disclosure)
         self.assertIn("never covers the dock", MAIN)
 
     def test_terminal_is_wired_to_its_own_bridge(self):

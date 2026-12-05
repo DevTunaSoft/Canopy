@@ -60,6 +60,61 @@ class UntrustedIdTests(unittest.TestCase):
             intent.reason = "tampered"
 
 
+class BrowserTileIntentTests(unittest.TestCase):
+    """The Browser tile's decision, in each state a host can report.
+
+    The guest click test reported ``CANOPY_BROWSER_DOCK_INTENT_REFUSED REJECT``
+    for Browser and nothing else. That line cannot tell "this machine has no
+    browser" from "the policy declines Browser", because both reduce to REJECT
+    here. The reason field is what separates them, and it is the host's job to
+    say the machine fact on the card. These tests pin the decision, not the
+    wording; ``test_c100_dock_activation_actions`` pins the wording.
+    """
+
+    def test_a_present_browser_launches(self):
+        mapper = DockClickMapper(installed=("Browser",))
+        intent = mapper.resolve("Browser")
+        self.assertEqual(intent.kind, IntentKind.LAUNCH)
+        self.assertEqual(intent.reason, "installed")
+        self.assertTrue(intent.actionable)
+
+    def test_an_absent_browser_is_rejected_for_the_missing_target(self):
+        mapper = DockClickMapper(installed=("Files", "Terminal"))
+        intent = mapper.resolve("Browser")
+        self.assertEqual(intent.kind, IntentKind.REJECT)
+        # The reason names the missing target, not a policy position: a host
+        # that sees this must answer "not installed", never "not allowed".
+        self.assertEqual(intent.reason, "missing-target")
+        self.assertNotEqual(intent.reason, "launcher-disabled")
+
+    def test_a_running_browser_with_the_launcher_off_is_ignored(self):
+        mapper = DockClickMapper(installed=("Browser",), running=("Browser",),
+                                 launcher_enabled=False)
+        intent = mapper.resolve("Browser")
+        self.assertEqual(intent.kind, IntentKind.IGNORE)
+        self.assertEqual(intent.reason, "launcher-disabled")
+        self.assertFalse(intent.actionable)
+
+    def test_a_running_browser_focuses(self):
+        mapper = DockClickMapper(installed=("Browser",), running=("Browser",))
+        intent = mapper.resolve("Browser")
+        self.assertEqual(intent.kind, IntentKind.FOCUS)
+        self.assertEqual(intent.reason, "running")
+
+    def test_absence_and_policy_are_not_distinguishable_by_intent_alone(self):
+        # The finding, pinned. A missing program and a disabled launcher both
+        # come back as REJECT/missing-target, so an intent log line on its own
+        # cannot say what the person should do. The host has to ask the
+        # launcher whether the program exists before it writes the card.
+        absent = DockClickMapper(installed=("Files",)).resolve("Browser")
+        declined = DockClickMapper(installed=("Browser",),
+                                   launcher_enabled=False).resolve("Browser")
+        self.assertEqual(absent.kind, IntentKind.REJECT)
+        self.assertEqual(declined.kind, IntentKind.REJECT)
+        self.assertEqual(absent.reason, "missing-target")
+        self.assertEqual(declined.reason, absent.reason)
+
+
 class MissingTargetTests(unittest.TestCase):
     def test_approved_but_not_installed_is_rejected(self):
         mapper = DockClickMapper(installed=("Files",))

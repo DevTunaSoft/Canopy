@@ -32,6 +32,9 @@ MERGED_SHA256 = {
         "a1b67e2865142b009f760a1243f3d4d1306f10a3d98fa5fa255e0a981ef6010f",
     "canopy_features/quick_controls/native_display_contract.py":
         "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
+    # Pin refreshed by tools/qa/pin_refresh.py: Browser dock tile: the adapter
+    # now probes canLaunch before claiming an intent rejection and the Browser
+    # allowlist names the Ubuntu snap ids.
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -104,7 +107,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9",
+        "0ca06808dc605f38a15b2514b0e500c860450e37d075633f6a467abf96415f53",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -16,9 +16,13 @@
 //! `truncated` each have a defined wire value and a non-empty reason token.
 //! Unknown values are JSON `null`; this crate never emits an empty string.
 //!
-//! The crate performs no writes, spawns no process, opens no socket and reads
-//! no clock. `probe` takes its paths and environment explicitly, so tests and
-//! `--self-test` run against a fixture tree with no real `/sys` or `/proc`.
+//! The crate performs no writes and opens no socket. It does not read a clock
+//! to decide a fact; the only clock it consults is the mixer deadline.
+//! [`volume::MixerClient`] is the one place that starts a child: at most one
+//! `wpctl` fork (two `pactl` forks on a host without `wpctl`) per refresh, with
+//! a hard deadline, a captured-output cap, and a cached absence. Every other
+//! read goes through [`read::read_bounded`], so `probe` and `--self-test` run
+//! against a fixture tree with no real `/sys` or `/proc`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -30,12 +34,14 @@ pub mod read;
 mod selftest;
 mod serialize;
 pub mod snapshot;
+pub mod volume;
 
 pub use model::{
     AudioStatus, HostStatus, NetworkStatus, PowerState, PowerStatus, Reason, SessionStatus,
     SessionType, Signal, State, DOMAINS, SCHEMA,
 };
 pub use read::{list_bounded, read_bounded, read_bounded_from, ListError, ReadError};
+pub use volume::{MixerClient, VolumeReading, VolumeState};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

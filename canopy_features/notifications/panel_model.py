@@ -101,6 +101,7 @@ from typing import Protocol
 __all__ = [
     "IDENTITY_DOMAIN",
     "MAX_APP_CHARS",
+    "MAX_ARRIVAL",
     "MAX_BODY_CHARS",
     "MAX_HORIZON_CHARS",
     "MAX_ID_BYTES",
@@ -142,6 +143,10 @@ MAX_APP_CHARS = 64
 MAX_SUMMARY_CHARS = 120
 MAX_BODY_CHARS = 280
 MAX_TOPIC_CHARS = 64
+
+# An arrival time is an epoch second from the transport. The bound is the
+# 2100-01-01 UTC ceiling the QML date formatter can still represent.
+MAX_ARRIVAL = 4_102_444_800
 
 # A prune horizon is either this maximum sequence or one timestamp.
 MAX_SEQUENCE = 2**63 - 1
@@ -229,13 +234,14 @@ class PanelRow:
     summary: str
     body: str
     topic: str
+    arrival: object
     dismiss_available: bool
     reason: str
 
     def as_dict(self):
         return {"identity": self.identity, "app": self.app,
                 "summary": self.summary, "body": self.body,
-                "topic": self.topic,
+                "topic": self.topic, "arrival": self.arrival,
                 "dismiss_available": self.dismiss_available,
                 "reason": self.reason}
 
@@ -263,6 +269,7 @@ class _Candidate:
     summary: str
     body: str
     topic: str
+    arrival: object
     reason: str
 
 
@@ -370,6 +377,13 @@ def _clean_text(value, limit):
     return "".join(kept)[:limit]
 
 
+def _arrival(value):
+    """Return a valid epoch-second arrival or ``None``; never raise."""
+    if type(value) is int and 0 <= value <= MAX_ARRIVAL:
+        return value
+    return None
+
+
 def _snapshot_rows(snapshot):
     """Extract the row sequence from the accepted snapshot shapes.
 
@@ -472,13 +486,21 @@ class NotificationPanelModel:
             if identity is None:
                 reason = (REASON_IDENTITY_UNAVAILABLE if structured
                           else REASON_MALFORMED_ROW)
+            app = _safe_field(row, "app")
+            if type(app) is not str:
+                # The host-event projection historically carried its display
+                # sender in ``source``. A notification record carries it in
+                # ``app``; only fall back when ``app`` is absent, never when a
+                # sender legitimately sent an empty name.
+                app = _safe_field(row, "source")
             candidates.append(_Candidate(
                 identity=identity,
-                app=_clean_text(_safe_field(row, "source"), MAX_APP_CHARS),
+                app=_clean_text(app, MAX_APP_CHARS),
                 summary=_clean_text(_safe_field(row, "title"),
                                     MAX_SUMMARY_CHARS),
                 body=_clean_text(_safe_field(row, "body"), MAX_BODY_CHARS),
                 topic=_clean_text(_safe_field(row, "topic"), MAX_TOPIC_CHARS),
+                arrival=_arrival(_safe_field(row, "arrival")),
                 reason=reason))
 
         probe = self._probe()
@@ -512,6 +534,7 @@ class NotificationPanelModel:
                 summary=candidate.summary,
                 body=candidate.body,
                 topic=candidate.topic,
+                arrival=candidate.arrival,
                 dismiss_available=available,
                 reason=reason))
 

@@ -662,16 +662,23 @@ private:
 // Workstream A: the Browser dock tile uses the SAME validated SystemAppLauncher
 // service through an adapter identical in shape to the Files one above. It owns
 // no launcher logic, accepts only the exact frozen dock label, and reports a
-// refusal in the existing launcher footer. No QML, artwork, geometry or colour
+// refusal on the dock's own status card. No QML, artwork, geometry or colour
 // changes; this bridge mirrors the reviewed Files adapter rather than adding
 // any second GIO/shell code path.
 //
 // Measured on the guest: with no allowlisted desktop browser installed the
 // intent gate answered REJECT and the tile did nothing. A browser is not
 // always installed, but the in-window application catalogue always is, so the
-// tile now falls back to that catalogue instead of refusing. It is the same
-// surface the menu bar's "Browse applications" item opens; no new window,
-// asset or process is created.
+// tile briefly fell back to that catalogue. That substitute is gone: a refusal
+// has a surface now, and the tile says Browser and must mean Browser.
+//
+// The gate's REJECT is two different answers, and they are not interchangeable.
+// When no allowlisted browser program exists the machine simply has no browser:
+// that is `refused:unavailable`, and the same "is not installed on this system"
+// sentence Photos answers with. When a browser does exist and the gate still
+// refused, the host declined to launch it and the card says that instead.
+// Calling the first case an intent rejection is a policy opinion about a
+// machine fact, and it is the answer the guest click test reported.
 class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
@@ -687,20 +694,32 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_REJECTED: unknown action";
             return;
         }
-        // No allowlisted browser: say so on the dock card. This used to fall
-        // back to the in-window application catalogue, because a refusal had no
-        // surface and a tile that did nothing was the worst outcome. Refusals
-        // have a surface now, so opening a different destination would be a
-        // bait-and-switch: the tile says Browser and must mean Browser.
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
             if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
                 return;
+            // The gate did refuse, so its own token stays in the audit trail.
+            // What it refused is still to be established: name the cause next
+            // to the decision rather than folding them into one line.
             qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
-            // A running tile the gate refused never launched anywhere: the
-            // missing ("Canopy", tile) grant is the cause, not a disabled
-            // launcher, and no raise was attempted.
+            // A missing program is a fact about this machine, not a policy
+            // opinion. It is not the gate's business to have an opinion about
+            // it, and the person can act on the fact: install a browser.
+            if (!m_launcher.canLaunch(name)) {
+                qWarning() << "CANOPY_BROWSER_DOCK_UNAVAILABLE:"
+                           << "no allowlisted browser program is installed";
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(QStringLiteral(
+                    "Browser is not installed on this system"));
+                return;
+            }
+            // A browser exists, so the grant or the launcher state is the
+            // cause: a running tile the gate refused never launched anywhere.
             if (m_state.isRunning(name)) {
                 logDockActivated(name, QStringLiteral("refused:no_grant"));
             } else {
@@ -723,7 +742,11 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        m_disclosure->show(QStringLiteral("Browser could not be launched"));
+        // The same two facts again at the point of use: an entry that failed to
+        // start is not the same answer as a machine with no browser at all.
+        m_disclosure->show(m_launcher.canLaunch(name)
+                ? QStringLiteral("Browser could not be launched")
+                : QStringLiteral("Browser is not installed on this system"));
     }
 
 private:
@@ -5855,6 +5878,14 @@ int main(int argc, char *argv[]) {
                     || !dockDisclosure.message().contains(
                            QStringLiteral("Browser"))) {
                 qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: refusal not visible to user";
+                return 1;
+            }
+            // This fixture only runs where no browser program exists, so the
+            // card must state that fact. "could not be launched" or an intent
+            // rejection would read as a policy opinion about a missing app.
+            if (dockDisclosure.message() != QStringLiteral(
+                    "Browser is not installed on this system")) {
+                qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: refusal does not name the missing program";
                 return 1;
             }
             qInfo() << "BROWSER_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock status card";

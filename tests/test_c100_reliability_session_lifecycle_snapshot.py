@@ -18,15 +18,7 @@ from canopy_features.reliability import lock_session_events as lock
 from canopy_features.reliability import session_lifecycle_snapshot as snapshot
 from canopy_features.reliability import theme_transition_rollback as theme
 from canopy_features.windows import focus_intents as focus
-
-
-def _plain(value):
-    """Recursively turn MappingProxyType views into plain dicts for JSON."""
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
+from tests.snapshot_support import encode as _encode, plain as _plain
 
 
 def _clean_parts():
@@ -39,11 +31,6 @@ def _clean_parts():
 
 def _compose_clean():
     return snapshot.compose(*_clean_parts())
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 class SessionLifecycleSnapshotTests(unittest.TestCase):

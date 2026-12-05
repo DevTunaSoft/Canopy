@@ -1,0 +1,29 @@
+"""Shared encoding helpers for the immutable-snapshot contract modules.
+
+Eleven modules turned ``MappingProxyType`` views into plain JSON structures and
+nine of them encoded a snapshot record the same way. Both bodies were copies;
+the only differences were the local variable name in ``_plain``.
+
+These helpers keep the exact encoding the tests asserted: sorted keys, compact
+separators, UTF-8 bytes. A change to the encoding contract still has to be made
+here once and shows up in every snapshot module's assertions.
+"""
+from __future__ import annotations
+
+import json
+from types import MappingProxyType
+
+
+def plain(value):
+    """Recursively turn MappingProxyType views into plain dicts for JSON."""
+    if isinstance(value, MappingProxyType):
+        return {key: plain(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(plain(item) for item in value)
+    return value
+
+
+def encode(record) -> bytes:
+    """Deterministic compact UTF-8 encoding of a snapshot record."""
+    return json.dumps(plain(record.to_dict()), sort_keys=True,
+                      separators=(",", ":")).encode("utf-8")

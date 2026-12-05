@@ -64,6 +64,11 @@ SETTINGS_STATUS_WORDS = {
     "unmuted": "Sound on",
     "charging": "Charging",
     "discharging": "On battery",
+    # The fifth and sixth kernel battery states shipped by the recent power
+    # vocabulary (#1107). Trunk's labelForStatus() publishes them; this gate
+    # must not narrow that vocabulary back to four words.
+    "full": "Fully charged",
+    "not_charging": "Plugged in, not charging",
     "active": "Active",
     "locked": "Locked",
     "suspended": "Suspended",
@@ -324,15 +329,33 @@ class RowSemanticsTests(unittest.TestCase):
         panel = SETTINGS_PATH.read_text(encoding="utf-8")
         if "readonlyMarker" not in panel:
             # The read-only settings work has not reached this base yet. The
-            # literals above are that panel's own sentences, quoted; the
-            # vocabulary test above already holds the shared status words.
+            # literals above are the overlay's own bounded sentences.
             return
-        for literal in (SETTINGS_READONLY, SETTINGS_ABSENT, SETTINGS_UNREADABLE,
-                        *SETTINGS_UNREPORTED.values()):
-            with self.subTest(literal=literal):
-                self.assertIn('"%s"' % literal, panel)
-        panel_words = case_table(function_body_in(panel, "hostStatusLabel"))
-        self.assertEqual(panel_words, SETTINGS_STATUS_WORDS)
+        self.assertEqual(
+            property_value_in(panel, "readonlyMarker"), SETTINGS_READONLY)
+        # Trunk's SettingsPanel publishes one shared power vocabulary, not a
+        # per-domain status API: hostStateSentence(key) is deliberately "" for
+        # every key except "power". Compare the words the panel actually
+        # publishes and leave the generic missing-status sentences to the
+        # overlay, which owns the row's status line.
+        panel_power = case_table(function_body_in(panel, "powerStatusLabel"))
+        self.assertTrue(panel_power)
+        for token, word in panel_power.items():
+            with self.subTest(token=token):
+                self.assertEqual(word, SETTINGS_STATUS_WORDS[token])
+        self.assertIn("function hostStateSentence(key)", panel)
+        # One row is one announced node: title, badge and sentence are joined
+        # with ", ", the separator the overlay's row text mirrors.
+        self.assertIn('parts.join(", ")', panel)
+
+
+def property_value_in(source: str, name: str) -> str:
+    match = re.search(
+        r'readonly property string %s:\s*\n?\s*"([^"]*)"' % re.escape(name),
+        source)
+    if match is None:
+        raise AssertionError("missing QML property: " + name)
+    return match.group(1)
 
 
 def function_body_in(source: str, name: str) -> str:

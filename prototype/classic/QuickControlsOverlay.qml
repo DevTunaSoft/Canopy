@@ -319,6 +319,9 @@ FocusScope {
                 ? candidate : null
     }
 
+    // Mirrors STATUS_LABELS in canopy_features/system/quick_controls_state.py.
+    // One state, one word, in both panels: "Full" is not "Charging" and it is
+    // certainly not "unknown".
     function labelForStatus(status) {
         switch (status) {
         case "connected": return "Connected"
@@ -327,6 +330,8 @@ FocusScope {
         case "unmuted": return "Sound on"
         case "charging": return "Charging"
         case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
         case "active": return "Active"
         case "locked": return "Locked"
         case "suspended": return "Suspended"
@@ -348,6 +353,7 @@ FocusScope {
             return status === "muted" || status === "unmuted"
         case "power":
             return status === "charging" || status === "discharging"
+                    || status === "full" || status === "not_charging"
         case "session":
             return status === "active" || status === "locked"
                     || status === "suspended"

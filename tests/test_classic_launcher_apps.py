@@ -6,6 +6,11 @@ the two presentation checks) and exercise precedence, the four exclusion keys,
 malformed/unreadable/oversized files, duplicate ids, non-ASCII names, launch
 intent parsing and the empty state the launcher shows in one line.
 
+The toolchain is asked to compile a two-line program before anything else.  A
+host with no compiler, no Qt headers or no moc skips with that named reason;
+a compiler that is present but cannot build ordinary C++ stays an error, as
+does any probe whose real compile fails after a clean classification.
+
 No real XDG directory, desktop, account, network or guest VM is touched; the
 environment handed to the probe points only at the temporary fixtures.
 """
@@ -19,7 +24,13 @@ import shutil
 import subprocess
 import tempfile
 import time
+from typing import NamedTuple
 import unittest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -30,46 +41,150 @@ LAUNCHER = CLASSIC / "LauncherOverlay.qml"
 EMPTY_MESSAGE = "No applications found"
 
 
-def _toolchain():
-    """Return (g++, moc, include dir, lib dir) or None when Qt is absent."""
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if not qmake:
-        return None
+TOOLCHAIN_SKIP_REASONS = ("no-compiler", "no-qt-headers", "no-moc")
+TOOLCHAIN_FAILURE_REASONS = ("compiler-failed",)
+TOOLCHAIN_REASONS = TOOLCHAIN_SKIP_REASONS + TOOLCHAIN_FAILURE_REASONS
 
-    def query(flag):
-        result = subprocess.run([qmake, "-query", flag],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=30, check=False)
-        return result.stdout.decode("utf-8", "replace").strip()
+TRIVIAL_PROGRAM = "int main()\n{ return 0; }\n"
+QT_HEADER_PROGRAM = "#include <QCoreApplication>\nint main() { return 0; }\n"
 
-    includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
+
+class ToolchainStatus(NamedTuple):
+    """Outcome of asking the environment whether it can build the probe."""
+
+    gpp: str | None
+    moc: str | None
+    includes: str | None
+    libs: str | None
+    reason: str | None
+    detail: str = ""
+
+    @property
+    def usable(self) -> bool:
+        return self.reason is None
+
+
+def _find_tool(name, override, environ, which):
+    """Find a tool only where the caller explicitly says to look.
+
+    No hard-coded install roots: a guessed path that exists but cannot run is
+    how an environment problem gets reported as a product failure.
+    """
+    configured = environ.get(override)
+    if configured:
+        return configured if Path(configured).is_file() else None
+    found = which(name, path=environ.get("PATH", ""))
+    return found if found and Path(found).is_file() else None
+
+
+def _run_tool(runner, command, timeout):
+    return runner(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                  timeout=timeout, check=False)
+
+
+def _compile_check(gpp, source_text, extra_args, runner, timeout, work):
+    """Compile one probe and return the compiler's exit code."""
+    source = Path(work) / "toolchain_probe.cpp"
+    source.write_text(source_text, encoding="utf-8")
+    binary = Path(work) / ("toolchain_probe" + (".exe" if os.name == "nt" else ""))
+    command = [gpp, "-std=c++17", *extra_args]
+    if "-fsyntax-only" in extra_args:
+        command.append(str(source))
+    else:
+        command.extend((str(source), "-o", str(binary)))
+    return _run_tool(runner, command, timeout).returncode
+
+
+def _qmake_query(qmake, flag, runner, timeout):
+    result = _run_tool(runner, [qmake, "-query", flag], timeout)
+    if result.returncode != 0:
+        return ""
+    return result.stdout.decode("utf-8", "replace").strip()
+
+
+def classify_toolchain(environ=None, runner=subprocess.run, which=shutil.which,
+                       timeout=60):
+    """Ask the toolchain to build a two-line program and classify the result.
+
+    The reason is one of ``no-compiler``, ``compiler-failed``,
+    ``no-qt-headers`` or ``no-moc``.  Only ``compiler-failed`` means a
+    compiler is physically present but refuses ordinary C++; that is a broken
+    build environment and ``require_toolchain`` keeps it an error.  The other
+    reasons mean the toolchain is absent and the consumer should skip.
+    """
+    env = dict(os.environ if environ is None else environ)
+    gpp = _find_tool("g++", "CANOPY_QT_GPP", env, which)
+    if gpp is None:
+        return ToolchainStatus(None, None, None, None, "no-compiler",
+                               "g++ not found via CANOPY_QT_GPP or PATH")
+    with tempfile.TemporaryDirectory(prefix="canopy-toolchain-") as work:
+        rc = _compile_check(gpp, TRIVIAL_PROGRAM, (), runner, timeout, work)
+    if rc != 0:
+        return ToolchainStatus(
+            gpp, None, None, None, "compiler-failed",
+            "%s is present but cannot compile a two-line program (rc=%d)"
+            % (gpp, rc))
+
+    qmake = _find_tool("qmake6", "CANOPY_QT_QMAKE", env, which)
+    if qmake is None:
+        return ToolchainStatus(gpp, None, None, None, "no-qt-headers",
+                               "qmake6 not found via CANOPY_QT_QMAKE or PATH")
+    includes = _qmake_query(qmake, "QT_INSTALL_HEADERS", runner, timeout)
+    libs = _qmake_query(qmake, "QT_INSTALL_LIBS", runner, timeout)
+    if (not includes or not libs or not Path(includes).is_dir()
+            or not Path(libs).is_dir()):
+        return ToolchainStatus(
+            gpp, None, includes or None, libs or None, "no-qt-headers",
+            "qmake6 did not report usable Qt include/library directories")
+    include_args = ["-I" + includes]
+    for module in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQmlModels"):
+        module_dir = Path(includes) / module
+        if module_dir.is_dir():
+            include_args.append("-I" + str(module_dir))
+    with tempfile.TemporaryDirectory(prefix="canopy-toolchain-") as work:
+        rc = _compile_check(gpp, QT_HEADER_PROGRAM,
+                            ("-fsyntax-only", *include_args),
+                            runner, timeout, work)
+    if rc != 0:
+        return ToolchainStatus(
+            gpp, None, includes, libs, "no-qt-headers",
+            "Qt headers under %s were rejected by %s (rc=%d)"
+            % (includes, gpp, rc))
+
     moc = None
     for flag in ("QT_HOST_LIBEXECS", "QT_INSTALL_LIBEXECS",
                  "QT_HOST_BINS", "QT_INSTALL_BINS"):
-        candidate = Path(query(flag)) / ("moc.exe" if os.name == "nt" else "moc")
+        base = _qmake_query(qmake, flag, runner, timeout)
+        if not base:
+            continue
+        candidate = Path(base) / ("moc.exe" if os.name == "nt" else "moc")
         if candidate.is_file():
-            moc = candidate
+            moc = str(candidate)
             break
-    if not includes or not libs or moc is None:
-        return None
-    if not Path(includes).is_dir() or not Path(libs).is_dir():
-        return None
-    return gpp, str(moc), includes, libs
+    if moc is None:
+        return ToolchainStatus(
+            gpp, None, includes, libs, "no-moc",
+            "moc not found in any qmake6-reported bin directory")
+    return ToolchainStatus(gpp, moc, includes, libs, None)
+
+
+def require_toolchain(status=None, **kwargs):
+    """Return a usable status, skip when absent, or fail on a broken compiler.
+
+    ``compiler-failed`` deliberately raises ``RuntimeError`` rather than
+    ``SkipTest``: a compiler that cannot compile ``int main()`` is a broken
+    environment, and a probe that fails after a clean classification is a
+    product regression.  Only genuinely absent pieces become skips.
+    """
+    if status is None:
+        status = classify_toolchain(**kwargs)
+    if status.reason in TOOLCHAIN_FAILURE_REASONS:
+        raise RuntimeError("toolchain probe failed: %s: %s"
+                           % (status.reason, status.detail))
+    if status.reason:
+        raise unittest.SkipTest(
+            status.reason + (": " + status.detail if status.detail else ""))
+    return status
 
 
 BACKEND_PROBE = r'''
@@ -247,19 +362,25 @@ int main(int argc, char **argv)
 '''
 
 
-def _run_retry(command, **kwargs):
+def _run_retry(command, timeout, *, label=None, **kwargs):
     """Run a compiler helper, retrying the same command on a silent failure.
 
     A loaded MSYS2 host occasionally fails to start cc1plus/ld with no
     diagnostics; retrying the identical command is deterministic and keeps a
     real compile error (which prints text) fatal on the first attempt.
+
+    ``timeout`` is required: an unbounded compiler child is the hang this
+    helper used to have.  A bound expiry is *not* retried -- it aborts at once
+    with a message naming the command and the bound.  The compiler spawns
+    cc1plus/ld, so the child is run through the tree-killing harness rather
+    than ``subprocess.run(timeout=)``, whose reaping is unbounded on Windows.
     """
-    result = subprocess.run(command, **kwargs)
+    result = run_required(command, timeout, label=label, **kwargs)
     for _ in range(2):
         if result.returncode == 0:
             break
         time.sleep(2)
-        result = subprocess.run(command, **kwargs)
+        result = run_required(command, timeout, label=label, **kwargs)
     return result
 
 
@@ -337,11 +458,14 @@ def parse_scalars(output: str):
     return values
 
 
-@unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")
 class ClassicLauncherAppsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        gpp, moc, includes, libs = _toolchain()
+        status = require_toolchain()
+        gpp, moc, includes, libs = (status.gpp, status.moc,
+                                    status.includes, status.libs)
+        assert gpp is not None and moc is not None
+        assert includes is not None and libs is not None
         cls.gpp, cls.moc, cls.includes, cls.libs = gpp, moc, includes, libs
         cls.work = tempfile.TemporaryDirectory(prefix="canopy-launcher-apps-")
         work = Path(cls.work.name)
@@ -356,8 +480,7 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         moc_source = work / "moc_LauncherBackend.cpp"
         moc_run = _run_retry(
             [moc, str(BACKEND_H), "-o", str(moc_source), *include_args],
-            env=tool_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=120, check=False)
+            timeout=120, label="moc LauncherBackend.h", env=tool_env)
         if moc_run.returncode != 0:
             raise RuntimeError(
                 "moc failed rc=%d:\n%s" %
@@ -372,10 +495,8 @@ class ClassicLauncherAppsTests(unittest.TestCase):
                        str(source), str(BACKEND_CPP), str(moc_source),
                        "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui",
                        "-lQt6Core", "-o", str(binary)]
-            built = _run_retry(command, cwd=str(work),
-                               stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, timeout=300,
-                               check=False)
+            built = _run_retry(command, timeout=300,
+                               label=name + " compile", cwd=str(work))
             if built.returncode != 0:
                 raise RuntimeError(
                     "%s compile failed rc=%d:\n%s" %

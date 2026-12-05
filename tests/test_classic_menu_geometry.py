@@ -19,10 +19,14 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -81,14 +85,12 @@ def place_all(cases: list[dict], rule: str | None = None) -> list[dict]:
     with tempfile.TemporaryDirectory() as scratch:
         harness = Path(scratch) / "menu_geometry_harness.js"
         harness.write_text(HARNESS, encoding="utf-8")
-        result = subprocess.run(
+        result = run_required(
             [engine, str(harness)],
+            60,
             input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
+            label="node menu geometry harness",
+            )
     if result.returncode != 0:
         raise AssertionError("JS engine failed: " + result.stderr.strip()[:400])
     return json.loads(result.stdout)

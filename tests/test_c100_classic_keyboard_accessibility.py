@@ -15,6 +15,11 @@ import unittest
 
 from tools.qa import classic_keyboard_accessibility_gate as gate
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SHA = "a" * 40
 BINARY = "b" * 64
@@ -303,16 +308,16 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
                    "tools.qa.classic_keyboard_accessibility_gate",
                    "--source-root", str(REPO_ROOT),
                    "--expected-source-sha", SHA]
-        plain = subprocess.run(command, cwd=REPO_ROOT, capture_output=True,
-                               text=True, timeout=90)
+        plain = run_required(command, 90, cwd=REPO_ROOT,
+            label="keyboard accessibility gate (no report)")
         self.assertEqual(plain.returncode, 2)
         self.assertIn("VERDICT " + gate.NOT_RUN, plain.stdout)
         path = self.root / "valid-report.json"
         path.write_text(json.dumps(self.report), encoding="utf-8")
-        verified = subprocess.run(
+        verified = run_required(
             command + ["--report", str(path), "--expected-binary-sha256",
-                       self.report["binary_sha256"]],
-            cwd=REPO_ROOT, capture_output=True, text=True, timeout=90)
+            self.report["binary_sha256"]],
+            90, cwd=REPO_ROOT, label="keyboard accessibility gate (report)")
         self.assertEqual(verified.returncode, 0)
         self.assertIn("VERDICT PASS", verified.stdout)
 

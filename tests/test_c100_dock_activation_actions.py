@@ -62,6 +62,11 @@ DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_classic_dock_frozen import DOCK_TILE_GIT_BLOB_SHA1  # noqa: E402
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 APPROVED_DOCK_FNV64 = 0x4AC162B6D0FD5D40
 
 # The eight approved-mode tiles, in dock order, and the six non-approved ones.
@@ -126,9 +131,10 @@ def run_dock_fixture(*extra: str) -> str:
     # qInfo()/qWarning() only reach a captured stream when Qt is told to log to
     # stderr; a Windows GUI-subsystem build otherwise writes nothing.
     environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
-    completed = subprocess.run(
+    completed = run_required(
         [BINARY, *extra, "--self-test-dock-activation"],
-        capture_output=True, text=True, timeout=240, env=environment)
+        timeout=240, env=environment,
+        label="canopy-classic-spike --self-test-dock-activation")
     return ("rc=%d\n" % completed.returncode
             + completed.stdout + completed.stderr)
 

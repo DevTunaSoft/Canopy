@@ -81,6 +81,78 @@ FocusScope {
         }
     }
 
+    // ---- The one power vocabulary both panels quote ----------------------
+    // Power is the only settings row whose state is an observation rather than
+    // a preference. Its words come from STATUS_LABELS in
+    // canopy_features/system/quick_controls_state.py, which QuickControlsOverlay
+    // mirrors in labelForStatus(); this panel maps the same five tokens through
+    // one function instead of inventing a battery word in the row code. A
+    // token the vocabulary does not name yields "" (no information), never a
+    // guessed label.
+    function powerStatusLabel(status) {
+        switch (status) {
+        case "charging": return "Charging"
+        case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
+        default: return ""
+        }
+    }
+
+    // The same read-only host-status probe Quick Controls reads. It is the
+    // compiled mirror of canopy_features/quick_controls/host_status_provider.py,
+    // registered on the engine root context before this panel is created (see
+    // main.cpp), so no second probe, timer or injected property is needed.
+    // Absent is absent: the row keeps its honest "no information" line.
+    function hostStatusAdapter() {
+        if (typeof canopyHostStatus === "undefined" || canopyHostStatus === null)
+            return null
+        return typeof canopyHostStatus.view === "function"
+                ? canopyHostStatus : null
+    }
+
+    // One bounded power sentence, or "" when the host reported nothing (or
+    // when the key is not the Power row). The token and the label it published
+    // must agree with the shared vocabulary, so a hostile probe cannot rename
+    // a state. The percentage is quoted only when it is an exact integer in
+    // 0..100; no zero is ever synthesised.
+    function hostStateSentence(key) {
+        if (key !== "power")
+            return ""
+        var adapter = hostStatusAdapter()
+        if (adapter === null)
+            return ""
+        var view = null
+        try {
+            view = adapter.view("power")
+        } catch (error) {
+            return ""
+        }
+        if (!view || typeof view !== "object" || view.domain !== "power")
+            return ""
+        var label = powerStatusLabel(view.status)
+        if (label === "" || view.status_label !== label)
+            return ""
+        var value = view.detail_value
+        if (view.detail_kind === "battery" && typeof value === "number"
+                && value >= 0 && value <= 100 && Math.floor(value) === value)
+            return label + " · " + value + "%"
+        return label
+    }
+
+    // The badge names what the row is, not what the panel failed to do. A row
+    // carrying a real host observation is read-only; every other word comes
+    // from rowBadgeText(), the one vocabulary the row's announcement also
+    // quotes, so the badge beside the row and the word a screen reader hears
+    // can never disagree. readonlyMarker is that vocabulary's spelling of the
+    // read-only word.
+    readonly property string readonlyMarker: "Read-only"
+    function rowBadgeFor(key) {
+        if (viewFor(key).readOnly === true)
+            return readonlyMarker
+        return rowBadgeText(key)
+    }
+
     function allowedValues(key) {
         if (key === "reduced_motion")
             return ["unset", "full", "reduce"]
@@ -109,6 +181,23 @@ FocusScope {
         // durable value rather than the last click.
         if (storeRevision < 0)
             return fallbackView(key)
+        // Power is an observation, not a preference: the host-status probe has
+        // the battery fact, and the vocabulary names it. A row that shows a
+        // real state carries readOnly, so its badge says "Read-only" instead
+        // of "Unavailable" — the row has no control to be unavailable for.
+        if (key === "power") {
+            var power = hostStateSentence("power")
+            if (power !== "")
+                return {
+                    key: "power",
+                    title: titleFor("power"),
+                    value: "",
+                    available: false,
+                    readOnly: true,
+                    disclosure: power,
+                    source: "host-status"
+                }
+        }
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -414,15 +503,28 @@ FocusScope {
         return collectFocusTargets(settingsPanel, [])
     }
 
+    // Focus enters only through the first tab stop of an already-open panel.
+    // `opened` is true before this runs and the root is `focus: opened`, so a
+    // hidden panel can neither hold nor take focus: no closed surface grabs
+    // it, and there is no Component.onCompleted or timer that could.
     function focusFirst() {
+        if (!settingsPanel.opened)
+            return false
         var targets = focusTargets()
         if (targets.length > 0)
             targets[0].forceActiveFocus()
         else
             settingsPanel.forceActiveFocus()
+        return true
     }
 
+    // Tab walks this panel's own stops in reading order — each domain row, its
+    // disclosure, then that row's control — and wraps, like the other Classic
+    // overlays. Wrapping is not a trap: Escape is handled by this same focus
+    // scope, so the panel is always dismissable without a pointer.
     function focusCycle(step) {
+        if (!settingsPanel.opened)
+            return false
         var targets = focusTargets()
         if (targets.length === 0)
             return false
@@ -441,6 +543,38 @@ FocusScope {
 
     function focusCyclePrevious() {
         return focusCycle(-1)
+    }
+
+    // ---- One announcement per row ----------------------------------------
+    // A row is one announced node, not three: the domain, the badge and the
+    // status sentence are composed here so a screen reader hears
+    // "Network, Read-only, Connected · eth0" from the row itself instead of
+    // having to visit the title, the badge and the disclosure separately.
+    // The badge and the sentence are read from the row's own bounded view, so
+    // this adds no second state source and no second preference store.
+    function rowBadgeText(key) {
+        var view = viewFor(key)
+        // A read-only host-status row says so; a row the adapter may write is
+        // reported as editable; everything else is the existing unavailable
+        // state, unchanged. No new vocabulary beyond these three words.
+        if (view.readOnly === true)
+            return "Read-only"
+        if (view.available === true)
+            return "Editable"
+        return "Unavailable"
+    }
+
+    function rowSentence(key) {
+        var view = viewFor(key)
+        return typeof view.disclosure === "string" ? view.disclosure : ""
+    }
+
+    function rowAccessibleName(key) {
+        var parts = [titleFor(key), rowBadgeText(key)]
+        var sentence = rowSentence(key)
+        if (sentence.length > 0)
+            parts.push(sentence)
+        return parts.join(", ")
     }
 
     function claimOverlayFocus() {
@@ -471,6 +605,48 @@ FocusScope {
         overlayStackEvent("open", overlayId, "")
     }
 
+    // A handback target must be a live, enabled, visible item outside this
+    // panel. The opener may be a dock tile or the affordance that opened the
+    // panel; either way it is a real focusable element the user can see, never
+    // the window root and never the panel that is closing.
+    //
+    // Same shape as QuickControlsOverlay.qml, deliberately: the two overlays
+    // are separate QML focus scopes, so neither can call the other's JS
+    // helpers without a shared singleton this panel does not own. The logic is
+    // kept identical line for line so it can be lifted into one helper later
+    // without changing behaviour.
+    function validHandbackTarget(item) {
+        if (!item || item === settingsPanel || item.visible !== true
+                || item.enabled !== true)
+            return false
+        // The window's content item is the root, not an element a keyboard
+        // user can act from: handing focus to it looks like losing focus.
+        if (Window.window && item === Window.window.contentItem)
+            return false
+        var node = item
+        while (node) {
+            if (node === settingsPanel)
+                return false
+            node = node.parent
+        }
+        return true
+    }
+
+    // Last resort: the first shell tab stop outside this panel (a menu bar
+    // button, a dock tile, a window control). Returns null when the shell
+    // exposes none, and the caller then moves no focus at all.
+    function shellFocusFallback() {
+        var host = overlayHost()
+        if (!host)
+            return null
+        var targets = collectFocusTargets(host, [])
+        for (var i = 0; i < targets.length; ++i) {
+            if (validHandbackTarget(targets[i]))
+                return targets[i]
+        }
+        return null
+    }
+
     function releaseOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -481,9 +657,11 @@ FocusScope {
                 stack.priority = 1000
             }
         }
-        // Documented chain, one observable event per step: the overlay
-        // beneath, then the dock tile (a Button, so the step is visible),
-        // then nothing.
+        // Documented handback order, one observable event per step: the
+        // overlay beneath, then the element that opened this panel — the dock
+        // tile or the affordance, reported as "dock" or "opener" — then the
+        // dock's first tile, then the first shell tab stop. Focus is never
+        // handed to the window root and never left on this hidden overlay.
         var beneath = topmostOverlay()
         if (beneath !== "") {
             var item = overlayItem(beneath)
@@ -493,12 +671,13 @@ FocusScope {
                 return
             }
         }
-        // Prefer the dock tile the user came from; otherwise the first tile.
-        if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true
-                && dockContains(previousFocusItem)) {
+        // The opener the user came from: the dock tile when the dock opened
+        // the panel, otherwise the affordance that did.
+        if (validHandbackTarget(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "dock")
+            overlayStackEvent("focus", overlayId,
+                              dockContains(previousFocusItem) ? "dock"
+                                                             : "opener")
             previousFocusItem = null
             return
         }
@@ -507,11 +686,18 @@ FocusScope {
         if (dock) {
             dock.forceActiveFocus()
             overlayStackEvent("focus", overlayId, "dock")
-        } else {
-            if (Window.window)
-                Window.window.contentItem.forceActiveFocus()
-            overlayStackEvent("focus", overlayId, "none")
+            return
         }
+        var shell = shellFocusFallback()
+        if (shell) {
+            shell.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "shell")
+            return
+        }
+        // Nothing outside this panel can take focus. Moving it to the window
+        // root would strand a keyboard user, so leave the last decision to the
+        // shell and report it honestly.
+        overlayStackEvent("focus", overlayId, "none")
     }
 
     function topmostOverlay() {
@@ -548,8 +734,13 @@ FocusScope {
                 return true
             }
             if (dock && Window.window) {
-                Window.window.contentItem.forceActiveFocus()
-                overlayStackEvent("focus", overlayId, "none")
+                var shell = shellFocusFallback()
+                if (shell) {
+                    shell.forceActiveFocus()
+                    overlayStackEvent("focus", overlayId, "shell")
+                } else {
+                    overlayStackEvent("focus", overlayId, "none")
+                }
                 return true
             }
             return false
@@ -661,8 +852,13 @@ FocusScope {
                         color: "#ffffff"
                         border.width: 1
                         border.color: "#d5e1ec"
-                        Accessible.name: settingsPanel.titleFor(modelData)
-                                + " setting"
+                        // Keyboard: the row itself is a tab stop, first in the
+                        // reading order of its own contents, so Tab lands on the
+                        // row before its disclosure and its control.
+                        activeFocusOnTab: true
+                        // One announced node per row: the domain, the badge and
+                        // the status sentence, composed by the panel.
+                        Accessible.name: settingsPanel.rowAccessibleName(modelData)
 
                         RowLayout {
                             anchors.fill: parent
@@ -692,6 +888,21 @@ FocusScope {
                                     color: "#69798b"
                                     font.pixelSize: 10
                                     elide: Text.ElideRight
+                                    // The disclosure is the row's second tab
+                                    // stop: the keyboard reaches the status
+                                    // sentence before the row's control, and
+                                    // its ring is bound to activeFocus.
+                                    activeFocusOnTab: true
+                                    Rectangle {
+                                        objectName: "canopySettingsDisclosureFocusRing"
+                                        anchors.fill: parent
+                                        anchors.margins: -3
+                                        radius: 4
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: focusTheme.accent
+                                        visible: disclosureLabel.activeFocus
+                                    }
                                     Accessible.name: text
                                 }
                             }
@@ -758,10 +969,12 @@ FocusScope {
                                 objectName: "canopySettingsUnavailableButton"
                                 visible: optionButtons.count === 0
                                 Layout.preferredHeight: 24
-                                text: "Unavailable"
+                                text: settingsPanel.rowBadgeFor(modelData)
                                 enabled: false
                                 Accessible.name: settingsPanel.titleFor(modelData)
-                                        + " unavailable"
+                                        + " "
+                                        + settingsPanel.rowBadgeFor(
+                                              modelData).toLowerCase()
                                 Accessible.description: disclosureLabel.text
                                 background: Rectangle {
                                     radius: 8
@@ -777,6 +990,23 @@ FocusScope {
                                     horizontalAlignment: Text.AlignHCenter
                                 }
                             }
+                        }
+
+                        // Visible focus ring, bound to activeFocus. It is the
+                        // last child so it paints over the row's content, and
+                        // it is an outline (margins -2, transparent fill) so
+                        // the row's geometry, spacing and fill stay as they
+                        // are. It declares no accessible name or role: the row
+                        // itself is the one announced node.
+                        Rectangle {
+                            objectName: "canopySettingsRowFocusRing"
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: settingRow.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: focusTheme.accent
+                            visible: settingRow.activeFocus
                         }
                     }
                 }

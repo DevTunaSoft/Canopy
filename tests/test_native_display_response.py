@@ -54,12 +54,62 @@ MERGED_SHA256 = {
         # Refreshed by the integrator for one context property, registered
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
+        # Dock focus actuation: the FOCUS intent now reaches a foreign-window
+        # raiser and the dock bridges take one extra pointer. No display
+        # response, geometry, QML or approved-art byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
+        # Refreshed for the notification panel model: main.cpp registers
+        # canopyNotificationPanelModel on the engine root context before
+        # Main.qml is loaded, next to the existing source property. This is a
+        # disjoint wiring change; no display-response, geometry, QML art or
+        # approved-dock byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
         # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
-        # Owner-icon size gate relaunch: readBoundedOwnerIcon replaces both
-        # pre-read st_size refusals with one bounded read, and the three
-        # refusals get distinct sentences. Refusal path only; no display,
-        # geometry, QML or approved-art bytes changed. d1b3f461… -> e9cb0ba9…
-        "e9cb0ba97649cf02ca83ea1af5902e5de169891341ee2ace68de294010eb4567",
+        # Quick-controls pointer affordance: main.cpp gains one QPointer-backed
+        # bridge object registered as the canopyQuickControls context property
+        # and the Ctrl+Alt+Q shortcut is routed through it. The overlay still
+        # opens through its own openControls()/toggleControls(); no
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
+        # Refreshed again for the dock-tile actions merge: main.cpp gains the
+        # per-tile host adapters, the queue-and-token dock refusal card, one
+        # refusal surface for every tile and the disclosure-queue fixture. No
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: bbb802784b543797d7cf876cdb3491aa96f9ca15ac9ee9485a203ce50c297440
+        # Files-dock fixture: the click must flip the window and a closing flip
+        # must be followed by an opening one, because the Files window is the
+        # desktop's own window and may already be visible when the fixture
+        # starts. No display-response, geometry, QML art or dock byte changed.
+        # Old pin: 772493e44162bfb351fa7ffa9df2f4289ce45db3790547e5fdf494a365144a6c
+        # Then e48c2bae, for the Files toggle fixture. Now the Browser catalogue
+        # fallback is gone: a missing browser is a refusal on the dock card, not
+        # a substituted destination, because refusals gained a surface. No
+        # display-response, geometry, QML art or dock byte changed.
+        # Old pin: e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470
+        # Merged with the dock-tile-actions trunk: the notification panel model
+        # registration (#1122) and the dock refusal surface (#1114) are now in
+        # the same main.cpp. No display-response, geometry, QML art or
+        # approved-dock byte changed by either half.
+        # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
+        # Merged with the dock-tile-actions trunk; the focus input and the
+        # refusal card are now in the same main.cpp. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        # Ported the FOCUS outcome onto that merged surface: reportDockFocus()
+        # raises the tile's own live window and logs `focused` through
+        # logDockActivated(), refusals go to DockDisclosure, and the two ungated
+        # app adapters now test liveness before launching. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
+                # Merged with the power-vocabulary branch: this file now carries the
+        # focus outcome AND the four-state power probe, and the pin is the
+        # sha256 of the merged prototype/classic/main.cpp.
+        # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
+        # #1038: readBoundedOwnerIcon replaces both pre-read st_size refusals
+        # with one bounded read, and absent / unsafe / too-large get three
+        # distinct sentences. Refusal path only; no display, geometry, QML or
+        # approved-art bytes changed.
+        # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
+        "ab7368916a0692e69c1852c60d1b8ab870a2e0682f7964f9262b3fcde326115b",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

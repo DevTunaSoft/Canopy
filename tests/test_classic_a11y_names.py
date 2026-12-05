@@ -26,6 +26,13 @@ from pathlib import Path
 import re
 import unittest
 
+from tests.qml_source_support import (
+    block_body,
+    property_expression,
+    string_property,
+    strip_comments,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 POPUP_SET = ROOT / "prototype" / "classic" / "ShellMenuPopupSet.qml"
 
@@ -71,66 +78,6 @@ TEXT_SAMPLES = {
 }
 
 
-def strip_comments(text):
-    """Drop // and /* */ comments without touching string contents."""
-    out = []
-    i = 0
-    quote = None
-    while i < len(text):
-        char = text[i]
-        if quote:
-            out.append(char)
-            if char == "\\" and i + 1 < len(text):
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if char == quote:
-                quote = None
-            i += 1
-            continue
-        if char in "\"'":
-            quote = char
-            out.append(char)
-            i += 1
-            continue
-        if text.startswith("//", i):
-            while i < len(text) and text[i] != "\n":
-                i += 1
-            continue
-        if text.startswith("/*", i):
-            close = text.find("*/", i + 2)
-            i = len(text) if close < 0 else close + 2
-            continue
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def block_body(text, open_brace):
-    """Return the text between a balanced pair of braces and its end index."""
-    depth = 0
-    i = open_brace
-    while i < len(text):
-        char = text[i]
-        if char == '"':
-            i += 1
-            while i < len(text):
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text[i] == '"':
-                    break
-                i += 1
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return text[open_brace + 1:i], i
-        i += 1
-    raise AssertionError("unbalanced braces at offset %d" % open_brace)
-
-
 def component_body(source, kind):
     match = COMPONENT_RES[kind].search(source)
     if not match:
@@ -138,28 +85,6 @@ def component_body(source, kind):
     open_brace = source.index("{", match.start())
     body, _ = block_body(source, open_brace)
     return body
-
-
-def string_property(body, name):
-    match = re.search(r'(?m)^[ \t]*%s:\s*"([^"]*)"' % re.escape(name), body)
-    return match.group(1) if match else ""
-
-
-def property_expression(body, name):
-    """Return a (possibly multi-line) property value, whitespace-normalised."""
-    match = re.search(r"(?m)^[ \t]*%s:[ \t]*(.+)$" % re.escape(name), body)
-    if not match:
-        return ""
-    value = [match.group(1)]
-    # A binding may continue on following, more-indented lines.
-    lines = body[match.end():].splitlines()[1:]
-    for line in lines:
-        if not line.strip():
-            break
-        if re.match(r"^[ \t]*(?:Accessible\.|property |readonly |id:|[a-zA-Z]+\.[a-zA-Z]+:|[a-zA-Z]+:)", line):
-            break
-        value.append(line)
-    return " ".join(part.strip() for part in value).strip()
 
 
 def has_property(body, name):

@@ -385,7 +385,8 @@ class EndToEndTests(unittest.TestCase):
 
     def _cli(self, *args):
         return subprocess.run(
-            [sys.executable, str(TOOL), "--root", str(self.root), *args],
+            [sys.executable, str(TOOL), "--root", str(self.root),
+             "--lock-path", str(self.root / "gate.lock"), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

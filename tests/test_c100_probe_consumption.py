@@ -40,6 +40,11 @@ from canopy_features.quick_controls import status_contracts
 from canopy_features.system.quick_controls_state import STATUS_LABELS
 from tools.ci import status_probe
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded, run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded, run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
@@ -380,9 +385,9 @@ def _probe_compiler(candidate):
     source.write_text("int main() { return 0; }\n", encoding="utf-8")
     binary = work / ("probe.exe" if os.name == "nt" else "probe")
     try:
-        completed = subprocess.run(
-            [candidate, "-o", str(binary), str(source)], capture_output=True,
-            text=True, encoding="utf-8", timeout=180, check=False)
+        completed = run_bounded(
+            [candidate, "-o", str(binary), str(source)], 180,
+            encoding="utf-8", label="compiler smoke build")
     except (OSError, subprocess.SubprocessError) as error:
         return False, str(error)
     if completed.returncode != 0 or not binary.is_file():
@@ -410,9 +415,9 @@ def compiled_harness():
     (work / "canopy_probe_block.h").write_text(block() + "\n", encoding="utf-8")
     (work / "harness.cpp").write_text(HARNESS, encoding="utf-8")
     binary = work / ("harness.exe" if os.name == "nt" else "harness")
-    completed = subprocess.run(
+    completed = run_required(
         [target, "-std=c++17", "-O1", "-o", str(binary), str(work / "harness.cpp")],
-        capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+        300, encoding="utf-8", label="compile the probe-document harness")
     if completed.returncode != 0 or not binary.is_file():
         raise AssertionError(
             "the shipped probe-document block did not compile:\n"
@@ -425,9 +430,9 @@ def run_harness(*arguments, stdin=b""):
     binary, reason = compiled_harness()
     if binary is None:
         raise unittest.SkipTest(reason)
-    completed = subprocess.run(
-        [binary, *arguments], input=stdin, capture_output=True, timeout=60,
-        check=False)
+    completed = run_required(
+        [binary, *arguments], 60, text=False, input=stdin,
+        label="the compiled probe-document harness")
     return completed.stdout.decode("utf-8", "replace")
 
 
@@ -672,9 +677,10 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
 
     def run_probe(self, *arguments):
         # `probe` is the shell's whole argument list; `--root` only points the
-        # probe at the test's fixture tree.
-        return subprocess.run([str(PROBE.path), "probe", *arguments],
-                              capture_output=True, timeout=60, check=False)
+        # probe at the test's fixture tree.  The shipped binary's live mixer
+        # path forks wpctl/pactl, so the bound has to reach the whole tree.
+        return run_required([str(PROBE.path), "probe", *arguments], 60,
+                            text=False, label="canopy-status probe")
 
     def healthy(self):
         return self.tree(
@@ -777,9 +783,8 @@ def render_probe_sentences(tokens):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "probe-sentences.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run([node, str(script)], capture_output=True,
-                                   text=True, encoding="utf-8", timeout=60,
-                                   check=False)
+        completed = run_required([node, str(script)], 60, encoding="utf-8",
+                                 label="node probe-sentences.js")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel function: "
                              + completed.stderr.strip()[:400])

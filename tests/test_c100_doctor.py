@@ -492,7 +492,7 @@ class ElevationCheckTests(DoctorTestCase):
 class VerdictTests(DoctorTestCase):
     def test_all_green_verdict_passes_and_exits_zero(self):
         checks = run_checks(self.context())
-        self.assertEqual([check.status for check in checks], [PASS] * 13,
+        self.assertEqual([check.status for check in checks], [PASS] * 14,
                          [(c.name, c.detail) for c in checks])
         self.assertEqual(verdict(checks), PASS)
         self.assertEqual(exit_code(checks), 0)
@@ -518,7 +518,7 @@ class VerdictTests(DoctorTestCase):
         payload = json.loads(stream.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual(payload["verdict"], WARN)
-        self.assertEqual(len(payload["checks"]), 13)
+        self.assertEqual(len(payload["checks"]), 14)
         self.assertEqual(payload["counts"][WARN], 1)
         self.assertIn("elevated", [row["check"] for row in payload["checks"]])
 
@@ -535,7 +535,7 @@ class VerdictTests(DoctorTestCase):
 
     def test_crashing_check_becomes_warning_not_traceback(self):
         checks = run_checks(object())
-        self.assertEqual(len(checks), 13)
+        self.assertEqual(len(checks), 14)
         self.assertTrue(all(check.status == WARN for check in checks))
         self.assertTrue(all("check error" in check.detail for check in checks))
 

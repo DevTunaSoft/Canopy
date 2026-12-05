@@ -17,15 +17,31 @@ Contract (every domain is independent and optional):
     ``/proc/asound/cards`` presence plus an optional default-sink name read
     from a caller-declared file. The sink is detail only: a readable card list
     is already a real answer, and a missing sink is a bounded note, never an
-    invented name. Volume is deliberately *not* reported: no file in
-    ``/proc/asound`` carries a mixer value, and ALSA's saved mixer state is
+    invented name. Volume is deliberately *not* part of this reading: no file
+    in ``/proc/asound`` carries a mixer value, and ALSA's saved mixer state is
     root-owned and unbounded to parse, so a number here would be an invention.
     A non-privileged read of the default sink's volume needs a PulseAudio or
     PipeWire client (``libpulse``'s ``pa_context_get_sink_info_by_name`` on
     ``@DEFAULT_SINK@``, or the ``pactl get-sink-volume`` / ``wpctl get-volume``
-    commands), i.e. a socket or a spawned process, both of which this module's
-    contract forbids. The absence is therefore explicit: the audio value has no
-    volume field at all, rather than a null that a caller could render.
+    commands), i.e. a socket or a spawned process. A socket client (linking
+    ``libpulse``, or speaking the native protocol to a Unix socket) stays out
+    of scope: this module owns no event loop and no protocol decoder. The
+    spawned client is in scope and lives in :class:`MixerClient`, a second
+    entry point whose reading never touches the card fact above.
+``volume``
+    :func:`probe_volume` asks the running mixer for the default sink's volume
+    and mute state and returns one :class:`AudioVolume`. It is deliberately a
+    separate entry point and not a field of ``AudioValue``: the card is a
+    kernel file and the volume is a live client, so merging them would let an
+    absent, dead or silent mixer erase a card fact that is still true. The
+    published states are ``muted`` and ``unmuted`` (both carrying a
+    percentage) and the named failures ``no-mixer``, ``no-default-sink``,
+    ``mixer-error``, ``mixer-timeout``, ``volume-too-large``,
+    ``volume-unparsable``, ``volume-out-of-range`` and ``mute-unreadable``. A
+    muted sink still reports its percentage, because ``Muted · Volume 42%`` is
+    the sentence both panels already build; a failure reports no percentage,
+    so a caller falls back to the card row instead of printing a number it
+    cannot label.
 ``power``
     ``/sys/class/power_supply/*/capacity`` and ``status``, only when a battery
     device exists. No battery is reported as unavailable, not as 0%. A battery
@@ -60,17 +76,31 @@ characters, drawn from :data:`REASONS`). Secondary gaps (for example a missing
 default sink while cards exist) are bounded note tokens on an available
 reading.
 
+The mixer client is the only part of this module that spawns anything, and it
+is bounded four ways: at most two argv launches per read (PulseAudio's own
+client exposes volume and mute as separate subcommands, and a binary that is
+not installed costs zero launches because its absence is cached), a hard
+deadline per launch that kills the child, a byte cap on the captured output
+that refuses rather than truncates an oversized answer, and ``shell=False``
+with an argv vector, so no command string is ever parsed. It opens no socket,
+needs no privilege, calls no D-Bus and retries nothing.
+
 What this module does NOT do:
 
 - It does not change anything: no write, rename, unlink, chmod, mkdir, mount,
-  sysctl, D-Bus call, ioctl or device control. Every file is opened read-only
-  with ``O_NOFOLLOW`` on the final component and a per-read byte cap.
-- It does not spawn a process, use a shell, open a socket, poll, sleep, cache,
-  start a thread or read the clock. There is no timer and no loop; one call
-  performs one bounded pass.
-- It reads no environment variable by itself. ``environ`` is an explicit
-  argument, so a caller wires ``os.environ`` deliberately and a test can
-  supply a fixed mapping.
+  sysctl, D-Bus call, ioctl, device control or mixer write. Every file is
+  opened read-only with ``O_NOFOLLOW`` on the final component and a per-read
+  byte cap. The mixer client only ever asks a sink for a value.
+- It spawns nothing for the four domains. The one exception is
+  :class:`MixerClient` behind :func:`probe_volume`: at most two argv launches
+  per read, no shell, a hard deadline, a captured-output cap, no retry loop and
+  no background work. No socket, thread, sleep or privilege is involved.
+- It reads no environment variable for the four domains. ``environ`` is an
+  explicit argument, so a caller wires ``os.environ`` deliberately and a test
+  can supply a fixed mapping. The one other read is the ``PATH`` that
+  :func:`shutil.which` consults when a :class:`MixerClient` resolves
+  ``pactl``/``wpctl``; the resolver is an injectable argument, so a test
+  supplies a fixed answer instead.
 - It does not read or return credentials, keys, SSIDs, MAC addresses, IP
   addresses, process lists, user names or file contents beyond the declared
   paths.
@@ -92,7 +122,9 @@ from dataclasses import dataclass
 import json
 import os
 import re
+import shutil
 import stat
+import subprocess
 from types import MappingProxyType
 from typing import Optional
 
@@ -103,18 +135,25 @@ __all__ = [
     "DEFAULT_PATHS",
     "DOMAINS",
     "MAX_JSON_BYTES",
+    "MAX_VOLUME_BYTES",
+    "MAX_VOLUME_LAUNCHES",
     "REASONS",
     "SCHEMA",
     "UNAVAILABLE",
+    "VOLUME_STATES",
+    "VOLUME_TIMEOUT_S",
     "AudioValue",
+    "AudioVolume",
     "DomainReading",
     "HostPaths",
     "HostStatus",
     "HostStatusError",
+    "MixerClient",
     "NetworkValue",
     "PowerValue",
     "SessionValue",
     "probe",
+    "probe_volume",
 ]
 
 SCHEMA = "canopy.quick-controls.host-status.v1"
@@ -166,6 +205,35 @@ MAX_NET_INTERFACES = 32
 MAX_POWER_DEVICES = 8
 MAX_JSON_BYTES = 8192
 
+# Mixer bounds. Two launches is the floor a PulseAudio host can be read in: its
+# client exposes the volume and the mute flag as separate subcommands. The cap
+# is enforced in code, so a future change cannot quietly add a third.
+MAX_VOLUME_BYTES = 4096
+MAX_VOLUME_LAUNCHES = 2
+MAX_VOLUME_ARGS = 8
+MAX_VOLUME_CHANNELS = 32
+VOLUME_TIMEOUT_S = 1.0
+MAX_VOLUME_TIMEOUT_S = 5.0
+
+# Every way the mixer reading can end, as a closed vocabulary. ``muted`` and
+# ``unmuted`` are the only two states that carry a percentage; every other
+# token names a distinct gap so the row can degrade by name instead of going
+# silent. No client output, exit status or path can leak into a state token.
+VOLUME_STATES = frozenset({
+    "muted",
+    "unmuted",
+    "no-mixer",
+    "no-default-sink",
+    "mixer-error",
+    "mixer-timeout",
+    "volume-too-large",
+    "volume-unparsable",
+    "volume-out-of-range",
+    "mute-unreadable",
+})
+VOLUME_AVAILABLE = frozenset({"muted", "unmuted"})
+VOLUME_CLIENTS = ("pactl", "wpctl")
+
 NETWORK_SIGNALS = frozenset({"route", "operstate"})
 # Published power vocabulary: the five states the kernel can name, spelled the
 # one way the contract spells them. ``full`` (plugged in, topped off) and
@@ -186,6 +254,21 @@ _SEAT = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 _CARD = re.compile(r"^\s*([0-9]{1,3})\s+\[([^\[\]]{1,64})\]\s*:")
 _HEX32 = re.compile(r"[0-9A-Fa-f]{8}\Z")
 _SIGNED_DIGITS = re.compile(r"-?[0-9]{1,3}\Z")
+# ``pactl get-sink-volume`` prints one channel list per sink, in the shape
+# ``... 26214 /  40% / -23.88 dB``. Only the percentage between the slashes is
+# read: the raw 0..65536 value and the dB figure are a second and third
+# spelling of the same fact, and reading two of them invites a contradiction.
+_PACTL_PERCENT = re.compile(r"/\s*([0-9]{1,4})\s*%")
+_PACTL_MUTE = re.compile(r"^\s*Mute:\s*(yes|no)\s*$",
+                         re.MULTILINE | re.IGNORECASE)
+# ``wpctl get-volume`` prints ``Volume: 0.42`` and appends `` [MUTED]`` on a
+# muted sink, so one launch answers both questions on a PipeWire host.
+_WPCTL_VOLUME = re.compile(
+    r"^Volume:\s*([0-9]{1,3}(?:\.[0-9]{1,9})?)\s*(?:\[MUTED\])?\s*$",
+    re.MULTILINE | re.IGNORECASE)
+# The two clients say "no such sink" in their own words; both mean the default
+# sink is absent, which is a different row state from a broken mixer.
+_NO_SINK = ("no such entity", "no such node", "no node found", "no such sink")
 
 
 class HostStatusError(ValueError):
@@ -275,6 +358,64 @@ class AudioValue:
             "card_index": self.card_index,
             "card_name": self.card_name,
             "default_sink": self.default_sink,
+        })
+
+
+@dataclass(frozen=True)
+class AudioVolume:
+    """One mixer reading: a named state, and a percentage only when it is one.
+
+    ``state`` is drawn from :data:`VOLUME_STATES`. ``muted`` and ``unmuted`` are
+    the two states that carry ``percent``; every other state names a gap and
+    carries ``None``, because a percentage the caller cannot label is worse
+    than no percentage at all (the panels prefix the number with the state
+    label). ``client`` is the provenance of the answer: ``pactl`` or ``wpctl``,
+    and the empty string only for ``no-mixer``, where no client was found.
+
+    A muted sink keeps its percentage on purpose: the compiled sentence for a
+    muted row is ``Muted · Volume 42%``, and dropping the number would make the
+    mute state the only thing a muted host could report.
+    """
+
+    state: str
+    percent: Optional[int] = None
+    client: str = ""
+
+    def __post_init__(self):
+        if type(self.state) is not str or self.state not in VOLUME_STATES:
+            raise HostStatusError("volume.state is not a known state")
+        if type(self.client) is not str or self.client not in (
+                "",) + VOLUME_CLIENTS:
+            raise HostStatusError("volume.client is not a known client")
+        if self.state in VOLUME_AVAILABLE:
+            if type(self.percent) is not int or not 0 <= self.percent <= 100:
+                raise HostStatusError(
+                    "a muted or unmuted volume carries an int 0..100")
+            if not self.client:
+                raise HostStatusError(
+                    "a reported volume must name the client that answered")
+        else:
+            if self.percent is not None:
+                raise HostStatusError(
+                    "an unreadable volume carries no percentage")
+            if (self.state == "no-mixer") != (self.client == ""):
+                raise HostStatusError(
+                    "only no-mixer means no client was involved")
+
+    @property
+    def available(self) -> bool:
+        """True only when the mixer reported a volume this row can label."""
+        return self.state in VOLUME_AVAILABLE
+
+    @property
+    def muted(self) -> bool:
+        return self.state == "muted"
+
+    def to_dict(self):
+        return MappingProxyType({
+            "state": self.state,
+            "percent": self.percent,
+            "client": self.client,
         })
 
 
@@ -969,6 +1110,316 @@ def _probe_session(paths, environ):
 
 
 DEFAULT_PATHS = HostPaths()
+
+
+# --- the mixer reading ----------------------------------------------------
+#
+# The only part of this module that spawns a process. Everything it may do is
+# bounded before a byte is read: an argv vector (never a command string), at
+# most one launch per fact, a hard deadline, and a captured-output cap that
+# refuses an oversized answer instead of parsing a prefix of it.
+
+
+@dataclass(frozen=True)
+class _Launch:
+    """The bounded result of exactly one child process."""
+
+    returncode: int
+    output: bytes
+    stderr: bytes
+    timed_out: bool
+    oversized: bool
+
+
+def _launch(argv, *, timeout_s=VOLUME_TIMEOUT_S, max_bytes=MAX_VOLUME_BYTES):
+    """Spawn one child from an argv vector and capture a bounded answer.
+
+    ``shell`` is never used, so no argument is re-split, globbed, substituted
+    or interpreted: a sink name containing ``;`` reaches the client as one
+    argument. The deadline is enforced by ``communicate(timeout=...)`` and the
+    child is killed when it expires; an answer larger than ``max_bytes`` is
+    reported as ``oversized``, and its prefix is kept only so a caller can see
+    that something arrived — no parser in this module reads it.
+    """
+    if type(argv) not in (tuple, list):
+        raise HostStatusError("a launch takes an argv vector, not a command")
+    if not 1 <= len(argv) <= MAX_VOLUME_ARGS:
+        raise HostStatusError("launch argv length is out of bounds")
+    for part in argv:
+        if type(part) is not str or not 1 <= len(part) <= MAX_PATH_BYTES:
+            raise HostStatusError("launch argument is not a bounded string")
+        if any(ord(char) < 0x20 or ord(char) == 0x7f for char in part):
+            raise HostStatusError("launch argument has a control character")
+    if not _absolute(argv[0]):
+        raise HostStatusError("launch program must be an absolute path")
+    if (type(timeout_s) not in (int, float)
+            or not 0 < timeout_s <= MAX_VOLUME_TIMEOUT_S):
+        raise HostStatusError("launch deadline is out of bounds")
+    if type(max_bytes) is not int or not 1 <= max_bytes <= 65536:
+        raise HostStatusError("launch byte cap is out of bounds")
+    process = subprocess.Popen(
+        list(argv),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        shell=False,
+        close_fds=True,
+    )
+    timed_out = False
+    try:
+        out, err = process.communicate(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        process.kill()
+        try:
+            out, err = process.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired:  # pragma: no cover - killed child
+            out, err = b"", b""
+    code = process.returncode
+    if type(code) is not int:  # pragma: no cover - killed before it reaped
+        code = -1
+    return _Launch(
+        returncode=code,
+        output=out[:max_bytes],
+        stderr=err[:max_bytes],
+        timed_out=timed_out,
+        oversized=len(out) > max_bytes or len(err) > max_bytes,
+    )
+
+
+def _which(name):
+    """Resolve one client on ``PATH`` without spawning anything."""
+    return shutil.which(name)
+
+
+def _absolute(value):
+    """True for a POSIX or Windows absolute path, whichever host this runs on.
+
+    A fixture resolves ``/usr/bin/pactl`` on a Windows test runner, where
+    ``os.path.isabs`` says no; the module accepts both spellings everywhere
+    else (:func:`_check_path`), so the mixer does too.
+    """
+    return type(value) is str and (value.startswith("/") or os.path.isabs(value))
+
+
+def _decode(payload):
+    """ASCII view of captured bytes: the digits are ASCII, sink names may not be."""
+    return payload.decode("ascii", "replace")
+
+
+def _names_no_sink(launch):
+    """True when the client's own words say the default sink does not exist."""
+    text = (_decode(launch.output) + _decode(launch.stderr)).lower()
+    return any(token in text for token in _NO_SINK)
+
+
+def _pactl_volume(launch):
+    """The highest channel percentage from ``get-sink-volume``, or a gap name.
+
+    PulseAudio reports one percentage per channel. A sink row holds one number,
+    so the loudest channel is reported: it is the number the user is turning
+    down, and the quietest would describe a sink as silent while one channel is
+    at 100%. A percentage above 100 is possible (over-amplification up to
+    153%) and is *not* clamped: the published contract is 0..100, so the
+    reading becomes ``volume-out-of-range`` rather than a plausible lie.
+    """
+    if launch.timed_out:
+        return "mixer-timeout"
+    if launch.oversized:
+        return "volume-too-large"
+    text = _decode(launch.output)
+    if launch.returncode != 0:
+        return "no-default-sink" if _names_no_sink(launch) else "mixer-error"
+    if "volume:" not in text.lower():
+        return "volume-unparsable"
+    values = [int(match) for match in _PACTL_PERCENT.findall(text)]
+    if not values or len(values) > MAX_VOLUME_CHANNELS:
+        return "volume-unparsable"
+    if max(values) > 100:
+        return "volume-out-of-range"
+    return max(values)
+
+
+def _pactl_mute(launch):
+    """``muted``/``unmuted`` from ``get-sink-mute``, or ``None`` when unreadable."""
+    if launch.timed_out or launch.oversized or launch.returncode != 0:
+        return None
+    match = _PACTL_MUTE.search(_decode(launch.output))
+    if match is None:
+        return None
+    return "muted" if match.group(1).lower() == "yes" else "unmuted"
+
+
+def _mute_gap(launch):
+    """Name the reason a mute answer could not be read, without inventing one."""
+    if launch.timed_out:
+        return "mixer-timeout"
+    if launch.oversized:
+        return "volume-too-large"
+    if launch.returncode != 0:
+        return "mixer-error"
+    return "mute-unreadable"
+
+
+def _wpctl_reading(launch):
+    """``(percent, state)`` from ``wpctl get-volume``, or a gap name.
+
+    WirePlumber prints a 0..1 level and appends ``[MUTED]`` on a muted sink, so
+    one launch answers both questions: the percentage is rounded to the nearest
+    whole percent (halves up) because the published contract is an integer.
+    """
+    if launch.timed_out:
+        return "mixer-timeout"
+    if launch.oversized:
+        return "volume-too-large"
+    text = _decode(launch.output)
+    if launch.returncode != 0:
+        return "no-default-sink" if _names_no_sink(launch) else "mixer-error"
+    match = _WPCTL_VOLUME.search(text)
+    if match is None:
+        return "volume-unparsable"
+    level = float(match.group(1))
+    percent = int(level * 100.0 + 0.5)
+    if percent > 100:
+        return "volume-out-of-range"
+    state = "muted" if "[muted]" in match.group(0).lower() else "unmuted"
+    return percent, state
+
+
+class MixerClient:
+    """One bounded mixer reader: ``pactl`` first, then ``wpctl``.
+
+    Why that order: ``pactl`` is PulseAudio's own client and the canonical
+    answer on a PulseAudio host, where PipeWire's client need not be installed
+    at all; ``wpctl`` is WirePlumber's client and is the answer on a PipeWire
+    host whose PulseAudio compatibility layer is missing or broken. Both are
+    ordinary unprivileged user processes talking to the session mixer over its
+    own socket: neither needs root, a group, a D-Bus policy change, a udev rule
+    or a credential. A host with neither binary is not an error -- it is the
+    named ``no-mixer`` state -- and that absence is cached for the life of the
+    client, so a refresh costs no lookup and no fork.
+
+    The client caches only that absence. An answered reading is never cached:
+    every :meth:`read` asks the mixer again, so a volume the user changed is
+    visible on the next refresh. The failure vocabulary is closed
+    (:data:`VOLUME_STATES`) and no client output, path or exit status is ever
+    returned to a caller.
+    """
+
+    __slots__ = ("_resolver", "_launcher", "timeout_s", "max_bytes",
+                 "_resolved", "_launches")
+
+    def __init__(self, *, resolver=None, launcher=None,
+                 timeout_s=VOLUME_TIMEOUT_S, max_bytes=MAX_VOLUME_BYTES):
+        self._resolver = _which if resolver is None else resolver
+        self._launcher = _launch if launcher is None else launcher
+        if not callable(self._resolver) or not callable(self._launcher):
+            raise HostStatusError("mixer resolver and launcher must be callable")
+        if (type(timeout_s) not in (int, float)
+                or not 0 < timeout_s <= MAX_VOLUME_TIMEOUT_S):
+            raise HostStatusError("mixer deadline is out of bounds")
+        if type(max_bytes) is not int or not 1 <= max_bytes <= 65536:
+            raise HostStatusError("mixer byte cap is out of bounds")
+        self.timeout_s = float(timeout_s)
+        self.max_bytes = max_bytes
+        self._resolved = {}
+        self._launches = 0
+
+    @property
+    def launches(self) -> int:
+        """Child processes the most recent :meth:`read` started."""
+        return self._launches
+
+    def read(self):
+        """Read the default sink once and return one total :class:`AudioVolume`."""
+        self._launches = 0
+        primary = None
+        binary = self._binary("pactl")
+        if binary is not None:
+            primary = self._pactl(binary)
+            if primary.available:
+                return primary
+        binary = self._binary("wpctl")
+        if binary is not None:
+            fallback = self._wpctl(binary)
+            if fallback.available:
+                return fallback
+            if primary is None:
+                # Nothing was tried before this client, so its gap is the row's
+                # gap: a PipeWire host that cannot answer says so in its own
+                # client's terms.
+                return fallback
+        if primary is not None:
+            return primary
+        return AudioVolume("no-mixer", None, "")
+
+    def _binary(self, name):
+        """Resolve a client once; a missing binary stays missing."""
+        if name in self._resolved:
+            return self._resolved[name]
+        found = None
+        try:
+            candidate = self._resolver(name)
+        except Exception:  # a resolver that fails means no usable binary
+            candidate = None
+        if (type(candidate) is str and candidate and _absolute(candidate)
+                and "\x00" not in candidate):
+            found = candidate
+        self._resolved[name] = found
+        return found
+
+    def _run(self, argv):
+        """Spend one launch from the budget and hand the argv to the launcher."""
+        if self._launches >= MAX_VOLUME_LAUNCHES:
+            raise HostStatusError("mixer reading exceeded its launch budget")
+        self._launches += 1
+        return self._launcher(tuple(argv), timeout_s=self.timeout_s,
+                              max_bytes=self.max_bytes)
+
+    def _pactl(self, binary):
+        """Read a PulseAudio sink: volume first, mute only if volume parsed."""
+        parsed = _pactl_volume(
+            self._run((binary, "get-sink-volume", "@DEFAULT_SINK@")))
+        if type(parsed) is str:
+            return AudioVolume(parsed, None, "pactl")
+        mute = self._run((binary, "get-sink-mute", "@DEFAULT_SINK@"))
+        state = _pactl_mute(mute)
+        if state is None:
+            # The volume is real but cannot be labelled, and the panels prefix
+            # a percentage with its state: withhold both rather than print a
+            # number the row cannot explain.
+            return AudioVolume(_mute_gap(mute), None, "pactl")
+        return AudioVolume(state, parsed, "pactl")
+
+    def _wpctl(self, binary):
+        """Read a PipeWire sink: one launch returns level and mute together."""
+        parsed = _wpctl_reading(
+            self._run((binary, "get-volume", "@DEFAULT_AUDIO_SINK@")))
+        if type(parsed) is str:
+            return AudioVolume(parsed, None, "wpctl")
+        percent, state = parsed
+        return AudioVolume(state, percent, "wpctl")
+
+
+def probe_volume(*, client=None):
+    """Read the default sink's volume and mute state, or name why not.
+
+    Returns one :class:`AudioVolume` for every outcome: no mixer, no default
+    sink, a mixer that exits non-zero, times out, answers oversized, answers
+    nothing usable, answers above 100%, a mute flag that cannot be read, or a
+    valid muted/unmuted reading. This call never raises for any of them and
+    never returns an empty string, because the volume is row detail and a mixer
+    failure must not take the Sound row with it.
+
+    ``client`` may be a long-lived :class:`MixerClient`, so a host without
+    ``pactl``/``wpctl`` pays one PATH lookup for the life of the process
+    instead of one per refresh; the default builds a throwaway client.
+    """
+    if client is None:
+        client = MixerClient()
+    if not isinstance(client, MixerClient):
+        raise HostStatusError("client must be a MixerClient")
+    return client.read()
 
 
 def _guard(domain, probe, *args):

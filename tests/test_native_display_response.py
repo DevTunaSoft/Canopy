@@ -54,10 +54,48 @@ MERGED_SHA256 = {
         # Refreshed by the integrator for one context property, registered
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
-        # Re-pinned for the power vocabulary: probePower() now names "full" and
-        # "not_charging" and both labelFor() tables carry their labels.
+        # Refreshed for the notification panel model: main.cpp registers
+        # canopyNotificationPanelModel on the engine root context before
+        # Main.qml is loaded, next to the existing source property. This is a
+        # disjoint wiring change; no display-response, geometry, QML art or
+        # approved-dock byte changed.
         # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
-        "803c49de58fa3d4d556cf0fe531c5d23fd122e6577c07f8ee915e851163186e8",
+        # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
+        # Quick-controls pointer affordance: main.cpp gains one QPointer-backed
+        # bridge object registered as the canopyQuickControls context property
+        # and the Ctrl+Alt+Q shortcut is routed through it. The overlay still
+        # opens through its own openControls()/toggleControls(); no
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
+        # Refreshed again for the dock-tile actions merge: main.cpp gains the
+        # per-tile host adapters, the queue-and-token dock refusal card, one
+        # refusal surface for every tile and the disclosure-queue fixture. No
+        # display-response, geometry, QML art or approved-dock byte changed.
+        # Old pin: bbb802784b543797d7cf876cdb3491aa96f9ca15ac9ee9485a203ce50c297440
+        # Files-dock fixture: the click must flip the window and a closing flip
+        # must be followed by an opening one, because the Files window is the
+        # desktop's own window and may already be visible when the fixture
+        # starts. No display-response, geometry, QML art or dock byte changed.
+        # Old pin: 772493e44162bfb351fa7ffa9df2f4289ce45db3790547e5fdf494a365144a6c
+        # Then e48c2bae, for the Files toggle fixture. Now the Browser catalogue
+        # fallback is gone: a missing browser is a refusal on the dock card, not
+        # a substituted destination, because refusals gained a surface. No
+        # display-response, geometry, QML art or dock byte changed.
+        # Old pin: e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470
+        # Merged with the dock-tile-actions trunk: the notification panel model
+        # registration (#1122) and the dock refusal surface (#1114) are now in
+        # the same main.cpp. No display-response, geometry, QML art or
+        # approved-dock byte changed by either half.
+        # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
+        # Merged with the post-#1114 trunk: main.cpp is now the dock-card tree
+        # and the branch's power vocabulary in one file. Both histories are kept
+        # so a reader can still see why each earlier byte changed. The pins were
+        # recomputed after #1114's DockDisclosure replaced the
+        # launcher refusal surface and the branch's probePower() named "full"
+        # and "not_charging". No display-response, geometry or approved-dock
+        # byte changed by either half.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
+        "f61d7ee7b278af907a874c9c3421a4ff681822e978ba85403ac231e6f6ab7d19",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

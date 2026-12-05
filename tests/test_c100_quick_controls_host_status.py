@@ -690,16 +690,24 @@ class HostStatusProviderContractTests(_ProviderFixture):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".")[0])
-        forbidden_imports = {"subprocess", "socket", "time", "datetime",
-                             "random", "threading", "multiprocessing", "select",
-                             "signal", "ctypes", "urllib", "http", "asyncio"}
+        # ``subprocess`` is exempt for exactly one reason: ``MixerClient``, the
+        # bounded client that gives the audio row a volume. The spawn shape is
+        # pinned below -- argv vector, ``shell=False``, one deadline, one byte
+        # cap -- so the exemption cannot widen into a licence to run commands.
+        forbidden_imports = {"socket", "time", "datetime", "random",
+                             "threading", "multiprocessing", "select", "signal",
+                             "ctypes", "urllib", "http", "asyncio"}
         self.assertFalse(imported & forbidden_imports,
                          "unexpected imports: %r" % (imported & forbidden_imports))
         for forbidden in ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC",
                           "O_APPEND", "os.remove", "os.rename", "os.unlink",
-                          "os.mkdir", "os.chmod", "subprocess", "socket."):
+                          "os.mkdir", "os.chmod", "socket.", "shell=True",
+                          "os.system", "os.popen", "os.spawn", "os.exec"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, source)
+        # The single spawn path is bounded in the source, not only in review.
+        self.assertIn("shell=False", source)
+        self.assertIn("communicate(timeout=", source)
 
     def test_a_hostile_card_name_is_never_promoted_into_a_value(self):
         paths = self.paths(proc_asound_cards=self.write(

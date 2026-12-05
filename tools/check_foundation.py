@@ -46,10 +46,35 @@ def validate(root=ROOT):
     return errors
 
 
+def validate_state_matrix(root=ROOT):
+    """The state-matrix recount, wired into the foundation job.
+
+    The existing ``validate()`` contract stays a list of errors so its callers
+    and tests are unchanged; this function carries the summary line the CLI
+    prints when the recount passes.
+    """
+    root_resolved = root.resolve()
+    if root_resolved != ROOT.resolve():
+        return [], ""
+    sys.path.insert(0, str(root_resolved))
+    try:
+        from tools.qa import state_matrix_verify
+    except ImportError as error:  # pragma: no cover - broken checkout
+        return ["State matrix verifier cannot be imported: {}".format(error)], ""
+    state_errors, summary = state_matrix_verify.foundation_report(root=root_resolved)
+    return list(state_errors), summary
+
+
 if __name__ == "__main__":
     issues = validate()
+    state_issues, state_summary = validate_state_matrix()
+    issues.extend(state_issues)
     for issue in issues:
         print("FAIL:", issue, file=sys.stderr)
     if issues:
         sys.exit(1)
     print("PASS: foundation files, tagline, and local Markdown links")
+    if state_summary:
+        # Keep the historical one-line PASS intact; the count rides on its own
+        # line so an old evidence log's exact string stays true.
+        print("STATE MATRIX: " + state_summary)

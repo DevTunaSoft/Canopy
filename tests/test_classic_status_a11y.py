@@ -49,7 +49,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
+        # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
+        # launcher tile URL now goes through bundledIconUrl(), which can only
+        # emit a name the bundle ships (or no URL at all). Colour, geometry,
+        # fonts, elision and every visible string are unchanged; the one
+        # rendered delta is a catalogue entry that previously drew nothing now
+        # drawing the existing approved settings.svg. Old pin:
+        # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
+        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -58,19 +65,40 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
         "573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391",
     "SettingsPanel.qml":
-        # Pin refreshed for the same vocabulary: the panel gained the shared
-        # powerStatusLabel()/powerRowSentence() and the Power row's badge now
-        # names "Read-only" for an observed state. Rendered text changes for a
-        # full or not-charging battery; layout, colour and fonts do not.
+        # Same non-visual overlay-order change on the trunk; rendered half
+        # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
+        # Pin refreshed for the same vocabulary on top of it: the panel gained
+        # the shared powerStatusLabel()/hostStateSentence() and the Power row's
+        # badge now names "Read-only" for an observed state. Rendered text
+        # changes for a full or not-charging battery; layout, colour and fonts
+        # do not. Merged with the post-#1114 trunk, so the row also carries the
+        # focus rings and the one composed accessible name; no geometry,
+        # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
-        "bfcfcbedf0d0c4b0cd95d1644824cb08abb106ef2e19f69a415fc311d65200dc",
+        # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
+        "dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
+    # Refreshed for the composition of the closed-arrival buffer and the
+    # producer/content split. Two visible changes, both intended: the empty
+    # state for a connected source with nothing buffered reads
+    # "No notifications — nothing is waiting" / "Nothing is waiting — no
+    # notifications are buffered", and the sender label appends the arrival
+    # time ("Slack · 5:06 PM", the top-bar clock's "h:mm AP" pattern). The
+    # model's view bound is now the buffer's row bound (maxBufferedRows) so a
+    # buffered row is not rejected for being older than one host read. No
+    # geometry, colour, font, elision or delegate input changed;
+    # LayoutFreezeTests still pins every geometry and colour literal.
+    # Old pins: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
+    # (before the buffer), 5d3182102884092c96e138e86c98c850fa2d13d3337f1ed7110
+    # 256badf4b1251 (the split alone, before the buffer's empty-state text),
+    # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
+    # two PRs merely merged, before the shape-preserving projection).
     "NotificationCenter.qml":
-        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
+        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

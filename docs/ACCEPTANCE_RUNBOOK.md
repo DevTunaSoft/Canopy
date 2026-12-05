@@ -310,16 +310,123 @@ cannot state either has nothing to compare against.
     button fails by name (`reason=button_unmeasured`) rather than clicking a
     guess. Host-only: no SSH, no VM.
 
+### The click-and-read rule
+
+35a. **A control is verified by its marker, not by its panel.** Before a state
+     is filed, record the log length (`grep -c . <log>`), so a marker emitted
+     before this click cannot answer for it; then click the control once and
+     require the line the control emits:
+     `CLASSIC_OVERLAY_EVENT open overlay=<name> target= rank= <n>`. The panel
+     rendering is not the evidence. A panel can already be open, or have been
+     opened by an earlier action, by the in-process probe
+     (`CANOPY_QUICK_CONTROLS_HOST_INJECTED`) or by a shortcut, while the click
+     that was supposed to open it returns null and does nothing. On 2026-12-04
+     the quick-controls affordance rendered beside the dock and looked
+     clickable, but its tree walk returned null on every click. The
+     affordance's clicks produced no
+     `CLASSIC_OVERLAY_EVENT open overlay=quick_controls` line until the host
+     bridge (committed as `bf732eab`) replaced the tree walk, after which
+     `~/qc-fix.log` line 77 read
+     `CLASSIC_OVERLAY_EVENT open overlay=quick_controls target= rank= 3` and
+     the same click painted the four-row panel. The tests asserted the call and
+     passed while the click did nothing; a test proves a code path, not a
+     pointer. Read the line after the open too:
+     `CLASSIC_OVERLAY_EVENT close overlay=<name> target=peer` immediately
+     after it means the overlay opened and the peer rule closed it, so the
+     frame that follows is not that state. `overlay-capture.log` holds exactly
+     that pair for `settings`.
+
+35b. **A pixel is not a rendering verdict.** Sample the pixel, then read the
+     source that declares the colour, before calling anything a fault. On
+     2026-12-04 the window body read (254,202,139) where `Main.qml:13`
+     declares `color: "#eef2f8"` (238,242,248). That was written up twice —
+     first as "the window is transparent", then as "the declared background
+     does not paint" — and both were wrong: `Main.qml:32` places
+     `Wallpaper { anchors.fill: parent }` over the declared colour, and
+     `Wallpaper.qml` draws a screen-sized image at the window's global
+     position (`:29-30`, `:52-53`), so the client area is a viewport into the
+     same picture as the desktop behind it. Sample with the interpreter that
+     was already used for the frames:
+
+         python - <<'PY'
+         from PIL import Image
+         for f in ["guest-03.png", "guest-08-trunk-desktop.png"]:
+             im = Image.open(f).convert("RGB")
+             print(f, im.size, "px400,400=", im.getpixel((400, 400)),
+                   "px960,560=", im.getpixel((960, 560)))
+         PY
+
+     That printed `(254, 202, 139)` at 400,400 for both frames. Three cases
+     look identical in a screenshot; only these observations separate them:
+
+     | Case | What the frame shows | The observation that settles it |
+     |---|---|---|
+     | opaque viewport into the wallpaper | body continuous with the desktop, no edge | the body pixel equals the shipped master `assets/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png` at the same 1:1 point: (254,202,139) at 400,400 and (40,100,94) at 1500,700 both match; the window's own framebuffer grab contains the wallpaper, and moving the window translates the artwork with it rather than restarting it at the window origin |
+     | transparent window | the same continuity | the body pixel equals the desktop *outside* the window at the same screen point and does not equal the master, the window's own grab has no wallpaper where the screen has it, and the window carries a `_NET_WM_WINDOW_OPACITY` property |
+     | failed image load | a flat body, no texture | the body is uniform (238,242,248) `#eef2f8` (the `ApplicationWindow` colour that the wallpaper item normally covers) or (146,199,217) `#92c7d9` (`Wallpaper.qml:87`'s base colour), and the log carries `QML QQuickImage*: Cannot open` naming the wallpaper resource. The trunk run's 58 `Cannot open` lines name icon SVGs, not the wallpaper, so grep for the path rather than the message |
+
+     A sample that lands on another child proves nothing either way: 960,300
+     in the same frames reads (229,223,193) because the Files window covers
+     it, not because the shell failed to paint. Pick a point inside the body
+     that no other window covers, and read the source before the pixel.
+
+35c. **An empty-looking log is three different facts.** Before concluding a
+     feature did nothing, establish which process and which window the click
+     reached. Count the windows before the launch and require zero:
+
+         xdotool search --name "Technology Spike" | wc -l
+
+     Then record the process, using exactly the fifteen characters the kernel
+     keeps in `comm`:
+
+         pgrep -x "canopy-classic-"
+
+     After the launch the count must be one window and the pid list one pid you
+     started. Count again and ask where the pointer is:
+
+         xdotool search --name "Technology Spike" | wc -l
+         xdotool getmouselocation
+
+     Tonight, before the final launch the process count
+     `ps -eo comm | grep -c "canopy-classic-"` printed `0`; after it,
+     `xdotool search --name "Technology Spike" | wc -l` printed `1`.
+
+     Tonight each of the three failures looked the same — no event line:
+
+     - **The click missed.** A click at 1200,786 produced only
+       `CANOPY_QUICK_CONTROLS_REGISTERED`; the pill's measured box was
+       1174,807–1241,838, whose centre is 1207,822. The click that worked was
+       `xdotool mousemove 1207 822 sleep 0.4; xdotool click 1`.
+     - **The process was not the one launched.** `xdotool search --name
+       "Technology Spike"` listed three windows — 54525966 at 360,152,
+       56623118 at 400,173, 58720270 at 440,194 — each launch forty pixels
+       right and twenty-one down of the last. `pgrep -x "canopy-classic-"`
+       printed the stale pid 60478. The kill that had been used,
+       `pkill -x "canopy-class"`, matched nothing: `comm` is truncated to
+       fifteen characters, so the name is `canopy-classic-` and a
+       thirteen-character pattern never matches under `-x`. Kill the pid you
+       read, then relaunch.
+     - **The feature did nothing.** Only when the count is one, the pid is the
+       one you launched, and `getmouselocation` names its window does an
+       absent marker become a fact about the feature. A grep of the wrong name
+       is not that fact: tonight
+       `grep -E "QUICK_CONTROLS_EVENT|QUICK_CONTROLS_UNAVAIL"` returned
+       nothing while `tail -4 ~/qc-fix.log` held
+       `CLASSIC_OVERLAY_EVENT open overlay=quick_controls target= rank= 3`
+       at line 77. Grep the marker the binary emits, and compare
+       `grep -c .` before and after the click.
+
 ### The rule that makes a frame evidence
 
 36. **A frame without a marker is not evidence.** The capture script does not
     look for the ready marker — nothing in it can tell a ready window from a
     leftover one — so the marker gate lives in step 2c and again in step four's
-    startup-log part. A capture is admissible only when all of these hold for
-    the same run:
+    startup-log part, and each state's own marker is required by step 35a. A
+    capture is admissible only when all of these hold for the same run:
 
     - step 2c printed `READY marker=CANOPY_CLASSIC_WINDOW_READY window=mapped pid=<pid>` and `LAUNCH_OK` for the binary whose `sha256sum` is in the manifest;
     - the run log handed to the bundle carries exactly one `CANOPY_CLASSIC_WINDOW_READY` line (zero is `window_ready_marker_missing`, two is `window_ready_marker_duplicated`, and either one is `failed`);
+    - the state's own trigger marker followed the trigger and preceded the frame — `CLASSIC_OVERLAY_EVENT open overlay=<name> ...`, with no `close overlay=<name> target=peer` in between. `CANOPY_CLASSIC_WINDOW_READY` is emitted once at startup and cannot satisfy this;
     - `<out>/manifest.json` says `complete: true` with `state_count: 8`;
     - `--verify` printed `verify: OK manifest=<path> states=8`.
 
@@ -399,7 +506,12 @@ cannot state either has nothing to compare against.
     SSH returns with no output and no exit status from the guest command. Fix:
     `pkill -x canopy-classic-` (the kernel truncates `comm` to 15 characters),
     or `pkill -x kscreenlocker_greet`, or run `pkill -f` from an uploaded helper
-    whose command line does not contain the pattern.
+    whose command line does not contain the pattern. Use exactly those fifteen
+    characters: `pkill -x canopy-class` matches nothing because `-x` is exact,
+    so the old instance survives and the next launch opens a second window
+    offset from the first (measured 2026-12-04: three windows at 360,152,
+    400,173 and 440,194). Confirm with `pgrep -x canopy-classic-` before
+    relaunching, and kill the pid you read rather than the pattern.
 48. A launch without `setsid` dies with the shell. Symptom: no process, no
     window, and the log ends where the SSH command returned. `guest_launch.sh`
     always uses `setsid -f`; a hand-written launch that omits it is not this

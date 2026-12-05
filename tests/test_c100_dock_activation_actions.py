@@ -25,6 +25,12 @@ digest of Main.qml from ``Rectangle { id: dock`` to EOF minus the trailing
 newline, and ``DockTile.qml`` is pinned by git blob SHA-1. This change adds no
 byte to either: all dispatch lives in the host, so the dock's approved
 appearance cannot move.
+
+A refusal is announced on ONE surface for every tile: the dock's own status
+card. It used to be two - Mail, Music and Browser in the launcher footer, the
+rest on the card - so the person could not know where an answer would appear.
+The card also owns a queue, so a second refusal inside one dwell window never
+erases a message that is still owed its time on screen.
 """
 from __future__ import annotations
 
@@ -42,8 +48,13 @@ MAIN_QML_PATH = CLASSIC / "Main.qml"
 MAIN_CPP_PATH = CLASSIC / "main.cpp"
 DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 
+# The dock-tile blob pin has one owner: ``test_classic_dock_frozen``. Declaring
+# a second constant here would add a pin the audit does not know about, and the
+# pin inventory is closed on purpose.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_classic_dock_frozen import DOCK_TILE_GIT_BLOB_SHA1  # noqa: E402
+
 APPROVED_DOCK_FNV64 = 0x4AC162B6D0FD5D40
-DOCK_TILE_GIT_BLOB_SHA1 = "07dbf4f447eb0a67f8df5e15948d40559539cc6e"
 
 # The eight approved-mode tiles, in dock order, and the six non-approved ones.
 APPROVED_TILES = ("Browser", "Mail", "Files", "Calendar", "Photos", "Music",
@@ -510,6 +521,198 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
     def test_no_new_cli_value_option_or_positional_input(self):
         cli = (CLASSIC / "cli_argument_validation.h").read_text(encoding="utf-8")
         self.assertIn('"--self-test-dock-activation"', cli)
+
+
+class DockCardQueueTests(unittest.TestCase):
+    """A message owed display time is never erased by a later message.
+
+    Source contract plus one compiled fixture (``CANOPY_CLASSIC_BINARY``). The
+    defect: show() painted over the message on screen and every show() left its
+    own 9-second singleShot behind, so an older timer could hide a newer
+    message. That is the race a fixture reported as "refusal not visible".
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = main_cpp()
+        cls.body = class_body(cls.cpp, "class DockDisclosure final : public QObject")
+
+    def test_a_second_message_is_queued_not_painted_over(self):
+        body = self.body
+        # show() appends first and returns while a message is on screen.
+        self.assertIn("m_queue.append(trimmed)", body)
+        self.assertIn('if (m_card && m_card->property("opened").toBool())', body)
+        show = balanced_body(body, body.index("void show(const QString &text)"))
+        self.assertIn("return;", show)
+        # The only paint point is presentNext(), which takes from the queue.
+        present = balanced_body(body, body.index("void presentNext()"))
+        self.assertIn("m_queue.takeFirst()", present)
+        self.assertEqual(show.count('setProperty("message"'), 0)
+
+    def test_each_presented_message_carries_a_token(self):
+        present = balanced_body(self.body, self.body.index("void presentNext()"))
+        self.assertIn("const int token = ++m_token;", present)
+        self.assertIn("guard->m_token != token", present)
+        # A stale timer returns without touching the card.
+        self.assertIn("return;", present)
+
+    def test_the_dismissal_timer_only_advances_its_own_message(self):
+        present = balanced_body(self.body, self.body.index("void presentNext()"))
+        timer = present[present.index("QTimer::singleShot"):]
+        self.assertIn("guard->presentNext()", timer)
+        # It never hides the card directly: closing is the empty-queue branch
+        # of presentNext(), which only runs for the current token.
+        self.assertNotIn('setProperty("opened", false)', timer)
+
+    def test_dismiss_drops_the_queue_and_invalidates_timers(self):
+        dismiss = balanced_body(self.body, self.body.index("void dismiss()"))
+        self.assertIn("m_queue.clear()", dismiss)
+        self.assertIn("++m_token", dismiss)
+
+    def test_the_dwell_is_still_the_approved_nine_seconds(self):
+        self.assertIn("kDefaultDwellMs = 9000", self.body)
+
+    def test_two_refusals_in_a_row_are_both_shown_and_attributable(self):
+        # Compiled evidence: the fixture drives two messages through the real
+        # card, shortens the dwell, and reads the card between them.
+        self.assertIn('QStringLiteral("--self-test-dock-disclosure-queue")',
+                      self.cpp)
+        self.assertIn("runDockDisclosureQueueFixture", self.cpp)
+        self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", self.cpp)
+        fixture = balanced_body(
+            self.cpp, self.cpp.index("static bool runDockDisclosureQueueFixture"))
+        self.assertIn('disclosure->pending() != 1', fixture)
+        self.assertIn('QStringLiteral("Mail")', fixture)
+        self.assertIn('QStringLiteral("Terminal")', fixture)
+        if not BINARY or not Path(BINARY).is_file():
+            raise unittest.SkipTest(
+                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        output = run_dock_fixture("--self-test-dock-disclosure-queue")
+        self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
+        self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", output)
+        self.assertNotIn("DOCK_DISCLOSURE_QUEUE_FAIL", output)
+
+
+class RefusalSurfaceTests(unittest.TestCase):
+    """One surface for every dock refusal: the card, naming the tile."""
+
+    ADAPTERS = (
+        "class FilesDockLaunchBridge final : public QObject",
+        "class BrowserDockLaunchBridge final : public QObject",
+        "class MailDockLaunchBridge final : public QObject",
+        "class RemainingDockLaunchBridge final : public QObject",
+        "class IntentDockBridge final : public QObject",
+        "class TerminalDockLaunchBridge final : public QObject",
+        "class SettingsDockLaunchBridge final : public QObject",
+        "class TrashDockLaunchBridge final : public QObject",
+        "class FilesPreviewDockRelay final : public QObject",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = main_cpp()
+
+    def test_no_dock_adapter_writes_the_launcher_footer(self):
+        for declaration in self.ADAPTERS:
+            with self.subTest(adapter=declaration):
+                body = class_body(self.cpp, declaration)
+                self.assertNotIn('setProperty("selectionMessage"', body)
+        # Exactly one selectionMessage write is left in the host: the
+        # launcher's own, and it belongs to no dock adapter.
+        self.assertEqual(self.cpp.count('setProperty("selectionMessage"'), 1)
+
+    def test_every_adapter_reports_through_the_one_card(self):
+        for declaration in self.ADAPTERS:
+            with self.subTest(adapter=declaration):
+                body = class_body(self.cpp, declaration)
+                self.assertIn("m_disclosure->show(", body)
+                self.assertIn("refused:", body)
+
+    def test_every_refusal_text_names_its_tile(self):
+        cpp = self.cpp
+        named = {
+            "FilesDockLaunchBridge": "Files could not be launched",
+            "BrowserDockLaunchBridge": "Browser could not be launched",
+            "MailDockLaunchBridge": "Mail could not be launched",
+            "SettingsDockLaunchBridge": "Settings unavailable",
+            "TrashDockLaunchBridge": "Trash — ",
+            "TerminalDockLaunchBridge": "Terminal unavailable — ",
+            "FilesPreviewDockRelay": "Files preview is unavailable",
+        }
+        for adapter, text in named.items():
+            with self.subTest(adapter=adapter):
+                body = class_body(
+                    cpp, "class %s final : public QObject" % adapter)
+                self.assertIn(text, body)
+        # Calendar/Photos build the text from the tile name itself.
+        remaining = class_body(
+            cpp, "class RemainingDockLaunchBridge final : public QObject")
+        self.assertIn('? name + QStringLiteral(" could not be launched")', remaining)
+        self.assertIn('name + QStringLiteral(" is not installed on this system")',
+                      remaining)
+        # Music: the shared refusal composer prefixes the tile name.
+        composer = balanced_body(
+            cpp, cpp.rindex("static QString activationRefusal"))
+        self.assertIn('return name + QStringLiteral(" could not be launched")',
+                      composer)
+
+    def test_the_card_is_the_approved_disclosure_not_a_new_asset(self):
+        card = self.cpp[self.cpp.index("static const char *const kDockDisclosureQml"):]
+        card = card[:card.index(')QML";')]
+        self.assertIn("radius: 12", card)
+        self.assertIn("Accessible.role: Accessible.AlertMessage", card)
+        for forbidden in ("Image", "icon", ".png", ".svg", "MouseArea"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, card)
+
+    def test_the_one_surface_and_its_reason_are_documented(self):
+        header = self.cpp[self.cpp.index("// Host-owned disclosure for a dock intent"):]
+        header = header[:header.index("static const char *const kDockDisclosureQml")]
+        self.assertIn("ONE refusal surface", header)
+        self.assertIn("launcher footer", header)
+        self.assertIn("beside the control that was clicked", header)
+
+    def test_a_refusal_never_opens_the_launcher_in_the_fixture(self):
+        fixture = balanced_body(self.cpp, self.cpp.index("static bool runDockActivationFixture"))
+        self.assertIn("launcherOpened", fixture)
+        self.assertIn("!cardNamesTile || launcherOpened", fixture)
+
+
+class GioMarkerJobTests(unittest.TestCase):
+    """The GIO-marker job must assert the outcome each tile really produces."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = (ROOT / ".github" / "workflows" / "classic-qt.yml").read_text(
+            encoding="utf-8")
+        cls.cpp = main_cpp()
+
+    def _step(self, name: str) -> str:
+        start = self.workflow.index(name)
+        rest = self.workflow[start:]
+        following = rest.find("\n      - name:", 1)
+        return rest if following < 0 else rest[:following]
+
+    def test_files_asserts_the_preview_and_no_process(self):
+        step = self._step("Verify the Files dock leads to the preview")
+        self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview', step)
+        self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", step)
+        # The desktop entry would create the marker if anything spawned it.
+        self.assertIn('test ! -f "$dock_marker"', step)
+        self.assertNotIn('test -f "$dock_marker"', step)
+
+    def test_browser_asserts_a_real_launch(self):
+        step = self._step("Verify Browser dock reaches the real GIO launcher")
+        self.assertIn('CANOPY_DOCK_ACTIVATED "Browser" launched', step)
+        self.assertIn('test -f "$browser_marker"', step)
+
+    def test_the_files_fixture_proves_the_preview_opened(self):
+        self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", self.cpp)
+        self.assertIn("FILES_DOCK_FIXTURE_FAIL: preview did not open", self.cpp)
+        self.assertNotIn("FILES_DOCK_LAUNCH_FIXTURE_PASS", self.cpp)
+
+    def test_the_queue_fixture_has_a_ci_step(self):
+        self.assertIn("--self-test-dock-disclosure-queue", self.workflow)
 
 
 if __name__ == "__main__":

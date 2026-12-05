@@ -248,7 +248,7 @@ jobs:
             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-system-apps-fixture
           test -f "$marker"
 
-      - name: Verify Files dock reaches the real GIO launcher
+      - name: Verify the Files dock leads to the preview, not a process
         timeout-minutes: 3
         run: |
           set -e
@@ -256,9 +256,16 @@ jobs:
           dock_marker="$PWD/test-artifacts/gio-dock-launch-marker"
           rm -f "$dock_marker"
           printf '[Desktop Entry]\nType=Application\nName=Canopy Files Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$dock_marker" > test-artifacts/gio-xdg/applications/nemo.desktop
-          XDG_DATA_HOME="$PWD/test-artifacts/gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/gio-xdg" \
-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-files-dock-fixture
-          test -f "$dock_marker"
+          output=$(XDG_DATA_HOME="$PWD/test-artifacts/gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/gio-xdg" \
+            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-files-dock-fixture)
+          echo "$output"
+          # Files leads to the in-window preview: exactly one activation line,
+          # the preview outcome, and the preview really opened.
+          echo "$output" | grep -q 'CANOPY_DOCK_ACTIVATED "Files" preview'
+          echo "$output" | grep -q 'FILES_DOCK_PREVIEW_FIXTURE_PASS'
+          # A preview is not a launch. The desktop entry above would create this
+          # marker if anything spawned it, so its absence is the proof.
+          test ! -f "$dock_marker"
 
       - name: Verify Browser dock reaches the real GIO launcher
         timeout-minutes: 3
@@ -268,8 +275,13 @@ jobs:
           browser_marker="$PWD/test-artifacts/browser-dock-launch-marker"
           rm -f "$browser_marker"
           printf '[Desktop Entry]\nType=Application\nName=Canopy Browser Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$browser_marker" > test-artifacts/browser-gio-xdg/applications/firefox.desktop
-          XDG_DATA_HOME="$PWD/test-artifacts/browser-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/browser-gio-xdg" \
-            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-fixture
+          output=$(XDG_DATA_HOME="$PWD/test-artifacts/browser-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/browser-gio-xdg" \
+            xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-fixture)
+          echo "$output"
+          # Browser is a launch, not a preview: the one activation line says so
+          # and the GIO service really started the desktop entry.
+          echo "$output" | grep -q 'CANOPY_DOCK_ACTIVATED "Browser" launched'
+          echo "$output" | grep -q 'BROWSER_DOCK_LAUNCH_FIXTURE_PASS'
           test -f "$browser_marker"
 
       - name: Verify Browser dock refusal is visible without a browser
@@ -359,6 +371,16 @@ jobs:
           mkdir -p test-artifacts/terminal-status-xdg/applications
           XDG_DATA_HOME="$PWD/test-artifacts/terminal-status-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/terminal-status-xdg" \
             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-status
+
+      - name: Verify the dock card keeps every message it owes
+        timeout-minutes: 3
+        run: |
+          set -e
+          # Two refusals inside one dwell window: the first keeps its full turn,
+          # the second follows it, and the card closes itself afterwards.
+          xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps \
+            --approved-art-dir prototype/classic/assets/approved \
+            --self-test-dock-disclosure-queue
 
       - name: Verify Classic dock launch source contracts
         run: python3 -m unittest tests.test_classic_browser_dock_integration tests.test_classic_mail_dock_integration tests.test_classic_remaining_dock_integration tests.test_classic_desktop_integration -v

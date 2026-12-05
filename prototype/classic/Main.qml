@@ -509,6 +509,17 @@ ApplicationWindow {
     // implicit size are untouched and the frozen dock fingerprint does not move.
     // Colour, radius, border and type are the dock's own approved theme values;
     // no new palette entry and no new art is introduced here.
+    //
+    // The placement below is arithmetic, and the arithmetic is executable in
+    // tests/test_c100_controls_capsule_geometry.py rather than restated here:
+    // the dock is min(width - 32, 8 * 58 + 7 * 7 + 2 * 14) = 541 px wide and
+    // centred, so at 760 x 500 its right edge is 650.5 px and this capsule
+    // occupies 658.5-734.5 px (8 px gap, 76 px wide, 32 px tall, centred on the
+    // dock). At 1200 x 750 that is x 878.5-954.5 and at 1920 x 1080
+    // x 1238.5-1314.5, which is what the frames in #1095 show. Below a 573 px
+    // window the dock fills the width and this item is drawn 68 px past the
+    // right edge; no frame shows that, because the harness refuses anything
+    // under 720 x 480.
     Button {
         id: quickControlsAffordance
         objectName: "canopyQuickControlsAffordance"

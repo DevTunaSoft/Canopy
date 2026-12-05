@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import time
@@ -754,6 +753,17 @@ class QmlProjectionTests(unittest.TestCase):
                             for k in keys))
         self.assertTrue(any(set(k.split("+")) == set(RECORD_KEYS)
                             for k in keys))
+        # The two halves joined: the exact key sets the QML produced are the
+        # ones the Python gate admits, and nothing else was added on the way.
+        for key_set in keys:
+            fields = set(key_set.split("+"))
+            self.assertIn(fields, (set(RECORD_KEYS), set(NOTIFICATION_RECORD_KEYS)))
+            sample = {"id": "z:1", "title": "t", "body": "b",
+                      "source": SOURCE, "topic": TOPIC}
+            if fields == set(NOTIFICATION_RECORD_KEYS):
+                sample.update({"app": APP, "arrival": NINE_AM})
+            self.assertEqual(set(compose([sample]).records[0].as_dict()),
+                             fields)
 
     def test_the_projection_body_copies_app_only_when_the_record_has_one(self):
         # The source-level twin of the measurement above, so the shape rule is

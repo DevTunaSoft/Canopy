@@ -46,6 +46,7 @@ from canopy_features.notifications.host_snapshot_producer import (
     compose,
 )
 from canopy_features.notifications.panel_model import NotificationPanelModel
+from tests.notification_support import FakeStore
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -59,25 +60,6 @@ SUMMARY = "Deploy finished"
 BODY = "build 42 is live"
 CATEGORY = "im"
 ARRIVAL = 1_764_880_000
-
-
-class FakeStore:
-    """The panel model's five-member handle, backed by a set."""
-
-    def __init__(self):
-        self.status = "ok"
-        self.writable = True
-        self._dismissed = set()
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self._dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self._dismissed.add(identity)
-        return True
 
 
 def translate(app=APP, summary=SUMMARY, body=BODY, *, category=CATEGORY,

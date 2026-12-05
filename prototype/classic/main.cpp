@@ -2517,8 +2517,12 @@ static CanopyProbeOutcome readCanopyStatusDocument(CanopyStatusDocument *documen
         }
     }
     if (run.timed_out || run.over_cap) {
+        // The reap is charged to the same deadline: kill() is immediate, but a
+        // child that ignores it must not hold the GUI thread past the one clock
+        // the run is promised. Worst case stays 250 ms, not 450.
         probe.kill();
-        probe.waitForFinished(200);
+        const qint64 reap = CANOPY_PROBE_TIMEOUT_MS - clock.elapsed();
+        probe.waitForFinished(static_cast<int>(reap > 0 ? reap : 0));
         return canopy_classify_probe_run(&run);
     }
     output += probe.readAllStandardOutput();

@@ -57,6 +57,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
         "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge of the row-semantics
+    # trunk with the reader-naming change: main.cpp resolves the probe program
+    # through one helper, QuickControlsOverlay.qml names the reader that
+    # answered beside the trunk's row badge; no geometry, colour, font, QML
+    # art or approved-art bytes change.
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -68,7 +73,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # visible strings are the row badge and its status line.
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
-        "65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d",
+        "6e69414fe7068894bb1d4efa9abbbfed0348149831a117b90e4fd0addf8f0659",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).

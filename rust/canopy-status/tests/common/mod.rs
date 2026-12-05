@@ -78,7 +78,7 @@ impl Fixture {
     pub fn snapshot_with_mixer(&self, mixer: &Mixer) -> Snapshot {
         let paths = HostPaths::rooted(&self.root).expect("root fixture");
         let mut client = mixer.client();
-        snapshot::probe(&paths, &mut client)
+        snapshot::probe_with(&paths, Some(&mut client))
     }
 }
 

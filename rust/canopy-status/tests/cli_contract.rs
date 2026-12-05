@@ -129,7 +129,7 @@ fn cli_probe_emits_the_contract_document() {
 #[test]
 fn cli_probe_names_a_refusal_on_stderr_and_still_exits_zero() {
     let fixture = Fixture::new("cli-probe-refused");
-    // No route table, no card list, no power supply: three named outcomes.
+    // No route table, no card list, no power supply: three named refusals.
     // The mixer fixture is empty, so the probe cannot touch this host.
     let mixer = Mixer::absent("cli-refused");
     let output = binary()
@@ -145,11 +145,7 @@ fn cli_probe_names_a_refusal_on_stderr_and_still_exits_zero() {
     assert!(stdout.contains("\"status\":\"unknown\""));
     assert!(!stdout.contains("\"status\":\"disconnected\""));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("probe audio volume=no-audio-cards"),
-        "{stderr}"
-    );
-    for domain in ["network", "power"] {
+    for domain in ["audio", "network", "power"] {
         assert!(
             stderr.contains(&format!("probe {domain} refused=file-absent")),
             "stderr is missing the {domain} refusal: {stderr}"

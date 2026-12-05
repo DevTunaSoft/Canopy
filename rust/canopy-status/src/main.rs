@@ -209,7 +209,7 @@ fn mixer(fixture: Option<&Path>) -> Result<MixerClient, String> {
 fn run_probe(root: PathBuf, fixture: Option<PathBuf>) -> Result<ExitCode, String> {
     let paths = HostPaths::rooted(root).map_err(|error| error.to_string())?;
     let mut mixer = mixer(fixture.as_deref())?;
-    let snapshot = canopy_status::snapshot::probe(&paths, &mut mixer);
+    let snapshot = canopy_status::snapshot::probe_with(&paths, Some(&mut mixer));
     let document = snapshot.to_json();
     if document.len() > canopy_status::snapshot::MAX_JSON_BYTES {
         return Err("probe document exceeds its byte bound".to_string());

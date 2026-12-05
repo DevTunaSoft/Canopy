@@ -263,6 +263,51 @@ fn an_interface_scan_with_no_readable_state_is_refused() {
 
 // ---- audio ---------------------------------------------------------------
 
+/// The default entry point, [`snapshot::probe`], threads no mixer at all; this
+/// is the document trunk's callers get when they omit one.
+fn default_snapshot(fixture: &Fixture) -> canopy_status::snapshot::Snapshot {
+    let paths = HostPaths::rooted(fixture.path("")).expect("root fixture");
+    snapshot::probe(&paths)
+}
+
+#[test]
+fn the_default_probe_names_a_card_as_pending_volume() {
+    // `#1078`: card presence is not a mute fact, so the default document says
+    // a measurement is pending instead of guessing one.
+    let fixture = healthy("audio-default-card");
+    let snapshot = default_snapshot(&fixture);
+    let record = snapshot.record("audio").expect("audio is in the contract");
+    assert_eq!(record.status(), Status::Unknown);
+    assert_eq!(record.detail_kind(), None);
+    assert_eq!(record.detail_value(), None);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio pending=volume"
+    );
+}
+
+#[test]
+fn the_default_probe_reports_an_empty_card_list_as_no_card() {
+    let fixture = Fixture::new("audio-default-empty");
+    fixture.file("proc/asound/cards", "\n");
+    let snapshot = default_snapshot(&fixture);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio unobserved=no-card"
+    );
+}
+
+#[test]
+fn the_default_probe_refuses_a_missing_card_list_by_name() {
+    // Absent is a refusal, never an observation that the host has no cards.
+    let fixture = Fixture::new("audio-default-absent");
+    let snapshot = default_snapshot(&fixture);
+    assert_eq!(
+        snapshot.diagnostics().first().expect("audio line is first"),
+        "probe audio refused=file-absent"
+    );
+}
+
 #[test]
 fn a_card_without_a_mixer_is_unknown_and_names_no_mixer() {
     // `#1078`: card presence is not an unmuted fact, and a missing client is
@@ -372,11 +417,13 @@ fn a_mute_gap_withholds_the_level_it_could_not_label() {
 }
 
 #[test]
-fn a_missing_card_list_is_no_audio_cards() {
+fn a_missing_card_list_is_refused_by_name() {
+    // An absent file is a refusal, not an observation that the host has no
+    // cards; a card list that was read whole and is empty is the observation.
     let fixture = Fixture::new("audio-absent");
     let (status, line) = status_of(&fixture, "audio");
     assert_eq!(status, Status::Unknown);
-    assert_eq!(line, "probe audio volume=no-audio-cards");
+    assert_eq!(line, "probe audio refused=file-absent");
 }
 
 #[test]

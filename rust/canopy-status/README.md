@@ -199,6 +199,12 @@ mixer that did not answer leaves both `null` — never `Volume 0%`, never a
 clamped or invented number. The card fact is still the fallback the panels
 render, and no mixer outcome can erase it.
 
+The library entry point is `snapshot::probe(paths)`, which consults no mixer.
+A caller that has one threads it explicitly — `snapshot::probe_with(paths,
+Some(&mut mixer))`, the same pipeline, not a second probe. The CLI always
+passes a client: the `--mixer-fixture` one when declared, the live `PATH`
+clients otherwise.
+
 ### The mixer: one fork on a modern host
 
 The audio row asks the running mixer for the default sink, through
@@ -265,9 +271,12 @@ canopy-status: probe network status=connected
 canopy-status: probe power refused=truncated
 ```
 
-`volume=<token>` and `unobserved=full` / `not-charging` / `kernel-unknown` are
-the non-refusal gaps: the read succeeded, but the contract's vocabulary cannot
-express what the kernel or the mixer said.
+`volume=<token>` names the mixer's own gap, and `pending=volume` /
+`unobserved=no-card` name the audio row when no mixer was threaded through at
+all — the default `snapshot::probe(paths)` a library caller uses, which is the
+`#1078` no-mixer path. A power row whose kernel status is `Full` or
+`Not charging` is an observed status (`status=full`, `status=not_charging`),
+never a gap.
 
 **A truncated route table is refused, not decoded.** `#1070` was a prefix of a
 valid table read as "no default route", so the host showed offline. Here

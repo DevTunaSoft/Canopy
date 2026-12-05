@@ -275,7 +275,7 @@ class StatusProbeContractTests(unittest.TestCase):
     def test_every_refused_domain_stays_unknown_and_is_named(self):
         body, stderr = self.probe(self.tree())
         snapshot = snapshot_from_probe(body)
-        names = {"audio": "volume=no-audio-cards",
+        names = {"audio": "refused=file-absent",
                  "network": "refused=file-absent",
                  "power": "refused=file-absent"}
         for domain in DOMAINS:

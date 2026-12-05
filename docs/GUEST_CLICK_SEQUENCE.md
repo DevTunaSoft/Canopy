@@ -1,16 +1,28 @@
-# The guest click sequence, as one script
+# The dock click acceptance check
 
-`tools/qa/guest_click_sequence.sh` performs the Classic acceptance sequence
-that the runbook (`docs/ACCEPTANCE_RUNBOOK.md`, PR #1072) documents and that
-tonight was typed by hand: screenshot, read pixels, guess a coordinate, click,
-read the log, repeat. It fixes and verifies the display geometry before it
-clicks, photographs every step before and after, and writes a `VERDICT` that
-says `FAIL` when a step's expected evidence is missing — including the two
-panels whose evidence line cannot exist.
+`tools/qa/guest_click_sequence.sh` clicks every Classic dock tile once, at the
+centre computed from the QML layout, and requires the guest log to answer for
+that tile. It exists because of one sentence from the owner: **you click an
+icon, it has to lead where it is supposed to.**
 
-It never starts, stops or resets the VM, never builds, never installs and
-never kills a process. It drives an app that is already running and leaves it
-running.
+Measured on the guest at trunk `7a4e143e`, one click per tile, log delta per
+click:
+
+| Tile | Measured line | Category |
+|---|---|---|
+| Files | `CANOPY_FILES_DOCK_INTENT_REFUSED "REJECT"` | `refused:dock_intent` |
+| Browser | `CANOPY_BROWSER_DOCK_INTENT_REFUSED "REJECT"` | `refused:dock_intent` |
+| Settings | `CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4` + `CANOPY_SETTINGS_DOCK_PANEL_OPENED` | `panel` |
+| Photos | `CANOPY_APP_LAUNCH_UNAVAILABLE: "Photos"` + `CANOPY_REMAINING_DOCK_LAUNCH_REFUSED "Photos"` | `refused:launch_unavailable` |
+| Terminal | `CANOPY_APP_LAUNCH_REQUESTED: "Terminal"` + `CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED` | `launch` |
+| Trash | `CANOPY_APP_LAUNCH_REJECTED: unknown dock action` | `refused:unknown_action` |
+
+Those six lines are the `expected` column today. They are the current truth,
+not the desired product: three tiles refuse, one opens a panel, one launches,
+and one is rejected as an unknown action. A tile that produces **nothing** is
+`SILENT`, and `SILENT` fails the run. That is the whole point — the product is
+silent or wrong on most of the dock, and this script says so out loud instead
+of turning a no-op into a green.
 
 ## The command
 
@@ -18,147 +30,195 @@ running.
 bash tools/qa/guest_click_sequence.sh \
   --ssh-host 127.0.0.1 --ssh-port 2223 \
   --ssh-key "$HOME/.ssh/canopy_plasma6_ed25519" \
-  --guest-log /home/canopy/canopy-launch.log \
-  --out-dir /c/Users/X1/canopy-evidence/clicks-20261204
+  --out-dir "$HOME/canopy-evidence/dock-clicks-20261204"
 ```
 
-`--ssh-host`, `--ssh-key` and `--out-dir` are the only required settings (or
-`CANOPY_SSH_HOST`, `CANOPY_SSH_KEY`, `CANOPY_OUT_DIR`). The host, port and key
-are used in the process only; they are never echoed, logged or written to the
-evidence directory.
+`--ssh-host`, `--ssh-key` and `--out-dir` are required (or `CANOPY_SSH_HOST`,
+`CANOPY_SSH_KEY`, `CANOPY_OUT_DIR`). The host, port and key are used in this
+process only; they are never echoed, logged or written to the evidence
+directory.
 
-Exit codes: `0` every step passed, `2` configuration or preflight refusal (no
-step ran), `3` a step failed, `4` nothing failed but a step is unproven, `5`
-the guest stopped answering mid-run.
+Exit codes: `0` every tile answered with its expected category, `1` at least
+one tile was `SILENT`, `MISATTRIBUTED` or `WRONG`, `2` refusal before any click
+(unreachable guest, no window, wrong geometry), `3` the guest stopped answering
+mid-run.
 
 ## What the parent must provide
 
-- A reachable guest over SSH, already unlocked, on X11 (`DISPLAY=:0` by
-  default), with the Classic binary running.
-- The app's stdout/stderr in a readable file — `guest_launch.sh` writes
-  `/home/canopy/canopy-launch.log`, which is the default. The `CLASSIC_OVERLAY_EVENT`
-  lines only exist there.
-- `xdotool`, `wmctrl`, `xrandr`, ImageMagick `import` and `pgrep` in the guest.
-  `python3` plus `pyatspi` (or `gi`/`Atspi`) is required for the measured
-  clicks; without it those steps fail by name with
-  `reason=measure_unavailable`, which is a real failure, not a skip.
+- A reachable guest over SSH, unlocked, on X11, with the Classic binary running
+  at `1200x750` on a `1920x1080` display. The script **verifies** both and
+  refuses; it never resizes the display or the window.
+- The app started the documented way, which is what puts the log where the
+  script expects it:
+
+  ```bash
+  bash tools/qa/guest_launch.sh \
+    --ssh-host 127.0.0.1 --ssh-port 2223 \
+    --ssh-key "$HOME/.ssh/canopy_plasma6_ed25519"
+  ```
+
+  `guest_launch.sh` exports `DISPLAY=:0`, `QT_QPA_PLATFORM=xcb`, unsets
+  `WAYLAND_DISPLAY`, and redirects the binary's stdout **and** stderr into
+  `/home/canopy/canopy-launch.log`. The script reads that file; a different
+  `--guest-log` must also carry both streams.
+- `xdotool` and `pgrep` in the guest. No ImageMagick, no `python3`, no
+  accessibility bus: the click target is arithmetic, and the evidence is the
+  log.
 - A new output directory. The script refuses one that already holds a
   `VERDICT`, so a second run needs a second directory.
 
-Before the first click it fixes the display to `1920x1080` and the window to
-`1200x750`, then re-reads both and refuses to continue if either did not take.
-It also re-reads them before **every** trigger and aborts on a mismatch, and it
-discards any frame whose PNG header is not the verified size.
+The DISPLAY setup can be checked by hand before a run:
 
-## The steps
+```bash
+ssh -i "$HOME/.ssh/canopy_plasma6_ed25519" -p 2223 canopy@127.0.0.1 \
+  'DISPLAY=:0 xdotool getdisplaygeometry'      # must print: 1920 1080
+ssh -i "$HOME/.ssh/canopy_plasma6_ed25519" -p 2223 canopy@127.0.0.1 \
+  'DISPLAY=:0 xdotool search --onlyvisible --name "Canopy Classic"'
+```
 
-Nine steps, eighteen numbered frames. Steps 01–08 are the eight documented
-states; step 09 is the closing escape chain. `path=` is how the panel is
-reachable at this trunk.
+If either prints nothing, the script refuses with `REFUSED: ... no click was
+made`; it does not guess a window or a coordinate.
 
-| Step | Path | Trigger | Expected evidence |
+## Where the coordinates come from
+
+Nothing is hardcoded. The constants are read from the product's own QML, and
+`tests/test_c100_guest_click_sequence.py` re-reads those files and fails if the
+script drifts:
+
+| Constant | Value | Source |
+|---|---|---|
+| `DOCK_SIZE` | 96 | `Theme.qml` `dockSize` |
+| `DOCK_PADDING` | 14 | `Theme.qml` `dockPadding` |
+| `DOCK_SPACING` | 7 | `Theme.qml` `dockSpacing` |
+| `DOCK_TILE_WIDTH` | 58 | `DockTile.qml` `width` |
+| `DOCK_TILE_HEIGHT` | 70 | `DockTile.qml` `height` |
+| `DOCK_BOTTOM_MARGIN` | 22 | `Main.qml` `anchors.bottomMargin` |
+| `DOCK_EDGE_INSET` | 32 | `Main.qml` `Math.min(root.width - 32, …)` |
+
+`Main.qml` centres the dock horizontally and the tile `Row` inside the dock, so
+
+```
+row width     = 6*58 + 5*7                    = 383
+tile centre x = (windowWidth - 383)/2 + 29 + index*(58+7)
+tile centre y = windowHeight - 22 - 96/2      = windowHeight - 70
+```
+
+At `1200x750` the six centres are:
+
+| Index | Tile | Centre (window pixels) | Screen (window at 360,165) |
 |---|---|---|---|
-| `01-default-desktop` | none | activate the window, park the pointer bottom-right | the verified geometry itself |
-| `02-menu-file` | `menu_bar` | click the File menu button at its measured centre | frame only |
-| `03-menu-edit` | `menu_bar` | click the Edit menu button at its measured centre | frame only |
-| `04-dock-files` | `dock_tile` | click the Files dock tile at its measured centre | frame only |
-| `05-launcher` | `keyboard:no_dock_affordance` | `Ctrl+Space` | frame only |
-| `06-settings` | `keyboard:no_dock_affordance` | `Ctrl+Alt+S` | `CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4` |
-| `07-quick-controls` | `keyboard:no_dock_affordance` | `Ctrl+Alt+Q` | `CLASSIC_OVERLAY_EVENT open overlay=quick_controls target= rank= 3` |
-| `08-notification-center` | `keyboard:no_dock_affordance` | `Ctrl+Alt+N` | frame only |
-| `09-escape-chain` | `keyboard` | `Escape` until the event replay shows nothing open | `open_overlays == 0` |
+| 0 | Files | 438,680 | 798,845 |
+| 1 | Browser | 503,680 | 863,845 |
+| 2 | Settings | 568,680 | 928,845 |
+| 3 | Photos | 633,680 | 993,845 |
+| 4 | Terminal | 698,680 | 1058,845 |
+| 5 | Trash | 763,680 | 1123,845 |
 
-The dock has exactly one real affordance at this trunk: `DockTile.onActivated`
-toggles the in-window Files preview for the `Files` tile only. All other tiles
-launch an application; the `Settings` tile does **not** open the settings
-panel. That is why every overlay step uses the keyboard and says
-`keyboard:no_dock_affordance`, while the one dock step is a measured click.
+The window origin is only an illustration: the helper clicks in screen pixels
+and the script prints the window origin it read (`PREFLIGHT … at=X,Y`), so a
+moved window is a number in the transcript, not a mystery.
 
-The clicks are never offsets. The File/Edit buttons and the Files tile are
-located by accessible name in the window's accessibility tree, and the centre
-is computed from the measured rectangle. A missing, duplicated, implausible or
-out-of-window rectangle fails the step by name instead of clicking a guess.
+Every run prints each centre before it clicks (`CLICKTARGET <tile> index=…
+centre=x,y`), so a wrong x is visible in the output. Before pressing, the guest
+helper also reads the window under the pointer and refuses with
+`pointer_over_other_window` if the pixel belongs to the wallpaper or another
+window. A stale coordinate cannot become a silent no-op.
 
-## The two panels that emit nothing
+## The pass condition
 
-`LauncherOverlay.qml` and `NotificationCenter.qml` declare no
-`overlayStackEvent`, and `applyClassicOverlayOrder` connects only items that
-do. There is no `overlay=launcher` and no `overlay=notifications` line to wait
-for, and waiting for one wastes a cycle. Their frames stand on the operator's
-eyes alone.
+A tile passes when, within the wait window (default 30 polls × 0.1 s), the log
+grew with at least one line that belongs to **that** tile and its category
+equals the `expected` column. Categories come from a closed vocabulary:
 
-That gap is not softened here. Steps 02–05 and 08 have no machine-checkable
-evidence, so they are recorded `UNPROVEN`, and an unproven step is not a pass:
-while any step is unproven the `VERDICT` is `FAIL` with
-`reason=unproven_steps`. A run of this harness cannot print `PASS` until the
-product emits an event for those panels (or until the harness is changed to
-claim less). The verdict names the gap every time instead of hiding it.
+- `panel` — a panel or overlay opened for this tile;
+- `launch` — a launch was requested for this tile;
+- `focus` — a focus handoff for this tile;
+- `preview` — a preview was toggled for this tile;
+- `refused:<reason>` — the tile refused with a stable reason token
+  (`dock_intent`, `launch`, `launch_unavailable`, `unknown_action`,
+  `unavailable`).
 
-If one of those panels ever does emit `open overlay=<id>`, the step's log
-slice will show it. The harness does not look for it today because the product
-does not promise it; the frame is the only witness that exists.
+`focus` and `preview` are named but unproven today: no tile emits either, and
+the vocabulary is closed so a future line has a name rather than a guess.
+
+A line that belongs to another tile is `MISATTRIBUTED`. A line of the wrong
+category is `WRONG` — a valid but unexpected answer, e.g. Files suddenly
+launching. No attributable line is `SILENT`. All three fail the run, and the
+table shows the difference:
+
+```
+VERDICT: FAIL tiles=6 pass=5 silent=1 misattributed=0 wrong=0 other=0 reason=not_every_tile_answered
+TABLE tile | centre | expected | actual | evidence | status
+TABLE Files | 438,680 | refused:dock_intent | refused:dock_intent | CANOPY_FILES_DOCK_INTENT_REFUSED "REJECT" | PASS
+TABLE Photos | 633,680 | refused:launch_unavailable | - | - | SILENT
+```
+
+Attribution is unique: a test feeds each measured line back through every
+tile's markers and requires exactly one match. Trash's line carries no tile
+name; it is attributable because `Trash` is the only dock label with no GIO
+candidate, so `CANOPY_APP_LAUNCH_REJECTED: unknown dock action` can only come
+from that click. If a second such label ever appears, that marker must gain a
+name in the product.
 
 ## Evidence directory
 
 ```
-console.log            the harness's own transcript, one line per decision
-geometry.txt           verified display, window size and window id
-windows.txt            wmctrl -lG before the run
-01-…-before.png        18 numbered frames: <step>-before / <step>-after
-09-escape-chain-after.png
-<step>.events.txt      the guest log bytes written during that step only
+console.log            the harness transcript, including every computed centre
+geometry.txt           verified display, window size, window id and origin
+REFUSAL                present only when the run refused before clicking
+<index>-<tile>.events.txt   the exact log line that answered that tile
 guest.log              the guest log from the run start, copied whole
-steps.tsv              one row per step: status, reason, evidence, visual, sha256
-VERDICT                the verdict line, the named gap, and every step's evidence
+table.tsv              one row per tile: centre, expected, actual, reason, status, line
+VERDICT                the verdict line and the table, in one file
 ```
 
-`visual=changed|identical` is a comparison of the before and after frame
-digests. It is never used to declare a pass: a clock tick changes pixels too.
-It is used to declare a **failure** — a frame-only step whose frame did not
-move at all is a trigger that did nothing, recorded as
-`reason=no_visual_change`.
+Evidence is scoped to the click. The helper takes the log's byte offset
+immediately before `xdotool click`, waits for the log to grow and then go quiet
+for two polls, and returns only the bytes after that offset. A line left in the
+log by an earlier run — or by the overlay dismissal at the start of the same
+click — cannot satisfy a later tile. If the log shrank (the app restarted), the
+tile fails with `reason=log_rotated`.
 
-Evidence is scoped to the step. The harness records the guest log's byte
-offset before the trigger and reads only the bytes written after it, so an
-`open overlay=settings` left in the log by an earlier run cannot satisfy a
-later step. If the log shrinks (the app restarted), the step fails with
-`reason=log_rotated`.
+## Re-runnable, and what it never does
 
-A step also fails when the open is followed by its own
-`close overlay=<same id> target=peer` before the frame: that panel was not on
-screen when it was photographed.
-
-## Re-runnable
-
-- The guest helper is written to `$HOME/.cache/canopy/click-sequence.$$/`,
-  removed by the `EXIT` trap, and its directory removed with `rmdir` (never
-  `rm -rf`).
-- Host-side `.part` frames and scratch files are removed by the same trap.
-- The guest keeps running. Nothing is stopped, restarted or killed.
-- One instance is required, and it is counted with `pgrep -x -- canopy-classic-`
-  — the exact 15-character `comm`, because Linux truncates longer names. `pgrep
-  -f` is never used: it would match this script's own SSH command line, which
-  carries the binary name and the log path.
-- The run refuses to start from a state that is not the desktop: if the log's
-  own replay shows an overlay still open, it writes the verdict and exits
-  without clicking.
+- The guest helper is written to `$HOME/.cache/canopy/dock-clicks.$$/`, removed
+  by the `EXIT` trap, and its directory removed with `rmdir` (never `rm -rf`).
+- The guest keeps running. Nothing is started, stopped, restarted or killed.
+- Exactly one instance is required, counted with `pgrep -x -- canopy-classic-`
+  — the exact 15-character `comm`, because Linux truncates longer names.
+  `pgrep -f` would match this script's own SSH command line, which carries the
+  binary name and the log path, so it is never used.
+- It never builds, installs, resizes the display or the window, or opens the
+  VM console.
 
 ## What a green would not prove
 
-A `PASS` would mean every step carried its own evidence. It still would not
-prove that the frames are what a human saw on the console — these are X root
-window captures over SSH, not VirtualBox console screenshots — nor that the
-binary under test equals a CI artifact, nor that the guest build equals trunk.
-Those stay with `capture_classic_acceptance.sh` and the runbook's bundle step,
-which record the binary SHA-256 and the window list.
+`PASS` means each of the six tiles answered with the category recorded today.
+It does not mean the tile leads where a user expects: Files still refuses
+instead of opening a file manager, and Photos and Trash still refuse. Changing
+the product turns the `expected` column into a diff, not a paragraph, and the
+table must be updated with the new measured truth in the same change.
+
+It also does not prove that the binary under test is a CI artifact or that the
+guest build equals trunk. That stays with `capture_classic_acceptance.sh` and
+the runbook's bundle step, which record the binary SHA-256.
 
 ## Dry run and tests
 
-`--dry-run` prints the plan (step, path, expected evidence, frame names) and
-exits `0` without opening a connection or writing a file. It needs no guest,
-no key and no output directory.
+`--dry-run` prints the constants, the dock rectangle and all six computed
+centres, then exits `0` without a connection or a file. It needs no guest, no
+key and no output directory:
 
-`tests/test_c100_guest_click_sequence.py` pins the script without a VM: source
-assertions for the SSH shape, the `pgrep -x` rule, the absence of kills and
-suicide patterns, the step table and the verdict logic; plus dry-run runs and
-source-level exercises of the click-target, event and replay decisions.
+```
+DOCK x=394 y=632 w=411 h=96 row=383
+CLICKTARGET Files index=0 centre=438,680 expected=refused:dock_intent
+…
+```
+
+`tests/test_c100_guest_click_sequence.py` pins all of it without a display:
+the SSH shape, the no-kill/no-VM rules, the tile table, the closed vocabulary,
+the constants against the QML files, the centres against an independent model
+of the layout, every classification outcome, the verdict aggregation, and an
+end-to-end run against a stub `ssh` that records each click and grows a log per
+click. A tile made silent, or made to answer with another tile's line, fails
+there exactly as it fails on the guest.

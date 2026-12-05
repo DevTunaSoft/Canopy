@@ -11,10 +11,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
-import time
 import unittest
+
+from tests.load_safety import run_guarded
 
 from canopy_features.launcher.desktop_entry_parser import DesktopEntry
 from canopy_features.launcher.launcher_catalog_ingest import (
@@ -217,25 +217,23 @@ class RuntimeCatalogCompiledTests(unittest.TestCase):
                 + compile_env.get("PATH", ""))
 
             def compile_once():
-                return subprocess.run(command, cwd=str(work), stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, timeout=180, check=False,
-                                      env=compile_env)
+                # The child's exit is the signal. The probe is silent while it
+                # compiles, so the only bound is the silence hang guard: a slow
+                # host that is still working is allowed to finish, and a
+                # compiler that is wedged is killed after ten silent minutes.
+                built = run_guarded(command, cwd=work, env=compile_env)
+                return built, built.stdout + built.stderr
 
-            built = compile_once()
-            if built.returncode != 0 and not built.stdout.strip():
-                time.sleep(2)
-                built = compile_once()
+            built, built_output = compile_once()
             if built.returncode != 0:
                 self.fail("compiled catalogue probe failed:\n"
-                          + built.stdout.decode("utf-8", "replace")[-4000:])
+                          + built_output[-4000:])
             env = compile_env.copy()
             env["PATH"] = "C:/msys64/ucrt64/bin" + os.pathsep + env.get("PATH", "")
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.pop("DISPLAY", None)
-            run = subprocess.run([str(binary), str(fixture), str(hostile)], env=env,
-                                 cwd=str(work), stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, timeout=60, check=False)
-            output = run.stdout.decode("utf-8", "replace")
+            run = run_guarded([binary, fixture, hostile], cwd=work, env=env)
+            output = run.stdout + run.stderr
             self.assertEqual(run.returncode, 0, output[-4000:])
             self.assertIn("CATALOG_ALL_PASS", output)
             self.assertIn("CATALOG_RUNTIME_ALL_PASS", output)

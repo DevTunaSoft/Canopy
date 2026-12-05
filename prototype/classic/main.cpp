@@ -3945,6 +3945,13 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
                        QVariant::fromValue<QObject *>(&settingsPreferences));
+        // The panel declares `property var hostStatus` and its four status
+        // rows read it through hostStatusAdapter(). Declaring it without
+        // injecting it is the dead-row defect: the panel would fall back to
+        // the root-context probe and the declared property would be a
+        // decoration. One object, the same one the quick controls use.
+        initial.insert(QStringLiteral("hostStatus"),
+                       QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("settings")));
         settingsOverlay = qobject_cast<QQuickItem *>(
@@ -3967,6 +3974,17 @@ int main(int argc, char *argv[]) {
                          settingsOverlay, syncSettingsGeometry);
         QObject::connect(content, &QQuickItem::heightChanged,
                          settingsOverlay, syncSettingsGeometry);
+        // A host status refresh replaces the probe's snapshot. Rebinding the
+        // same object re-runs the panel's four view() bindings without a timer
+        // and without a second model, exactly as the quick controls do.
+        QObject::connect(&hostStatusBackend,
+                         &QuickControlsHostStatusBackend::viewChanged,
+                         settingsOverlay,
+                         [settingsOverlay, &hostStatusBackend]() {
+            settingsOverlay->setProperty("hostStatus", QVariant());
+            settingsOverlay->setProperty("hostStatus",
+                QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+        });
         // Ctrl+Alt+S. An action shortcut is only dispatched when the action is
         // in a widget action list, and a Qt Quick window has none: neither
         // QWindow nor QQuickWindow exposes addAction, which is exactly why the

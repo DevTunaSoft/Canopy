@@ -104,6 +104,24 @@ def panel_has_status_sentence() -> bool:
     return "function hostStateSentence(" in PANEL
 
 
+def settings_rebinds_status_on_view_changed() -> bool:
+    """The settings panel re-reads the probe when a host refresh lands.
+
+    Mirrors the lifecycle the quick controls already prove: the injected object
+    is cleared and re-set, which re-runs every live ``view()`` binding. A panel
+    that is injected once and never rebound keeps the first snapshot forever.
+    """
+    start = MAIN.index("// Classic settings panel:")
+    end = MAIN.index("settingsOverlay = qobject_cast", start)
+    block = MAIN[start:end]
+    tail = MAIN[end:MAIN.index("CANOPY_SETTINGS_PANEL_REGISTERED", end)]
+    block += tail
+    return ("&hostStatusBackend" in block
+            and "::viewChanged" in block
+            and 'setProperty("hostStatus"' in block
+            and "settingsOverlay->setProperty" in block)
+
+
 def status_backend_view_body() -> str:
     """The compiled probe's view(), which every panel consumes."""
     start = MAIN.index("class QuickControlsHostStatusBackend")
@@ -299,28 +317,32 @@ class ThePanelWouldRenderVolumeIfTheProbeEmittedIt(unittest.TestCase):
 
 class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
 
-    def test_the_panel_declares_no_status_property_at_this_tip(self):
-        self.assertFalse(panel_declares_host_status(),
-                         "SettingsPanel now declares hostStatus: main.cpp must "
-                         "inject it with the same lifecycle as overlayPriority "
-                         "(initial property + rebind on viewChanged) and this "
-                         "ledger must gain a driver for each of the four "
-                         "sentences")
-        self.assertFalse(panel_has_status_sentence(),
-                         "the panel now renders a host-state sentence; the four "
-                         "settings states can no longer be called unreachable")
+    def test_the_panel_declares_the_status_it_renders(self):
+        # This was an absence assertion until #1042 landed: the panel declared
+        # nothing, so the four settings sentences could honestly be called
+        # unreachable. Now it declares the property and renders the sentences,
+        # which means the same test must assert presence — an absence assertion
+        # left in place would fail on the fix and pass on the defect.
+        self.assertTrue(panel_declares_host_status(),
+                        "SettingsPanel lost `property var hostStatus`: its four "
+                        "status rows read it through hostStatusAdapter() and "
+                        "would fall back to the root-context probe, making the "
+                        "declared property dead")
+        self.assertTrue(panel_has_status_sentence(),
+                        "the panel declares a status property but renders no "
+                        "host-state sentence: a row that can only ever be blank")
 
     def test_the_host_injects_no_property_the_panel_does_not_declare(self):
-        if panel_declares_host_status():
-            self.assertTrue(
-                host_injects_settings_status(),
-                "a declared status property that is never injected is the "
-                "dead-row defect: the panel can only ever show one state")
-        else:
-            self.assertFalse(
-                host_injects_settings_status(),
-                "main.cpp injects hostStatus into a panel that does not "
-                "declare it: a silent no-op that reads as wiring")
+        self.assertTrue(panel_declares_host_status())
+        self.assertTrue(
+            host_injects_settings_status(),
+            "a declared status property that is never injected is the dead-row "
+            "defect: the panel can only ever show one state")
+        self.assertTrue(
+            settings_rebinds_status_on_view_changed(),
+            "the injected probe is rebound on viewChanged exactly as "
+            "overlayPriority is; without the rebind the panel keeps the first "
+            "snapshot forever and a status that changes never reaches the row")
 
     def test_the_probe_reaches_any_panel_through_the_root_context(self):
         # The compiled probe is registered on the engine's root context before
@@ -356,31 +378,54 @@ class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
         self.assertIn("return result;", body)
         self.assertIn("QStringLiteral(\"invalid-domain\")", body)
 
-    def test_the_four_settings_sentences_have_no_reader_here(self):
-        for state, sentence in SETTINGS_SENTENCES.items():
+    def test_the_four_settings_sentences_each_have_a_reader(self):
+        # Presence is no longer the defect: #1042 gives every state a sentence
+        # and the panel renders it. What must still be proven is that the
+        # sentence is *selected by the state*, not printed unconditionally —
+        # so this asserts both the text and that hostStateSentence() branches
+        # on each of the four state keys.
+        sentence = js_function(PANEL, "hostStateSentence")
+        for state, text in SETTINGS_SENTENCES.items():
             with self.subTest(state=state):
-                self.assertNotIn(
-                    sentence, PANEL,
-                    "the sentence for %r now exists in the panel; reachability "
-                    "must be proven, not assumed" % state)
+                self.assertIn(
+                    text, PANEL,
+                    "the sentence for %r is missing; the state has no text and "
+                    "the row would render blank" % state)
+        # Three of the four states are consulted by name inside the function;
+        # `unreported` is the else-branch and reaches the row through
+        # hostUnreportedSentence(key), which is where its sentence lives.
+        for key in ("hostStateAbsent", "hostStateUnreadable", "hostStateObserved"):
+            with self.subTest(key=key):
+                self.assertIn(
+                    key, sentence,
+                    "hostStateSentence() no longer consults %s: the four states "
+                    "collapse onto one sentence" % key)
+        self.assertIn("hostUnreportedSentence(key)", sentence,
+                      "the unreported branch no longer names its own sentence: "
+                      "a silent probe would render as a blank row")
+        self.assertIn("hostStateUnreported", PANEL,
+                      "the panel no longer declares the unreported state")
 
     def test_the_settings_state_ledger(self):
         # #1009's rule: a claim needs a test that drives the transition and an
         # assertion that is false with the state off.
         #
-        #   observed / unreported -- need a panel that declares the property
-        #   and a sentence function. The adapter is already reachable through
-        #   the root context, so #1042 alone makes both renderable; neither is
-        #   reachable at this tip because the panel declares nothing.
+        #   observed / unreported -- now reachable: the panel declares
+        #     hostStatus, main.cpp injects the probe into it, rebinds it on
+        #     viewChanged, and hostStateSentence() selects a distinct sentence
+        #     for each. The drivers are the tests above plus
+        #     test_the_probe_reaches_any_panel_through_the_root_context.
         #
         #   absent -- needs the adapter to be missing, and the probe is always
-        #     registered on the root context.
+        #     registered on the root context and always injected, so the
+        #     declared property is always a trusted adapter. Unreachable
+        #     without unregistering a probe the host always registers.
         #   unreadable -- needs the adapter to throw or answer a non-object, and
         #     view() is total.
         #
         # Both failure states are fail-closed branches, not product states: an
         # assertion about them stays true with the state off, so #1009 forbids
-        # claiming them even after #1042.
+        # claiming them.
         panel_can_render = panel_declares_host_status() and panel_has_status_sentence()
         adapter_reachable = (host_injects_settings_status()
                              or probe_is_on_the_root_context())
@@ -393,10 +438,11 @@ class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
         self.assertEqual(
             ledger,
             {"absent": False, "unreadable": False,
-             "observed": False, "unreported": False},
+             "observed": True, "unreported": True},
             "reachability changed: re-derive the ledger and prove each state "
             "with a driver whose assertion is false with the state off")
-        self.assertEqual({state for state, ok in ledger.items() if ok}, set())
+        self.assertEqual({state for state, ok in ledger.items() if ok},
+                         {"observed", "unreported"})
 
 
 if __name__ == "__main__":

@@ -22,6 +22,11 @@ from canopy_features.launcher.launcher_catalog_ingest import (
     MAX_TITLE_CHARS,
     compose_launcher_catalog,
 )
+from functools import partial
+
+from tests.qt_toolchain_support import qt_toolchain
+
+_toolchain = partial(qt_toolchain, require_qmake=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
@@ -99,36 +104,6 @@ def encode_snapshot(result):
     lines = ["%s\t%s\n" % (app_id, title)
              for app_id, title in result.to_pairs()]
     return "".join(lines).encode("utf-8")
-
-
-def _toolchain():
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if not qmake or not Path(qmake).is_file():
-        return None
-
-    def query(flag):
-        done = run_guarded([qmake, "-query", flag])
-        return done.stdout.strip()
-
-    includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    if not includes or not libs or not Path(includes).is_dir() or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
 
 
 class RuntimeCatalogSourceTests(unittest.TestCase):

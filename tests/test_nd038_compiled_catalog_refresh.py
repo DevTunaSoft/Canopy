@@ -17,6 +17,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from functools import partial
+
+from tests.qt_toolchain_support import qt_toolchain
+
+_toolchain = partial(qt_toolchain, require_qmake=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
@@ -192,37 +197,6 @@ MARKERS = (
     "per-source cap ceiling",
     "total entry ceiling",
 )
-
-
-def _toolchain():
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
-    qmake = os.environ.get("CANOPY_QT_QMAKE")
-    if not qmake:
-        for candidate in (shutil.which("qmake6"),
-                          "C:/msys64/ucrt64/bin/qmake6.exe", "/usr/bin/qmake6"):
-            if candidate and Path(candidate).is_file():
-                qmake = candidate
-                break
-    if not qmake or not Path(qmake).is_file():
-        return None
-
-    def query(flag):
-        done = subprocess.run([qmake, "-query", flag], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, timeout=30, check=False)
-        return done.stdout.decode("utf-8", "replace").strip()
-
-    includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
-    if not includes or not libs or not Path(includes).is_dir() or not Path(libs).is_dir():
-        return None
-    return gpp, includes, libs
 
 
 class Nd038SourceContractTests(unittest.TestCase):

@@ -65,6 +65,7 @@ from canopy_features.dock import notification_badges
 from canopy_features.settings import preferences_store
 from canopy_features.settings import shell_pack_selection
 from canopy_features.windows import native_window_management
+from tests.fixture_files_support import write_metadata_pack as _write_pack
 
 ALPHA = "org.example.alpha"
 BETA = "org.example.beta"
@@ -249,30 +250,6 @@ class _DummyPresentation:
 
     def dispose(self):
         return None
-
-
-def _write_pack(root, dirname, pack_id, capabilities=("dock",)):
-    """Create one valid metadata-only Shell Pack fixture under ``root``."""
-    directory = root / dirname
-    (directory / "ui").mkdir(parents=True)
-    (directory / "ui" / "Main.qml").write_text(
-        "// composition fixture; never loaded\n", encoding="utf-8")
-    manifest = {
-        "manifest_version": 1,
-        "id": pack_id,
-        "name": pack_id.rsplit(".", 1)[-1].title(),
-        "description": "Composition test fixture pack",
-        "shell_api": 1,
-        "kind": "presentation",
-        "ui_engine": "qt-qml",
-        "entrypoint": "ui/Main.qml",
-        "capabilities": list(capabilities),
-        "switch_strategy": "same-session",
-        "permissions": [],
-    }
-    (directory / "manifest.json").write_text(
-        json.dumps(manifest), encoding="utf-8")
-    return directory
 
 
 def _snapshot(active_window=BROWSER_HEX):

@@ -47,6 +47,7 @@ from canopy_features.notifications.panel_model import (
     NotificationPanelModel,
     panel_identity,
 )
+from tests.notification_support import FakeStore
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = (ROOT / "canopy_features" / "notifications"
@@ -76,25 +77,6 @@ def notify(app_name=APP, replaces_id=0, icon="", summary=SUMMARY, body=BODY,
     return translate_notify(app_name, replaces_id, icon, summary, body,
                             wire_actions, {} if hints is None else hints,
                             expire_timeout, assigned_id=assigned_id, **kwargs)
-
-
-class FakeStore:
-    """The panel model's five-member handle, backed by a set."""
-
-    def __init__(self, dismissed=(), *, status=STATUS_OK, writable=True):
-        self._dismissed = set(dismissed)
-        self.status = status
-        self.writable = writable
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self._dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self._dismissed.add(identity)
-        return True
 
 
 class AcceptanceTests(unittest.TestCase):

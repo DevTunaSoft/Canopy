@@ -12,26 +12,60 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
 4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
    ``selftest``;
 5. fault-injection regressions: ``test_ci_fault_injection_regressions.py``;
-6. the full ``python -m unittest discover -s tests -v`` suite, from the
-   repository root, with no extra skip filters.
+6. the full suite, run through ``tools/run_tests.py``'s shards: the same
+   discovery, the same modules and the same test ids as
+   ``python -m unittest discover -s tests -v``, in parallel, in a fifth of the
+   wall clock.
 
-A step that needs a build or a binary stays a named skip with its reason; a
-suite that runs zero tests or skips every test is not a pass.
+A 61-minute gate is a gate people skip; an 11-minute gate is one they run.
+The suite step is sharded so the gate is affordable, not so it is weaker: the
+step prints its wall time and the shard count it used, and nothing below is
+relaxed.
 
-``--shape-only`` runs step 1 and prints ``SHAPE PASS (suite not run)``. That
-verdict is deliberately different from ``PASS`` and must never be reported as
-green CI.
+What keeps the verdict honest (the property #1106 exists for):
+
+* ``PASS`` is printed only after the suite step produced a report *and* that
+  report accounts for every discovered test id.
+* A shard with no verdict, a shard that timed out, a runner exit that names no
+  problem, and a run with fewer executed ids than discovery holds are each a
+  failure, and each is named.
+* A run that executes zero tests, or skips every test, is not a pass.
+* ``--shape-only`` runs step 1 and prints ``SHAPE PASS (suite not run)``. That
+  verdict is deliberately different from ``PASS`` and must never be reported as
+  green CI.
+
+Two consequences of sharding are handled here, because both would otherwise let
+the gate lie:
+
+* **Concurrency.**  Nine modules stay out of the parallel shards because they
+  use a machine-wide resource (a fixed temp path, a bound port, the git state).
+  A second gate, or a build, running at the same time collides with them. The
+  gate holds the repository's existing process lock
+  (``tools/qa/integrator_lock.py``, the primitive the merge train uses) and
+  refuses to start while another gate holds it, naming the holder. It does not
+  invent a second locking scheme.
+* **Load sensitivity.**  Two modules and one class fixture change outcome
+  between an idle and a busy host: they carry fixed internal timeouts, so a
+  saturated machine makes them fail. The gate names those units in its output,
+  and when they are the only thing failing it says so with a distinct
+  ``LOAD_SENSITIVE`` message. That outcome is neither a pass nor a product
+  failure, and the gate calls it neither.
 
 Exit status: 0 only for a full ``PASS`` (or ``SHAPE PASS`` under
-``--shape-only``); 1 for any shape error, failed step, or empty suite.
+``--shape-only``); 1 for any shape error, failed step, uncovered test id, or a
+refused gate lock.
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +85,29 @@ SHAPE_PASS_ONLY = "SHAPE PASS (suite not run)"
 SHAPE_FAIL_ONLY = "SHAPE FAIL (suite not run)"
 SUITE_DIR = "tests"
 SUITE_PATTERN = "test*.py"
+SUITE_STEP = "suite"
+SUITE_REPORT_NAME = "suite-report.json"
+DISCOVERY_TIMEOUT = 900.0
+
+# The units measured to change outcome between an idle and a busy host. This is
+# not a theory: each entry failed on a busy host and passed alone, on the same
+# tree, in #1125's measurement. A gate that hid that would report a machine's
+# load as a property of the product; a gate that called it a pass would lie.
+# Extend this table only with the failure that justified it.
+LOAD_SENSITIVE_MODULES = {
+    "test_c100_launcher_runtime_catalog": "compiles C++ with a fixed timeout; fails under shard load",
+    "test_c100_acceptance_run_script": "runs bash steps with fixed timeouts; fails under shard load",
+}
+LOAD_SENSITIVE_CLASSES = {
+    "test_c100_acceptance_script_contract_capture.StubCaptureTests": (
+        "setUpClass drives a full stub capture (ssh + VBoxManage) with fixed timeouts"
+    ),
+}
+
+GATE_LOCK_ENV = "CANOPY_FOUNDATION_LOCK"
+GATE_LOCK_NAME = "canopy-foundation-gate.lock"
+LOCK_POLL_SECONDS = 5.0
+HEARTBEAT_SECONDS = 60.0
 
 
 def validate(root=ROOT):
@@ -92,11 +149,17 @@ def validate(root=ROOT):
 
 @dataclass(frozen=True)
 class Step:
-    """One command of the foundation job."""
+    """One command of the foundation job.
+
+    ``kind`` decides how the output is judged: ``cli`` on its exit status,
+    ``unittest`` on unittest's summary, ``sharded`` on the JSON report
+    ``tools/run_tests.py --json`` writes.  The production suite step is
+    ``sharded``; ``unittest`` stays for the two pattern-filtered steps.
+    """
 
     name: str
     argv: tuple[str, ...]
-    kind: str = "cli"  # "cli" or "unittest"
+    kind: str = "cli"  # "cli", "unittest" or "sharded"
 
 
 @dataclass
@@ -136,27 +199,39 @@ def foundation_steps(root: Path, python: str | None = None) -> tuple[Step, ...]:
             ),
             "unittest",
         ),
-        Step(
-            "suite",
-            (py, "-m", "unittest", "discover", "-s", SUITE_DIR, "-p", SUITE_PATTERN, "-v"),
-            "unittest",
-        ),
+        # The suite, sharded: same discovery, same loader, same ids, one
+        # verdict. ``--json`` is appended by run_step so the report lands
+        # beside the step log.
+        Step(SUITE_STEP, (py, str(tools / "run_tests.py")), "sharded"),
     )
+
+
+def shard_report_path(log_dir) -> Path:
+    """Where the suite step's machine-readable report is written."""
+    return Path(log_dir) / SUITE_REPORT_NAME
 
 
 def run_step(step: Step, cwd: Path, log_dir: Path | None = None, echo=None) -> StepResult:
     """Run one step with ``cwd`` set, capturing its output; never raises on failure."""
     started = time.monotonic()
     log_path = None
+    argv = list(step.argv)
     if log_dir is not None:
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
         log_path = Path(log_dir) / f"{safe}.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
+        if step.kind == "sharded":
+            argv += [
+                "--json",
+                str(shard_report_path(log_dir)),
+                "--result-dir",
+                str(Path(log_dir) / f"{safe}-shards"),
+            ]
     chunks: list[str] = []
     handle = log_path.open("w", encoding="utf-8", newline="\n") if log_path else None
     try:
         proc = subprocess.Popen(
-            list(step.argv),
+            argv,
             cwd=str(cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -185,7 +260,7 @@ def run_step(step: Step, cwd: Path, log_dir: Path | None = None, echo=None) -> S
 
 
 # --------------------------------------------------------------------------
-# Reading unittest's output
+# Reading unittest's output (the two pattern-filtered steps)
 # --------------------------------------------------------------------------
 
 RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
@@ -295,6 +370,326 @@ def parse_suite(output: str) -> SuiteReport:
 
 
 # --------------------------------------------------------------------------
+# Discovery: every id the serial command would discover.
+# --------------------------------------------------------------------------
+
+# Counted in a child process with unittest's own loader and discovery rules, so
+# the number the gate compares against is the number
+# ``python -m unittest discover -s tests`` sees. It cannot be inferred from the
+# shard report: a shard reports what it executed, and "executed" is exactly the
+# thing that has to be checked.
+DISCOVERY_SCRIPT = r"""
+import json, sys, unittest
+
+start, pattern, dest = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, start)
+suite = unittest.TestLoader().discover(start, pattern=pattern)
+ids = []
+stack = [suite]
+while stack:
+    node = stack.pop()
+    if isinstance(node, unittest.TestSuite):
+        stack.extend(reversed(list(node)))
+    else:
+        ids.append(node.id())
+with open(dest, "w", encoding="utf-8") as handle:
+    json.dump(sorted(ids), handle)
+print("discovered %d test id(s)" % len(ids))
+"""
+
+
+def discover_test_ids(root, python: str | None = None) -> tuple[list[str] | None, str, float]:
+    """Return ``(ids, error, seconds)``; ``ids`` is None when discovery failed."""
+    py = python or sys.executable
+    started = time.monotonic()
+    start_dir = str((Path(root) / SUITE_DIR).resolve())
+    holder = tempfile.NamedTemporaryFile(prefix="canopy-discovery-", suffix=".json", delete=False)
+    holder.close()
+    dest = Path(holder.name)
+    try:
+        proc = subprocess.run(
+            [py, "-c", DISCOVERY_SCRIPT, start_dir, SUITE_PATTERN, str(dest)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=DISCOVERY_TIMEOUT,
+        )
+        seconds = time.monotonic() - started
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-8:]
+            return None, f"discovery exited {proc.returncode}: " + " / ".join(tail), seconds
+        payload = json.loads(dest.read_text(encoding="utf-8"))
+        if not isinstance(payload, list):
+            return None, "discovery wrote a non-list report", seconds
+        return [str(item) for item in payload], "", seconds
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return None, f"discovery failed: {type(exc).__name__}: {exc}", time.monotonic() - started
+    finally:
+        dest.unlink(missing_ok=True)
+
+
+# --------------------------------------------------------------------------
+# The sharded suite report
+# --------------------------------------------------------------------------
+
+FAILING_OUTCOMES = ("failure", "error", "unexpectedSuccess")
+SETUPCLASS_PREFIX = "setUpClass ("
+
+
+@dataclass
+class ShardVerdict:
+    """The judged result of one sharded suite run."""
+
+    problems: list[str] = field(default_factory=list)
+    failures: list[dict] = field(default_factory=list)
+    load_sensitive: list[dict] = field(default_factory=list)
+    skipped: int = 0
+    ran: int = 0
+    shards: int | None = None
+    elapsed: float | None = None
+    discovered: int | None = None
+    excused: int = 0
+    serial: list[str] = field(default_factory=list)
+    summary: str = ""
+
+    @property
+    def skipped_all(self) -> bool:
+        return self.ran > 0 and self.skipped >= self.ran
+
+    @property
+    def ok(self) -> bool:
+        return (
+            not self.problems
+            and not self.failures
+            and not self.load_sensitive
+            and self.ran > 0
+            and not self.skipped_all
+        )
+
+    @property
+    def load_sensitive_only(self) -> bool:
+        return bool(self.load_sensitive) and not self.failures and not self.problems
+
+
+def load_shard_report(path) -> tuple[dict | None, str]:
+    """Read the runner's JSON report; return ``(payload, error)``."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "the sharded runner wrote no report file"
+    except (OSError, ValueError) as exc:
+        return None, f"the sharded report is unreadable ({type(exc).__name__}: {exc})"
+    if not isinstance(payload, dict) or not isinstance(payload.get("tests"), list):
+        return None, "the sharded report has no per-test records"
+    return payload, ""
+
+
+def _setupclass_owner(test_id: str) -> str | None:
+    """The class a ``setUpClass (...)`` entry belongs to."""
+    if not test_id.startswith(SETUPCLASS_PREFIX) or not test_id.rstrip().endswith(")"):
+        return None
+    return test_id[len(SETUPCLASS_PREFIX) : test_id.rindex(")")].strip()
+
+
+def load_sensitive_unit(test_id: str) -> tuple[str, str] | None:
+    """Return ``(unit, reason)`` when ``test_id`` belongs to a load-sensitive unit."""
+    owner = _setupclass_owner(test_id)
+    candidate = owner or test_id
+    for cls, reason in LOAD_SENSITIVE_CLASSES.items():
+        if candidate == cls or candidate.startswith(cls + "."):
+            return cls, reason
+    for module, reason in LOAD_SENSITIVE_MODULES.items():
+        if candidate == module or candidate.startswith(module + "."):
+            return module, reason
+    return None
+
+
+def evaluate_shards(payload: dict, discovered: list[str] | None, discovery_error: str = "") -> ShardVerdict:
+    """Judge a sharded run: shard problems, product failures, coverage, load sensitivity."""
+    verdict = ShardVerdict()
+    raw_records = payload.get("tests") or []
+    records = [record for record in raw_records if isinstance(record, dict)]
+    verdict.ran = len(records)
+    verdict.shards = payload.get("jobs") if isinstance(payload.get("jobs"), int) else None
+    elapsed = payload.get("elapsed")
+    verdict.elapsed = float(elapsed) if isinstance(elapsed, (int, float)) else None
+    verdict.serial = [str(name) for name in (payload.get("serial") or [])]
+    verdict.problems = [str(item) for item in (payload.get("problems") or [])]
+    if len(records) != len(raw_records):
+        verdict.problems.append("the sharded report contains a record that is not an object")
+
+    for record in records:
+        if "id" not in record:
+            verdict.problems.append("the sharded report contains a record with no test id")
+            continue
+        outcome = record.get("outcome")
+        if outcome in FAILING_OUTCOMES:
+            verdict.failures.append(record)
+        elif outcome in ("skip", "expectedFailure"):
+            verdict.skipped += 1
+
+    # A load-sensitive failure is moved out of "product failure" and named.
+    product: list[dict] = []
+    for record in verdict.failures:
+        if "id" in record and load_sensitive_unit(str(record["id"])) is not None:
+            verdict.load_sensitive.append(record)
+        else:
+            product.append(record)
+    verdict.failures = product
+
+    executed = {str(record["id"]) for record in records if "id" in record}
+    excused_classes = {
+        owner
+        for record in records
+        for owner in [_setupclass_owner(str(record.get("id", "")))]
+        if owner and record.get("outcome") == "skip"
+    }
+
+    if discovered is None:
+        verdict.problems.append(
+            "test discovery failed, so the executed ids cannot be checked against what "
+            "discovery holds: " + (discovery_error or "unknown error")
+        )
+    else:
+        verdict.discovered = len(discovered)
+        missing = [test_id for test_id in discovered if test_id not in executed]
+        uncovered = [
+            test_id
+            for test_id in missing
+            if not any(test_id.startswith(owner + ".") for owner in excused_classes)
+        ]
+        verdict.excused = len(missing) - len(uncovered)
+        if uncovered:
+            shown = ", ".join(sorted(uncovered)[:10])
+            more = "" if len(uncovered) <= 10 else f" (+{len(uncovered) - 10} more)"
+            verdict.problems.append(
+                f"{len(uncovered)} discovered test(s) never executed and no setUpClass skip "
+                f"covers them: {shown}{more}"
+            )
+
+    if verdict.ran == 0:
+        verdict.problems.append("the sharded run executed 0 tests: an empty run is not a pass")
+    elif verdict.skipped_all:
+        verdict.problems.append(
+            f"the sharded run executed {verdict.ran} test(s) and skipped all of them: "
+            "a suite that skips every test is not a pass"
+        )
+
+    verdict.summary = _shard_summary(verdict)
+    return verdict
+
+
+def _shard_summary(verdict: ShardVerdict) -> str:
+    parts = [f"{verdict.shards} shard(s)" if verdict.shards else "sharded"]
+    parts.append(f"{verdict.ran} tests run")
+    parts.append(f"{len(verdict.failures)} failed")
+    if verdict.load_sensitive:
+        parts.append(f"{len(verdict.load_sensitive)} load-sensitive")
+    parts.append(f"{verdict.skipped} skipped")
+    return ", ".join(parts)
+
+
+def load_sensitive_lines() -> list[str]:
+    """The load-sensitive units, named with the reason each one is listed."""
+    lines = [
+        "LOAD_SENSITIVE units (measured to change outcome between an idle and a busy "
+        "host; never a product verdict):"
+    ]
+    for module, reason in LOAD_SENSITIVE_MODULES.items():
+        lines.append(f"  {module} — {reason}")
+    for cls, reason in LOAD_SENSITIVE_CLASSES.items():
+        lines.append(f"  {cls} — {reason}")
+    return lines
+
+
+# --------------------------------------------------------------------------
+# The gate lock: tools/qa/integrator_lock.py, the primitive the merge train
+# uses. Nine suite modules use a machine-wide resource, so two gates on one
+# host can collide; one of them has to refuse.
+# --------------------------------------------------------------------------
+
+
+def load_lock_module():
+    """Load tools/qa/integrator_lock.py by path without changing sys.path."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "qa" / "integrator_lock.py"
+    if not path.is_file():
+        return None
+    name = "canopy_foundation_integrator_lock"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves annotations through sys.modules; register first.
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(name, None)
+        return None
+    return module
+
+
+def default_lock_path() -> Path:
+    return Path(tempfile.gettempdir()) / GATE_LOCK_NAME
+
+
+def _describe_holder(lock_module, path: Path) -> str:
+    state = lock_module.lock_state(path)
+    info = state.info or {}
+    pid = info.get("pid")
+    if pid is None:
+        return f"{state.status} lock ({state.reason})"
+    host = info.get("host") or "unknown host"
+    owner = info.get("owner") or "unknown owner"
+    since = info.get("ts") or "unknown time"
+    return f"pid {pid} on {host}, owner {owner}, heartbeat {since}"
+
+
+def acquire_gate_lock(lock_module, path: Path, wait_seconds: float = 0.0):
+    """Take the gate lock, waiting up to ``wait_seconds``; RuntimeError names the holder."""
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while True:
+        try:
+            return lock_module.acquire(path, owner="foundation-gate")
+        except lock_module.LockHeld:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    "gate lock held by " + _describe_holder(lock_module, path)
+                ) from None
+            time.sleep(LOCK_POLL_SECONDS)
+
+
+class _Heartbeat:
+    """Keep the lock's heartbeat fresh while the suite runs for minutes."""
+
+    def __init__(self, handle, interval: float = HEARTBEAT_SECONDS) -> None:
+        self.handle = handle
+        self.interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="canopy-gate-heartbeat", daemon=True)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval):
+            try:
+                self.handle.touch()
+            except Exception:
+                return
+
+    def __enter__(self) -> "_Heartbeat":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        self._thread.join(5)
+
+
+# --------------------------------------------------------------------------
 # The gate
 # --------------------------------------------------------------------------
 
@@ -315,6 +710,9 @@ def run_gate(
     log_dir: Path | None = None,
     echo=None,
     out=None,
+    lock_path=None,
+    lock_wait: float = 0.0,
+    discover=discover_test_ids,
 ) -> int:
     """Run the foundation gate and return the process exit code."""
     stream = out if out is not None else sys.stdout
@@ -340,28 +738,90 @@ def run_gate(
 
     if steps is None:
         steps = foundation_steps(root)
+    if not any(step.name == SUITE_STEP and step.kind in ("sharded", "unittest") for step in steps):
+        say("FAIL: the foundation job has no suite step, so nothing would verify the tests")
+        say(
+            f"FAIL: foundation gate is RED (1 of {len(steps) + 1} step(s) failed); "
+            "do not report this as a passing check"
+        )
+        return 1
     if log_dir is None:
         log_dir = Path(tempfile.mkdtemp(prefix="canopy-foundation-"))
+
+    lock_module = load_lock_module()
+    if lock_module is None:
+        say(
+            "FAIL: cannot take the gate lock: tools/qa/integrator_lock.py is missing from "
+            "this checkout, and the suite must not run unlocked"
+        )
+        say("FAIL: foundation gate did not run (no lock available); this is not a pass")
+        return 1
+    target_lock = Path(lock_path) if lock_path is not None else default_lock_path()
+    try:
+        lock_handle = acquire_gate_lock(lock_module, target_lock, lock_wait)
+    except RuntimeError as exc:
+        say(f"FAIL: {exc}")
+        say(
+            "FAIL: foundation gate did not run (another gate holds the lock); "
+            "this is not a pass"
+        )
+        return 1
 
     failed: list[StepResult] = []
     named_skips: list[tuple[str, str]] = []
     suite_ran: int | None = None
-    for step in steps:
-        result = runner(step, cwd=root, log_dir=log_dir, echo=echo)
-        if step.kind == "unittest":
-            report = parse_suite(result.output)
-            if step.name == "suite" and report.ran is not None:
-                suite_ran = report.ran
-            named_skips.extend(report.skips)
-            healthy = result.returncode == 0 and report.ok
-            verdict = "ok" if healthy else "FAILED"
-            say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — {_describe(report)}")
-        else:
-            healthy = result.returncode == 0
-            verdict = "ok" if healthy else "FAILED"
-            say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — exit {result.returncode}")
-        if not healthy:
-            failed.append(result)
+    suite_shards: int | None = None
+    suite_verdict: ShardVerdict | None = None
+    try:
+        with _Heartbeat(lock_handle):
+            for step in steps:
+                result = runner(step, cwd=root, log_dir=log_dir, echo=echo)
+                if step.kind == "unittest":
+                    report = parse_suite(result.output)
+                    if step.name == SUITE_STEP and report.ran is not None:
+                        suite_ran = report.ran
+                    named_skips.extend(report.skips)
+                    healthy = result.returncode == 0 and report.ok
+                    verdict = "ok" if healthy else "FAILED"
+                    say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — {_describe(report)}")
+                elif step.kind == "sharded":
+                    payload, report_error = load_shard_report(shard_report_path(log_dir))
+                    if payload is None:
+                        current = ShardVerdict(
+                            problems=[f"{report_error} (runner exit {result.returncode})"],
+                            summary="no report file",
+                        )
+                    else:
+                        discovered_ids, discovery_error, discovery_seconds = discover(root)
+                        current = evaluate_shards(payload, discovered_ids, discovery_error)
+                        say(
+                            "suite coverage: "
+                            f"{current.discovered if current.discovered is not None else 'unknown'} "
+                            f"discovered ({discovery_seconds:.1f}s), {current.ran} executed, "
+                            f"{current.excused} covered by a setUpClass skip, "
+                            f"{max(0, (current.discovered or 0) - current.ran - current.excused)} "
+                            "never executed"
+                        )
+                    if current.shards is None and result.returncode != 0 and not current.problems:
+                        current.problems.append(
+                            f"the sharded runner exited {result.returncode} without naming a problem"
+                        )
+                    suite_ran = current.ran
+                    suite_shards = current.shards
+                    suite_verdict = current
+                    healthy = result.returncode == 0 and current.ok
+                    verdict = "ok" if healthy else "FAILED"
+                    say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — {current.summary}")
+                    for line in load_sensitive_lines():
+                        say(line)
+                else:
+                    healthy = result.returncode == 0
+                    verdict = "ok" if healthy else "FAILED"
+                    say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — exit {result.returncode}")
+                if not healthy:
+                    failed.append(result)
+    finally:
+        lock_handle.release()
 
     for dotted, reason in named_skips:
         say(f"SKIP: {dotted} — {reason or 'no reason recorded'}")
@@ -377,6 +837,8 @@ def run_gate(
                     say(block)
                 if not report.blocks:
                     say("\n".join(result.output.splitlines()[-25:]))
+            elif result.step.kind == "sharded":
+                _report_sharded_failure(say, result, suite_verdict)
             else:
                 say(f"FAIL: {result.step.name} exited {result.returncode}")
                 say("\n".join(result.output.splitlines()[-40:]))
@@ -394,11 +856,39 @@ def run_gate(
         say("FAIL: foundation gate is RED")
         return 1
 
+    shard_text = f"{suite_shards} shard(s), " if suite_shards else ""
     say(
         "PASS: foundation files, tagline, local Markdown links, CI evidence steps "
-        f"and the full unittest suite ({suite_ran} tests run)"
+        f"and the full unittest suite ({shard_text}{suite_ran} tests run)"
     )
     return 0
+
+
+def _report_sharded_failure(say, result: StepResult, verdict: ShardVerdict | None) -> None:
+    """Name what failed, and never call load sensitivity a product failure."""
+    if verdict is None:
+        say(f"FAIL: {result.step.name}: the sharded run produced no verdict (exit {result.returncode})")
+        say("\n".join(result.output.splitlines()[-25:]))
+        return
+    for problem in verdict.problems:
+        say(f"FAIL: {result.step.name}: {problem}")
+    for record in verdict.failures:
+        say(f"FAIL: {result.step.name}: {record.get('id')}")
+        message = str(record.get("message") or "").strip()
+        for line in message.splitlines()[-12:]:
+            say(f"    {line}")
+    for record in verdict.load_sensitive:
+        unit, _reason = load_sensitive_unit(str(record.get("id", ""))) or ("", "")
+        say(
+            f"LOAD_SENSITIVE: {record.get('id')} — in {unit}, whose outcome changes with "
+            "host load; neither a pass nor a product failure"
+        )
+    if verdict.load_sensitive_only:
+        say(
+            "FAIL: suite: LOAD_SENSITIVE only — every failing test is in a load-sensitive unit "
+            f"({len(verdict.load_sensitive)} test(s)); this is neither a pass nor a product "
+            "failure. Re-run the gate on an idle host to get a product verdict."
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -413,6 +903,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root to verify")
     parser.add_argument("--verbose", action="store_true", help="echo each step's output as it runs")
+    parser.add_argument(
+        "--lock-path",
+        default=None,
+        help=f"gate lock file (default ${GATE_LOCK_ENV}, else {GATE_LOCK_NAME} in the temp dir)",
+    )
+    parser.add_argument(
+        "--lock-wait",
+        type=float,
+        default=0.0,
+        help="seconds to wait for a held gate lock before refusing (default 0: refuse now)",
+    )
     args = parser.parse_args(argv)
     root = args.root.resolve()
     echo = None
@@ -421,7 +922,20 @@ def main(argv: list[str] | None = None) -> int:
         def echo(line: str) -> None:
             print(line, flush=True)
 
-    return run_gate(root, shape_only=args.shape_only, echo=echo)
+    return run_gate(
+        root,
+        shape_only=args.shape_only,
+        echo=echo,
+        lock_path=_env_lock_path(args.lock_path),
+        lock_wait=args.lock_wait,
+    )
+
+
+def _env_lock_path(explicit: str | None) -> Path:
+    if explicit:
+        return Path(explicit)
+    configured = os.environ.get(GATE_LOCK_ENV)
+    return Path(configured) if configured else default_lock_path()
 
 
 if __name__ == "__main__":

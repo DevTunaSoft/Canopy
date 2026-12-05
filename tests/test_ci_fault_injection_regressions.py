@@ -372,11 +372,23 @@ class WorkflowTriggerRegressionTests(unittest.TestCase):
             step_names["fault-injection"].argv,
             "the deterministic gate must stay wired into the foundation verdict",
         )
-        self.assertEqual(
-            step_names["suite"].argv[-5:],
-            ("-s", "tests", "-p", "test*.py", "-v"),
-            "the gate must run the same discover the job used to run",
-        )
+        # The suite step is the sharded runner (#1125): same tests, one verdict.
+        # It consumes the runner's own discovery root and pattern, which are
+        # pinned here so a change to one without the other fails this test.
+        suite = step_names["suite"]
+        self.assertEqual(suite.kind, "sharded", "the suite step must be sharded")
+        self.assertEqual(suite.argv[-1], str(ROOT / "tools" / "run_tests.py"))
+        self.assertEqual(foundation.SUITE_DIR, "tests")
+        self.assertEqual(foundation.SUITE_PATTERN, "test*.py")
+        self.assertIn('DEFAULT_START_DIR = ROOT / "tests"', self._runner_source())
+        self.assertIn('DEFAULT_PATTERN = "test*.py"', self._runner_source())
+
+    @staticmethod
+    def _runner_source() -> str:
+        from tools import check_foundation as foundation
+
+        runner = Path(foundation.__file__).resolve().parent / "run_tests.py"
+        return runner.read_text(encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -78,7 +78,15 @@ owner-icons manifest is a preview opt-in, not approval of the default UI.
 
 `python tools/check_foundation.py` is the whole `foundation` verdict: the shape
 checks, the CI evidence steps and the full unittest suite, run through
-`tools/run_tests.py`'s shards. It prints `PASS` only when every step passed.
+`tools/run_tests.py`'s shards. It prints `PASS` only when every step passed,
+and it prints the suite's wall time and shard count.
+
+Run one gate at a time. The gate holds the merge train's lock
+(`tools/qa/integrator_lock.py`) while it runs, because nine suite modules use a
+machine-wide resource; a second gate on the same host refuses to start and
+names the holder (`--lock-wait SECONDS` waits instead). A failure inside one of
+the units listed under `LOAD_SENSITIVE` is reported as neither a pass nor a
+product failure — re-run on an idle host for the product verdict.
 
 The suite on its own:
 

@@ -126,6 +126,7 @@ class GateAggregationTests(unittest.TestCase):
             runner=runner,
             log_dir=self.root,
             out=buf,
+            lock_path=self.root / "gate.lock",
             **kwargs,
         )
         return code, buf.getvalue(), runner
@@ -190,6 +191,7 @@ class FailureNamingTests(unittest.TestCase):
             runner=FakeRunner({"suite": output}, {"suite": code}),
             log_dir=self.root,
             out=buf,
+            lock_path=self.root / "gate.lock",
         )
         return exit_code, buf.getvalue()
 
@@ -251,6 +253,7 @@ class NotGreenTests(unittest.TestCase):
             runner=FakeRunner({"suite": output}, {"suite": code}),
             log_dir=self.root,
             out=buf,
+            lock_path=self.root / "gate.lock",
         )
         return exit_code, buf.getvalue()
 
@@ -291,7 +294,7 @@ class ShapeOnlyTests(unittest.TestCase):
 
     def _cli(self, *args):
         return subprocess.run(
-            [sys.executable, str(TOOL), *args],
+            [sys.executable, str(TOOL), "--lock-path", str(self.root / "gate.lock"), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -324,7 +327,14 @@ class ShapeOnlyTests(unittest.TestCase):
     def test_shape_only_runs_no_suite_step(self):
         buf = io.StringIO()
         runner = FakeRunner({"suite": PASSING_SUITE})
-        cf.run_gate(self.root, shape_only=True, steps=_steps("suite"), runner=runner, out=buf)
+        cf.run_gate(
+            self.root,
+            shape_only=True,
+            steps=_steps("suite"),
+            runner=runner,
+            out=buf,
+            lock_path=self.root / "gate.lock",
+        )
         self.assertEqual(runner.calls, [])
 
 
@@ -359,6 +369,12 @@ class EndToEndTests(unittest.TestCase):
             )
         tools = self.root / "tools"
         tools.mkdir()
+        # The suite step is the real sharded runner (#1125), so the end-to-end
+        # cases exercise the production code path rather than a stub.
+        (tools / "run_tests.py").write_text(
+            (Path(cf.__file__).resolve().parent / "run_tests.py").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
         (tools / "check_foss_evidence.py").write_text(
             "import sys\nprint('PASS: FOSS evidence (stub)')\nsys.exit(0)\n", encoding="utf-8"
         )
@@ -384,7 +400,8 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("STEP suite: ok", combined)
         # 2 real tests plus one stub test from each of the two pattern steps.
         self.assertIn("PASS: foundation files, tagline, local Markdown links", combined)
-        self.assertIn("and the full unittest suite (4 tests run)", combined)
+        self.assertIn("and the full unittest suite (", combined)
+        self.assertIn("4 tests run)", combined)
 
     def test_red_tree_exits_non_zero_and_names_the_failing_test(self):
         (self.root / "tests" / "test_red.py").write_text(

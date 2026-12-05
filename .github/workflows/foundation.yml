@@ -18,7 +18,8 @@ jobs:
       - name: Check engineering contract, FOSS evidence, asset pins and the full suite
         # One command is the whole foundation verdict: shape checks, FOSS
         # evidence, protected asset pins, fault-injection regressions and the
-        # full `python -m unittest discover -s tests -v` suite, from this root.
+        # full suite through `tools/run_tests.py`'s shards (same discovery and
+        # test ids as `python -m unittest discover -s tests`), from this root.
         # Run the same command locally. `--shape-only` is a fast shape check
         # and is never the green verdict.
         run: python tools/check_foundation.py

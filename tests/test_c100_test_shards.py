@@ -21,6 +21,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "ci" / "run_tests_sharded.py"
 
@@ -154,14 +159,13 @@ class FakeRepo:
         ]
         if json_out:
             cmd.extend(["--json-out", str(out)])
-        proc = subprocess.run(
+        proc = run_required(
             cmd,
+            timeout,
             cwd=str(self.root),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-        )
+            label="python run_tests_sharded.py " + " ".join(str(a) for a in args),
+            )
         proc.summary_path = out  # type: ignore[attr-defined]
         return proc
 
@@ -517,12 +521,11 @@ class ExecutionTests(RunnerTestCase):
             ),
             encoding="utf-8",
         )
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, str(SCRIPT), "--child-payload", str(payload)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+            60,
+            label="python run_tests_sharded.py --child-payload",
+            )
         self.assertEqual(proc.returncode, 2)
         self.assertIn("workers", proc.stderr)
 
@@ -538,11 +541,13 @@ class ExecutionTests(RunnerTestCase):
             "--tests-dir",
             str(repo.tests),
         ]
-        proc = subprocess.run(base_cmd + ["-w", "2"], capture_output=True, text=True, timeout=60, env=env)
+        proc = run_required(base_cmd + ["-w", "2"], 60, env=env,
+            label="python run_tests_sharded.py -w 2")
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("must not spawn its own workers", proc.stderr)
         # A single-worker inner run is still allowed: the guard is about fan-out.
-        allowed = subprocess.run(base_cmd + ["-w", "1"], capture_output=True, text=True, timeout=120, env=env)
+        allowed = run_required(base_cmd + ["-w", "1"], 120, env=env,
+            label="python run_tests_sharded.py -w 1")
         self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
 
 

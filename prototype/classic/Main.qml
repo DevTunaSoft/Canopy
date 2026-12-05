@@ -479,6 +479,8 @@ ApplicationWindow {
                     Accessible.ignored: true
                 }
             }
+        }
+    }
 
     // ---- Quick controls: the pointer entry point ---------------------------
     // The panel that reports network, sound, power and session is created by

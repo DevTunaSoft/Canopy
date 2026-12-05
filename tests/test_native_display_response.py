@@ -104,7 +104,12 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9",
+        # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
+        # Launch-window resolution: main.cpp resolves and raises the window
+        # belonging to a just-launched tile, with
+        # launch_window=found|not_found|unsupported. No display-response,
+        # geometry, QML art or approved-dock byte changed.
+        "a76a07cdc45dc2ecb3ae8b083c20ab615f0a4b54db26d636d7372da3fa5e1cf8",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

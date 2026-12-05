@@ -495,7 +495,11 @@ class BuildLockTests(unittest.TestCase):
         """Reclaim is the event "the owner is dead", not the budget expiring."""
         self.write_record(pid=999_999_999)
         started = time.time()
-        result = self.run_script("--wait", "300", "--poll", POLL, "--", "echo", "reclaimed")
+        # 60s, not 300: the assertion is that reclaim does not wait for the
+        # budget at all (elapsed < 30), so a budget large enough to prove
+        # that is enough -- and if reclaim ever stops working, the failure
+        # costs the module 60s, not the foundation job's whole 5-minute cap.
+        result = self.run_script("--wait", "60", "--poll", POLL, "--", "echo", "reclaimed")
         elapsed = time.time() - started
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "reclaimed")
@@ -506,7 +510,7 @@ class BuildLockTests(unittest.TestCase):
         # A 300s budget that had to be waited out would be a hang for every
         # caller behind a crashed holder; the dead owner is reclaimed on
         # observation instead.
-        self.assertLess(elapsed, 120.0,
+        self.assertLess(elapsed, 30.0,
                         "reclaim waited on the budget instead of the dead owner")
 
     def test_live_owner_is_refused_and_the_child_is_reaped(self) -> None:
@@ -642,13 +646,13 @@ class BuildLockTests(unittest.TestCase):
         started = time.time()
         result = self.run_script("--wait", "2", "--probe-timeout", "0",
                                  "--poll", POLL, "--", "echo", "x",
-                                 timeout=8, env=env)
+                                 timeout=6, env=env)
         elapsed = time.time() - started
         self.assertEqual(result.returncode, -9,
                          "without a probe ceiling the script must not terminate")
         self.assertIn("<run_bounded:", result.stderr)
         self.assertIn("killed after", result.stderr)
-        self.assertGreaterEqual(elapsed, 7.0)
+        self.assertGreaterEqual(elapsed, 5.0)
 
     def test_run_bounded_kills_a_wedged_child(self) -> None:
         """The harness itself is bounded: a child that ignores its timeout dies."""

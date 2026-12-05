@@ -189,15 +189,18 @@ FixtureProgram installFixtureProgram(const QString &directory,
 }
 
 // A detached child outlives the case that started it; its own three seconds of
-// life are only a fallback for a crashed test run.
+// life are only a fallback for a crashed test run. Waiting for the exit lets the
+// throwaway directory be removed on Windows, where a running image holds a lock.
 void terminateFixture(qint64 pid)
 {
     if (pid <= 0)
         return;
 #ifdef Q_OS_WIN
-    HANDLE handle = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+    HANDLE handle = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE,
+                                static_cast<DWORD>(pid));
     if (handle) {
         TerminateProcess(handle, 0);
+        WaitForSingleObject(handle, 2000);
         CloseHandle(handle);
     }
 #else

@@ -65,8 +65,13 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and the badge count come from the model rather than from an embedded JS
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
+    # Refreshed again for the producer/content split: the row's sender label
+    # now appends the arrival time ("Slack · 5:06 PM", the top-bar clock's
+    # "h:mm AP" pattern). The visible row text is the intended change; no
+    # geometry, colour, font or elision input changed.
+    # Old pin: fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9
     "NotificationCenter.qml":
-        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
+        "5d3182102884092c96e138e86c98c850fa2d13d3337f1ed7110256badf4b1251",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

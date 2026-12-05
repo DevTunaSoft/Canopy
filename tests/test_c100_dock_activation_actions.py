@@ -70,6 +70,11 @@ DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_classic_dock_frozen import DOCK_TILE_GIT_BLOB_SHA1  # noqa: E402
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 APPROVED_DOCK_FNV64 = 0x4AC162B6D0FD5D40
 
 # The eight approved-mode tiles, in dock order, and the six non-approved ones.
@@ -134,9 +139,10 @@ def run_dock_fixture(*extra: str) -> str:
     # qInfo()/qWarning() only reach a captured stream when Qt is told to log to
     # stderr; a Windows GUI-subsystem build otherwise writes nothing.
     environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
-    completed = subprocess.run(
+    completed = run_required(
         [BINARY, *extra, "--self-test-dock-activation"],
-        capture_output=True, text=True, timeout=240, env=environment)
+        timeout=240, env=environment,
+        label="canopy-classic-spike --self-test-dock-activation")
     return ("rc=%d\n" % completed.returncode
             + completed.stdout + completed.stderr)
 
@@ -380,7 +386,7 @@ class PerTileActionSourceTests(unittest.TestCase):
     def test_browser_tile_launches_or_refuses_where_the_user_can_see_it(self):
         body = self._bridge("class BrowserDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Browser"))', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         # A missing browser is a refusal with a surface, not a substituted
         # destination. The catalogue fallback existed because a silent refusal
         # was the only alternative; the dock card removed that reason.
@@ -392,21 +398,21 @@ class PerTileActionSourceTests(unittest.TestCase):
         body = self._bridge("class MailDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Mail"))', body)
         self.assertIn("m_launcher.launch(name)", body)
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
 
     def test_calendar_and_photos_share_one_launch_adapter(self):
         body = self._bridge(
             "class RemainingDockLaunchBridge final : public QObject")
         self.assertIn('QStringLiteral("Calendar")', body)
         self.assertIn('QStringLiteral("Photos")', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         self.assertIn("refused:unavailable", body)
         # A refusal names the tile on the dock's own status card.
         self.assertIn("is not installed on this system", body)
 
     def test_music_tile_action_is_the_intent_gate(self):
         body = self._bridge("class IntentDockBridge final : public QObject")
-        self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         self.assertIn('"refused:intent_"', body)
 
     def test_terminal_tile_action_tries_gio_then_the_probe(self):
@@ -415,7 +421,7 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
                       body)
         self.assertIn("m_backend.open()", body)
-        self.assertEqual(body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
+        self.assertEqual(body.count("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)"), 2)
         self.assertIn("refused:no_terminal", body)
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
@@ -615,7 +621,9 @@ class DockActivationLoggingTests(unittest.TestCase):
         ):
             with self.subTest(declaration=declaration):
                 body = class_body(self.cpp, declaration)
-                self.assertGreaterEqual(body.count("logDockActivated("), minimum)
+                writes = (body.count("logDockActivated(")
+                          + body.count("finishDockLaunch("))
+                self.assertGreaterEqual(writes, minimum)
 
 
 class RefusalVisibilityTests(unittest.TestCase):

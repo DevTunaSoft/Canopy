@@ -152,12 +152,13 @@ UNGATED_BRIDGES = {
     "SettingsDockLaunchBridge": ("Settings",),
 }
 
-# The post-#1114/#1141 trunk bytes. This change edits no C++: no click on any
-# tile resolves differently and no line of the activation log moves. Previous
-# (pre-#1114) pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0,
-# git blob 6ff6ee394045cf57fdf91ff74b7a1020e99be652.
-MAIN_CPP_SHA256 = "e723736bf7e7ef749ad4688ea1cafcd2353240e0b651a42e049ba96f4786d3ed"
-MAIN_CPP_GIT_BLOB = "7f22096c6eefaccf67e584e38da2365a5fc10a71"
+# The trunk bytes as merged (#1114 activation line, #1141 snap-aware allowlist,
+# #1115 window observer). This change edits no C++: no click on any tile
+# resolves differently and no line of the activation log moves. Earlier pins:
+# e723736bf7e7ef749ad4688ea1cafcd2353240e0b651a42e049ba96f4786d3ed (#1114/#1141),
+# d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0 (pre-#1114).
+MAIN_CPP_SHA256 = "56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11"
+MAIN_CPP_GIT_BLOB = "1aab0533b74de783e0b5aab008899d58e50621b6"
 
 
 @dataclass(frozen=True)
@@ -412,20 +413,31 @@ class SingleConsultTests(unittest.TestCase):
         # An intent literal may only be compared against a resolved intent (or
         # rendered by activationRefusal), never read out of a label-keyed
         # record. A label->intent table would be the second dispatch table.
+        # Two shapes are legitimate and admitted explicitly: the resolver's
+        # result on either side of a comparison (`... != QStringLiteral("FOCUS")`,
+        # including the #1115 self-test's comparisons) and the resolver's own
+        # arguments.
         for match in re.finditer(r'QStringLiteral\("(LAUNCH|FOCUS|REJECT|IGNORE)"\)',
                                  MAIN_CPP_TEXT):
             with self.subTest(offset=match.start()):
                 window = MAIN_CPP_TEXT[max(0, match.start() - 160):match.start()]
-                self.assertTrue("intent" in window.lower()
-                                or "activationRefusal(" in window,
-                                "intent literal outside a comparison: %r" % window)
+                compared = re.search(r"(!=|==)\s*$", window.rstrip()[-2:].rjust(2))
+                self.assertTrue(
+                    "intent" in window.lower()
+                    or "activationRefusal(" in window
+                    or compared is not None,
+                    "intent literal outside a comparison: %r" % window)
         for tile in list(APPROVED_DOCK_NAMES) + ["Trash"]:
             for kind in ("LAUNCH", "FOCUS", "IGNORE", "REJECT"):
                 with self.subTest(tile=tile, kind=kind):
-                    self.assertIsNone(re.search(
-                        r'QStringLiteral\("%s"\)[^;{}]{0,120}'
-                        r'QStringLiteral\("%s"\)' % (re.escape(tile), kind),
-                        MAIN_CPP_TEXT))
+                    for match in re.finditer(
+                            r'QStringLiteral\("%s"\)[^;{}]{0,120}'
+                            r'QStringLiteral\("%s"\)'
+                            % (re.escape(tile), re.escape(kind)),
+                            MAIN_CPP_TEXT):
+                        ahead = MAIN_CPP_TEXT[max(0, match.start() - 60):match.start()]
+                        self.assertIn("resolveActivation", ahead,
+                                      "label->intent record at %d" % match.start())
 
 
 # ---------------------------------------------------------------------------
@@ -498,11 +510,14 @@ class SourceMarkerTests(unittest.TestCase):
         names = set(re.findall(r'QStringLiteral\("([^"]+)"\)', body))
         self.assertEqual(names, set(APPROVED_DOCK_NAMES))
 
-    def test_resolver_is_reached_from_main_cpp_exactly_seven_times(self):
-        # Six bridges (once per click) and one read-only tile-property refresh.
-        # The bridge count is asserted against GATED_BRIDGES above, so this is
-        # the arithmetic that ties the two together.
-        self.assertEqual(len(re.findall(r"resolveActivation\(", MAIN_CPP_TEXT)), 7)
+    def test_resolver_is_reached_from_main_cpp_exactly_ten_times(self):
+        # Six bridges (once per click), one read-only tile-property refresh, and
+        # three comparisons inside the window-observer self-test (#1115), which
+        # runs the same resolver against a synthetic snapshot. The bridge count
+        # is asserted against GATED_BRIDGES above, so this is the arithmetic
+        # that ties the two together.
+        self.assertEqual(len(re.findall(r"m_state\.resolveActivation\(", MAIN_CPP_TEXT)), 6)
+        self.assertEqual(len(re.findall(r"resolveActivation\(", MAIN_CPP_TEXT)), 10)
 
 
 # ---------------------------------------------------------------------------

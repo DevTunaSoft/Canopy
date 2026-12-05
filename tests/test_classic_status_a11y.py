@@ -60,13 +60,17 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
-        # knownStatus() accepts both. No geometry, colour, font or elision
-        # changed.
-        # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
+        # knownStatus() accepts both.
+        # Refreshed on the post-#1107 trunk for the row-semantics split: an
+        # observed host status now paints "Read-only" instead of "UNAVAILABLE",
+        # and a row with nothing observed names the missing observation. That
+        # moves two visible strings (the row badge and its status line).
         # Refreshed again by ADR-0007 for a non-visual deletion: the
         # controlRequested/settingsLaunchFailed declarations and their three
         # emission calls are removed. No label, colour, geometry or font moved.
-        "ed5053107a1a16eb988adf6d01d0054bcb916d61f3eba511fcbb052eaac50dac",
+        # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
+        # Old pin (trunk): 65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d
+        "1d1f97b5224db0859f1a966e2b65cff2a46b7299533fb40008c2735331a4343a",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).

@@ -36,14 +36,16 @@ FocusScope {
     readonly property int domainCount: domains.length
 
     // ---- Explicit control state -----------------------------------------
-    // Every row resolves to exactly one of three states. They are not
+    // Every row resolves to exactly one of four states. They are not
     // cosmetic: AVAILABLE requires a host grant *and* a host observation,
     // PENDING means a status interface is registered but has not answered yet
-    // (so the control cannot be judged), and UNAVAILABLE keeps the bounded
-    // reason the host model supplied. A missing backend never becomes
-    // AVAILABLE and never enables a button.
+    // (so the control cannot be judged), READ_ONLY means the host reported a
+    // status that Classic may not change, and UNAVAILABLE means nothing was
+    // observed to describe. A missing backend never becomes AVAILABLE and
+    // never enables a button.
     readonly property string stateAvailable: "available"
     readonly property string statePending: "pending"
+    readonly property string stateReadOnly: "read-only"
     readonly property string stateUnavailable: "unavailable"
 
     // Total reason -> state table. It mirrors the reason codes of
@@ -71,14 +73,35 @@ FocusScope {
             return observed === true ? stateAvailable : statePending
         if (hasAdapter && observed !== true && reason === "no-host-observation")
             return statePending
+        // A status the host actually reported is not "unavailable": the row
+        // knows the host's state and only lacks the grant to change it. Saying
+        // UNAVAILABLE there is the contradiction this row used to ship, so the
+        // observation wins the badge and the control's denial stays on the
+        // control.
+        if (observed === true)
+            return stateReadOnly
         var mapped = stateByReason[reason]
         return mapped === undefined ? stateUnavailable : mapped
     }
+
+    // ---- Two sentences, two subjects ------------------------------------
+    // A row makes two independent statements and may never merge them:
+    //   1. what the host *observed* (the row's badge and its status line);
+    //   2. what Classic is *allowed to do* (the control's disclosure).
+    // The vocabulary below is SettingsPanel.qml's read-only vocabulary, quoted
+    // verbatim so both panels describe one host in one set of words. A status
+    // sentence is never a control disclosure and a control disclosure is never
+    // a status sentence. Trunk's SettingsPanel publishes hostStateSentence()
+    // for the Power row only; the overlay owns the other three status lines.
+    readonly property string readonlyMarker: "Read-only"
+    readonly property string statusSourceAbsent:
+        "Unavailable — no host status source is connected"
 
     function stateLabel(state) {
         switch (state) {
         case stateAvailable: return "AVAILABLE"
         case statePending: return "PENDING"
+        case stateReadOnly: return readonlyMarker
         case stateUnavailable: return "UNAVAILABLE"
         default: return "UNAVAILABLE"
         }
@@ -88,6 +111,7 @@ FocusScope {
         switch (state) {
         case stateAvailable: return "#2f6b47"
         case statePending: return "#8a5a00"
+        case stateReadOnly: return "#3d6b8a"
         default: return "#8a3b3b"
         }
     }
@@ -151,11 +175,13 @@ FocusScope {
         return powerIconFor(state) + " " + row
     }
 
-    // The row sentence and the badge are two outputs of one control state.
-    // UNAVAILABLE keeps the bounded host disclosure for the reason, PENDING
-    // says the host has not answered yet, and AVAILABLE reports the bounded
-    // observation. Nothing here reads a second model, so a row can never say
-    // "unknown" while its badge says UNAVAILABLE.
+    // The row sentence and the badge are two outputs of one state. READ_ONLY
+    // reports the observation the host actually made, PENDING says the host has
+    // not answered yet, AVAILABLE reports the bounded observation, and
+    // UNAVAILABLE — which now means "nothing was observed" — says exactly that
+    // in the panel's own words. No branch here reads the control's disclosure,
+    // so the row's status line can never describe a denied control as if it
+    // were the host's state.
     function sentenceFor(state, domain) {
         var view = viewFor(domain)
         if (domain === "power") {
@@ -165,18 +191,45 @@ FocusScope {
             if (power !== "")
                 return power
         }
+        if (state === stateReadOnly)
+            return observedSentence(domain, view)
         if (state === stateUnavailable) {
-            // A trusted observation is still shown when the row's control is
-            // denied: the badge names what the control may do, and the
-            // disclosure line below names the exact bounded reason. With no
-            // observation the sentence stays that disclosure, never a guess.
+            // Nothing was observed. If a caller ever pairs this state with an
+            // observation, the observation wins: a row may not claim there is
+            // no status while it is holding one. Only the control's reason
+            // stays on the control.
             if (view.observed === true)
                 return observedSentence(domain, view)
-            return disclosureFor(domain)
+            return statusSourceSentence(domain)
         }
         if (state === statePending)
             return "Pending — waiting for the host to report a status"
         return observedSentence(domain, view)
+    }
+
+    // The status half of the row: why there is no status to show. A registered
+    // probe that ran and found nothing is not a read failure — it is the
+    // absence of a network/sound/battery/session observation, and the row says
+    // exactly which one. Only a domain with no trusted adapter at all gets the
+    // "no source is connected" sentence.
+    function statusSourceSentence(domain) {
+        if (!adapterPresentFor(domain))
+            return statusSourceAbsent
+        // Defensive: a caller that hands UNAVAILABLE a live observation still
+        // gets the observation, never "nothing was observed".
+        if (viewFor(domain).observed === true)
+            return observedSentence(domain, viewFor(domain))
+        return unreportedStatusFor(domain)
+    }
+
+    function unreportedStatusFor(domain) {
+        switch (domain) {
+        case "network": return "Unavailable — no network status was observed"
+        case "audio": return "Unavailable — no sound device was observed"
+        case "power": return "Unavailable — no battery was observed"
+        case "session": return "Unavailable — no session status was observed"
+        default: return "Unavailable — no host status was observed"
+        }
     }
 
     // Bounded observation sentence. Only fixed labels and enumerated detail
@@ -499,12 +552,19 @@ FocusScope {
         }
     }
 
-    // The visible row sentence. Its only input is the state the badge paints,
-    // so the two cannot describe different models.
+    // The visible row sentence: what the host reported, or — when it reported
+    // nothing — why there is no status. Its only input is the state the badge
+    // paints, so the badge and the sentence cannot describe different models,
+    // and it never falls back to a control disclosure.
     function statusFor(domain) {
         return sentenceFor(stateFor(domain), domain)
     }
 
+    // The control's bounded disclosure — the sentence about what Classic may
+    // change. It is bound to the control (its accessible description) and to
+    // the disclosure line that sits directly above the buttons; it is never a
+    // row's status line. `Unavailable — no host control interface` lives here
+    // and nowhere else.
     function disclosureFor(domain) {
         var view = viewFor(domain)
         return view.control && view.control.disclosure

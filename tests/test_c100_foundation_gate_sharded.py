@@ -27,7 +27,6 @@ report and the lock are exercised without the multi-minute repository suite.
 
 import io
 import json
-import subprocess
 import sys
 import tempfile
 import time
@@ -35,6 +34,11 @@ import unittest
 from pathlib import Path
 
 from tools import check_foundation as cf
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 TAGLINE = "The Familiar Feel. The Freedom of Linux."
 TOOL = Path(cf.__file__).resolve()
@@ -580,11 +584,11 @@ class ShapeOnlyTests(GateCase):
         self.assertFalse(self.lock.exists())
 
     def test_shape_only_cli_is_never_a_pass(self):
-        result = subprocess.run(
+        result = run_required(
             [sys.executable, str(TOOL), "--shape-only", "--root", str(self.root),
              "--lock-path", str(self.lock)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            cwd=str(self.root), timeout=120,
+            timeout=120, encoding="utf-8", errors="replace",
+            cwd=str(self.root), label="check_foundation.py --shape-only",
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.splitlines()[-1].strip(), "SHAPE PASS (suite not run)")
@@ -639,11 +643,12 @@ class EndToEndTests(unittest.TestCase):
         )
 
     def _cli(self, *args):
-        return subprocess.run(
+        return run_required(
             [sys.executable, str(TOOL), "--root", str(self.root),
              "--lock-path", str(self.lock), *args],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            cwd=str(self.root), timeout=120,
+            timeout=120, encoding="utf-8", errors="replace",
+            cwd=str(self.root),
+            label="check_foundation.py " + " ".join(str(arg) for arg in args),
         )
 
     def test_green_tree_prints_pass_with_a_shard_count(self):

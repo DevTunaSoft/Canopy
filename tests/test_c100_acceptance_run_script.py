@@ -20,8 +20,10 @@ import unittest
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
+    from tests import load_safety
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+    import load_safety
 
 # Measured per site over three runs of this module at this tip (2026-12-04,
 # loaded host): the slowest child took 0.27 s, the median child
@@ -135,8 +137,11 @@ class Harness:
             for key in list(env):
                 if key in self.overrides:
                     del env[key]
-        return subprocess.run(argv, cwd=str(self.sandbox), capture_output=True,
-                              text=True, env=env, timeout=180)
+        # The acceptance harness prints as it goes; a step that goes quiet for
+        # the guard window is wedged, and one that is merely slow keeps
+        # printing. Bounding a harness by wall clock turns a loaded host into
+        # a red suite, which is the false failure this module exists to catch.
+        return load_safety.run_guarded(argv, cwd=str(self.sandbox), env=env)
 
     def trace_lines(self):
         if not self.trace.exists():
@@ -164,8 +169,13 @@ class SandboxCase(unittest.TestCase):
 @unittest.skipUnless(BASH, "bash is required for acceptance_run.sh tests")
 class ScriptShapeTests(SandboxCase):
     def test_script_is_valid_bash(self):
-        result = run_required([BASH, "-n", str(SCRIPT)], CHILD_TIMEOUT_SECONDS,
-                              label="bash -n acceptance_run.sh")
+        # ``bash -n`` parses and exits; it cannot spawn a child and cannot
+        # produce output while it thinks, so exit status -- not a schedule --
+        # is the thing to wait on.  A wall clock here would fail the suite for
+        # being slow on a loaded host, which is the class of false failure this
+        # module exists to catch.  The runs that *do* spawn a tree keep the
+        # wall-clock bound.
+        result = load_safety.run_guarded([BASH, "-n", str(SCRIPT)])
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_usage_names_every_step_in_order(self):

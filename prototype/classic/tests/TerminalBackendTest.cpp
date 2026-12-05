@@ -73,8 +73,17 @@ bool writeFakeTerminal(const QString &directory, bool survive)
     }
 #else
     file.write("#!/bin/sh\n");
-    if (survive)
-        file.write("sleep 2\n");
+    if (survive) {
+        // PATH is the throwaway directory for this whole case, so a bare
+        // `sleep` does not resolve inside this script either -- the shebang's
+        // shell inherits the same scoped PATH. Use the absolute system binary,
+        // exactly as the Windows branch below does with ping.exe. Without this
+        // the child dies at once with `sleep: not found` and a surviving child
+        // is reported as an observed ending (CI on ubuntu-latest, always).
+        if (!QFile::exists(QStringLiteral("/bin/sleep")))
+            return false;
+        file.write("exec /bin/sleep 2\n");
+    }
 #endif
     file.close();
     QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner

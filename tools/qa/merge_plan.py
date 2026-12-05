@@ -240,6 +240,13 @@ def reader_from_git(repo: Path, rev: str) -> Callable[[str], str]:
     return read
 
 
+def rev_parse(repo: Path, ref: str) -> str:
+    """The commit a ref points at, or "" when it is not present locally."""
+    out = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", ref],
+                         capture_output=True, text=True)
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
 # ---------------------------------------------------------------------------
 # Pull requests
 # ---------------------------------------------------------------------------
@@ -500,6 +507,7 @@ class Plan:
     reasons: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     pins: PinIndex | None = None
+    trunk_tip: str = ""
 
     @property
     def blocked(self) -> bool:
@@ -539,8 +547,11 @@ class Plan:
         return "PLAN BLOCKED: " + "; ".join(self.reasons)
 
     def render(self) -> str:
+        head = f"Canopy merge plan — trunk {self.trunk}"
+        if self.trunk_tip:
+            head += f" @ {self.trunk_tip[:8]}"
         out = [
-            f"Canopy merge plan — trunk {self.trunk}",
+            head,
             f"queue: {len(self.prs)} pull request(s) — "
             + ", ".join(f"#{p.number}" for p in sorted(self.prs, key=lambda p: p.number)),
             "",
@@ -558,6 +569,7 @@ class Plan:
     def to_json(self) -> dict:
         return {
             "trunk": self.trunk,
+            "trunk_tip": self.trunk_tip,
             "verdict": self.verdict(),
             "blocked": self.blocked,
             "reasons": list(self.reasons),
@@ -883,6 +895,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         plan = build_plan(provider.trunk, prs, pins, conflicts=conflicts,
                           contains=contains, sync_conflicts=sync_conflicts,
                           needs_sync=needs_sync)
+        plan.trunk_tip = (rev_parse(repo, f"refs/remotes/origin/{provider.trunk}")
+                          or rev_parse(repo, provider.trunk))
     except PlanError as exc:
         sys.stderr.write(f"merge_plan: {exc}\n")
         return EXIT_ERROR

@@ -52,10 +52,9 @@ class BuildLockTests(unittest.TestCase):
 
     # -- helpers ---------------------------------------------------------
     def run_script(self, *args: str, timeout: float = 120.0) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [BASH, str(SCRIPT), "--lock", str(self.lock), *args],
-            capture_output=True, text=True, timeout=timeout,
-        )
+        return run_required(
+            [BASH, str(SCRIPT), "--lock", str(self.lock), *args], timeout,
+            label="bash build_lock.sh " + " ".join(args))
 
     def start_event_holder(self) -> subprocess.Popen:
         """A holder that lives until the test releases it, never on a timer.
@@ -470,11 +469,10 @@ class BuildLockTests(unittest.TestCase):
         self.age_the_lock(30)
         default = self.run_script("--status")
         self.assertIn("busy", default.stdout)
-        tight = subprocess.run(
+        tight = run_required(
             [BASH, str(SCRIPT), "--lock", str(self.lock), "--status",
-             "--unrecorded-stale-after", "10"],
-            capture_output=True, text=True, timeout=60,
-        )
+            "--unrecorded-stale-after", "10"], 60,
+            label="bash build_lock.sh --status --unrecorded-stale-after 10")
         self.assertIn("stale", tight.stdout)
 
     def test_foreign_host_lock_is_honoured_within_max_age(self) -> None:

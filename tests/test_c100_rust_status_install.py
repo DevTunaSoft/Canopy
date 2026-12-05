@@ -29,6 +29,11 @@ from unittest import mock
 
 from canopy_features.quick_controls import rust_status_adapter as adapter
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CRATE = ROOT / "rust" / "canopy-status"
 CARGO_TOML = CRATE / "Cargo.toml"
@@ -70,9 +75,9 @@ def _bash_path(path):
     path = str(path)
     if os.name != "nt" or BASH is None:
         return path
-    converted = subprocess.run(
-        [BASH, "-c", 'cygpath -u "$1"', "_", path],
-        capture_output=True, text=True, timeout=30)
+    converted = run_required(
+        [BASH, "-c", 'cygpath -u "$1"', "_", path], 30,
+        label="bash -c cygpath -u")
     if converted.returncode == 0 and converted.stdout.strip():
         return converted.stdout.strip()
     return path
@@ -109,9 +114,9 @@ class VersionContractTests(unittest.TestCase):
         cargo = _cargo()
         if cargo is None:
             raise unittest.SkipTest("cargo is not available")
-        built = subprocess.run(
+        built = run_required(
             [cargo, "build", "--quiet", "--manifest-path", str(CARGO_TOML)],
-            cwd=str(CRATE), capture_output=True, text=True, timeout=600)
+            600, cwd=str(CRATE), label="cargo build canopy-status")
         if built.returncode != 0:
             raise AssertionError(
                 "cargo build failed:\n" + built.stdout + built.stderr)
@@ -122,6 +127,8 @@ class VersionContractTests(unittest.TestCase):
         cls.binary = binary
 
     def run_binary(self, *args):
+        # bounds: leaf canopy-status - the Rust CLI in rust/canopy-status reads the state file and
+        # prints; its own crate has no Command::new, so it cannot spawn.
         return subprocess.run(
             [str(self.binary), *args], capture_output=True, text=True,
             timeout=60)
@@ -172,14 +179,16 @@ class VersionContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="canopy-installed-") as tmp:
             prefix = Path(tmp) / "prefix"
             installed = prefix / "bin" / BIN_NAME
-            install = subprocess.run(
+            install = run_required(
                 [BASH, str(SCRIPT), "--prefix", _bash_path(prefix),
-                 "--from", _bash_path(self.binary)],
-                cwd=str(ROOT), capture_output=True, text=True, timeout=180)
+                "--from", _bash_path(self.binary)],
+                180, cwd=str(ROOT), label="bash install.sh --prefix")
             self.assertEqual(install.returncode, 0,
                              install.stdout + install.stderr)
             self.assertTrue(installed.is_file())
 
+            # bounds: leaf canopy-status - the Rust CLI in rust/canopy-status reads the state file and
+            # prints; its own crate has no Command::new, so it cannot spawn.
             result = subprocess.run(
                 [str(installed), "--version"], capture_output=True,
                 text=True, timeout=60)
@@ -221,9 +230,9 @@ class InstallerCase(unittest.TestCase):
         environment = dict(os.environ)
         environment.pop("CANOPY_STATUS_BIN", None)
         environment.update(env or {})
-        return subprocess.run(
-            command, cwd=str(ROOT), capture_output=True, text=True,
-            env=environment, timeout=180)
+        return run_required(
+            command, 180, cwd=str(ROOT), env=environment,
+            label="bash install.sh " + " ".join(str(a) for a in extra))
 
     def output(self, result):
         return result.stdout + result.stderr
@@ -512,9 +521,9 @@ class DocumentationTests(unittest.TestCase):
     def test_help_states_the_default_prefix_and_manifest(self):
         if BASH is None:
             self.skipTest("bash is not available")
-        result = subprocess.run(
-            [BASH, str(SCRIPT), "--help"], capture_output=True, text=True,
-            timeout=60)
+        result = run_required(
+            [BASH, str(SCRIPT), "--help"], 60,
+            label="bash install.sh --help")
         self.assertEqual(result.returncode, 0)
         self.assertIn("Default: /usr/local", result.stdout)
         self.assertIn("DIR/" + MANIFEST_REL.as_posix(), result.stdout)

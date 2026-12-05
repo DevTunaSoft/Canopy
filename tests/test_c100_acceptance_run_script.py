@@ -13,7 +13,6 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -135,8 +134,9 @@ class Harness:
             for key in list(env):
                 if key in self.overrides:
                     del env[key]
-        return subprocess.run(argv, cwd=str(self.sandbox), capture_output=True,
-                              text=True, env=env, timeout=180)
+        return run_required(argv, 180,
+            label="bash acceptance_run.sh " + " ".join(str(a) for a in args),
+            cwd=str(self.sandbox), env=env)
 
     def trace_lines(self):
         if not self.trace.exists():

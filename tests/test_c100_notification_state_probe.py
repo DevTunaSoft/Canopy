@@ -73,6 +73,11 @@ import subprocess
 import tempfile
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 CENTRE_QML = CLASSIC / "NotificationCenter.qml"
@@ -326,6 +331,8 @@ def _toolchain():
                 break
     if qmake:
         def query(flag):
+            # bounds: leaf qmake - qmake6 -query prints the variables baked into the Qt build and
+            # exits; it builds no target and starts no compiler, so it cannot spawn.
             result = subprocess.run([qmake, "-query", flag],
                                     stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, timeout=30,
@@ -367,9 +374,9 @@ def compile_probe(folder: Path) -> Path:
         "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
         "-o", str(binary),
     ]
-    built = subprocess.run(command, cwd=str(folder), env=_tool_env(gpp),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=300, check=False)
+    built = run_required(command, 300, cwd=str(folder), env=_tool_env(gpp),
+                         text=False, label="g++ notification state probe")
+    built.stdout = (built.stdout or b"") + (built.stderr or b"")
     if built.returncode != 0:
         message = built.stdout.decode("utf-8", "replace")[-4000:]
         raise AssertionError("notification probe compile failed:\n" + message)
@@ -505,6 +512,9 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         env.pop("DISPLAY", None)
         env["PATH"] = (str(Path(self.gpp).parent) + os.pathsep
                        + env.get("PATH", ""))
+        # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+        # this module; that source has no QProcess, std::system or popen, and the
+        # test drives one pure computation, so it cannot spawn.
         result = subprocess.run(
             [str(self.binary), str(CENTRE_QML), mode],
             env=env, cwd=str(Path(self.binary).parent),

@@ -21,6 +21,11 @@ from tools.check_shell_pack import (
     validate_pack,
 )
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "tools" / "shell_packs"
 BASE = "ec910d7a"
@@ -107,11 +112,11 @@ class InitialShellPackCatalogTests(unittest.TestCase):
             [item["id"] for item in descriptors],
             [INITIAL_CATALOG[name] for name in sorted(INITIAL_CATALOG)],
         )
-        cli = subprocess.run(
+        cli = run_required(
             [sys.executable, str(ROOT / "tools" / "check_shell_pack.py"),
-             "--catalog", str(CATALOG)],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-        )
+            "--catalog", str(CATALOG)],
+            60, cwd=str(ROOT), label="python tools/check_shell_pack.py --catalog",
+            )
         self.assertEqual(cli.returncode, 0, cli.stderr)
         self.assertIn("SHELL_PACK_CATALOG_PASS: 7", cli.stdout)
         for name in INITIAL_CATALOG:

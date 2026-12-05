@@ -23,6 +23,11 @@ from canopy_features.launcher.launcher_catalog_ingest import (
     compose_launcher_catalog,
 )
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
 HEADER = PROTO / "LauncherModel.h"
@@ -122,6 +127,8 @@ def _toolchain():
         return None
 
     def query(flag):
+        # bounds: leaf qmake - qmake6 -query prints the variables baked into the Qt build and
+        # exits; it builds no target and starts no compiler, so it cannot spawn.
         done = subprocess.run([qmake, "-query", flag], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=30, check=False)
         return done.stdout.decode("utf-8", "replace").strip()
@@ -243,9 +250,13 @@ class RuntimeCatalogCompiledTests(unittest.TestCase):
                 + compile_env.get("PATH", ""))
 
             def compile_once():
-                return subprocess.run(command, cwd=str(work), stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, timeout=180, check=False,
-                                      env=compile_env)
+                built = run_required(command, 180, cwd=str(work), env=compile_env,
+                                     text=False,
+                                     label="g++ compiled launcher catalogue probe")
+                # One stream, as the merged capture this replaced had: the
+                # "no diagnostics" retry below reads stderr, not just stdout.
+                built.stdout = (built.stdout or b"") + (built.stderr or b"")
+                return built
 
             built = compile_once()
             if built.returncode != 0 and not built.stdout.strip():
@@ -258,6 +269,9 @@ class RuntimeCatalogCompiledTests(unittest.TestCase):
             env["PATH"] = "C:/msys64/ucrt64/bin" + os.pathsep + env.get("PATH", "")
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.pop("DISPLAY", None)
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+            # this module; that source has no QProcess, std::system or popen, and the
+            # test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary), str(fixture), str(hostile)], env=env,
                                  cwd=str(work), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, timeout=60, check=False)

@@ -37,14 +37,18 @@ from tests.acceptance_script_contract_support import (
     signal_exit_code,
 )
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 
 class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
     def test_bash_syntax_is_valid(self):
         if BASH is None:
             self.skipTest("bash is not available")
-        result = subprocess.run(
-            [BASH, "-n", SCRIPT.as_posix()],
-            capture_output=True, text=True, timeout=30)
+        result = run_required([BASH, "-n", SCRIPT.as_posix()], 30,
+            label="bash -n acceptance_run.sh")
         self.assert_succeeded(result)
 
     def test_each_required_setting_has_flag_and_environment_variable(self):
@@ -320,8 +324,8 @@ class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
         return path
 
     def _run(self, *argv):
-        return subprocess.run(
-            [BASH, *argv], capture_output=True, text=True, timeout=120,
+        return run_required([BASH, *argv], 120,
+            label="bash acceptance_run.sh " + " ".join(argv),
             env=self._env())
 
     def test_a_genuine_success_is_exit_zero(self):
@@ -389,8 +393,8 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
             for flag, _env, value in REQUIRED:
                 if flag != omitted_flag:
                     argv += [flag, value]
-            result = subprocess.run(
-                argv, capture_output=True, text=True, timeout=30, env=env)
+            result = run_required(argv, 30, env=env,
+                label="bash acceptance_run.sh (missing flag)")
             self.assert_refused(result)
             self.assertIn("missing", result.stderr.lower())
             self.assertIn(omitted_flag, result.stderr)
@@ -402,9 +406,8 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
             self.skipTest("bash is not available")
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("CANOPY_")}
-        result = subprocess.run(
-            [BASH, SCRIPT.as_posix(), "--help"],
-            capture_output=True, text=True, timeout=30, env=env)
+        result = run_required([BASH, SCRIPT.as_posix(), "--help"], 30, env=env,
+            label="bash acceptance_run.sh --help")
         self.assert_succeeded(result)
         self.assertIn("--ssh-host", result.stdout)
         self.assertIn("--verify", result.stdout)

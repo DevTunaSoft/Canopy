@@ -57,13 +57,21 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
         "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp names the probe
+    # program through one helper and QuickControlsOverlay.qml names the reader
+    # that answered; no display, geometry, QML art or approved-art bytes
+    # change.
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml says
+    # the probe answered with only refusals instead of reporting a host
+    # sentence; state wiring only, no rendered row, geometry or approved-art
+    # bytes change.
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
         # knownStatus() accepts both. No geometry, colour, font or elision
         # changed.
         # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
-        "573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391",
+        "93452a0f30d346077e745007ade303d74ab9f6f84dbc10b4593172c5aeef3c53",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).

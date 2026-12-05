@@ -35,6 +35,10 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Browser dock tile: the adapter
     # now probes canLaunch before claiming an intent rejection and the Browser
     # allowlist names the Ubuntu snap ids.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp names the probe
+    # program through one helper and QuickControlsOverlay.qml names the reader
+    # that answered; no display, geometry, QML art or approved-art bytes
+    # change.
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -117,7 +121,7 @@ MERGED_SHA256 = {
         # unchanged elsewhere. No display, geometry, QML or approved-art bytes
         # changed by either half.
         # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
-        "e723736bf7e7ef749ad4688ea1cafcd2353240e0b651a42e049ba96f4786d3ed",
+        "72b7e42f98eb84561dfa1192519a1e140374bfbd847c2e97faa9eee049473529",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

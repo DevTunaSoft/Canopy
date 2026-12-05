@@ -748,6 +748,18 @@ REVIEWED_LAUNCH_SITES = {
     # string, no caller path or URI, and the dock-label path still uses GIO in
     # SystemAppLauncher.cpp. A second program is a source edit to the allowlist.
     ("main.cpp", "g_spawn_async("): 1,
+    # main.cpp: the host-status probe child (#1092). Six `QProcess` tokens, each
+    # named in tests/test_c100_probe_consumption.py so that deleting one fails a
+    # test and not just this number: the include; `QProcess probe;` (one stack
+    # child with a fixed argv list, "probe"); `QProcess::SeparateChannels` (the
+    # channel setup); `QProcess::nullDevice()` (child stderr discarded);
+    # `QProcess::NotRunning` (the read loop's exit test); and
+    # `QProcess::NormalExit` (the exit-status read). Never detached, no shell,
+    # no caller string: the argument vector is a literal and the child's stdout
+    # is read under one deadline and one byte cap, then parsed against the
+    # document contract. This count is bookkeeping; the shape gate -- one object,
+    # one `.start()`, no detach -- is tests/test_c100_probe_consumption.py.
+    ("main.cpp", "QProcess"): 6,
 }
 
 

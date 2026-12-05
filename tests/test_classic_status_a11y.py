@@ -48,6 +48,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+    # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
+    # at trunk d329855d: the merged panels carry ADR-0007's retired
+    # emitter-less signals and the carriers' meta[overlayId] = { open: true };
+    # no colour, geometry, font, elision, asset or visible string changed
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -56,19 +60,29 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
+        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
+    # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
+    # at trunk d329855d: the merged panels carry ADR-0007's retired
+    # emitter-less signals and the carriers' meta[overlayId] = { open: true };
+    # no colour, geometry, font, elision, asset or visible string changed
     "QuickControlsOverlay.qml":
-        # Pin refreshed on the post-#1107 trunk for the row-semantics split:
-        # an observed host status now paints "Read-only" instead of
-        # "UNAVAILABLE", and a row with nothing observed names the missing
-        # observation ("no sound device was observed", never the control's
-        # disclosure). This keeps labelForStatus()'s fifth kernel state
-        # ("Fully charged", "Plugged in, not charging") added by the power
-        # vocabulary. No geometry, colour, font or elision changed; the two
-        # visible strings are the row badge and its status line.
-        # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
-        # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
-        "65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d",
+        # Pin refreshed for the power vocabulary: labelForStatus() names the
+        # fifth kernel state ("Fully charged", "Plugged in, not charging") and
+        # knownStatus() accepts both.
+        # Refreshed on the post-#1107 trunk for the row-semantics split: an
+        # observed host status now paints "Read-only" instead of "UNAVAILABLE",
+        # and a row with nothing observed names the missing observation. That
+        # moves two visible strings (the row badge and its status line).
+        # Refreshed again by ADR-0007 for a non-visual deletion: the
+        # controlRequested/settingsLaunchFailed declarations and their three
+        # emission calls are removed. No label, colour, geometry or font moved.
+        # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
+        # Old pin (trunk): 65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d
+        "090db54dba38e04f72d66b9459e0382d5d6c09755fc8946987e9c537b9e0da37",
+    # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
+    # at trunk d329855d: the merged panels carry ADR-0007's retired
+    # emitter-less signals and the carriers' meta[overlayId] = { open: true };
+    # no colour, geometry, font, elision, asset or visible string changed
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -90,6 +104,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin: b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a
         # Old pin: dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9
         "cf12877eb91aa8ca6b1efaf46a0afbdc51bcbb4c275a2b0f9871414893f1d202",
+        # #1145/ADR-0007 also deletes the unused settingsLaunchFailed
+        # declaration and its calls here, so neither branch's recorded
+        # digest describes the merged bytes.
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -119,8 +136,25 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # from this projection), and LayoutFreezeTests still pins every layout
     # literal. The projection covers the new rings, so their bytes are pinned.
     # Old pin: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+    # Pin refreshed by tools/qa/pin_refresh.py: the merged NotificationCentre
+    # carries both #1144's keyboard contract (row and dismiss tab stops, focus
+    # rings, handoff events) and ADR-0007's deleted unemitted declarations, so
+    # neither side's recorded projection describes the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
+    # at trunk d329855d: the merged panels carry ADR-0007's retired
+    # emitter-less signals and the carriers' meta[overlayId] = { open: true };
+    # no colour, geometry, font, elision, asset or visible string changed
     "NotificationCenter.qml":
-        "71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd",
+        # Old pin (pre-ADR-0007): a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+        # Refreshed for a non-visual deletion (ADR-0007): the never emitted
+        # notificationSelected declaration is removed. The row delegate, empty
+        # states, caption and badge are unchanged.
+        # Old pin (trunk, keyboard contract): 71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd
+        # Each record above describes one side only. The merged panel carries
+        # the ADR-0007 deletion and #1144's keyboard contract together, so
+        # neither side's digest describes these bytes; the refresh commit that
+        # follows this merge records the old and the new value.
+        "6d2032c2c61220736a0e607ea1b598c3a444f88ca10ece9bbad800e7431514e5",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

@@ -41,9 +41,14 @@ FocusScope {
     ]
     readonly property int rowCount: keys.length
 
+    // UNHANDLED-INTENT: preference_change — no consumer in this tree. The
+    // save itself is performed above by setValue(); which component owns
+    // propagating a QML-originated save to dependent policies is an open
+    // owner decision, recorded in
+    // docs/decisions/ADR-0007-unhandled-intents.md#preference_change.
+    // Do not add a handler here without that decision.
     signal preferenceChanged(string key, string value)
     signal preferenceSaveFailed(string key, string value)
-    signal settingsLaunchFailed(string key)
 
     // ND-041 state binding only. The compiled shell registers the same
     // read-only preference bridge as `canopySettingsPreferences` and injects it
@@ -381,14 +386,12 @@ FocusScope {
         if (!settingsEntryAvailable()) {
             selectionMessage = "System Settings — Unavailable — this build has "
                     + "no settings-page launch entry"
-            settingsLaunchFailed("settings_target_entry_missing")
             return
         }
         var state = settingsTargetState()
         if (state === "invalid") {
             selectionMessage = "System Settings — Unavailable — the resolved "
                     + "settings target could not be read; nothing was opened"
-            settingsLaunchFailed("settings_target_invalid")
             return
         }
         if (state === "page") {
@@ -402,7 +405,6 @@ FocusScope {
             }
             selectionMessage = "System Settings — could not open the " + page
                     + " page; nothing was opened"
-            settingsLaunchFailed("settings_target_page")
             return
         }
         if (canopySettingsTargetLauncher.launchControlCentre()) {
@@ -410,7 +412,6 @@ FocusScope {
             return
         }
         selectionMessage = "Settings bridge could not open system Settings"
-        settingsLaunchFailed("settings_target_home")
     }
 
     function openPanel() {
@@ -463,7 +464,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -688,9 +688,8 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 settingsPanel.dismissPanel()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
         // Capture the opener before this panel takes focus: after
@@ -748,10 +747,8 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 1000
-            }
         }
         // Documented handback order, one observable event per step: the
         // overlay beneath, then the element that opened this panel — the dock
@@ -796,20 +793,18 @@ FocusScope {
         overlayStackEvent("focus", overlayId, "none")
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {

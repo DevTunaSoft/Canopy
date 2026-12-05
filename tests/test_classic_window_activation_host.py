@@ -85,7 +85,12 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
                       cpp)
         self.assertIn('snapshot.insert(QStringLiteral("grants"), QVariantList())',
                       cpp)
-        self.assertNotIn("QProcess", cpp)
+        # One child exists in the shell: the argv-only status probe
+        # (tests/test_c100_probe_consumption.py). It reports no window or process
+        # telemetry, and the activation snapshot still invents neither.
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
         self.assertIn("No process or\n// window telemetry is invented", cpp)
 
     def test_all_approved_dock_tiles_use_the_intent_gate(self):

@@ -41,6 +41,11 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged with
     # integration 1398c442 (owner-icon bounded read); the accepted-snapshot
     # and pager-sourced raise changes are unchanged
+    # Pin refreshed by tools/qa/pin_refresh.py: Merge of the row-semantics
+    # trunk with the reader-naming change: main.cpp resolves the probe program
+    # through one helper, QuickControlsOverlay.qml names the reader that
+    # answered beside the trunk's row badge; no geometry, colour, font, QML
+    # art or approved-art bytes change.
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -144,6 +149,11 @@ MERGED_SHA256 = {
         # Old pin (settings branch): 3be44b4aa0a308e9c9c7562b7a69de75e028bc224dc896da5e00714f86ea6c9f
         # Old pin (trunk): 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11
         "a3841042131ab5612eb2446b0aca41d8a251b6125b6e4f3340e0a8a77a6750c8",
+        # Trunk added #1104's one bounded `canopy-status probe` child after
+        # this branch's base, so the merged main.cpp is neither side's
+        # bytes: the probe child, the settings-target producer and the
+        # #1038 refusal split all coexist. No display-response, geometry,
+        # QML art or approved-dock byte changed by any half.
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

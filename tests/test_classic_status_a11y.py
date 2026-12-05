@@ -66,7 +66,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change; rendered half identical.
-        "c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98",
+        "24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

@@ -41,6 +41,12 @@ if the verdict is unchanged, so the rules it keeps are explicit:
   loader. The ids a `setUpClass` skip removes are counted and reported as
   excused; any other missing id fails the gate by name.
 * A run that executes zero tests, or skips every test, is not a pass.
+* A module that measures an external artifact must fail when the artifact is
+  absent, not skip. The gate builds the Rust status probe with
+  `tools/ci/build_status_probe.py` before the suite, so
+  `test_c100_status_probe_contract` and `test_c100_volume_parity` exercise the
+  real binary instead of reporting `OK (skipped=20)`; only a host with no cargo
+  at all may skip, and that skip names every path searched for it.
 * `--shape-only` prints `SHAPE PASS (suite not run)` and never `PASS`.
 * The gate holds `tools/qa/integrator_lock.py` -- the merge train's lock -- for
   its whole run, and refuses to start beside another gate, naming the holder.

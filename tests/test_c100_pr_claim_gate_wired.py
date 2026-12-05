@@ -19,7 +19,7 @@ SKIP_PREFIX = "SKIP: pr-claim-check: reason="
 PASS_PREFIX = "PASS: pr-claim-check: "
 FAIL_PREFIX = "FAIL: pr-claim-check: "
 INPUT_FAIL = "FAIL: pr-claim-check: the checker did not run: "
-GATE_HOST = {"GITHUB_ACTIONS": "true"}
+GATE_HOST = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}
 
 
 def pull_event(body, number=PR_NUMBER, state="open", merged_at=None,
@@ -255,7 +255,7 @@ class GateHostTests(unittest.TestCase):
         return {"GITHUB_EVENT_PATH": str(path)}
 
     def test_missing_body_fails_on_github_actions(self):
-        result = cf.check_pr_claims(environ={"GITHUB_ACTIONS": "true"})
+        result = cf.check_pr_claims(environ=dict(GATE_HOST))
         self.assertEqual(result["outcome"], "FAIL")
         self.assertTrue(result["line"].startswith(INPUT_FAIL))
         self.assertIn("GITHUB_EVENT_PATH", result["line"])
@@ -263,6 +263,7 @@ class GateHostTests(unittest.TestCase):
     def test_missing_body_file_fails_on_github_actions(self):
         result = cf.check_pr_claims(environ={
             "GITHUB_ACTIONS": "1",
+            "GITHUB_EVENT_NAME": "pull_request",
             "PR_CLAIM_CHECK_BODY_FILE": str(self.root / "absent.md"),
             "PR_CLAIM_CHECK_PR": str(PR_NUMBER),
             "PR_CLAIM_CHECK_HEAD_SHA": HEAD,
@@ -270,6 +271,15 @@ class GateHostTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "FAIL")
         self.assertIn("absent.md", result["line"])
         self.assertIn("unreadable", result["line"])
+
+    def test_a_push_build_skips_instead_of_failing(self):
+        # A push build has no pull request; failing there would red every push
+        # to an integration branch for a check with nothing to check.
+        result = cf.check_pr_claims(environ={
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push"})
+        self.assertEqual(result["outcome"], "SKIP")
+        self.assertFalse(cf.claim_required(
+            {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push"}))
 
     def test_require_environment_variable_fails_closed_without_actions(self):
         result = cf.check_pr_claims(environ={"CANOPY_REQUIRE_PR_CLAIM": "1"})
@@ -287,7 +297,8 @@ class GateHostTests(unittest.TestCase):
         path = self.root / "broken.json"
         path.write_text("{not json", encoding="utf-8")
         result = cf.check_pr_claims(environ={
-            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": str(path)})
+            "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_PATH": str(path)})
         self.assertEqual(result["outcome"], "FAIL")
         self.assertIn("unreadable or not JSON", result["line"])
 
@@ -300,8 +311,9 @@ class GateHostTests(unittest.TestCase):
     def test_a_developer_host_still_skips(self):
         self.assertEqual(cf.check_pr_claims(environ={})["outcome"], "SKIP")
         self.assertFalse(cf.claim_required({}))
-        self.assertTrue(cf.claim_required({"GITHUB_ACTIONS": "true"}))
+        self.assertTrue(cf.claim_required(dict(GATE_HOST)))
         self.assertTrue(cf.claim_required({"CANOPY_REQUIRE_PR_CLAIM": "1"}))
+        self.assertFalse(cf.claim_required({"GITHUB_ACTIONS": "true"}))
 
 
 class GateWiringTests(unittest.TestCase):
@@ -364,10 +376,18 @@ class GateWiringTests(unittest.TestCase):
 
     def test_a_gate_host_without_a_body_fails_before_any_step(self):
         runner = FakeShardedRunner(self._report())
-        code, text, _ = self._run({"GITHUB_ACTIONS": "true"}, runner)
+        code, text, _ = self._run(dict(GATE_HOST), runner)
         self.assertEqual(code, 1)
         self.assertIn(INPUT_FAIL, text)
         self.assertEqual(runner.calls, [])
+
+    def test_a_push_build_without_a_body_still_runs_the_suite(self):
+        runner = FakeShardedRunner(self._report())
+        code, text, _ = self._run(
+            {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push"}, runner)
+        self.assertEqual(code, 0, text)
+        self.assertIn(SKIP_PREFIX, text)
+        self.assertEqual(runner.calls, [cf.SUITE_STEP])
 
     def test_the_check_is_off_for_a_throwaway_root_by_default(self):
         # A ``--root`` that is not this checkout has no pull request, so the

@@ -32,9 +32,10 @@ Before any step runs, the gate checks the pull request body itself with
 head, or a merge that has not happened, fails the gate.  The check is read-only
 and offline (the body comes from the ``pull_request`` event), and it prints one
 of ``PASS: pr-claim-check``, ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
-On a gate host (``GITHUB_ACTIONS``, or ``CANOPY_REQUIRE_PR_CLAIM=1``) a body it
-cannot read is a FAIL, not a SKIP: a checker that never saw its input has not
-checked anything.
+On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
+``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
+checker that never saw its input has not checked anything.  A push build has no
+pull request, so there the SKIP is the honest answer.
 
 What keeps the verdict honest (the property #1106 exists for):
 
@@ -195,11 +196,13 @@ def validate_state_matrix(root=ROOT):
 #   ``SKIP: pr-claim-check: reason=<reason>``
 #   ``FAIL: pr-claim-check: claims=<N> contradicted=<C>; claim <id> ...``
 #
-# A missing claim input is a SKIP on a developer host and a FAIL on a gate host
-# (``GITHUB_ACTIONS`` true, or ``CANOPY_REQUIRE_PR_CLAIM=1``), the same shape
-# ``tools/ci/status_probe.py`` uses for a missing toolchain: a checker that
-# cannot read its input has not checked anything, and on the machine whose
-# verdict the PR earns, that is a defect, not a host fact.
+# A missing claim input is a SKIP on a developer host and a FAIL on a
+# pull-request gate run (``GITHUB_ACTIONS`` with a ``pull_request`` event, or
+# ``CANOPY_REQUIRE_PR_CLAIM=1``), the same shape ``tools/ci/status_probe.py``
+# uses for a missing toolchain: a checker that cannot read its input has not
+# checked anything, and on the machine whose verdict the PR earns, that is a
+# defect, not a host fact.  A push build has no pull request to check, so it
+# keeps the SKIP.
 
 CLAIM_BODY_ENV = "PR_CLAIM_CHECK_BODY"
 CLAIM_BODY_FILE_ENV = "PR_CLAIM_CHECK_BODY_FILE"
@@ -211,6 +214,7 @@ CLAIM_MERGED_AT_ENV = "PR_CLAIM_CHECK_MERGED_AT"
 CLAIM_URL_ENV = "PR_CLAIM_CHECK_URL"
 CLAIM_REQUIRE_ENV = "CANOPY_REQUIRE_PR_CLAIM"
 CLAIM_CI_ENV = "GITHUB_ACTIONS"
+CLAIM_EVENT_ENV = "GITHUB_EVENT_NAME"
 CLAIM_DEFAULT_REPO = "DevTunaSoft/Canopy"
 CLAIM_MAX_REASON = 300
 CLAIM_FIX = ("set GITHUB_EVENT_PATH (the pull_request event) or pass "
@@ -233,11 +237,21 @@ class _ClaimInputError(ValueError):
 
 
 def claim_required(environ=None) -> bool:
-    """True on a gate host, where absent claim input is a defect, not a skip."""
+    """True when a missing claim input must fail instead of skip.
+
+    That is a pull-request gate run: ``GITHUB_ACTIONS`` is set *and* the event
+    is a pull request (``GITHUB_EVENT_NAME``), or a job says so explicitly
+    with ``CANOPY_REQUIRE_PR_CLAIM=1``.  A push or dispatch build has no pull
+    request to check, so "no body" there is a host fact and stays a SKIP; if
+    that were a failure, every push to an integration branch would be red for
+    a check that has nothing to check.
+    """
     env = os.environ if environ is None else environ
-    if str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1"):
+    if str(env.get(CLAIM_REQUIRE_ENV, "")).strip() == "1":
         return True
-    return str(env.get(CLAIM_REQUIRE_ENV, "")).strip() == "1"
+    on_actions = str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1")
+    event = str(env.get(CLAIM_EVENT_ENV, "")).strip().lower()
+    return on_actions and event in ("pull_request", "pull_request_target")
 
 
 def _one_line(value):

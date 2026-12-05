@@ -1,9 +1,9 @@
 import QtQuick
 
-// One launcher tile's icon reference, resolved in a stated order so a tile
-// always has something real to draw. The order is the same in both rendering
-// modes; a mode may change only which of the *shipped* packs supplies the
-// artwork for a name both modes agree on.
+// One catalogue tile's icon reference, resolved in a stated order so a tile
+// always has something real to draw. The order -- and the *name* a row means --
+// is the same in both rendering modes. What a mode may change is where the
+// artwork for that name comes from.
 //
 // The catalogue is not closed. With the opt-in discovery/apps bridge the
 // launcher rows are whatever desktop entries the host installed, and each row
@@ -12,6 +12,10 @@ import QtQuick
 // from the row title therefore asked the bundle for files it never shipped:
 // one guest session logged 58 distinct failing
 // ``qrc:/Canopy/Classic/assets/icons/<title>.svg`` URLs.
+//
+// This component answers for catalogue rows only. The dock's eight tiles are
+// rendered by DockTile.qml from the approved pack and never call it, so their
+// artwork is not reachable from anything here.
 //
 // Resolution order, first hit wins, in both modes:
 //
@@ -26,19 +30,25 @@ import QtQuick
 //      draws a packed id from the approved pack and every other shipped stem
 //      from the bundled SVGs; a mode without one draws all of them from the
 //      bundled SVGs. The name is the same name in both modes.
-//   2. ``theme``   -- only when the mode supplies no approved artwork source:
-//      the row's ``Icon=`` value is a safe freedesktop icon name, so the
-//      desktop icon theme is asked for it by name. The name grammar mirrors
+//   2. ``theme``   -- the row's ``Icon=`` value is a safe freedesktop icon
+//      name, so the desktop icon theme is asked for it by name. Both modes ask
+//      it. The name grammar mirrors
 //      canopy_features/launcher/icon_theme_resolution.py (PART): one
 //      alphanumeric first character, then alphanumerics, dot, underscore and
 //      hyphen, at most 128 characters. An absolute path, a drive-qualified
 //      path, a backslash, a separator or any control character is refused
 //      there and here, so a desktop entry can never make the launcher read an
 //      arbitrary file.
+//      A theme icon is the *host's* art. In an approved frame it is therefore
+//      deliberately not digest-pinned, and ``approvedThemeReason`` says so in
+//      the record instead of leaving it implied -- the pinned-art guarantee
+//      still holds for everything branch 1 supplies.
 //   3. ``label``   -- otherwise: the tile renders its label only. No
 //      broken-image placeholder and no empty square is drawn, and the button's
-//      accessible name stays the application title. An approved frame refuses
-//      theme names here for the reason stated at ``approvedRefusalReason``.
+//      accessible name stays the application title. A theme name the host
+//      theme does not provide lands here with its own reason
+//      (``themeMissReason``) when the caller can answer, and collapses to the
+//      label at load time when it cannot.
 //
 // ``resolve()`` is pure: it reads only its arguments and the fixed tables
 // below, so a test can pin every branch without a window. It does not read
@@ -90,14 +100,17 @@ QtObject {
     // builder to declare this, and records it instead of exempting the line.
     readonly property string themeFallback: "desktop icon theme"
     readonly property string approvedArtworkReason: "approved icon pack"
-    // Approved mode draws only artwork that ships in this repository: the
-    // eight SHA-256-locked PNGs and the six bundled SVGs. A theme name resolves
-    // against the icon theme installed on the machine that renders the frame,
-    // so accepting one would let the same approved frame differ between hosts
-    // and could not be pinned by a digest. The difference is deliberate and
-    // this string is what the decision reports instead of a silently blank
-    // tile. tests/test_c100_icon_resolution_modes.py asserts it in both modes.
-    readonly property string approvedRefusalReason: "approved mode draws shipped art only"
+    // An approved frame drawing a host theme icon is drawing art this
+    // repository does not contain: no digest can pin it, and the same frame
+    // may look different on two hosts. That is the deliberate trade for a
+    // launcher that shows the applications a person actually installed, and
+    // this string is what the decision reports rather than leaving the
+    // exception implied. Everything branch 1 supplies stays pinned.
+    readonly property string approvedThemeReason: "host icon theme, not digest-pinned"
+    // A theme name the host theme does not provide. Distinct from the reasons
+    // above so a reviewer can tell "the pack has no art for this name" from
+    // "the host theme was asked and had nothing". The tile draws its label.
+    readonly property string themeMissReason: "theme has no such icon"
 
     // The Icon= value when it is a theme name the lookup may safely receive,
     // otherwise "". An absent, empty, oversized or path-shaped value is "".
@@ -143,7 +156,12 @@ QtObject {
     // approved artwork from, "" when the mode has none. It selects *artwork
     // for a name both modes already agree on*: it never changes the name and
     // never widens the set of names that may reach a URL.
-    function resolve(title, iconName, approvedArtworkSource) {
+    // ``themeHasIcon`` is the host theme's answer for the row's Icon= value:
+    // true when it provides the name, false when it does not, and null or
+    // omitted when the caller cannot ask before drawing (the QML tile has no
+    // synchronous theme query, so its loader decides at load time and the
+    // icon slot collapses to the label on a miss).
+    function resolve(title, iconName, approvedArtworkSource, themeHasIcon) {
         var approved = typeof approvedArtworkSource === "string"
                 && approvedArtworkSource.length > 0
         var key = artworkKey(title, iconName)
@@ -166,15 +184,31 @@ QtObject {
         }
         var theme = usableThemeName(iconName)
         if (theme !== "") {
-            // The one place the modes differ, and it is stated here rather than
-            // falling out of an earlier branch: approved frames draw shipped art
-            // only, so a host theme name is refused instead of resolved.
-            if (approved) {
+            // This branch is the launcher's whole point: an installed
+            // application is named by its own Icon= value, and no pack this
+            // repository ships can hold art for 57 catalogue rows. Approved
+            // mode used to refuse the theme here so a frame could be
+            // reproduced from pinned bytes; it now accepts the host's art for
+            // catalogue rows and records that the art is unpinned. The dock
+            // tiles are unaffected -- they never reach this function.
+            if (themeHasIcon === false) {
                 return {
                     kind: labelKind,
                     source: "",
                     name: "",
-                    reason: approvedRefusalReason
+                    reason: themeMissReason
+                }
+            }
+            // Approved frames draw the host's art for catalogue rows. The
+            // reason says the bytes are the host's and are not digest-pinned;
+            // it is a different string from the legacy one so a record from
+            // either mode can be read for what it is.
+            if (approved) {
+                return {
+                    kind: themeKind,
+                    source: "",
+                    name: theme,
+                    reason: approvedThemeReason
                 }
             }
             return {

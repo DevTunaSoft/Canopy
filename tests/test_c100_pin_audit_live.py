@@ -107,6 +107,16 @@ _GAP = (
     Gap("tests/test_classic_wallpaper_path.py", "APPROVED_SHA256", "",
         "sha256:prototype/classic/assets/approved/wallpaper/"
         "Canopy_Classic_Master_Wallpaper_1920x1080.png"),
+    # tests/test_c100_approved_catalogue_icons.py: the five-row icon
+    # resolution projection. It is not a file digest -- the owning test
+    # produces it by running CatalogueIconResolver.qml through the Qt ``qml``
+    # runtime -- so this audit cannot recompute it, and says so.
+    Gap("tests/test_c100_approved_catalogue_icons.py",
+        "APPROVED_PROJECTION_SHA256", "",
+        "unverified",
+        "sha256 of the five-row approved-mode resolution projection, "
+        "produced by the owning test from the Qt runtime; the rows are "
+        "pinned there and no off-tree artifact is involved"),
     # tests/test_classic_window_activation_host.py: LF-normalised whole-file
     # digests of the PR #573 state component.
     Gap("tests/test_classic_window_activation_host.py", "PR573_HEADER_SHA", "",
@@ -491,18 +501,18 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(text, text)
 
     def test_counts_match_not_just_the_tables(self):
-        self.assertEqual(len(self.mine), 71)
+        self.assertEqual(len(self.mine), 72)
         self.assertEqual(len(self.theirs), 48)
-        self.assertEqual(len(self.roster), 23)
+        self.assertEqual(len(self.roster), 24)
         self.assertEqual(len(self.mine) - len(self.theirs), len(self.roster))
-        # 18 Python tables/constants plus the JSON manifest table, in 15 files.
-        self.assertEqual(len(self.pins), 19)
-        self.assertEqual(len({module for module, _ in self.pins}), 15)
+        # 19 Python tables/constants plus the JSON manifest table, in 16 files.
+        self.assertEqual(len(self.pins), 20)
+        self.assertEqual(len({module for module, _ in self.pins}), 16)
 
     def test_gap_is_exactly_what_the_audit_does_not_recompute(self):
         missed = set(self.mine) - set(self.theirs)
         self.assertEqual(sorted(missed), sorted(self.roster))
-        self.assertEqual(len(missed), 23)
+        self.assertEqual(len(missed), 24)
 
     def test_gap_entries_carry_a_reason_or_a_projection(self):
         for gap in GAP.values():
@@ -569,10 +579,15 @@ class RecomputeTests(unittest.TestCase):
                                      "recorded pin is stale: " + gap.how)
         self.assertEqual(unverified, set(UNVERIFIED))
 
-    def test_unverified_set_is_exactly_the_three_out_of_tree_sources(self):
+    def test_unverified_set_is_exactly_the_frozen_sources(self):
+        # Three out-of-tree build inputs, plus the approved-mode icon
+        # resolution projection, which is a runtime result rather than an
+        # artifact on disk: the owning test recomputes it, this audit cannot.
         self.assertEqual(
             sorted(UNVERIFIED),
-            [("tests/test_classic_default_owner_icons_optin_128c973.py",
+            [("tests/test_c100_approved_catalogue_icons.py",
+              "APPROVED_PROJECTION_SHA256", ""),
+             ("tests/test_classic_default_owner_icons_optin_128c973.py",
               "SOURCE_ZIP_SHA256", ""),
              ("tests/test_five_dock_centering.py",
               "V3_PACK_MANIFEST_SHA256", ""),

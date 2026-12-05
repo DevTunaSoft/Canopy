@@ -59,6 +59,8 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
         self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_each_remaining_tile_has_one_exact_connection(self):
         cpp = self.cpp

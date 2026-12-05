@@ -57,6 +57,8 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
         self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_fail_closed_user_visible_refusal(self):
         cpp = self.cpp

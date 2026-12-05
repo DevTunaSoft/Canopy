@@ -728,12 +728,17 @@ REVIEWED_LAUNCH_SITES = {
     # stays free of QProcess: the launcher never spawns.
     ("TerminalBackend.cpp", "QProcess"): 2,
     ("TerminalBackend.cpp", "startDetached("): 1,
-    # main.cpp: the host-status probe child (#1092). "QProcess" is one include,
-    # one stack child with a fixed argv list ("probe"), one channel setup, one
-    # stderr-to-null-device and one exit-status read. Never detached, no shell,
+    # main.cpp: the host-status probe child (#1092). Six `QProcess` tokens, each
+    # named in tests/test_c100_probe_consumption.py so that deleting one fails a
+    # test and not just this number: the include; `QProcess probe;` (one stack
+    # child with a fixed argv list, "probe"); `QProcess::SeparateChannels` (the
+    # channel setup); `QProcess::nullDevice()` (child stderr discarded);
+    # `QProcess::NotRunning` (the read loop's exit test); and
+    # `QProcess::NormalExit` (the exit-status read). Never detached, no shell,
     # no caller string: the argument vector is a literal and the child's stdout
     # is read under one deadline and one byte cap, then parsed against the
-    # document contract. Pinned by tests/test_c100_probe_consumption.py.
+    # document contract. This count is bookkeeping; the shape gate -- one object,
+    # one `.start()`, no detach -- is tests/test_c100_probe_consumption.py.
     ("main.cpp", "QProcess"): 6,
 }
 

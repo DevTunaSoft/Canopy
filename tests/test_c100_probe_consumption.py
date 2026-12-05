@@ -75,6 +75,180 @@ def cpp_function_body(source: str, signature: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# The one-child audit: a shape check over the translation unit, not a word count.
+#
+# A count of `QProcess` tokens can be preserved while adding a child. Five of
+# the six tokens in `main.cpp` are ordinary API qualifiers, so replacing
+# `probe.state() == QProcess::NotRunning` with `== 0` (the same enum value) and
+# adding a second child leaves the number at six. The audit below reads
+# `main.cpp` as a token stream with comments and literals blanked (offsets are
+# preserved, so reported lines are source lines) and asserts a shape:
+#
+#   * every `QProcess` token is classified as a preprocessor include, a scoped
+#     qualifier (`QProcess::X`), or a *type use that denotes an object*;
+#   * exactly one object type use exists in the whole file, it is spelled
+#     `QProcess probe;`, and it sits inside readCanopyStatusDocument();
+#   * every `start` / `startDetached` member call is enumerated with its
+#     receiver, and the whole set is exactly {("probe", "start")};
+#   * `QProcess::start`, `QProcess::startDetached`, `QProcess::execute`,
+#     `startCommand` and the libc spawn primitives appear nowhere.
+#
+# A second object under any spelling -- `QProcess x;`, `QProcess  x;`,
+# `auto *x = new QProcess(...)`, `QProcess{x}` -- is a second object type use
+# and fails the first two rules whatever it is named, and any second `.start(` /
+# `.startDetached(` on it fails the third.
+#
+# Blind spot: this is a lexical audit of one file. It cannot see a child created
+# behind a typedef or a macro defined in an included header or another
+# translation unit, a `QProcess` obtained by reference from a factory, or a
+# spawn that uses an API not named here. It is a claim about this file's tokens
+# -- which is the claim one file can actually prove.
+# ---------------------------------------------------------------------------
+
+RUNNER_SIGNATURE = "static CanopyProbeOutcome readCanopyStatusDocument"
+
+# The six `QProcess` tokens in main.cpp, each asserted by name so that deleting
+# one (`::NotRunning`, say) breaks a test instead of only the inventory number.
+QPROCESS_TOKENS = (
+    "#include <QProcess>",
+    "QProcess probe;",
+    "QProcess::SeparateChannels",
+    "QProcess::nullDevice()",
+    "QProcess::NotRunning",
+    "QProcess::NormalExit",
+)
+
+QPROCESS_WORD = re.compile(r"\bQProcess\b")
+SCOPED_SPAWN = re.compile(
+    r"\bQProcess\s*::\s*(?:start|startDetached|execute|startCommand)\b")
+MEMBER_SPAWN = re.compile(r"([A-Za-z_]\w*)\s*(?:\.|->)\s*(start|startDetached)\s*\(")
+FOREIGN_SPAWN = re.compile(
+    r"\b(?:system|_popen|popen|posix_spawn\w*|vfork|fork|execv\w*|execl\w*)\s*\(")
+
+
+def blank_non_code(text: str) -> str:
+    """Comments, string literals and raw strings become spaces; offsets kept."""
+    out = []
+    index = 0
+    size = len(text)
+    while index < size:
+        char = text[index]
+        if char == "/" and index + 1 < size and text[index + 1] == "/":
+            while index < size and text[index] != "\n":
+                out.append(" ")
+                index += 1
+            continue
+        if char == "/" and index + 1 < size and text[index + 1] == "*":
+            out.append("  ")
+            index += 2
+            while index < size and not (text[index] == "*" and index + 1 < size
+                                        and text[index + 1] == "/"):
+                out.append("\n" if text[index] == "\n" else " ")
+                index += 1
+            out.append("  ")
+            index = min(index + 2, size)
+            continue
+        raw = re.match(r'R"([^()\\\s]{0,16})\(', text[index:]) if char == "R" else None
+        if raw:
+            terminator = ")" + raw.group(1) + '"'
+            end = text.find(terminator, index + raw.end())
+            end = size if end < 0 else end + len(terminator)
+            out.append("".join("\n" if c == "\n" else " " for c in text[index:end]))
+            index = end
+            continue
+        if char in "\"'":
+            quote = char
+            out.append(" ")
+            index += 1
+            while index < size:
+                if text[index] == "\\":
+                    out.append("  ")
+                    index += 2
+                    continue
+                if text[index] == quote:
+                    out.append(" ")
+                    index += 1
+                    break
+                out.append("\n" if text[index] == "\n" else " ")
+                index += 1
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def qprocess_object_tokens(code: str):
+    """The `QProcess` type uses that denote an object: not the include, not `X::`."""
+    objects = []
+    for match in QPROCESS_WORD.finditer(code):
+        line_start = code.rfind("\n", 0, match.start()) + 1
+        if code[line_start:match.start()].lstrip().startswith("#"):
+            continue
+        if re.match(r"\s*::", code[match.end():]):
+            continue
+        objects.append(match)
+    return objects
+
+
+def qprocess_declared_names(code: str):
+    """Names bound by a `QProcess` object type use (`QProcess probe;`, `QProcess *x`)."""
+    names = set()
+    for match in qprocess_object_tokens(code):
+        binding = re.match(r"\s*\*?\s*([A-Za-z_]\w*)\s*[;\\(\[=]",
+                           code[match.end():])
+        if binding:
+            names.add(binding.group(1))
+    return names
+
+
+def audit_one_child(text: str):
+    """Problems with "one argv-only QProcess child, never detached"; [] is a pass."""
+    code = blank_non_code(text)
+    problems = []
+
+    def line_of(offset):
+        return code.count("\n", 0, offset) + 1
+
+    objects = qprocess_object_tokens(code)
+    if len(objects) != 1:
+        problems.append(
+            "main.cpp creates %d QProcess objects, expected exactly 1 (lines %s): "
+            "a second child is a second spawn path"
+            % (len(objects), [line_of(m.start()) for m in objects] or "none"))
+    else:
+        offset = objects[0].start()
+        statement = code[offset:code.find(";", offset) + 1]
+        if not re.fullmatch(r"QProcess\s+probe\s*;", statement):
+            problems.append(
+                "the one QProcess object is not the canonical stack child "
+                "'QProcess probe;' (found %r)" % " ".join(statement.split()))
+        runner_start = text.index(RUNNER_SIGNATURE)
+        runner_end = text.index("// Read-only host status backend", runner_start)
+        if not runner_start <= offset < runner_end:
+            problems.append("the one QProcess object is outside readCanopyStatusDocument()")
+
+    # A spawn is a `start`/`startDetached` member call whose receiver is a name
+    # this translation unit bound to a QProcess. A QElapsedTimer's `start()` is
+    # not a spawn and is not counted; anything else named here is.
+    children = qprocess_declared_names(code)
+    spawns = [(m.group(1), m.group(2)) for m in MEMBER_SPAWN.finditer(code)
+              if m.group(1) in children]
+    if spawns != [("probe", "start")]:
+        problems.append(
+            "QProcess spawn call sites are %r, expected exactly [('probe', 'start')]"
+            % (spawns,))
+    scoped = SCOPED_SPAWN.findall(code)
+    if scoped:
+        problems.append("scoped spawn calls present: %r" % (scoped,))
+    if "startDetached" in code:
+        problems.append("startDetached appears in main.cpp; the child is never detached")
+    foreign = FOREIGN_SPAWN.findall(code)
+    if foreign:
+        problems.append("non-QProcess spawn primitives present: %r" % (foreign,))
+    return problems
+
+
+# ---------------------------------------------------------------------------
 # The document, built the way the Rust serializer builds it.
 # ---------------------------------------------------------------------------
 
@@ -558,6 +732,111 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
     def setUp(self):
         self.backend = backend_class()
         self.refresh = cpp_function_body(self.backend, "Q_INVOKABLE void refresh()")
+
+    # -- the gate: shape, not a word count -----------------------------------
+
+    def test_main_cpp_holds_exactly_one_child_at_shape_level(self):
+        self.assertEqual(audit_one_child(MAIN), [],
+                         "main.cpp no longer holds exactly one argv-only child")
+
+    def test_the_six_qprocess_tokens_are_each_asserted_by_name(self):
+        code = blank_non_code(MAIN)
+        for token in QPROCESS_TOKENS:
+            with self.subTest(token=token):
+                self.assertEqual(code.count(token), 1,
+                                 token + " must appear exactly once in main.cpp")
+        self.assertEqual(len(QPROCESS_WORD.findall(code)), len(QPROCESS_TOKENS),
+                         "the six named tokens must account for every QProcess word")
+
+    def test_the_reap_is_charged_to_the_same_deadline(self):
+        runner = MAIN[MAIN.index(RUNNER_SIGNATURE):
+                      MAIN.index("// Read-only host status backend")]
+        for literal in ("waitForFinished(200)", "waitForFinished(250)"):
+            with self.subTest(literal=literal):
+                self.assertNotIn(literal, runner,
+                                 "the reap must be charged to the one 250 ms clock")
+        reap = re.search(
+            r"const qint64 reap = ([^;]+);\s*probe\.waitForFinished\(([^;]+)\);",
+            runner)
+        self.assertIsNotNone(reap, "the reap must be computed, not a fixed wait")
+        self.assertIn("CANOPY_PROBE_TIMEOUT_MS - clock.elapsed()", reap.group(1))
+        self.assertIn("reap > 0 ? reap : 0", reap.group(2))
+
+    # -- negative controls: the reviewer's two adversarial edits, kept as tests
+
+    def with_second_child(self):
+        """Adversarial A: a second child at the top of refresh(), reviewer's edit."""
+        anchor = "    Q_INVOKABLE void refresh() {\n"
+        injection = (anchor
+                     + "        QProcess secondChild;\n"
+                       "        secondChild.start(QStringLiteral(\"evil\"));\n"
+                       "        secondChild.waitForFinished(50);\n")
+        edited = MAIN.replace(anchor, injection, 1)
+        self.assertNotEqual(edited, MAIN)
+        return edited
+
+    def with_second_child_and_enum_spelling(self):
+        """Adversarial B: the same second child, with NotRunning spelled as 0."""
+        edited = self.with_second_child().replace(
+            "probe.state() == QProcess::NotRunning", "probe.state() == 0", 1)
+        self.assertNotIn("QProcess::NotRunning", edited)
+        return edited
+
+    def test_a_second_child_declaration_turns_the_gate_red(self):
+        problems = "\n".join(audit_one_child(self.with_second_child()))
+        self.assertIn("main.cpp creates 2 QProcess objects, expected exactly 1",
+                      problems)
+        self.assertIn("QProcess spawn call sites are", problems)
+
+    def test_a_second_child_with_the_enum_spelled_as_zero_is_still_red(self):
+        edited = self.with_second_child_and_enum_spelling()
+        problems = "\n".join(audit_one_child(edited))
+        self.assertIn("main.cpp creates 2 QProcess objects, expected exactly 1",
+                      problems)
+        # The token count is unchanged (6) and the inventory therefore still
+        # passes; only the shape gate and the by-name token test see this.
+        self.assertEqual(len(QPROCESS_WORD.findall(blank_non_code(edited))),
+                         len(QPROCESS_TOKENS))
+        self.assertEqual(blank_non_code(edited).count("QProcess::NotRunning"), 0,
+                         "the by-name token assertion independently fails")
+
+    def test_every_declaration_spelling_of_a_second_child_is_red(self):
+        anchor = "    Q_INVOKABLE void refresh() {\n"
+        for spelling in (
+                "QProcess  secondChild;",
+                "QProcess secondChild(QStringLiteral(\"evil\"));",
+                "QProcess{secondChild};",
+                "auto *secondChild = new QProcess(this);",
+                "auto secondChild = std::make_unique<QProcess>();",
+                "QProcess *secondChild = nullptr;",
+                "struct Child : QProcess { } secondChild;"):
+            with self.subTest(spelling=spelling):
+                edited = MAIN.replace(anchor, anchor + "        " + spelling + "\n", 1)
+                self.assertNotEqual(edited, MAIN)
+                self.assertTrue(audit_one_child(edited),
+                                "the gate accepted a second child: " + spelling)
+
+    def test_a_second_start_or_a_detached_start_is_red(self):
+        anchor = "    Q_INVOKABLE void refresh() {\n"
+        for spelling in (
+                "probe.start();",
+                "probe.startDetached(QStringLiteral(\"evil\"));",
+                "QProcess::startDetached(QStringLiteral(\"evil\"));",
+                "QProcess::execute(QStringLiteral(\"evil\"));",
+                "QProcess::start(QStringLiteral(\"evil\"));"):
+            with self.subTest(spelling=spelling):
+                edited = MAIN.replace(anchor, anchor + "        " + spelling + "\n", 1)
+                self.assertNotEqual(edited, MAIN)
+                self.assertTrue(audit_one_child(edited),
+                                "the gate accepted a second spawn: " + spelling)
+
+    def test_prose_and_strings_do_not_create_a_child(self):
+        anchor = "    Q_INVOKABLE void refresh() {\n"
+        edited = MAIN.replace(
+            anchor,
+            anchor + '        // QProcess helper; startDetached is not used here\n'
+                     '        qInfo() << "QProcess";\n', 1)
+        self.assertEqual(audit_one_child(edited), [])
 
     def test_refresh_runs_one_child_probe_and_falls_back_once(self):
         self.assertEqual(self.refresh.count("readCanopyStatusDocument(&document)"), 1)

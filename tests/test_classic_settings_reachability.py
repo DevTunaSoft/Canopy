@@ -254,7 +254,11 @@ class TerminalProbeTests(unittest.TestCase):
         # watched, and only the surviving child is reported as observed.
         self.assertLess(success, observed)
         self.assertIn("LaunchObservation::observeSurvival(pid)", body)
+        # Three distinct answers, never one: no pid (nothing observed), a pid
+        # that did not survive (observed ending), and a pid still alive.
         self.assertIn("return LaunchOutcome::acceptedUnverified();",
+                      body[success:observed])
+        self.assertIn("return LaunchOutcome::observedEnd(pid);",
                       body[success:observed])
         self.assertIn("return LaunchOutcome::observedStart(pid);", body[observed:])
 
@@ -316,8 +320,9 @@ class UnavailableReportingTests(unittest.TestCase):
         # resolved from the same entry. On the guest at 4eaf1fba the GIO route
         # was tried first, was accepted, reached nothing, and the tile logged
         # `launched`. GIO stays the fallback and may claim `launched` only from
-        # its own observation; an accepted request nobody could see is still
-        # `refused:launch_unverified`.
+        # its own observation. An accepted request that matched no process is
+        # `requested` with no card -- it is not evidence of a failure; only the
+        # probe's own observed ending earns `refused:launch_unverified`.
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
         probe = body.index("m_backend.open()")
         gio = body.index("m_launcher.launchOutcome(name)")

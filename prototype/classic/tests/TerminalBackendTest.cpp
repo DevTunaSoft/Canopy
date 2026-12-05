@@ -223,7 +223,8 @@ private slots:
     void orderedProbeIsExplicitAndStartsWithKonsole();
     void unavailableWhenNoTerminalExists();
     void disabledBackendRefusesWithoutSpawning();
-    void spawnedChildThatExitsImmediatelyIsAcceptedNotStarted();
+    void spawnedChildThatExitsImmediatelyIsAnObservedEndNotAStart();
+    void anAcceptedLaunchThatMatchedNothingIsUnconfirmedNotAFailure();
     void survivingChildIsStartedWithItsPid();
     void observationWindowIsBounded();
     void processAliveRejectsImpossiblePids();
@@ -289,7 +290,7 @@ void TerminalBackendTest::disabledBackendRefusesWithoutSpawning()
     QVERIFY(!saw(messages, QStringLiteral("CANOPY_TERMINAL_LAUNCH_REQUESTED")));
 }
 
-void TerminalBackendTest::spawnedChildThatExitsImmediatelyIsAcceptedNotStarted()
+void TerminalBackendTest::spawnedChildThatExitsImmediatelyIsAnObservedEndNotAStart()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -305,14 +306,43 @@ void TerminalBackendTest::spawnedChildThatExitsImmediatelyIsAcceptedNotStarted()
         outcome = backend.open();
     }
     // The OS accepted the spawn -- and the child is gone. That is exactly the
-    // state the guest logged as `launched`; it must not be Started.
+    // state the guest logged as `launched`; it must not be Started. It is not
+    // merely "unconfirmed" either: a pid this process was handed existed and
+    // then did not, which is an observation, and it is the only shape that may
+    // raise the unverified card.
     QVERIFY2(outcome.accepted(), "the spawn itself was accepted");
     QVERIFY2(!outcome.started(), "a child that already exited is not a start");
+    QVERIFY2(outcome.ended(), "a pid that existed and then did not is an ending");
+    QVERIFY2(!outcome.unconfirmed(),
+             "an observed ending is not the same answer as \"nothing seen\"");
+    QVERIFY2(outcome.pid > 0, "the ended observation carries the pid it saw");
     QVERIFY(!outcome.refused());
     // The request was made and then found unverified, in that order.
     QVERIFY(saw(messages, QStringLiteral("CANOPY_TERMINAL_LAUNCH_REQUESTED")));
     QVERIFY(saw(messages, QStringLiteral("CANOPY_TERMINAL_LAUNCH_UNVERIFIED")));
     QVERIFY(!saw(messages, QStringLiteral("CANOPY_TERMINAL_LAUNCH_OBSERVED")));
+}
+
+void TerminalBackendTest::anAcceptedLaunchThatMatchedNothingIsUnconfirmedNotAFailure()
+{
+    // The GIO shape: the OS took the request, a program name was resolved, one
+    // bounded scan found no live process with that name. Nothing here may be
+    // called a failure -- the application can well be on screen, because the
+    // hand-off ran outside this process -- and nothing here may be called a
+    // start either. It is the "cannot say" state, and the dock shows no card.
+    const LaunchOutcome outcome = LaunchOutcome::acceptedUnverified();
+    QVERIFY(outcome.unmatched());
+    QVERIFY2(outcome.unconfirmed(), "a miss is neither a start nor a failure");
+    QVERIFY2(outcome.accepted(), "the request did leave this process");
+    QVERIFY2(!outcome.started(), "no process was observed");
+    QVERIFY2(!outcome.ended(), "nothing was watched, so nothing ended");
+    QVERIFY2(!outcome.refused(), "a miss is not a refusal");
+    QCOMPARE(outcome.pid, qint64(0));
+    // And the observed ending is a different answer with a different token.
+    const LaunchOutcome ended = LaunchOutcome::observedEnd(4242);
+    QVERIFY(ended.ended());
+    QVERIFY(!ended.unconfirmed());
+    QCOMPARE(ended.pid, qint64(4242));
 }
 
 void TerminalBackendTest::survivingChildIsStartedWithItsPid()

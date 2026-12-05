@@ -76,14 +76,15 @@ static void logDockActivated(const QString &tile, const QString &outcome)
                              .arg(tile, outcome);
 }
 
-// The one sentence a launch we could not observe earns.
+// The one sentence an observed non-start earns.
 //
-// It states what was measured -- the request was accepted, no process was
-// seen -- instead of claiming either success or failure. `launched` would be
-// the old lie (a token for a spawn nobody watched); "could not be launched"
-// would be a new one whenever the session's launcher did start the app. The
-// token stays inside the closed vocabulary as `refused:launch_unverified`
-// because that is the family a click that proves nothing belongs to.
+// It is used only where this process watched the outcome happen: a pid it was
+// handed existed and was then gone inside the observation window
+// (LaunchOutcome::Ended). It states what was measured -- the process was
+// started and did not survive -- instead of claiming a window either way.
+// `launched` would be the old lie (a token for a spawn nobody watched);
+// "could not be launched" would be a new one whenever the application did
+// open and the wrapper that matched was simply a short-lived launcher.
 static QString launchUnverifiedText(const QString &tile)
 {
     return tile + QStringLiteral(" — the launch could not be verified");
@@ -91,14 +92,24 @@ static QString launchUnverifiedText(const QString &tile)
 
 // The third answer, and the reason it has no card.
 //
-// A GIO launch can be accepted on behalf of an entry that names no program at
-// all (no Exec, no desktop id). Nothing on this side can then be observed, so
-// neither `launched` nor a failure card is true: the application may well be
-// on screen. The click logs `requested` -- the request left this process and
-// that is all that was seen -- and shows nothing, because there is nothing
-// wrong to report. Every launch bridge writes this branch before its
-// `refused:launch_unverified` branch, so an unobservable entry can never fall
-// through into a card.
+// A click can leave this process and still be unknowable in two ways:
+//
+//   * the desktop entry named no program at all (no Exec, no desktop id), so
+//     there is nothing to scan for (LaunchOutcome::Requested);
+//   * the entry named a program, the scan ran, and no live process carried
+//     that name with a start time inside the window
+//     (LaunchOutcome::Accepted).
+//
+// Neither may raise a card. The application may well be on screen in both
+// cases: GIO's hand-off runs outside this process, a single-instance app hands
+// the request to an instance that started before it, and a launcher can fork
+// the real application and exit. Showing "the launch could not be verified"
+// on every accepted GIO click -- which is what this tree did -- was a failure
+// claim about a launch nobody had actually seen fail.
+//
+// So the click logs `requested`, shows nothing, and says only that the request
+// left this process. Every bridge writes this branch before any card branch, so
+// an unconfirmed launch can never fall through into one.
 
 // Non-visual status announcement bridge. QML keeps the exact rendered status
 // text; this class only forwards a new non-empty status to the platform
@@ -668,20 +679,14 @@ public slots:
             logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        if (launch.unobservable()) {
-            // Accepted, but the entry named no program to watch: the request
-            // is all that can be claimed, and no card is owed for it.
+        if (launch.unconfirmed()) {
+            // Requested or Accepted: the request left this process and nothing
+            // was observed either way, so the click claims `requested` and shows
+            // no card. The policy note at the top of this file says why.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_FILES_DOCK_LAUNCH_UNVERIFIED";
             qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
             logDockActivated(name, QStringLiteral("requested"));
-            return;
-        }
-        if (launch.accepted()) {
-            // GIO accepted the request and reported no pid, so nothing here
-            // proves the app opened. Say `launch_unverified`, not `launched`.
-            qWarning() << "CANOPY_FILES_DOCK_LAUNCH_UNVERIFIED";
-            logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-            if (m_disclosure)
-                m_disclosure->show(launchUnverifiedText(name));
             return;
         }
         qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
@@ -759,20 +764,14 @@ public slots:
             logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        if (launch.unobservable()) {
-            // Accepted, but the entry named no program to watch: the request
-            // is all that can be claimed, and no card is owed for it.
+        if (launch.unconfirmed()) {
+            // Requested or Accepted: the request left this process and nothing
+            // was observed either way, so the click claims `requested` and shows
+            // no card. The policy note at the top of this file says why.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_UNVERIFIED";
             qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
             logDockActivated(name, QStringLiteral("requested"));
-            return;
-        }
-        if (launch.accepted()) {
-            // Accepted, not observed: Firefox was handed a request, but this
-            // tree never saw a process or a window. Never `launched`.
-            qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_UNVERIFIED";
-            logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-            if (m_disclosure)
-                m_disclosure->show(launchUnverifiedText(name));
             return;
         }
         qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_REFUSED";
@@ -839,20 +838,14 @@ public slots:
             logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        if (launch.unobservable()) {
-            // Accepted, but the entry named no program to watch: the request
-            // is all that can be claimed, and no card is owed for it.
+        if (launch.unconfirmed()) {
+            // Requested or Accepted: the request left this process and nothing
+            // was observed either way, so the click claims `requested` and shows
+            // no card. The policy note at the top of this file says why.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_UNVERIFIED";
             qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
             logDockActivated(name, QStringLiteral("requested"));
-            return;
-        }
-        if (launch.accepted()) {
-            // Accepted, not observed. The card says so instead of letting the
-            // click look like nothing happened.
-            qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_UNVERIFIED";
-            logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-            if (m_disclosure)
-                m_disclosure->show(launchUnverifiedText(name));
             return;
         }
         qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_REFUSED";
@@ -938,17 +931,14 @@ public slots:
                 logDockActivated(name, QStringLiteral("launched"));
                 return;
             }
-            if (fallback.unobservable()) {
-                // Accepted, but the entry named no program to watch: the
-                // request is all that can be claimed, and no card is owed.
+            if (fallback.unconfirmed()) {
+                // The request left this process and nothing was observed
+                // either way. `requested` and no card: an accepted launch
+                // that matched no process is not evidence that Settings
+                // failed to open.
+                if (fallback.unmatched())
+                    qWarning() << "CANOPY_SETTINGS_DOCK_LAUNCH_UNVERIFIED";
                 logDockActivated(name, QStringLiteral("requested"));
-                return;
-            }
-            if (fallback.accepted()) {
-                qWarning() << "CANOPY_SETTINGS_DOCK_LAUNCH_UNVERIFIED";
-                logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-                if (m_disclosure)
-                    m_disclosure->show(launchUnverifiedText(name));
                 return;
             }
         }
@@ -1132,14 +1122,25 @@ public slots:
             logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        if (probed.accepted()) {
-            // Spawned, then gone inside the window. Do not chain a second
-            // route: another spawn we cannot observe would earn the same
-            // token and add a second unexplained window.
+        if (probed.ended()) {
+            // A pid this process was handed existed and was then gone inside
+            // the window. That IS an observation, so of every route here it
+            // is the only one that owes the unverified card: the terminal was
+            // started and did not survive. Do not chain a second route:
+            // another spawn we cannot observe would earn the same token and
+            // add a second unexplained window.
             qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
             logDockActivated(name, QStringLiteral("refused:launch_unverified"));
             if (m_disclosure)
                 m_disclosure->show(launchUnverifiedText(name));
+            return;
+        }
+        if (probed.accepted()) {
+            // The spawn was accepted and no pid came back, so nothing was
+            // observed at all. `requested`, no card: this tree cannot say the
+            // terminal failed.
+            qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
+            logDockActivated(name, QStringLiteral("requested"));
             return;
         }
         // No terminal binary on PATH: the desktop entry is the only route
@@ -1151,18 +1152,15 @@ public slots:
                 logDockActivated(name, QStringLiteral("launched"));
                 return;
             }
-            if (gio.unobservable()) {
-                // Accepted, but the entry named no program to watch: the
-                // request is all that can be claimed, and no card is owed.
+            if (gio.unconfirmed()) {
+                // The desktop entry took the request and no live process
+                // matched it: nothing here may be called a failure, so it is
+                // `requested` with no card. The GIO hand-off happens outside
+                // this process; a miss is not a refusal.
+                if (gio.unmatched())
+                    qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
                 qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
                 logDockActivated(name, QStringLiteral("requested"));
-                return;
-            }
-            if (gio.accepted()) {
-                qWarning() << "CANOPY_TERMINAL_DOCK_LAUNCH_UNVERIFIED";
-                logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-                if (m_disclosure)
-                    m_disclosure->show(launchUnverifiedText(name));
                 return;
             }
         }
@@ -1232,20 +1230,17 @@ public slots:
             logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        if (launch.unobservable()) {
-            // Accepted, but the entry named no program to watch: the request
-            // is all that can be claimed, and no card is owed for it.
+        if (launch.unconfirmed()) {
+            // The request left this process and nothing was observed either
+            // way: no program to watch (Requested), or a program that matched
+            // no live process inside the window (Accepted). Both mean "cannot
+            // say", so the click logs `requested` and raises no card. The
+            // unverified card used to fire here on every GIO click, including
+            // the ones that did open the application.
+            if (launch.unmatched())
+                qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_UNVERIFIED" << name;
             qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
             logDockActivated(name, QStringLiteral("requested"));
-            return;
-        }
-        if (launch.accepted()) {
-            // GIO accepted the request without a pid: the tile cannot prove it
-            // opened, so it says exactly that instead of `launched`.
-            qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_UNVERIFIED" << name;
-            logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-            if (m_disclosure)
-                m_disclosure->show(launchUnverifiedText(name));
             return;
         }
         qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_REFUSED" << name;
@@ -1382,17 +1377,15 @@ public slots:
             if (launch.started()) {
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
                 logDockActivated(name, QStringLiteral("launched"));
-            } else if (launch.unobservable()) {
-                // Accepted, but the entry named no program to watch: the
-                // request is all that can be claimed, and no card is owed.
+            } else if (launch.unconfirmed()) {
+                // The request left this process and nothing was observed
+                // either way: never `launched`, and no card either. The card
+                // used to fire on every accepted GIO click, including the
+                // ones that did open the application.
+                if (launch.unmatched())
+                    qWarning() << "CANOPY_INTENT_DOCK_LAUNCH_UNVERIFIED" << name;
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
                 logDockActivated(name, QStringLiteral("requested"));
-            } else if (launch.accepted()) {
-                // Accepted, not observed: never `launched`.
-                qWarning() << "CANOPY_INTENT_DOCK_LAUNCH_UNVERIFIED" << name;
-                logDockActivated(name, QStringLiteral("refused:launch_unverified"));
-                if (m_disclosure)
-                    m_disclosure->show(launchUnverifiedText(name));
             } else {
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
                 if (m_disclosure)
@@ -1863,6 +1856,23 @@ static bool runRemainingDockFixture(QQuickWindow *window,
     return true;
 }
 
+static QStringList *g_terminalOutcomeMessages = nullptr;
+
+static void captureTerminalOutcome(QtMsgType type,
+                                   const QMessageLogContext &context,
+                                   const QString &message)
+{
+    Q_UNUSED(type);
+    if (g_terminalOutcomeMessages)
+        g_terminalOutcomeMessages->append(message);
+    // Host lines are forwarded, not only the warnings: the CI step greps the
+    // activation line out of this stream and that line is qInfo. Qt's own QML
+    // chatter is dropped, it carries no outcome and is not this fixture's
+    // evidence.
+    if (message.startsWith(QStringLiteral("CANOPY_")))
+        fprintf(stderr, "%s\n", qPrintable(message));
+}
+
 // Compiled fixture for the Terminal dock tile. It proves the two things the
 // old launcher-footer path could not:
 //
@@ -1927,27 +1937,50 @@ static bool runTerminalDockFixture(QQuickWindow *window,
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: no GIO terminal entry";
             return false;
         }
-        if (!QMetaObject::invokeMethod(tile, "activated", Qt::DirectConnection,
-                                       Q_ARG(QString, name))) {
+        QStringList messages;
+        g_terminalOutcomeMessages = &messages;
+        QtMessageHandler previous = qInstallMessageHandler(captureTerminalOutcome);
+        disclosure->dismiss();
+        const bool clicked = QMetaObject::invokeMethod(
+            tile, "activated", Qt::DirectConnection, Q_ARG(QString, name));
+        QCoreApplication::processEvents();
+        g_terminalOutcomeMessages = nullptr;
+        qInstallMessageHandler(previous);
+        if (!clicked) {
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: dock activation failed";
             return false;
         }
-        QCoreApplication::processEvents();
         if (overlay->property("opened").toBool()
                 || status->property("text").toString() != initialStatus) {
             qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: launcher used as error surface";
             return false;
         }
-        // The GIO route cannot produce a pid, so the only honest token is the
-        // unverified one -- with the card, because the click must say so.
-        if (!disclosure || !disclosure->isOpen()
-                || !disclosure->message().contains(name)) {
-            qCritical() << "TERMINAL_DOCK_FIXTURE_FAIL: unverified launch showed no card";
+        // The GIO route reports acceptance and no pid. Whether a live process
+        // matched the entry's own name is a property of the host, so this case
+        // does not pin `requested` against `launched`: it pins the one thing
+        // that must never happen. An accepted launch shows NO failure card,
+        // because the application may well be on screen -- the card here was
+        // the defect this case exists to keep closed.
+        if (disclosure && disclosure->isOpen()) {
+            qCritical().noquote()
+                << "TERMINAL_DOCK_FIXTURE_FAIL: an accepted GIO launch showed a card:"
+                << disclosure->message();
             return false;
         }
-        qInfo() << "TERMINAL_DOCK_GIO_UNVERIFIED_FIXTURE_PASS: accepted request,"
-                   " no pid observed, refusal named on the dock status card";
-        return true;
+        QString activationLine;
+        for (const QString &message : messages) {
+            if (message.startsWith(QStringLiteral("CANOPY_DOCK_ACTIVATED")))
+                activationLine = message;
+        }
+        if (!activationLine.endsWith(QStringLiteral("requested"))
+                && !activationLine.endsWith(QStringLiteral("launched"))) {
+            qCritical().noquote()
+                << "TERMINAL_DOCK_FIXTURE_FAIL: an accepted GIO launch claimed"
+                << activationLine;
+            return false;
+        }
+        qInfo().noquote()
+            << "TERMINAL_DOCK_GIO_NO_CARD_FIXTURE_PASS:" << activationLine;
     }
 
     const QString emptyPath = QDir::temp().filePath(
@@ -2135,23 +2168,6 @@ static bool writeFakeTerminalScript(const QString &directory, bool survive)
                           | QFileDevice::ExeOther);
 #endif
     return true;
-}
-
-static QStringList *g_terminalOutcomeMessages = nullptr;
-
-static void captureTerminalOutcome(QtMsgType type,
-                                   const QMessageLogContext &context,
-                                   const QString &message)
-{
-    Q_UNUSED(type);
-    if (g_terminalOutcomeMessages)
-        g_terminalOutcomeMessages->append(message);
-    // Host lines are forwarded, not only the warnings: the CI step greps the
-    // activation line out of this stream and that line is qInfo. Qt's own QML
-    // chatter is dropped, it carries no outcome and is not this fixture's
-    // evidence.
-    if (message.startsWith(QStringLiteral("CANOPY_")))
-        fprintf(stderr, "%s\n", qPrintable(message));
 }
 
 static bool runTerminalDockOutcomeFixture(QQuickWindow *window,

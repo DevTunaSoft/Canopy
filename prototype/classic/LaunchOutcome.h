@@ -25,10 +25,21 @@
 //                inside the launch window. This is NOT a claim that the
 //                application failed to open; it is the state of a launch this
 //                tree could neither see start nor see fail.
+//   Ended     -- a spawn this process made was observed and was gone again
+//                before the window closed. Unlike Accepted this IS an
+//                observation, and it is the only state that may be described
+//                as a launch that did not survive: the pid existed and then
+//                did not. ``pid`` carries the pid that was seen.
 //   Started   -- a process was observed. ``pid`` carries the pid that was
 //                observed: the one the OS returned for a spawn this process
 //                made, or the one whose process name matched the launched
 //                entry and whose start time is after the request.
+//
+// Only Refused and Ended are failures. Requested and Accepted are the two
+// shapes of "this tree cannot say", and neither is allowed to raise a failure
+// card: an accepted GIO request that matched nothing is not evidence that the
+// application failed to open, because the whole hand-off happened outside this
+// process.
 //
 // What ``Started`` does not prove: a live process is not a window. A terminal
 // that failed to connect to the display and is still retrying is alive and
@@ -56,6 +67,7 @@ struct LaunchOutcome {
         Refused,
         Requested,
         Accepted,
+        Ended,
         Started,
     };
 
@@ -72,6 +84,16 @@ struct LaunchOutcome {
     // Accepted, but the entry named no program to watch: nothing may be
     // claimed beyond the request itself, and no failure card is owed.
     bool unobservable() const { return state == Requested; }
+    // A spawn this process made was seen and then seen to be gone.
+    bool ended() const { return state == Ended; }
+    // The request was accepted AND a program name was resolved, but no live
+    // process matched it inside the window. Still no claim about the app.
+    bool unmatched() const { return state == Accepted; }
+    // The request left this process and nothing here can say whether it
+    // worked: Requested (nothing to watch) or Accepted (watched, no match).
+    // Neither may raise a failure card. Everything that is not an explicit
+    // refusal and not an observed outcome belongs here.
+    bool unconfirmed() const { return state == Requested || state == Accepted; }
 
     static LaunchOutcome refusal(const QString &why)
     {
@@ -86,6 +108,11 @@ struct LaunchOutcome {
     static LaunchOutcome acceptedUnverified()
     {
         return LaunchOutcome{Accepted, QString(), 0};
+    }
+
+    static LaunchOutcome observedEnd(qint64 endedPid)
+    {
+        return LaunchOutcome{Ended, QString(), endedPid};
     }
 
     static LaunchOutcome observedStart(qint64 startedPid)

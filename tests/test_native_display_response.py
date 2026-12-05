@@ -108,10 +108,16 @@ MERGED_SHA256 = {
         # Merged with the power-vocabulary branch: this file now carries the
         # focus outcome AND the four-state power probe, so the terminal bridge
         # keeps liveness-first FOCUS ordering on top of the observed launch.
-        # The pin is the sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "a2607736c8220d1379a2ac321b477afb0141a7d2345ad23579a40a039f3304fd",
+        # Old pin: a025e5671e7bda981c0a6eb0fcfacc7c5a87c7e0ea254af3221b95160bcf61d0
+        # An accepted GIO launch no longer cards. `LaunchOutcome` gained an
+        # `Ended` state so the one launch this tree actually watches die keeps
+        # its card and an accepted request that matched nothing does not, so
+        # every dock bridge now writes `requested` instead of
+        # `refused:launch_unverified` for that case. main.cpp only; no
+        # display-response, geometry, QML art or approved-dock byte changed.
+        "67d9454d38137814f13eab1b66a81d485909c6a16e726c4d106a88ece15ccc7e",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

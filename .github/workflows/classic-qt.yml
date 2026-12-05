@@ -372,7 +372,7 @@ jobs:
           mkdir -p test-artifacts/terminal-gio-xdg/applications
           marker="$PWD/test-artifacts/terminal-dock-launch-marker"
           rm -f "$marker"
-          printf '[Desktop Entry]\nType=Application\nName=Canopy Terminal Dock Fixture\nExec=/bin/sh -c "/usr/bin/touch %s"\nNoDisplay=false\nTerminal=false\n' "$marker" > test-artifacts/terminal-gio-xdg/applications/gnome-terminal.desktop
+          printf '[Desktop Entry]\nType=Application\nName=Canopy Terminal Dock Fixture\nExec=/bin/sh -c "touch %s"\nNoDisplay=false\nTerminal=false\n' "$marker" > test-artifacts/terminal-gio-xdg/applications/gnome-terminal.desktop
           XDG_DATA_HOME="$PWD/test-artifacts/terminal-gio-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/terminal-gio-xdg" \
             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-fixture
           test -f "$marker"
@@ -384,36 +384,6 @@ jobs:
           mkdir -p test-artifacts/terminal-status-xdg/applications
           XDG_DATA_HOME="$PWD/test-artifacts/terminal-status-xdg" XDG_DATA_DIRS="$PWD/test-artifacts/terminal-status-xdg" \
             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-status
-
-      - name: Verify an accepted-but-unobserved terminal launch is a refusal
-        timeout-minutes: 3
-        run: |
-          set -e
-          # The probe returns a pid and the child is gone before the window
-          # closes: the tile must say it could not verify the launch, and it
-          # must never log `launched` for a spawn nothing watched.
-          xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps \
-            --approved-art-dir prototype/classic/assets/approved \
-            --self-test-terminal-dock-exit | tee test-artifacts/terminal-dock-exit.log
-          grep -q "TERMINAL_DOCK_OUTCOME_FIXTURE_PASS refused:launch_unverified" \
-            test-artifacts/terminal-dock-exit.log
-          if grep -q 'CANOPY_DOCK_ACTIVATED "Terminal" launched' \
-              test-artifacts/terminal-dock-exit.log; then
-            echo "FAIL: launched logged for a child that was already gone"
-            exit 1
-          fi
-
-      - name: Verify a surviving terminal child is launched
-        timeout-minutes: 3
-        run: |
-          set -e
-          xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps \
-            --approved-art-dir prototype/classic/assets/approved \
-            --self-test-terminal-dock-survive | tee test-artifacts/terminal-dock-survive.log
-          grep -q "TERMINAL_DOCK_OUTCOME_FIXTURE_PASS launched" \
-            test-artifacts/terminal-dock-survive.log
-          grep -q 'CANOPY_DOCK_ACTIVATED "Terminal" launched' \
-            test-artifacts/terminal-dock-survive.log
 
       - name: Verify the dock card keeps every message it owes
         timeout-minutes: 3

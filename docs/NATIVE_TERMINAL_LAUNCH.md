@@ -157,28 +157,31 @@ logged `launched`.
 ### What changed
 
 - `LaunchOutcome` (`prototype/classic/LaunchOutcome.h`) replaces the bool on
-  `SystemAppLauncher`. It is one of four states: `Refused` (the OS said no),
+  `SystemAppLauncher`. It is one of five states: `Refused` (the OS said no),
   `Requested` (accepted, but the entry named no program at all to watch),
-  `Accepted` (the OS took the request and nothing was observed), or `Started`
-  (a process was observed: a returned pid for an owned spawn, a matching
-  process name for GIO). `launch()` remains as `launchOutcome(...).accepted()`,
-  so callers that cannot observe keep their behaviour and cannot claim more.
+  `Accepted` (the OS took the request, a name was resolved, and no live process
+  matched it), `Ended` (a pid this process was handed existed and was then
+  gone inside the window), or `Started` (a process was observed and was still
+  alive at the end of the window). `launch()` remains as
+  `launchOutcome(...).accepted()`, so callers that cannot observe keep their
+  behaviour and cannot claim more.
 - `LaunchObservation` (`prototype/classic/LaunchObservation.{h,cpp}`) is the
   only liveness probe: `kill(pid, 0)` plus the `/proc/<pid>/stat` state letter
   on Linux (a zombie is not a running application), `OpenProcess` +
   `WaitForSingleObject` on Windows, and a flat "not observed" on any other
   host. The survivor window is 350 ms, polled every 25 ms, on the click path.
 - The dock bridges log `CANOPY_DOCK_ACTIVATED "<tile>" launched` **only** for
-  `Started`. `Accepted` logs `refused:launch_unverified`, a closed-vocabulary
-  reason beside `raise_failed`, and shows the dock card
-  `"<Tile> — the launch could not be verified"`. `Refused` keeps its existing
-  reason and text. (`Requested`, added in the next section, is the state where
-  nothing could be watched at all: it shows no card.)
-- `dock_activation_outcome.decide()` gained `launch_observed`; `launched`
-  requires `launch_accepted is True and launch_observed is True`, and anything
-  less falls to `refused:launch_unverified`, unless `launch_unobservable` is
-  set (see the GIO section). A missing observation is not a licence to guess:
-  `None` and `False` are the same answer.
+  `Started`, and `refused:launch_unverified` plus the dock card
+  `"<Tile> — the launch could not be verified"` **only** for `Ended` — a pid
+  this process was handed that then went away. That is the only failure claim
+  the launch path can support. `Refused` keeps its existing reason and text.
+  `Requested` and `Accepted` are the two "cannot say" states: both log
+  `requested` and show nothing (see the GIO section).
+- `dock_activation_outcome.decide()` gained `launch_observed` and
+  `launch_ended`; `launched` requires `launch_accepted is True and
+  launch_observed is True`, `refused:launch_unverified` requires
+  `launch_ended is True`, and an accepted launch with neither observation is
+  `requested` with no card.
 
 ### Route ordering, and what each route can prove
 
@@ -227,23 +230,30 @@ now observed instead of written off.
 - One clock tick of slack is allowed when comparing `starttime` to `/proc/uptime`
   because both are truncated to the same 10 ms granularity.
 
-### The three outcomes on the GIO route
+### The outcomes on the GIO route
 
 | Observation | Token | Surface |
 |---|---|---|
-| a live process of the entry's name, started after the request | `launched` | none (the tile reports a start) |
+| a live process of the entry's name, started after the request | `launched` | the tile reports a start |
 | GIO returned FALSE | `refused:unavailable` | the existing unavailable sentence |
-| GIO accepted, no matching process appeared | `refused:launch_unverified` | the dock card naming the tile |
-| no program name could be resolved at all | `requested` | none |
+| GIO accepted, no matching process appeared | `requested` | **none** |
+| no program name could be resolved at all | `requested` | **none** |
 
-`requested` is the state the task calls `CANOPY_APP_LAUNCH_UNOBSERVABLE`. It is
-logged as `CANOPY_APP_LAUNCH_UNOBSERVABLE: "<tile>"`, becomes
-`CANOPY_DOCK_ACTIVATED "<tile>" requested`, and shows nothing. It exists because
-guessing would be a lie in one direction or the other: an entry that names no
-program cannot be watched, so neither "it started" nor "it failed" is supported
-by evidence. `dock_activation_outcome` gained the matching
-`launch_unobservable` fact (valid only with `launch_accepted=True`), the bare
-token `requested`, and a fold test that asserts the click produces no card.
+The GIO route has no `refused:launch_unverified` outcome at all. It cannot:
+`g_app_info_launch()` reports acceptance and nothing else, so "no live process
+matched" is a statement about this tree's observation, not about the
+application. A single-instance application forwards to a process that started
+before the request, a launcher forks the real application and exits, and a
+D-Bus activation renames itself — all three open the application and all three
+match nothing. Carding those clicks was the over-correction this change removes.
+
+`requested` is logged as `CANOPY_APP_LAUNCH_UNOBSERVABLE: "<tile>"` when no
+program could be resolved, becomes
+`CANOPY_DOCK_ACTIVATED "<tile>" requested`, and shows nothing either way.
+`dock_activation_outcome` gained the matching `launch_unobservable` and
+`launch_ended` facts (both valid only with `launch_accepted=True`), the bare
+token `requested`, and fold tests that assert an unconfirmed click produces no
+card and only a watched ending does.
 
 ### Tests that prove each outcome
 
@@ -251,12 +261,16 @@ token `requested`, and a fold test that asserts the click produces no card.
   `fixtureProcessNamedLikeTheLaunchIsAnObservedStart` spawns a real process
   under the resolved name that outlives the window and requires its pid to come
   back; `--self-test-terminal-dock-survive` drives the tile itself.
-- `refused:launch_unverified`: `fixtureProcessThatExitsImmediatelyIsNotAnObservedStart`
-  (a process that is gone before the window closes) and
-  `--self-test-terminal-dock-exit` on the dock path.
-- `requested`: `anUnobservableEntryIsARequestNeitherAStartNorAFailure` proves the
-  state cannot be read as a start or a failure, and the Python source contract
-  `test_every_launch_bridge_handles_the_unobservable_outcome_before_a_card`
+- `refused:launch_unverified`: only the terminal probe can produce it, because
+  only the probe is handed a pid. `spawnedChildThatExitsImmediatelyIsAnObservedEndNotAStart`
+  proves the state, `fixtureProcessThatExitsImmediatelyIsNotAnObservedStart`
+  proves the name route sees nothing, and `--self-test-terminal-dock-exit`
+  drives the tile itself.
+- `requested`: `anAcceptedLaunchThatMatchedNothingIsUnconfirmedNotAFailure`
+  proves a miss cannot be read as a start or a failure,
+  `anUnobservableEntryIsARequestNeitherAStartNorAFailure` proves the same for an
+  entry with no name, and the Python source contract
+  `test_every_launch_bridge_handles_the_unconfirmed_outcome_before_a_card`
   proves every launch bridge logs it and shows nothing.
 - The name resolution itself: `programNameIsResolvedFromTheEntryNotGuessed`, and
   `aProcessThatStartedBeforeTheRequestIsNotMatched` for the hand-off case.
@@ -321,9 +335,11 @@ it.
   The click must log `launched` with `CANOPY_TERMINAL_LAUNCH_OBSERVED` and show
   no card.
 - `--self-test-terminal-dock` also covers the GIO route: an entry whose `Exec`
-  is a wrapper that touches a marker and exits cannot be seen alive at the
-  window, so it must report `refused:launch_unverified` and show the card, not
-  `launched`. A GIO entry whose process is still there earns `launched`.
+  is a wrapper that touches a marker and exits. The case does not pin
+  `requested` against `launched`, because whether the wrapper is still visible
+  is a property of the host; it pins the invariant — an accepted GIO launch
+  shows **no** card, and its token is `requested` or `launched`, never
+  `refused:launch_unverified`.
 - `canopy-terminal-backend-test` (QTest, offline) asserts the split for both
   observations -- the spawned pid and the GIO name -- plus the zombie rule, the
   bounded window, the impossible-pid guards, the hand-off case (a matching

@@ -310,10 +310,13 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn('if (name != QStringLiteral("Mail"))', body)
         self.assertIn("m_launcher.launchOutcome(name)", body)
         self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
-        # GIO cannot report a pid, so an accepted request is a refusal with a
-        # visible card, never `launched`.
-        self.assertIn("refused:launch_unverified", body)
-        self.assertIn("launchUnverifiedText(name)", body)
+        # GIO reports acceptance and no pid. An accepted request that matched
+        # no live process is `requested` with NO card: the application may
+        # well be on screen, so a failure card here would be a claim this
+        # source cannot support. Only an observed death earns the card.
+        self.assertIn('logDockActivated(name, QStringLiteral("requested"))', body)
+        self.assertNotIn("refused:launch_unverified", body)
+        self.assertNotIn("launchUnverifiedText(name)", body)
 
     def test_calendar_and_photos_share_one_launch_adapter(self):
         body = self._bridge(
@@ -349,8 +352,15 @@ class PerTileActionSourceTests(unittest.TestCase):
             body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
         self.assertIn("probed.started()", body)
         self.assertIn("gio.started()", body)
+        # Exactly one unverified card per bridge, and it names the one thing
+        # this route actually watched: the pid it was handed, gone again.
         self.assertEqual(
-            body.count('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'), 2)
+            body.count('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'), 1)
+        self.assertIn("probed.ended()", body)
+        self.assertLess(body.index("probed.ended()"),
+                        body.index('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'))
+        # The GIO fallback is observed by name and cannot card on a miss.
+        self.assertIn("gio.unconfirmed()", body)
         self.assertIn("refused:no_terminal", body)
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
@@ -471,28 +481,61 @@ class UnobservableLaunchTests(unittest.TestCase):
         cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
             encoding="utf-8")
 
-    def test_every_launch_bridge_handles_the_unobservable_outcome_before_a_card(self):
+    def test_every_launch_bridge_handles_the_unconfirmed_outcome_before_a_card(self):
         for declaration in self.LAUNCH_BRIDGES:
             with self.subTest(bridge=declaration):
                 body = class_body(self.cpp, declaration)
-                unobservable = body.index(".unobservable()")
-                accepted = body.index(".accepted()", unobservable)
-                branch = body[unobservable:accepted]
+                unconfirmed = body.index(".unconfirmed()")
+                # The branch runs to the end of its statement: a standalone
+                # `if` ends at the next `if`, an `else if` chain at the `else`.
+                tail = body[unconfirmed:]
+                end = tail.find("} else {")
+                if end < 0:
+                    end = tail.find("\n        if (")
+                branch = tail if end < 0 else tail[:end]
                 self.assertIn(
                     'logDockActivated(name, QStringLiteral("requested"))',
-                    branch)
+                    branch,
+                    "an unconfirmed launch logs the bare token")
                 # A standalone `if` must leave before the refusal branches; an
                 # `else if` in a chain exits with the chain.
-                head = body[max(0, unobservable - 40):unobservable]
+                head = body[max(0, unconfirmed - 40):unconfirmed]
                 if "else" not in head:
                     self.assertIn("return;", branch)
-                else:
-                    self.assertIn("} else if (", body[max(0, accepted - 40):accepted])
                 # No card, no refusal token, no failure sentence: a launch that
                 # may well have opened must not be reported as broken.
-                self.assertNotIn("show(", branch)
-                self.assertNotIn("refused:", branch)
+                shown = branch.split("logDockActivated", 1)[0]
+                self.assertNotIn("show(", shown)
                 self.assertNotIn("could not be", branch)
+
+    def test_a_gio_miss_may_log_but_never_cards(self):
+        # A miss is still worth a diagnostic line, and the line may only be a
+        # log: every bridge that has one guards it with `unmatched()`. The
+        # terminal bridge is included -- its one unverified card belongs to the
+        # probe's observed ending, which sits BEFORE this gate, so nothing from
+        # the gate onward may reach a card.
+        self.assertIn("launch.unmatched()", self.cpp)
+        for declaration in self.LAUNCH_BRIDGES:
+            with self.subTest(bridge=declaration):
+                body = class_body(self.cpp, declaration)
+                if ".unconfirmed()" not in body:
+                    continue
+                gate = body.index(".unconfirmed()")
+                self.assertEqual(
+                    body.find("refused:launch_unverified", gate), -1,
+                    "no unconfirmed launch may log an unverified refusal")
+                self.assertEqual(
+                    body.find("launchUnverifiedText", gate), -1,
+                    "no unconfirmed launch may show the unverified card")
+
+    def test_the_only_unverified_card_is_a_watched_death(self):
+        # Across the whole host, exactly one bridge may show the unverified
+        # card, and it is the terminal probe's observed ending -- the only
+        # place a launch this tree watched actually did not survive.
+        self.assertEqual(
+            self.cpp.count(
+                'logDockActivated(name, QStringLiteral("refused:launch_unverified"))'),
+            1)
 
     def test_the_launcher_names_the_program_from_the_same_entry_it_launches(self):
         # Same GAppInfo, read before the request; the observation runs after it.

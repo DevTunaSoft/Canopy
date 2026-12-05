@@ -389,12 +389,32 @@ class CompiledSourceContractTests(unittest.TestCase):
         # display() is the Xlib Display*, not the xcb connection. Handing it to
         # libxcb blocks forever on the first reply, so it must not appear here.
         self.assertNotIn("native->display()", self.cpp)
+        self.assertNotIn("xcb_connect(", self.cpp)
+        # No detach and no shell-out primitive anywhere in the file: the one
+        # child #1104 added is an argv-only QProcess that is waited on under a
+        # fixed deadline, never a shell string and never a detached process.
+        for forbidden in ("QProcess::startDetached", "QProcess::execute",
+                          "popen(", "system(", "xdotool ", "wmctrl "):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.cpp)
+        # The observer itself spawns nothing. Before #1104 this line said "no
+        # QProcess anywhere"; #1104's subject is one bounded `canopy-status
+        # probe` child, so the claim is now stated over the file: every
+        # QProcess token outside the one function that reads that child is the
+        # include, which cannot start anything. The shape of that child is
+        # pinned in full by tests/test_c100_probe_consumption.py.
+        probe = _function(self.cpp, "static CanopyProbeOutcome readCanopyStatusDocument")
+        self.assertIn("QProcess probe;", probe)
+        outside = self.cpp.replace(probe, "")
+        self.assertEqual([line.strip() for line in outside.splitlines()
+                          if "QProcess" in line], ["#include <QProcess>"],
+                         "a QProcess token outside readCanopyStatusDocument: the"
+                         " observer must read Qt's own xcb connection, not spawn")
         # No spawned process, no external window tool, no shell.
         for forbidden in ("QProcess::", "popen(", "system(", "xdotool ",
                           "wmctrl "):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, self.cpp)
-        self.assertNotIn("xcb_connect(", self.cpp)
+                self.assertNotIn(forbidden, outside)
 
     def test_attribution_rule_matches_the_python_spec(self):
         body = _function(self.cpp, "static WindowAttribution attributeObservedWindow")

@@ -19,6 +19,14 @@ unbounded by construction: every installed title becomes a URL, and only the
 bundled names can resolve.  That is exactly the defect this gate exists to
 catch, so an unguarded catalogue reference fails with ``unbounded``.
 
+A guarded builder is a *bounded* reference only when the file also records
+what happens to the names it refuses.  Returning ``""`` alone renders those
+tiles with no artwork at all, which is what left every installed application
+blank.  The gate therefore requires a declared ``themeFallback`` and records
+it: the refused name is handed to the desktop icon theme instead of being
+silently dropped.  A guarded builder with no recorded fallback fails with
+``unbounded fallback``.
+
 Static and offline: it reads checked-in text, compiles no Qt and renders
 nothing.  It does not claim a pixel, a load or an owner approval; it claims
 that every URL the source can build names a file the bundle ships.
@@ -62,6 +70,20 @@ class Problem:
     def message(self) -> str:
         return (f"unresolved qrc asset reference: {self.file}:{self.line}: "
                 f"{self.url} ({self.reason})")
+
+
+@dataclasses.dataclass(frozen=True)
+class Fallback:
+    """A refused catalogue name that the builder records a real fallback for."""
+
+    file: str
+    line: int
+    kind: str
+    target: str
+
+    def message(self) -> str:
+        return (f"recorded fallback: {self.file}:{self.line}: "
+                f"{self.kind} -> {self.target}")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -350,48 +372,84 @@ def _enclosing_function(text: str, offset: int) -> str:
     return head[start:]
 
 
+THEME_FALLBACK = re.compile(
+    r'readonly\s+property\s+string\s+themeFallback\s*:\s*"([^"\r\n]+)"')
+
+
+def _recorded_fallbacks(reference: Reference, text: str,
+                        guarded: bool) -> list[Fallback]:
+    """Fallbacks the builder declares for names its whitelist refuses."""
+    if not guarded:
+        return []
+    match = THEME_FALLBACK.search(text)
+    if not match:
+        return []
+    return [Fallback(reference.file, reference.line, "theme", match.group(1))]
+
+
 def resolve(reference: Reference, bundle: Bundle,
             texts: dict[str, str]) -> list[Problem]:
     """Every reason this reference cannot be resolved, or an empty list."""
+    return resolve_details(reference, bundle, texts)[0]
+
+
+def resolve_details(reference: Reference, bundle: Bundle,
+                    texts: dict[str, str]
+                    ) -> tuple[list[Problem], list[Fallback]]:
+    """Problems plus the fallbacks this reference records."""
     text = texts[reference.file]
     if not reference.indirect:
         if not bundle.covered_by(reference.prefix):
             return [Problem(reference.file, reference.line, reference.prefix,
-                            "no resource declaration bundles this prefix")]
+                            "no resource declaration bundles this prefix")], []
         if not bundle.contains(reference.prefix):
             return [Problem(reference.file, reference.line, reference.prefix,
-                            "no bundled entry")]
-        return []
+                            "no bundled entry")], []
+        return [], []
 
     if not reference.prefix.endswith("/"):
         return [Problem(reference.file, reference.line,
                         reference.prefix + reference.expression + reference.suffix,
-                        "composed reference: the literal is not a directory")]
+                        "composed reference: the literal is not a directory")], []
     if not bundle.covered_by(reference.prefix):
         return [Problem(reference.file, reference.line, reference.prefix + "*",
-                        "no resource declaration bundles this prefix")]
+                        "no resource declaration bundles this prefix")], []
     if not bundle.names_under(reference.prefix):
         return [Problem(reference.file, reference.line, reference.prefix + "*",
-                        "directory has no bundled entry")]
+                        "directory has no bundled entry")], []
 
     expression = CASE_CALL.sub("", reference.expression.strip())
-    names, closed, reason = _expand(expression, reference, text, texts)
+    names, closed, reason, guarded = _expand(expression, reference, text, texts)
     problems = []
+    fallbacks = _recorded_fallbacks(reference, text, guarded)
     if not closed:
         problems.append(Problem(
             reference.file, reference.line,
             reference.prefix + reference.expression + reference.suffix, reason))
+    elif guarded and not fallbacks:
+        # A guarded builder that only returns "" leaves every name outside the
+        # whitelist with no artwork: that is the blank-tile defect, not a fix.
+        problems.append(Problem(
+            reference.file, reference.line,
+            reference.prefix + reference.expression + reference.suffix,
+            "unbounded fallback: the name is bounded to the bundled set, but "
+            "no theme fallback is recorded, so every other catalogue name "
+            "renders nothing"))
     for name in dict.fromkeys(names):
         url = reference.prefix + name.lower() + reference.suffix
         if not bundle.contains(url):
             problems.append(Problem(reference.file, reference.line, url,
                                     "no bundled entry"))
-    return problems
+    return problems, fallbacks
 
 
 def _expand(expression: str, reference: Reference, text: str,
-            texts: dict[str, str]) -> tuple[list[str], bool, str]:
-    """The finite name set a substitution can produce, or why it is open."""
+            texts: dict[str, str]) -> tuple[list[str], bool, str, bool]:
+    """The finite name set a substitution can produce, or why it is open.
+
+    The fourth element is True only for the declared-whitelist branch, whose
+    refused names must have a recorded fallback.
+    """
     # A qrc branch reached when approved mode is off can only see the
     # non-approved catalogue, so the approved-only titles are not candidates.
     drop_approved = reference.offset > min(_plain_arm_spans(text), default=-1)
@@ -400,8 +458,8 @@ def _expand(expression: str, reference: Reference, text: str,
         if _host_catalogue(text):
             return titles, False, (
                 "unbounded: the catalogue is the host's installed-application "
-                "list, so no fixed asset set can cover it")
-        return titles, True, ""
+                "list, so no fixed asset set can cover it"), False
+        return titles, True, "", False
 
     # Case-folding calls never change the name, so drop them first.
     name = CASE_CALL.sub("", expression.strip())
@@ -410,7 +468,7 @@ def _expand(expression: str, reference: Reference, text: str,
     if not IDENTIFIER.match(name):
         return [], False, (
             "unresolved expression: the gate cannot enumerate the names "
-            "substituted here")
+            "substituted here"), False
 
     if re.search(r"property\s+[^\n]*\b" + re.escape(name) + r"\b", text):
         # A property carried from an instantiation site (``iconName``).
@@ -418,12 +476,12 @@ def _expand(expression: str, reference: Reference, text: str,
         if not closed:
             return values, False, (
                 "unbounded: the property is bound to a runtime value, so the "
-                "reference cannot be resolved to a fixed asset")
+                "reference cannot be resolved to a fixed asset"), False
         if not values:
             return [], False, (
                 "unresolved expression: the gate cannot enumerate the names "
-                "substituted here")
-        return values, True, ""
+                "substituted here"), False
+        return values, True, "", False
 
     # A local name inside a builder: only a declared whitelist makes it finite.
     body = _enclosing_function(text, reference.offset)
@@ -438,31 +496,40 @@ def _expand(expression: str, reference: Reference, text: str,
             names = list(members)
             for mapping in maps.values():
                 names.extend(mapping.values())
-            return names, True, ""
+            return names, True, "", True
     return [], False, (
         "unbounded: the URL is built from a runtime name with no declared "
-        "name whitelist guarding it")
+        "name whitelist guarding it"), False
 
 
 # --------------------------------------------------------------------------
 # The gate
 # --------------------------------------------------------------------------
 
-def scan(root: Path = ROOT) -> list[Problem]:
-    """Every unresolvable qrc: reference under ``root/prototype/classic``."""
+def scan_details(root: Path = ROOT) -> tuple[list[Problem], list[Fallback]]:
+    """Unresolvable references plus every fallback the tree records."""
     classic = root / "prototype" / "classic"
     bundle = load_bundle(classic)
     texts = {"prototype/classic/" + path.name:
              path.read_text(encoding="utf-8")
              for path in sorted(classic.glob(QML_GLOB))}
     problems: list[Problem] = []
+    fallbacks: list[Fallback] = []
     if not bundle.paths:
         problems.append(Problem("prototype/classic/CMakeLists.txt", 0, "*",
                                 "no resource declaration found"))
     for relative, text in texts.items():
         for reference in references_in(text, relative):
-            problems.extend(resolve(reference, bundle, texts))
-    return problems
+            reference_problems, reference_fallbacks = resolve_details(
+                reference, bundle, texts)
+            problems.extend(reference_problems)
+            fallbacks.extend(reference_fallbacks)
+    return problems, fallbacks
+
+
+def scan(root: Path = ROOT) -> list[Problem]:
+    """Every unresolvable qrc: reference under ``root/prototype/classic``."""
+    return scan_details(root)[0]
 
 
 def reference_count(root: Path = ROOT) -> int:
@@ -474,10 +541,13 @@ def reference_count(root: Path = ROOT) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     root = Path(argv[0]) if argv else ROOT
-    problems = scan(root)
+    problems, fallbacks = scan_details(root)
     for problem in problems:
         print(problem.message())
-    print(f"{reference_count(root)} qrc reference(s); {len(problems)} unresolved")
+    for fallback in fallbacks:
+        print(fallback.message())
+    print(f"{reference_count(root)} qrc reference(s); {len(problems)} unresolved; "
+          f"{len(fallbacks)} fallback(s) recorded")
     return 1 if problems else 0
 
 
@@ -613,18 +683,40 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("no declared name whitelist", problems[0].reason)
 
-    def test_whitelist_guard_makes_the_reference_finite_and_clean(self):
-        self.assertEqual(scan(self.tree(
+    def test_whitelist_guard_without_a_recorded_fallback_still_fails(self):
+        # #1085's fix bounded the URL to the bundled set but returned "" for
+        # every catalogue name outside it: those tiles drew no artwork. A
+        # bounded builder with no recorded fallback is still one unresolved
+        # reference, with the unbounded-fallback reason.
+        problems = scan(self.tree(
             'property var bundled: [ "files" ]\n'
             "function urlFor(title) {\n"
             "    var key = String(title).toLowerCase()\n"
             "    if (bundled.indexOf(key) < 0) return \"\"\n"
             '    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n'
-            "}\n")), [])
+            "}\n"))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("unbounded fallback", problems[0].reason)
+
+    def test_whitelist_guard_with_a_recorded_fallback_is_clean(self):
+        root = self.tree(
+            'property var bundled: [ "files" ]\n'
+            'readonly property string themeFallback: "desktop icon theme"\n'
+            "function urlFor(title) {\n"
+            "    var key = String(title).toLowerCase()\n"
+            "    if (bundled.indexOf(key) < 0) return \"\"\n"
+            '    return "qrc:/Canopy/Classic/assets/icons/" + key + ".svg"\n'
+            "}\n")
+        self.assertEqual(scan(root), [])
+        problems, fallbacks = scan_details(root)
+        self.assertEqual(problems, [])
+        self.assertEqual([(f.kind, f.target) for f in fallbacks],
+                         [("theme", "desktop icon theme")])
 
     def test_whitelist_member_that_is_not_bundled_is_reported(self):
         problems = scan(self.tree(
             'property var bundled: [ "files", "system settings" ]\n'
+            'readonly property string themeFallback: "desktop icon theme"\n'
             "function urlFor(title) {\n"
             "    var key = String(title).toLowerCase()\n"
             "    if (bundled.indexOf(key) < 0) return \"\"\n"
@@ -662,7 +754,7 @@ class RealTreeTests(unittest.TestCase):
         self.assertEqual(reference_count(ROOT), 5)
 
     def test_launcher_pins_the_two_titles_reported_at_runtime(self):
-        text = self.texts["prototype/classic/LauncherOverlay.qml"]
+        text = self.texts["prototype/classic/CatalogueIconResolver.qml"]
         names = _declared_lists(text)["bundledIconNames"]
         aliases = next(iter(_declared_maps(text).values()))
         self.assertIn("system settings", aliases)
@@ -674,6 +766,16 @@ class RealTreeTests(unittest.TestCase):
                 self.bundle.contains(
                     "qrc:/Canopy/Classic/assets/icons/" + name + ".svg"),
                 name)
+
+    def test_real_tree_records_the_theme_fallback(self):
+        problems, fallbacks = scan_details(ROOT)
+        self.assertEqual([problem.message() for problem in problems], [])
+        self.assertEqual(len(fallbacks), 1)
+        fallback = fallbacks[0]
+        self.assertEqual(fallback.file,
+                         "prototype/classic/CatalogueIconResolver.qml")
+        self.assertEqual(fallback.kind, "theme")
+        self.assertEqual(fallback.target, "desktop icon theme")
 
     def test_dock_tile_reference_covers_every_bound_icon_name(self):
         text = self.texts["prototype/classic/DockTile.qml"]

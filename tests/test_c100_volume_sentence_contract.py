@@ -44,6 +44,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
@@ -55,6 +60,10 @@ PROBE_REFS = (
     "feat/rust-volume-probe-20261204",
     "origin/feat/rust-volume-probe-20261204",
 )
+#: A `git show` of one file is a local object read; 30 s is a hang ceiling,
+#: not a measurement, and the same bound the build-lock module gives a child.
+GIT_SHOW_TIMEOUT_SECONDS = 30
+
 VOLUME_RS = "rust/canopy-status/src/volume.rs"
 SNAPSHOT_RS = "rust/canopy-status/src/snapshot.rs"
 
@@ -98,9 +107,9 @@ def probe_source(relative: str):
     if local.is_file():
         return local.read_text(encoding="utf-8"), "this tree"
     for ref in PROBE_REFS:
-        completed = subprocess.run(
+        completed = run_bounded(
             ["git", "-C", str(ROOT), "show", f"{ref}:{relative}"],
-            capture_output=True, text=True, encoding="utf-8", check=False)
+            GIT_SHOW_TIMEOUT_SECONDS, label="git show %s:%s" % (ref, relative))
         if completed.returncode == 0 and completed.stdout.strip():
             return completed.stdout, ref
     raise unittest.SkipTest(
@@ -325,7 +334,7 @@ class TheProbePublishesAWholePercent(unittest.TestCase):
     def test_every_gap_serialises_null_not_zero(self):
         body = flat(braced_block(
             self.snapshot,
-            "const fn new(domain: &'static str, outcome: Outcome)"))
+            "fn new(domain: &'static str, outcome: Outcome)"))
         self.assertIn("detail_kind: None", body)
         self.assertIn("detail_value: None", body)
         gap = flat(braced_block(
@@ -355,7 +364,7 @@ class TheProbePublishesAWholePercent(unittest.TestCase):
         self.assertIn("if percent.is_some() {", body)
 
     def test_a_volume_row_is_muted_or_unmuted_and_never_unknown(self):
-        body = flat(braced_block(self.snapshot, "const fn status(self)"))
+        body = flat(braced_block(self.snapshot, "fn status(self)"))
         self.assertIn("Outcome::Volume(VolumeState::Muted) => Status::Muted",
                       body)
         self.assertIn("Outcome::Volume(VolumeState::Unmuted) "
@@ -610,7 +619,7 @@ class TheDetailKindVocabularyCannotDrift(unittest.TestCase):
     def test_the_wire_absence_is_null_and_the_panel_sentinel_is_empty(self):
         serializer = flat(braced_block(
             probe_source(SNAPSHOT_RS)[0],
-            "fn detail_kind(kind: Option<&'static str>) -> String"))
+            "fn detail_kind(value: Option<&'static str>) -> String"))
         self.assertIn('None => "null".to_string()', serializer)
         self.assertIn('kind !== ""', flat(self.gate),
                       "the panel's absence sentinel must stay the empty "

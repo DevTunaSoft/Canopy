@@ -237,12 +237,6 @@ class NotificationBuffer:
                         for identity in reversed(self._order))
         return HostSnapshot(SOURCE, records)
 
-    def notices(self, *, now=None):
-        """Return the buffered notices newest-first (identity and arrival)."""
-        self._expire(self._stamp(now))
-        return tuple(self._by_identity[identity]
-                     for identity in reversed(self._order))
-
     def count(self, *, now=None):
         """Number of buffered rows now, after an age sweep."""
         self._expire(self._stamp(now))

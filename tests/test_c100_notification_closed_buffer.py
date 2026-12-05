@@ -171,6 +171,19 @@ class ArrivalWhileClosedTests(unittest.TestCase):
         model.capture([record("e:1", title="First")])
         model.capture([record("e:2", title="Second")])
         self.assertEqual(summaries(model, []), ["Second", "First"])
+        # Newest-first is arrival order, not id order: the buffer's own
+        # sequences increase with arrival.
+        sequences = [model.buffer._by_identity[identity].sequence
+                     for identity in model.buffer.identities()]
+        self.assertEqual(sequences, sorted(sequences))
+        self.assertEqual(len(set(sequences)), len(sequences))
+
+    def test_clear_forgets_everything_and_reports_the_count(self):
+        buffer = NotificationBuffer()
+        buffer.capture([record("e:1"), record("e:2")])
+        self.assertEqual(buffer.clear(), 2)
+        self.assertEqual(len(buffer), 0)
+        self.assertEqual(buffer.snapshot().records, ())
 
     def test_the_same_arrival_re_reported_is_one_row(self):
         model = BufferedNotificationPanelModel(FakeStore())

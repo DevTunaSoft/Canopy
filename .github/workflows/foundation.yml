@@ -9,7 +9,7 @@ permissions:
 jobs:
   foundation:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -27,5 +27,38 @@ jobs:
           python tools/protected_asset_guard.py selftest
       - name: Run deterministic fault-injection regressions
         run: python -m unittest discover -s tests -p 'test_ci_fault_injection_regressions.py' -v
+      - name: Build the Rust status probe the shell consumes
+        # tests/test_c100_probe_consumption.py drives the real `canopy-status`
+        # binary over fixture trees and SKIPS (with a named reason) when it is
+        # not built, so the seven wire tests proved nothing in CI before this
+        # step. The crate is its own workspace root with no dependencies, so
+        # this is an offline build on the runner's preinstalled stable
+        # toolchain. Invoked from the repository root on purpose: rustup looks
+        # for rust-toolchain.toml from the working directory upwards, and
+        # rust/rust-toolchain.toml is a pin owned by the rust.yml lane that this
+        # job must not download. The binary lands where probe_binary() looks:
+        # rust/canopy-status/target/debug/canopy-status.
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path rust/canopy-status/Cargo.toml
+          test -x rust/canopy-status/target/debug/canopy-status
       - name: Run regression tests
+        env:
+          # Explicit, so the wire tests use this build and a resolution failure
+          # is a skip the next step catches rather than a silent fallback.
+          CANOPY_STATUS_BIN: ${{ github.workspace }}/rust/canopy-status/target/debug/canopy-status
         run: python -m unittest discover -s tests -v
+      - name: Prove the probe-wire tests executed
+        # A skip is not a pass. Without this, a missing or unloadable binary
+        # would leave the seven TheRealProbeSpeaksTheReadersContract tests
+        # green-by-skip again, which is the defect this step exists to close.
+        env:
+          CANOPY_STATUS_BIN: ${{ github.workspace }}/rust/canopy-status/target/debug/canopy-status
+        run: |
+          set -euo pipefail
+          python -m unittest tests.test_c100_probe_consumption.TheRealProbeSpeaksTheReadersContract -v 2>&1 | tee "${RUNNER_TEMP}/wire.log"
+          if grep -qE 'skipped|NOT RUN' "${RUNNER_TEMP}/wire.log"; then
+            echo "the probe-wire tests skipped: the binary did not answer" >&2
+            exit 1
+          fi

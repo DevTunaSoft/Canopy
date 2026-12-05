@@ -23,7 +23,13 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
         {QStringLiteral("Browser"), {
             QStringLiteral("firefox.desktop"),
             QStringLiteral("org.mozilla.firefox.desktop"),
+            // Ubuntu and Kubuntu ship the browser as a snap, and snapd names
+            // its desktop file <snap>_<app>.desktop. Without these two ids a
+            // stock Kubuntu guest has a browser and the allowlist cannot see
+            // it, which is a fact about the list, not about the machine.
+            QStringLiteral("firefox_firefox.desktop"),
             QStringLiteral("chromium.desktop"),
+            QStringLiteral("chromium_chromium.desktop"),
             QStringLiteral("google-chrome.desktop"),
             QStringLiteral("org.gnome.Epiphany.desktop")}},
         {QStringLiteral("Mail"), {

@@ -15,13 +15,24 @@ import json
 import os
 import pprint
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from tools.qa import pin_audit
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.63 s, the median child
+# 0.56 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 REPO = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git")
@@ -122,10 +133,14 @@ def _replace_assignment(source: str, name: str, value, scope: str = "") -> str:
 
 
 def _git(root: Path, *arguments: str) -> None:
-    subprocess.run(
+    completed = run_required(
         ["git", "-C", str(root), "-c", "user.name=Pin Audit QA",
          "-c", "user.email=qa@example.invalid", *arguments],
-        check=True, capture_output=True)
+        CHILD_TIMEOUT_SECONDS, label="git " + " ".join(arguments))
+    if completed.returncode != 0:
+        raise RuntimeError("%s failed rc=%d: %s"
+                           % (" ".join(arguments), completed.returncode,
+                              completed.stderr.strip()))
 
 
 def _commit(root: Path, message: str = "pin audit fixture") -> None:

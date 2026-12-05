@@ -13,13 +13,22 @@ Modeled rules:
     command, is refused instead of silently doubling autostart.
   * Reversible and owned. Each entry has a SHA-256 ownership record; removal
     deletes only an exact file this component created.
+  * Judged by bytes, never by metadata. An entry is read once under a fixed
+    byte bound and the bytes that were read are hashed; a file's reported
+    ``st_size`` is never consulted, because a size that overstates the content
+    would otherwise refuse a healthy entry and leave it looking unmanaged.
+  * Unreadable is not unsafe. A file that cannot be opened or read is recorded
+    as ``unreadable`` with the reason and no digest at all, so nothing claims
+    to know bytes it never saw. Reconciliation adopts it with caution and
+    reports it; only a genuinely unsafe object (symlink, non-regular file,
+    oversized payload) or a definite invalid payload is refused.
 
 Two thin, documented filesystem boundaries (``register``, ``status``,
 ``unregister``) sit at the bottom of the module and operate only inside a
-caller-supplied root directory. They are the only functions that touch disk;
-everything above them is pure. The module does not install a system package,
-start a login session, edit a real ``~/.config`` or prove that autostart works
-on a live Mint desktop.
+caller-supplied root directory, together with the read-only ``observe`` view.
+They are the only functions that touch disk; everything above them is pure.
+The module does not install a system package, start a login session, edit a
+real ``~/.config`` or prove that autostart works on a live Mint desktop.
 """
 from __future__ import annotations
 
@@ -46,15 +55,24 @@ REGISTERED = "REGISTERED"
 DUPLICATE = "DUPLICATE"
 MODIFIED_OR_UNOWNED = "MODIFIED_OR_UNOWNED"
 UNSAFE = "UNSAFE"
+UNREADABLE = "UNREADABLE"
 UNREGISTERED = "UNREGISTERED"
 STATUSES = frozenset((NOT_REGISTERED, REGISTERED, DUPLICATE,
-                      MODIFIED_OR_UNOWNED, UNSAFE, UNREGISTERED))
+                      MODIFIED_OR_UNOWNED, UNSAFE, UNREADABLE, UNREGISTERED))
+
+# How one autostart file was judged. ``safe`` is a view of this state, never an
+# independent claim: only FILE_OK content was read in full and matched.
+FILE_OK = "ok"
+FILE_UNSAFE = "unsafe"
+FILE_UNREADABLE = "unreadable"
+FILE_STATES = frozenset((FILE_OK, FILE_UNSAFE, FILE_UNREADABLE))
 
 MAX_APP_ID_CHARS = 128
 MAX_COMMAND_BYTES = 1024
 MAX_OWNED_ENTRIES = 256
 MAX_FILE_BYTES = 8192
 MAX_MANIFEST_BYTES = 8192
+MAX_REASON_CHARS = 160
 
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
@@ -137,23 +155,76 @@ class OwnershipRecord:
 
 @dataclass(frozen=True)
 class ObservedEntry:
-    """One autostart file as a pure observation of the caller's directory."""
+    """One autostart file as a pure observation of the caller's directory.
+
+    ``digest`` is the SHA-256 of the bytes that were actually read, or ``None``
+    when the content could not be read at all. ``complete`` is false when the
+    digest covers only the bounded prefix of an oversized file. ``state`` is
+    one of :data:`FILE_STATES`; ``safe`` is kept for callers that only ask the
+    boolean question and always agrees with it.
+    """
 
     app_id: str
     command: str
-    digest: str
+    digest: Optional[str]
     enabled: bool
     safe: bool = True
+    state: str = ""
+    reason: Optional[str] = None
+    complete: bool = True
 
     def __post_init__(self) -> None:
         if type(self.app_id) is not str or not self.app_id:
             raise ConsentError("observed entry needs an application id")
         if type(self.command) is not str:
             raise ConsentError("observed entry command must be a string")
-        if type(self.digest) is not str or not _HASH.fullmatch(self.digest):
-            raise ConsentError("observed entry digest must be sha256 hex")
         if type(self.enabled) is not bool or type(self.safe) is not bool:
             raise ConsentError("observed entry flags must be bools")
+        if type(self.complete) is not bool:
+            raise ConsentError("observed entry completeness must be a bool")
+        state = self.state
+        if state == "":
+            # Legacy two-argument view: ``safe`` alone classified the entry.
+            state = FILE_OK if self.safe else FILE_UNSAFE
+        if state not in FILE_STATES:
+            raise ConsentError("unknown observation state")
+        if state == FILE_OK:
+            if not self.safe:
+                raise ConsentError("a healthy observation cannot be unsafe")
+            if type(self.digest) is not str or not _HASH.fullmatch(self.digest):
+                raise ConsentError("observed entry digest must be sha256 hex")
+            if not self.complete:
+                raise ConsentError("a healthy observation must be complete")
+        else:
+            if self.safe:
+                raise ConsentError("an unhealthy observation cannot be safe")
+            if self.digest is not None and (
+                    type(self.digest) is not str
+                    or not _HASH.fullmatch(self.digest)):
+                raise ConsentError("observed digest must be sha256 hex or None")
+        if state == FILE_UNREADABLE and self.digest is not None:
+            raise ConsentError("an unreadable observation must not claim a digest")
+        if self.reason is not None:
+            if type(self.reason) is not str or not self.reason:
+                raise ConsentError("observation reason must be text")
+            if len(self.reason) > MAX_REASON_CHARS:
+                raise ConsentError("observation reason exceeds bound")
+            if any(ord(char) < 32 or ord(char) == 127 for char in self.reason):
+                raise ConsentError("observation reason has a control character")
+        object.__setattr__(self, "state", state)
+
+    @classmethod
+    def unreadable(cls, app_id: str, reason: str) -> "ObservedEntry":
+        """Record a file that exists but whose bytes could not be read."""
+        return cls(app_id, "", None, False, False, FILE_UNREADABLE, reason,
+                   False)
+
+    @classmethod
+    def unsafe(cls, app_id: str, reason: str,
+               digest: Optional[str] = None) -> "ObservedEntry":
+        """Record a file that was refused: symlink, non-regular or oversized."""
+        return cls(app_id, "", digest, False, False, FILE_UNSAFE, reason,
+                   False)
 
 
 def decide(
@@ -263,8 +334,17 @@ def assess_status(
 
     ``observed`` is the bounded tuple of :class:`ObservedEntry` files found,
     ``ownership`` the parsed :class:`OwnershipRecord` or None when the manifest
-    is missing or unreadable. Any unsafe observation makes the whole directory
-    ``UNSAFE``, because a symlinked or oversized file cannot be verified.
+    is missing or unreadable.
+
+    Dispositions differ by cause, because they answer different questions:
+
+    * ``UNSAFE`` -- a symlink, non-regular object or oversized payload. The
+      object cannot be trusted at all, so the whole directory is refused.
+    * ``UNREADABLE`` -- the file exists but its bytes could not be read. It is
+      adopted with caution and reported: it stays on disk, it is never claimed
+      as owned (no digest was observed) and it never blocks a different
+      application. Refusing here would treat a file the user actually has as
+      hostile merely because it was momentarily unreadable.
     """
     if type(app_id) is not str or not _ID.fullmatch(app_id):
         raise ConsentError("invalid application id")
@@ -275,7 +355,7 @@ def assess_status(
             raise ConsentError("observations must be ObservedEntry")
     if ownership is not None and not isinstance(ownership, OwnershipRecord):
         raise ConsentError("ownership record required")
-    if any(not entry.safe for entry in observed):
+    if any(entry.state == FILE_UNSAFE for entry in observed):
         return UNSAFE
     matches = [entry for entry in observed if entry.app_id == app_id]
     if not matches:
@@ -283,6 +363,8 @@ def assess_status(
     if len(matches) > 1:
         return DUPLICATE
     entry = matches[0]
+    if entry.state == FILE_UNREADABLE:
+        return UNREADABLE
     if ownership is None or ownership.digest_for(app_id) != entry.digest:
         return MODIFIED_OR_UNOWNED
     if not entry.enabled:
@@ -314,11 +396,19 @@ def _read_ownership(paths: dict) -> Optional[OwnershipRecord]:
     manifest = paths["manifest"]
     if manifest.is_symlink() or not manifest.exists():
         return None
-    if not manifest.is_file() or manifest.stat().st_size > MAX_MANIFEST_BYTES:
+    if not manifest.is_file():
+        return None
+    # Same rule as entries: the bytes decide, the reported size never does.
+    try:
+        with manifest.open("rb") as handle:
+            raw = handle.read(MAX_MANIFEST_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > MAX_MANIFEST_BYTES:
         return None
     try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
+        data = json.loads(raw.decode("utf-8", "strict"))
+    except (UnicodeError, ValueError):
         return None
     try:
         return parse_ownership(data)
@@ -335,32 +425,64 @@ def _write_ownership(paths: dict, record: OwnershipRecord) -> None:
     manifest.chmod(0o600)
 
 
+def _reason(exc: BaseException) -> str:
+    """Return one bounded, control-free sentence for an I/O failure."""
+    text = " ".join(("%s: %s" % (type(exc).__name__, exc)).split())
+    return text[:MAX_REASON_CHARS]
+
+
 def _read_observed(paths: dict) -> Tuple[ObservedEntry, ...]:
     folder = paths["autostart"]
     if not folder.exists():
         return ()
     entries = []
     for path in sorted(folder.glob("*.desktop")):
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
-            entries.append(ObservedEntry(path.stem or "invalid", "", "0" * 64,
-                                         False, safe=False))
+        app_id = path.stem or "invalid"
+        try:
+            if path.is_symlink():
+                entries.append(ObservedEntry.unsafe(app_id, "symbolic link"))
+                continue
+            if not path.is_file():
+                entries.append(ObservedEntry.unsafe(app_id, "not a regular file"))
+                continue
+            # The bytes are the verdict: one bounded read, one byte past the
+            # allowance, and no ``st_size`` comparison anywhere.
+            with path.open("rb") as handle:
+                raw = handle.read(MAX_FILE_BYTES + 1)
+        except OSError as exc:
+            entries.append(ObservedEntry.unreadable(app_id, _reason(exc)))
+            continue
+        if len(raw) > MAX_FILE_BYTES:
+            entries.append(ObservedEntry.unsafe(
+                app_id,
+                "content exceeds %d byte bound" % MAX_FILE_BYTES,
+                digest=content_digest(raw[:MAX_FILE_BYTES])))
             continue
         try:
-            raw = path.read_bytes()
             text = raw.decode("utf-8", "strict")
             parsed = parse_entry(text)
-        except (OSError, UnicodeError, ConsentError):
-            entries.append(ObservedEntry(path.stem or "invalid", "", "0" * 64,
-                                         False, safe=False))
+        except (UnicodeError, ConsentError) as exc:
+            entries.append(ObservedEntry.unsafe(app_id, _reason(exc)))
             continue
         entries.append(ObservedEntry(
             parsed.app_id,
             parsed.command,
             content_digest(raw),
             _field(text, "Hidden") == "false",
-            safe=True,
         ))
     return tuple(entries)
+
+
+def observe(root: object) -> Tuple[ObservedEntry, ...]:
+    """Return what every ``*.desktop`` entry inside ``root`` actually is.
+
+    Read-only reconciliation view: each file is judged by a single bounded
+    read, so the returned record says ``unreadable`` with a reason instead of
+    inventing a digest, and never claims bytes that were not read.
+    """
+    paths = _paths(root)
+    _check_folders(paths)
+    return _read_observed(paths)
 
 
 def register(root: object, entry: object, consent: object) -> str:
@@ -368,19 +490,25 @@ def register(root: object, entry: object, consent: object) -> str:
 
     Bounded I/O boundary: creates the autostart directory inside ``root`` when
     needed, writes one ``<app_id>.desktop`` and updates the ownership manifest.
-    An existing file, an unsafe directory or an unreadable manifest is refused
-    before anything is written.
+    A genuinely unsafe entry (symlink, non-regular file, oversized or invalid
+    payload), an unsafe directory or an unreadable manifest is refused before
+    anything is written. An ``unreadable`` entry is not refused: it is left in
+    place, never claimed as owned, and reported through :func:`status` /
+    :func:`observe`, so a file the user actually has cannot be overwritten or
+    duplicated to work around a failed read.
     """
     if not isinstance(entry, AutostartEntry):
         raise ConsentError("desired must be an AutostartEntry")
     paths = _paths(root)
     _check_folders(paths)
     observed = _read_observed(paths)
-    if any(not item.safe for item in observed):
-        raise ConsentError("unsafe or unreadable autostart directory")
+    refused = [item for item in observed if item.state == FILE_UNSAFE]
+    if refused:
+        raise ConsentError("unsafe autostart entry: %s"
+                           % (refused[0].reason or "unverifiable"))
     action = decide(consent, entry,
                     tuple(AutostartEntry(item.app_id, item.command)
-                          for item in observed))
+                          for item in observed if item.state == FILE_OK))
     if action != WRITE:
         return action
 
@@ -411,7 +539,12 @@ def register(root: object, entry: object, consent: object) -> str:
 
 
 def status(root: object, app_id: object) -> str:
-    """Return the registration state for ``app_id`` inside ``root``."""
+    """Return the registration state for ``app_id`` inside ``root``.
+
+    ``UNREADABLE`` means the entry exists but its bytes could not be read: it
+    is reported, left untouched and not claimed as owned. ``UNSAFE`` means the
+    directory holds an object that must not be trusted; callers refuse.
+    """
     if type(app_id) is not str or not _ID.fullmatch(app_id):
         raise ConsentError("invalid application id")
     paths = _paths(root)
@@ -426,7 +559,11 @@ def status(root: object, app_id: object) -> str:
 
 
 def unregister(root: object, app_id: object) -> str:
-    """Remove only an exact, owned entry; refuse duplicate or modified files."""
+    """Remove only an exact, owned entry; refuse duplicate or modified files.
+
+    ``UNREADABLE`` and ``UNSAFE`` both remove nothing: ownership is an
+    exact-byte claim and neither state can prove it.
+    """
     state = status(root, app_id)
     if state == DUPLICATE:
         raise DuplicateEntryError("duplicate entries; removed nothing")
@@ -438,9 +575,13 @@ def unregister(root: object, app_id: object) -> str:
     if ownership is None:
         raise ConsentError("ownership changed during removal")
     try:
-        digest = content_digest(target.read_bytes())
+        with target.open("rb") as handle:
+            raw = handle.read(MAX_FILE_BYTES + 1)
     except OSError as exc:
         raise ConsentError("entry vanished during removal") from exc
+    if len(raw) > MAX_FILE_BYTES:
+        raise ConsentError("entry changed size during removal")
+    digest = content_digest(raw)
     if ownership.digest_for(app_id) != digest:
         raise ConsentError("ownership changed during removal")
     target.unlink()

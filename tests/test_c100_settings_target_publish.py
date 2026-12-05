@@ -557,6 +557,7 @@ var settingsModuleMaxChars = 60;
 var selectionMessage = "";
 var calls = [];
 var failures = [];
+// Tripwire: ADR-0007 deleted the unemitted signal; a recorded entry fails.
 function settingsLaunchFailed(key) { failures.push(key); }
 var canopySettingsTargetLauncher = {
     launchProgram: function (program, args) {
@@ -589,7 +590,7 @@ out = {calls: calls, failures: failures, message: selectionMessage,
         })
         self.assertEqual(result["state"], "invalid")
         self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"], ["settings_target_invalid"])
+        self.assertEqual(result["failures"], [])
         self.assertIn("nothing was opened", result["message"])
 
     def test_page_value_launches_the_module(self):

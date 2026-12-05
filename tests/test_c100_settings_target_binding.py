@@ -191,6 +191,7 @@ var settingsModuleMaxChars = 60;
 var selectionMessage = "";
 var calls = [];
 var failures = [];
+// Tripwire: ADR-0007 deleted the unemitted signal; a recorded entry fails.
 function settingsLaunchFailed(key) { failures.push(key); }
 var canopySystemLaunchEnabled = true;
 var canopySystemLauncher = {
@@ -330,14 +331,14 @@ class PanelRoutingTests(unittest.TestCase):
                 result = route_target(json.dumps(hostile))
                 self.assertEqual(result["state"], "invalid")
                 self.assertEqual(result["calls"], [])
-                self.assertEqual(result["failures"],
-                                 ["settings_target_invalid"])
+                self.assertEqual(result["failures"], [])
+                self.assertIn("nothing was opened", result["message"])
 
     def test_missing_entry_refuses_visibly_with_zero_calls(self):
         result = route_target(json.dumps(AUDIO_TARGET), entry_present=False)
         self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"],
-                         ["settings_target_entry_missing"])
+        self.assertEqual(result["failures"], [])
+        self.assertIn("no settings-page launch entry", result["message"])
         self.assertNotIn("legacy-dock-label",
                          [call["slot"] for call in result["calls"]])
 
@@ -346,7 +347,8 @@ class PanelRoutingTests(unittest.TestCase):
         self.assertEqual(result["calls"], [{
             "slot": "launchProgram", "program": "systemsettings",
             "arguments": ["kcm_pulseaudio"]}])
-        self.assertEqual(result["failures"], ["settings_target_page"])
+        self.assertEqual(result["failures"], [])
+        self.assertIn("could not open the Sound page", result["message"])
 
 
 class NegativeControlTests(unittest.TestCase):

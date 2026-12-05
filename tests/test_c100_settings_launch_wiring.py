@@ -13,8 +13,10 @@ So the product resolved a page and opened the home. This file proves the wire:
 
 * the panel's one Open Settings action calls ``launchProgram(program, [module])``
   for a page target and ``launchControlCentre()`` for the home, never both;
-* a page the entry refuses is reported as a failed page and is **never**
-  retried on the home slot (that is the original defect, not a fix);
+* a page the entry refuses is refused visibly in ``selectionMessage`` and is
+  **never** retried on the home slot (that is the original defect, not a fix);
+  ADR-0007 deleted the unemitted ``settingsLaunchFailed`` signal, so the
+  harness's stub is a tripwire, not a contract: a recorded entry fails;
 * a build without the entry (``canopySettingsTargetLauncher`` undefined, i.e.
   before #1051) refuses visibly instead of a dead click, and does not fall back
   to the dock-label launcher;
@@ -143,6 +145,9 @@ out.push((function () {
     var selectionMessage = "";
     var calls = [];
     var failures = [];
+    // Tripwire: ADR-0007 deleted settingsLaunchFailed because it had no
+    // consumer. The handler must refuse visibly in selectionMessage instead,
+    // so any recorded entry here is a signal that came back.
     function settingsLaunchFailed(key) { failures.push(key); }
     var canopySystemLaunchEnabled = true;
     var canopySystemLauncher = {
@@ -339,11 +344,14 @@ class PanelSourceContractTests(unittest.TestCase):
         self.assertNotIn('launch("Settings")', self.handler)
 
     def test_handler_distinguishes_three_visible_states(self):
-        self.assertIn("settings_target_entry_missing", self.handler)
-        self.assertIn("settings_target_page", self.handler)
-        self.assertIn("settings_target_home", self.handler)
+        # ADR-0007 deleted the unemitted settingsLaunchFailed signal; the
+        # refusals are distinct visible sentences in selectionMessage now.
         self.assertIn("no settings-page launch entry", self.handler)
+        self.assertIn("could not be read; nothing was opened", self.handler)
+        self.assertIn("Settings bridge could not open system Settings",
+                      self.handler)
         self.assertIn("nothing was opened", self.handler)
+        self.assertNotIn("settingsLaunchFailed", self.handler)
 
     def test_page_branch_returns_before_the_home_branch(self):
         page_at = self.handler.index('if (state === "page")')
@@ -399,8 +407,7 @@ class PanelBehaviourTests(unittest.TestCase):
     def test_undefined_entry_refuses_visibly_and_starts_nothing(self):
         result = run_panel(PAGE_TARGET, entry_present=False)
         self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"],
-                         ["settings_target_entry_missing"])
+        self.assertEqual(result["failures"], [])
         self.assertIn("no settings-page launch entry", result["message"])
 
     def test_undefined_entry_does_not_fall_back_to_the_dock_label(self):
@@ -413,14 +420,16 @@ class PanelBehaviourTests(unittest.TestCase):
         result = run_panel(PAGE_TARGET, page_ok=False)
         self.assertEqual([call["slot"] for call in result["calls"]],
                          ["launchProgram"])
-        self.assertEqual(result["failures"], ["settings_target_page"])
+        self.assertEqual(result["failures"], [])
         self.assertIn("Sound", result["message"])
         self.assertIn("nothing was opened", result["message"])
 
-    def test_refused_home_reports_one_failure(self):
+    def test_refused_home_reports_one_visible_refusal(self):
         result = run_panel(HOME_TARGET, home_ok=False)
         self.assertEqual(result["calls"], [{"slot": "launchControlCentre"}])
-        self.assertEqual(result["failures"], ["settings_target_home"])
+        self.assertEqual(result["failures"], [])
+        self.assertEqual(result["message"],
+                         "Settings bridge could not open system Settings")
 
     def test_page_success_and_home_success_read_differently(self):
         page = run_panel(PAGE_TARGET)["message"]
@@ -452,15 +461,15 @@ class PanelBehaviourTests(unittest.TestCase):
         for target, result in zip(malformed, results):
             with self.subTest(target=target):
                 self.assertEqual(result["calls"], [])
-                self.assertEqual(result["failures"],
-                                 ["settings_target_invalid"])
+                self.assertEqual(result["failures"], [])
                 self.assertIn("nothing was opened", result["message"])
 
     def test_overlong_module_is_refused(self):
         result = run_panel({"argv": ["systemsettings",
                                      "kcm_" + "a" * 61]})
         self.assertEqual(result["calls"], [])
-        self.assertEqual(result["failures"], ["settings_target_invalid"])
+        self.assertEqual(result["failures"], [])
+        self.assertIn("nothing was opened", result["message"])
 
     def test_longest_accepted_module_is_routed(self):
         module = "kcm_" + "a" * 60

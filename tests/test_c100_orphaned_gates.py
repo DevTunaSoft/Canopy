@@ -23,7 +23,6 @@ make these tests fail rather than pass vacuously.
 from __future__ import annotations
 
 import functools
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +33,11 @@ sys.path.insert(0, str(ROOT))
 
 from tools import check_foundation  # noqa: E402  # type: ignore[import-not-found]
 from tools import doctor  # noqa: E402  # type: ignore[import-not-found]
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 # Every gate #1077 found without a caller, and where it went. ``WIRED`` maps
 # the script to the argv tail the foundation stage passes it.
@@ -62,13 +66,11 @@ def unregistered(gates, expected=WIRED) -> list:
 @functools.lru_cache(maxsize=None)
 def gate_run(script: str):
     """Run one wired gate exactly the way the foundation stage runs it."""
-    completed = subprocess.run(
-        [sys.executable, str(ROOT / script)], cwd=str(ROOT),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=GATE_TIMEOUT,
-        check=False)
-    return (completed.returncode,
-            completed.stdout.decode("utf-8", "replace"),
-            completed.stderr.decode("utf-8", "replace"))
+    completed = run_required(
+        [sys.executable, str(ROOT / script)], GATE_TIMEOUT, cwd=str(ROOT),
+        label="gate " + script,
+    )
+    return (completed.returncode, completed.stdout, completed.stderr)
 
 
 def gate_exit_code(script: str) -> int:

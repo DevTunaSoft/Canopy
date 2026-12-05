@@ -332,7 +332,10 @@ class CompiledSourceContractTests(unittest.TestCase):
 
     def test_uses_qts_own_connection_not_a_second_or_a_helper(self):
         self.assertIn("QNativeInterface::QX11Application", self.cpp)
-        self.assertIn("native->display()", self.cpp)
+        self.assertIn("native->connection()", self.cpp)
+        # display() is the Xlib Display*, not the xcb connection. Handing it to
+        # libxcb blocks forever on the first reply, so it must not appear here.
+        self.assertNotIn("native->display()", self.cpp)
         # No spawned process, no external window tool, no shell.
         for forbidden in ("QProcess::", "popen(", "system(", "xdotool ",
                           "wmctrl "):

@@ -1756,11 +1756,15 @@ bool X11ClientListReader::attach(QWindow *shellWindow)
     auto *native = gui
             ? gui->nativeInterface<QNativeInterface::QX11Application>()
             : nullptr;
-    if (!native || !native->display()) {
+    // connection() is the xcb_connection_t; display() is the Xlib Display*.
+    // Passing the latter to xcb would hand libxcb a foreign object and block
+    // forever on the first reply, so the two are never interchanged here.
+    if (!native || !native->connection()) {
         m_reason = QStringLiteral("no xcb connection");
         return false;
     }
-    m_connection = reinterpret_cast<canopy_x11::Connection *>(native->display());
+    m_connection = reinterpret_cast<canopy_x11::Connection *>(
+        native->connection());
     qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: connection";
     if (!loadSymbols())
         return false;

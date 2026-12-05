@@ -15,8 +15,11 @@ test that only asserts "the call has a timeout":
 
 Both are demonstrated here against one child: ``bash -c "python grandchild.py &
 wait"``, where the grandchild inherits bash's stdout and writes a heartbeat.
-The same child under ``run_bounded`` returns inside its bound and the tree is
-gone: the heartbeat stops, and the grandchild's pid no longer exists.
+The hang is the Windows handler's behaviour; the stdlib's POSIX handler waits
+after killing the direct child, so there the call returns at its bound and only
+the leak reproduces.  The same child under ``run_bounded`` returns inside its
+bound and the tree is gone on both platforms: the heartbeat stops, and the
+grandchild's pid no longer exists.
 
 The hang is observed without hanging this suite: the old-bound call runs in a
 driver subprocess with its own outer bound, and the driver's transcript says
@@ -528,7 +531,15 @@ def process_exists(pid):
         os.kill(pid, 0)
     except OSError:
         return False
-    return True
+    # A killed child whose parent is gone can linger as a zombie until init
+    # reaps it.  A zombie has released the port, the temp path and the file
+    # lock the test is asserting about, so it is not a live process here.
+    try:
+        stat = pathlib.Path("/proc/%d/stat" % pid).read_text()
+    except OSError:
+        return True
+    state = stat.rpartition(")")[2].split()[:1]
+    return state not in (["Z"], ["X"])
 
 
 def reap_tree(pid):
@@ -538,7 +549,19 @@ def reap_tree(pid):
                        capture_output=True, timeout=60)
         return
     try:
-        os.killpg(os.getpgid(pid), signal.SIGKILL)
+        group = os.getpgid(pid)
+    except OSError:
+        return
+    if group == os.getpgrp():
+        # The child inherited the runner's own group; killpg here would signal
+        # the test process that is cleaning up.  Kill the leaked process alone.
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        return
+    try:
+        os.killpg(group, signal.SIGKILL)
     except OSError:
         pass
 
@@ -560,6 +583,16 @@ def wait_for_beat(path, deadline_seconds=15.0):
             return text
         time.sleep(0.05)
     return ""
+
+
+def wait_for_exit(pid, deadline_seconds=10.0):
+    """Wait until *pid* is gone; a tree kill on a loaded host is not instant."""
+    deadline = time.time() + deadline_seconds
+    while time.time() < deadline:
+        if not process_exists(pid):
+            return True
+        time.sleep(0.05)
+    return not process_exists(pid)
 
 
 class TreeSpawningContractTests(unittest.TestCase):
@@ -886,13 +919,26 @@ class ProcessTreeControlTests(unittest.TestCase):
         elapsed = time.time() - started
         self.assertIn("READY", result.stdout,
                       "the driver never started its child:\n" + result.stderr)
-        self.assertNotIn("DONE", result.stdout,
-                         "the old bound returned on this platform in %.1fs; the "
-                         "hang this module exists for did not reproduce" % elapsed)
-        self.assertEqual(result.returncode, -9,
-                         "the driver was expected to outlive its outer bound")
-        self.assertGreaterEqual(elapsed, DRIVER_BOUND_SECONDS - 1,
-                               "the driver returned early; it did not hang")
+        if os.name == "nt":
+            self.assertNotIn("DONE", result.stdout,
+                             "the old bound returned on this platform in %.1fs; "
+                             "the hang this module exists for did not reproduce"
+                             % elapsed)
+            self.assertEqual(result.returncode, -9,
+                             "the driver was expected to outlive its outer bound")
+            self.assertGreaterEqual(elapsed, DRIVER_BOUND_SECONDS - 1,
+                                    "the driver returned early; it did not hang")
+        else:
+            # The stdlib's POSIX handler calls ``wait()`` after killing the
+            # direct child, so the call returns at its bound instead of
+            # blocking in ``communicate()``.  The hang is the Windows handler's
+            # behaviour; on POSIX the leak below is the observable defect, and
+            # this asserts that the bound really did expire and return.
+            self.assertIn("EXPIRED", result.stdout)
+            self.assertIn("DONE", result.stdout)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertLess(elapsed, DRIVER_BOUND_SECONDS,
+                            "the old bound did not return at its own bound")
 
     # -- the old bound: a leak --------------------------------------------
 
@@ -946,8 +992,8 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.assertEqual(result.returncode, -9)
         pid = self.grandchild_pid()
         self.assertIsNotNone(pid, "the grandchild never recorded its pid")
-        self.assertFalse(process_exists(pid),
-                         "the grandchild outlived the bound that killed its tree")
+        self.assertTrue(wait_for_exit(pid),
+                        "the grandchild outlived the bound that killed its tree")
         before = read_beat(self.beat)
         time.sleep(0.6)
         self.assertEqual(before, read_beat(self.beat),
@@ -969,8 +1015,7 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.assertIn("did not finish", message)
         pid = self.grandchild_pid()
         self.assertIsNotNone(pid)
-        self.assertFalse(process_exists(pid),
-                         "run_required left the tree behind")
+        self.assertTrue(wait_for_exit(pid), "run_required left the tree behind")
 
 
 if __name__ == "__main__":

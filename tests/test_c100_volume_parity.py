@@ -120,7 +120,7 @@ def _reference():
     for ref in REFERENCE_REFS:
         completed = subprocess.run(
             ["git", "-C", str(ROOT), "show", f"{ref}:{REFERENCE}"],
-            capture_output=True, text=True, check=False)
+            capture_output=True, text=True, check=False, timeout=120)
         if completed.returncode != 0 or "def probe_volume" not in completed.stdout:
             continue
         module = types.ModuleType("canopy_volume_reference")

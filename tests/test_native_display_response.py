@@ -107,7 +107,17 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "0ca06808dc605f38a15b2514b0e500c860450e37d075633f6a467abf96415f53",
+        # #1038: readBoundedOwnerIcon replaces both pre-read st_size refusals
+        # with one bounded read, and absent / unsafe / too-large get three
+        # distinct sentences. Refusal path only; no display, geometry, QML or
+        # approved-art bytes changed.
+        # Merged with the browser-dock-intent trunk (#1141): the Browser
+        # catalogue gained the snap desktop ids in SystemAppLauncher.cpp, so
+        # main.cpp carries the #1038 refusal split and that trunk's main.cpp
+        # unchanged elsewhere. No display, geometry, QML or approved-art bytes
+        # changed by either half.
+        # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
+        "e723736bf7e7ef749ad4688ea1cafcd2353240e0b651a42e049ba96f4786d3ed",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

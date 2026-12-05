@@ -112,7 +112,9 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
                 "is running; focus is unavailable",
                 "activation ignored: launcher disabled",
                 "could not be launched",
-                "showActivationStatus(m_status, activationRefusal(",
+                # The refusal text is still composed by the shared helper, but
+                # it is now shown on the dock's one status card.
+                "m_disclosure->show(activationRefusal(m_state, name, intent))",
                 "state.applySnapshot(QVariantMap());  // clear every indicator"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)

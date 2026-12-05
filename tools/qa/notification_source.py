@@ -463,6 +463,13 @@ class FakeNotificationServer:
         env = os.environ.copy()
         # Never let the harness talk to a real desktop bus.
         env.pop("DBUS_SYSTEM_BUS_ADDRESS", None)
+        # The service is linked against libdbus-1 and needs the toolchain's
+        # DLL directory on PATH when it is launched (MSYS2 is not on PATH in
+        # every host shell). Compilation and execution use the same rule.
+        gcc = self._caps.get("gcc")
+        if gcc:
+            env["PATH"] = (str(Path(gcc).parent) + os.pathsep
+                           + env.get("PATH", ""))
         if self.address:
             env["DBUS_SESSION_BUS_ADDRESS"] = self.address
         return env

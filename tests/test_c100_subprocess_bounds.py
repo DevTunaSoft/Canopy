@@ -1,4 +1,4 @@
-"""Negative controls for bounded test subprocesses, plus the tree-wide contract.
+"""Negative controls for bounded test subprocesses, plus the whole-tree contract.
 
 `subprocess.run(timeout=...)` is not a bound on Windows.  After the timeout it
 raises, then reaps with an unbounded ``communicate()`` that waits for every
@@ -21,11 +21,21 @@ This module provides two helpers for every test that spawns a child:
     FAIL with a readable reason, never a bare ``TimeoutExpired`` from inside a
     helper and never a hang.
 
-It also carries the standing contract for the whole test tree: every
-``tests/test_*.py`` module is scanned by AST, and a ``subprocess.run`` /
-``call`` / ``check_call`` / ``check_output`` without a ``timeout=`` fails this
-module by ``file:line``.  The contract used to name five modules, so the class
-could come back one module at a time; it now reads the tree.
+This module answers one question for the whole test tree: **is every call
+bounded?**  Every ``tests/test_*.py`` module is scanned by AST, and a
+``subprocess.run`` / ``call`` / ``check_call`` / ``check_output`` without a
+``timeout=`` fails this module by ``file:line``.  The contract used to name five
+modules, so the class could come back one module at a time; it now reads the
+tree.
+
+It deliberately does not answer the stronger question -- *does the bound kill
+the child's tree?*  That is a different subject, and it lives one module over
+in ``tests/test_c100_subprocess_tree_bound.py``: a *timed* call is admissible
+only against a child that cannot spawn, and the helpers here are the remedy
+that contract names.  The two modules keep one subject line each -- this file
+says "every call is bounded", that file says "a bound that does not kill the
+tree is not a bound for a tree-spawning program" -- so neither rule is stated
+twice and neither can be satisfied by weakening the other.
 
 An exception is admissible only when a bound is genuinely impossible (a test
 that deliberately waits for a hang).  Each entry must state what cannot be
@@ -108,11 +118,13 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 def run_bounded(argv, timeout, *, label=None, **kwargs) -> subprocess.CompletedProcess:
     """Run *argv* under a bound that expires even when grandchildren wedge.
 
-    Accepts ``cwd``, ``env`` and ``input`` like ``subprocess.run``.  stdout and
-    stderr are always captured as text.  The return value is a
-    ``CompletedProcess``; a child that had to be killed has returncode ``-9``
-    and a ``<run_bounded: killed after Ns>`` marker appended to stderr, so a
-    test that expected output fails on its own assertion instead of hanging.
+    Accepts ``cwd``, ``env``, ``input``, ``encoding`` and ``errors`` like
+    ``subprocess.run``.  stdout and stderr are always captured separately as
+    text, so a caller that used ``stderr=subprocess.STDOUT`` reads the two
+    halves back in order instead.  The return value is a ``CompletedProcess``;
+    a child that had to be killed has returncode ``-9`` and a
+    ``<run_bounded: killed after Ns>`` marker appended to stderr, so a test
+    that expected output fails on its own assertion instead of hanging.
     """
     for name in ("stdout", "stderr"):
         if name in kwargs:
@@ -123,6 +135,10 @@ def run_bounded(argv, timeout, *, label=None, **kwargs) -> subprocess.CompletedP
     env = kwargs.pop("env", None)
     cwd = kwargs.pop("cwd", None)
     stdin_data = kwargs.pop("input", None)
+    encoding = kwargs.pop("encoding", None)
+    errors = kwargs.pop("errors", None)
+    if not text_mode and (encoding or errors):
+        raise TypeError("binary run_bounded decodes nothing; drop encoding/errors")
     if text_mode and isinstance(stdin_data, (bytes, bytearray)):
         raise TypeError("text-mode run_bounded needs str input, not bytes")
     if not text_mode and isinstance(stdin_data, str):
@@ -136,6 +152,8 @@ def run_bounded(argv, timeout, *, label=None, **kwargs) -> subprocess.CompletedP
         [str(part) for part in argv],
         stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text_mode,
+        encoding=encoding if text_mode else None,
+        errors=errors if text_mode else None,
         env=env, cwd=cwd, **popen_kwargs)
     empty = "" if text_mode else b""
     try:
@@ -188,16 +206,23 @@ def run_required(argv, timeout, *, label=None, **kwargs) -> subprocess.Completed
 
 
 # ---------------------------------------------------------------------------
-# The tree-wide contract
+# The whole-tree contract: every call is bounded
 # ---------------------------------------------------------------------------
 
 TESTS_DIR = pathlib.Path(__file__).resolve().parent
 
 #: Every module matching this glob is scanned.  It is a glob over the tree, not
 #: a list of modules: a new test module is covered the moment it lands.
+#: ``tests/test_c100_subprocess_tree_bound.py`` scans the same glob for the
+#: stronger question -- whether a *timed* call's child can spawn -- and imports
+#: this constant so the two contracts cannot drift apart.
 TEST_MODULES_GLOB = "test_*.py"
 
-_UNBOUNDED_METHODS = ("run", "call", "check_call", "check_output")
+#: The ``subprocess`` entry points that take a ``timeout=``.  One definition,
+#: because both contracts scan the same calls: this module for the presence of
+#: a bound, ``tests/test_c100_subprocess_tree_bound.py`` for whether that bound
+#: reaches the child's tree.
+SUBPROCESS_METHODS = ("run", "call", "check_call", "check_output")
 
 
 def unbounded_subprocess_sites(path: pathlib.Path):
@@ -235,7 +260,7 @@ def unbounded_subprocess_sites(path: pathlib.Path):
             name = aliases[func.id]
         if not name or not name.startswith("subprocess."):
             continue
-        if name.rsplit(".", 1)[1] not in _UNBOUNDED_METHODS:
+        if name.rsplit(".", 1)[1] not in SUBPROCESS_METHODS:
             continue
         if any(keyword.arg == "timeout" for keyword in node.keywords):
             continue
@@ -348,7 +373,6 @@ MEASUREMENTS = (
     Measurement("test_approved_art_zip.py", "CHILD_TIMEOUT_SECONDS", 1, 0.63, 0.81, 30),
     Measurement("test_approved_icon_optics.py", "CHILD_TIMEOUT_SECONDS", 2, 1.08, 1.87, 30),
     Measurement("test_authority_manifest.py", "CHILD_TIMEOUT_SECONDS", 1, 0.69, 0.72, 30),
-    Measurement("test_c100_acceptance_run_script.py", "CHILD_TIMEOUT_SECONDS", 1, 0.18, 0.27, 30),
     Measurement("test_c100_badge_context_property.py", "CHILD_TIMEOUT_SECONDS", 2, 0.22, 0.50, 30),
     Measurement("test_c100_build_lock.py", "CHILD_TIMEOUT_SECONDS", 2, 0.12, 0.13, 30),
     Measurement("test_c100_dock_badge_painting.py", "CHILD_TIMEOUT_SECONDS", 3, 0.71, 0.84, 30),
@@ -374,9 +398,12 @@ MEASUREMENTS = (
     Measurement("test_shell_scaffold.py", "CHILD_TIMEOUT_SECONDS", 2, 0.75, 0.89, 30),
 )
 
-#: The 42 sites this change bounded, at the tip it was written: 56 unbounded
-#: sites in 31 modules, 14 fixed in #1124's five modules, 42 left here.
-CONVERTED_SITES = 42
+#: The 41 sites this change bounded, at the tip it was written: 56 unbounded
+#: sites in 31 modules, 14 fixed in #1124's five modules, 42 left here.  The
+#: 42nd was ``test_c100_acceptance_run_script.py``'s harness call; #1133
+#: replaced its clock bound with a silence guard (the harness prints as it
+#: goes), so that module declares no bound and has no row here.
+CONVERTED_SITES = 41
 
 #: Multiple of the median child every bound must leave.
 BOUND_MULTIPLE_OF_MEDIAN = 6
@@ -497,7 +524,7 @@ class BoundedRunTests(unittest.TestCase):
 
 
 class TreeWideContractTests(unittest.TestCase):
-    """The contract over every ``tests/test_*.py``, not five named modules."""
+    """Every ``tests/test_*.py``, not five named modules: is each call bounded?"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

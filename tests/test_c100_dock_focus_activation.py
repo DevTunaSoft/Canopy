@@ -5,25 +5,34 @@ resolved the intent FOCUS and then dropped it, because Classic had no focus
 backend. The common desktop gesture -- click the app you already have open and
 have it come forward -- did nothing.
 
+This branch contributed the actuation. It is now carried by the merged surface
+#1114 landed: the FOCUS intent goes through ``reportDockFocus()``, which either
+logs ``focused`` and sends one ``_NET_ACTIVE_WINDOW`` request, or names its
+refusal on ``DockDisclosure`` -- the ONE card every dock tile answers on. There
+is no launcher footer in any dock bridge and no second refusal surface.
+
 What this module proves, and what it does not
 ---------------------------------------------
 PROVEN (source contracts over the exact bytes the Qt build compiles):
 
 * one intent gate still decides FOCUS / LAUNCH / REJECT / IGNORE, unchanged;
+* liveness is tested first and absolutely: a running tile is raised by every
+  application bridge, never launched a second time, and a stopped tile never
+  reaches the raise path;
 * a FOCUS click asks the window system to raise the one live window id the
   trusted snapshot publishes for that app;
 * an uninstalled app, an untrusted snapshot and a hostile id never reach the
   raiser at all;
-* a request that cannot be sent is reported, and the pre-existing disclosure
-  sentence is still shown;
+* a request that cannot be sent is a named refusal on the dock card, and the
+  pre-existing disclosure sentence is still shown;
 * the compiled self-test fixture carries a recording raiser that exercises all
   of the above without a display.
 
 NOT PROVEN, and deliberately not claimed:
 
 * NOT_RUN: no Qt build and no X11/Wayland display exist on the machine that
-  ran these tests, so `raise()`/`requestActivate()` were never executed and no
-  window was observed coming forward. `_NET_ACTIVE_WINDOW` read-back is
+  ran these tests, so ``raise()``/``requestActivate()`` were never executed and
+  no window was observed coming forward. ``_NET_ACTIVE_WINDOW`` read-back is
   described in the source comment as the verification a host adapter still
   owes; it is not asserted here.
 * SYNTHETIC: every assertion below reads source text. Nothing here measures
@@ -41,12 +50,25 @@ STATE_H = CLASSIC / "WindowActivationState.h"
 STATE_CPP = CLASSIC / "WindowActivationState.cpp"
 LAUNCHER = CLASSIC / "SystemAppLauncher.cpp"
 
-BRIDGES = (
+# The bridges whose intent comes from WindowActivationState and can answer
+# FOCUS. Files, Browser and Mail keep their own adapter; Music shares the
+# intent gate.
+FOCUS_BRIDGES = (
     "FilesDockLaunchBridge",
     "BrowserDockLaunchBridge",
     "MailDockLaunchBridge",
     "IntentDockBridge",
 )
+
+# The application adapters #1114 landed without an intent gate. Liveness still
+# has to be tested first here, so a running Calendar/Photos/Terminal is raised
+# instead of started twice.
+LIVENESS_BRIDGES = (
+    "RemainingDockLaunchBridge",
+    "TerminalDockLaunchBridge",
+)
+
+ALL_APP_BRIDGES = FOCUS_BRIDGES + LIVENESS_BRIDGES
 
 
 def _block(text: str, start: int) -> str:
@@ -95,8 +117,9 @@ class DockFocusActuationTests(unittest.TestCase):
         cls.state_cpp = STATE_CPP.read_text(encoding="utf-8")
         cls.launcher = LAUNCHER.read_text(encoding="utf-8")
         cls.raiser = class_body(cls.cpp, "X11ForeignWindowRaiser")
+        cls.base_raiser = class_body(cls.cpp, "ForeignWindowRaiser")
         cls.report = function_body(
-            cls.cpp, "static void reportDockIntent(WindowActivationState &state,")
+            cls.cpp, "static bool reportDockFocus(WindowActivationState &state,")
         cls.fixture = _block(cls.cpp, cls.cpp.index("if (activationFixture)"))
 
     # -- the mechanism -----------------------------------------------------
@@ -117,9 +140,13 @@ class DockFocusActuationTests(unittest.TestCase):
         # Wayland has no client-addressable foreign surface; refusing is the
         # honest answer rather than a silent no-op.
         self.assertIn("org.freedesktop.portal.Activation", self.raiser)
+        # The gate is a capability the caller can ask about, so the refusal is
+        # named "unsupported" instead of being reported as a failed raise.
+        self.assertIn("bool supported() const override", self.raiser)
+        self.assertIn("bool supported() const", self.base_raiser)
 
     def test_raise_never_invents_a_window_id(self):
-        gate = self.raiser.index("if (windowId < 1)")
+        gate = self.raiser.index("if (windowId < 1")
         call = self.raiser.index("QWindow::fromWinId")
         self.assertLess(gate, call)
 
@@ -130,7 +157,7 @@ class DockFocusActuationTests(unittest.TestCase):
         self.assertIn("return false;  // no display", self.raiser)
 
     def test_success_is_logged_as_requested_never_observed(self):
-        self.assertIn('"CANOPY_DOCK_FOCUS_RAISE_REQUESTED"', self.report)
+        self.assertIn('"CANOPY_DOCK_FOCUS_RAISE_REQUESTED', self.report)
         for overclaim in ("focus granted", "window raised:", "FOCUS_CONFIRMED"):
             with self.subTest(overclaim=overclaim):
                 self.assertNotIn(overclaim, self.cpp)
@@ -138,11 +165,28 @@ class DockFocusActuationTests(unittest.TestCase):
     # -- the four #1084 decisions -----------------------------------------
 
     def test_focus_click_calls_the_raiser_for_the_running_app(self):
-        focus = self.report.index('if (intent == QStringLiteral("FOCUS"))')
+        focus = self.report.index('if (intent != QStringLiteral("FOCUS"))')
+        backend = self.report.index("raiser->supported()")
         lookup = self.report.index("state.liveWindowFor(name)")
         raise_call = self.report.index("raiser->requestRaise(windowId)")
-        self.assertLess(focus, lookup)
+        self.assertLess(focus, backend)
+        self.assertLess(backend, lookup)
         self.assertLess(lookup, raise_call)
+
+    def test_focused_is_logged_only_after_an_accepted_raise(self):
+        raise_call = self.report.index("raiser->requestRaise(windowId)")
+        focused = self.report.index('logDockActivated(name, QStringLiteral("focused"))')
+        self.assertLess(raise_call, focused)
+        # The raise path never produces the launch token; the two are exclusive.
+        self.assertNotIn('QStringLiteral("launched")', self.report)
+
+    def test_the_order_of_the_gates_is_the_documented_one(self):
+        # backend -> address -> request result. A missing address must not be
+        # reported as a failed request, and neither as a launch.
+        self.assertLess(self.report.index("refused:unsupported"),
+                        self.report.index("refused:no_window"))
+        self.assertLess(self.report.index("refused:no_window"),
+                        self.report.index("refused:raise_failed"))
 
     def test_no_raise_for_an_uninstalled_app(self):
         # FOCUS is reachable only when the app is running; an uninstalled app
@@ -163,12 +207,11 @@ class DockFocusActuationTests(unittest.TestCase):
             "QString WindowActivationState::resolveActivation(")
         self.assertIn("if (!m_trusted || !isApprovedDockName(appId)", resolve)
         self.assertIn('return QStringLiteral("REJECT");', resolve)
-        # And the bridge raises only inside the FOCUS branch.
-        focus = self.report.index('if (intent == QStringLiteral("FOCUS"))')
+        # And the raise lives behind the FOCUS check inside reportDockFocus:
+        # no caller can reach requestRaise with another intent.
+        focus = self.report.index('if (intent != QStringLiteral("FOCUS"))')
         raise_call = self.report.index("requestRaise")
-        reject_tail = self.report.index("showActivationStatus(status, activationRefusal(")
         self.assertLess(focus, raise_call)
-        self.assertLess(raise_call, reject_tail)
 
     def test_intent_table_is_unchanged(self):
         resolve = method_body(
@@ -177,22 +220,52 @@ class DockFocusActuationTests(unittest.TestCase):
         for intent in ("FOCUS", "LAUNCH", "REJECT", "IGNORE"):
             with self.subTest(intent=intent):
                 self.assertIn('QStringLiteral("%s")' % intent, resolve)
-        for bridge in BRIDGES:
+        for bridge in FOCUS_BRIDGES:
             with self.subTest(bridge=bridge):
                 body = class_body(self.cpp, bridge)
                 self.assertIn('name, QStringLiteral("Canopy"))', body)
 
     def test_every_focus_capable_tile_shares_the_same_tail(self):
+        for bridge in FOCUS_BRIDGES:
+            with self.subTest(bridge=bridge):
+                body = class_body(self.cpp, bridge)
+                self.assertIn(
+                    "reportDockFocus(m_state, m_raiser, m_disclosure, name, intent)",
+                    body)
         for tag in ("CANOPY_FILES_DOCK_INTENT_REFUSED",
                     "CANOPY_BROWSER_DOCK_INTENT_REFUSED",
                     "CANOPY_MAIL_DOCK_INTENT_REFUSED",
                     "CANOPY_INTENT_DOCK_REFUSED"):
             with self.subTest(tag=tag):
-                self.assertIn("reportDockIntent(m_state, m_raiser, m_status, name, intent,",
-                              self.cpp)
                 self.assertIn(tag, self.cpp)
-        self.assertEqual(self.cpp.count("reportDockIntent(m_state, m_raiser, m_status, name, intent,"),
-                         4)
+
+    # -- liveness before launch, absolutely --------------------------------
+
+    def test_a_running_app_is_never_launched_by_any_application_bridge(self):
+        for bridge in LIVENESS_BRIDGES:
+            with self.subTest(bridge=bridge):
+                body = class_body(self.cpp, bridge)
+                running = body.index("if (m_state.isRunning(name))")
+                focus = body.index("reportDockFocus(")
+                launch = body.index("m_launcher.launch(name)")
+                # The liveness block comes first, it returns, and the launch
+                # path is after it -- so a running tile can never reach it.
+                self.assertLess(running, focus)
+                self.assertLess(focus, launch)
+                self.assertIn("return;", body[running:launch])
+
+    def test_the_intent_gate_is_asked_before_any_launch(self):
+        for bridge in FOCUS_BRIDGES:
+            with self.subTest(bridge=bridge):
+                body = class_body(self.cpp, bridge)
+                self.assertLess(body.index("resolveActivation("),
+                                body.index("m_launcher.launch(name)"))
+
+    def test_a_stopped_app_can_never_reach_the_raise_path(self):
+        # reportDockFocus() returns before sending anything unless the intent
+        # is exactly FOCUS, and FOCUS is only produced from live evidence.
+        self.assertIn('if (intent != QStringLiteral("FOCUS"))\n        return false;',
+                      self.report)
 
     # -- disclosure --------------------------------------------------------
 
@@ -201,17 +274,29 @@ class DockFocusActuationTests(unittest.TestCase):
             self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
         self.assertIn("is running; focus is unavailable", refusal)
 
-    def test_unactuated_focus_still_discloses_and_never_goes_silent(self):
-        failure = self.report.index('"CANOPY_DOCK_FOCUS_RAISE_FAILED"')
-        disclosure = self.report.index(
-            "showActivationStatus(status, activationRefusal(state, name, intent));")
-        self.assertLess(failure, disclosure)
-        # Both the success path and every failure path return explicitly.
-        self.assertEqual(self.report.count("return;"), 2)
+    def test_unactuated_focus_still_discloses_on_the_one_card(self):
+        for cause in ("unsupported-backend", "no-live-window", "request-refused"):
+            with self.subTest(cause=cause):
+                self.assertIn('QStringLiteral("%s")' % cause, self.report)
+        # Each failure branch shows the same pre-existing sentence and returns.
+        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
+                      self.report)
+        self.assertEqual(self.report.count("return true;"), 4)
 
-    def test_failure_reason_names_the_cause(self):
-        self.assertIn('QStringLiteral("no-live-window")', self.report)
-        self.assertIn('QStringLiteral("request-refused")', self.report)
+    def test_a_sent_request_opens_no_card(self):
+        # The one branch that does not disclose is the accepted raise.
+        sent = self.report.index("CANOPY_DOCK_FOCUS_RAISE_REQUESTED")
+        self.assertNotIn("disclosure->show(", self.report[sent:])
+
+    def test_no_dock_bridge_uses_the_launcher_footer(self):
+        for bridge in ALL_APP_BRIDGES:
+            with self.subTest(bridge=bridge):
+                body = class_body(self.cpp, bridge)
+                self.assertNotIn('setProperty("selectionMessage"', body)
+                self.assertNotIn('"openLauncher"', body)
+                self.assertIn("m_disclosure->show(", body)
+        # Exactly one selectionMessage write is left: the launcher's own.
+        self.assertEqual(self.cpp.count('setProperty("selectionMessage"'), 1)
 
     # -- addressing --------------------------------------------------------
 
@@ -278,6 +363,14 @@ class DockFocusActuationTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, fixture)
 
+    def test_compiled_fixture_proves_an_unsupported_backend_refuses(self):
+        fixture = self.fixture
+        for marker in ("recording.available = false;",
+                       "recording.calls != callsBeforeUnsupported",
+                       "SELF_TEST_PASS: unsupported backend refuses by name"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, fixture)
+
     def test_compiled_fixture_reports_an_activation_failure(self):
         fixture = self.fixture
         for marker in ("recording.succeed = false;",
@@ -290,10 +383,12 @@ class DockFocusActuationTests(unittest.TestCase):
         fixture = self.fixture
         self.assertIn("SELF_TEST_PASS: no live window keeps the focus disclosure",
                       fixture)
-        # A successful raise must NOT open the footer (the window moving
-        # forward is the feedback).
-        self.assertIn('DOCK_FOCUS_FIXTURE_FAIL: successful raise disclosed',
+        # A successful raise must NOT open the card (the window moving forward
+        # is the feedback), and the card is read through DockDisclosure.
+        self.assertIn("DOCK_FOCUS_FIXTURE_FAIL: successful raise disclosed",
                       fixture)
+        self.assertIn("dockDisclosure.isOpen()", fixture)
+        self.assertNotIn('status->property("text")', fixture)
 
     def test_old_focus_disclosure_assertion_is_preserved(self):
         # The pre-existing fixture case (running, active, no registry) still

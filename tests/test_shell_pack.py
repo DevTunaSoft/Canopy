@@ -4,16 +4,26 @@ No runtime loader, trusted package installer or live switching is claimed.
 """
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 from tools.check_shell_pack import PackValidationError, validate_pack
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 STARTER = ROOT / "examples" / "shell-pack-starter"
 CHECKER = ROOT / "tools" / "check_shell_pack.py"
+
+# Measured max for one checker run at this tip: 1.68 s (3 runs, loaded host,
+# 2026-12-04).  60 s is a ~35x margin: a cold interpreter on a loaded host
+# still fits, and a checker that never exits fails by name instead of hanging
+# the module.
+CHECKER_TIMEOUT_SECONDS = 60
 
 
 class ShellPackContractTests(unittest.TestCase):
@@ -132,15 +142,17 @@ class ShellPackContractTests(unittest.TestCase):
         self.reject("capabilities", [], "capabilities")
 
     def test_cli_accepts_starter_and_rejects_missing_pack(self):
-        good = subprocess.run(
+        good = run_required(
             [sys.executable, str(CHECKER), str(STARTER)],
-            capture_output=True, text=True, check=False,
+            CHECKER_TIMEOUT_SECONDS,
+            label="check_shell_pack.py accepts the starter pack",
         )
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn("SHELL_PACK_MANIFEST_PASS", good.stdout)
-        bad = subprocess.run(
+        bad = run_required(
             [sys.executable, str(CHECKER), str(self.root / "missing")],
-            capture_output=True, text=True, check=False,
+            CHECKER_TIMEOUT_SECONDS,
+            label="check_shell_pack.py rejects a missing pack",
         )
         self.assertEqual(bad.returncode, 1)
         self.assertIn("SHELL_PACK_FAIL", bad.stderr)

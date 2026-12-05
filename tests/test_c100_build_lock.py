@@ -20,9 +20,9 @@ import time
 import unittest
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.test_c100_subprocess_bounds import run_required
+    from tests.test_c100_subprocess_bounds import _kill_tree, run_bounded, run_required
 except ImportError:  # pragma: no cover - only the direct-script path
-    from test_c100_subprocess_bounds import run_required
+    from test_c100_subprocess_bounds import _kill_tree, run_bounded, run_required
 
 # Measured per site over three runs of this module at this tip (2026-12-04,
 # loaded host): the slowest child took 0.13 s, the median child
@@ -45,70 +45,11 @@ POLL = "0.2"
 # sleeper behind after a test.
 FAKE_PS = "#!/bin/sh\n# liveness probe that never answers\nexec sleep 15\n"
 
-# After a hard kill, how long the killed tree is given to drop the inherited
-# stdout/stderr handles before they are closed and abandoned. Bounded: a hung
-# test helper is a defect in the suite, not a slow test.
-REAP_TIMEOUT = 15.0
-
-
-def _kill_tree(proc: subprocess.Popen) -> None:
-    """Kill the process *and its descendants*.
-
-    `proc.kill()` on Windows terminates only the direct child. build_locked.sh
-    spawns ps/timeout/rm, so a wedged probe would survive and keep the test
-    pipes open. taskkill /T /F is the only reliable tree kill here.
-    """
-    if os.name == "nt":
-        killer = shutil.which("taskkill")
-        if killer:
-            try:
-                subprocess.run([killer, "/F", "/T", "/PID", str(proc.pid)],
-                               stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=30)
-            except (OSError, subprocess.SubprocessError):
-                pass
-    try:
-        proc.kill()
-    except OSError:
-        pass
-
-
-def run_bounded(argv: list[str], timeout: float, env=None) -> subprocess.CompletedProcess:
-    """subprocess.run, but a wedged child can never hang the suite.
-
-    subprocess.run(timeout=...) is not a bound on Windows: it raises after the
-    timeout, then reaps with an unbounded communicate() that waits for every
-    inherited pipe handle to close. A script whose `ps` child is stuck keeps
-    those handles, so the *test process* blocks forever inside the timeout
-    handler. This helper kills the whole tree first, reaps with a second hard
-    bound, then abandons the pipes. It always returns; a child that had to be
-    killed comes back with returncode -9 and a marker in stderr, so the test
-    that expected output fails loudly instead of hanging.
-    """
-    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, env=env)
-    try:
-        out, err = proc.communicate(timeout=timeout)
-        return subprocess.CompletedProcess(argv, proc.returncode, out, err)
-    except subprocess.TimeoutExpired:
-        pass
-    _kill_tree(proc)
-    try:
-        out, err = proc.communicate(timeout=REAP_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        out, err = "", ""
-        for pipe in (proc.stdout, proc.stderr):
-            if pipe is not None:
-                try:
-                    pipe.close()
-                except OSError:
-                    pass
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-    marker = "\n<run_bounded: killed after %.0fs; the child did not terminate>\n" % timeout
-    return subprocess.CompletedProcess(argv, -9, out or "", (err or "") + marker)
+# Tree kill and reaping are the shared harness's job: tests/test_c100_
+# subprocess_bounds.py owns `_kill_tree` and `run_bounded` (the tree-wide
+# contract in that module scans every tests/test_*.py for a bare
+# subprocess.run, and it is the one bound that survives a wedged grandchild).
+# This module only keeps the fake `ps` that wedges on purpose.
 
 
 def _bash_ok() -> bool:
@@ -705,7 +646,8 @@ class BuildLockTests(unittest.TestCase):
         elapsed = time.time() - started
         self.assertEqual(result.returncode, -9,
                          "without a probe ceiling the script must not terminate")
-        self.assertIn("run_bounded: killed", result.stderr)
+        self.assertIn("<run_bounded:", result.stderr)
+        self.assertIn("killed after", result.stderr)
         self.assertGreaterEqual(elapsed, 7.0)
 
     def test_run_bounded_kills_a_wedged_child(self) -> None:
@@ -714,7 +656,8 @@ class BuildLockTests(unittest.TestCase):
         result = run_bounded([BASH, "-c", "exec sleep 300"], timeout=2)
         self.assertLess(time.time() - started, 40.0, "run_bounded did not return")
         self.assertEqual(result.returncode, -9)
-        self.assertIn("run_bounded: killed", result.stderr)
+        self.assertIn("<run_bounded:", result.stderr)
+        self.assertIn("killed after 2s", result.stderr)
 
     def test_probe_timeout_flag_is_validated(self) -> None:
         self.assertEqual(self.run_script("--probe-timeout", "soon").returncode, 2)

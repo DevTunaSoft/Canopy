@@ -222,6 +222,43 @@ Any value here, or `PIN_TIP_COMMIT`, moves only after the owner decides and the 
 
 ## Tools
 
+The refresh flow is three commands, in this order:
+
+```sh
+python tools/qa/pin_refresh.py check
+python tools/qa/pin_refresh.py explain prototype/classic/QuickControlsOverlay.qml
+python tools/qa/pin_refresh.py refresh --reason "what moved and why it is acceptable"
+python tools/qa/pin_refresh.py check          # expect 0
+```
+
+`check` names every stale pin with its recorded and computed digest and exits 1
+(2 when the audit cannot complete). It calls `pin_audit.audit()`, the same
+function `.github/workflows/pins.yml` runs, so it cannot disagree with CI about
+what is stale. `explain <file>` says which pin covers a file, which modules read
+that table, and what a change to the file means for each reader; it exits 1 when
+no pin covers the file.
+
+`refresh --reason "<sentence>"` moves exactly the stale entries of the three
+plain sha256 tables (`MERGED_SHA256`, `BASE_VISUAL_PROJECTION_SHA256`,
+`RENDERED_VISUAL_SHA256`), prints the pin-table diff and a suggested commit
+message, then re-reads the tables it wrote. It refuses an empty or
+whitespace-only reason, an unknown table, a pin whose file is missing, a
+recorded value that moved since `check`, an edit larger than the file it
+describes, and - this is the rule, enforced - a pinned source file that is
+dirty in the worktree. **A pin moves in its own commit**: commit the change
+first, then refresh, then commit only the pin table the tool touched. The tool
+refuses because the two commits are the record of what moved; squashing them
+destroys the only evidence a reviewer can check. It also never touches a
+matching pin, so a second `refresh` is a no-op.
+
+`refresh` and `explain` do not decide whether a change was approved. They make
+the recorded value equal the bytes on disk and cannot tell a changed file from a
+mistyped pin. The reviewer still needs the diff of the pinned file, a rendering
+or projection diff for a visual change, and the owner's recorded decision for
+approved art.
+
+The read-only audit stays available for a whole-tree view:
+
 ```
 python tools/qa/pin_audit.py report
 python tools/qa/pin_audit.py check
@@ -232,7 +269,7 @@ copy-paste replacement; it exits 0 even when stale. `check` exits 1 on stale
 and 2 when the audit cannot complete, so it is the CI form. On `07943b25` it
 reports 48 pins in 6 kinds, all MATCH; the sixth kind is the approved-art manifest.
 
-```
+```sh
 python -m unittest tests.test_c100_pin_kind_contract
 ```
 
@@ -248,7 +285,9 @@ PIN_KIND_CONTRACT_FAILURE
   reason: this table pins sha256(visual_projection(text)); a raw-bytes hash or a different projection is the wrong kind here
 ```
 
-If either tool path is absent on your checkout, it has not reached your branch; run the owning test modules instead of hand-computing.
+If `tools/qa/pin_refresh.py` or `tools/qa/pin_audit.py` is absent on your
+checkout, it has not reached your branch; run the owning test modules instead
+of hand-computing.
 
 ## Worked example
 

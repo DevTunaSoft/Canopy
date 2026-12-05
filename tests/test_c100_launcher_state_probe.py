@@ -46,10 +46,9 @@ def complete_facts(**overrides):
         "overlay_id": "launcher",
         "overlay_rank": 2,
         "stack_owner": "launcher",
-        "stack_priority": 2,
+        "stack_topmost": "launcher",
         "stack_handler": True,
         "stack_meta_open": True,
-        "stack_meta_priority": 2,
         "toggle_opened": True,
         "toggle_effective_visible": True,
         "toggle_stack_open": True,
@@ -76,10 +75,9 @@ def bare_facts(**overrides):
         "overlay_id": "launcher",
         "overlay_rank": 2,
         "stack_owner": "",
-        "stack_priority": 99,
+        "stack_topmost": "",
         "stack_handler": False,
         "stack_meta_open": False,
-        "stack_meta_priority": -1,
     }
     facts.update(overrides)
     return facts
@@ -162,8 +160,7 @@ class LauncherEntryPointTests(unittest.TestCase):
     def test_open_event_is_recorded_on_the_shared_stack(self):
         body = probe.function_body(self.source,
                                     "function claimOverlayFocus()")
-        self.assertIn("stack.meta[overlayId] = { priority: escapePrecedence, "
-                      "open: true }", body)
+        self.assertIn("stack.meta[overlayId] = { open: true }", body)
         self.assertIn("stack.owner = overlayId", body)
         self.assertIn("stack.handlers[overlayId] = function()", body)
         self.assertIn("opened = true", body)
@@ -220,14 +217,13 @@ class LauncherVerdictTests(unittest.TestCase):
         self.assertEqual(verdict.state, probe.REJECTED_STATE)
         self.assertIn("open-event-missing", verdict.reasons)
         self.assertIn("open-event-owner-mismatch", verdict.reasons)
-        self.assertIn("open-event-rank-mismatch", verdict.reasons)
+        self.assertIn("open-event-topmost-mismatch", verdict.reasons)
         self.assertIn("open-event-handler-missing", verdict.reasons)
 
     def test_classifier_refuses_the_stack_event_without_effective_visibility(self):
         verdict = probe.classify(bare_facts(
-            opened_after=True, stack_owner="launcher", stack_priority=2,
-            stack_handler=True, stack_meta_open=True,
-            stack_meta_priority=2))
+            opened_after=True, stack_owner="launcher", stack_topmost="launcher",
+            stack_handler=True, stack_meta_open=True))
         self.assertEqual(verdict.state, probe.REJECTED_STATE)
         self.assertIn("opened-but-not-effectively-visible", verdict.reasons)
         self.assertIn("grid-surface-not-effectively-visible",
@@ -243,16 +239,18 @@ class LauncherVerdictTests(unittest.TestCase):
         self.assertEqual(verdict.state, probe.REJECTED_STATE)
         self.assertIn("overlay-not-attached", verdict.reasons)
 
-    def test_classifier_refuses_a_foreign_name_or_rank(self):
+    def test_classifier_refuses_a_foreign_name_or_a_second_top(self):
         foreign_name = probe.classify(complete_facts(
-            stack_owner="quick_controls", stack_priority=3))
+            stack_owner="quick_controls", stack_topmost="quick_controls"))
         self.assertEqual(foreign_name.state, probe.REJECTED_STATE)
         self.assertIn("open-event-owner-mismatch", foreign_name.reasons)
 
-        foreign_rank = probe.classify(complete_facts(
-            stack_meta_priority=3, stack_priority=3))
-        self.assertEqual(foreign_rank.state, probe.REJECTED_STATE)
-        self.assertIn("open-event-rank-mismatch", foreign_rank.reasons)
+        # #1067: the stack must not answer "who is on top" with anything but
+        # the owner. A second answer is the defect this gate now catches.
+        second_top = probe.classify(complete_facts(
+            stack_owner="launcher", stack_topmost="settings"))
+        self.assertEqual(second_top.state, probe.REJECTED_STATE)
+        self.assertIn("open-event-topmost-mismatch", second_top.reasons)
 
     def test_open_verdict_never_reads_the_three_demoted_signals(self):
         demoted = {"surface_raw_visible_after", "catalog_count",
@@ -324,10 +322,11 @@ class LauncherProbeCompiledTests(unittest.TestCase):
         self.assertEqual(facts["overlay_id"], "launcher")
         self.assertEqual(facts["overlay_rank"], 2)
         self.assertEqual(facts["stack_owner"], "launcher")
-        self.assertEqual(facts["stack_priority"], 2)
+        # #1067's invariant, measured on a running Qt scene: the stack's own
+        # answer to "who is on top" is the owner, not a rank scan.
+        self.assertEqual(facts["stack_topmost"], "launcher")
         self.assertIs(facts["stack_handler"], True)
         self.assertIs(facts["stack_meta_open"], True)
-        self.assertEqual(facts["stack_meta_priority"], 2)
         # The shortcut path (toggleLauncher) opens the same state.
         self.assertIs(facts["toggle_opened"], True)
         self.assertIs(facts["toggle_effective_visible"], True)

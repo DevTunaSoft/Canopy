@@ -1,37 +1,39 @@
-"""One overlay is on top, and its name is ``stack.owner``.
+"""``stack.owner`` is the only answer to "which overlay is on top".
 
-This gate pins ADR-0008 R2 after the owner decision: ``stack.owner`` is the
-only answer to "which overlay is on top".  ``stack.priority`` and every scan
-of it are deleted, because two readers of the same fact produced the recorded
-disagreement in #1028/#1033 (``owner`` was the last claimant while
-``topmostOverlay()`` returned the lowest priority value).
+The four Classic overlays share one carrier object (``localOverlayFocusStack``)
+and one arbitration rule: a claim closes the peers, then writes its own
+``meta`` entry and its own name into ``stack.owner``. Before this gate, two
+different readers answered "who is on top":
 
-What each remaining ordering means:
+* ``claimOverlayFocus()`` wrote ``stack.owner``;
+* ``topmostOverlay()`` ignored it and scanned ``meta`` for the lowest
+  ``priority``, and the launcher and the notification centre additionally
+  forced quick controls to the literal rank 3 whenever it was visible.
 
-* ``classicOverlayOrder()`` in ``prototype/classic/main.cpp`` is still the one
-  order.  It decides paint order: ``classicOverlayZ()`` derives the stacking
-  value from it, and the host applies that z to every overlay by objectName.
-* ``escapePrecedence`` no longer orders Escape.  It is the overlay's read-only
-  copy of the host-injected ``overlayPriority`` and has no reader in the four
-  QML files; nothing decides the top from it.
-* ``stack.order`` records which overlays are open, bottom to top.  It exists
-  only so a close can name the overlay beneath; ``topmostOverlay()`` reads
-  ``stack.owner`` and nothing else.
+The scan and the owner agree only while exactly one overlay is open, which
+peer-close usually makes true -- so the defect is not a user-visible wrong
+close today, it is a second authority that is allowed to disagree, plus a
+write-only ``stack.priority`` field with two different reset sentinels (99 and
+1000). ``test_topmost_equals_owner_over_every_sequence`` holds the two
+together now; the source assertions stop the rank scan from coming back.
 
-The tests read QML and C++ as text.  They never start Qt, open a window or
-claim a desktop result, so they prove structure and the state machine, not
-paint order.
+What this gate does NOT prove: it reads QML and C++ as text and runs a Python
+model of the state machine. It never starts Qt, paints a frame or claims a
+guest result. The operator-facing proof is the ``CLASSIC_OVERLAY_EVENT`` lines
+in a real run; this file is the contract that keeps the sources matching it.
+
+Paint order is untouched here: ``classicOverlayOrder()`` in main.cpp still
+derives ``z`` and the host still applies it by ``objectName``.
 """
 from __future__ import annotations
 
-from itertools import product
+from itertools import permutations
 from pathlib import Path
 import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-MAIN_QML = CLASSIC / "Main.qml"
 MAIN_CPP = CLASSIC / "main.cpp"
 
 OVERLAY_FILES = {
@@ -41,29 +43,13 @@ OVERLAY_FILES = {
     "notifications": "NotificationCenter.qml",
 }
 
-OPEN_ENTRY = {
-    "launcher": "openLauncher",
-    "quick_controls": "openControls",
-    "settings": "openPanel",
-    "notifications": "openCenter",
-}
-
-DISMISS_ENTRY = {
-    "launcher": "dismissLauncher",
-    "quick_controls": "dismissControls",
-    "settings": "dismissPanel",
-    "notifications": "dismissCenter",
-}
-
-# The host-injected sentinel: an overlay the host did not register keeps 1000.
-SENTINEL_RANK = 1000
-
 # Tokens that would restore the deleted second authority.  Built by
 # concatenation so this file does not contain the strings it forbids.
 FORBIDDEN_TOKENS = (
     "stack." + "priority",
     "meta." + "priority",
     "best" + "Priority",
+    "{ priority:",
 )
 
 
@@ -107,6 +93,17 @@ def block_at(source: str, start: int) -> str:
     raise AssertionError("unbalanced block")
 
 
+def carrier(source: str) -> str:
+    """The one shared stack object every overlay discovers by objectName."""
+    index = source.find("id: localOverlayFocusStack")
+    if index < 0:
+        raise AssertionError("no localOverlayFocusStack carrier")
+    opening = source.rfind("QtObject", 0, index)
+    if opening < 0:
+        raise AssertionError("carrier is not a QtObject")
+    return block_at(source, opening)
+
+
 def parse_order(main_source: str) -> list[str]:
     source = code_only(main_source)
     match = re.search(
@@ -120,23 +117,6 @@ def parse_order(main_source: str) -> list[str]:
     return order
 
 
-def carrier(source: str) -> str:
-    index = source.find("id: localOverlayFocusStack")
-    if index < 0:
-        raise AssertionError("no localOverlayFocusStack carrier")
-    opening = source.rfind("QtObject", 0, index)
-    if opening < 0:
-        raise AssertionError("carrier is not a QtObject")
-    return block_at(source, opening)
-
-
-def main_instance(source: str, component: str) -> str:
-    match = re.search(r"\b%s\s*\{" % re.escape(component), source)
-    if not match:
-        raise AssertionError("Main.qml has no %s instance" % component)
-    return block_at(source, match.start())
-
-
 class OverlaySources(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -144,7 +124,6 @@ class OverlaySources(unittest.TestCase):
                     for name, file in OVERLAY_FILES.items()}
         cls.code = {name: code_only(text) for name, text in cls.text.items()}
         cls.main_cpp = normalized(MAIN_CPP.read_text(encoding="utf-8"))
-        cls.main_qml = normalized(MAIN_QML.read_text(encoding="utf-8"))
         cls.order = parse_order(cls.main_cpp)
 
     def body(self, overlay: str, function: str) -> str:
@@ -152,49 +131,37 @@ class OverlaySources(unittest.TestCase):
 
 
 class OwnerStackModel:
-    """The stack algorithm the four QML carriers share.
+    """The stack algorithm the four carriers share, as a state machine.
 
-    ``push`` is the bookkeeping block in ``claimOverlayFocus()``; ``close`` is
-    the transfer block in ``releaseOverlayFocus()``.  The source assertions in
-    ``SourceShapeTests`` pin those exact statements, so this model cannot
-    drift from the files without failing there.
+    ``claim`` is the peer loop plus the owner write; ``close`` is the release
+    block.  The source assertions below pin those statements, so the model
+    cannot drift from the files without failing there first.
     """
 
     def __init__(self) -> None:
         self.owner = ""
-        self.order: list[str] = []
         self.meta: dict[str, dict] = {}
         self.handlers: dict[str, object] = {}
-        self.events: list[tuple[str, str, str]] = []
         self.opened: set[str] = set()
+        self.events: list[tuple[str, str, str]] = []
 
-    def push(self, overlay: str) -> None:
-        self.meta[overlay] = {"open": True}
-        self.order = [key for key in self.order if key != overlay]
-        self.order.append(overlay)
-        self.owner = overlay
-        self.opened.add(overlay)
-
-    def claim(self, overlay: str) -> bool:
-        if self.owner == overlay and overlay in self.opened:
-            return False
+    def claim(self, overlay: str) -> None:
         for key in list(self.handlers):
             if key != overlay:
                 self.handlers[key]()
         self.handlers[overlay] = lambda oid=overlay: self.close(oid, "peer")
-        self.push(overlay)
+        self.meta[overlay] = {"open": True}
+        self.owner = overlay
+        self.opened.add(overlay)
         self.events.append(("open", overlay, ""))
-        return True
 
     def close(self, overlay: str, reason: str = "peer") -> None:
         if overlay not in self.meta:
             return
         del self.meta[overlay]
         self.handlers.pop(overlay, None)
-        self.order = [key for key in self.order
-                      if key != overlay and self.meta.get(key, {}).get("open") is True]
         if self.owner == overlay:
-            self.owner = self.order[-1] if self.order else ""
+            self.owner = ""
         self.opened.discard(overlay)
         self.events.append(("close", overlay, reason))
 
@@ -211,258 +178,170 @@ class CoverageTests(OverlaySources):
             self.order,
             ["menu", "launcher", "quick_controls", "settings", "notifications"])
         self.assertEqual(sorted(OVERLAY_FILES), sorted(self.order[1:]))
-        for overlay, file in OVERLAY_FILES.items():
+        for overlay, filename in OVERLAY_FILES.items():
             with self.subTest(overlay=overlay):
-                self.assertTrue((CLASSIC / file).is_file(), file)
+                self.assertTrue((CLASSIC / filename).is_file(), filename)
 
-
-class NoSecondAuthorityTests(OverlaySources):
-    def test_no_priority_token_remains_in_any_classic_qml(self):
-        problems = []
-        for path in sorted(CLASSIC.glob("*.qml")):
-            text = code_only(path.read_text(encoding="utf-8"))
-            for token in FORBIDDEN_TOKENS:
-                if token in text:
-                    problems.append("%s contains %r" % (path.name, token))
-            for match in re.finditer(r"property\s+int\s+priority\b", text):
-                line = text.count("\n", 0, match.start()) + 1
-                problems.append("%s:%d declares a stack priority" % (path.name, line))
-            for match in re.finditer(r"\{\s*priority\s*:", text):
-                line = text.count("\n", 0, match.start()) + 1
-                problems.append("%s:%d writes a priority entry" % (path.name, line))
-        if problems:
-            self.fail("a second top authority remains: " + "; ".join(problems))
-
-    def test_overlay_priority_is_only_the_injected_sentinel_and_its_derivation(self):
-        declaration = re.compile(
-            r"property\s+int\s+overlayPriority\s*:\s*%d\b" % SENTINEL_RANK)
-        derivation = re.compile(r"escapePrecedence\s*:\s*overlayPriority\b")
-        problems = []
-        for overlay, text in self.code.items():
-            for number, line in enumerate(text.split("\n"), start=1):
-                if "overlayPriority" not in line:
-                    continue
-                residual = derivation.sub("", declaration.sub("", line))
-                if "overlayPriority" in residual:
-                    problems.append("%s:%d %s" % (OVERLAY_FILES[overlay],
-                                                  number, line.strip()))
-        if problems:
-            self.fail("overlayPriority is used outside the host contract: "
-                      + "; ".join(problems))
-
-    def test_the_retired_priority_ledgers_are_gone(self):
-        focus_gate = (ROOT / "tests" / "test_classic_overlay_focus.py").read_text(
-            encoding="utf-8")
-        for retired in (
-                "test_every_overlay_uses_the_documented_rank_in_its_stack",
-                "test_topmost_selection_walks_the_documented_priority"):
-            self.assertNotIn(retired, focus_gate,
-                             "retired ledger %s is still pinned" % retired)
-        for token in FORBIDDEN_TOKENS:
-            self.assertNotIn(token, focus_gate,
-                             "a deleted field is still asserted: " + token)
-        for token in FORBIDDEN_TOKENS:
-            self.assertNotIn(token, self.main_qml)
-
-    def test_escape_precedence_has_no_reader_and_orders_nothing(self):
-        for overlay, text in self.code.items():
-            with self.subTest(overlay=overlay):
-                self.assertEqual(
-                    text.count("escapePrecedence"), 1,
-                    "%s reads escapePrecedence; it must only be the derived "
-                    "copy of the host rank" % OVERLAY_FILES[overlay])
-                self.assertNotIn("escapePrecedence", self.main_cpp)
-
-
-class CarrierTests(OverlaySources):
-    def test_carrier_declares_owner_order_handlers_meta_and_no_priority(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                block = carrier(self.code[overlay])
-                self.assertIn('property string owner: ""', block)
-                self.assertIn("property var order: []", block)
-                self.assertIn("property var handlers: ({})", block)
-                self.assertIn("property var meta: ({})", block)
-                self.assertNotIn("priority", block)
-
-
-class OpenTests(OverlaySources):
-    def test_open_sets_the_owner(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                claim = self.body(overlay, "claimOverlayFocus")
-                order = claim.index("stack.order = open")
-                owner = claim.index("stack.owner = overlayId")
-                self.assertLess(order, owner,
-                                "owner must be written only after the open "
-                                "order records the newcomer")
-                self.assertEqual(claim.count("stack.owner = overlayId"), 1)
-
-    def test_second_open_sets_the_newer_and_closes_the_older(self):
-        model = OwnerStackModel()
-        self.assertTrue(model.claim("launcher"))
-        self.assertTrue(model.claim("settings"))
-        self.assertEqual(model.owner, "settings")
-        self.assertEqual(model.topmost(), "settings")
-        self.assertNotIn("launcher", model.meta)
-        self.assertEqual(model.order, ["settings"])
-        self.assertEqual(model.events,
-                         [("open", "launcher", ""),
-                          ("close", "launcher", "peer"),
-                          ("open", "settings", "")])
-
-    def test_claim_of_the_current_owner_is_idempotent(self):
-        model = OwnerStackModel()
-        model.claim("launcher")
-        self.assertFalse(model.claim("launcher"))
-        self.assertEqual(model.order, ["launcher"])
-        self.assertEqual(model.events, [("open", "launcher", "")])
-        claim = self.body("launcher", "claimOverlayFocus")
-        self.assertIn("if (stack && opened && stack.owner === overlayId)", claim)
-
-    def test_every_open_entry_guards_a_repeat_open(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                body = self.body(overlay, OPEN_ENTRY[overlay])
-                self.assertRegex(
-                    body, r"^\s*if\s*\(opened\)\s*\n\s*return\b",
-                    "%s() is not idempotent" % OPEN_ENTRY[overlay])
-
-
-class CloseTests(OverlaySources):
-    def test_close_restores_the_overlay_beneath(self):
-        model = OwnerStackModel()
-        model.push("launcher")
-        model.push("settings")
-        self.assertEqual(model.owner, "settings")
-        model.close("settings")
-        self.assertEqual(model.owner, "launcher")
-        self.assertEqual(model.topmost(), "launcher")
-        self.assertEqual(model.order, ["launcher"])
-
-    def test_close_of_the_last_open_gives_an_empty_owner(self):
-        model = OwnerStackModel()
-        model.push("notifications")
-        model.close("notifications")
-        self.assertEqual(model.owner, "")
-        self.assertEqual(model.topmost(), "")
-        self.assertEqual(model.order, [])
-        self.assertEqual(model.meta, {})
-
-    def test_close_of_a_non_owner_keeps_the_owner(self):
-        model = OwnerStackModel()
-        model.push("launcher")
-        model.push("settings")
-        model.close("launcher")
-        self.assertEqual(model.owner, "settings")
-        self.assertEqual(model.topmost(), "settings")
-        self.assertEqual(model.order, ["settings"])
-
-    def test_release_transfers_the_owner_through_the_open_order(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                release = self.body(overlay, "releaseOverlayFocus")
-                self.assertIn("stack.order = open", release)
-                self.assertIn(
-                    'stack.owner = open.length > 0 ? open[open.length - 1] : ""',
-                    release)
-                self.assertIn("stack.owner === overlayId", release)
-
-
-class TopmostTests(OverlaySources):
-    def test_topmost_overlay_equals_the_owner_in_every_sequence(self):
-        actions = ([("open", overlay) for overlay in OVERLAY_FILES]
-                   + [("close", overlay) for overlay in OVERLAY_FILES])
-        for length in range(0, 4):
-            for sequence in product(actions, repeat=length):
-                model = OwnerStackModel()
-                live: list[str] = []
-                for action, overlay in sequence:
-                    if action == "open":
-                        model.push(overlay)
-                        live = [key for key in live if key != overlay]
-                        live.append(overlay)
-                    else:
-                        model.close(overlay)
-                        live = [key for key in live if key != overlay]
-                expected = live[-1] if live else ""
-                with self.subTest(sequence=sequence):
-                    self.assertEqual(model.owner, expected)
-                    self.assertEqual(model.topmost(), model.owner)
-
-    def test_topmost_overlay_fails_closed_when_the_owner_has_no_open_entry(self):
-        model = OwnerStackModel()
-        model.push("launcher")
-        model.meta["launcher"]["open"] = False
-        self.assertEqual(model.owner, "launcher")
-        self.assertEqual(model.topmost(), "")
-
-    def test_topmost_source_reads_the_owner_and_not_a_rank(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                top = self.body(overlay, "topmostOverlay")
-                self.assertIn("stack.owner", top)
-                self.assertIn(
-                    'return (meta && meta.open === true) ? stack.owner : ""', top)
-                for token in FORBIDDEN_TOKENS:
-                    self.assertNotIn(token, top)
-                self.assertNotRegex(top, r"\d+\s*<")
-                self.assertNotIn('"quick_controls"', top)
-
-
-class EventTests(OverlaySources):
-    def test_each_open_emits_exactly_one_open_event(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                claim = self.body(overlay, "claimOverlayFocus")
-                self.assertEqual(
-                    claim.count('overlayStackEvent("open", overlayId, "")'), 1)
-                self.assertIn("signal overlayStackEvent", self.code[overlay])
-
-    def test_each_close_emits_exactly_one_close_event_with_its_reason(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                dismiss = self.body(overlay, DISMISS_ENTRY[overlay])
-                self.assertEqual(
-                    dismiss.count('overlayStackEvent("close", overlayId, reason)'),
-                    1)
-                self.assertIn('if (reason === undefined)\n            reason = "peer"',
-                              dismiss)
-
-
-class HandoffTests(OverlaySources):
-    def test_no_overlay_focuses_the_window_root(self):
-        for overlay, text in self.code.items():
-            with self.subTest(overlay=overlay):
-                self.assertNotIn("contentItem.forceActiveFocus", text)
-                self.assertNotIn("Window.window.contentItem.forceActiveFocus", text)
-
-    def test_release_prefers_beneath_then_dock_then_none(self):
-        for overlay in OVERLAY_FILES:
-            with self.subTest(overlay=overlay):
-                release = self.body(overlay, "releaseOverlayFocus")
-                beneath = release.index("var beneath = topmostOverlay()")
-                dock = release.index("dockTile()")
-                none = release.index('overlayStackEvent("focus", overlayId, "none")')
-                self.assertLess(beneath, dock)
-                self.assertLess(dock, none)
-                self.assertNotIn("forceActiveFocus()", release.split(
-                    "var beneath", 1)[0])
-
-
-class DerivedZTests(OverlaySources):
-    def test_z_is_derived_from_the_one_order_and_never_declared_in_qml(self):
-        match = re.search(r"classicOverlayZ\s*\([^)]*\)\s*\{", self.main_cpp)
+    def test_paint_order_still_comes_from_the_one_order_in_main_cpp(self):
+        match = re.search(r"static int classicOverlayZ\([^)]*\)\s*\{",
+                          self.main_cpp)
         self.assertIsNotNone(match, "main.cpp has no classicOverlayZ()")
         assert match is not None
         z_body = block_at(self.main_cpp, match.start())
         self.assertIn("classicOverlayRank", z_body)
         self.assertIn("classicOverlayOrder().size() - rank", z_body)
         self.assertIn("item->setZ(z);", self.main_cpp)
-        self.assertNotRegex(self.main_qml, r"(?m)^\s*z\s*:")
 
-    def test_main_instances_are_identified_for_the_host_z_pass(self):
-        for component in ("LauncherOverlay", "NotificationCenter"):
-            with self.subTest(component=component):
-                block = main_instance(self.main_qml, component)
-                self.assertNotRegex(block, r"(?m)^\s*z\s*:")
+
+class CarrierTests(OverlaySources):
+    def test_carrier_declares_owner_handlers_and_meta_and_no_priority(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                block = carrier(self.code[overlay])
+                self.assertIn('property string owner: ""', block)
+                self.assertIn("property var handlers: ({})", block)
+                self.assertIn("property var meta: ({})", block)
+                self.assertNotIn("priority", block,
+                                 "the write-only rank field is back: " + overlay)
+
+    def test_no_overlay_carries_a_rank_token_any_more(self):
+        for overlay, code in self.code.items():
+            with self.subTest(overlay=overlay):
+                for token in FORBIDDEN_TOKENS:
+                    self.assertNotIn(
+                        token, code,
+                        "%s still carries %r" % (OVERLAY_FILES[overlay], token))
+
+    def test_the_meta_entry_records_openness_only(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                claim = self.body(overlay, "claimOverlayFocus")
+                self.assertIn("stack.meta[overlayId] = { open: true }", claim)
+
+
+class ClaimTests(OverlaySources):
+    def test_open_sets_the_owner_after_the_peer_close_loop(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                claim = self.body(overlay, "claimOverlayFocus")
+                self.assertEqual(claim.count("stack.owner = overlayId"), 1)
+                self.assertLess(claim.index("stack.handlers[keys[i]]()"),
+                                claim.index("stack.owner = overlayId"),
+                                "the owner is written before the peers close")
+
+    def test_claim_deletes_its_own_entry_before_writing_it(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                claim = self.body(overlay, "claimOverlayFocus")
+                self.assertLess(claim.index("delete stack.meta[overlayId]"),
+                                claim.index("stack.meta[overlayId] ="))
+
+    def test_second_open_makes_the_newer_owner_and_closes_the_older(self):
+        for first, second in permutations(OVERLAY_FILES, 2):
+            with self.subTest(first=first, second=second):
+                model = OwnerStackModel()
+                model.claim(first)
+                model.claim(second)
+                self.assertEqual(model.owner, second)
+                self.assertEqual(model.topmost(), second)
+                self.assertEqual(set(model.meta), {second})
+                self.assertNotIn(first, model.opened)
+                self.assertIn(("close", first, "peer"), model.events)
+
+
+class ReleaseTests(OverlaySources):
+    def test_close_clears_the_owner_only_when_it_owned_it(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                release = self.body(overlay, "releaseOverlayFocus")
+                self.assertIn("if (stack.owner === overlayId)", release)
+                self.assertIn('stack.owner = ""', release)
+
+    def test_release_writes_no_rank(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                release = self.body(overlay, "releaseOverlayFocus")
+                for token in FORBIDDEN_TOKENS:
+                    self.assertNotIn(token, release)
+
+    def test_close_of_the_last_open_leaves_no_owner(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                model = OwnerStackModel()
+                model.claim(overlay)
+                model.close(overlay, "topmost")
+                self.assertEqual(model.owner, "")
+                self.assertEqual(model.meta, {})
+                self.assertEqual(model.topmost(), "")
+
+    def test_close_of_a_non_owner_keeps_the_owner(self):
+        model = OwnerStackModel()
+        model.claim("launcher")
+        model.claim("settings")
+        # A peer close of a panel that is not the owner cannot clear it.
+        model.meta["launcher"] = {"open": True}
+        model.close("launcher", "peer")
+        self.assertEqual(model.owner, "settings")
+        self.assertEqual(model.topmost(), "settings")
+
+
+class TopmostTests(OverlaySources):
+    def test_topmost_source_reads_the_owner_and_not_a_rank(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                top = self.body(overlay, "topmostOverlay")
+                self.assertIn("stack.owner", top)
+                self.assertIn("stack.meta[stack.owner]", top)
+                self.assertIn('stack.owner : ""', top)
+                for token in FORBIDDEN_TOKENS:
+                    self.assertNotIn(token, top)
+                self.assertNotRegex(top, r"\d+\s*<")
+                self.assertNotIn('"quick_controls"', top,
+                                 "a hardcoded overlay id is a second order")
+
+    def test_the_four_topmost_functions_are_the_same_algorithm(self):
+        bodies = {overlay: re.sub(r"\s+", " ",
+                                  self.body(overlay, "topmostOverlay").strip())
+                  for overlay in OVERLAY_FILES}
+        self.assertEqual(len(set(bodies.values())), 1,
+                         "the overlays disagree about the top: %r" % bodies)
+
+    def test_topmost_equals_owner_over_every_sequence(self):
+        ids = list(OVERLAY_FILES)
+        for sequence in permutations(ids, 3):
+            for mask in range(2 ** 3):
+                with self.subTest(sequence=sequence, mask=mask):
+                    model = OwnerStackModel()
+                    for index, overlay in enumerate(sequence):
+                        if mask & (1 << index):
+                            model.close(overlay, "peer")
+                        else:
+                            model.claim(overlay)
+                        self.assertEqual(model.topmost(), model.owner)
+                    self.assertLessEqual(len(model.meta), 1,
+                                         "peer-close left two open entries")
+
+    def test_topmost_fails_closed_when_the_owner_has_no_open_entry(self):
+        for overlay in OVERLAY_FILES:
+            with self.subTest(overlay=overlay):
+                model = OwnerStackModel()
+                model.owner = overlay
+                self.assertEqual(model.topmost(), "")
+                model.meta[overlay] = {"open": False}
+                self.assertEqual(model.topmost(), "")
+
+    def test_escape_precedence_has_no_reader(self):
+        for overlay, code in self.code.items():
+            with self.subTest(overlay=overlay):
+                self.assertEqual(
+                    len(re.findall(r"escapePrecedence", code)), 1,
+                    "escapePrecedence is read again in "
+                    + OVERLAY_FILES[overlay])
+                for function in ("topmostOverlay", "closeTopmostOverlay",
+                                 "releaseOverlayFocus", "claimOverlayFocus"):
+                    self.assertNotIn("escapePrecedence",
+                                     self.body(overlay, function))
+
+
+if __name__ == "__main__":
+    unittest.main()

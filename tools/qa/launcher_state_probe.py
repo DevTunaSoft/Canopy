@@ -116,10 +116,9 @@ OPEN_EVIDENCE_KEYS = (
     "overlay_id",
     "overlay_rank",
     "stack_owner",
-    "stack_priority",
+    "stack_topmost",
     "stack_handler",
     "stack_meta_open",
-    "stack_meta_priority",
     "toggle_opened",
     "toggle_effective_visible",
     "toggle_stack_open",
@@ -133,10 +132,8 @@ BOOL_KEYS = frozenset({
     "effective_visible_after", "invoked", "stack_handler", "stack_meta_open",
     "toggle_opened", "toggle_effective_visible", "toggle_stack_open",
 })
-INT_KEYS = frozenset({
-    "catalog_count", "overlay_rank", "stack_priority", "stack_meta_priority",
-})
-TEXT_KEYS = frozenset({"mode", "overlay_id", "stack_owner"})
+INT_KEYS = frozenset({"catalog_count", "overlay_rank"})
+TEXT_KEYS = frozenset({"mode", "overlay_id", "stack_owner", "stack_topmost"})
 
 
 # ---------------------------------------------------------------------------
@@ -206,16 +203,16 @@ def classify(facts: Mapping[str, object]) -> Verdict:
         reasons.append("grid-surface-not-effectively-visible")
 
     overlay_id = facts.get("overlay_id")
-    overlay_rank = _int(facts.get("overlay_rank"))
     if not isinstance(overlay_id, str) or not overlay_id \
             or facts.get("stack_owner") != overlay_id:
         reasons.append("open-event-owner-mismatch")
     if facts.get("stack_meta_open") is not True:
         reasons.append("open-event-missing")
-    if overlay_rank is None \
-            or _int(facts.get("stack_meta_priority")) != overlay_rank \
-            or _int(facts.get("stack_priority")) != overlay_rank:
-        reasons.append("open-event-rank-mismatch")
+    # The stack must answer "who is on top" with the owner it just recorded.
+    # The rank is still measured (overlay_rank) but it decides paint order,
+    # not the top layer: a second answer is what #1067 removed.
+    if facts.get("stack_topmost") != overlay_id:
+        reasons.append("open-event-topmost-mismatch")
     if facts.get("stack_handler") is not True:
         reasons.append("open-event-handler-missing")
 
@@ -387,8 +384,7 @@ def source_contract(root: Path = ROOT) -> Tuple[str, ...]:
         problems.append("overlay visibility/focus must be bound to opened")
 
     body = function_body(launcher, "function claimOverlayFocus()")
-    for marker in ("stack.meta[overlayId] = { priority: escapePrecedence, "
-                   "open: true }",
+    for marker in ("stack.meta[overlayId] = { open: true }",
                    "stack.owner = overlayId",
                    "stack.handlers[overlayId] = function()",
                    "opened = true"):
@@ -491,12 +487,11 @@ static void collectNamed(QQuickItem *root, const QString &name,
 
 struct StackSnapshot {
     QString owner;
-    int priority = -1;
+    QString topmost;
     QString id;
     int rank = -1;
     bool hasHandler = false;
     bool metaOpen = false;
-    int metaPriority = -1;
 };
 
 // `meta`, `handlers` and `owner` are one shared JavaScript object. Reading
@@ -507,19 +502,18 @@ static StackSnapshot stackSnapshot(QObject *overlay)
     StackSnapshot snapshot;
     const QString json = evalIn(overlay,
         "(function(){var s=focusStackCarrier;var m=s.meta[overlayId];"
-        "return JSON.stringify({owner:s.owner,priority:s.priority,"
+        "return JSON.stringify({owner:s.owner,"
+        "topmost:topmostOverlay(),"
         "id:overlayId,rank:escapePrecedence,"
         "hasHandler:typeof s.handlers[overlayId]==='function',"
-        "metaOpen:!!(m&&m.open===true),"
-        "metaPriority:(m?m.priority:-1)});})()").toString();
+        "metaOpen:!!(m&&m.open===true)});})()").toString();
     const QJsonObject object = QJsonDocument::fromJson(json.toUtf8()).object();
     snapshot.owner = object.value(QStringLiteral("owner")).toString();
-    snapshot.priority = object.value(QStringLiteral("priority")).toInt(-1);
+    snapshot.topmost = object.value(QStringLiteral("topmost")).toString();
     snapshot.id = object.value(QStringLiteral("id")).toString();
     snapshot.rank = object.value(QStringLiteral("rank")).toInt(-1);
     snapshot.hasHandler = object.value(QStringLiteral("hasHandler")).toBool();
     snapshot.metaOpen = object.value(QStringLiteral("metaOpen")).toBool();
-    snapshot.metaPriority = object.value(QStringLiteral("metaPriority")).toInt(-1);
     return snapshot;
 }
 
@@ -528,14 +522,12 @@ static void reportStack(const char *prefix, const StackSnapshot &stack)
     const QString stem = QString::fromLatin1(prefix);
     factText((stem + QStringLiteral("_OWNER")).toUtf8().constData(),
              stack.owner);
-    factInt((stem + QStringLiteral("_PRIORITY")).toUtf8().constData(),
-            stack.priority);
+    factText((stem + QStringLiteral("_TOPMOST")).toUtf8().constData(),
+             stack.topmost);
     factBool((stem + QStringLiteral("_HANDLER")).toUtf8().constData(),
              stack.hasHandler);
     factBool((stem + QStringLiteral("_META_OPEN")).toUtf8().constData(),
              stack.metaOpen);
-    factInt((stem + QStringLiteral("_META_PRIORITY")).toUtf8().constData(),
-            stack.metaPriority);
 }
 
 static void report(QObject *overlay, const QString &tag)

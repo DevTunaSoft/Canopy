@@ -28,7 +28,7 @@ THE CENTRE IS ON SCREEN (the claim)
     * the injected panel model's ``render()`` was called.
 
     Measured: ``OPENED 1``, ``EFFECTIVE_VISIBLE 1``, ``STACK_OWNER
-    notifications``, ``STACK_PRIORITY 5``, ``MODEL_CALLS 1``.
+    notifications``, ``STACK_TOPMOST notifications``, ``MODEL_CALLS 1``.
 
 The distinction is not academic.  A child label's visibility is downstream of
 the root's ``visible: opened`` binding and says nothing new; and it is not even
@@ -91,7 +91,7 @@ OPEN_EVIDENCE_KEYS = (
     "OPENED",
     "EFFECTIVE_VISIBLE",
     "STACK_OWNER",
-    "STACK_PRIORITY",
+    "STACK_TOPMOST",
     "STACK_OPEN",
     "MODEL_CALLS",
 )
@@ -171,10 +171,8 @@ static void report(QObject *centre, QQuickItem *item, const QString &prefix)
         + evalOn(centre, QStringLiteral("String(itemCount)")).toString());
     out(prefix + QStringLiteral("STACK_OWNER ")
         + evalOn(centre, QStringLiteral("String(focusStackCarrier.owner)")).toString());
-    out(prefix + QStringLiteral("STACK_PRIORITY ")
-        + evalOn(centre, QStringLiteral(
-            "focusStackCarrier.meta && focusStackCarrier.meta['notifications']"
-            " ? String(focusStackCarrier.meta['notifications'].priority) : '-1'")).toString());
+    out(prefix + QStringLiteral("STACK_TOPMOST ")
+        + evalOn(centre, QStringLiteral("String(topmostOverlay())")).toString());
     out(prefix + QStringLiteral("STACK_OPEN ")
         + evalOn(centre, QStringLiteral(
             "focusStackCarrier.meta && focusStackCarrier.meta['notifications']"
@@ -409,8 +407,7 @@ class CentreSourceContractTests(unittest.TestCase):
                       self.qml)
         self.assertIn("readonly property int escapePrecedence: 5", self.qml)
         claim = _function_source(self.qml, "claimOverlayFocus")
-        self.assertIn("stack.meta[overlayId] = { priority: escapePrecedence,"
-                      " open: true }", claim)
+        self.assertIn("stack.meta[overlayId] = { open: true }", claim)
         self.assertIn("stack.owner = overlayId", claim)
 
     def test_close_removes_the_name_and_rank_again(self):
@@ -499,9 +496,10 @@ class NotificationCentreCompiledTests(unittest.TestCase):
     def test_open_records_the_event_with_the_centre_name_and_rank(self):
         _, scalars = self.run_probe("open")
         self.assertEqual(scalars.get("BEFORE_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["BEFORE_STACK_PRIORITY"], "-1")
+        self.assertEqual(scalars["BEFORE_STACK_TOPMOST"], "")
         self.assertEqual(scalars["AFTER_STACK_OWNER"], "notifications")
-        self.assertEqual(scalars["AFTER_STACK_PRIORITY"], "5")
+        # #1067: the stack's own top answer is the owner it recorded.
+        self.assertEqual(scalars["AFTER_STACK_TOPMOST"], "notifications")
         self.assertEqual(scalars["AFTER_STACK_OPEN"], "1")
         self.assertEqual(scalars["AFTER_STACK_KEYS"], "notifications")
 
@@ -588,7 +586,7 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         self.assertEqual(scalars["CLOSED_OPENED"], "0")
         self.assertEqual(scalars["CLOSED_EFFECTIVE_VISIBLE"], "0")
         self.assertEqual(scalars.get("CLOSED_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["CLOSED_STACK_PRIORITY"], "-1")
+        self.assertEqual(scalars["CLOSED_STACK_TOPMOST"], "")
         self.assertEqual(scalars["CLOSED_STACK_OPEN"], "0")
 
     def test_forcing_opened_back_to_false_fails_the_open_assertion(self):

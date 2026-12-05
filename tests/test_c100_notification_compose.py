@@ -583,7 +583,8 @@ int main(int argc, char **argv)
 
     QJSValue controller = engine.evaluate(QString(
         "(function(){ var d=" + json + "; var c={};"
-        "c.connected=function(){return true;};"
+        "c.state={down:false};"
+        "c.connected=function(){return c.state.down !== true;};"
         "c.source=function(){return 'host-events';};"
         "c.allowedTopics=function(){return ['app.catalog.changed',"
         "'window.state.changed','session.state.changed','capabilities.report'];};"
@@ -619,6 +620,17 @@ int main(int argc, char **argv)
         QMetaObject::invokeMethod(centre, "captureArrivals", Qt::DirectConnection);
         pump(6);
         report(centre, item, "CAPTURED_");
+    } else if (mode == "refuse") {
+        // A read the centre refuses must not leave a stale count on screen,
+        // and must not clear what was already buffered.
+        QMetaObject::invokeMethod(centre, "captureArrivals", Qt::DirectConnection);
+        pump(4);
+        report(centre, item, "CAPTURED_");
+        evalOn(centre, "controller.state.down = true");
+        QMetaObject::invokeMethod(centre, "captureArrivals", Qt::DirectConnection);
+        pump(4);
+        report(centre, item, "DOWN_");
+        evalOn(centre, "controller.state.down = false");
     } else {
         report(centre, item, "BEFORE_");
     }
@@ -775,6 +787,21 @@ class QmlClosedArrivalTests(unittest.TestCase):
         self.assertIn(clock_label(NINE_AM), texts, output)
         self.assertNotIn(clock_label(FIVE_PM), texts, output)
         self.assertNotIn("host-events", texts, output)
+
+    def test_a_refused_read_clears_the_badge_but_not_the_buffer(self):
+        # The badge may be LOWER than the buffer only where the centre refuses
+        # to draw at all. It must never be higher: a count is a drawn row.
+        payload = {"records": [notification("n:1")],
+                   "rows": drawn_rows([notification("n:1")])}
+        values, output = run_qml(payload, "refuse")
+        self.assertEqual(values.get("CAPTURED_ITEM_COUNT"), "1", output)
+        self.assertEqual(values.get("DOWN_REASON"),
+                         "no-host-notification-source", output)
+        self.assertEqual(values.get("DOWN_ITEM_COUNT"), "0", output)
+        self.assertEqual(values.get("DOWN_ROW_VISIBLE"), "0", output)
+        # The buffered row is still there when the source comes back.
+        self.assertEqual(values.get("OPENED_REASON"), "ok", output)
+        self.assertEqual(values.get("OPENED_ITEM_COUNT"), "1", output)
 
     def test_a_view_wider_than_the_draw_bound_is_refused_whole(self):
         payload = {"records": [notification("n:1")],

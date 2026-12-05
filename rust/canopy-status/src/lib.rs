@@ -29,6 +29,7 @@ pub mod parse;
 pub mod read;
 mod selftest;
 mod serialize;
+pub mod snapshot;
 
 pub use model::{
     AudioStatus, HostStatus, NetworkStatus, PowerState, PowerStatus, Reason, SessionStatus,
@@ -111,6 +112,11 @@ impl HostPaths {
     /// `/proc/net/route` under the root.
     pub fn proc_route(&self) -> PathBuf {
         self.root.join("proc").join("net").join("route")
+    }
+
+    /// `/proc/net/dev` under the root.
+    pub fn proc_net_dev(&self) -> PathBuf {
+        self.root.join("proc").join("net").join("dev")
     }
 
     /// `/sys/class/net` under the root.
@@ -389,11 +395,11 @@ fn probe_power(paths: &HostPaths) -> PowerStatus {
     let over_candidates = candidates.len() > MAX_POWER_DEVICES;
     for name in candidates.iter().take(MAX_POWER_DEVICES) {
         let base = paths.sys_power_supply().join(name);
-        // A symlinked device directory can escape the declared tree.
-        match std::fs::symlink_metadata(&base) {
-            Ok(meta) if meta.file_type().is_symlink() => continue,
-            Ok(_) => {}
-            Err(_) => continue,
+        // `/sys/class/power_supply/BAT0` is a symlink on a real host, so it is
+        // followed while its target stays inside the declared tree; a fixture
+        // link that escapes the root is skipped.
+        if !read::is_within(paths.root(), &base) {
+            continue;
         }
         let kind = match read::read_bounded(&base.join("type"), MAX_TYPE_BYTES) {
             Ok(kind) => kind,

@@ -311,6 +311,22 @@ private:
 // The send is a REQUEST. This file cannot read `_NET_ACTIVE_WINDOW` back
 // without a display, so success is logged as "requested", never claimed as
 // observed focus, and every unactuated click still discloses on the card.
+//
+// Asks the window manager to activate a foreign window the way a user action
+// may: `_NET_ACTIVE_WINDOW` with EWMH source indication 2 (pager). Qt's own
+// requestActivate() sends source 1 (application), which KWin's focus-stealing
+// prevention may decline for a window the requestor does not own. Defined
+// beside the observer, which already resolves libxcb on Qt's connection.
+static bool canopyActivateWindowPaged(quint32 windowId);
+
+#if !defined(Q_OS_LINUX)
+static bool canopyActivateWindowPaged(quint32 windowId)
+{
+    Q_UNUSED(windowId);
+    return false;  // EWMH activation is an X11 concept
+}
+#endif
+
 class ForeignWindowRaiser : public QObject {
 public:
     explicit ForeignWindowRaiser(QObject *parent = nullptr) : QObject(parent) {}
@@ -342,8 +358,16 @@ public:
         QWindow *foreign = QWindow::fromWinId(static_cast<WId>(windowId));
         if (!foreign)
             return false;  // no display / wrapper refused: nothing was sent
+        // Stack first, so a window manager that honours the pager activation
+        // but keeps its own stacking order still has the target on top.
         foreign->raise();
-        foreign->requestActivate();
+        // Then the activation request itself. Qt's requestActivate() carries
+        // source indication 1, and KWin declines an application-sourced
+        // request for a window the requestor does not own; the click is a user
+        // action, so it is sent as a pager request (source 2) instead. Qt's
+        // own request stays as the fallback when libxcb cannot be addressed.
+        if (!canopyActivateWindowPaged(quint32(windowId)))
+            foreign->requestActivate();
         delete foreign;  // wrapper only; the app's window is foreign-owned
         return true;
     }
@@ -1631,7 +1655,12 @@ static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
         QVariantList grant;
         grant.append(QStringLiteral("Canopy"));
         grant.append(app);
-        result.grants.append(grant);
+        // Wrapped explicitly: QList<QVariant>::append also has an overload that
+        // takes a QList<QVariant>, and a bare `append(grant)` picks it and
+        // FLATTENS the pair into two elements. A flat grants list is refused by
+        // WindowActivationState::parseGrants, so every observed snapshot would
+        // be rejected and FOCUS could never be reached.
+        result.grants.append(QVariant(grant));
     }
 
     for (const QVariantMap &ref : refMaps) {
@@ -1720,6 +1749,24 @@ using GetPropertyReplyFn = GetPropertyReply *(*)(Connection *, Cookie, void *);
 using QueryTreeFn = Cookie (*)(Connection *, quint32);
 using QueryTreeReplyFn = QueryTreeReply *(*)(Connection *, Cookie, void *);
 using FlushFn = int (*)(Connection *);
+// xcb_void_cookie_t is one sequence number, so it has the Cookie layout above.
+using SendEventFn = Cookie (*)(Connection *, quint8, quint32, quint32,
+                               const char *);
+
+// xcb_client_message_event_t, mirrored exactly: a 32-byte event whose 20-byte
+// payload starts at offset 12. Built in place and handed to libxcb as bytes;
+// no field of it is ever read back.
+struct ClientMessageEvent {
+    quint8 responseType;
+    quint8 format;
+    quint16 sequence;
+    quint32 window;
+    quint32 type;
+    quint32 data32[5];
+};
+inline constexpr quint8 kClientMessage = 33;
+inline constexpr quint32 kSubstructureRedirectMask = 1u << 20;
+inline constexpr quint32 kSubstructureNotifyMask = 1u << 19;
 
 // xcb_get_property_value[_length] are static inline in the xcb headers, so
 // they are not exported symbols. The reply layout above makes both exact:
@@ -1734,6 +1781,87 @@ inline const char *propertyValue(const GetPropertyReply *reply)
 }
 
 }  // namespace canopy_x11
+
+// Hand the target window an EWMH activation request with source indication 2,
+// on the connection Qt's own xcb plugin already owns. Returns false only when
+// nothing could be sent (no xcb connection, libxcb unresolved, no root
+// window); true means the request was written to the socket. That is the same
+// evidence level the caller already reports: requested, never observed.
+static bool canopyActivateWindowPaged(quint32 windowId)
+{
+    if (windowId == 0)
+        return false;
+    QGuiApplication *gui = qobject_cast<QGuiApplication *>(
+        QCoreApplication::instance());
+    auto *native = gui
+            ? gui->nativeInterface<QNativeInterface::QX11Application>()
+            : nullptr;
+    if (!native || !native->connection())
+        return false;
+    auto *connection = reinterpret_cast<canopy_x11::Connection *>(
+        native->connection());
+
+    QLibrary library(QStringLiteral("xcb"));
+    if (!library.load())
+        return false;
+    auto internAtom = reinterpret_cast<canopy_x11::InternAtomFn>(
+        library.resolve("xcb_intern_atom"));
+    auto internAtomReply = reinterpret_cast<canopy_x11::InternAtomReplyFn>(
+        library.resolve("xcb_intern_atom_reply"));
+    auto queryTree = reinterpret_cast<canopy_x11::QueryTreeFn>(
+        library.resolve("xcb_query_tree"));
+    auto queryTreeReply = reinterpret_cast<canopy_x11::QueryTreeReplyFn>(
+        library.resolve("xcb_query_tree_reply"));
+    auto sendEvent = reinterpret_cast<canopy_x11::SendEventFn>(
+        library.resolve("xcb_send_event"));
+    auto flush = reinterpret_cast<canopy_x11::FlushFn>(
+        library.resolve("xcb_flush"));
+    if (!internAtom || !internAtomReply || !queryTree || !queryTreeReply
+            || !sendEvent || !flush)
+        return false;
+
+    // _NET_ACTIVE_WINDOW is the WM's atom; intern it as a client would when it
+    // is absent rather than guessing an id.
+    const char *name = "_NET_ACTIVE_WINDOW";
+    const canopy_x11::Cookie atomCookie = internAtom(
+        connection, 0, quint16(qstrlen(name)), name);
+    auto *atomReply = internAtomReply(connection, atomCookie, nullptr);
+    if (!atomReply)
+        return false;
+    const quint32 atom = atomReply->atom;
+    std::free(atomReply);
+    if (atom == 0)
+        return false;
+
+    // The root window, from the target's own tree: the depth of the tree is
+    // not walked, because query_tree returns the root for any window.
+    const canopy_x11::Cookie treeCookie = queryTree(connection, windowId);
+    auto *treeReply = queryTreeReply(connection, treeCookie, nullptr);
+    if (!treeReply)
+        return false;
+    const quint32 root = treeReply->root;
+    std::free(treeReply);
+    if (root == 0)
+        return false;
+
+    canopy_x11::ClientMessageEvent event{};
+    event.responseType = canopy_x11::kClientMessage;
+    event.format = 32;
+    event.window = windowId;
+    event.type = atom;
+    // data32[0] = 2: pager. data32[1] = 0: CurrentTime, because this process
+    // has no event timestamp for another client's window. data32[2] = 0: no
+    // requestor window. KWin obeys a pager-sourced request unconditionally.
+    event.data32[0] = 2;
+    event.data32[1] = 0;
+    event.data32[2] = 0;
+    sendEvent(connection, 0, root,
+              canopy_x11::kSubstructureRedirectMask
+                  | canopy_x11::kSubstructureNotifyMask,
+              reinterpret_cast<const char *>(&event));
+    flush(connection);
+    return true;
+}
 
 class X11ClientListReader final {
 public:
@@ -2108,8 +2236,11 @@ private slots:
 #endif
     }
 
-    // DockWindowSource: the launch path's two questions. Both read the last
-    // applied refs; await re-reads the client list on a bounded deadline.
+public:
+    // DockWindowSource: the launch path's questions, plus the liveness query
+    // the host asks once at startup to decide whether a source exists at all.
+    // All four are reads of the last applied observation; none mutates state,
+    // so they are public rather than reached through a slot.
     bool isActive() const { return m_timer.isActive(); }
 
     QSet<quint32> windowIds() const override
@@ -6118,7 +6249,11 @@ int main(int argc, char *argv[]) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: fold bounds"
                         << folded.observed << folded.owners.size()
                         << folded.windowRefs.size() << folded.grants.size()
-                        << folded.missingPid << folded.conflicts;
+                        << folded.missingPid << folded.conflicts
+                        << folded.attributed << folded.unknown
+                        << folded.overLimit
+                        << "owners" << folded.owners
+                        << "grants" << folded.grants;
             return 1;
         }
 

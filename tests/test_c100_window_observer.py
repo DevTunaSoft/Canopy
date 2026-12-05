@@ -26,10 +26,15 @@ PROVEN, synthetically:
 
 NOT PROVEN
 ----------
-* NOT_RUN: no Qt build and no X server exist on the machine that ran these
-  tests. The compiled self-test (``--self-test-window-observer-fixture``)
-  exercises the fold but was not executed here, and no real window was ever
-  observed or raised.
+* RUN 2026-12-05 on the MSYS2 UCRT64 Qt 6.12 build: the compiled self-test
+  (``--self-test-window-observer-fixture``) executes the fold, the shrink /
+  regrow serial rule and the empty-list negative control, and passed
+  (``WINDOW_OBSERVER_SELF_TEST_PASS``). That self-test is what caught the
+  flattened-grants defect below; it had never been executed before.
+* NOT_RUN: no X server exists on that machine, so no real window was ever
+  observed and no ``_NET_ACTIVE_WINDOW`` request was ever delivered to a
+  window manager. KWin's behaviour is the guest's measurement, not this
+  module's.
 * SYNTHETIC: every client list below is constructed in Python. No latency,
   X round-trip count or window-manager behaviour is measured here.
 """
@@ -43,6 +48,7 @@ from canopy_features.windows import x11_client_list as observer
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "prototype" / "classic" / "main.cpp"
+STATE_CPP = ROOT / "prototype" / "classic" / "WindowActivationState.cpp"
 
 
 def _exe(path):
@@ -557,6 +563,47 @@ class LaunchWindowTests(unittest.TestCase):
         self.assertIn("refresh();", body)
         self.assertIn("timer.elapsed() >= budgetMs", body)
         self.assertIn("processEvents", body)
+
+    def test_the_liveness_query_is_public_so_the_host_can_ask_it(self):
+        # main() asks the feed whether it started before wiring it; a query
+        # reached only from a private section is a compile error at the call
+        # site, and the right shape is a public read, never a friend.
+        feed = self.cpp.index("class WindowObservationFeed")
+        body = self.cpp[feed:self.cpp.index("\n};", feed)]
+        query = body.index("bool isActive() const")
+        self.assertGreater(body.rindex("public:", 0, query),
+                           body.rindex("private", 0, query))
+        self.assertNotIn("friend class", body)
+
+
+class CompiledGrantShapeTests(unittest.TestCase):
+    """The fold's grants must be the pair shape the parser accepts.
+
+    ``WindowActivationState::parseGrants`` refuses a grants list whose
+    elements are not two-string lists, and ``applySnapshot`` then clears the
+    whole snapshot: no owners, no refs, no FOCUS. Qt's
+    ``QList<QVariant>::append`` has an overload taking ``QList<QVariant>``, so
+    a bare ``append(grant)`` silently flattens the pair.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = MAIN.read_text(encoding="utf-8")
+
+    def test_grants_are_wrapped_so_qt_cannot_flatten_the_pairs(self):
+        start = self.cpp.index("for (const QString &app : sortedApps) {")
+        body = self.cpp[start:self.cpp.index("\n    }", start)]
+        self.assertIn("result.grants.append(QVariant(grant));", body)
+        self.assertNotIn("result.grants.append(grant);", body)
+
+    def test_the_parser_still_requires_two_element_pairs(self):
+        # The wrap is only load-bearing because the parser rejects a flat
+        # list; if that contract ever loosens, this test should be revisited.
+        parser = STATE_CPP.read_text(encoding="utf-8")
+        start = parser.index("WindowActivationState::parseGrants(")
+        body = parser[start:parser.index("\n}", start)]
+        self.assertIn("pair.size() != 2", body)
+        self.assertIn("QMetaType::QVariantList", body)
 
 
 if __name__ == "__main__":

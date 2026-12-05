@@ -36,12 +36,23 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
 from concurrent import futures
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.87 s, the median child
+# 0.27 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 KIND_OPENING = "opening"
 KIND_SEPARATOR = "separator"
@@ -183,12 +194,16 @@ def tracked_paths(root):
     """Return the sorted relative paths of every tracked file under ``root``."""
     root = Path(root)
     try:
-        completed = subprocess.run(
+        completed = run_required(
             ["git", "-C", str(root), "ls-files", "-z", "--cached"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
-    except (OSError, subprocess.CalledProcessError) as error:
+            CHILD_TIMEOUT_SECONDS, label="git ls-files -z --cached", text=False)
+    except OSError as error:
         raise ConflictMarkerGateError(
             "cannot list tracked files under %s: %s" % (root, error))
+    if completed.returncode != 0:
+        raise ConflictMarkerGateError(
+            "cannot list tracked files under %s: %s"
+            % (root, (completed.stderr or b"").decode("utf-8", "replace").strip()))
     names = [item.decode("utf-8", "surrogateescape")
              for item in completed.stdout.split(b"\0") if item]
     return sorted(dict.fromkeys(names))
@@ -271,8 +286,14 @@ YAML_CONFLICT = textwrap.dedent("""\
 
 
 def _git(root, *arguments):
-    subprocess.run(["git", "-C", str(root), "-c", "core.autocrlf=false"]
-                   + list(arguments), check=True)
+    command = (["git", "-C", str(root), "-c", "core.autocrlf=false"]
+               + list(arguments))
+    completed = run_required(command, CHILD_TIMEOUT_SECONDS,
+                             label="git " + (arguments[0] if arguments else "fixture"))
+    if completed.returncode != 0:
+        raise ConflictMarkerGateError(
+            "%s failed rc=%d: %s" % (" ".join(command), completed.returncode,
+                                     completed.stderr.strip()))
 
 
 def build_tree(case, files):

@@ -1,35 +1,79 @@
 #!/usr/bin/env python3
-"""Dependency-free checks for Canopy's initial engineering contract.
+"""Canopy's foundation gate: repository shape **and** the suite CI runs.
 
-Besides the required files and local Markdown links, one check wires the
-read-only PR claim checker (``tools/qa/pr_claim_check.py``) to a pull request.
-The body is read from ``GITHUB_EVENT_PATH`` (the file GitHub Actions writes for
-every ``pull_request`` event), or from ``PR_CLAIM_CHECK_BODY`` /
-``PR_CLAIM_CHECK_BODY_FILE`` plus ``PR_CLAIM_CHECK_PR`` and
-``PR_CLAIM_CHECK_HEAD_SHA`` when a CI job supplies it directly.  A local run
-has no PR body, so that check reports SKIP instead of a silent PASS.  The
-checker's own semantics are untouched: only a claim the observed head
-contradicts (for example a commit SHA that is not the head, or a merge claim
-on an open pull request) makes this check FAIL.  Using a word such as "green"
-is never enough; the claim must be one the checker recognises and the head
-must contradict it.
+``python tools/check_foundation.py`` is the single command the ``foundation``
+job runs, and it prints ``PASS`` only when every step of that job passed:
 
-The three output lines are fixed:
+1. shape: the required documents exist, are non-empty, every local Markdown
+   link resolves inside the repository, and the README keeps the tagline;
+   the read-only PR claim check then runs (`tools/qa/pr_claim_check.py` over
+   the body in ``GITHUB_EVENT_PATH``, or ``PR_CLAIM_CHECK_*`` when a job
+   supplies it directly): a claim the observed head contradicts is a FAIL, and
+   no body at all is a named SKIP, never a silent pass;
+2. FOSS evidence: ``tools/check_foss_evidence.py`` verifies LICENSE,
+   LICENSE.GPL-3.0, NOTICE and SBOM.json;
+3. FOSS evidence tests: ``test_foss_evidence.py``;
+4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
+   ``selftest``;
+5. fault-injection regressions: ``test_ci_fault_injection_regressions.py``;
+6. the full suite, run through ``tools/run_tests.py``'s shards: the same
+   discovery, the same modules and the same test ids as
+   ``python -m unittest discover -s tests -v``, in parallel, in a fifth of the
+   wall clock.
 
-  ``PASS: pr-claim-check: claims=<N> contradicted=0 unverifiable=<U>``
-  ``SKIP: pr-claim-check: reason=<reason>``
-  ``FAIL: pr-claim-check: claims=<N> contradicted=<C>; claim <id> <KIND>
-  claimed=<repr> observed=<repr>[; ...]``
+A 61-minute gate is a gate people skip; an 11-minute gate is one they run.
+The suite step is sharded so the gate is affordable, not so it is weaker: the
+step prints its wall time and the shard count it used, and nothing below is
+relaxed.
 
-With no PR body present the check only reads environment variables (and
-returns before importing the checker); it costs a few microseconds and no
-network, process or file access beyond ``os.environ``.
+What keeps the verdict honest (the property #1106 exists for):
+
+* ``PASS`` is printed only after the suite step produced a report *and* that
+  report accounts for every discovered test id.
+* A shard with no verdict, a shard that timed out, a runner exit that names no
+  problem, and a run with fewer executed ids than discovery holds are each a
+  failure, and each is named.
+* A run that executes zero tests, or skips every test, is not a pass.
+* ``--shape-only`` runs step 1 and prints ``SHAPE PASS (suite not run)``. That
+  verdict is deliberately different from ``PASS`` and must never be reported as
+  green CI.
+
+Two consequences of sharding are handled here, because both would otherwise let
+the gate lie:
+
+* **Concurrency.**  Nine modules stay out of the parallel shards because they
+  use a machine-wide resource (a fixed temp path, a bound port, the git state).
+  A second gate, or a build, running at the same time collides with them. The
+  gate holds the repository's existing process lock
+  (``tools/qa/integrator_lock.py``, the primitive the merge train uses) and
+  refuses to start while another gate holds it, naming the holder. It does not
+  invent a second locking scheme.
+* **Load sensitivity.**  Two modules and one class fixture change outcome
+  between an idle and a busy host: they carry fixed internal timeouts, so a
+  saturated machine makes them fail. The gate names those units in its output,
+  and when they are the only thing failing it says so with a distinct
+  ``LOAD_SENSITIVE`` message. That outcome is neither a pass nor a product
+  failure, and the gate calls it neither.
+
+Exit status: 0 only for a full ``PASS`` (or ``SHAPE PASS`` under
+``--shape-only``); 1 for any shape error, failed step, uncovered test id, or a
+refused gate lock.
 """
-from pathlib import Path
+from __future__ import annotations
+
+import argparse
+import importlib.util
 import json
 import os
 import re
+import statistics
+import subprocess
 import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = (
@@ -39,38 +83,37 @@ REQUIRED = (
     "docs/QUALITY.md",
     "docs/ROADMAP.md",
 )
+TAGLINE = "The Familiar Feel. The Freedom of Linux."
 LOCAL_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
 
+SHAPE_PASS_ONLY = "SHAPE PASS (suite not run)"
+SHAPE_FAIL_ONLY = "SHAPE FAIL (suite not run)"
+SUITE_DIR = "tests"
+SUITE_PATTERN = "test*.py"
+SUITE_STEP = "suite"
+TIMINGS_FILE = Path("tools") / "ci" / "module_timings.json"
+SUITE_REPORT_NAME = "suite-report.json"
+DISCOVERY_TIMEOUT = 900.0
 
-def validate(root=ROOT):
-    errors = []
-    root_resolved = root.resolve()
-    for relative in REQUIRED:
-        path = root / relative
-        if not path.is_file():
-            errors.append(f"Missing required file: {relative}")
-            continue
-        content = path.read_text(encoding="utf-8")
-        if not content.strip():
-            errors.append(f"Empty required file: {relative}")
-        for match in LOCAL_LINK.finditer(content):
-            target = match.group(1).split("#", 1)[0].strip()
-            if not target or target.startswith(("https://", "http://", "mailto:")):
-                continue
-            candidate = path.parent / target
-            try:
-                resolved = candidate.resolve()
-                exists = candidate.exists()
-                in_repo = resolved.is_relative_to(root_resolved)
-            except (OSError, RuntimeError, ValueError):
-                # Symlink loops, device names and malformed paths fail closed.
-                exists, in_repo = False, False
-            if not exists or not in_repo:
-                errors.append(f"Broken relative link in {relative}: {target}")
-    readme = root / "README.md"
-    if readme.exists() and "The Familiar Feel. The Freedom of Linux." not in readme.read_text(encoding="utf-8"):
-        errors.append("README missing current Canopy tagline")
-    return errors
+# The units measured to change outcome between an idle and a busy host. This is
+# not a theory: each entry failed on a busy host and passed alone, on the same
+# tree, in #1125's measurement. A gate that hid that would report a machine's
+# load as a property of the product; a gate that called it a pass would lie.
+# Extend this table only with the failure that justified it.
+LOAD_SENSITIVE_MODULES = {
+    "test_c100_launcher_runtime_catalog": "compiles C++ with a fixed timeout; fails under shard load",
+    "test_c100_acceptance_run_script": "runs bash steps with fixed timeouts; fails under shard load",
+}
+LOAD_SENSITIVE_CLASSES = {
+    "test_c100_acceptance_script_contract_capture.StubCaptureTests": (
+        "setUpClass drives a full stub capture (ssh + VBoxManage) with fixed timeouts"
+    ),
+}
+
+GATE_LOCK_ENV = "CANOPY_FOUNDATION_LOCK"
+GATE_LOCK_NAME = "canopy-foundation-gate.lock"
+LOCK_POLL_SECONDS = 5.0
+HEARTBEAT_SECONDS = 60.0
 
 
 CLAIM_BODY_ENV = "PR_CLAIM_CHECK_BODY"
@@ -310,22 +353,1064 @@ def check_pr_claims(environ=None):
     return _pass(report)
 
 
-def main(environ=None, root=ROOT):
-    issues = validate(root)
-    claim = check_pr_claims(environ=environ)
-    if claim["outcome"] == "SKIP":
-        print(claim["line"])
-    for issue in issues:
-        print("FAIL:", issue, file=sys.stderr)
+def validate(root=ROOT):
+    """Shape checks: required files, non-empty, local links, tagline."""
+    errors = []
+    root_resolved = root.resolve()
+    for relative in REQUIRED:
+        path = root / relative
+        if not path.is_file():
+            errors.append(f"Missing required file: {relative}")
+            continue
+        content = path.read_text(encoding="utf-8")
+        if not content.strip():
+            errors.append(f"Empty required file: {relative}")
+        for match in LOCAL_LINK.finditer(content):
+            target = match.group(1).split("#", 1)[0].strip()
+            if not target or target.startswith(("https://", "http://", "mailto:")):
+                continue
+            candidate = path.parent / target
+            try:
+                resolved = candidate.resolve()
+                exists = candidate.exists()
+                in_repo = resolved.is_relative_to(root_resolved)
+            except (OSError, RuntimeError, ValueError):
+                # Symlink loops, device names and malformed paths fail closed.
+                exists, in_repo = False, False
+            if not exists or not in_repo:
+                errors.append(f"Broken relative link in {relative}: {target}")
+    readme = root / "README.md"
+    if readme.exists() and TAGLINE not in readme.read_text(encoding="utf-8"):
+        errors.append("README missing current Canopy tagline")
+    return errors
+
+
+
+def validate_state_matrix(root=ROOT):
+    """The state-matrix recount, wired into the foundation job.
+
+    The existing ``validate()`` contract stays a list of errors so its callers
+    and tests are unchanged; this function carries the summary line the CLI
+    prints when the recount passes.
+    """
+    root_resolved = root.resolve()
+    if root_resolved != ROOT.resolve():
+        return [], ""
+    sys.path.insert(0, str(root_resolved))
+    try:
+        from tools.qa import state_matrix_verify
+    except ImportError as error:  # pragma: no cover - broken checkout
+        return ["State matrix verifier cannot be imported: {}".format(error)], ""
+    state_errors, summary = state_matrix_verify.foundation_report(root=root_resolved)
+    return list(state_errors), summary
+
+
+# --------------------------------------------------------------------------
+# Steps: the foundation job, in order.
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Step:
+    """One command of the foundation job.
+
+    ``kind`` decides how the output is judged: ``cli`` on its exit status,
+    ``unittest`` on unittest's summary, ``sharded`` on the JSON report
+    ``tools/run_tests.py --json`` writes.  The production suite step is
+    ``sharded``; ``unittest`` stays for the two pattern-filtered steps.
+    """
+
+    name: str
+    argv: tuple[str, ...]
+    kind: str = "cli"  # "cli", "unittest" or "sharded"
+
+
+@dataclass
+class StepResult:
+    step: Step
+    returncode: int
+    output: str
+    seconds: float
+    log_path: Path | None = None
+
+
+def foundation_steps(root: Path, python: str | None = None, timings: Path | None = None) -> tuple[Step, ...]:
+    """The foundation job after the shape step, in the order the workflow runs them."""
+    py = python or sys.executable
+    tools = root / "tools"
+    return (
+        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".")),
+        Step(
+            "foss-evidence-tests",
+            (py, "-m", "unittest", "discover", "-s", SUITE_DIR, "-p", "test_foss_evidence.py", "-v"),
+            "unittest",
+        ),
+        Step("asset-pins", (py, str(tools / "protected_asset_guard.py"), "verify", "--root", ".")),
+        Step("asset-pin-selftest", (py, str(tools / "protected_asset_guard.py"), "selftest")),
+        Step(
+            "fault-injection",
+            (
+                py,
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                SUITE_DIR,
+                "-p",
+                "test_ci_fault_injection_regressions.py",
+                "-v",
+            ),
+            "unittest",
+        ),
+        # The suite, sharded: same discovery, same loader, same ids, one
+        # verdict. ``--json`` is appended by run_step so the report lands
+        # beside the step log.
+        Step(
+            SUITE_STEP,
+            (py, str(tools / "run_tests.py"), *(("--timings", str(timings)) if timings else ())),
+            "sharded",
+        ),
+    )
+
+
+def shard_report_path(log_dir) -> Path:
+    """Where the suite step's machine-readable report is written."""
+    return Path(log_dir) / SUITE_REPORT_NAME
+
+
+def run_step(step: Step, cwd: Path, log_dir: Path | None = None, echo=None) -> StepResult:
+    """Run one step with ``cwd`` set, capturing its output; never raises on failure."""
+    started = time.monotonic()
+    log_path = None
+    argv = list(step.argv)
+    if log_dir is not None:
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", step.name)
+        log_path = Path(log_dir) / f"{safe}.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        if step.kind == "sharded":
+            argv += [
+                "--json",
+                str(shard_report_path(log_dir)),
+                "--result-dir",
+                str(Path(log_dir) / f"{safe}-shards"),
+            ]
+    chunks: list[str] = []
+    handle = log_path.open("w", encoding="utf-8", newline="\n") if log_path else None
+    try:
+        proc = subprocess.Popen(
+            argv,
+            cwd=str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            chunks.append(line)
+            if handle is not None:
+                handle.write(line)
+            if echo is not None:
+                echo(line.rstrip("\n"))
+        returncode = proc.wait()
+    except OSError as exc:  # missing interpreter or tool file
+        chunks.append(f"{exc}\n")
+        if handle is not None:
+            handle.write(f"{exc}\n")
+        returncode = 127
+    finally:
+        if handle is not None:
+            handle.close()
+    return StepResult(step, returncode, "".join(chunks), time.monotonic() - started, log_path)
+
+
+# --------------------------------------------------------------------------
+# Reading unittest's output (the two pattern-filtered steps)
+# --------------------------------------------------------------------------
+
+RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
+OK_RE = re.compile(r"^OK(?: \(skipped=(\d+)\))?\s*$", re.MULTILINE)
+FAILED_RE = re.compile(r"^FAILED \(([^)]*)\)\s*$", re.MULTILINE)
+SEPARATOR_RE = re.compile(r"^=+\s*$")
+SKIP_RE = re.compile(
+    r"^(?P<name>\S.*?) \((?P<dotted>[^()]+)\)(?: \[[^\]]*\])? \.\.\. skipped\s*(?P<reason>.*)$",
+    re.MULTILINE,
+)
+
+
+@dataclass
+class SuiteReport:
+    ran: int | None = None
+    skipped: int = 0
+    ok: bool = False
+    failures: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    skips: list[tuple[str, str]] = field(default_factory=list)
+    blocks: list[str] = field(default_factory=list)
+    summary: str = ""
+
+    @property
+    def failing(self) -> list[str]:
+        """Every failing test, failures first, without duplicates."""
+        result = list(self.failures)
+        result.extend(name for name in self.errors if name not in result)
+        return result
+
+
+def _failure_blocks(output: str) -> list[tuple[str, str, str]]:
+    """Return ``(kind, dotted_name, block_text)`` for each FAIL/ERROR traceback."""
+    lines = output.splitlines()
+    blocks: list[tuple[str, str, str]] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        is_header = index + 1 < len(lines) and lines[index + 1].startswith(("FAIL: ", "ERROR: "))
+        if SEPARATOR_RE.match(line) and is_header:
+            header = lines[index + 1]
+            kind = "FAIL" if header.startswith("FAIL: ") else "ERROR"
+            body = [header]
+            cursor = index + 2
+            while cursor < len(lines):
+                current = lines[cursor]
+                if (
+                    SEPARATOR_RE.match(current)
+                    or current.startswith("Ran ")
+                    or FAILED_RE.match(current)
+                ):
+                    break
+                body.append(current)
+                cursor += 1
+            dotted = header
+            if "(" in header and header.rstrip().endswith(")"):
+                dotted = header[header.index("(") + 1 : header.rindex(")")].strip()
+            blocks.append((kind, dotted, "\n".join(body).rstrip()))
+            index = cursor
+            continue
+        index += 1
+    return blocks
+
+
+def parse_suite(output: str) -> SuiteReport:
+    """Read unittest's summary: ran count, named skips, failing tests, verdict."""
+    report = SuiteReport()
+    ran_matches = RAN_RE.findall(output)
+    if ran_matches:
+        report.ran = int(ran_matches[-1])
+    report.skips = [
+        (match.group("dotted").strip(), match.group("reason").strip().strip("'"))
+        for match in SKIP_RE.finditer(output)
+    ]
+    for kind, dotted, block in _failure_blocks(output):
+        (report.failures if kind == "FAIL" else report.errors).append(dotted)
+        report.blocks.append(block)
+    failed_match = FAILED_RE.search(output)
+    if failed_match:
+        report.summary = failed_match.group(0).strip()
+        skipped_match = re.search(r"skipped=(\d+)", failed_match.group(1))
+        report.skipped = int(skipped_match.group(1)) if skipped_match else len(report.skips)
+        report.ok = False
+        return report
+    ok_match = OK_RE.search(output)
+    if not ok_match:
+        report.summary = "no unittest summary line (discovery or import error)"
+        report.ok = False
+        return report
+    report.summary = ok_match.group(0).strip()
+    report.skipped = int(ok_match.group(1)) if ok_match.group(1) else len(report.skips)
+    if report.ran is None:
+        report.summary = "no 'Ran N tests' line (discovery or import error)"
+        report.ok = False
+    elif report.ran == 0:
+        report.summary = "Ran 0 tests: an empty run is not a pass"
+        report.ok = False
+    elif report.skipped and report.skipped >= report.ran:
+        report.summary = (
+            f"Ran {report.ran} tests, skipped {report.skipped}: "
+            "a suite that skips every test is not a pass"
+        )
+        report.ok = False
+    else:
+        report.ok = True
+    return report
+
+
+# --------------------------------------------------------------------------
+# Discovery: every id the serial command would discover.
+# --------------------------------------------------------------------------
+
+# Counted in a child process with unittest's own loader and discovery rules, so
+# the number the gate compares against is the number
+# ``python -m unittest discover -s tests`` sees. It cannot be inferred from the
+# shard report: a shard reports what it executed, and "executed" is exactly the
+# thing that has to be checked.
+DISCOVERY_SCRIPT = r"""
+import json, sys, unittest
+
+start, pattern, dest = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, start)
+suite = unittest.TestLoader().discover(start, pattern=pattern)
+ids = []
+stack = [suite]
+while stack:
+    node = stack.pop()
+    if isinstance(node, unittest.TestSuite):
+        stack.extend(reversed(list(node)))
+    else:
+        ids.append(node.id())
+with open(dest, "w", encoding="utf-8") as handle:
+    json.dump(sorted(ids), handle)
+print("discovered %d test id(s)" % len(ids))
+"""
+
+
+def discover_test_ids(root, python: str | None = None) -> tuple[list[str] | None, str, float]:
+    """Return ``(ids, error, seconds)``; ``ids`` is None when discovery failed."""
+    py = python or sys.executable
+    started = time.monotonic()
+    start_dir = str((Path(root) / SUITE_DIR).resolve())
+    holder = tempfile.NamedTemporaryFile(prefix="canopy-discovery-", suffix=".json", delete=False)
+    holder.close()
+    dest = Path(holder.name)
+    try:
+        proc = subprocess.run(
+            [py, "-c", DISCOVERY_SCRIPT, start_dir, SUITE_PATTERN, str(dest)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=DISCOVERY_TIMEOUT,
+        )
+        seconds = time.monotonic() - started
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-8:]
+            return None, f"discovery exited {proc.returncode}: " + " / ".join(tail), seconds
+        payload = json.loads(dest.read_text(encoding="utf-8"))
+        if not isinstance(payload, list):
+            return None, "discovery wrote a non-list report", seconds
+        return [str(item) for item in payload], "", seconds
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return None, f"discovery failed: {type(exc).__name__}: {exc}", time.monotonic() - started
+    finally:
+        dest.unlink(missing_ok=True)
+
+
+# --------------------------------------------------------------------------
+# The sharded suite report
+# --------------------------------------------------------------------------
+
+FAILING_OUTCOMES = ("failure", "error", "unexpectedSuccess")
+SETUPCLASS_PREFIX = "setUpClass ("
+
+
+@dataclass
+class ShardVerdict:
+    """The judged result of one sharded suite run."""
+
+    problems: list[str] = field(default_factory=list)
+    failures: list[dict] = field(default_factory=list)
+    load_sensitive: list[dict] = field(default_factory=list)
+    # ids that failed again when re-run without shards; None means the
+    # confirmation has not run (no failures, or a verdict that never reached it).
+    confirmed: set[str] | None = None
+    shard_only: tuple[str, ...] = ()
+    skipped: int = 0
+    ran: int = 0
+    shards: int | None = None
+    elapsed: float | None = None
+    discovered: int | None = None
+    excused: int = 0
+    serial: list[str] = field(default_factory=list)
+    summary: str = ""
+
+    @property
+    def skipped_all(self) -> bool:
+        return self.ran > 0 and self.skipped >= self.ran
+
+    @property
+    def blocking_failures(self) -> list[dict]:
+        """Failures a serial rerun reproduced; shard-only ones are not ours."""
+        if self.confirmed is None:
+            return self.failures
+        return [r for r in self.failures if str(r.get("id")) in self.confirmed]
+
+    @property
+    def ok(self) -> bool:
+        return (
+            not self.problems
+            and not self.failures
+            and not self.load_sensitive
+            and self.ran > 0
+            and not self.skipped_all
+        )
+
+    @property
+    def load_sensitive_only(self) -> bool:
+        return bool(self.load_sensitive) and not self.failures and not self.problems
+
+
+def load_shard_report(path) -> tuple[dict | None, str]:
+    """Read the runner's JSON report; return ``(payload, error)``."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "the sharded runner wrote no report file"
+    except (OSError, ValueError) as exc:
+        return None, f"the sharded report is unreadable ({type(exc).__name__}: {exc})"
+    if not isinstance(payload, dict) or not isinstance(payload.get("tests"), list):
+        return None, "the sharded report has no per-test records"
+    return payload, ""
+
+
+def _setupclass_owner(test_id: str) -> str | None:
+    """The class a ``setUpClass (...)`` entry belongs to."""
+    if not test_id.startswith(SETUPCLASS_PREFIX) or not test_id.rstrip().endswith(")"):
+        return None
+    return test_id[len(SETUPCLASS_PREFIX) : test_id.rindex(")")].strip()
+
+
+def load_sensitive_unit(test_id: str) -> tuple[str, str] | None:
+    """Return ``(unit, reason)`` when ``test_id`` belongs to a load-sensitive unit."""
+    owner = _setupclass_owner(test_id)
+    candidate = owner or test_id
+    for cls, reason in LOAD_SENSITIVE_CLASSES.items():
+        if candidate == cls or candidate.startswith(cls + "."):
+            return cls, reason
+    for module, reason in LOAD_SENSITIVE_MODULES.items():
+        if candidate == module or candidate.startswith(module + "."):
+            return module, reason
+    return None
+
+
+def evaluate_shards(payload: dict, discovered: list[str] | None, discovery_error: str = "") -> ShardVerdict:
+    """Judge a sharded run: shard problems, product failures, coverage, load sensitivity."""
+    verdict = ShardVerdict()
+    raw_records = payload.get("tests") or []
+    records = [record for record in raw_records if isinstance(record, dict)]
+    verdict.ran = len(records)
+    verdict.shards = payload.get("jobs") if isinstance(payload.get("jobs"), int) else None
+    elapsed = payload.get("elapsed")
+    verdict.elapsed = float(elapsed) if isinstance(elapsed, (int, float)) else None
+    verdict.serial = [str(name) for name in (payload.get("serial") or [])]
+    verdict.problems = [str(item) for item in (payload.get("problems") or [])]
+    if len(records) != len(raw_records):
+        verdict.problems.append("the sharded report contains a record that is not an object")
+
+    for record in records:
+        if "id" not in record:
+            verdict.problems.append("the sharded report contains a record with no test id")
+            continue
+        outcome = record.get("outcome")
+        if outcome in FAILING_OUTCOMES:
+            verdict.failures.append(record)
+        elif outcome in ("skip", "expectedFailure"):
+            verdict.skipped += 1
+
+    # A load-sensitive failure is moved out of "product failure" and named.
+    product: list[dict] = []
+    for record in verdict.failures:
+        if "id" in record and load_sensitive_unit(str(record["id"])) is not None:
+            verdict.load_sensitive.append(record)
+        else:
+            product.append(record)
+    verdict.failures = product
+
+    executed = {str(record["id"]) for record in records if "id" in record}
+    excused_classes = {
+        owner
+        for record in records
+        for owner in [_setupclass_owner(str(record.get("id", "")))]
+        if owner and record.get("outcome") == "skip"
+    }
+
+    if discovered is None:
+        verdict.problems.append(
+            "test discovery failed, so the executed ids cannot be checked against what "
+            "discovery holds: " + (discovery_error or "unknown error")
+        )
+    else:
+        verdict.discovered = len(discovered)
+        missing = [test_id for test_id in discovered if test_id not in executed]
+        uncovered = [
+            test_id
+            for test_id in missing
+            if not any(test_id.startswith(owner + ".") for owner in excused_classes)
+        ]
+        verdict.excused = len(missing) - len(uncovered)
+        if uncovered:
+            shown = ", ".join(sorted(uncovered)[:10])
+            more = "" if len(uncovered) <= 10 else f" (+{len(uncovered) - 10} more)"
+            verdict.problems.append(
+                f"{len(uncovered)} discovered test(s) never executed and no setUpClass skip "
+                f"covers them: {shown}{more}"
+            )
+
+    if verdict.ran == 0:
+        verdict.problems.append("the sharded run executed 0 tests: an empty run is not a pass")
+    elif verdict.skipped_all:
+        verdict.problems.append(
+            f"the sharded run executed {verdict.ran} test(s) and skipped all of them: "
+            "a suite that skips every test is not a pass"
+        )
+
+    verdict.summary = _shard_summary(verdict)
+    return verdict
+
+
+def _shard_summary(verdict: ShardVerdict) -> str:
+    parts = [f"{verdict.shards} shard(s)" if verdict.shards else "sharded"]
+    parts.append(f"{verdict.ran} tests run")
+    parts.append(f"{len(verdict.failures)} failed")
+    if verdict.load_sensitive:
+        parts.append(f"{len(verdict.load_sensitive)} load-sensitive")
+    parts.append(f"{verdict.skipped} skipped")
+    return ", ".join(parts)
+
+
+def load_sensitive_lines() -> list[str]:
+    """The load-sensitive units, named with the reason each one is listed."""
+    lines = [
+        "LOAD_SENSITIVE units (measured to change outcome between an idle and a busy "
+        "host; never a product verdict):"
+    ]
+    for module, reason in LOAD_SENSITIVE_MODULES.items():
+        lines.append(f"  {module} — {reason}")
+    for cls, reason in LOAD_SENSITIVE_CLASSES.items():
+        lines.append(f"  {cls} — {reason}")
+    return lines
+
+
+# --------------------------------------------------------------------------
+# The gate lock: tools/qa/integrator_lock.py, the primitive the merge train
+# uses. Nine suite modules use a machine-wide resource, so two gates on one
+# host can collide; one of them has to refuse.
+# --------------------------------------------------------------------------
+
+
+def load_lock_module():
+    """Load tools/qa/integrator_lock.py by path without changing sys.path."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "qa" / "integrator_lock.py"
+    if not path.is_file():
+        return None
+    name = "canopy_foundation_integrator_lock"
+    cached = sys.modules.get(name)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    # dataclasses resolves annotations through sys.modules; register first.
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(name, None)
+        return None
+    return module
+
+
+def default_lock_path() -> Path:
+    return Path(tempfile.gettempdir()) / GATE_LOCK_NAME
+
+
+def _describe_holder(lock_module, path: Path) -> str:
+    state = lock_module.lock_state(path)
+    info = state.info or {}
+    pid = info.get("pid")
+    if pid is None:
+        return f"{state.status} lock ({state.reason})"
+    host = info.get("host") or "unknown host"
+    owner = info.get("owner") or "unknown owner"
+    since = info.get("ts") or "unknown time"
+    return f"pid {pid} on {host}, owner {owner}, heartbeat {since}"
+
+
+def acquire_gate_lock(lock_module, path: Path, wait_seconds: float = 0.0):
+    """Take the gate lock, waiting up to ``wait_seconds``; RuntimeError names the holder."""
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while True:
+        try:
+            return lock_module.acquire(path, owner="foundation-gate")
+        except lock_module.LockHeld:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    "gate lock held by " + _describe_holder(lock_module, path)
+                ) from None
+            time.sleep(LOCK_POLL_SECONDS)
+
+
+class _Heartbeat:
+    """Keep the lock's heartbeat fresh while the suite runs for minutes."""
+
+    def __init__(self, handle, interval: float = HEARTBEAT_SECONDS) -> None:
+        self.handle = handle
+        self.interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="canopy-gate-heartbeat", daemon=True)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval):
+            try:
+                self.handle.touch()
+            except Exception:
+                return
+
+    def __enter__(self) -> "_Heartbeat":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        self._thread.join(5)
+
+
+def estimated_timings(root: Path = ROOT, out_path: Path | None = None) -> tuple[Path | None, int, float]:
+    """The shipped module costs, plus an estimate for every module they omit.
+
+    ``tools/run_tests.py`` weighs an unknown module by its source **bytes** while
+    a known module weighs **seconds**, and LPT cannot compare the two units: the
+    unmeasured modules take one shard each and every measured module piles onto
+    the shard holding the cheapest of them. One new test module is enough -- with
+    eight added to the 538-entry table, 530 of 537 modules landed on a single
+    shard and the gate ran to that shard's clock.
+
+    Filling the gap in seconds (from the median measured seconds-per-byte) keeps
+    every weight comparable. Returns the written path, the number of estimates
+    and the total cost the runner will balance against.
+    """
+    table: dict[str, float] = {}
+    source = root / TIMINGS_FILE
+    if source.is_file():
+        try:
+            table = {str(k): float(v) for k, v in json.loads(source.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError):
+            table = {}
+    modules = sorted((root / SUITE_DIR).glob(SUITE_PATTERN))
+    if not modules:
+        return None, 0, sum(table.values())
+    sizes = {path.stem: max(1, path.stat().st_size) for path in modules}
+    known = [(name, size) for name, size in sizes.items() if table.get(name, 0.0) > 0]
+    per_byte = 0.0
+    if known:
+        per_byte = statistics.median(table[name] / size for name, size in known)
+    estimated = 0
+    for name, size in sizes.items():
+        if table.get(name, 0.0) > 0:
+            continue
+        table[name] = max(0.05, per_byte * size) if per_byte else 0.5
+        estimated += 1
+    if out_path is None:
+        out_path = Path(tempfile.mkdtemp(prefix="canopy-gate-timings-")) / "module_timings.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(table, indent=0, sort_keys=True), encoding="utf-8")
+    return out_path, estimated, sum(table.values())
+
+
+SERIAL_CONFIRM_TIMEOUT = 600.0
+
+
+def confirm_serially(root: Path, ids: list[str], *, timeout: float = SERIAL_CONFIRM_TIMEOUT) -> tuple[set[str], str]:
+    """Re-run failing ids in one unsharded process; return the ones that still fail.
+
+    A shard is an optimisation, not the reference. ``docs/TEST_RUNNER.md`` calls
+    ``unittest discover`` the reference implementation for a reason: modules in
+    one process share ``sys.modules``, ``os.environ`` and module globals, so a
+    failure that a single-process run does not reproduce is a property of the
+    shard grouping, not of the product. Confirming costs seconds -- only the ids
+    that already failed are re-run -- and a non-zero exit we cannot attribute to
+    a named id keeps every failure, so this can only ever excuse a failure the
+    reference run proves is not there.
+
+    Two things this used to get wrong, both silent:
+
+    * the runner reports ids as ``module.Class.test`` because discovery starts at
+      ``tests/``, while ``python -m unittest <id>`` from the repo root resolves
+      imports from the repo root -- so every id raised
+      ``ModuleNotFoundError``, the error was attributed to the *module* id, no
+      ``(id)`` matched, and the function took its "cannot attribute" branch and
+      returned **every** id as confirmed.  A shard-only failure was then
+      reported as a product failure, which is the same false red as a false
+      green.  ``tests/`` now goes on ``PYTHONPATH`` so the ids resolve.
+    * a rerun that never executed the ids looked identical to one that executed
+      and failed them.  The number of tests actually run is now compared with
+      the number asked for, and a shortfall confirms nothing -- the caller gets
+      every id back, plus a reason it can print.
+    """
+    if not ids:
+        return set(), ""
+    command = [sys.executable, "-m", "unittest", "-v", *ids]
+    # Discovery starts at tests/, so the ids are relative to that directory.
+    # Putting it on the path makes the confirmation ask the same question the
+    # shard asked instead of failing to import the module under a different name.
+    env = dict(os.environ)
+    tests_dir = root / "tests"
+    extra = [str(tests_dir), str(root)]
+    env["PYTHONPATH"] = os.pathsep.join(
+        extra + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
+    )
+    try:
+        done = subprocess.run(
+            command, cwd=str(root), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout, env=env,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return set(ids), f"serial rerun could not run ({exc})"
+    text = (done.stdout or "") + (done.stderr or "")
+    # ``unittest -v`` prints ``test_name (dotted.id) ... ok`` for every test it
+    # touches, so matching ``(id)`` anywhere in the output marks a *passing*
+    # test as still failing -- every id that merely executed was "confirmed".
+    # Only the verdict sections carry a failure.
+    verdict: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("FAIL: ") or line.startswith("ERROR: "):
+            opened = line.find("(")
+            closed = line.rfind(")")
+            if opened != -1 and closed > opened:
+                verdict.append(line[opened + 1:closed])
+    still = {i for i in ids if i in verdict}
+    ran = 0
+    for line in text.splitlines():
+        if line.startswith("Ran ") and " test" in line:
+            try:
+                ran = int(line.split()[1])
+            except (IndexError, ValueError):
+                ran = 0
+    if ran < len(ids):
+        # A rerun that did not execute what it was asked to execute proves
+        # nothing about those tests, so nothing is excused.
+        return set(ids), (
+            f"serial rerun executed {ran} of {len(ids)} requested test(s); "
+            f"no failure is excused by it\n{text}"
+        )
+    if done.returncode and not still:
+        return set(ids), text
+    return still, text
+
+
+
+# --------------------------------------------------------------------------
+# The gate
+# --------------------------------------------------------------------------
+
+
+def _describe(report: SuiteReport) -> str:
+    parts = [report.summary or "no summary"]
+    if report.skips:
+        parts.append(f"{len(report.skips)} named skip(s)")
+    return " — ".join(parts)
+
+
+def pr_claim_gate(environ=None, out=None, err=None) -> int:
+    """Print the one PR-claim line; return 0 for PASS/SKIP, 1 for FAIL.
+
+    ``out``/``err`` default to ``sys.stdout``/``sys.stderr``. PASS and SKIP go
+    to stdout because neither is a failure; a contradicted claim goes to
+    stderr as well, so a log that only captures stderr still shows why the
+    job stopped.
+    """
+    stream = out if out is not None else sys.stdout
+    error_stream = err if err is not None else sys.stderr
+    claim = check_pr_claims(environ)
+    print(claim["line"], file=stream, flush=True)
     if claim["outcome"] == "FAIL":
-        print(claim["line"], file=sys.stderr)
-    if issues or claim["outcome"] == "FAIL":
+        print(claim["line"], file=error_stream, flush=True)
         return 1
-    if claim["outcome"] == "PASS":
-        print(claim["line"])
-    print("PASS: foundation files, tagline, and local Markdown links")
     return 0
 
 
+def run_gate(
+    root=ROOT,
+    *,
+    shape_only: bool = False,
+    steps: tuple[Step, ...] | None = None,
+    runner=run_step,
+    log_dir: Path | None = None,
+    echo=None,
+    out=None,
+    lock_path=None,
+    lock_wait: float = 0.0,
+    discover=discover_test_ids,
+    environ=None,
+) -> int:
+    """Run the foundation gate and return the process exit code."""
+    stream = out if out is not None else sys.stdout
+
+    def say(message: str = "") -> None:
+        print(message, file=stream, flush=True)
+
+    say(f"foundation: shape checks and the foundation job steps under {root}")
+    shape_errors = validate(root)
+    state_errors, state_summary = validate_state_matrix(root)
+    for issue in shape_errors + state_errors:
+        say(f"FAIL: {issue}")
+    if shape_errors or state_errors:
+        if shape_only:
+            say(SHAPE_FAIL_ONLY)
+        else:
+            say("FAIL: shape or state-matrix checks failed, so the suite was not run")
+            say("FAIL: foundation gate is RED")
+        return 1
+    say("STEP shape: ok")
+    if state_summary:
+        say(f"STEP state-matrix: ok — {state_summary}")
+    if shape_only:
+        say(SHAPE_PASS_ONLY)
+        return 0
+
+    # The read-only PR claim checker. A local run has no body, so this is a
+    # named SKIP that costs no import and no I/O beyond os.environ. A claim the
+    # observed head contradicts is a FAIL and stops the job before the suite.
+    if pr_claim_gate(environ) != 0:
+        say("FAIL: foundation gate is RED")
+        return 1
+
+    if log_dir is None:
+        log_dir = Path(tempfile.mkdtemp(prefix="canopy-foundation-"))
+    if steps is None:
+        timings_path, estimated, total_cost = estimated_timings(root, log_dir / "module_timings.json")
+        if timings_path is not None:
+            say(
+                f"suite balance: {estimated} module(s) had no entry in {TIMINGS_FILE.as_posix()}; "
+                f"estimated from source size, balancing {total_cost:.0f}s of measured cost"
+            )
+        steps = foundation_steps(root, timings=timings_path)
+    if not any(step.name == SUITE_STEP and step.kind in ("sharded", "unittest") for step in steps):
+        say("FAIL: the foundation job has no suite step, so nothing would verify the tests")
+        say(
+            f"FAIL: foundation gate is RED (1 of {len(steps) + 1} step(s) failed); "
+            "do not report this as a passing check"
+        )
+        return 1
+    lock_module = load_lock_module()
+    if lock_module is None:
+        say(
+            "FAIL: cannot take the gate lock: tools/qa/integrator_lock.py is missing from "
+            "this checkout, and the suite must not run unlocked"
+        )
+        say("FAIL: foundation gate did not run (no lock available); this is not a pass")
+        return 1
+    target_lock = Path(lock_path) if lock_path is not None else default_lock_path()
+    try:
+        lock_handle = acquire_gate_lock(lock_module, target_lock, lock_wait)
+    except RuntimeError as exc:
+        say(f"FAIL: {exc}")
+        say(
+            "FAIL: foundation gate did not run (another gate holds the lock); "
+            "this is not a pass"
+        )
+        return 1
+
+    failed: list[StepResult] = []
+    named_skips: list[tuple[str, str]] = []
+    suite_ran: int | None = None
+    suite_shards: int | None = None
+    suite_verdict: ShardVerdict | None = None
+    try:
+        with _Heartbeat(lock_handle):
+            for step in steps:
+                result = runner(step, cwd=root, log_dir=log_dir, echo=echo)
+                if step.kind == "unittest":
+                    report = parse_suite(result.output)
+                    if step.name == SUITE_STEP and report.ran is not None:
+                        suite_ran = report.ran
+                    named_skips.extend(report.skips)
+                    healthy = result.returncode == 0 and report.ok
+                    verdict = "ok" if healthy else "FAILED"
+                    say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — {_describe(report)}")
+                elif step.kind == "sharded":
+                    payload, report_error = load_shard_report(shard_report_path(log_dir))
+                    if payload is None:
+                        current = ShardVerdict(
+                            problems=[f"{report_error} (runner exit {result.returncode})"],
+                            summary="no report file",
+                        )
+                    else:
+                        discovered_ids, discovery_error, discovery_seconds = discover(root)
+                        current = evaluate_shards(payload, discovered_ids, discovery_error)
+                        say(
+                            "suite coverage: "
+                            f"{current.discovered if current.discovered is not None else 'unknown'} "
+                            f"discovered ({discovery_seconds:.1f}s), {current.ran} executed, "
+                            f"{current.excused} covered by a setUpClass skip, "
+                            f"{max(0, (current.discovered or 0) - current.ran - current.excused)} "
+                            "never executed"
+                        )
+                    if (
+                        result.returncode != 0
+                        and not current.problems
+                        and not current.failures
+                        and not current.load_sensitive
+                    ):
+                        current.problems.append(
+                            f"the sharded runner exited {result.returncode} without naming a problem"
+                        )
+                    if current.failures and not current.load_sensitive_only:
+                        failing_ids = [str(record.get("id")) for record in current.failures]
+                        confirmed, _output = confirm_serially(root, failing_ids)
+                        current.confirmed = confirmed
+                        current.shard_only = tuple(i for i in failing_ids if i not in confirmed)
+                        if current.shard_only:
+                            say(
+                                f"serial confirmation: {len(current.shard_only)} of "
+                                f"{len(failing_ids)} sharded failure(s) did not reproduce without "
+                                "shards, so they are not product failures"
+                            )
+                            for dotted in current.shard_only:
+                                say(
+                                    f"SHARD_ONLY: {dotted} — failed inside a shard but passed on "
+                                    "a serial rerun; suite state, not a product verdict (report "
+                                    "the module to tools/run_tests.py)"
+                                )
+                    suite_ran = current.ran
+                    suite_shards = current.shards
+                    suite_verdict = current
+                    healthy = (
+                        not current.problems
+                        and not current.blocking_failures
+                        and not current.load_sensitive_only
+                    )
+                    verdict = "ok" if healthy else "FAILED"
+                    say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — {current.summary}")
+                    for line in load_sensitive_lines():
+                        say(line)
+                else:
+                    healthy = result.returncode == 0
+                    verdict = "ok" if healthy else "FAILED"
+                    say(f"STEP {step.name}: {verdict} ({result.seconds:.1f}s) — exit {result.returncode}")
+                if not healthy:
+                    failed.append(result)
+    finally:
+        lock_handle.release()
+
+    for dotted, reason in named_skips:
+        say(f"SKIP: {dotted} — {reason or 'no reason recorded'}")
+
+    if failed:
+        say("")
+        for result in failed:
+            if result.step.kind == "unittest":
+                report = parse_suite(result.output)
+                for dotted in report.failing:
+                    say(f"FAIL: {result.step.name}: {dotted}")
+                for block in report.blocks:
+                    say(block)
+                if not report.blocks:
+                    say("\n".join(result.output.splitlines()[-25:]))
+            elif result.step.kind == "sharded":
+                _report_sharded_failure(say, result, suite_verdict)
+            else:
+                say(f"FAIL: {result.step.name} exited {result.returncode}")
+                say("\n".join(result.output.splitlines()[-40:]))
+            if result.log_path is not None:
+                say(f"log: {result.log_path}")
+        say("")
+        say(
+            f"FAIL: foundation gate is RED ({len(failed)} of {len(steps)} step(s) failed); "
+            "do not report this as a passing check"
+        )
+        return 1
+
+    if suite_ran is None:
+        say("FAIL: the suite step reported no test count, so nothing was verified")
+        say("FAIL: foundation gate is RED")
+        return 1
+
+    shard_text = f"{suite_shards} shard(s), " if suite_shards else ""
+    shard_only = len(suite_verdict.shard_only) if suite_verdict else 0
+    shard_note = (
+        f"; {shard_only} test(s) failed only under sharding (SHARD_ONLY, listed above)"
+        if shard_only
+        else ""
+    )
+    say(
+        "PASS: foundation files, tagline, local Markdown links, CI evidence steps "
+        f"and the full unittest suite ({shard_text}{suite_ran} tests run{shard_note})"
+    )
+    return 0
+
+
+def _report_sharded_failure(say, result: StepResult, verdict: ShardVerdict | None) -> None:
+    """Name what failed, and never call load sensitivity a product failure."""
+    if verdict is None:
+        say(f"FAIL: {result.step.name}: the sharded run produced no verdict (exit {result.returncode})")
+        say("\n".join(result.output.splitlines()[-25:]))
+        return
+    for problem in verdict.problems:
+        say(f"FAIL: {result.step.name}: {problem}")
+    for record in verdict.blocking_failures:
+        say(f"FAIL: {result.step.name}: {record.get('id')}")
+        message = str(record.get("message") or "").strip()
+        for line in message.splitlines()[-12:]:
+            say(f"    {line}")
+    for record in verdict.load_sensitive:
+        unit, _reason = load_sensitive_unit(str(record.get("id", ""))) or ("", "")
+        say(
+            f"LOAD_SENSITIVE: {record.get('id')} — in {unit}, whose outcome changes with "
+            "host load; neither a pass nor a product failure"
+        )
+    if verdict.load_sensitive_only:
+        say(
+            "FAIL: suite: LOAD_SENSITIVE only — every failing test is in a load-sensitive unit "
+            f"({len(verdict.load_sensitive)} test(s)); this is neither a pass nor a product "
+            "failure. Re-run the gate on an idle host to get a product verdict."
+        )
+
+
+def main(argv: list[str] | None = None, *, environ=None, root=None) -> int:
+    # A programmatic call (a test or another tool) passes ``root``/``environ``
+    # and must not inherit the host process's sys.argv, which under a test
+    # runner carries the runner's own flags.
+    if argv is None and (root is not None or environ is not None):
+        argv = []
+    parser = argparse.ArgumentParser(
+        prog="check_foundation.py",
+        description="Shape checks plus the same steps the foundation CI job runs.",
+    )
+    parser.add_argument(
+        "--shape-only",
+        action="store_true",
+        help=f"shape checks only; prints '{SHAPE_PASS_ONLY}' and never a PASS",
+    )
+    parser.add_argument("--root", type=Path, default=ROOT, help="repository root to verify")
+    parser.add_argument("--verbose", action="store_true", help="echo each step's output as it runs")
+    parser.add_argument(
+        "--lock-path",
+        default=None,
+        help=f"gate lock file (default ${GATE_LOCK_ENV}, else {GATE_LOCK_NAME} in the temp dir)",
+    )
+    parser.add_argument(
+        "--lock-wait",
+        type=float,
+        default=0.0,
+        help="seconds to wait for a held gate lock before refusing (default 0: refuse now)",
+    )
+    args = parser.parse_args(argv)
+    root = (root if root is not None else args.root).resolve()
+    echo = None
+    if args.verbose:
+
+        def echo(line: str) -> None:
+            print(line, flush=True)
+
+    return run_gate(
+        root,
+        shape_only=args.shape_only,
+        echo=echo,
+        lock_path=_env_lock_path(args.lock_path),
+        lock_wait=args.lock_wait,
+        environ=environ,
+    )
+
+
+def _env_lock_path(explicit: str | None) -> Path:
+    if explicit:
+        return Path(explicit)
+    configured = os.environ.get(GATE_LOCK_ENV)
+    return Path(configured) if configured else default_lock_path()
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

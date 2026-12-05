@@ -55,9 +55,9 @@ class ClaimGateTests(unittest.TestCase):
         return cf.check_pr_claims(environ=environ)
 
     def invoke(self, environ):
+        """The gate's own entry point, not `main`, which now runs the suite."""
         stdout, stderr = io.StringIO(), io.StringIO()
-        with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = cf.main(environ=environ, root=ROOT)
+        code = cf.pr_claim_gate(environ, out=stdout, err=stderr)
         return code, stdout.getvalue(), stderr.getvalue()
 
     # ---- PASS ---------------------------------------------------------
@@ -225,36 +225,47 @@ class ClaimGateTests(unittest.TestCase):
         self.assertNotIn(PASS_PREFIX, out)
         self.assertEqual(err, "")
 
-    def test_main_exits_one_when_a_claim_is_contradicted(self):
+    def test_gate_exits_one_when_a_claim_is_contradicted(self):
         code, out, err = self.invoke(self.event_env("Commit tested: `%s`" % OTHER))
         self.assertEqual(code, 1)
         self.assertIn(FAIL_PREFIX, err)
-        self.assertNotIn("PASS: foundation", out)
+        self.assertIn(FAIL_PREFIX, out)
 
-    def test_main_still_fails_a_broken_foundation_tree(self):
+    def test_gate_prints_a_pass_to_stdout_only(self):
+        code, out, err = self.invoke(self.event_env("Commit tested: `%s`" % HEAD))
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith(PASS_PREFIX))
+        self.assertEqual(err, "")
+
+    def test_run_gate_still_fails_a_broken_foundation_tree(self):
+        """The claim check is wired in without weakening the shape gate."""
         empty = self.root / "repo"
         empty.mkdir()
         stdout, stderr = io.StringIO(), io.StringIO()
         with redirect_stdout(stdout), redirect_stderr(stderr):
-            code = cf.main(environ={}, root=empty)
+            code = cf.run_gate(empty, environ={})
         self.assertEqual(code, 1)
-        self.assertIn("FAIL:", stderr.getvalue())
-        self.assertIn(SKIP_PREFIX, stdout.getvalue())
+        self.assertIn("FAIL: Missing required file", stdout.getvalue())
+        # Shape fails first: the claim check must not mask a broken tree.
+        self.assertNotIn(SKIP_PREFIX, stdout.getvalue())
 
-    def test_local_cli_run_exits_zero(self):
+    def test_local_cli_shape_run_exits_zero(self):
+        """The CLI still starts locally without a PR body.
+
+        The full gate runs the sharded suite and belongs to CI, so this runs
+        its cheap half: shape checks only, which must not need a PR body.
+        """
         env = {key: value for key, value in os.environ.items()
                if key != "GITHUB_EVENT_PATH"
                and not key.startswith("PR_CLAIM_CHECK_")
                and key != "GITHUB_SHA"}
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         completed = subprocess.run(
-            [sys.executable, "tools/check_foundation.py"],
+            [sys.executable, "tools/check_foundation.py", "--shape-only"],
             cwd=str(ROOT), env=env, capture_output=True, text=True,
             timeout=120, check=False)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn(SKIP_PREFIX, completed.stdout)
-        self.assertIn("PASS: foundation files, tagline, and local Markdown links",
-                      completed.stdout)
+        self.assertIn(cf.SHAPE_PASS_ONLY, completed.stdout)
 
 
 if __name__ == "__main__":

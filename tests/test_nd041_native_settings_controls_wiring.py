@@ -27,8 +27,22 @@ OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 # exact base tip 7535c0e9bc030d8fdf500967e56e385530bede96. All geometry,
 # colours, fonts, object names, labels and component order live in this half.
 RENDERED_VISUAL_SHA256 = {
+    # Pin refreshed for the power vocabulary: the no-options badge now reads
+    # rowBadgeFor(modelData), so a Row that carries a real host observation
+    # says "Read-only" instead of "Unavailable". Geometry, colours, fonts and
+    # component order are unchanged.
+    # Old pin: adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7
     "SettingsPanel.qml":
-        "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b",
+        # Merged with the post-#1114 trunk: the no-options badge now reads
+        # rowBadgeFor(modelData) through rowBadgeText(), so a Row that carries a
+        # real host observation says "Read-only" instead of "Unavailable" and
+        # the visible word cannot drift from the announced one. Geometry,
+        # colours, fonts and component order are unchanged.
+        # Old pin (branch, power vocabulary):
+        # 220c1ffd0d0da28b3a1720c02e19ebbfd898bb2cb75a2ef048843c0efc83cad8
+        # Old pin (trunk, keyboard/focus-ring half):
+        # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
+        "5cbc1d1e07044a5a66132f40ae3fa1e147b31d04a4d0e6d84e8b0bf31eace162",
     "QuickControlsOverlay.qml":
         "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
 }

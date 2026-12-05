@@ -92,7 +92,7 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/check_classic_icon_frame_diff.py` | Frozen dock is pixel-identical; only launcher icons change | test |
 | `tools/check_five_dock_centering.py` | Real-Qt five-dock gate: bounded frozen jitter, verified v3 pack activation | job: `classic-qt` |
 | `tools/check_foss_evidence.py` | FOSS license, NOTICE and SBOM evidence present and consistent | job: `foundation` |
-| `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve | job: `foundation` |
+| `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve, then the rest of the `foundation` job: FOSS evidence, asset pins, fault-injection regressions and the full unittest suite, sharded through `tools/run_tests.py` under the merge-train lock | job: `foundation` |
 | `tools/check_icon_set.py` | Original Canopy Classic SVG icons and the color Tux launcher | test |
 | `tools/check_provenance_links.py` | Provenance links and hashes in the restored records | test |
 | `tools/check_screenshot.py` | A captured PNG exists at the expected pixel size | job: `classic-qt` |

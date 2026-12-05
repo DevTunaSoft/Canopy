@@ -1154,6 +1154,58 @@ public:
     Q_INVOKABLE QVariantList snapshot() const { return QVariantList(); }
 };
 
+// Read-only panel-model boundary for the notification centre. The compiled
+// preview carries no host notification rows (its source is disconnected), so
+// this object exists to give the panel the render()/dismiss() contract it
+// requires, and to map an accepted record into the delegate shape without
+// inventing a row. The authoritative join with the persisted dismissal store
+// is canopy_features.notifications.panel_model.NotificationPanelModel; a real
+// host replaces this context property with that model through the same two
+// methods. The application name is read from `app`, never from the producer
+// identity in `source`, and no dismissal store is connected here.
+class NotificationPanelModelBridge final : public QObject {
+    Q_OBJECT
+public:
+    Q_INVOKABLE QVariantMap render(const QVariantList &records) const
+    {
+        QVariantList rows;
+        for (const QVariant &value : records) {
+            const QVariantMap record = value.toMap();
+            if (record.isEmpty())
+                continue;
+            QVariantMap row;
+            row.insert(QStringLiteral("identity"), QVariant());
+            const QVariant app = record.value(QStringLiteral("app"));
+            row.insert(QStringLiteral("app"),
+                       app.isValid() ? app
+                                     : record.value(QStringLiteral("source")));
+            row.insert(QStringLiteral("summary"),
+                       record.value(QStringLiteral("title")));
+            row.insert(QStringLiteral("body"),
+                       record.value(QStringLiteral("body")));
+            row.insert(QStringLiteral("topic"),
+                       record.value(QStringLiteral("topic")));
+            row.insert(QStringLiteral("arrival"),
+                       record.value(QStringLiteral("arrival")));
+            row.insert(QStringLiteral("dismiss_available"), false);
+            row.insert(QStringLiteral("reason"),
+                       QStringLiteral("store-degraded"));
+            rows.append(row);
+        }
+        QVariantMap view;
+        view.insert(QStringLiteral("rows"), rows);
+        view.insert(QStringLiteral("status"), QStringLiteral("unavailable"));
+        view.insert(QStringLiteral("status_line"), rows.isEmpty()
+                    ? QString()
+                    : QStringLiteral("Dismissals unavailable - no dismissal "
+                                     "store is connected"));
+        view.insert(QStringLiteral("degraded"), true);
+        view.insert(QStringLiteral("truncated"), false);
+        return view;
+    }
+    Q_INVOKABLE bool dismiss(const QString &) { return false; }
+};
+
 // Read-only QML face of the opt-in desktop-entry catalogue. The model is a
 // plain bounded C++ value owned by main(): no Q_OBJECT on it, no signals,
 // timers, sockets, process calls or privileged paths. QML sees only the
@@ -4524,6 +4576,14 @@ int main(int argc, char *argv[]) {
     NotificationHostSource notificationSource;
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyNotificationSource"), &notificationSource);
+    // The panel model is registered on the same root context before Main.qml
+    // is loaded (#1078's ordering rule: registration precedes component
+    // creation). The panel therefore resolves render()/dismiss() from the
+    // moment it exists, not only after a host injects one.
+    NotificationPanelModelBridge notificationPanelModel;
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyNotificationPanelModel"),
+        &notificationPanelModel);
     // Host-injected per-application unread badge view for the dock. The
     // projection itself - one `status` plus `counts` keyed by dock app id - is
     // produced outside C++ by the Python/Rust badge model; this only publishes

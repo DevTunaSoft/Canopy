@@ -54,6 +54,12 @@ MERGED_SHA256 = {
         # Refreshed by the integrator for one context property, registered
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
+        # Refreshed for the notification panel model: main.cpp registers
+        # canopyNotificationPanelModel on the engine root context before
+        # Main.qml is loaded, next to the existing source property. This is a
+        # disjoint wiring change; no display-response, geometry, QML art or
+        # approved-dock byte changed.
+        # Old pin: d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0
         # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
         # Quick-controls pointer affordance: main.cpp gains one QPointer-backed
         # bridge object registered as the canopyQuickControls context property
@@ -76,15 +82,14 @@ MERGED_SHA256 = {
         # a substituted destination, because refusals gained a surface. No
         # display-response, geometry, QML art or dock byte changed.
         # Old pin: e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470
-        # Refreshed for the honest launch outcome: main.cpp's dock bridges now
-        # read a LaunchOutcome and log `launched` only when a started process was
-        # observed, so an accepted-but-unwatched request becomes
-        # `refused:launch_unverified` with a card. The Terminal bridge probes the
-        # observing route first and keeps GIO as the fallback, and the fixture
-        # code for the two outcomes is added. No display-response, geometry, QML
-        # art or dock byte changed.
+        # Merged with the dock-tile-actions trunk: the notification panel model
+        # registration (#1122) and the dock refusal surface (#1114) are now in
+        # the same main.cpp. Merged again with the honest launch outcome: the
+        # dock bridges read a LaunchOutcome, so an accepted-but-unwatched
+        # request is a named refusal instead of `launched`. No display-response,
+        # geometry, QML art or approved-dock byte changed by any half.
         # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
-        "a05dc90fd0a7227b70bd2b5e77e230fe6865afb304f14f39a1329de7e04ad765",
+        "3008d62ab9f3f0a3b2bdd39ca8674f04de1b5804be7f1b4274a339e187666bee",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

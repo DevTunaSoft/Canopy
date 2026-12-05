@@ -366,8 +366,30 @@ class RenderingTests(unittest.TestCase):
 
     def test_render_is_deterministic_for_the_same_claims(self):
         claims = {"launcher/none/idle/overlays/unlocked/none": "tests/a.py::test"}
-        self.assertEqual(render_summary(build_matrix(claims)), render_summary(build_matrix(claims)))
-        self.assertEqual(render_json(build_matrix(claims)), render_json(build_matrix(claims)))
+        # Oracle: the documented matrix for one claim, as literals.  Two
+        # separate renders must both match it; comparing a render to itself
+        # could not detect a changed count, claim or status.
+        summary = render_summary(build_matrix(claims)).splitlines()
+        self.assertEqual(
+            summary[0],
+            "state matrix: 1280 combinations, 524 reachable, 756 impossible")
+        self.assertEqual(
+            summary[2],
+            "COVERED 1  MISSING 523  IMPOSSIBLE 756")
+        self.assertEqual(
+            [line for line in summary
+             if line.startswith("  launcher/none/idle/overlays/unlocked/none ->")],
+            ["  launcher/none/idle/overlays/unlocked/none -> tests/a.py::test"])
+        document = json.loads(render_json(build_matrix(claims)))
+        self.assertEqual(document["counts"], {
+            "total": 1280, "reachable": 524, "covered": 1,
+            "missing": 523, "impossible": 756})
+        self.assertEqual(document["unknown_claims"], [])
+        self.assertEqual(
+            [cell for cell in document["cells"] if cell["status"] == COVERED],
+            [{"id": "launcher/none/idle/overlays/unlocked/none",
+              "status": COVERED, "claim": "tests/a.py::test",
+              "rule": None, "reason": None}])
 
     def test_matrix_rendering_has_a_row_per_state_by_default(self):
         text = render_matrix(build_matrix({}))

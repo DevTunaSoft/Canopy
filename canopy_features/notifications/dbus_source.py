@@ -53,26 +53,43 @@ Design rules
   expires*; ``-1`` means *the server default*. The row keeps both the raw
   value and the resolved policy so an expiry scheduler cannot confuse them.
 
-* **One row, model field contract.** :meth:`NotifyRow.as_dict` returns
-  exactly ``id``, ``title``, ``body``, ``source`` and ``topic`` - the keys
-  the snapshot and panel model read - and the object can be handed to
-  :meth:`NotificationPanelModel.render` directly. ``urgency``, ``expiry`` and
-  ``expire_timeout`` travel alongside the contract for the host's expiry and
-  priority decisions; they are not part of what the panel draws.
+* **Producer is not content.** A ``Notify`` call comes from one producer -
+  the trusted host bridge - and is about arbitrary content. The wire record
+  therefore carries both, in different fields:
+
+  - ``source`` is the **producer identity** and is always
+    :data:`host_event_source.SOURCE` (``"host-events"``). The snapshot gate
+    admits a record by this field, so no application name can appear here.
+  - ``app`` is the **application name** from ``app_name`` (what the panel
+    draws as the sender).
+  - ``title``/``body`` are the summary and body.
+  - ``topic`` is the freedesktop ``category`` hint: display content, not a
+    host-event bus topic.
+  - ``arrival`` is the epoch second at which the notification was received.
+
+  :meth:`NotifyRow.as_dict` returns exactly ``id``, ``title``, ``body``,
+  ``source``, ``topic``, ``app`` and ``arrival`` - the notification record
+  contract the snapshot and panel model read - and the object can be handed
+  to :meth:`NotificationPanelModel.render` directly. ``urgency``, ``expiry``
+  and ``expire_timeout`` travel alongside the contract for the host's expiry
+  and priority decisions; they are not part of what the panel draws.
 
 This module does not wire QML, connect a daemon, schedule expiry, show an
 urgency badge or claim Mint acceptance. Those remain separate host steps.
 """
 from __future__ import annotations
 
+import time
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import ClassVar
 
 from canopy_features.notifications.freedesktop_notifications import MAX_ID
+from canopy_features.notifications.host_event_source import SOURCE
 from canopy_features.notifications.panel_model import (
     MAX_APP_CHARS,
+    MAX_ARRIVAL,
     MAX_BODY_CHARS,
     MAX_SUMMARY_CHARS,
     MAX_TOPIC_CHARS,
@@ -81,6 +98,7 @@ from canopy_features.notifications.panel_model import (
 
 __all__ = [
     "APP_NAME_OVERSIZED",
+    "ARRIVAL_OUT_OF_RANGE",
     "BODY_OVERSIZED",
     "DEFAULT_URGENCY",
     "EXPIRES_AFTER_SECONDS",
@@ -88,6 +106,7 @@ __all__ = [
     "EXPIRES_SERVER_DEFAULT",
     "INVALID_ARGUMENT_TYPE",
     "INVALID_NOTIFICATION_ID",
+    "MAX_ARRIVAL",
     "MAX_TIMEOUT",
     "MISSING_TEXT",
     "MODEL_FIELDS",
@@ -96,6 +115,7 @@ __all__ = [
     "NotifyRow",
     "REFUSAL_CODES",
     "REPLACES_ID_MISMATCH",
+    "SOURCE",
     "SUMMARY_OVERSIZED",
     "TIMEOUT_OUT_OF_RANGE",
     "TOPIC_OVERSIZED",
@@ -108,10 +128,11 @@ __all__ = [
     "translate_notify",
 ]
 
-# The five keys the snapshot and panel model read from a row. Nothing else is
-# put into ``as_dict()`` so an accepted row can never smuggle an extra field
-# into the centre's contract.
-MODEL_FIELDS = ("id", "title", "body", "source", "topic")
+# The seven keys the notification record carries: producer identity, display
+# content and arrival time. Nothing else is put into ``as_dict()`` so an
+# accepted row can never smuggle an extra field into the centre's contract.
+MODEL_FIELDS = ("id", "title", "body", "source", "topic", "app", "arrival")
+
 
 # ``Notify``'s expire_timeout is a D-Bus ``i``: a signed 32-bit int.
 MAX_TIMEOUT = 2**31 - 1
@@ -131,6 +152,7 @@ EXPIRES_AFTER_SECONDS = "after-seconds"
 
 # Fixed refusal codes. No rejected value is ever appended to them.
 INVALID_ARGUMENT_TYPE = "INVALID_ARGUMENT_TYPE"
+ARRIVAL_OUT_OF_RANGE = "ARRIVAL_OUT_OF_RANGE"
 APP_NAME_OVERSIZED = "APP_NAME_OVERSIZED"
 SUMMARY_OVERSIZED = "SUMMARY_OVERSIZED"
 BODY_OVERSIZED = "BODY_OVERSIZED"
@@ -146,6 +168,7 @@ REPLACES_ID_MISMATCH = "REPLACES_ID_MISMATCH"
 
 REFUSAL_CODES = frozenset({
     INVALID_ARGUMENT_TYPE,
+    ARRIVAL_OUT_OF_RANGE,
     APP_NAME_OVERSIZED,
     SUMMARY_OVERSIZED,
     BODY_OVERSIZED,
@@ -187,27 +210,34 @@ class NotifyRefusal:
 
 @dataclass(frozen=True)
 class NotifyRow:
-    """One accepted notification in the panel model's field contract.
+    """One accepted notification in the panel model's record contract.
 
     ``identity`` is the 64-hex dismissal identity and is always present: a
     row without a usable notification id is refused before construction, so
     the panel never has to render an undismissable D-Bus row.
+
+    ``source`` is a class attribute because it is the fixed producer identity,
+    not caller content: every accepted notification is produced by the
+    trusted host bridge, and the application name lives in ``app``.
     """
 
     identity: str
     id: str
     title: str
     body: str
-    source: str
+    app: str
     topic: str
+    arrival: int
     urgency: int
     expiry: str
     expire_timeout: int
     refused: ClassVar[bool] = False
+    source: ClassVar[str] = SOURCE
 
     def as_dict(self):
         return {"id": self.id, "title": self.title, "body": self.body,
-                "source": self.source, "topic": self.topic}
+                "source": self.source, "topic": self.topic, "app": self.app,
+                "arrival": self.arrival}
 
 
 def _unsafe(value):
@@ -283,7 +313,7 @@ def _resolve_identity(replaces_id, assigned_id, known_id):
 
 def translate_notify(app_name, replaces_id, icon, summary, body, actions,
                      hints, expire_timeout, *, assigned_id=None,
-                     known_id=None):
+                     known_id=None, arrival=None):
     """Translate the raw arguments of one ``Notify`` call.
 
     ``assigned_id`` is the id the notification service returned for a brand
@@ -292,8 +322,14 @@ def translate_notify(app_name, replaces_id, icon, summary, body, actions,
     that proves a nonzero ``replaces_id`` names a live notification; without
     it a replacement is refused rather than guessed.
 
+    ``arrival`` is the epoch second at which the transport received the
+    message. When the caller does not supply it the translation moment is
+    used; the value is carried on the row as display content and is never
+    used for identity or ordering.
+
     Returns :class:`NotifyRow` or :class:`NotifyRefusal`; it never raises for
-    hostile input and performs no I/O.
+    hostile input and performs no I/O beyond reading the wall clock when
+    ``arrival`` is omitted.
     """
     # -- structural typing ------------------------------------------------
     if type(replaces_id) is not int:
@@ -316,10 +352,18 @@ def translate_notify(app_name, replaces_id, icon, summary, body, actions,
     if replaces_id < 0 or replaces_id > MAX_ID:
         return NotifyRefusal(UNKNOWN_REPLACES_ID)
 
+    # -- arrival time: display content from the transport ------------------
+    if arrival is None:
+        arrival = int(time.time())
+    elif type(arrival) is not int:
+        return NotifyRefusal(INVALID_ARGUMENT_TYPE)
+    elif not 0 <= arrival <= MAX_ARRIVAL:
+        return NotifyRefusal(ARRIVAL_OUT_OF_RANGE)
+
     # -- carried text, bounded by the model's own constants ----------------
-    source = _text(app_name, MAX_APP_CHARS, APP_NAME_OVERSIZED)
-    if isinstance(source, NotifyRefusal):
-        return source
+    app = _text(app_name, MAX_APP_CHARS, APP_NAME_OVERSIZED)
+    if isinstance(app, NotifyRefusal):
+        return app
     title = _text(summary, MAX_SUMMARY_CHARS, SUMMARY_OVERSIZED)
     if isinstance(title, NotifyRefusal):
         return title
@@ -373,5 +417,5 @@ def translate_notify(app_name, replaces_id, icon, summary, body, actions,
         return NotifyRefusal(INVALID_NOTIFICATION_ID)
 
     return NotifyRow(identity=identity, id=id_text, title=title, body=text,
-                     source=source, topic=topic, urgency=urgency,
+                     app=app, topic=topic, arrival=arrival, urgency=urgency,
                      expiry=expiry, expire_timeout=expire_timeout)

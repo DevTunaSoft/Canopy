@@ -38,7 +38,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterator, Mapping, Sequence
+from typing import Callable, Iterator, Mapping, Sequence, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -655,6 +655,314 @@ def _missing(kind: PinKind, relative: str, entry: str,
         entry=entry, recorded=recorded, computed=None,
         status=SOURCE_MISSING, function=kind.function,
         note="pinned source file missing")
+
+
+# --------------------------------------------------------------------------
+# The roster: every pin this audit does not recompute
+# --------------------------------------------------------------------------
+#
+# A pin is trusted only when one of two things is true: a ``PinKind`` above
+# recomputes it, or an explicit ``Gap`` entry in the roster says which file it
+# pins and how that value is verified.  A pin that is neither is authority
+# nobody reviewed.
+#
+# The roster lives in the inventory test rather than here because it describes
+# pins this tool deliberately does not evaluate.  What lives here is the
+# *mechanism*: the format of a roster line, the projections a roster entry may
+# name, and the failure text that turns "this key is unknown" into the exact
+# line that fixes it.  A failure that names only a key reads as a defect in
+# whichever PR happened to run first; the remedy must name the pin, the file
+# it pins and the line to add.
+
+ROSTER_NAME = "GAP"
+ROSTER_OWNER = "tests/test_c100_pin_audit_live.py"
+RENDERED_HALF = "rendered-half-sha256"
+VISUAL_PROJECTION = "visual-projection-sha256"
+ROSTER_PROJECTIONS = (
+    "sha256", "text-sha256", "git-blob", RENDERED_HALF, VISUAL_PROJECTION,
+    "unverified",
+)
+_GAP_WIDTH = 78
+
+
+def _q(value: str) -> str:
+    """Quote a roster field the way the roster is written: double quotes.
+
+    The roster uses double quotes throughout, so a remedy that is meant to be
+    pasted should look like its neighbours.  Anything that would need escaping
+    falls back to ``repr``, which is still exact.
+    """
+
+    if '"' not in value and "\\" not in value and "\n" not in value:
+        return '"%s"' % value
+    return repr(value)
+
+
+def gap_source_line(module: str, table: str, entry: str = "",
+                    how: str = "unverified", reason: str = "",
+                    declared: bool = False) -> str:
+    """The exact ``Gap(...)`` source line a developer pastes into the roster.
+
+    Indented four spaces because the roster is a module-level tuple, and
+    wrapped onto a second line when one line would run past the file width.
+    Stripping the indent and evaluating the text re-creates the same fields,
+    so this is a remedy that can be tested rather than a prose suggestion.
+    """
+
+    head = ", ".join(_q(value) for value in (module, table, entry))
+    tail = _q(how)
+    if reason:
+        tail += ", " + _q(reason)
+    if declared:
+        tail += ", declared=True"
+    single = "    Gap(%s, %s)," % (head, tail)
+    if len(single) <= _GAP_WIDTH:
+        return single
+    return "    Gap(%s,\n        %s)," % (head, tail)
+
+
+def _git_blob_sha1(root: Path, relative: str) -> str | None:
+    raw = _git(root, "show", "HEAD:" + relative)
+    if raw is None:
+        return None
+    return hashlib.sha1(
+        b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+
+
+def _projection_owner(kind: PinKind, root: Path) -> Callable[[str], str]:
+    name = ("visual_projection" if kind.key == "visual_projection"
+            else "rendered_visual_half")
+    function = getattr(_import_module(root / kind.module), name, None)
+    if not callable(function):
+        raise PinAuditError("%s() missing from %s" % (name, kind.module))
+    return cast(Callable[[str], str], function)
+
+
+def projection(how: str, root: Path = ROOT) -> str | None:
+    """Recompute one roster entry; None when its source is not in the tree.
+
+    The kind names are the roster's vocabulary, not the audit's: ``sha256``
+    and ``text-sha256`` hash bytes, ``git-blob`` hashes the committed blob,
+    and the two projection kinds call the owning table's own function.  An
+    unknown kind raises: a roster entry nobody can verify must not read as
+    "not in the tree".
+    """
+
+    if how == "unverified":
+        return None
+    kind, _, target = how.partition(":")
+    path = root / target if target else None
+    if kind == "sha256":
+        return _sha256_file(path)[0] if path and path.is_file() else None
+    if kind == "text-sha256":
+        if path is None or not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if kind == "git-blob":
+        return _git_blob_sha1(root, target)
+    owner = (KINDS[0] if kind == VISUAL_PROJECTION
+             else KINDS[1] if kind == RENDERED_HALF else None)
+    if owner is not None:
+        if path is None or not path.is_file():
+            return None
+        function = _projection_owner(owner, root)
+        text = path.read_text(encoding="utf-8")
+        return hashlib.sha256(function(text).encode("utf-8")).hexdigest()
+    raise PinAuditError(
+        "unknown roster projection %r; expected one of %s"
+        % (how, ", ".join(ROSTER_PROJECTIONS)))
+
+
+def resolve_pin(recorded: str, table: str, root: Path = ROOT
+                ) -> tuple[str, str, list[str]]:
+    """Find the file a recorded projection value pins, by recomputation.
+
+    Returns ``(projection, function name, matches)``.  A scalar
+    ``RENDERED_VISUAL_SHA256`` carries no path key, so the only honest way to
+    say which file it pins is to recompute the projection over every panel and
+    keep the files that reproduce the digest.  Exactly one match is a binding;
+    zero or several is not, and the remedy then asks for the path instead of
+    guessing.  The recorded value is never trusted because of where it sits.
+    """
+
+    kind = next((item for item in KINDS if item.table == table), None)
+    if kind is None or kind.key not in ("visual_projection",
+                                        "rendered_visual"):
+        return "", "", []
+    name = (RENDERED_HALF if kind.key == "rendered_visual"
+            else VISUAL_PROJECTION)
+    function = _projection_owner(kind, root)
+    base = root / kind.source_root
+    if not base.is_dir():
+        return name, function.__name__, []
+    matches = []
+    for path in sorted(base.rglob("*.qml")):
+        text = path.read_text(encoding="utf-8")
+        try:
+            digest = hashlib.sha256(function(text).encode("utf-8")).hexdigest()
+        except (AssertionError, ValueError, UnicodeDecodeError):
+            # A file with no boundary is not a candidate for this projection;
+            # a guess here would name the wrong file in the remedy.
+            continue
+        if digest == recorded:
+            matches.append(path.relative_to(root).as_posix())
+    return name, function.__name__, matches
+
+
+def _declaration(declared_at, key: tuple[str, str, str]) -> int | None:
+    if declared_at is None:
+        return None
+    if callable(declared_at):
+        return declared_at(key)
+    return declared_at.get(key)
+
+
+def _roster_detail(roster_detail, key):
+    detail = (roster_detail or {}).get(key)
+    if not detail:
+        return "unverified", "", False
+    if len(detail) == 2:
+        return detail[0], detail[1], False
+    return detail
+
+
+def _gap_lines(module: str, table: str, entry: str, how: str,
+               reason: str, declared: bool = False) -> list[str]:
+    return ["    " + part
+            for part in gap_source_line(module, table, entry, how, reason,
+                                        declared).splitlines()]
+
+
+def _unrostered_block(key: tuple[str, str, str], recorded, root: Path,
+                      declared_at) -> list[str]:
+    module, table, entry = key
+    lines = ["  pin:         %s:%s[%r]" % (module, table, entry)]
+    where = _declaration(declared_at, key)
+    if where:
+        lines.append("  declared at: %s:%d" % (module, where))
+    projection_name, function_name, matches = ("", "", [])
+    if recorded:
+        projection_name, function_name, matches = resolve_pin(
+            recorded, table, root)
+    if len(matches) == 1:
+        lines.append(
+            "  pins:        %s (%s(text) reproduces the recorded value)"
+            % (matches[0], function_name))
+        lines.append("  fix:         add this line to %s in %s:"
+                     % (ROSTER_NAME, ROSTER_OWNER))
+        lines.extend(_gap_lines(module, table, entry,
+                                projection_name + ":" + matches[0], ""))
+    else:
+        if len(matches) > 1:
+            lines.append("  pins:        ambiguous; %d files reproduce the "
+                         "recorded value: %s"
+                         % (len(matches), ", ".join(matches)))
+        else:
+            lines.append("  pins:        not determinable from the table; "
+                         "name the pinned file in the reason")
+        lines.append("  fix:         add this line to %s in %s, then fill in "
+                     "the file and how it is recomputed:"
+                     % (ROSTER_NAME, ROSTER_OWNER))
+        lines.extend(_gap_lines(
+            module, table, entry, "unverified",
+            "name the pinned file and how its digest is recomputed"))
+    sibling = next((item.module for item in KINDS
+                    if item.table == table and item.module != module), None)
+    if sibling:
+        lines.append("  note:        %s is already a PinKind table in %s; if "
+                     "this is the same pin, import it instead of declaring a "
+                     "second copy" % (table, sibling))
+    lines.append("  or:          teach %s to recompute the pin (add a "
+                 "PinKind) and leave %s alone"
+                 % ("tools/qa/pin_audit.py", ROSTER_NAME))
+    return lines
+
+
+def closure_failure_text(discovered, audited, roster, *, root: Path = ROOT,
+                         declared_at=None, roster_detail=None
+                         ) -> str | None:
+    """Name every pin either side had that the other lacked, with the remedy.
+
+    ``discovered`` is the tree's inventory (a mapping key -> recorded digest,
+    or a set of keys when the values are unavailable), ``audited`` the tool's
+    keys and ``roster`` the frozen roster keys.  Returns None when the three
+    close exactly.  The text is a failure: the caller asserts on it, so a pin
+    nobody rostered cannot become a warning by being printed.
+    """
+
+    if discovered is None:
+        mine: dict = {}
+    elif isinstance(discovered, Mapping):
+        mine = dict(discovered)
+    else:
+        mine = {key: None for key in discovered}
+    audited_set = set(audited)
+    roster_set = set(roster)
+    unknown = set(mine) - audited_set - roster_set
+    invented = audited_set - set(mine)
+    stale = roster_set - set(mine)
+    both = roster_set & audited_set
+    if not (unknown or invented or stale or both):
+        return None
+    lines = ["pin inventory does not close: %d discovered, %d audited, "
+             "%d rostered" % (len(mine), len(audited_set), len(roster_set))]
+    lines.append("  roster is %s in %s; a pin that is neither recomputed by a "
+                 "PinKind nor rostered there fails here, it is not a warning"
+                 % (ROSTER_NAME, ROSTER_OWNER))
+    if unknown:
+        lines.append("")
+        lines.append(
+            "1 pin in the tree has no roster entry:"
+            if len(unknown) == 1 else
+            "%d pins in the tree have no roster entry:" % len(unknown))
+        for key in sorted(unknown):
+            lines.extend(_unrostered_block(key, mine.get(key), root,
+                                           declared_at))
+    if both:
+        lines.append("")
+        lines.append(
+            "1 roster entry is also recomputed by the audit:"
+            if len(both) == 1 else
+            "%d roster entries are also recomputed by the audit:" % len(both))
+        for key in sorted(both):
+            module, table, entry = key
+            how, reason, declared = _roster_detail(roster_detail, key)
+            lines.append("  entry:       %s:%s[%r]" % (module, table, entry))
+            lines.append("  fix:         delete this line from %s in %s; the "
+                         "audit already recomputes it:"
+                         % (ROSTER_NAME, ROSTER_OWNER))
+            lines.extend(_gap_lines(module, table, entry, how, reason,
+                                    declared))
+    if invented:
+        lines.append("")
+        lines.append(
+            "1 pin is reported by the audit but absent from the tree:"
+            if len(invented) == 1 else
+            "%d pins are reported by the audit but absent from the tree:"
+            % len(invented))
+        for key in sorted(invented):
+            lines.append("  pin:         %s:%s[%r]" % key)
+        lines.append("  fix:         restore the pin, or remove its PinKind "
+                     "from tools/qa/pin_audit.py")
+    if stale:
+        lines.append("")
+        lines.append(
+            "1 roster entry is stale (no such pin in the tree):"
+            if len(stale) == 1 else
+            "%d roster entries are stale (no such pin in the tree):"
+            % len(stale))
+        for key in sorted(stale):
+            module, table, entry = key
+            how, reason, declared = _roster_detail(roster_detail, key)
+            lines.append("  entry:       %s:%s[%r]" % (module, table, entry))
+            lines.append("  fix:         delete this line from %s in %s:"
+                         % (ROSTER_NAME, ROSTER_OWNER))
+            lines.extend(_gap_lines(module, table, entry, how, reason,
+                                    declared))
+    lines.append("")
+    lines.append("a pin nobody rostered is an authority nobody reviewed")
+    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------

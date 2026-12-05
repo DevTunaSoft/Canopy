@@ -679,11 +679,10 @@ class BuildLockTests(unittest.TestCase):
         self.age_the_lock(30)
         default = self.run_script("--status")
         self.assertIn("busy", default.stdout)
-        tight = run_bounded(
+        tight = run_required(
             [BASH, str(SCRIPT), "--lock", str(self.lock), "--status",
-             "--unrecorded-stale-after", "10"],
-            timeout=60,
-        )
+             "--unrecorded-stale-after", "10"], 60,
+            label="bash build_lock.sh --status --unrecorded-stale-after 10")
         self.assertIn("stale", tight.stdout)
 
     def test_foreign_host_lock_is_honoured_within_max_age(self) -> None:

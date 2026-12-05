@@ -35,6 +35,12 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Browser dock tile: the adapter
     # now probes canLaunch before claiming an intent rejection and the Browser
     # allowlist names the Ubuntu snap ids.
+    # Pin refreshed by tools/qa/pin_refresh.py: the observer publishes a
+    # snapshot the state component accepts and the raise is pager-sourced;
+    # main.cpp merged with #1141 (browser dock intent)
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged with
+    # integration 1398c442 (owner-icon bounded read); the accepted-snapshot
+    # and pager-sourced raise changes are unchanged
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -107,7 +113,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "0ca06808dc605f38a15b2514b0e500c860450e37d075633f6a467abf96415f53",
+        "56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

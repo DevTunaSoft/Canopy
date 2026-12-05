@@ -25,7 +25,6 @@ Run: python -m unittest tests.test_c100_rust_status_resolution -v
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,6 +32,11 @@ from unittest import mock
 
 from canopy_features.quick_controls import rust_status_adapter as adapter
 from tests.fixture_files_support import cargo_executable as _cargo
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "qa" / "rust_status_install.sh"
@@ -49,9 +53,9 @@ def _bash_path(path):
     """Return a path the MSYS/Cygwin bash under test can use."""
     if os.name != "nt" or BASH is None:
         return str(path)
-    converted = subprocess.run(
-        [BASH, "-c", 'cygpath -u "$1"', "_", str(path)],
-        capture_output=True, text=True, timeout=30)
+    converted = run_required(
+        [BASH, "-c", 'cygpath -u "$1"', "_", str(path)], 30,
+        label="bash -c cygpath -u")
     if converted.returncode == 0 and converted.stdout.strip():
         return converted.stdout.strip()
     return str(path)
@@ -356,10 +360,10 @@ class InstalledBinaryTests(unittest.TestCase):
         # toolchain directory explicitly instead of assuming it is on PATH.
         environment["PATH"] = (str(Path(CARGO).parent) + os.pathsep
                                + environment.get("PATH", ""))
-        result = subprocess.run(
+        result = run_required(
             [BASH, str(SCRIPT), "--prefix", _bash_path(self.prefix)],
-            cwd=str(ROOT), env=environment, capture_output=True, text=True,
-            timeout=900)
+            900, cwd=str(ROOT), env=environment,
+            label="bash install.sh --prefix (cargo build)")
         self.assertEqual(result.returncode, 0,
                          result.stdout + result.stderr)
         return result

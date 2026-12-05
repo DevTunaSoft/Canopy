@@ -23,12 +23,16 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "qa" / "structural_balance.py"
@@ -328,9 +332,9 @@ class CommandLine(unittest.TestCase):
     """The CLI is what a human or a pre-commit hook actually runs."""
 
     def run_tool(self, *arguments: str):
-        return subprocess.run(
+        return run_required(
             [sys.executable, str(TOOL), *arguments],
-            capture_output=True, text=True, timeout=120,
+            timeout=120, label="structural_balance.py " + " ".join(arguments),
         )
 
     def test_clean_file_exits_zero(self):

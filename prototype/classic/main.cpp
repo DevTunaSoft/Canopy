@@ -51,12 +51,29 @@
 #include <QAction>
 #include <QSettings>
 #include <QAccessible>
+#include <QStandardPaths>
 #include <QThread>
 
 static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
                                  const QString &name,
                                  const QString &intent);
+
+// ---- Dock activation log -------------------------------------------------
+// Exactly one line per tile activation, in the vocabulary the dock contract
+// names: launched, focused, preview, panel, refused:<reason>. The line is
+// composed explicitly so the tile is always the quoted field and the outcome
+// is always one bare token — a grep for a tile cannot silently miss a silent
+// click.
+//
+// It is a log call and nothing else: it starts no process, reads no file and
+// holds no state, so it can be used from every bridge without changing what
+// any of them is allowed to do.
+static void logDockActivated(const QString &tile, const QString &outcome)
+{
+    qInfo().noquote() << QStringLiteral("CANOPY_DOCK_ACTIVATED \"%1\" %2")
+                             .arg(tile, outcome);
+}
 
 // Non-visual status announcement bridge. QML keeps the exact rendered status
 // text; this class only forwards a new non-empty status to the platform
@@ -265,14 +282,18 @@ public slots:
         if (intent != QStringLiteral("LAUNCH")) {
             qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
             showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+            logDockActivated(name, QStringLiteral("refused:intent_")
+                                       + intent.toLower());
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
         qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
         if (!m_status)
             return;
         // openLauncher() clears the prior message, so set the refusal
@@ -298,12 +319,21 @@ private:
 // refusal in the existing launcher footer. No QML, artwork, geometry or colour
 // changes; this bridge mirrors the reviewed Files adapter rather than adding
 // any second GIO/shell code path.
+//
+// Measured on the guest: with no allowlisted desktop browser installed the
+// intent gate answered REJECT and the tile did nothing. A browser is not
+// always installed, but the in-window application catalogue always is, so the
+// tile now falls back to that catalogue instead of refusing. It is the same
+// surface the menu bar's "Browse applications" item opens; no new window,
+// asset or process is created.
 class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                            QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
+                            QObject *statusOverlay, QObject *catalogue = nullptr,
+                            QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay),
+          m_catalogue(catalogue) {}
 
 public slots:
     void activate(const QString &name) {
@@ -311,19 +341,33 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_REJECTED: unknown action";
             return;
         }
+        // No allowlisted browser on this machine: the in-window application
+        // catalogue is the target that does exist. It is the same overlay the
+        // menu bar opens, so the click still leads somewhere real.
+        if (!m_launcher.canLaunch(name) && m_catalogue
+                && QMetaObject::invokeMethod(m_catalogue, "openLauncher",
+                                             Qt::DirectConnection)) {
+            qInfo() << "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK";
+            logDockActivated(name, QStringLiteral("preview"));
+            return;
+        }
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
             qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
             showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+            logDockActivated(name, QStringLiteral("refused:intent_")
+                                       + intent.toLower());
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
         qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_REFUSED";
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
         if (!m_status)
             return;
         // openLauncher() clears the prior message, so set the refusal
@@ -341,6 +385,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     QObject *m_status;
+    QObject *m_catalogue;
 };
 
 // Workstream A third app: the Mail dock tile uses the SAME validated
@@ -367,14 +412,18 @@ public slots:
         if (intent != QStringLiteral("LAUNCH")) {
             qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
             showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+            logDockActivated(name, QStringLiteral("refused:intent_")
+                                       + intent.toLower());
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
         qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_REFUSED";
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
         if (!m_status)
             return;
         // openLauncher() clears the prior message, so set the refusal
@@ -461,6 +510,13 @@ public:
     }
 
 public slots:
+    // Fixture seam: close the card without waiting for its bounded timer, so a
+    // sequence of activations cannot read a previous tile's refusal.
+    void dismiss() {
+        if (m_card)
+            m_card->setProperty("opened", false);
+    }
+
     void show(const QString &text) {
         const QString trimmed = text.trimmed();
         if (trimmed.isEmpty())
@@ -527,11 +583,34 @@ private:
 // every route. The dock intent now opens that panel directly and
 // deterministically; openPanel() rather than togglePanel() so a click always
 // ends with the panel visible.
+// #1063's rule: a dock tile has exactly one target, and when that target does
+// not exist on this system the same click asks the desktop for the matching
+// application instead of doing nothing. For Settings the primary target is the
+// in-process panel; this adapter is the fallback used only when that panel is
+// absent or cannot open. It reuses the single SystemAppLauncher service (fixed
+// desktop ids only), so there is no second launch path and no process spawn.
+class SettingsAppLaunchFallback final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsAppLaunchFallback(SystemAppLauncher &launcher,
+                                       QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher) {}
+
+    bool activate() { return m_launcher.launch(QStringLiteral("Settings")); }
+
+private:
+    SystemAppLauncher &m_launcher;
+};
+
 class SettingsDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
-    explicit SettingsDockLaunchBridge(QObject *panel, QObject *parent = nullptr)
-        : QObject(parent), m_panel(panel) {}
+    explicit SettingsDockLaunchBridge(QObject *panel,
+                                      SettingsAppLaunchFallback *fallback = nullptr,
+                                      DockDisclosure *disclosure = nullptr,
+                                      QObject *parent = nullptr)
+        : QObject(parent), m_panel(panel), m_fallback(fallback),
+          m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -539,20 +618,138 @@ public slots:
             qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
             return;
         }
-        if (!m_panel) {
-            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+        // One target first: the in-process panel, through openPanel() (never
+        // toggle) so a click always ends with the panel visible.
+        if (m_panel && QMetaObject::invokeMethod(m_panel, "openPanel",
+                                                 Qt::DirectConnection)) {
+            qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
+            logDockActivated(name, QStringLiteral("panel"));
             return;
         }
-        if (!QMetaObject::invokeMethod(m_panel, "openPanel",
-                                       Qt::DirectConnection)) {
-            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+        qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+        // No usable in-process target: the same click becomes the application
+        // launch #1063 allows, and only a second failure is a refusal.
+        if (m_fallback && m_fallback->activate()) {
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
+        logDockActivated(name, QStringLiteral("refused:no_target"));
+        if (m_disclosure)
+            m_disclosure->show(QStringLiteral("Settings unavailable"));
     }
 
 private:
     QObject *m_panel;
+    SettingsAppLaunchFallback *m_fallback;
+    DockDisclosure *m_disclosure;
+};
+
+// Host-side adapter for the Files dock tile.
+//
+// The frozen dock delegate owns the Files interaction: its one action is the
+// in-window preview toggle, and that QML branch is byte-pinned by the approved
+// dock fingerprint. This relay adds the one log line the dock contract requires
+// for every tile and checks that the view the delegate toggles actually exists,
+// so a click on a tile whose view is missing is still a named refusal instead
+// of silence. It opens no second window and launches no system application.
+class FilesPreviewDockRelay final : public QObject {
+    Q_OBJECT
+public:
+    FilesPreviewDockRelay(QObject *preview, DockDisclosure *disclosure,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_preview(preview), m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Files")) {
+            qWarning() << "CANOPY_FILES_DOCK_RELAY_REJECTED: unknown action";
+            return;
+        }
+        if (m_preview) {
+            logDockActivated(name, QStringLiteral("preview"));
+            return;
+        }
+        logDockActivated(name, QStringLiteral("refused:no_preview"));
+        if (m_disclosure)
+            m_disclosure->show(QStringLiteral("Files preview is unavailable"));
+    }
+
+private:
+    QObject *m_preview;
+    DockDisclosure *m_disclosure;
+};
+
+// Host-side adapter for the Trash dock tile.
+//
+// Trash is a location, not an application: the tile leads to the in-window
+// files view at the session's Trash folder, the same view the Files tile
+// toggles. Launching through GIO was the old wiring and always refused
+// (CANOPY_APP_LAUNCH_REJECTED: unknown dock action), because no desktop entry
+// is called "Trash". The location is computed here from the standard data
+// directory - no path, URL or search text ever arrives from QML - and when it
+// does not exist the tile says so on its own status line instead of doing
+// nothing.
+class TrashDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    TrashDockLaunchBridge(QObject *filesView, DockDisclosure *disclosure,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_view(filesView), m_disclosure(disclosure) {}
+
+    // The one location this tile may open. Empty when the host cannot name a
+    // standard data directory.
+    static QString trashLocation() {
+        const QString dataDirectory = QStandardPaths::writableLocation(
+            QStandardPaths::GenericDataLocation);
+        if (dataDirectory.isEmpty())
+            return QString();
+        return dataDirectory + QStringLiteral("/Trash/files");
+    }
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Trash")) {
+            qWarning() << "CANOPY_TRASH_DOCK_REJECTED: unknown action";
+            return;
+        }
+        const QString location = trashLocation();
+        const QFileInfo trash(location);
+        if (location.isEmpty() || !trash.isDir()) {
+            qWarning() << "CANOPY_TRASH_DOCK_UNAVAILABLE: no Trash location";
+            logDockActivated(name, QStringLiteral("refused:no_trash_location"));
+            if (m_disclosure)
+                m_disclosure->show(
+                    QStringLiteral("Trash — no Trash folder on this system"));
+            return;
+        }
+        if (!m_view) {
+            qWarning() << "CANOPY_TRASH_DOCK_STATUS_UNAVAILABLE";
+            logDockActivated(name, QStringLiteral("refused:no_files_view"));
+            if (m_disclosure)
+                m_disclosure->show(
+                    QStringLiteral("Trash — the files view is unavailable"));
+            return;
+        }
+        // navigate() is the files view's own entry point: it validates the
+        // target through the model's home jail. The dock never writes it.
+        QMetaObject::invokeMethod(m_view, "navigate", Qt::DirectConnection,
+                                  Q_ARG(QVariant, location));
+        m_view->setProperty("visible", true);
+        const QString landed = m_view->property("currentPath").toString();
+        if (landed.isEmpty() || !landed.startsWith(location, Qt::CaseSensitive)) {
+            qWarning() << "CANOPY_TRASH_DOCK_NAVIGATION_REFUSED";
+            logDockActivated(name, QStringLiteral("refused:files_view_rejected"));
+            if (m_disclosure)
+                m_disclosure->show(
+                    QStringLiteral("Trash — the files view did not open it"));
+            return;
+        }
+        logDockActivated(name, QStringLiteral("preview"));
+    }
+
+private:
+    QObject *m_view;
+    DockDisclosure *m_disclosure;
 };
 
 // Host-side adapter for the Terminal dock tile.
@@ -584,16 +781,19 @@ public slots:
         //    id is ever asked for, and the launcher never spawns a process.
         if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
         // 2. Otherwise resolve a real terminal binary from the fixed table.
         if (m_backend.open()) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
         // 3. Neither route worked: say so here, never in the launcher.
         const QString reason = m_backend.reason();
         qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
+        logDockActivated(name, QStringLiteral("refused:no_terminal"));
         if (!m_disclosure) {
             qWarning() << "CANOPY_TERMINAL_DOCK_STATUS_UNAVAILABLE";
             return;
@@ -616,9 +816,9 @@ class RemainingDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     RemainingDockLaunchBridge(SystemAppLauncher &launcher,
-                              QObject *statusOverlay, const QString &name,
+                              DockDisclosure *disclosure, const QString &name,
                               QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_status(statusOverlay),
+        : QObject(parent), m_launcher(launcher), m_disclosure(disclosure),
           m_name(name) {}
 
     static bool isRemainingDockName(const QString &name) {
@@ -638,23 +838,27 @@ public slots:
         // success and is disclosed in the existing launcher footer.
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
         qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_REFUSED" << name;
-        if (!m_status)
-            return;
-        if (!QMetaObject::invokeMethod(m_status, "openLauncher",
-                                       Qt::DirectConnection)) {
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
+        if (!m_disclosure) {
             qWarning() << "CANOPY_REMAINING_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        m_status->setProperty("selectionMessage",
-                              name + QStringLiteral(" could not be launched"));
+        // Measured on the guest: Photos only produced log lines, so the click
+        // looked like nothing happened. The same card Terminal uses names the
+        // tile on screen, and it distinguishes "not installed" from "failed"
+        // with the launcher's own capability probe - never a guessed reason.
+        m_disclosure->show(m_launcher.canLaunch(name)
+                ? name + QStringLiteral(" could not be launched")
+                : name + QStringLiteral(" is not installed on this system"));
     }
 
 private:
     SystemAppLauncher &m_launcher;
-    QObject *m_status;
+    DockDisclosure *m_disclosure;
     QString m_name;
 };
 
@@ -773,15 +977,20 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent == QStringLiteral("LAUNCH")) {
-            if (m_launcher.launch(name))
+            if (m_launcher.launch(name)) {
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
-            else
+                logDockActivated(name, QStringLiteral("launched"));
+            } else {
                 showActivationStatus(m_status, activationRefusal(
                                          m_state, name, QStringLiteral("REJECT")));
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+            }
             return;
         }
         qWarning() << "CANOPY_INTENT_DOCK_REFUSED" << name << intent;
         showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+        logDockActivated(name, QStringLiteral("refused:intent_")
+                                   + intent.toLower());
     }
 
 private:
@@ -867,6 +1076,170 @@ static QQuickItem *findDockTile(QQuickItem *parent, const QString &iconName) {
 // the exact frozen label reaches the single GIO bridge and that a refusal is
 // visible in the launcher footer. A hostile lookalike label is refused before
 // the launcher is touched and never changes the user-visible status.
+// ---- Compiled fixture: one action and one log line per dock tile ---------
+// Drives the real path: it invokes the tile's own `clicked` handler, so the
+// frozen DockTile QML, the QML delegate branch and every host connection run
+// exactly as they do for a pointer click. Nothing here calls a bridge slot
+// directly, and no expectation is derived from the source text.
+static QStringList *g_dockActivationCapture = nullptr;
+static QtMessageHandler g_previousMessageHandler = nullptr;
+
+static void captureDockActivation(QtMsgType type,
+                                  const QMessageLogContext &context,
+                                  const QString &message)
+{
+    if (g_dockActivationCapture
+            && message.startsWith(QStringLiteral("CANOPY_DOCK_ACTIVATED")))
+        g_dockActivationCapture->append(message);
+    if (g_previousMessageHandler)
+        g_previousMessageHandler(type, context, message);
+    else
+        fprintf(stderr, "%s\n", qPrintable(message));
+}
+
+static bool runDockActivationFixture(QQuickWindow *window,
+                                     DockDisclosure *disclosure)
+{
+    if (!window)
+        return false;
+    QStringList captured;
+    g_dockActivationCapture = &captured;
+    g_previousMessageHandler = qInstallMessageHandler(captureDockActivation);
+
+    // family: launch = launched or a named refusal; browser = launched, the
+    // in-window catalogue (preview) or a named refusal; preview/panel = exactly
+    // that; location = preview or a named refusal (Trash).
+    struct Expectation {
+        const char *name;
+        const char *family;
+    };
+    static const Expectation expectations[] = {
+        {"Browser", "browser"}, {"Mail", "launch"},    {"Files", "preview"},
+        {"Calendar", "launch"}, {"Photos", "launch"},  {"Music", "launch"},
+        {"Terminal", "launch"}, {"Settings", "panel"}, {"Trash", "location"},
+    };
+
+    const QRegularExpression lineFormat(
+        QStringLiteral("^CANOPY_DOCK_ACTIVATED \"([^\"]+)\" (\\S+)$"));
+    bool ok = true;
+    int checked = 0;
+    for (const Expectation &expectation : expectations) {
+        const QString name = QString::fromLatin1(expectation.name);
+        const QString family = QString::fromLatin1(expectation.family);
+        QQuickItem *tile = findDockTile(window->contentItem(), name);
+        if (!tile) {
+            // Not every build renders every tile; an absent tile is skipped,
+            // never counted as a pass.
+            qInfo().noquote() << "DOCK_ACTIVATION_TILE_SKIPPED" << name;
+            continue;
+        }
+        if (disclosure)
+            disclosure->dismiss();
+        if (QObject *overlay = findVisualItem(
+                window->contentItem(), QStringLiteral("canopyApplicationLauncher")))
+            overlay->setProperty("selectionMessage", QString());
+        captured.clear();
+        if (!QMetaObject::invokeMethod(tile, "clicked", Qt::DirectConnection)) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: tile not clickable" << name;
+            ok = false;
+            continue;
+        }
+        QCoreApplication::processEvents();
+        if (captured.size() != 1) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: expected one line, got"
+                << captured.size() << "for" << name;
+            ok = false;
+            continue;
+        }
+        const QRegularExpressionMatch match = lineFormat.match(captured.first());
+        if (!match.hasMatch()) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: malformed line" << captured.first();
+            ok = false;
+            continue;
+        }
+        const QString loggedTile = match.captured(1);
+        const QString outcome = match.captured(2);
+        if (loggedTile != name) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: wrong tile" << loggedTile
+                << "for" << name;
+            ok = false;
+            continue;
+        }
+        bool familyMatches = false;
+        if (family == QStringLiteral("launch"))
+            familyMatches = outcome == QStringLiteral("launched")
+                    || outcome.startsWith(QStringLiteral("refused:"));
+        else if (family == QStringLiteral("browser"))
+            familyMatches = outcome == QStringLiteral("launched")
+                    || outcome == QStringLiteral("preview")
+                    || outcome.startsWith(QStringLiteral("refused:"));
+        else if (family == QStringLiteral("location"))
+            familyMatches = outcome == QStringLiteral("preview")
+                    || outcome.startsWith(QStringLiteral("refused:"));
+        else
+            familyMatches = outcome == family;
+        if (!familyMatches) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: outcome" << outcome
+                << "not allowed for" << name;
+            ok = false;
+            continue;
+        }
+        // An in-window outcome must actually show that surface: the catalogue
+        // overlay for Browser. A log line alone is not "it leads somewhere".
+        if (name == QStringLiteral("Browser")
+                && outcome == QStringLiteral("preview")) {
+            QObject *catalogue = findVisualItem(
+                window->contentItem(),
+                QStringLiteral("canopyApplicationLauncher"));
+            if (!catalogue || !catalogue->property("opened").toBool()) {
+                qCritical()
+                    << "DOCK_ACTIVATION_FIXTURE_FAIL: catalogue did not open";
+                ok = false;
+                continue;
+            }
+        }
+        // A refusal must reach the user on an existing surface: the launcher
+        // footer (named) or the dock's own status card (named).
+        if (outcome.startsWith(QStringLiteral("refused:"))) {
+            QString footer;
+            if (QObject *overlay = findVisualItem(
+                    window->contentItem(),
+                    QStringLiteral("canopyApplicationLauncher")))
+                footer = overlay->property("selectionMessage").toString();
+            const bool footerNamesTile = footer.contains(name);
+            const bool cardNamesTile = disclosure && disclosure->isOpen()
+                    && disclosure->message().contains(name);
+            if (!footerNamesTile && !cardNamesTile) {
+                qCritical().noquote()
+                    << "DOCK_ACTIVATION_FIXTURE_FAIL: refusal not visible for"
+                    << name << "outcome" << outcome;
+                ok = false;
+                continue;
+            }
+        }
+        ++checked;
+        qInfo().noquote() << "DOCK_ACTIVATION_TILE_OK" << name << outcome;
+    }
+
+    g_dockActivationCapture = nullptr;
+    qInstallMessageHandler(g_previousMessageHandler);
+    g_previousMessageHandler = nullptr;
+    if (!ok)
+        return false;
+    if (checked == 0) {
+        qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL: no dock tile was reached";
+        return false;
+    }
+    qInfo().noquote() << "DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome for"
+                      << checked << "dock tiles";
+    return true;
+}
+
 static bool runRemainingDockFixture(QQuickWindow *window,
                                     SystemAppLauncher &launcher,
                                     const QString &name, bool statusCase)
@@ -4052,6 +4425,56 @@ int main(int argc, char *argv[]) {
         qInfo() << "CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank";
     }
 
+    // The dock's status line. Declared before the opt-in gate because both the
+    // system-application bridges and the tiles that need no desktop entry
+    // (Files preview, Settings panel, Trash) report refusals on this one
+    // surface. The card is created on first use, so the resting composition is
+    // untouched.
+    DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
+
+    // The in-window files view is a local surface, not a system application:
+    // it is resolved once here and shared by the Files relay and Trash.
+    auto *filesView = findVisualItem(window->contentItem(),
+                                     QStringLiteral("canopyPreviewWindow"));
+
+    // Files: the frozen delegate owns the toggle (its branch is inside the
+    // byte-pinned approved dock block). The relay only proves the view exists
+    // and logs the activation, so Files has one action and one log line.
+    if (auto *filesRelayTile = findDockTile(window->contentItem(),
+                                            QStringLiteral("Files"))) {
+        if (filesView) {
+            auto *filesRelay = new FilesPreviewDockRelay(filesView,
+                                                         &dockDisclosure, &app);
+            QObject::connect(filesRelayTile, SIGNAL(activated(QString)),
+                             filesRelay, SLOT(activate(QString)));
+            qInfo() << "CANOPY_FILES_DOCK_PREVIEW_CONNECTED: toggle owned by the dock delegate";
+        }
+    }
+
+    // Trash: a location in the files view, never a desktop entry. It needs no
+    // GIO, so it is wired here in both configurations - inside the opt-in gate
+    // with its own bridge when the flag is present (below), and here when it is
+    // absent. The two are exclusive so the tile is never connected twice.
+    if (!enableSystemApps) {
+        if (auto *trashTile = findDockTile(window->contentItem(),
+                                           QStringLiteral("Trash"))) {
+            if (filesView) {
+                auto *trashBridge = new TrashDockLaunchBridge(filesView,
+                                                              &dockDisclosure, &app);
+                QObject::connect(trashTile, SIGNAL(activated(QString)),
+                                 trashBridge, SLOT(activate(QString)));
+                qInfo() << "CANOPY_TRASH_DOCK_FILES_VIEW_CONNECTED";
+            } else {
+                QObject::connect(trashTile, SIGNAL(activated(QString)),
+                                 &systemLauncher, SLOT(launch(QString)));
+            }
+        }
+    }
+
+    // Settings is wired with the approved-name loops below (the in-process
+    // panel needs no desktop entry, and those loops run regardless of the
+    // native-launch opt-in), so there is exactly one connection.
+
     if (enableSystemApps) {
         // Dock integration without editing the frozen dock QML bytes: wire the
         // existing DockTile `activated` signal to the host-owned GIO service.
@@ -4072,23 +4495,37 @@ int main(int argc, char *argv[]) {
                 continue;
             if (name != QStringLiteral("Trash"))
                 continue;  // approved names use the intent gate below
-            if (auto *tile = findDockTile(window->contentItem(), name))
+            auto *tile = findDockTile(window->contentItem(), name);
+            if (!tile)
+                continue;
+            if (filesView) {
+                // Trash is a location, not a desktop entry: the files view is
+                // the target, and no app-launch request is made at all.
+                auto *trashBridge = new TrashDockLaunchBridge(filesView,
+                                                              &dockDisclosure, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
-                                 &systemLauncher, SLOT(launch(QString)));
+                                 trashBridge, SLOT(activate(QString)));
+                qInfo() << "CANOPY_TRASH_DOCK_FILES_VIEW_CONNECTED";
+                continue;
+            }
+            QObject::connect(tile, SIGNAL(activated(QString)),
+                             &systemLauncher, SLOT(launch(QString)));
         }
         qInfo() << "CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only";
     }
 
 
-        // Connect the EXISTING Files dock interaction (its frozen QML
-        // `activated("Files")` signal) to real desktop behavior. No QML,
-        // artwork, dock geometry or color is changed: this is a host-side
-        // adapter over the single SystemAppLauncher service.
+        // The frozen Files interaction (`activated("Files")`) is owned by the
+        // dock delegate, which toggles the in-window preview. That is the single
+        // action, so the GIO adapter is connected only when that view is
+        // missing: then it is the fallback target and its refusal is visible.
+        // The relay above and this branch are mutually exclusive, which is what
+        // keeps one click to one action and one log line.
         auto *filesLaunchTile = findDockTile(window->contentItem(),
                                               QStringLiteral("Files"));
         auto *filesStatusOverlay = findVisualItem(
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
-        if (filesLaunchTile) {
+        if (filesLaunchTile && !filesView) {
             auto *filesBridge = new FilesDockLaunchBridge(
                 systemLauncher, activationState,
                 filesStatusOverlay, &app);
@@ -4107,7 +4544,7 @@ int main(int argc, char *argv[]) {
         if (browserLaunchTile) {
             auto *browserBridge = new BrowserDockLaunchBridge(
                 systemLauncher, activationState,
-                browserStatusOverlay, &app);
+                browserStatusOverlay, browserStatusOverlay, &app);
             QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),
                              browserBridge, SLOT(activate(QString)));
             qInfo() << "CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED";
@@ -4134,13 +4571,11 @@ int main(int argc, char *argv[]) {
             window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *intentBridge = new IntentDockBridge(
             systemLauncher, activationState, intentStatusOverlay, &app);
-        // Terminal has its own backend and its own disclosure. The card is
-        // created on first use, so startup composition is untouched.
-        DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
+        // Terminal has its own backend. It reports on the dock status line
+        // declared above, so the card is shared with Files and Trash and is
+        // still created on first use: startup composition is untouched.
         auto *terminalDockBridge = new TerminalDockLaunchBridge(
             systemLauncher, terminalBackend, &dockDisclosure, &app);
-        auto *remainingStatusOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         static const QStringList remainingDockNames = {
             QStringLiteral("Calendar"), QStringLiteral("Photos"),
             QStringLiteral("Terminal")
@@ -4156,7 +4591,7 @@ int main(int argc, char *argv[]) {
                     continue;
                 }
                 auto *bridge = new RemainingDockLaunchBridge(
-                    systemLauncher, remainingStatusOverlay, name, &app);
+                    systemLauncher, &dockDisclosure, name, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
                                  bridge, SLOT(activate(QString)));
                 qInfo() << "CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED" << name;
@@ -4169,9 +4604,13 @@ int main(int argc, char *argv[]) {
             if (auto *tile = findDockTile(window->contentItem(), name)) {
                 if (name == QStringLiteral("Settings")) {
                     // Settings is the in-process panel, not a GIO app: the
-                    // intent gate would answer REJECT here every time.
+                    // intent gate would answer REJECT here every time. The
+                    // panel is the target; the application launch is the
+                    // #1063 fallback only when the panel cannot open.
+                    auto *settingsFallback = new SettingsAppLaunchFallback(
+                        systemLauncher, &app);
                     auto *settingsBridge = new SettingsDockLaunchBridge(
-                        settingsOverlay, &app);
+                        settingsOverlay, settingsFallback, &dockDisclosure, &app);
                     QObject::connect(tile, SIGNAL(activated(QString)),
                                      settingsBridge, SLOT(activate(QString)));
                     qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
@@ -4182,6 +4621,17 @@ int main(int argc, char *argv[]) {
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
             }
         }
+    // Compiled evidence for the owner's directive: every dock tile must lead
+    // where it says it leads and must say so in one log line. This drives the
+    // real click path for each rendered tile and fails on a silent or
+    // double-acting tile.
+    if (args.contains(QStringLiteral("--self-test-dock-activation"))) {
+        if (!runDockActivationFixture(window, &dockDisclosure)) {
+            qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL";
+            return 1;
+        }
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
     const bool activationFixture = args.contains(
         QStringLiteral("--self-test-window-activation-fixture"));
     if (activationFixture) {

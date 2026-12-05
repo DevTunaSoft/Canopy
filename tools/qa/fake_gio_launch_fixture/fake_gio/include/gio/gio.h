@@ -24,6 +24,11 @@ extern "C" {
 #endif
 
 gboolean g_app_info_should_show(GAppInfo *appinfo);
+/* The entry's own program and id. Both are read, never executed: the shim
+ * starts no process, so the launcher's name-based observation finds nothing
+ * and an accepted launch stays unverified. */
+const char *g_app_info_get_executable(GAppInfo *appinfo);
+const char *g_app_info_get_id(GAppInfo *appinfo);
 gboolean g_app_info_launch(GAppInfo *appinfo, void *files,
                            void *launch_context, GError **error);
 void g_object_unref(void *object);

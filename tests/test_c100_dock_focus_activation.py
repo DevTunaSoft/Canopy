@@ -70,6 +70,24 @@ LIVENESS_BRIDGES = (
 
 ALL_APP_BRIDGES = FOCUS_BRIDGES + LIVENESS_BRIDGES
 
+# A dock bridge reaches its launch through the launcher's outcome (the bool
+# could not tell an accepted request from a started process) or, for the
+# Terminal tile, through the probe that spawns the child itself.
+LAUNCH_ATTEMPT_ANCHORS = (
+    "m_launcher.launchOutcome(name)",
+    "m_launcher.launch(name)",
+    "m_backend.open()",
+)
+
+
+def first_launch_attempt(body: str) -> int:
+    """Offset of the first launch attempt in a bridge body; fails closed."""
+    found = [body.index(anchor) for anchor in LAUNCH_ATTEMPT_ANCHORS
+             if anchor in body]
+    if not found:
+        raise AssertionError("bridge has no launch attempt at all")
+    return min(found)
+
 
 def _block(text: str, start: int) -> str:
     """Return the brace-balanced block that starts at or after `start`."""
@@ -247,7 +265,7 @@ class DockFocusActuationTests(unittest.TestCase):
                 body = class_body(self.cpp, bridge)
                 running = body.index("if (m_state.isRunning(name))")
                 focus = body.index("reportDockFocus(")
-                launch = body.index("m_launcher.launch(name)")
+                launch = first_launch_attempt(body)
                 # The liveness block comes first, it returns, and the launch
                 # path is after it -- so a running tile can never reach it.
                 self.assertLess(running, focus)
@@ -259,7 +277,7 @@ class DockFocusActuationTests(unittest.TestCase):
             with self.subTest(bridge=bridge):
                 body = class_body(self.cpp, bridge)
                 self.assertLess(body.index("resolveActivation("),
-                                body.index("m_launcher.launch(name)"))
+                                first_launch_attempt(body))
 
     def test_a_stopped_app_can_never_reach_the_raise_path(self):
         # reportDockFocus() returns before sending anything unless the intent

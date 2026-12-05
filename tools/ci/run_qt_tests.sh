@@ -217,7 +217,7 @@ fi
 # Qt6Test is what produces both test binaries. Its absence is the root cause of
 # the old silent skip, so it is never allowed to be a quiet pass.
 if ! grep -q '^Qt6Test_DIR:' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
-    reason="Qt6 Test component not found at configure time; canopy-safe-uri-open-test and canopy-single-instance-test were not generated"
+    reason="Qt6 Test component not found at configure time; canopy-safe-uri-open-test, canopy-single-instance-test and canopy-terminal-backend-test were not generated"
     if [ "$REQUIRE_TOOLCHAIN" -eq 1 ]; then
         record "| Test targets | FAIL - $reason |"
         die "$reason (install qt6-base-dev / set CANOPY_QT6_PREFIX)"
@@ -231,14 +231,14 @@ fi
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-terminal-backend-test"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
-        canopy-single-instance-test --parallel "$JOBS"
+        canopy-single-instance-test canopy-terminal-backend-test --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
 
-QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test)
+QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test canopy-terminal-backend-test)
 for test_name in "${QTESTS[@]}"; do
     exe="$BUILD_DIR/$test_name"
     [ -f "$exe" ] || exe="$BUILD_DIR/$test_name.exe"
@@ -252,6 +252,12 @@ for test_name in "${QTESTS[@]}"; do
         "$SOURCE_ROOT/prototype/classic/SafeUriOpenTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.h" \
+        "$SOURCE_ROOT/prototype/classic/LaunchOutcome.h" \
+        "$SOURCE_ROOT/prototype/classic/LaunchObservation.cpp" \
+        "$SOURCE_ROOT/prototype/classic/LaunchObservation.h" \
+        "$SOURCE_ROOT/prototype/classic/TerminalBackend.cpp" \
+        "$SOURCE_ROOT/prototype/classic/TerminalBackend.h" \
+        "$SOURCE_ROOT/prototype/classic/tests/TerminalBackendTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.h" \
         "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp"; do
@@ -266,10 +272,10 @@ CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
 JUNIT_ARG=$(to_native "$CTEST_JUNIT")
 rm -f "$CTEST_JUNIT"
 
-note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard"
+note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard, canopy-terminal-backend-test"
 ctest_rc=0
 ( cd "$BUILD_DIR" && ctest -V \
-    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard)$' \
+    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-terminal-backend-test)$' \
     --output-junit "$JUNIT_ARG" ) >"$CTEST_LOG" 2>&1 || ctest_rc=$?
 cat "$CTEST_LOG"
 

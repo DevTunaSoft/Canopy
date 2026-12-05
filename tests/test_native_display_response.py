@@ -88,8 +88,14 @@ MERGED_SHA256 = {
         # Old pin: e48c2baeadd908c3abd84c0e167740aa601c13529c704c9749091db5b6c5c470
         # Merged with the dock-tile-actions trunk: the notification panel model
         # registration (#1122) and the dock refusal surface (#1114) are now in
-        # the same main.cpp. No display-response, geometry, QML art or
-        # approved-dock byte changed by either half.
+        # the same main.cpp. Merged again with the honest launch outcome: the
+        # dock bridges read a LaunchOutcome, so an accepted-but-unwatched
+        # request is a named refusal instead of `launched`. Now the GIO route is
+        # observed by process name and an entry that names no program resolves
+        # to the bare `requested` token (no card), so no click is told it failed
+        # when it may have opened. No display-response, geometry, QML art or
+        # approved-dock byte changed by any half.
+        # Old pin: 3008d62ab9f3f0a3b2bdd39ca8674f04de1b5804be7f1b4274a339e187666bee
         # Old pin: dfbcf5040823d5601887686557f9546e3b4129b68bb5efc75f0dacbf4b02aa87
         # Merged with the dock-tile-actions trunk; the focus input and the
         # refusal card are now in the same main.cpp. No display-response,
@@ -99,12 +105,19 @@ MERGED_SHA256 = {
         # logDockActivated(), refusals go to DockDisclosure, and the two ungated
         # app adapters now test liveness before launching. No display-response,
         # geometry, QML art or approved-dock byte changed.
+        # Merged with the power-vocabulary branch: this file now carries the
+        # focus outcome AND the four-state power probe, so the terminal bridge
+        # keeps liveness-first FOCUS ordering on top of the observed launch.
         # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
-                # Merged with the power-vocabulary branch: this file now carries the
-        # focus outcome AND the four-state power probe, and the pin is the
-        # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9",
+        # Old pin: a025e5671e7bda981c0a6eb0fcfacc7c5a87c7e0ea254af3221b95160bcf61d0
+        # An accepted GIO launch no longer cards. `LaunchOutcome` gained an
+        # `Ended` state so the one launch this tree actually watches die keeps
+        # its card and an accepted request that matched nothing does not, so
+        # every dock bridge now writes `requested` instead of
+        # `refused:launch_unverified` for that case. main.cpp only; no
+        # display-response, geometry, QML art or approved-dock byte changed.
+        "67d9454d38137814f13eab1b66a81d485909c6a16e726c4d106a88ece15ccc7e",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

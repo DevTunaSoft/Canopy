@@ -26,6 +26,17 @@ if(EXISTS "${LAUNCHER_SRC_DIR}/SafeUriOpen.cpp" AND EXISTS "${LAUNCHER_SRC_DIR}/
       "${LAUNCHER_SRC_DIR}/SafeUriOpen.h")
 endif()
 
+# LaunchObservation is the process observation the launcher reports its outcome
+# from (a matching process name that is still alive when the window closes).
+# Optional for the same reason as SafeUriOpen: the integration base predates it,
+# and a base that has the header without its implementation fails at link.
+set(LAUNCHER_OBSERVATION_SOURCES "")
+if(EXISTS "${LAUNCHER_SRC_DIR}/LaunchObservation.cpp" AND EXISTS "${LAUNCHER_SRC_DIR}/LaunchObservation.h")
+  set(LAUNCHER_OBSERVATION_SOURCES
+      "${LAUNCHER_SRC_DIR}/LaunchObservation.cpp"
+      "${LAUNCHER_SRC_DIR}/LaunchObservation.h")
+endif()
+
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core)
 qt_standard_project_setup()
 
@@ -39,7 +50,8 @@ qt_add_executable(gio_fixture
   "${FIXTURE_DIR}/harness/system_app_launcher_fixture.cpp"
   "${LAUNCHER_SRC_DIR}/SystemAppLauncher.cpp"
   "${LAUNCHER_SRC_DIR}/SystemAppLauncher.h"
-  ${LAUNCHER_OPTIONAL_SOURCES})
+  ${LAUNCHER_OPTIONAL_SOURCES}
+  ${LAUNCHER_OBSERVATION_SOURCES})
 target_compile_definitions(gio_fixture PRIVATE CANOPY_HAVE_GIO=1)
 target_include_directories(gio_fixture PRIVATE
   "${LAUNCHER_SRC_DIR}" "${FIXTURE_DIR}/fake_gio/include")
@@ -50,7 +62,8 @@ qt_add_executable(gio_fixture_fallback
   "${FIXTURE_DIR}/harness/system_app_launcher_fixture.cpp"
   "${LAUNCHER_SRC_DIR}/SystemAppLauncher.cpp"
   "${LAUNCHER_SRC_DIR}/SystemAppLauncher.h"
-  ${LAUNCHER_OPTIONAL_SOURCES})
+  ${LAUNCHER_OPTIONAL_SOURCES}
+  ${LAUNCHER_OBSERVATION_SOURCES})
 target_compile_definitions(gio_fixture_fallback PRIVATE NO_GIO_BUILD=1)
 target_include_directories(gio_fixture_fallback PRIVATE "${LAUNCHER_SRC_DIR}")
 target_link_libraries(gio_fixture_fallback PRIVATE Qt6::Core gio_fake)

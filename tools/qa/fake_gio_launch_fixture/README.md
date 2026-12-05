@@ -16,7 +16,8 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | --- | --- |
 | `CMakeLists.txt` | Qt6::Core + AUTOMOC build of two binaries from an exported source dir |
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
-| `expected-source-sha256.txt` | Pinned unmodified production source hashes |
+| `expected-source-sha256.txt` | Pinned unmodified production source hashes (the launcher) |
+| `expected-observation-sha256.txt` | Pinned hashes of the shared `LaunchObservation` the launcher reports from |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
 | `harness/system_app_launcher_fixture.cpp` | 11 mapping/refusal cases + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
@@ -43,6 +44,12 @@ failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no fallback) and a
 second binary compiled without `CANOPY_HAVE_GIO` where all seven probed labels
 return false from both `canLaunch` and `launch`.
 
+Each positive case's exact call log is `new`, `should_show`, `new`,
+`should_show`, `executable`, `id`, `launch`. The two reads are how the real
+launcher resolves the process name it watches before it launches anything; this
+shim starts no process, so an accepted request can never be observed and is
+reported as unverified rather than as a start.
+
 ## Evidence labels
 
 - `SYNTHETIC`: real Qt6 Core objects and the real production C++ are compiled,
@@ -56,7 +63,9 @@ return false from both `canLaunch` and `launch`.
 ## Pin mode and SafeUriOpen
 
 `PIN_MODE=enforce` (default) stops at STAGE 1 when the exported
-`SystemAppLauncher.{h,cpp}` differ from `expected-source-sha256.txt`. That pin
+`SystemAppLauncher.{h,cpp}` differ from `expected-source-sha256.txt`, or the
+`LaunchObservation.{h,cpp}` they include differ from
+`expected-observation-sha256.txt`. That pin
 is owner-gated: a mismatch is an owner decision and the runner does not edit
 the pin file. `PIN_MODE=report` keeps compiling and running for diagnostic
 evidence, then exits 1 with `GIO_LAUNCH_FIXTURE_FAIL`. The verdict is FAIL in

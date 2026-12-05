@@ -83,6 +83,33 @@ gboolean g_app_info_should_show(GAppInfo *appinfo) {
     return TRUE;
 }
 
+/* The entry's program, derived from its own id so the name is stable and no
+ * host binary is named: "firefox.desktop" -> "/usr/bin/firefox". It is read,
+ * never executed -- this shim starts no process, so the launcher's name-based
+ * observation finds nothing and the launch is reported unverified. */
+const char *g_app_info_get_executable(GAppInfo *appinfo) {
+    const char *id = appinfo ? appinfo->id : "";
+    record("executable", id);
+    static char executable[256];
+    size_t length = strlen(id);
+    if (length > 8 && strcmp(id + length - 8, ".desktop") == 0)
+        length -= 8;
+    const char *base = id;
+    for (size_t index = 0; index < length; ++index) {
+        if (id[index] == '/')
+            base = id + index + 1;
+    }
+    snprintf(executable, sizeof executable, "/usr/bin/%.*s",
+             (int)((id + length) - base), base);
+    return executable;
+}
+
+const char *g_app_info_get_id(GAppInfo *appinfo) {
+    const char *id = appinfo ? appinfo->id : "";
+    record("id", id);
+    return id;
+}
+
 gboolean g_app_info_launch(GAppInfo *appinfo, void *files,
                            void *launch_context, GError **error) {
     (void)files;

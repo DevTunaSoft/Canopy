@@ -96,7 +96,7 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         self.assertIn("SIGNAL(activated(QString))", cpp)
         self.assertIn("SLOT(activate(QString))", cpp)
         self.assertIn('if (name != QStringLiteral("Files"))', cpp)
-        self.assertIn("m_launcher.launch(name)", cpp)
+        self.assertIn("m_launcher.launchOutcome(name)", cpp)
         self.assertIn('setProperty("selectionMessage"', cpp)
         self.assertIn('"openLauncher"', cpp)
         self.assertNotIn("QProcess", cpp)

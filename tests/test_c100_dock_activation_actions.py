@@ -62,7 +62,10 @@ APPROVED_TILES = ("Browser", "Mail", "Files", "Calendar", "Photos", "Music",
 SIX_TILES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
 
 # outcome -> the one line it must produce. `refused:*` carries a reason token.
-OUTCOME_TOKENS = ("launched", "focused", "preview", "panel")
+# `requested` is the launch whose desktop entry named no program to watch: the
+# request left this process and nothing was observed, so it is neither a start
+# nor a refusal and shows no card.
+OUTCOME_TOKENS = ("launched", "focused", "preview", "panel", "requested")
 
 ACTIVATION_LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
 
@@ -305,8 +308,15 @@ class PerTileActionSourceTests(unittest.TestCase):
     def test_mail_tile_action_is_the_gio_launch(self):
         body = self._bridge("class MailDockLaunchBridge final : public QObject")
         self.assertIn('if (name != QStringLiteral("Mail"))', body)
-        self.assertIn("m_launcher.launch(name)", body)
+        self.assertIn("m_launcher.launchOutcome(name)", body)
         self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
+        # GIO reports acceptance and no pid. An accepted request that matched
+        # no live process is `requested` with NO card: the application may
+        # well be on screen, so a failure card here would be a claim this
+        # source cannot support. Only an observed death earns the card.
+        self.assertIn('logDockActivated(name, QStringLiteral("requested"))', body)
+        self.assertNotIn("refused:launch_unverified", body)
+        self.assertNotIn("launchUnverifiedText(name)", body)
 
     def test_calendar_and_photos_share_one_launch_adapter(self):
         body = self._bridge(
@@ -323,13 +333,34 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn('logDockActivated(name, QStringLiteral("launched"))', body)
         self.assertIn('"refused:intent_"', body)
 
-    def test_terminal_tile_action_tries_gio_then_the_probe(self):
+    def test_terminal_tile_action_probes_first_then_falls_back_to_gio(self):
+        # Ordering is the contract, and it follows what each route can prove:
+        # the probe spawns the process itself and gets a pid, so it answers
+        # first; GIO reports an accepted request and is observed by name. Each
+        # route may claim a start only when its own observation saw one. The
+        # measured guest defect was the opposite order plus a start nobody saw.
         body = self._bridge(
             "class TerminalDockLaunchBridge final : public QObject")
-        self.assertIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
-                      body)
-        self.assertIn("m_backend.open()", body)
-        self.assertEqual(body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
+        probe = body.index("m_backend.open()")
+        gio = body.index("m_launcher.launchOutcome(name)")
+        self.assertLess(probe, gio)
+        self.assertNotIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
+                         body)
+        # One `launched` per route, and both are gated by their own observed
+        # start: the probed pid, and the GIO entry's own process name.
+        self.assertEqual(
+            body.count('logDockActivated(name, QStringLiteral("launched"))'), 2)
+        self.assertIn("probed.started()", body)
+        self.assertIn("gio.started()", body)
+        # Exactly one unverified card per bridge, and it names the one thing
+        # this route actually watched: the pid it was handed, gone again.
+        self.assertEqual(
+            body.count('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'), 1)
+        self.assertIn("probed.ended()", body)
+        self.assertLess(body.index("probed.ended()"),
+                        body.index('logDockActivated(name, QStringLiteral("refused:launch_unverified"))'))
+        # The GIO fallback is observed by name and cannot card on a miss.
+        self.assertIn("gio.unconfirmed()", body)
         self.assertIn("refused:no_terminal", body)
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
@@ -342,7 +373,8 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn("refused:no_target", body)
         fallback = self._bridge(
             "class SettingsAppLaunchFallback final : public QObject")
-        self.assertIn('m_launcher.launch(QStringLiteral("Settings"))', fallback)
+        self.assertIn('m_launcher.launchOutcome(QStringLiteral("Settings"))',
+                      fallback)
 
     def test_trash_tile_action_is_the_files_view_location(self):
         body = self._bridge(
@@ -387,11 +419,15 @@ class DockActivationLoggingTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, body)
 
-    def test_outcome_vocabulary_is_the_five_documented_tokens(self):
+    def test_outcome_vocabulary_is_the_documented_tokens(self):
         tokens = set(re.findall(r'logDockActivated\([^;]*?"(\w+)"\)', self.cpp))
         tokens |= set(re.findall(r'"(refused:[\w_]+)"', self.cpp))
         self.assertTrue({"launched", "preview", "panel"} <= tokens)
         self.assertTrue(any(token.startswith("refused:") for token in tokens))
+        # The new closed-vocabulary reason: a launch that was accepted but
+        # never observed. It is a reason under `refused:`, not a new bare
+        # token, and it is produced by the source above.
+        self.assertIn("refused:launch_unverified", tokens)
         for token in tokens:
             with self.subTest(token=token):
                 self.assertTrue(token in OUTCOME_TOKENS
@@ -414,6 +450,140 @@ class DockActivationLoggingTests(unittest.TestCase):
             with self.subTest(declaration=declaration):
                 body = class_body(self.cpp, declaration)
                 self.assertGreaterEqual(body.count("logDockActivated("), minimum)
+
+
+class UnobservableLaunchTests(unittest.TestCase):
+    """An accepted launch with no process name to watch says only `requested`.
+
+    GIO can accept a request for an entry that names no program at all (no
+    Exec, no desktop id). Nothing can then be observed, so the click must
+    neither claim a start nor show a failure card: it logs the bare token
+    `requested` and returns before any surface. This class is a SOURCE
+    CONTRACT -- it proves the branch exists in every launch bridge, comes
+    before the unverified one, and shows nothing. The state itself, and the
+    observation that decides `launched` vs `refused:launch_unverified`, are
+    proven by the compiled QTest (canopy-terminal-backend-test).
+    """
+
+    LAUNCH_BRIDGES = (
+        "class FilesDockLaunchBridge final : public QObject",
+        "class BrowserDockLaunchBridge final : public QObject",
+        "class MailDockLaunchBridge final : public QObject",
+        "class RemainingDockLaunchBridge final : public QObject",
+        "class IntentDockBridge final : public QObject",
+        "class SettingsDockLaunchBridge final : public QObject",
+        "class TerminalDockLaunchBridge final : public QObject",
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = main_cpp()
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
+
+    def test_every_launch_bridge_handles_the_unconfirmed_outcome_before_a_card(self):
+        for declaration in self.LAUNCH_BRIDGES:
+            with self.subTest(bridge=declaration):
+                body = class_body(self.cpp, declaration)
+                unconfirmed = body.index(".unconfirmed()")
+                # The branch runs to the end of its statement: a standalone
+                # `if` ends at the next `if`, an `else if` chain at the `else`.
+                tail = body[unconfirmed:]
+                end = tail.find("} else {")
+                if end < 0:
+                    end = tail.find("\n        if (")
+                branch = tail if end < 0 else tail[:end]
+                self.assertIn(
+                    'logDockActivated(name, QStringLiteral("requested"))',
+                    branch,
+                    "an unconfirmed launch logs the bare token")
+                # A standalone `if` must leave before the refusal branches; an
+                # `else if` in a chain exits with the chain.
+                head = body[max(0, unconfirmed - 40):unconfirmed]
+                if "else" not in head:
+                    self.assertIn("return;", branch)
+                # No card, no refusal token, no failure sentence: a launch that
+                # may well have opened must not be reported as broken.
+                shown = branch.split("logDockActivated", 1)[0]
+                self.assertNotIn("show(", shown)
+                self.assertNotIn("could not be", branch)
+
+    def test_a_gio_miss_may_log_but_never_cards(self):
+        # A miss is still worth a diagnostic line, and the line may only be a
+        # log: every bridge that has one guards it with `unmatched()`. The
+        # terminal bridge is included -- its one unverified card belongs to the
+        # probe's observed ending, which sits BEFORE this gate, so nothing from
+        # the gate onward may reach a card.
+        self.assertIn("launch.unmatched()", self.cpp)
+        for declaration in self.LAUNCH_BRIDGES:
+            with self.subTest(bridge=declaration):
+                body = class_body(self.cpp, declaration)
+                if ".unconfirmed()" not in body:
+                    continue
+                gate = body.index(".unconfirmed()")
+                self.assertEqual(
+                    body.find("refused:launch_unverified", gate), -1,
+                    "no unconfirmed launch may log an unverified refusal")
+                self.assertEqual(
+                    body.find("launchUnverifiedText", gate), -1,
+                    "no unconfirmed launch may show the unverified card")
+
+    def test_the_only_unverified_card_is_a_watched_death(self):
+        # Across the whole host, exactly one bridge may show the unverified
+        # card, and it is the terminal probe's observed ending -- the only
+        # place a launch this tree watched actually did not survive.
+        self.assertEqual(
+            self.cpp.count(
+                'logDockActivated(name, QStringLiteral("refused:launch_unverified"))'),
+            1)
+
+    def test_the_launcher_names_the_program_from_the_same_entry_it_launches(self):
+        # Same GAppInfo, read before the request; the observation runs after it.
+        self.assertIn("g_app_info_get_executable(G_APP_INFO(info))",
+                      self.launcher)
+        self.assertIn("g_app_info_get_id(G_APP_INFO(info))", self.launcher)
+        self.assertIn("LaunchObservation::processNameFor(", self.launcher)
+        self.assertLess(self.launcher.index("processNameFor("),
+                        self.launcher.index("g_app_info_launch("))
+        self.assertIn("LaunchObservation::observeStart(", self.launcher)
+        self.assertLess(self.launcher.index("g_app_info_launch("),
+                        self.launcher.index("observeStart("))
+        # The clock is read before the request, not after it: a process that
+        # started after the launch must be newer than this stamp.
+        self.assertLess(self.launcher.index("startClockNow("),
+                        self.launcher.index("g_app_info_launch("))
+
+    def test_the_gio_route_produces_exactly_the_three_outcomes(self):
+        for token, factory in (
+                ("CANOPY_APP_LAUNCH_OBSERVED", "LaunchOutcome::observedStart("),
+                ("CANOPY_APP_LAUNCH_UNOBSERVABLE", "LaunchOutcome::requestOnly()"),
+                ("CANOPY_APP_LAUNCH_UNVERIFIED",
+                 "LaunchOutcome::acceptedUnverified()")):
+            with self.subTest(token=token):
+                self.assertEqual(self.launcher.count(token), 1)
+                self.assertIn(factory, self.launcher)
+        # The request line the fake-GIO fixture pins is untouched, and it is
+        # written before any of the three outcomes is decided.
+        self.assertIn('qInfo() << "CANOPY_APP_LAUNCH_REQUESTED:" << dockName',
+                      self.launcher)
+        self.assertLess(self.launcher.index("CANOPY_APP_LAUNCH_REQUESTED:"),
+                        self.launcher.index("CANOPY_APP_LAUNCH_UNOBSERVABLE"))
+
+    def test_the_observation_is_one_bounded_scan_not_a_polling_loop(self):
+        source = (CLASSIC / "LaunchObservation.cpp").read_text(encoding="utf-8")
+        body = source[source.index("qint64 observeStart("):]
+        body = body[:body.index("QString processNameFor(")]
+        # One held breath, then one scan: no while loop, no shell, no `ps`.
+        self.assertNotIn("while", body)
+        self.assertIn("QThread::msleep(", body)
+        self.assertIn("matchingStart(", body)
+        for forbidden in ("QProcess", "\"ps\"", "popen", "system("):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, body)
+        # And the window is a named constant shared with the pid route.
+        header = (CLASSIC / "LaunchObservation.h").read_text(encoding="utf-8")
+        self.assertIn("constexpr int kStartWindowMs = 350;", header)
+        self.assertIn("constexpr int kSurvivalWindowMs = 350;", header)
 
 
 class RefusalVisibilityTests(unittest.TestCase):

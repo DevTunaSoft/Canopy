@@ -25,10 +25,10 @@ class FakeGioEvidenceError(ValueError):
 
 SOURCE_SHA256 = {
     "SystemAppLauncher.cpp": (
-        "29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374"
+        "f06094d74321d3d977b09f608e985ffe08949532e102cda6c80817caa078f2cf"
     ),
     "SystemAppLauncher.h": (
-        "4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75"
+        "edf7a24fe17a3559103387b90dc4b62c9f3d97df0409eb214f2aa1e415c1cf4e"
     ),
 }
 
@@ -47,6 +47,10 @@ EXPECTED_MAPPING_CALLS = {
         "should_show " + desktop_id,
         "new " + desktop_id,
         "should_show " + desktop_id,
+        # The launcher resolves the process name from the same entry before it
+        # launches it; both are reads, and neither starts anything.
+        "executable " + desktop_id,
+        "id " + desktop_id,
         "launch " + desktop_id,
     ]
     for label, desktop_id in _MAPPING_CALLS.items()
@@ -58,6 +62,8 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
     "new firefox.desktop",
     "new org.mozilla.firefox.desktop",
     "should_show org.mozilla.firefox.desktop",
+    "executable org.mozilla.firefox.desktop",
+    "id org.mozilla.firefox.desktop",
     "launch org.mozilla.firefox.desktop",
 ]
 
@@ -83,6 +89,8 @@ EXPECTED_FINAL_CALL_LOG = [
     "should_show gnome-terminal.desktop",
     "new gnome-terminal.desktop",
     "should_show gnome-terminal.desktop",
+    "executable gnome-terminal.desktop",
+    "id gnome-terminal.desktop",
     "launch gnome-terminal.desktop",
 ]
 

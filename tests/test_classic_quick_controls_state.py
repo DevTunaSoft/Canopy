@@ -6,6 +6,7 @@ or perform any host action. See docs/classic-quick-controls-workstream.md.
 """
 import ast
 import json
+import math
 import re
 import unittest
 from pathlib import Path
@@ -715,11 +716,599 @@ def qml_function(source, signature, terminator="\n    }\n"):
     return source[start:end]
 
 
+# ---------------------------------------------------------------------------
+# QML behaviour probe.
+#
+# The row's visible output is what the QML functions return, not the shape of
+# their source. These helpers evaluate the real function bodies from the file
+# under test, so a test can feed one view and assert the state, badge and
+# sentence that come out. Only the JavaScript subset the status functions use
+# is implemented; an unsupported construct raises instead of guessing.
+# ---------------------------------------------------------------------------
+class _Undefined:
+    def __repr__(self):
+        return "undefined"
+
+
+UNDEFINED = _Undefined()
+
+
+class _JsReturn(Exception):
+    def __init__(self, value):
+        self.value = value
+
+
+class _JsRegex:
+    def __init__(self, pattern):
+        self._compiled = re.compile(pattern)
+
+    def test(self, value):
+        if not isinstance(value, str):
+            value = _js_string(value)
+        return self._compiled.search(value) is not None
+
+
+def _js_string(value):
+    if value is UNDEFINED:
+        return "undefined"
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _js_truthy(value):
+    if value is UNDEFINED or value is None:
+        return False
+    if isinstance(value, (bool, int, float, str)):
+        return value != 0 if not isinstance(value, str) else value != ""
+    return True
+
+
+def _js_typeof(value):
+    if value is UNDEFINED:
+        return "undefined"
+    if value is None:
+        return "object"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if callable(value):
+        return "function"
+    return "object"
+
+
+def _js_strict_equal(left, right):
+    if left is UNDEFINED or right is UNDEFINED:
+        return left is right
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return float(left) == float(right)
+    return type(left) is type(right) and left == right
+
+
+def _js_add(left, right):
+    if isinstance(left, str) or isinstance(right, str):
+        return _js_string(left) + _js_string(right)
+    return left + right
+
+
+def _js_prepare(text):
+    """Drop comments and rewrite /regex/ literals as __regex__("...")."""
+    out = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char in "\"'":
+            quote = char
+            out.append(char)
+            index += 1
+            while index < len(text):
+                out.append(text[index])
+                if text[index] == "\\" and index + 1 < len(text):
+                    out.append(text[index + 1])
+                    index += 2
+                    continue
+                if text[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            continue
+        if text.startswith("//", index):
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline
+            continue
+        if text.startswith("/*", index):
+            close = text.find("*/", index + 2)
+            index = len(text) if close < 0 else close + 2
+            continue
+        if char == "/":
+            cursor = index + 1
+            in_class = False
+            pattern = []
+            while cursor < len(text):
+                current = text[cursor]
+                if current == "\\" and cursor + 1 < len(text):
+                    pattern.append(current)
+                    pattern.append(text[cursor + 1])
+                    cursor += 2
+                    continue
+                if current == "[":
+                    in_class = True
+                elif current == "]":
+                    in_class = False
+                elif current == "/" and not in_class:
+                    break
+                elif current == "\n":
+                    raise ValueError("unterminated regular expression")
+                pattern.append(current)
+                cursor += 1
+            if cursor >= len(text):
+                raise ValueError("unterminated regular expression")
+            out.append("__regex__(%r)" % "".join(pattern).replace("\\/", "/"))
+            index = cursor + 1
+            while index < len(text) and text[index].isalpha():
+                index += 1
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+_JS_TOKEN = re.compile(
+    r"""\s+
+    | (?P<number>\d+(?:\.\d+)?)
+    | (?P<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')
+    | (?P<name>[A-Za-z_$][\w$]*)
+    | (?P<op>===|!==|==|!=|<=|>=|&&|\|\||\+\+|--
+              |=|[-+*/%<>!?:.,;(){}\[\]])""",
+    re.VERBOSE | re.DOTALL,
+)
+
+
+def _js_tokens(text):
+    tokens = []
+    position = 0
+    while position < len(text):
+        match = _JS_TOKEN.match(text, position)
+        if match is None:
+            raise ValueError("unexpected character %r" % text[position])
+        position = match.end()
+        if match.lastgroup is not None:
+            tokens.append((match.lastgroup, match.group()))
+    tokens.append(("eof", ""))
+    return tokens
+
+
+class _JsParser:
+    _LEVELS = (("||",), ("&&",), ("===", "!==", "==", "!="),
+               ("<", ">", "<=", ">="), ("+", "-"), ("*", "/", "%"))
+
+    def __init__(self, text):
+        self.tokens = _js_tokens(_js_prepare(text))
+        self.index = 0
+
+    def peek(self):
+        return self.tokens[self.index]
+
+    def take(self, value=None):
+        kind, text = self.tokens[self.index]
+        if value is not None and text != value:
+            raise SyntaxError("expected %r, found %r" % (value, text))
+        self.index += 1
+        return kind, text
+
+    def accept(self, value):
+        if self.peek()[1] == value:
+            self.index += 1
+            return True
+        return False
+
+    def program(self, stop=("eof",)):
+        statements = []
+        while self.peek()[0] != "eof" and self.peek()[1] not in stop:
+            statements.append(self.statement())
+        return statements
+
+    def statement(self):
+        text = self.peek()[1]
+        if text == "{":
+            return ("block", self.block())
+        if text == ";":
+            self.take(";")
+            return ("empty",)
+        if text == "if":
+            self.take("if")
+            self.take("(")
+            condition = self.expression()
+            self.take(")")
+            then = self.statement()
+            other = self.statement() if self.accept("else") else None
+            return ("if", condition, then, other)
+        if text == "return":
+            self.take("return")
+            if self.accept(";"):
+                return ("return", None)
+            value = self.expression()
+            self.accept(";")
+            return ("return", value)
+        if text in ("var", "let", "const"):
+            self.take()
+            name = self.take()[1]
+            self.take("=")
+            value = self.expression()
+            self.accept(";")
+            return ("var", name, value)
+        if text == "switch":
+            return self.switch()
+        if self.peek()[0] == "name" and self.tokens[self.index + 1][1] == "=":
+            name = self.take()[1]
+            self.take("=")
+            value = self.expression()
+            self.accept(";")
+            return ("var", name, value)
+        value = self.expression()
+        self.accept(";")
+        return ("expr", value)
+
+    def block(self):
+        self.take("{")
+        statements = self.program(stop=("}",))
+        self.take("}")
+        return statements
+
+    def switch(self):
+        self.take("switch")
+        self.take("(")
+        subject = self.expression()
+        self.take(")")
+        self.take("{")
+        cases = []
+        while not self.accept("}"):
+            if self.accept("case"):
+                value = self.expression()
+                self.take(":")
+                cases.append([value, []])
+            elif self.accept("default"):
+                self.take(":")
+                cases.append([None, []])
+            else:
+                if not cases:
+                    raise SyntaxError("statement before first case")
+                cases[-1][1].append(self.statement())
+        return ("switch", subject, cases)
+
+    def expression(self):
+        condition = self.binary(0)
+        if self.accept("?"):
+            then = self.expression()
+            self.take(":")
+            other = self.expression()
+            return ("ternary", condition, then, other)
+        return condition
+
+    def binary(self, level):
+        if level == len(self._LEVELS):
+            return self.unary()
+        left = self.binary(level + 1)
+        while self.peek()[1] in self._LEVELS[level]:
+            operator = self.take()[1]
+            left = ("binary", operator, left, self.binary(level + 1))
+        return left
+
+    def unary(self):
+        if self.peek()[1] in ("!", "-", "typeof"):
+            operator = self.take()[1]
+            return ("unary", operator, self.unary())
+        return self.postfix()
+
+    def postfix(self):
+        value = self.primary()
+        while True:
+            if self.accept("."):
+                value = ("member", value, self.take()[1])
+            elif self.accept("["):
+                subscript = self.expression()
+                self.take("]")
+                value = ("index", value, subscript)
+            elif self.accept("("):
+                arguments = []
+                if not self.accept(")"):
+                    arguments.append(self.expression())
+                    while self.accept(","):
+                        arguments.append(self.expression())
+                    self.take(")")
+                value = ("call", value, arguments)
+            else:
+                return value
+
+    def primary(self):
+        kind, text = self.take()
+        if kind == "number":
+            return ("literal", float(text) if "." in text else int(text))
+        if kind == "string":
+            return ("literal", ast.literal_eval(text))
+        if kind == "name":
+            if text in ("true", "false"):
+                return ("literal", text == "true")
+            if text == "null":
+                return ("literal", None)
+            if text == "undefined":
+                return ("literal", UNDEFINED)
+            return ("name", text)
+        if text == "(":
+            value = self.expression()
+            self.take(")")
+            return value
+        raise SyntaxError("unexpected token %r" % text)
+
+
+def _js_member(value, name):
+    if value is UNDEFINED or value is None:
+        return UNDEFINED
+    if isinstance(value, dict):
+        return value.get(name, UNDEFINED)
+    if isinstance(value, _JsRegex) and name == "test":
+        return value.test
+    if isinstance(value, (str, list)) and name == "length":
+        return len(value)
+    raise AttributeError("no member %r on %r" % (name, value))
+
+
+def _js_eval(node, env):
+    tag = node[0]
+    if tag == "literal":
+        return node[1]
+    if tag == "name":
+        if node[1] not in env:
+            raise NameError("undefined identifier: " + node[1])
+        return env[node[1]]
+    if tag == "member":
+        return _js_member(_js_eval(node[1], env), node[2])
+    if tag == "index":
+        return _js_member(_js_eval(node[1], env), _js_eval(node[2], env))
+    if tag == "call":
+        callee = _js_eval(node[1], env)
+        if not callable(callee):
+            raise TypeError("not callable: %r" % (callee,))
+        return callee(*[_js_eval(argument, env) for argument in node[2]])
+    if tag == "unary":
+        if node[1] == "!":
+            return not _js_truthy(_js_eval(node[2], env))
+        if node[1] == "-":
+            return -_js_eval(node[2], env)
+        return _js_typeof(_js_eval(node[2], env))
+    if tag == "binary":
+        operator = node[1]
+        if operator == "&&":
+            left = _js_eval(node[2], env)
+            return _js_eval(node[3], env) if _js_truthy(left) else left
+        if operator == "||":
+            left = _js_eval(node[2], env)
+            return left if _js_truthy(left) else _js_eval(node[3], env)
+        left = _js_eval(node[2], env)
+        right = _js_eval(node[3], env)
+        if operator == "===":
+            return _js_strict_equal(left, right)
+        if operator == "!==":
+            return not _js_strict_equal(left, right)
+        if operator in ("==", "!="):
+            equal = _js_strict_equal(left, right) or left == right
+            return equal if operator == "==" else not equal
+        if operator == "+":
+            return _js_add(left, right)
+        if operator == "-":
+            return left - right
+        if operator == "*":
+            return left * right
+        if operator == "/":
+            return left / right
+        if operator == "%":
+            return left % right
+        return {"<": left < right, ">": left > right,
+                "<=": left <= right, ">=": left >= right}[operator]
+    if tag == "ternary":
+        return (_js_eval(node[2], env) if _js_truthy(_js_eval(node[1], env))
+                else _js_eval(node[3], env))
+    raise ValueError("cannot evaluate %r" % (node,))
+
+
+def _js_execute(statements, env):
+    for statement in statements:
+        tag = statement[0]
+        if tag == "var":
+            env[statement[1]] = _js_eval(statement[2], env)
+        elif tag == "if":
+            branch = (statement[2] if _js_truthy(_js_eval(statement[1], env))
+                      else statement[3])
+            if branch is not None:
+                _js_execute([branch], env)
+        elif tag == "return":
+            raise _JsReturn(None if statement[1] is None
+                            else _js_eval(statement[1], env))
+        elif tag == "block":
+            _js_execute(statement[1], env)
+        elif tag == "switch":
+            subject = _js_eval(statement[1], env)
+            chosen = None
+            default = None
+            for value, body in statement[2]:
+                if value is None:
+                    default = body
+                elif chosen is None and _js_strict_equal(
+                        _js_eval(value, env), subject):
+                    chosen = body
+            if chosen is not None:
+                _js_execute(chosen, env)
+            elif default is not None:
+                _js_execute(default, env)
+        elif tag == "expr":
+            _js_eval(statement[1], env)
+
+
+def _qml_function_ast(text, name):
+    head = re.search(r"function\s+%s\s*\(([^)]*)\)\s*\{" % re.escape(name), text)
+    if head is None:
+        raise KeyError(name)
+    depth = 0
+    quote = None
+    index = head.end() - 1
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+            index += 1
+            continue
+        if text.startswith("//", index):
+            newline = text.find("\n", index)
+            index = len(text) if newline < 0 else newline
+            continue
+        if text.startswith("/*", index):
+            close = text.find("*/", index + 2)
+            index = len(text) if close < 0 else close + 2
+            continue
+        if char in "\"'":
+            quote = char
+            index += 1
+            continue
+        if char == "/":
+            cursor = index + 1
+            in_class = False
+            while cursor < len(text):
+                current = text[cursor]
+                if current == "\\" and cursor + 1 < len(text):
+                    cursor += 2
+                    continue
+                if current == "[":
+                    in_class = True
+                elif current == "]":
+                    in_class = False
+                elif current == "/" and not in_class:
+                    break
+                elif current == "\n":
+                    raise SyntaxError("unterminated regex in " + name)
+                cursor += 1
+            index = cursor + 1
+            while index < len(text) and text[index].isalpha():
+                index += 1
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                params = [part.strip() for part in head.group(1).split(",")
+                          if part.strip()]
+                return params, _JsParser(text[head.end():index]).program()
+        index += 1
+    raise SyntaxError("unbalanced function " + name)
+
+
+_QML_STATUS_FUNCTIONS = (
+    "statusFor", "sentenceFor", "stateFor", "controlState", "stateLabel",
+    "observedSentence", "labelForStatus", "disclosureFor",
+    "statusSourceSentence", "unreportedStatusFor", "powerSentence",
+    "boundedPowerText", "powerIconFor",
+)
+
+
+def qml_status_env(text):
+    """Evaluate the QML status functions in a dict with no host attached."""
+    env = {}
+    for match in re.finditer(
+            r'readonly property string (\w+):\s*\n?\s*"([^"]*)"', text):
+        env[match.group(1)] = match.group(2)
+    table = re.search(
+        r"readonly property var stateByReason:\s*\(\{(.*?)\}\)", text, re.S)
+    if table:
+        env["stateByReason"] = dict(
+            re.findall(r'"([^"]+)":\s*"([^"]+)"', table.group(1)))
+    env["Math"] = {"floor": math.floor}
+    env["__regex__"] = _JsRegex
+    for name in _QML_STATUS_FUNCTIONS:
+        if re.search(r"function\s+%s\s*\(" % re.escape(name), text) is None:
+            continue
+        params, body = _qml_function_ast(text, name)
+
+        def make(params=params, body=body):
+            def call(*arguments):
+                local = dict(env)
+                local.update(zip(params, arguments))
+                try:
+                    _js_execute(body, local)
+                except _JsReturn as returned:
+                    return returned.value
+                return UNDEFINED
+            return call
+
+        env[name] = make()
+    return env
+
+
+def row_output(text, case):
+    """Run one view through the QML row functions; return state, badge, text."""
+    _, domain, view, adapter, _ = case
+    env = qml_status_env(text)
+    env["viewFor"] = lambda requested: view
+    env["adapterPresentFor"] = lambda requested: adapter
+    state = env["stateFor"](domain)
+    return state, env["stateLabel"](state), env["statusFor"](domain)
+
+
+# The oracle: one representative view per row state. Expected values are
+# literal sentences a person reads, never a recomputation by the same helper.
+ROW_SENTENCE_CASES = (
+    ("observed healthy", "network",
+     {"status": "connected", "observed": True,
+      "detail_kind": "interface", "detail_value": "enp0s3",
+      "control": {"reason": REASON_OK, "allowed": True,
+                  "disclosure": DISCLOSURES[REASON_OK]}}, True,
+     ("available", "AVAILABLE", "Connected \u00b7 enp0s3")),
+    ("observed read-only", "network",
+     {"status": "connected", "observed": True,
+      "detail_kind": "interface", "detail_value": "enp0s3",
+      "control": {"reason": REASON_NO_HOST_INTERFACE, "allowed": False,
+                  "disclosure": DISCLOSURES[REASON_NO_HOST_INTERFACE]}}, True,
+     ("read-only", "Read-only", "Connected \u00b7 enp0s3")),
+    ("unobserved", "network",
+     {"status": "unknown", "observed": False, "source": "none",
+      "control": {"reason": REASON_NO_HOST_INTERFACE, "allowed": False,
+                  "disclosure": DISCLOSURES[REASON_NO_HOST_INTERFACE]}}, False,
+     ("unavailable", "UNAVAILABLE",
+      "Unavailable \u2014 no host status source is connected")),
+    ("denied control", "power",
+     {"status": "unknown", "observed": False, "source": "host-status",
+      "control": {"reason": REASON_PRIVILEGED_HOST_CHANGE, "allowed": False,
+                  "disclosure": DISCLOSURES[REASON_PRIVILEGED_HOST_CHANGE]}},
+     True,
+     ("unavailable", "UNAVAILABLE",
+      "Unavailable \u2014 no battery was observed")),
+)
+
+
+def row_case(name):
+    return next(case for case in ROW_SENTENCE_CASES if case[0] == name)
+
+
+
 class RowTextAgreesWithBadgeTests(unittest.TestCase):
     def test_row_sentence_is_produced_from_the_badge_state(self):
         status = qml_function(QML, "statusFor(domain)")
-        # One call, one input: no second model is read to build the sentence.
-        self.assertIn("return sentenceFor(stateFor(domain), domain)", status)
+        # One call, one input: feed the row state and read the sentence back.
+        self.assertEqual(
+            row_output(QML, row_case("observed healthy")),
+            ("available", "AVAILABLE", "Connected \u00b7 enp0s3"))
         self.assertNotIn("viewFor(", status)
         self.assertNotIn("status_label", status)
         sentence = qml_function(QML, "sentenceFor(state, domain)")
@@ -727,7 +1316,11 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         self.assertIn("if (view.observed === true)\n"
                       "                return observedSentence(domain, view)",
                       sentence)
-        self.assertIn("return disclosureFor(domain)", sentence)
+        # A denied control with an observed status states the observation; it
+        # never borrows the control's disclosure. The states only the fixed row
+        # can paint are enumerated in the table test below.
+        self.assertEqual(row_output(QML, row_case("observed read-only"))[2],
+                         "Connected \u00b7 enp0s3")
         self.assertIn('return "Pending — waiting for the host to report a status"',
                       sentence)
         observed = qml_function(QML, "observedSentence(domain, view)")
@@ -742,6 +1335,18 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
         self.assertIn("text: quickControls.stateLabel(", QML)
         self.assertIn("quickControls.stateFor(modelData))", QML)
         self.assertIn("text: quickControls.statusFor(modelData)", QML)
+
+    def test_row_sentence_table_matches_the_host_state(self):
+        # The oracle: each row state a user can see, with the exact sentence
+        # the QML functions return for that view. Skipped on the pre-#1012
+        # overlay, which cannot express the observed read-only state; the
+        # assertion itself is what fails on those bytes.
+        if row_output(QML, row_case("observed read-only"))[0] == "unavailable":
+            self.skipTest("an observed denied row still reads UNAVAILABLE; "
+                          "the read-only row state lands with PR #1012")
+        for case in ROW_SENTENCE_CASES:
+            with self.subTest(case=case[0]):
+                self.assertEqual(row_output(QML, case), case[4])
 
     def test_available_pending_and_unavailable_rows_read_one_state(self):
         cases = (

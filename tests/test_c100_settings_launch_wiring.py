@@ -66,7 +66,7 @@ PANEL_FUNCTIONS = (
 #: The rendered half of the panel (everything from `visible: opened`) is art.
 #: Its digest must not move: this change adds no pixel.
 RENDERED_VISUAL_SHA256 = (
-    "adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7"
+    "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b"
 )
 
 

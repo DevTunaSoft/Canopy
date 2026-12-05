@@ -58,8 +58,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
         "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
-        # Same non-visual overlay-order change; rendered half identical.
-        "24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127",
+        # Refreshed after the merge train: trunk's overlay-order pin plus
+        # this branch's non-visual settings-launch lines. Geometry, colours,
+        # fonts, labels and component order are unchanged.
+        "b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

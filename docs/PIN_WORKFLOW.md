@@ -250,6 +250,14 @@ PIN_KIND_CONTRACT_FAILURE
 
 If either tool path is absent on your checkout, it has not reached your branch; run the owning test modules instead of hand-computing.
 
+None of the commands above is the foundation verdict. After a pin refresh run
+`python tools/check_foundation.py`: it runs the shape checks and then the same
+`python -m unittest discover -s tests -v` suite the `foundation` job runs,
+prints `PASS` only when both pass, and exits non-zero naming the failing test
+otherwise. `python tools/check_foundation.py --shape-only` prints
+`SHAPE PASS (suite not run)`; it is a fast shape check and is not a green
+verdict for a pin change.
+
 ## Worked example
 
 `c867b0ae` changed `prototype/classic/QuickControlsOverlay.qml` (badge,

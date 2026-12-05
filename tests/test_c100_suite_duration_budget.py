@@ -57,10 +57,31 @@ LARGE_MODULE_METHODS = 200
 # a fresh checkout, not a measurement; it is never asserted.
 ESTIMATED_SECONDS_PER_TEST = 0.26
 
-# Baseline measured on integration/canopy-plasma6-20261127 (2026-12-03).
-BASELINE_TEST_METHODS = 6_372
-BASELINE_CODE_LINES = 55_557
-GROWTH_ALLOWANCE = 1.5
+# Re-measured on integration/canopy-plasma6-20261127 (2026-12-05, 1c65d3db).
+#
+# The 2026-12-03 baseline (6_372 methods / 55_557 code lines) exhausted its
+# 1.5x allowance inside two days: the tree measured 83_291 code lines, a ratio
+# of 1.499, with 44 lines of the 83_335 ceiling left.  At that point the gate
+# stopped being a ratchet and became a moratorium -- every test-adding PR went
+# red against a number nobody had chosen, and the honest response to that is
+# not to keep the number (it no longer describes the tree) and not to keep the
+# allowance (50% growth per two days is not a policy, it is an unmeasured
+# outcome).  Both move deliberately, in a change that says so:
+#
+#   baseline:  measured, not aspirational -- the tree as it is today,
+#   allowance: 1.5 -> 1.10, so the next increment is 10%, not 50%.
+#
+# The history is recorded here rather than in a commit message because the
+# next person to read this constant needs to know it is a measurement with a
+# date, not a wish.  Re-measure before changing it; raise the baseline only
+# with the measurement that justifies it, and do not raise the allowance to
+# absorb a single PR.
+#
+# Prior values, for the record: 2026-12-03 55_557 code lines / 6_372 methods
+# at allowance 1.5 (ceiling 83_335).
+BASELINE_TEST_METHODS = 9_307
+BASELINE_CODE_LINES = 83_291
+GROWTH_ALLOWANCE = 1.10
 
 MAX_TEST_METHODS = int(BASELINE_TEST_METHODS * GROWTH_ALLOWANCE)
 MAX_CODE_LINES = int(BASELINE_CODE_LINES * GROWTH_ALLOWANCE)

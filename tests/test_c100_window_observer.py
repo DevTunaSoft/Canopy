@@ -487,5 +487,77 @@ class CompiledSourceContractTests(unittest.TestCase):
                 self.assertIn(marker, self.cpp)
 
 
+class LaunchWindowTests(unittest.TestCase):
+    """A launch must end with a window, and say so when it does not.
+
+    The guest evidence: the terminal started, but its window opened behind
+    Canopy, so the click looked like nothing happened. A pid is not a window.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = MAIN.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _body(source: str, declaration: str) -> str:
+        start = source.index(declaration)
+        return source[start:source.index("\n};", start) + 3]
+
+    def test_every_launch_path_resolves_then_raises_the_window(self):
+        for declaration, calls in (
+                ("class FilesDockLaunchBridge", 1),
+                ("class BrowserDockLaunchBridge", 1),
+                ("class MailDockLaunchBridge", 1),
+                ("class TerminalDockLaunchBridge", 2),
+                ("class RemainingDockLaunchBridge", 1),
+                ("class IntentDockBridge", 1)):
+            with self.subTest(declaration=declaration):
+                body = self._body(self.cpp, declaration)
+                self.assertEqual(
+                    body.count("finishDockLaunch(name, m_raiser, m_windows, "
+                               "m_disclosure, before)"), calls)
+
+    def test_the_launch_takes_a_snapshot_before_the_launcher_runs(self):
+        body = self._body(self.cpp, "class FilesDockLaunchBridge")
+        snapshot = body.index("windowIds()")
+        launch = body.index("m_launcher.launch(name)")
+        self.assertLess(snapshot, launch)
+
+    def test_a_missing_window_is_an_explicit_not_found(self):
+        self.assertIn("launch_window=not_found", self.cpp)
+        self.assertIn("launch_window=found window=%1 raise=%2", self.cpp)
+        self.assertIn("launch_window=unsupported", self.cpp)
+        self.assertNotIn("launch_window=seen", self.cpp)
+
+    def test_the_raise_uses_the_same_raiser_as_focus(self):
+        start = self.cpp.index("static void finishDockLaunch")
+        body = self.cpp[start:self.cpp.index("\n}\n", start)]
+        self.assertIn("raiser->requestRaise(int(launched))", body)
+        self.assertIn("raiser->supported()", body)
+
+    def test_a_failed_raise_is_disclosed_not_claimed(self):
+        start = self.cpp.index("static void finishDockLaunch")
+        body = self.cpp[start:self.cpp.index("\n}\n", start)]
+        self.assertIn("opened behind Canopy", body)
+
+    def test_the_feed_implements_the_dock_window_source(self):
+        self.assertIn("class WindowObservationFeed final : public QObject, "
+                      "public DockWindowSource", self.cpp)
+        self.assertIn("QSet<quint32> windowIds() const override", self.cpp)
+        self.assertIn("quint32 windowForTile(const QString &appId) const "
+                      "override", self.cpp)
+        self.assertIn("quint32 awaitWindowForTile(const QString &appId,", self.cpp)
+
+    def test_the_poll_is_bounded_and_re_reads(self):
+        feed = self.cpp.index("class WindowObservationFeed")
+        start = self.cpp.index("quint32 awaitWindowForTile(const QString &appId,",
+                               feed)
+        body = self.cpp[start:self.cpp.index("\n    }", start)]
+        self.assertIn("QElapsedTimer", body)
+        self.assertIn("refresh();", body)
+        self.assertIn("timer.elapsed() >= budgetMs", body)
+        self.assertIn("processEvents", body)
+
+
 if __name__ == "__main__":
     unittest.main()

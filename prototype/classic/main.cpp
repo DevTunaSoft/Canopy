@@ -59,6 +59,7 @@
 #include <QAccessible>
 #include <QStandardPaths>
 #include <QThread>
+#include <QElapsedTimer>
 
 #if defined(Q_OS_LINUX)
 // QNativeInterface::QX11Application: the xcb connection Qt's own platform
@@ -82,10 +83,20 @@ static QString activationRefusal(const WindowActivationState &state,
 // It is a log call and nothing else: it starts no process, reads no file and
 // holds no state, so it can be used from every bridge without changing what
 // any of them is allowed to do.
-static void logDockActivated(const QString &tile, const QString &outcome)
+static void logDockActivated(const QString &tile, const QString &outcome,
+                             const QString &detail = QString())
 {
-    qInfo().noquote() << QStringLiteral("CANOPY_DOCK_ACTIVATED \"%1\" %2")
-                             .arg(tile, outcome);
+    // The outcome token stays bare so every existing grep still finds it. A
+    // detail rides after it on the same line: what was requested, what was
+    // observed, or which window a launch resolved. It is never a second line,
+    // so one click is still one CANOPY_DOCK_ACTIVATED record.
+    QString line = QStringLiteral("CANOPY_DOCK_ACTIVATED \"%1\" %2")
+            .arg(tile, outcome);
+    if (!detail.isEmpty()) {
+        line += QLatin1Char(' ');
+        line += detail;
+    }
+    qInfo().noquote() << line;
 }
 
 // Non-visual status announcement bridge. QML keeps the exact rendered status
@@ -615,14 +626,61 @@ static void reportRunningDockRefusal(WindowActivationState &state,
 // no launcher logic: it forwards only the exact dock label to the existing
 // SystemAppLauncher and reports a refusal on the dock's own status card - the
 // one refusal surface every dock tile uses.
+// The dock's launch path needs two answers from the observer, and nothing
+// else: which windows exist before a launch, and which window belonged to the
+// app that just started. A source that cannot answer (non-xcb, explicit host
+// snapshot, self-test) is null, and the click says launch_window=unsupported
+// rather than pretending.
+class DockWindowSource {
+public:
+    virtual ~DockWindowSource() = default;
+    virtual QSet<quint32> windowIds() const = 0;
+    virtual quint32 windowForTile(const QString &appId) const = 0;
+    virtual quint32 awaitWindowForTile(const QString &appId,
+                                       const QSet<quint32> &before,
+                                       int budgetMs) = 0;
+};
+
+// A launch is still one activation line. After the launcher accepts, resolve
+// the window that appeared and bring it forward through the same raiser the
+// focus path uses. A pid is not a window: when no window is found the line
+// says so, and the click never claims the user saw anything.
+static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
+                             DockWindowSource *windows,
+                             DockDisclosure *disclosure,
+                             const QSet<quint32> &before)
+{
+    if (!windows) {
+        logDockActivated(name, QStringLiteral("launched"),
+                         QStringLiteral("launch_window=unsupported"));
+        return;
+    }
+    const quint32 launched = windows->awaitWindowForTile(name, before, 2000);
+    if (launched == 0) {
+        logDockActivated(name, QStringLiteral("launched"),
+                         QStringLiteral("launch_window=not_found"));
+        return;
+    }
+    const bool raised = raiser && raiser->supported()
+            && raiser->requestRaise(int(launched));
+    logDockActivated(name, QStringLiteral("launched"),
+                     QStringLiteral("launch_window=found window=%1 raise=%2")
+                         .arg(launched)
+                         .arg(raised ? QStringLiteral("accepted")
+                                     : QStringLiteral("failed")));
+    if (!raised && disclosure)
+        disclosure->show(name + QStringLiteral(
+            " opened behind Canopy — focus it from the dock"));
+}
+
 class FilesDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     FilesDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                          ForeignWindowRaiser *raiser, DockDisclosure *disclosure,
+                          ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
                           QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -650,9 +708,13 @@ public slots:
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
+        // Snapshot the windows before the launcher runs so the poll can
+        // recognise the one that appeared.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
-            logDockActivated(name, QStringLiteral("launched"));
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
@@ -668,6 +730,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
 
@@ -688,10 +751,10 @@ class BrowserDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                            ForeignWindowRaiser *raiser, DockDisclosure *disclosure,
+                            ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
                             QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -724,9 +787,13 @@ public slots:
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
+        // Snapshot the windows before the launcher runs so the poll can
+        // recognise the one that appeared.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
-            logDockActivated(name, QStringLiteral("launched"));
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_REFUSED";
@@ -742,6 +809,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
 
@@ -756,10 +824,10 @@ class MailDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     MailDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                         ForeignWindowRaiser *raiser, DockDisclosure *disclosure,
+                         ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
                          QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -787,9 +855,13 @@ public slots:
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
+        // Snapshot the windows before the launcher runs so the poll can
+        // recognise the one that appeared.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
-            logDockActivated(name, QStringLiteral("launched"));
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_REFUSED";
@@ -809,6 +881,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
 
@@ -1005,11 +1078,11 @@ public:
     TerminalDockLaunchBridge(SystemAppLauncher &launcher,
                              TerminalBackend &backend,
                              WindowActivationState &state,
-                             ForeignWindowRaiser *raiser,
+                             ForeignWindowRaiser *raiser, DockWindowSource *windows,
                              DockDisclosure *disclosure,
                              QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_backend(backend),
-          m_state(state), m_raiser(raiser), m_disclosure(disclosure) {}
+          m_state(state), m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -1030,15 +1103,17 @@ public slots:
         // 1. A desktop entry that can start is preferred: it carries the
         //    session's own terminal configuration. Only the fixed "Terminal"
         //    id is ever asked for, and the launcher never spawns a process.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
-            logDockActivated(name, QStringLiteral("launched"));
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         // 2. Otherwise resolve a real terminal binary from the fixed table.
         if (m_backend.open()) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
-            logDockActivated(name, QStringLiteral("launched"));
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         // 3. Neither route worked: say so here, never in the launcher.
@@ -1057,6 +1132,7 @@ private:
     TerminalBackend &m_backend;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
 
@@ -1070,11 +1146,11 @@ class RemainingDockLaunchBridge final : public QObject {
 public:
     RemainingDockLaunchBridge(SystemAppLauncher &launcher,
                               WindowActivationState &state,
-                              ForeignWindowRaiser *raiser,
+                              ForeignWindowRaiser *raiser, DockWindowSource *windows,
                               DockDisclosure *disclosure, const QString &name,
                               QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_disclosure(disclosure), m_name(name) {}
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure), m_name(name) {}
 
     static bool isRemainingDockName(const QString &name) {
         return name == QStringLiteral("Calendar")
@@ -1101,9 +1177,11 @@ public slots:
         // Only the host-owned launcher may actuate. It accepts fixed desktop
         // IDs only; a failed or unavailable launch is never reported as a
         // success and is disclosed on the dock's own status card.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
-            logDockActivated(name, QStringLiteral("launched"));
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_REFUSED" << name;
@@ -1125,6 +1203,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
     QString m_name;
 };
@@ -1202,7 +1281,7 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
 //     QGuiApplication::allWindows() contains only this process's windows), so
 //     the three protocol requests are resolved from libxcb, which the qxcb
 //     platform plugin has already mapped into this process. No link flag, no
-//     CMake change, no package, no xdotool, no wmctrl, no shell, no child
+//     CMake change, no package, no external window-control tool, no shell, no child
 //     process;
 //   * nothing is read unless the platform is xcb. Wayland is refused with the
 //     sentence below and never silently no-ops. On a Wayland session that runs
@@ -1936,7 +2015,7 @@ bool X11ClientListReader::read(QVector<ObservedWindow> &out)
 // coarse, 2 s; no per-frame read and no read at all when the platform is not
 // xcb. An unchanged observation is not re-applied, so an idle desktop produces
 // no stateChanged signals and no dock repaints.
-class WindowObservationFeed final : public QObject {
+class WindowObservationFeed final : public QObject, public DockWindowSource {
     Q_OBJECT
 public:
     WindowObservationFeed(WindowActivationState &state,
@@ -2029,6 +2108,61 @@ private slots:
 #endif
     }
 
+    // DockWindowSource: the launch path's two questions. Both read the last
+    // applied refs; await re-reads the client list on a bounded deadline.
+    bool isActive() const { return m_timer.isActive(); }
+
+    QSet<quint32> windowIds() const override
+    {
+        QSet<quint32> ids;
+        for (const QVariant &value : m_lastRefs) {
+            const int id = value.toMap().value(
+                QStringLiteral("window_id")).toInt();
+            if (id > 0)
+                ids.insert(quint32(id));
+        }
+        return ids;
+    }
+
+    quint32 windowForTile(const QString &appId) const override
+    {
+        quint32 found = 0;
+        for (const QVariant &value : m_lastRefs) {
+            const QVariantMap ref = value.toMap();
+            const int id = ref.value(QStringLiteral("window_id")).toInt();
+            if (id > 0 && ref.value(QStringLiteral("owner")).toString() == appId)
+                found = quint32(id);
+        }
+        return found;
+    }
+
+    quint32 awaitWindowForTile(const QString &appId,
+                               const QSet<quint32> &before,
+                               int budgetMs) override
+    {
+        QElapsedTimer timer;
+        timer.start();
+        for (;;) {
+            refresh();
+            quint32 found = 0;
+            for (const QVariant &value : m_lastRefs) {
+                const QVariantMap ref = value.toMap();
+                const int id = ref.value(QStringLiteral("window_id")).toInt();
+                if (id > 0
+                        && ref.value(QStringLiteral("owner")).toString() == appId
+                        && !before.contains(quint32(id))) {
+                    found = quint32(id);
+                }
+            }
+            if (found != 0)
+                return found;
+            if (timer.elapsed() >= budgetMs)
+                return 0;
+            QThread::msleep(50);
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+    }
+
 private:
     WindowActivationState &m_state;
     SystemAppLauncher &m_launcher;
@@ -2091,19 +2225,21 @@ class IntentDockBridge final : public QObject {
     Q_OBJECT
 public:
     IntentDockBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                     ForeignWindowRaiser *raiser, DockDisclosure *disclosure,
+                     ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
                      QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_raiser(raiser), m_disclosure(disclosure) {}
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent == QStringLiteral("LAUNCH")) {
+            const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                                   : QSet<quint32>();
             if (m_launcher.launch(name)) {
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
-                logDockActivated(name, QStringLiteral("launched"));
+                finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             } else {
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
                 if (m_disclosure)
@@ -2132,6 +2268,7 @@ private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
     ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
 
@@ -5501,14 +5638,22 @@ int main(int argc, char *argv[]) {
     // An explicit host snapshot file is authoritative; it is never overridden.
     const bool windowObserverFixture = args.contains(
         QStringLiteral("--self-test-window-observer-fixture"));
+    WindowObservationFeed *windowObserver = nullptr;
     if (windowObserverFixture) {
         // The self-test drives the fold directly; no timer starts.
     } else if (args.contains(QStringLiteral("--window-activation-snapshot"))) {
         qInfo() << "CANOPY_WINDOW_OBSERVER_DEFERRED: explicit host snapshot";
     } else {
-        auto *windowObserver = new WindowObservationFeed(
+        windowObserver = new WindowObservationFeed(
             activationState, systemLauncher, activationBackend, &app);
         windowObserver->start(window);
+        if (!windowObserver->isActive()) {
+            // No timer means no readable client list on this backend. Keep the
+            // source null so a launch says launch_window=unsupported at once
+            // instead of waiting out a poll that cannot succeed.
+            delete windowObserver;
+            windowObserver = nullptr;
+        }
     }
     if (ownerIconsMode) {
         // Dark frosted slate dock from the owner's scratch preview:
@@ -5810,7 +5955,7 @@ int main(int argc, char *argv[]) {
                                               QStringLiteral("Files"));
         if (filesLaunchTile && !filesView) {
             auto *filesBridge = new FilesDockLaunchBridge(
-                systemLauncher, activationState, windowRaiser,
+                systemLauncher, activationState, windowRaiser, windowObserver,
                 &dockDisclosure, &app);
             QObject::connect(filesLaunchTile, SIGNAL(activated(QString)),
                              filesBridge, SLOT(activate(QString)));
@@ -5826,7 +5971,7 @@ int main(int argc, char *argv[]) {
                                                 QStringLiteral("Browser"));
         if (browserLaunchTile) {
             auto *browserBridge = new BrowserDockLaunchBridge(
-                systemLauncher, activationState, windowRaiser,
+                systemLauncher, activationState, windowRaiser, windowObserver,
                 &dockDisclosure, &app);
             QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),
                              browserBridge, SLOT(activate(QString)));
@@ -5841,7 +5986,7 @@ int main(int argc, char *argv[]) {
                                             QStringLiteral("Mail"));
         if (mailLaunchTile) {
             auto *mailBridge = new MailDockLaunchBridge(
-                systemLauncher, activationState, windowRaiser,
+                systemLauncher, activationState, windowRaiser, windowObserver,
                 &dockDisclosure, &app);
             QObject::connect(mailLaunchTile, SIGNAL(activated(QString)),
                              mailBridge, SLOT(activate(QString)));
@@ -5849,14 +5994,14 @@ int main(int argc, char *argv[]) {
         }
 
         auto *intentBridge = new IntentDockBridge(
-            systemLauncher, activationState, windowRaiser, &dockDisclosure,
-            &app);
+            systemLauncher, activationState, windowRaiser, windowObserver,
+            &dockDisclosure, &app);
         // Terminal has its own backend. It reports on the dock status line
         // declared above, so the card is shared with Files and Trash and is
         // still created on first use: startup composition is untouched.
         auto *terminalDockBridge = new TerminalDockLaunchBridge(
             systemLauncher, terminalBackend, activationState, windowRaiser,
-            &dockDisclosure, &app);
+            windowObserver, &dockDisclosure, &app);
         static const QStringList remainingDockNames = {
             QStringLiteral("Calendar"), QStringLiteral("Photos"),
             QStringLiteral("Terminal")
@@ -5872,7 +6017,7 @@ int main(int argc, char *argv[]) {
                     continue;
                 }
                 auto *bridge = new RemainingDockLaunchBridge(
-                    systemLauncher, activationState, windowRaiser,
+                    systemLauncher, activationState, windowRaiser, windowObserver,
                     &dockDisclosure, name, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
                                  bridge, SLOT(activate(QString)));
@@ -6183,7 +6328,8 @@ int main(int argc, char *argv[]) {
         };
         RecordingRaiser recording;
         auto *focusBridge = new IntentDockBridge(
-            systemLauncher, activationState, &recording, &dockDisclosure, &app);
+            systemLauncher, activationState, &recording, nullptr,
+            &dockDisclosure, &app);
 
         // 1. Running app with a live, owned window: the click raises THAT id
         //    and opens no card, because the window coming forward is the reply.

@@ -74,23 +74,66 @@ QML_BUILTIN_PROPERTIES = frozenset(
 )
 
 # Host-injected context properties. QML sees these as bare identifiers; the
-# host registers them with setContextProperty in main.cpp. The allowlist is a
-# snapshot and ``HostContextPropertyTests`` fails if main.cpp stops registering
-# one of them, so stale entries cannot accumulate silently.
-HOST_CONTEXT_PROPERTIES = frozenset(
-    {
-        "canopyApprovedIconBase", "canopyApprovedMasterWallpaperUrl",
-        "canopyApprovedMode", "canopyApprovedWallpaperUrl",
-        "canopyFileManagerBackend", "canopyHostState", "canopyHostStatus",
-        "canopyIconFramingReview", "canopyLandscapeWallpaperUrl",
-        "canopyLauncherCatalog", "canopyNativeDisplay", "canopyNativeHostEvents",
-        "canopyNotificationSource", "canopyOwnerIconsPreview",
-        "canopyReducedMotion", "canopySettingsPreferences",
-        "canopyStatusAnnouncer", "canopySystemLaunchEnabled",
-        "canopySystemLauncher", "canopyWindowActivation",
-        "canopyWindowActivationState",
-    }
+# host registers them with setContextProperty in main.cpp. The set is *derived
+# from main.cpp*, never hand-maintained: publishing a new property there makes
+# it visible to this checker in the same commit, so the lexical gate cannot go
+# red for doing exactly what the host already declared. ``_host_context_
+# properties`` is the only reader; ``HostContextPropertyTests`` proves the
+# derivation saw every call in the file.
+CONTEXT_PROPERTY_CALL = re.compile(
+    r'setContextProperty\s*\(\s*(?:QStringLiteral\s*\(\s*)?"([A-Za-z_]\w*)"'
 )
+
+
+def _strip_cpp_comments(text):
+    """Blank ``//`` and ``/* */`` comments, preserving string literals.
+
+    A commented-out registration is not a registration: without this, an
+    abandoned ``setContextProperty("canopyOld", ...)`` would keep a name
+    visible to the checker forever.
+    """
+
+    out = []
+    index, length = 0, len(text)
+    quote = ""
+    while index < length:
+        char = text[index]
+        pair = text[index:index + 2]
+        if quote:
+            out.append(char)
+            if char == "\\" and index + 1 < length:
+                out.append(text[index + 1])
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if pair == "//":
+            end = text.find("\n", index)
+            index = length if end < 0 else end
+            continue
+        if pair == "/*":
+            end = text.find("*/", index + 2)
+            index = length if end < 0 else end + 2
+            out.append(" ")
+            continue
+        if char in "\"'":
+            quote = char
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def _host_context_properties(text=None):
+    """Every name main.cpp publishes with ``setContextProperty("…", …)``."""
+
+    if text is None:
+        text = CLASSIC_MAIN.read_text(encoding="utf-8")
+    return frozenset(CONTEXT_PROPERTY_CALL.findall(_strip_cpp_comments(text)))
+
+
+HOST_CONTEXT_PROPERTIES = _host_context_properties()
 
 # Types the Qt modules used by this tree provide. QtQuick re-exports the QtQml
 # types, so each entry names the modules that may provide it; a type resolves
@@ -1016,12 +1059,13 @@ def _cmake_qml_files(text=None):
     return {token for token in listing.group("files").split() if token.endswith(".qml")}
 
 
-def _host_context_properties():
-    text = CLASSIC_MAIN.read_text(encoding="utf-8")
-    return set(
-        re.findall(
-            r'setContextProperty\(\s*(?:QStringLiteral\(\s*)?"([A-Za-z_]\w*)"', text
-        )
+def _context_property_call_count(text=None):
+    """Every ``setContextProperty(`` invocation, literal name or not."""
+
+    if text is None:
+        text = CLASSIC_MAIN.read_text(encoding="utf-8")
+    return len(
+        re.findall(r"setContextProperty\s*\(", _strip_cpp_comments(text))
     )
 
 
@@ -1078,13 +1122,41 @@ class RealTreeTests(unittest.TestCase):
             (CLASSIC_DIR / "FileModel.h").read_text(encoding="utf-8"),
         )
 
-    def test_host_context_allowlist_matches_main_cpp(self):
-        registered = _host_context_properties()
-        stale = sorted(HOST_CONTEXT_PROPERTIES - registered)
+    def test_host_context_set_is_derived_from_main_cpp(self):
+        """``main.cpp`` is the set's only source; nothing is hand-listed."""
+
+        published = _host_context_properties()
+        self.assertEqual(HOST_CONTEXT_PROPERTIES, published)
+        self.assertGreaterEqual(len(published), 1)
+        # A registration whose name is not a plain string literal would be
+        # invisible to the derivation, so every call must yield one name.
         self.assertEqual(
-            stale, [],
-            f"allowlisted context properties no longer registered: {stale}",
+            _context_property_call_count(), len(published),
+            "main.cpp publishes a context property the checker cannot name",
         )
+
+    def test_every_published_context_property_is_visible_to_the_checker(self):
+        """A new ``setContextProperty`` must not surface as ``unknown_id``."""
+
+        names = sorted(HOST_CONTEXT_PROPERTIES)
+        with _tempdir() as directory:
+            root = Path(directory)
+            (root / "Main.qml").write_text(
+                "import QtQuick\n\nItem {\n"
+                + "".join(
+                    "    property int %sProbe: %s.value\n" % (name, name)
+                    for name in names
+                )
+                + "}\n",
+                encoding="utf-8",
+            )
+            report = analyze_tree(root)
+        self.assertEqual(
+            [str(finding) for finding in report.findings], [],
+            "a context property main.cpp publishes is unknown to the checker",
+        )
+        # Guard against a vacuous pass: each probe must have been a reference.
+        self.assertGreaterEqual(report.id_references, len(names))
 
 
 def _all_type_usages(root):

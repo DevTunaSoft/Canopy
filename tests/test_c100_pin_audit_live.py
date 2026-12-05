@@ -80,6 +80,22 @@ class Gap:
 # ---------------------------------------------------------------------------
 
 _GAP = (
+    # tests/test_c100_settings_launch_wiring.py: the rendered half of the
+    # settings panel, from its first `visible: opened` line to EOF. The owning
+    # test hashes that slice, not the file, so it is a rendered-visual
+    # projection; the census has no slice projection and cannot recompute it
+    # without importing the test's own helper. Recorded here rather than
+    # mistaken for a file digest, which would fail the moment the wiring half
+    # above the boundary moved.
+    Gap("tests/test_c100_settings_launch_wiring.py", "RENDERED_VISUAL_SHA256", "",
+        "unverified",
+        "sha256 of rendered_visual_half(SettingsPanel.qml) -- the substring "
+        "from the first `visible: opened` line to EOF, not the whole file; "
+        "this module's projection() recomputes whole files, normalised text "
+        "and git blobs only, and a slice projection would have to import the "
+        "owning test's helper, so the pin is recorded rather than assumed. "
+        "test_rendered_visual_half_is_unchanged recomputes the slice on every "
+        "run"),
     # tests/test_classic_dock_frozen.py: scalar git-blob pins of the settled
     # dock, read through ``git show HEAD:<path>``.
     Gap("tests/test_classic_dock_frozen.py", "DOCK_TILE_GIT_BLOB_SHA1", "",
@@ -491,18 +507,18 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(text, text)
 
     def test_counts_match_not_just_the_tables(self):
-        self.assertEqual(len(self.mine), 71)
+        self.assertEqual(len(self.mine), 72)
         self.assertEqual(len(self.theirs), 48)
-        self.assertEqual(len(self.roster), 23)
+        self.assertEqual(len(self.roster), 24)
         self.assertEqual(len(self.mine) - len(self.theirs), len(self.roster))
-        # 18 Python tables/constants plus the JSON manifest table, in 15 files.
-        self.assertEqual(len(self.pins), 19)
-        self.assertEqual(len({module for module, _ in self.pins}), 15)
+        # 19 Python tables/constants plus the JSON manifest table, in 16 files.
+        self.assertEqual(len(self.pins), 20)
+        self.assertEqual(len({module for module, _ in self.pins}), 16)
 
     def test_gap_is_exactly_what_the_audit_does_not_recompute(self):
         missed = set(self.mine) - set(self.theirs)
         self.assertEqual(sorted(missed), sorted(self.roster))
-        self.assertEqual(len(missed), 23)
+        self.assertEqual(len(missed), 24)
 
     def test_gap_entries_carry_a_reason_or_a_projection(self):
         for gap in GAP.values():
@@ -569,10 +585,12 @@ class RecomputeTests(unittest.TestCase):
                                      "recorded pin is stale: " + gap.how)
         self.assertEqual(unverified, set(UNVERIFIED))
 
-    def test_unverified_set_is_exactly_the_three_out_of_tree_sources(self):
+    def test_unverified_set_is_exactly_the_pins_without_a_projection(self):
         self.assertEqual(
             sorted(UNVERIFIED),
-            [("tests/test_classic_default_owner_icons_optin_128c973.py",
+            [("tests/test_c100_settings_launch_wiring.py",
+              "RENDERED_VISUAL_SHA256", ""),
+             ("tests/test_classic_default_owner_icons_optin_128c973.py",
               "SOURCE_ZIP_SHA256", ""),
              ("tests/test_five_dock_centering.py",
               "V3_PACK_MANIFEST_SHA256", ""),

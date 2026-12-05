@@ -19,6 +19,18 @@ import threading
 import time
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.13 s, the median child
+# 0.12 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "ci" / "build_locked.sh"
 
@@ -232,9 +244,9 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists())
 
     def test_caller_releases_lock_on_command_failure(self) -> None:
-        failing = subprocess.run(
-            [BASH, "-c", "echo boom >&2; exit 3"],
-            capture_output=True, text=True,
+        failing = run_required(
+            [BASH, "-c", "echo boom >&2; exit 3"], CHILD_TIMEOUT_SECONDS,
+            label="bash -c 'echo boom >&2; exit 3'",
         )
         self.assertEqual(failing.returncode, 3)
         result = self.run_script("--wait", "10", "--", BASH, "-c", "exit 3")
@@ -244,7 +256,8 @@ class BuildLockTests(unittest.TestCase):
     def test_caller_releases_lock_on_sigterm(self) -> None:
         holder = self.start_event_holder()
         pid = self.holder_pid()
-        sent = subprocess.run([BASH, "-c", "kill -TERM %d" % pid], capture_output=True)
+        sent = run_required([BASH, "-c", "kill -TERM %d" % pid],
+                            CHILD_TIMEOUT_SECONDS, label="kill -TERM the lock holder")
         if sent.returncode != 0:
             self.skipTest("cannot deliver SIGTERM to the holder from this shell")
         # Wait for the process exit event, not for a deadline. The trap releases

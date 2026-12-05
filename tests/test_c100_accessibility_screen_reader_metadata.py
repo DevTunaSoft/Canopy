@@ -109,7 +109,12 @@ class ScreenReaderMetadataTests(unittest.TestCase):
 
     def test_validation_is_pure_and_deterministic(self):
         elements = [{"role": "button", "name": ""}]
-        self.assertEqual(validate_metadata(elements), validate_metadata(elements))
+        # Oracle: the literal issue the validator must report, and the input
+        # unchanged.  Repeating validate_metadata() only proves one call
+        # equals another, not that either names the right defect.
+        self.assertEqual(
+            [(issue.element, issue.code) for issue in validate_metadata(elements)],
+            [("elements[0]", EMPTY_NAME)])
         self.assertEqual(elements, [{"role": "button", "name": ""}])
 
 

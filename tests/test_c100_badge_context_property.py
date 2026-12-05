@@ -12,9 +12,20 @@ that Qt converts the seeded ``QVariantMap`` into the JS object the dock reads;
 that needs a compiled run on a host with Qt.
 """
 import re
-import subprocess
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.50 s, the median child
+# 0.22 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -143,16 +154,20 @@ class QmlUntouchedTests(unittest.TestCase):
 
     def test_working_tree_has_no_qml_changes(self):
         try:
-            inside = subprocess.run(
+            probe = run_required(
                 ["git", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"],
-                capture_output=True, text=True, check=True).stdout.strip()
-        except (OSError, subprocess.CalledProcessError):
+                CHILD_TIMEOUT_SECONDS, label="git rev-parse --is-inside-work-tree")
+        except OSError:
             self.skipTest("no git metadata in this checkout")
-        self.assertEqual(inside, "true")
-        changed = subprocess.run(
+        if probe.returncode != 0:
+            self.skipTest("no git metadata in this checkout")
+        self.assertEqual(probe.stdout.strip(), "true")
+        status = run_required(
             ["git", "-C", str(ROOT), "status", "--porcelain", "--", "*.qml"],
-            capture_output=True, text=True, check=True).stdout.strip()
-        self.assertEqual(changed, "", "this change must not touch any QML file")
+            CHILD_TIMEOUT_SECONDS, label="git status --porcelain -- *.qml")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(status.stdout.strip(), "",
+                         "this change must not touch any QML file")
 
 
 if __name__ == "__main__":

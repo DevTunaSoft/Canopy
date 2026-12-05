@@ -85,7 +85,7 @@ class FixtureRepo:
         proc = subprocess.run(
             ["git", "-C", str(self.root), *args],
             capture_output=True, text=True, encoding="utf-8",
-            errors="surrogateescape", env=self.env, check=False,
+            errors="surrogateescape", env=self.env, check=False, timeout=120,
             stdin=subprocess.DEVNULL, creationflags=NO_CONSOLE_FLAGS,
         )
         if proc.returncode != 0:
@@ -387,7 +387,7 @@ class ProbeTests(TempRepoTest):
         subprocess.run(
             ["git", "clone", "-q", "--no-local", "--depth", "1",
              str(repo.root), str(clone)],
-            capture_output=True, text=True, env=repo.env, check=True,
+            capture_output=True, text=True, env=repo.env, check=True, timeout=180,
             stdin=subprocess.DEVNULL, creationflags=NO_CONSOLE_FLAGS,
         )
         probe = GitStackProbe(clone, TRUNK)

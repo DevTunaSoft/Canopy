@@ -383,43 +383,47 @@ class BadgeDismissalIntegrationTest(unittest.TestCase):
         self.assertEqual(blocked_document["counts"], {APP_A: 1, APP_B: 1})
         self.assertEqual(blocked_document["total"], len(view.rows))
 
-    # -- the one seam that disagrees -------------------------------------
-    def test_store_identity_helper_does_not_match_the_panel(self):
-        """Pin the seam where the two identity schemes disagree.
+    # -- the seam that was closed ----------------------------------------
+    def test_store_identity_helper_matches_the_panel(self):
+        """Pin that the store and the panel now share one identity.
 
-        The panel remembers ``panel_identity(host id)``; the durable store
-        publishes ``notification_identity(app, summary, body, timestamp,
-        sequence)``. Both are 64 lowercase hex, so the store accepts either,
-        but they are different digests. A host that dismisses with the store's
-        own helper writes a perfectly valid decision the panel will never
-        honour, and the dismissed row returns.
+        This test used to assert the opposite: the panel remembered
+        ``panel_identity(host id)`` while the durable store published a digest
+        of ``(app, summary, body, timestamp, sequence)``. A host that dismissed
+        with the store's own helper wrote a perfectly valid decision the panel
+        never honoured, so the dismissed row returned.
 
-        This test asserts the disagreement so the fix is forced; it is not a
-        statement that the split is wanted.
+        The split is gone — ``notification_identity(host_id)`` now delegates
+        straight to ``panel_identity`` and refuses an unidentifiable id instead
+        of inventing a fallback digest. What matters is no longer that the two
+        agree by accident, but that the *outcome* is one: a dismissal written
+        with the store's helper hides the row in the panel.
         """
         panel_id = panel_identity(ID_A)
-        store_id = notification_identity(APP_A, TITLE_A, BODY_A, "", 1)
+        store_id = notification_identity(ID_A)
         self.assertRegex(panel_id, HEX64)
-        self.assertRegex(store_id, HEX64)
-        self.assertNotEqual(
+        self.assertEqual(
             panel_id, store_id,
             "the panel and the store must share one dismissal identity")
+        self.assertIsNone(notification_identity(""),
+                          "an id that cannot identify a notification is refused, "
+                          "never replaced by a fallback digest")
 
         store = self._new_store()
         self.assertTrue(store.dismiss(store_id))
         self.assertTrue(store.is_dismissed(store_id))
-        self.assertFalse(store.is_dismissed(panel_id))
 
         panel = self._new_panel(store)
         view = panel.render(_snapshot(_rows()))
         self.assertEqual(
-            len(view.rows), 2,
-            "a dismissal keyed by the store's helper does not hide the row")
-
-        self.assertTrue(panel.dismiss(panel_id))
-        view = panel.render(_snapshot(_rows()))
-        self.assertEqual(len(view.rows), 1)
+            len(view.rows), 1,
+            "a dismissal keyed by the store's helper must hide the row")
         self.assertEqual(self._identities(view), {panel_identity(ID_B)})
+
+        self.assertTrue(panel.dismiss(panel_identity(ID_B)))
+        view = panel.render(_snapshot(_rows()))
+        self.assertEqual(len(view.rows), 0,
+                         "a panel dismissal and a store dismissal are one act")
 
 
 if __name__ == "__main__":

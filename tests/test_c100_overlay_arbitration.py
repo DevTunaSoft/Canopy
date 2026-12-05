@@ -122,12 +122,12 @@ EXPECTED = {
     },
     "notifications": {
         "emits": True,
-        "open_guard": False,
+        "open_guard": True,
         "claim_guard": False,
-        "downward": False,
-        "dock_restore": False,
+        "downward": True,
+        "dock_restore": True,
         "priority_init": 99,
-        "priority_reset": 99,
+        "priority_reset": 1000,
         "root_fallbacks": 0,
         "quick_override": True,
     },
@@ -143,7 +143,9 @@ RULE_DEBTS = {
     # signal and emit open/close. The key stays so the ledger is still a
     # ledger: an entry here must name a panel that genuinely keeps the debt.
     "R1_SILENT_LEGACY_ARBITRATION": [],
-    "R4_UNGUARDED_LEGACY_OPEN": ["launcher", "notifications"],
+    # The notification centre gained the guarded open with its keyboard
+    # contract (#1144); the launcher's open remains unguarded.
+    "R4_UNGUARDED_LEGACY_OPEN": ["launcher"],
     "R2_LEGACY_QUICK_OVERRIDE": ["launcher", "notifications"],
 }
 
@@ -493,21 +495,20 @@ class Rule1PeerCloseTests(ArbitrationSource):
     def test_rule1_every_panel_emits_its_own_peer_close(self):
         """All four overlays declare the signal and report a peer close.
 
-        #1080 closed the last silent pair: LauncherOverlay.qml:457-461 and
-        NotificationCenter.qml:392-395 dismissed without a word while
-        main.cpp:3107-3116 connected the logger only when the signal existed.
+        #1080 closed the last silent panel: LauncherOverlay.qml:457-461
+        dismissed without a word while main.cpp:3107-3116 connected the
+        logger only when the signal existed. The notification centre had
+        already gained the signal with its keyboard contract (#1144), which
+        is the shape both files now share: one signal, a close carrying the
+        reason, and a default reason of "peer".
         """
-        for name in ("launcher", "notifications"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts.items():
             with self.subTest(overlay=name):
                 self.assertTrue(contract.emits)
                 self.assertIn('overlayStackEvent("close", overlayId, reason)',
                               contract.dismiss,
                               contract.where('overlayStackEvent("close"'))
                 self.assertIn('reason = "peer"', contract.dismiss)
-        for name, contract in self.contracts.items():
-            with self.subTest(overlay=name):
-                self.assertTrue(contract.emits)
         self.assertIn(
             'indexOfSignal(\n                "overlayStackEvent'
             '(QString,QString,QString)") >= 0',
@@ -636,9 +637,9 @@ class Rule2OwnerTests(ArbitrationSource):
         """``stack.priority`` is assigned twice and never read.
 
         Claim writes it, release resets it, topmostOverlay() reads
-        ``meta.priority`` instead.  Resets disagree by generation: 99 in
-        LauncherOverlay.qml:380 and NotificationCenter.qml:584, 1000 in
-        QuickControlsOverlay.qml:791 and SettingsPanel.qml:481.  Settings
+        ``meta.priority`` instead.  LauncherOverlay.qml:380 resets to 99;
+        QuickControlsOverlay.qml:791, SettingsPanel.qml:481 and
+        NotificationCenter.qml now reset to the fail-closed 1000.  Settings
         also starts at 99 (SettingsPanel.qml:281) and resets to 1000.
         """
         for name, contract in self.contracts.items():
@@ -657,7 +658,7 @@ class Rule2OwnerTests(ArbitrationSource):
             {name: contract.priority_reset
              for name, contract in self.contracts.items()},
             {"launcher": 99, "quick_controls": 1000,
-             "settings": 1000, "notifications": 99})
+             "settings": 1000, "notifications": 1000})
 
     def test_rule2_main_qml_creation_z_disagrees_with_the_one_order(self):
         """At QML creation the notification centre is above the launcher.
@@ -757,13 +758,14 @@ class Rule3FocusDownTests(ArbitrationSource):
                 self.assertIn("stack.handlers[top]()", contract.close)
 
     def test_rule3_downward_handoff_exists_only_in_the_owned_pair(self):
-        """Owned release prefers the overlay beneath before the dock.
+        """The emitting overlays prefer the overlay beneath before the dock.
 
-        QuickControlsOverlay.qml:795-804 and SettingsPanel.qml:485-494.
-        LauncherOverlay.qml:373-387 and NotificationCenter.qml:577-591 have
-        no beneath step and no event.
+        QuickControlsOverlay.qml:795-804, SettingsPanel.qml:485-494 and
+        NotificationCenter's keyboard contract (#1047) all take the beneath
+        step and emit the focus target. LauncherOverlay.qml:373-387 has no
+        beneath step and no event.
         """
-        for name in ("quick_controls", "settings"):
+        for name in ("quick_controls", "settings", "notifications"):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
                 self.assertIn("var beneath = topmostOverlay()", contract.release)
@@ -772,7 +774,7 @@ class Rule3FocusDownTests(ArbitrationSource):
                 self.assertLess(
                     contract.release.index("var beneath = topmostOverlay()"),
                     contract.release.index("dockTile()"))
-        for name in ("launcher", "notifications"):
+        for name in ("launcher",):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
                 self.assertNotIn("topmostOverlay()", contract.release)
@@ -790,12 +792,13 @@ class Rule3FocusDownTests(ArbitrationSource):
         self.assertIn(("focus", "quick_controls", "settings"), model.events)
 
     def test_rule3_dock_tile_is_the_second_target_and_is_a_button(self):
-        """Owned release checks dock membership, then the first dock tile.
+        """The emitting release checks dock membership, then the first tile.
 
-        QuickControlsOverlay.qml:806-820; SettingsPanel.qml:496-510.
-        DockTile.qml:7-9 is a Button, so the handoff is a visible focus ring.
+        QuickControlsOverlay.qml:806-820, SettingsPanel.qml:496-510 and the
+        notification centre's keyboard contract. DockTile.qml:7-9 is a
+        Button, so the handoff is a visible focus ring.
         """
-        for name in ("quick_controls", "settings"):
+        for name in ("quick_controls", "settings", "notifications"):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
                 release = contract.release
@@ -880,17 +883,18 @@ class Rule3FocusDownTests(ArbitrationSource):
 
 class Rule4IdempotenceTests(ArbitrationSource):
     def test_rule4_only_the_owned_pair_guards_a_second_open(self):
-        """``if (opened) return`` is in openControls/openPanel, nowhere else.
+        """``if (opened) return`` is in openControls/openPanel/openCenter.
 
         QuickControlsOverlay.qml:565-571; SettingsPanel.qml:231-237;
-        LauncherOverlay.qml:449-453; NotificationCenter.qml:385-388.
+        LauncherOverlay.qml:449-453 stays unguarded. The notification centre
+        gained the guard with its keyboard contract (#1047).
         """
         self.assertEqual(
             {name: contract.open_guard
              for name, contract in self.contracts.items()},
             {"launcher": False, "quick_controls": True,
-             "settings": True, "notifications": False})
-        for name in ("quick_controls", "settings"):
+             "settings": True, "notifications": True})
+        for name in ("quick_controls", "settings", "notifications"):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
                 self.assertTrue(contract.open.lstrip().startswith("if (opened)"))

@@ -125,9 +125,13 @@ class LauncherEntryPointTests(unittest.TestCase):
         self.assertGreaterEqual(len(host), 2)
         mechanisms = {call.mechanism for call in host}
         self.assertIn("host:self-test", mechanisms)
-        # The dock has no launcher button; it reuses the overlay as its
-        # refusal surface.  That is reported, not upgraded into a button.
-        self.assertIn("host:dock-refusal-status", mechanisms)
+        # The dock has no launcher button, and it no longer borrows the overlay
+        # as its refusal surface either: a tile that cannot do what it says
+        # names its refusal on the dock card instead of opening a different
+        # destination.  The card is what the CI fixture
+        # ``--self-test-browser-dock-status`` asserts, and what
+        # ``test_c100_dock_activation_actions`` asserts for every tile.
+        self.assertNotIn("host:dock-refusal-status", mechanisms)
         self.assertTrue(all(call.method == "openLauncher" for call in host))
 
     def test_no_other_component_can_open_the_launcher(self):

@@ -58,15 +58,8 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
         "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
-        # Pin refreshed for the settings-launch wiring: the panel's Open
-        # Settings handler now routes a resolver target to
-        # canopySettingsTargetLauncher (launchProgram / launchControlCentre)
-        # and refuses visibly when that entry is absent. Properties, functions
-        # and status strings only; the rendered half (geometry, colours,
-        # fonts, labels, component order) is byte-identical, as
-        # test_nd041_native_settings_controls_wiring pins separately.
-        # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
-        "3174cc4a65664c7d3d9bab4ad1f72428602bddae713d04221d5cfee0e07a1f20",
+        # Same non-visual overlay-order change; rendered half identical.
+        "24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

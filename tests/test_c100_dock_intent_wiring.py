@@ -158,13 +158,15 @@ UNGATED_BRIDGES = {
 # e723736bf7e7ef749ad4688ea1cafcd2353240e0b651a42e049ba96f4786d3ed (#1114/#1141),
 # d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0 (pre-#1114),
 # 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11 (pre-#1104).
-# Refreshed onto trunk d329855d, which added #1104's single bounded
-# `canopy-status probe` child: the dock intent change still edits no C++, so
-# this is the trunk's bytes, not a new activation path. Old git blob:
-# 1aab0533b74de783e0b5aab008899d58e50621b6. Old sha256:
-# 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11.
-MAIN_CPP_SHA256 = "ccd1c3204eff973bf8db420d0c4d634dda44fb1be941a5cb19dae455bc6e1dd3"
-MAIN_CPP_GIT_BLOB = "e2b699d0594dfd83cb2f5878d4bc7bda16f64df6"
+# Refreshed onto the linear chain at trunk d329855d. main.cpp now carries
+# #1104's single bounded `canopy-status probe` child and #1110's
+# SettingsTargetLaunch producer; the dock intent change still edits no C++, so
+# this is the chain's bytes, not a new activation path. Old git blob:
+# 1aab0533b74de783e0b5aab008899d58e50621b6. Old sha256s:
+# 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11,
+# ccd1c3204eff973bf8db420d0c4d634dda44fb1be941a5cb19dae455bc6e1dd3.
+MAIN_CPP_SHA256 = "ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490"
+MAIN_CPP_GIT_BLOB = "cfb62a4343b02b5679443c61160c0046d6bba154"
 
 
 @dataclass(frozen=True)

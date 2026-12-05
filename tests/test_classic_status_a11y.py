@@ -102,8 +102,17 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 256badf4b1251 (the split alone, before the buffer's empty-state text),
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
+    # Refreshed for the keyboard contract: each row and its dismiss action are
+    # tab stops and each carries an outline ring bound to activeFocus, drawn
+    # with the shared focusTheme.accent token (transparent fill, border.width
+    # 2, margins -2). The merge also adds the opener/shell handback steps.
+    # No existing geometry, colour, font, elision or delegate input changed;
+    # the three visible row labels gained Accessible.ignored only (stripped
+    # from this projection), and LayoutFreezeTests still pins every layout
+    # literal. The projection covers the new rings, so their bytes are pinned.
+    # Old pin: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
     "NotificationCenter.qml":
-        "a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c",
+        "71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

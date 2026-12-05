@@ -107,11 +107,25 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 256badf4b1251 (the split alone, before the buffer's empty-state text),
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
+    # Refreshed for the keyboard contract: each row and its dismiss action are
+    # tab stops and each carries an outline ring bound to activeFocus, drawn
+    # with the shared focusTheme.accent token (transparent fill, border.width
+    # 2, margins -2). The merge also adds the opener/shell handback steps.
+    # No existing geometry, colour, font, elision or delegate input changed;
+    # the three visible row labels gained Accessible.ignored only (stripped
+    # from this projection), and LayoutFreezeTests still pins every layout
+    # literal. The projection covers the new rings, so their bytes are pinned.
+    # Old pin: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
     "NotificationCenter.qml":
         # Old pin (pre-ADR-0007): a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
         # Refreshed for a non-visual deletion (ADR-0007): the never emitted
         # notificationSelected declaration is removed. The row delegate, empty
         # states, caption and badge are unchanged.
+        # Old pin (trunk, keyboard contract): 71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd
+        # Each record above describes one side only. The merged panel carries
+        # the ADR-0007 deletion and #1144's keyboard contract together, so
+        # neither side's digest describes these bytes; the refresh commit that
+        # follows this merge records the old and the new value.
         "2ec5d643f6e8b2652734adbec7cabb1b1b03c05214de3410e03bd20a60900bb2",
 }
 

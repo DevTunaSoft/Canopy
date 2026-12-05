@@ -25,8 +25,12 @@ HEADER = CLASSIC / "RoundedDockIconProvider.h"
 
 # Byte identity of the already-merged PR #580 renderer at integration tip
 # a3714ef; this change activates it from main.cpp and must not edit it.
+# Re-pinned (test-only sync) when #1037 added per-file production-pack
+# containment to the same file: renderFiveAtDensity(), the 192px canvas and
+# the rounding constants are unchanged and are pinned separately in
+# tests/test_c100_dock_icon_size_gate.py.
 PROVIDER_SHA256_AT_A3714EF = (
-    "cd23bd9ce75766c3288f63f5424ed90e0d85e8c8ccc6331a01e6e94ff145e25a"
+    "861007aa764bafd2c247dc138fd88afb02cd297ccd87ce57f59d836cdf84e7c3"
 )
 BASE_TIP = "da74616f09d943ccb3c4fb5a5d624e0e6b25bc93"  # integration tip this branch was rebased onto (PR #590 merged)
 TARGET_FIVE = ("browser", "mail", "files", "terminal", "settings")

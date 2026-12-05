@@ -64,9 +64,13 @@ PANEL_FUNCTIONS = (
 )
 
 #: The rendered half of the panel (everything from `visible: opened`) is art.
-#: Its digest must not move: this change adds no pixel.
+#: The routing change adds no pixel above that boundary. The merged tree's
+#: rendered half is #1114's badge word (`Read-only` for an observed row), so the
+#: digest is the same one tests/test_nd041_native_settings_controls_wiring.py
+#: pins for SettingsPanel.qml, not this branch's pre-merge base value
+#: (213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b).
 RENDERED_VISUAL_SHA256 = (
-    "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b"
+    "5cbc1d1e07044a5a66132f40ae3fa1e147b31d04a4d0e6d84e8b0bf31eace162"
 )
 
 

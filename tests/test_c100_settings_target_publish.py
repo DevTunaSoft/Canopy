@@ -446,7 +446,12 @@ class PinTests(unittest.TestCase):
     def test_pin_matches_main_cpp_byte_for_byte(self):
         source = normalized(PIN_FILE.read_text(encoding="utf-8"))
         start = source.index('"prototype/classic/main.cpp":')
-        digest = re.search(r'"([0-9a-f]{64})"', source[start:start + 4000])
+        # Bound the search at the next table key, not a fixed character
+        # window: the pin's comment block grows with every honest refresh and
+        # a byte window would start reading past the digest it is looking for.
+        next_key = re.search(r'\n    "[^"]+":', source[start + 1:])
+        end = start + 1 + next_key.start() if next_key else len(source)
+        digest = re.search(r'"([0-9a-f]{64})"', source[start:end])
         self.assertIsNotNone(digest, "no main.cpp digest in MERGED_SHA256")
         actual = hashlib.sha256(MAIN_CPP.read_bytes()).hexdigest()
         self.assertEqual(actual, digest.group(1))

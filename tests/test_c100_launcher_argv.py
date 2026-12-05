@@ -251,8 +251,11 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
 
     def test_settings_dock_still_opens_the_in_process_panel(self):
         main = _source()
-        self.assertIn('SettingsDockLaunchBridge(\n                        settingsOverlay, &app);',
-                      main)
+        self.assertIn(
+            "SettingsDockLaunchBridge(\n"
+            "                        settingsOverlay, resolvedSettingsTarget,",
+            main)
+        self.assertIn("SLOT(activate(QString))", main)
         self.assertIn('SLOT(launch(QString))', main)
 
     def test_no_other_exec_surface_in_main(self):

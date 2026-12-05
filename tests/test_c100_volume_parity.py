@@ -46,9 +46,9 @@ from pathlib import Path
 from canopy_features.quick_controls import host_status_producer as producer
 from canopy_features.quick_controls import status_contracts as contracts
 from canopy_features.system.quick_controls_state import Observation
+from tools.ci import status_probe
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "rust" / "canopy-status"
 REFERENCE = "canopy_features/quick_controls/host_status_provider.py"
 REFERENCE_REFS = (
     "feat/audio-volume-probe-20261204",
@@ -95,16 +95,14 @@ STATE_LINE = re.compile(r"state=(\S+) client=(\S+)")
 
 
 def _binary():
-    override = os.environ.get("CANOPY_STATUS_BIN")
-    if override:
-        return Path(override)
-    name = "canopy-status.exe" if os.name == "nt" else "canopy-status"
-    return CRATE / "target" / "debug" / name
+    """The binary this module measures, resolved once with its provenance."""
+    return PROBE.path
 
 
+# Resolved once at import, by the same authority the status contract uses.
+PROBE = status_probe.resolve(ROOT)
 BINARY = _binary()
-BUILD_HINT = (f"canopy-status is not built ({BINARY}); "
-              "run cargo build in rust/canopy-status")
+BUILD_HINT = PROBE.reason
 
 
 def _reference():
@@ -312,7 +310,17 @@ REFERENCE_HINT = (
     "; the parity comparison was NOT run")
 
 
-@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
+class StatusBinaryProvenanceTests(unittest.TestCase):
+    """A parity that compares nothing must say so, and only for no cargo."""
+
+    def test_the_binary_the_parity_measures_is_present_and_current(self):
+        problems = status_probe.contract_problems(PROBE)
+        self.assertEqual(
+            problems, [],
+            f"the volume parity did not run ({PROBE.kind}): {PROBE.reason}")
+
+
+@unittest.skipUnless(PROBE.ok, BUILD_HINT)
 @unittest.skipUnless(REFERENCE_MODULE is not None, REFERENCE_HINT)
 class TheDocumentIsIdentical(unittest.TestCase):
     """Eleven outcomes, two implementations, one document."""
@@ -466,7 +474,7 @@ class TheDocumentIsIdentical(unittest.TestCase):
         return binaries, results
 
 
-@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
+@unittest.skipUnless(PROBE.ok, BUILD_HINT)
 @unittest.skipUnless(REFERENCE_MODULE is not None, REFERENCE_HINT)
 class TheForkCostIsMeasured(unittest.TestCase):
     """What each path costs, measured on both implementations."""
@@ -571,7 +579,7 @@ class TheForkCostIsMeasured(unittest.TestCase):
         self.assertIn(reading.state, VOLUME_STATES)
 
 
-@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
+@unittest.skipUnless(PROBE.ok, BUILD_HINT)
 class TheRowNeverClaimsAnUnreadVolume(unittest.TestCase):
     """The Rust side alone: a gap publishes no percentage, ever."""
 

@@ -18,6 +18,11 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
+
 from tools.qa import land_step, merge_plan
 
 TRUNK = "integration/canopy-plasma6-20261127"
@@ -164,10 +169,17 @@ def pin_digests(panel: str, overlay: str) -> dict[str, str]:
     }
 
 
+#: A local git call is a few objects on disk; 60 s is a hang ceiling.
+GIT_TIMEOUT_SECONDS = 60
+
+
 def git(root: Path, *arguments: str, check: bool = True) -> str:
-    completed = subprocess.run(["git", "-C", str(root), *arguments],
-                               capture_output=True, text=True, encoding="utf-8",
-                               check=False)
+    # The tree-wide contract (tests/test_c100_subprocess_bounds.py) forbids a
+    # bare subprocess.run in a test module: an unbounded child can wedge the
+    # runner. run_bounded never raises on a non-zero exit, which is what
+    # `check=False` meant here, and it kills the tree on the bound.
+    completed = run_bounded(["git", "-C", str(root), *arguments],
+                            GIT_TIMEOUT_SECONDS, label="git " + " ".join(arguments))
     if check and completed.returncode != 0:
         raise AssertionError("git %s failed: %s" % (" ".join(arguments),
                                                    completed.stderr))

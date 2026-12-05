@@ -5277,10 +5277,18 @@ int main(int argc, char *argv[]) {
 
         // 6. A backend that cannot address another client's surface (Wayland):
         //    refused by name, and still no request sent.
+        const QByteArray unsupportedBackend = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 17, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]],
+          "windowRefs": [{"window_id": 11, "serial": 3, "owner": "Files"}]
+        })JSON";
         recording.available = false;
         const int callsBeforeUnsupported = recording.calls;
         dockDisclosure.dismiss();
-        if (!applyActivationJson(activationState, runningWithWindow)) {
+        if (!applyActivationJson(activationState, unsupportedBackend)) {
             qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: unsupported-backend snapshot";
             return 1;
         }

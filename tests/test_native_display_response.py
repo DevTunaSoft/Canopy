@@ -100,7 +100,7 @@ MERGED_SHA256 = {
         # app adapters now test liveness before launching. No display-response,
         # geometry, QML art or approved-dock byte changed.
         # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
-        "61c7bc6757588ed1ee99b71424114d547e74d4e48eaa027f1d606be254a863df",
+        "0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

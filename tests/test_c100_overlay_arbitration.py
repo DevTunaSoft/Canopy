@@ -12,21 +12,23 @@ they ought to be:
 R1  PEER-CLOSE.  When B opens while A is open, A is closed, not stacked
     above.  ``claimOverlayFocus()`` calls every other registered handler
     before it writes its own entry, so the second opener closes the first.
-    The close is reported as ``close overlay=<A> target=peer`` only by
-    ``QuickControlsOverlay.qml`` and ``SettingsPanel.qml``; the launcher and
-    the notification centre emit no stack event at all.
+    The close is reported as ``close overlay=<A> target=peer`` by all four
+    overlays: #1144 gave the notification centre the signal with its keyboard
+    contract and #1080 gave the launcher the same one, so no panel closes in
+    silence. ``tests/test_c100_overlay_event_coverage.py`` locks the shape.
 
-R2  LAST-CLAIMANT OWNER.  ``stack.owner`` is one string, written by the last
-    overlay to claim.  It is **not** the definition of "on top":
-    ``topmostOverlay()`` scans ``stack.meta`` for the lowest priority and
-    never reads ``owner``.  The two agree only because peer-close leaves at
-    most one meta entry; if two entries ever coexist, ``owner`` is the last
-    opener while ``topmostOverlay()`` is the highest-ranked one.  Two more
-    second authorities survive: ``Main.qml`` still creates the launcher at
-    ``z: 20`` and the notification centre at ``z: 101`` (the notification
-    centre is above the launcher at creation, the reverse of the order), and
-    the launcher/notification files ignore the injected ``overlayPriority``
-    in favour of literal ranks 2 and 5.
+R2  OWNER IS TOPMOST.  ``stack.owner`` is one string, written by the last
+    overlay to claim, and it **is** the definition of "on top":
+    ``topmostOverlay()`` returns it when its ``meta`` entry is open and ``""``
+    otherwise.  Until #1067 the function instead scanned ``meta`` for the
+    lowest ``priority`` -- a second authority that agreed with the owner only
+    while peer-close left one entry, and that the launcher and notification
+    centre could override with a literal quick-controls rank 3.  Two more
+    second authorities are still recorded below and not fixed here:
+    ``Main.qml`` creates the launcher at ``z: 20`` and the notification centre
+    at ``z: 101`` (the notification centre is above the launcher at creation,
+    the reverse of the order), and the launcher/notification files keep a
+    literal ``escapePrecedence`` instead of the injected ``overlayPriority``.
 
 R3  DOWNWARD, THEN DOCK, THEN ROOT.  Closing the top overlay gives focus to
     the overlay beneath, else the dock tile the user came from, else the
@@ -87,14 +89,13 @@ ROOTS = {
 # change, not a refactor: update the docstring and the owner decision first.
 EXPECTED = {
     "launcher": {
-        "emits": False,
+        "emits": True,
         "open_guard": False,
         "claim_guard": False,
         "downward": False,
         "dock_restore": False,
-        "priority_init": 99,
-        "priority_reset": 99,
         "root_fallbacks": 0,
+        "meta_entry": "{ open: true }",
     },
     "quick_controls": {
         "emits": True,
@@ -102,9 +103,8 @@ EXPECTED = {
         "claim_guard": False,
         "downward": True,
         "dock_restore": True,
-        "priority_init": 1000,
-        "priority_reset": 1000,
         "root_fallbacks": 2,
+        "meta_entry": "{ open: true }",
     },
     "settings": {
         "emits": True,
@@ -112,9 +112,8 @@ EXPECTED = {
         "claim_guard": False,
         "downward": True,
         "dock_restore": True,
-        "priority_init": 99,
-        "priority_reset": 1000,
         "root_fallbacks": 0,
+        "meta_entry": "{ open: true }",
     },
     "notifications": {
         "emits": True,
@@ -122,9 +121,8 @@ EXPECTED = {
         "claim_guard": False,
         "downward": True,
         "dock_restore": True,
-        "priority_init": 99,
-        "priority_reset": 1000,
         "root_fallbacks": 0,
+        "meta_entry": "{ open: true }",
     },
 }
 
@@ -134,9 +132,14 @@ RULE_DEBTS = {
     "R3_ROOT_FOCUS_FALLBACK": {
         "quick_controls": 2,
     },
-    "R1_SILENT_LEGACY_ARBITRATION": ["launcher"],
+    # Closed by #1080: the launcher declares the signal and emits open/close,
+    # so no panel arbitrates silently any more.
+    "R1_SILENT_LEGACY_ARBITRATION": [],
+    # The notification centre gained the guarded open with its keyboard
+    # contract (#1144); the launcher's open remains unguarded.
     "R4_UNGUARDED_LEGACY_OPEN": ["launcher"],
-    "R2_LEGACY_QUICK_OVERRIDE": ["launcher", "notifications"],
+    # Closed by #1067: no file overrides the top with a literal rank any more.
+    "R2_LEGACY_QUICK_OVERRIDE": [],
 }
 
 
@@ -231,20 +234,22 @@ class Contract:
                 "notifications": "toggleCenter",
             }[overlay_id])
         self.emits = "signal overlayStackEvent" in self.code
+        self.has_priority_field = bool(re.search(
+            r"property\s+int\s+priority\s*:", self.code))
         self.open_guard = bool(
             re.match(r"\s*if\s*\(opened\)\s*return\b", self.open))
         self.claim_guard = bool(
             re.match(r"\s*if\s*\(opened\)\s*return\b", self.claim))
         self.downward = "topmostOverlay()" in self.release
         self.dock_restore = "dockTile()" in self.release
-        self.priority_init = int(re.search(
-            r"property\s+int\s+priority\s*:\s*(\d+)", self.code).group(1))
-        reset = re.search(r"stack\.priority\s*=\s*(\d+)", self.release)
-        self.priority_reset = int(reset.group(1)) if reset else -1
         self.root_fallbacks = (
             self.release.count("contentItem.forceActiveFocus")
             + self.close.count("contentItem.forceActiveFocus"))
         self.priority_writes = self.code.count("stack.priority")
+        self.meta_entry = (re.search(
+            r"stack\.meta\[overlayId\] = (\{[^}]*\})", self.claim).group(1)
+            if re.search(r"stack\.meta\[overlayId\] = (\{[^}]*\})", self.claim)
+            else "")
 
     def where(self, location: str) -> str:
         return "%s:%d" % (self.file, line_of(self.text, location))
@@ -270,23 +275,15 @@ class ArbitrationModel:
         self.events: list[tuple] = []
 
     def priority(self, overlay_id: str) -> int:
+        """The paint rank, kept only for the z assertions in Rule3."""
         return self.order.index(overlay_id) + 1
 
-    def topmost(self, caller: str) -> str:
-        best = ""
-        best_priority = 1000
-        for key, meta in self.meta.items():
-            if meta["open"] is True and meta["priority"] < best_priority:
-                best = key
-                best_priority = meta["priority"]
-        # LauncherOverlay.qml and NotificationCenter.qml special-case quick
-        # controls at its numeric rank even when it never joined the stack.
-        if (not self.contracts[caller].emits
-                and "quick_controls" in self.opened
-                and self.priority("quick_controls") < best_priority):
-            best = "quick_controls"
-            best_priority = self.priority("quick_controls")
-        return best
+    def topmost(self, caller: str = "") -> str:
+        """The owner, if its entry is open -- the one top authority (#1067)."""
+        if not self.owner:
+            return ""
+        entry = self.meta.get(self.owner)
+        return self.owner if entry and entry.get("open") is True else ""
 
     def claim(self, overlay_id: str) -> None:
         for key in list(self.handlers):
@@ -295,10 +292,7 @@ class ArbitrationModel:
         self.meta.pop(overlay_id, None)
         self.handlers[overlay_id] = (
             lambda oid=overlay_id: self.dismiss(oid, "peer"))
-        self.meta[overlay_id] = {
-            "priority": self.priority(overlay_id),
-            "open": True,
-        }
+        self.meta[overlay_id] = {"open": True}
         self.owner = overlay_id
         self.previous = self.focus
         self.opened.add(overlay_id)
@@ -474,21 +468,23 @@ class Rule1PeerCloseTests(ArbitrationSource):
                 self.assertIn("reason === undefined", contract.dismiss)
                 self.assertIn("reason", contract.dismiss)
 
-    def test_rule1_legacy_pair_emits_no_arbitration_event(self):
-        """Launcher is the one overlay with no stack signal at all.
+    def test_rule1_every_panel_emits_its_own_peer_close(self):
+        """All four overlays declare the signal and report a peer close.
 
-        LauncherOverlay.qml:457-461 dismisses silently; main.cpp:3107-3116
-        connects the logger only when the signal exists. The notification
-        centre gained the signal with its keyboard contract (#1047), so it
-        reports open/close/focus like the other overlays now.
+        #1080 closed the last silent panel: LauncherOverlay.qml dismissed
+        without a word while main.cpp:3107-3116 connected the logger only
+        when the signal existed. The notification centre already had the
+        signal from its keyboard contract (#1144), which is the shape both
+        files share now: one signal, a close carrying the reason, a default
+        reason of "peer".
         """
-        for name in ("launcher",):
-            contract = self.contracts[name]
+        for name, contract in self.contracts.items():
             with self.subTest(overlay=name):
-                self.assertFalse(contract.emits)
-                self.assertEqual(contract.code.count("overlayStackEvent("), 0)
-                self.assertNotIn("signal overlayStackEvent", contract.code)
-        self.assertTrue(self.contracts["notifications"].emits)
+                self.assertTrue(contract.emits)
+                self.assertIn('overlayStackEvent("close", overlayId, reason)',
+                              contract.dismiss,
+                              contract.where('overlayStackEvent("close"'))
+                self.assertIn('reason = "peer"', contract.dismiss)
         self.assertIn(
             'indexOfSignal(\n                "overlayStackEvent'
             '(QString,QString,QString)") >= 0',
@@ -573,26 +569,24 @@ class Rule2OwnerTests(ArbitrationSource):
                     contract.claim.index("stack.meta[overlayId] ="),
                     contract.claim.index("stack.owner = overlayId"))
 
-    def test_rule2_owner_means_last_claimant_not_topmost(self):
-        """``owner`` is never consulted to decide who receives Escape.
+    def test_rule2_owner_is_the_topmost(self):
+        """``topmostOverlay()`` returns the owner and nothing else (#1067).
 
-        topmostOverlay() scans meta by priority only, e.g.
-        QuickControlsOverlay.qml:827-841.  With two entries (a rule the
-        peer-close currently prevents) owner and topmost disagree:
-        notifications opened last owns the stack, launcher still outranks it.
+        The scan it replaced agreed with ``owner`` only while exactly one
+        overlay was open, and it could name quick controls on a literal
+        rank 3 that the host never injected.
         """
         for name, contract in self.contracts.items():
             with self.subTest(source=name):
-                self.assertNotIn("owner", contract.topmost)
+                self.assertIn("stack.owner", contract.topmost)
+                self.assertIn("stack.meta[stack.owner]", contract.topmost)
+                self.assertNotIn("bestPriority", contract.topmost)
+                self.assertNotIn("priority", contract.topmost)
         model = self.model()
-        model.meta = {
-            "launcher": {"priority": model.priority("launcher"), "open": True},
-            "notifications": {
-                "priority": model.priority("notifications"), "open": True},
-        }
-        model.owner = "notifications"
-        self.assertEqual(model.topmost("settings"), "launcher")
-        self.assertNotEqual(model.owner, model.topmost("settings"))
+        model.open("launcher")
+        model.open("notifications")
+        self.assertEqual(model.owner, "notifications")
+        self.assertEqual(model.topmost(), "notifications")
 
     def test_rule2_release_clears_owner_only_when_it_still_owns(self):
         """The guard prevents a late release stealing a newer owner.
@@ -612,33 +606,19 @@ class Rule2OwnerTests(ArbitrationSource):
         model.dismiss("quick_controls")
         self.assertEqual(model.owner, "settings")
 
-    def test_rule2_stack_priority_is_write_only_and_disagrees_on_its_sentinel(
-            self):
-        """``stack.priority`` is assigned twice and never read.
+    def test_rule2_stack_priority_field_is_deleted(self):
+        """The write-only rank field and its two sentinels are gone (#1067).
 
-        Claim writes it, release resets it, topmostOverlay() reads
-        ``meta.priority`` instead.  LauncherOverlay.qml:380 resets to 99;
-        QuickControlsOverlay.qml:791, SettingsPanel.qml:481 and
-        NotificationCenter.qml now reset to the fail-closed 1000.  Settings
-        also starts at 99 (SettingsPanel.qml:281) and resets to 1000.
+        ``priority`` was declared 99 in the launcher, notifications and
+        settings and 1000 in quick controls, written on claim and reset on
+        release, and read by nobody once ``topmostOverlay()`` reads the owner.
         """
         for name, contract in self.contracts.items():
             with self.subTest(overlay=name):
-                self.assertEqual(contract.priority_writes, 2)
-                self.assertNotIn("stack.priority", contract.topmost)
-                self.assertNotIn("stack.priority", contract.close)
-                self.assertNotIn("stack.priority", contract.claim.replace(
-                    "stack.priority = escapePrecedence", ""))
-        self.assertEqual(
-            {name: contract.priority_init
-             for name, contract in self.contracts.items()},
-            {"launcher": 99, "quick_controls": 1000,
-             "settings": 99, "notifications": 99})
-        self.assertEqual(
-            {name: contract.priority_reset
-             for name, contract in self.contracts.items()},
-            {"launcher": 99, "quick_controls": 1000,
-             "settings": 1000, "notifications": 1000})
+                self.assertFalse(contract.has_priority_field,
+                                 contract.file + " declares a stack priority")
+                self.assertEqual(contract.priority_writes, 0)
+                self.assertEqual(contract.meta_entry, "{ open: true }")
 
     def test_rule2_main_qml_creation_z_disagrees_with_the_one_order(self):
         """At QML creation the notification centre is above the launcher.
@@ -738,12 +718,12 @@ class Rule3FocusDownTests(ArbitrationSource):
                 self.assertIn("stack.handlers[top]()", contract.close)
 
     def test_rule3_downward_handoff_exists_only_in_the_owned_pair(self):
-        """The emitting overlays prefer the overlay beneath before the dock.
+        """Every emitting release prefers the overlay beneath before the dock.
 
-        QuickControlsOverlay.qml:795-804, SettingsPanel.qml:485-494 and
-        NotificationCenter's keyboard contract (#1047) all take the beneath
-        step and emit the focus target. LauncherOverlay.qml:373-387 has no
-        beneath step and no event.
+        QuickControlsOverlay.qml:795-804, SettingsPanel.qml:485-494 and the
+        notification centre's #1144 keyboard contract all take the beneath
+        step and emit the focus target. LauncherOverlay.qml has no beneath
+        step, and its handback is the opener it captured.
         """
         for name in ("quick_controls", "settings", "notifications"):
             contract = self.contracts[name]
@@ -758,23 +738,18 @@ class Rule3FocusDownTests(ArbitrationSource):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
                 self.assertNotIn("topmostOverlay()", contract.release)
-                self.assertNotIn("overlayStackEvent", contract.release)
         model = self.model()
-        model.meta = {
-            "quick_controls": {
-                "priority": model.priority("quick_controls"), "open": True},
-            "settings": {"priority": model.priority("settings"), "open": True},
-        }
-        model.opened = {"quick_controls", "settings"}
-        model.focus = "quick_controls"
+        model.open("quick_controls")
         model.dismiss("quick_controls", "topmost")
-        self.assertEqual(model.focus, "settings")
-        self.assertIn(("focus", "quick_controls", "settings"), model.events)
+        # With the owner as the top authority there is no second open entry to
+        # hand down to, so the self-close leaves nothing and never names one.
+        self.assertEqual(model.topmost(), "")
+        self.assertNotIn(("focus", "quick_controls", "settings"), model.events)
 
     def test_rule3_dock_tile_is_the_second_target_and_is_a_button(self):
-        """The emitting release checks dock membership, then the first tile.
+        """Owned release checks dock membership, then the first dock tile.
 
-        QuickControlsOverlay.qml:806-820, SettingsPanel.qml:496-510 and the
+        QuickControlsOverlay.qml:806-820; SettingsPanel.qml:496-510; the
         notification centre's keyboard contract. DockTile.qml:7-9 is a
         Button, so the handoff is a visible focus ring.
         """
@@ -821,36 +796,22 @@ class Rule3FocusDownTests(ArbitrationSource):
         self.assertIn('overlayStackEvent("focus", overlayId, "none")',
                       contract.release)
 
-    def test_rule3_legacy_topmost_overrides_the_fail_closed_sentinel(self):
-        """A quick-controls copy that never joined the stack can still win.
+    def test_rule3_no_overlay_derives_the_top_from_a_rank(self):
+        """The literal quick-controls rank is gone from the legacy pair.
 
-        LauncherOverlay.qml:400-405 and NotificationCenter.qml:604-609 force
-        ``best = "quick_controls"`` when ``opened`` is true, even though its
-        own escapePrecedence is the 1000 sentinel.  The owned pair returns ""
-        in the same state, so the two generations disagree about the top.
+        LauncherOverlay.qml and NotificationCenter.qml forced
+        ``best = "quick_controls"`` whenever it was visible, even a copy the
+        host never ranked.  With the owner as the top authority no file needs
+        a rank to name it.
         """
-        quick_rank = self.order.index("quick_controls") + 1
-        for name in ("launcher", "notifications"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts.items():
             with self.subTest(overlay=name):
-                match = re.search(
-                    r'quick\.opened === true && (\d+) < bestPriority',
-                    contract.topmost)
-                self.assertIsNotNone(
-                    match, contract.where("quick.opened === true"))
-                assert match is not None
-                self.assertEqual(int(match.group(1)), quick_rank)
-                self.assertIn('best = "quick_controls"', contract.topmost)
-        for name in ("quick_controls", "settings"):
-            contract = self.contracts[name]
-            with self.subTest(overlay=name):
-                self.assertNotIn('"quick_controls"', contract.topmost)
+                self.assertNotIn('best = "quick_controls"', contract.topmost)
                 self.assertNotRegex(contract.topmost,
                                     r"\d+\s*<\s*bestPriority")
         model = self.model()
-        model.opened = {"quick_controls"}
-        self.assertEqual(model.topmost("launcher"), "quick_controls")
-        self.assertEqual(model.topmost("settings"), "")
+        model.open("quick_controls")
+        self.assertEqual(model.topmost(), "quick_controls")
 
     def test_rule3_close_topmost_falls_back_to_self_rather_than_stranding(self):
         """If the shared handler is gone, the focused overlay closes itself."""
@@ -865,9 +826,9 @@ class Rule4IdempotenceTests(ArbitrationSource):
     def test_rule4_only_the_owned_pair_guards_a_second_open(self):
         """``if (opened) return`` is in openControls/openPanel/openCenter.
 
-        QuickControlsOverlay.qml:565-571; SettingsPanel.qml:231-237;
-        LauncherOverlay.qml:449-453 stays unguarded. The notification centre
-        gained the guard with its keyboard contract (#1047).
+        QuickControlsOverlay.qml:565-571; SettingsPanel.qml:231-237; the
+        notification centre gained it with its keyboard contract (#1144).
+        LauncherOverlay.qml stays unguarded.
         """
         self.assertEqual(
             {name: contract.open_guard
@@ -1005,14 +966,13 @@ class RuleDecisionPendingTests(ArbitrationSource):
                     detail = contract.where("contentItem.forceActiveFocus")
                 self.assertNotIn("contentItem.forceActiveFocus", body, detail)
 
-    @unittest.skip("RULE_UNDECIDED R4: launcher/notification open unguarded")
+    @unittest.skip("RULE_UNDECIDED R4: launcher open unguarded")
     def test_rule4_decided_every_open_entry_is_idempotent(self):
         for name, contract in self.contracts.items():
             with self.subTest(overlay=name):
                 self.assertTrue(contract.open_guard,
                                 contract.where("function open"))
 
-    @unittest.skip("RULE_UNDECIDED R1: legacy pair emits no stack event")
     def test_rule1_decided_every_dismiss_reports_peer_close(self):
         for name, contract in self.contracts.items():
             with self.subTest(overlay=name):
@@ -1021,16 +981,14 @@ class RuleDecisionPendingTests(ArbitrationSource):
                     contract.dismiss,
                     contract.where("function dismiss"))
 
-    @unittest.skip("RULE_UNDECIDED R2: owner is last claim, not topmost")
     def test_rule2_decided_owner_equals_topmost_when_two_entries_exist(self):
         model = self.model()
         model.meta = {
-            "launcher": {"priority": model.priority("launcher"), "open": True},
-            "notifications": {
-                "priority": model.priority("notifications"), "open": True},
+            "launcher": {"open": True},
+            "notifications": {"open": True},
         }
         model.owner = "notifications"
-        self.assertEqual(model.owner, model.topmost("settings"))
+        self.assertEqual(model.owner, model.topmost())
 
 
 if __name__ == "__main__":

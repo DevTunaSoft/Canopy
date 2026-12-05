@@ -717,10 +717,49 @@ class NegativeControlTests(unittest.TestCase):
 class UnchangedSafetyBoundaryTests(unittest.TestCase):
     """The new wiring must not widen any existing boundary."""
 
-    def test_main_cpp_still_starts_no_process(self):
+    def test_main_cpp_still_starts_no_process_of_its_own(self):
+        """The dock wiring starts nothing; the one child is the status probe.
+
+        Before #1104 this file was process-free and the boundary was one
+        word: no ``QProcess``. #1104's subject is one bounded child --
+        ``canopy-status probe`` -- so the boundary moved rather than
+        disappeared: main.cpp may hold exactly the canonical stack child
+        ``QProcess probe;`` inside ``readCanopyStatusDocument()`` and exactly
+        one spawn site, it may never detach, and no shell-out primitive may
+        appear. ``tests/test_c100_probe_consumption.py`` pins that shape in
+        full (each of the six tokens by name, every spawn call site, a second
+        name for the child); this test keeps the same promise at the dock
+        boundary, which owns the wiring this module guards.
+        """
         cpp = main_cpp()
-        self.assertNotIn("QProcess", cpp)
+        # Nothing the dock can reach may spawn: no detach, no shell-out.
         self.assertNotIn("startDetached", cpp)
+        self.assertNotIn("QProcess::startDetached", cpp)
+        self.assertNotIn("QProcess::execute", cpp)
+        for primitive in ("system(", "_popen(", "popen(", "posix_spawn",
+                          "fork(", "execv", "execl("):
+            with self.subTest(primitive=primitive):
+                self.assertNotIn(primitive, cpp)
+        # Exactly one child object, and only the canonical stack form, so a
+        # second child cannot be smuggled in as `QProcess x;` or `new QProcess`.
+        self.assertEqual(
+            len(re.findall(r"\bQProcess\s+\w+\s*;", cpp)), 1,
+            "main.cpp must declare exactly one QProcess object")
+        self.assertIn("QProcess probe;", cpp)
+        # The one spawn site is the probe's argv-only start, and it is reached
+        # only from the document reader the probe suite pins. Other member
+        # start() calls in this file are timers (the QElapsedTimer that measures
+        # the probe's deadline, the host's own timers), so the claim is stated
+        # over QProcess objects: nothing but `probe` is ever started.
+        children = set(re.findall(
+            r"\bQProcess\s+\*?\s*(\w+)\s*[;\(]", cpp))
+        starts = {match.group(1) for match in re.finditer(
+            r"([A-Za-z_]\w*)\s*(?:\.|->)\s*start\s*\(", cpp)}
+        self.assertEqual(
+            starts & children, {"probe"},
+            "the only QProcess start() must be the probe child")
+        self.assertNotIn("new QProcess", cpp)
+        self.assertIn("readCanopyStatusDocument", cpp)
 
     def test_launcher_allowlist_is_not_widened(self):
         launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")

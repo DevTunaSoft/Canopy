@@ -39,8 +39,11 @@ HOST = socket.gethostname()
 POLL = "0.2"
 
 # A `ps` that never answers: models the ps -W fallback wedging on a loaded
-# Windows host. No assertion in this module may depend on it returning.
-FAKE_PS = "#!/bin/sh\n# liveness probe that never answers\nsleep 600\n"
+# Windows host. It self-terminates in 15s: MSYS `timeout` kills the wrapper it
+# started, but the interpreter process that actually sleeps can outlive that
+# kill, so the shim is deliberately short-lived instead of leaving a 10-minute
+# sleeper behind after a test.
+FAKE_PS = "#!/bin/sh\n# liveness probe that never answers\nexec sleep 15\n"
 
 # After a hard kill, how long the killed tree is given to drop the inherited
 # stdout/stderr handles before they are closed and abandoned. Bounded: a hung
@@ -708,7 +711,7 @@ class BuildLockTests(unittest.TestCase):
     def test_run_bounded_kills_a_wedged_child(self) -> None:
         """The harness itself is bounded: a child that ignores its timeout dies."""
         started = time.time()
-        result = run_bounded([BASH, "-c", "sleep 300"], timeout=2)
+        result = run_bounded([BASH, "-c", "exec sleep 300"], timeout=2)
         self.assertLess(time.time() - started, 40.0, "run_bounded did not return")
         self.assertEqual(result.returncode, -9)
         self.assertIn("run_bounded: killed", result.stderr)

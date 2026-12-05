@@ -61,8 +61,22 @@ import unittest
 
 try:  # unittest from the repository root
     from tests.test_c100_qrc_asset_references import CLASSIC, ROOT
+    from tests.test_classic_dock_frozen import (
+        APPROVED_DOCK_FNV64,
+        APPROVED_MANIFEST_GIT_BLOB_SHA1,
+        DOCK_TILE_GIT_BLOB_SHA1,
+        fnv1a64,
+        git_blob_sha1,
+    )
 except ModuleNotFoundError:  # ``python tests/test_c100_approved_catalogue_icons.py``
     from test_c100_qrc_asset_references import CLASSIC, ROOT  # type: ignore[no-redef]
+    from test_classic_dock_frozen import (  # type: ignore[no-redef]
+        APPROVED_DOCK_FNV64,
+        APPROVED_MANIFEST_GIT_BLOB_SHA1,
+        DOCK_TILE_GIT_BLOB_SHA1,
+        fnv1a64,
+        git_blob_sha1,
+    )
 
 RESOLVER = CLASSIC / "CatalogueIconResolver.qml"
 LAUNCHER = CLASSIC / "LauncherOverlay.qml"
@@ -72,10 +86,8 @@ MANIFEST = CLASSIC / "assets" / "approved" / "manifest.json"
 
 APPROVED = "image://canopy-dock/"
 
-# The frozen dock: same constants tests/test_classic_dock_frozen.py pins.
-APPROVED_DOCK_FNV64 = 0x4ac162b6d0fd5d40
-DOCK_TILE_GIT_BLOB_SHA1 = "07dbf4f447eb0a67f8df5e15948d40559539cc6e"
-APPROVED_MANIFEST_GIT_BLOB_SHA1 = "b120dc891a614ddbc5ef863514424112c02efee6"
+# The frozen dock pins are imported, not copied: tests/test_classic_dock_frozen.py
+# is their one owner, so a dock change has to move that module's constants.
 
 # (label, title, Icon= value or None, host theme's answer or None)
 ROWS = [
@@ -133,18 +145,6 @@ REFUSAL_REASON = "approved mode draws shipped art only"
 
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
-
-
-def git_blob_sha1(content: bytes) -> str:
-    return hashlib.sha1(b"blob " + str(len(content)).encode()
-                        + b"\0" + content).hexdigest()
-
-
-def fnv1a64(content: bytes) -> int:
-    digest = 0xcbf29ce484222325
-    for byte in content:
-        digest = ((digest ^ byte) * 0x100000001b3) & 0xffffffffffffffff
-    return digest
 
 
 def committed(relative: str) -> bytes:

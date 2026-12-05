@@ -74,6 +74,8 @@ from canopy_features.notifications.panel_model import (
     _snapshot_rows,
     panel_identity,
 )
+from tests.qt_toolchain_support import qt_toolchain as _toolchain
+from tests.notification_support import FakeClock, FakeStore
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -89,38 +91,6 @@ APP = "Slack"
 _NINE = datetime(2026, 12, 4, 9, 0, 0)
 NINE_AM = int(time.mktime(_NINE.timetuple()))
 FIVE_PM = int(time.mktime(datetime(2026, 12, 4, 17, 0, 0).timetuple()))
-
-
-class FakeStore:
-    """The narrow dismissal handle the panel model accepts."""
-
-    def __init__(self, dismissed=()):
-        self.dismissed = set(dismissed)
-        self.status = STATUS_OK
-        self.writable = True
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self.dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self.dismissed.add(identity)
-        return True
-
-
-class FakeClock:
-    def __init__(self, now=1000.0):
-        self.now = now
-        self.calls = 0
-
-    def __call__(self):
-        self.calls += 1
-        return self.now
-
-    def advance(self, seconds):
-        self.now += seconds
 
 
 def host_event(identifier, **overrides):
@@ -644,11 +614,6 @@ int main(int argc, char **argv)
     return 0;
 }
 """
-
-
-def _toolchain():
-    from tests import test_c100_notification_row_end_to_end as e2e
-    return e2e._toolchain()
 
 
 def _compile(folder: Path):

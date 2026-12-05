@@ -32,19 +32,20 @@ compositor -- and it fails when:
 
 Known limits, stated so the gate cannot overclaim:
 
-* ``Main.qml`` still carries ``z: 20`` on its ``LauncherOverlay`` instance and
-  ``z: 101`` on its ``NotificationCenter`` instance.  ``main.cpp`` overwrites
-  both from the one order at startup, and its own comment calls them
-  "creation-order defaults only".  They are recorded below in
-  ``LEGACY_OVERLAY_Z`` as a closed debt ledger, not as correct source: the set
-  is exact, a third declaration fails, and removing one requires deleting its
-  ledger entry in the same change.
-* ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` still special-case
-  quick controls at the numeric rank 3 in ``topmostOverlay()``, and still
-  declare a literal ``escapePrecedence`` (2 and 5).  Those two rank literals
-  are pinned in ``LEGACY_RANK_LITERALS`` as a closed ledger; this gate does
-  not license a new one and does not perform the literal/precedence contract
-  that ``tests/test_c100_overlay_order_source.py`` already owns.
+* The former ``Main.qml`` declarations ``z: 20`` on the ``LauncherOverlay``
+  instance and ``z: 101`` on the ``NotificationCenter`` instance are retired.
+  Neither instance declares stacking any more; the host applies
+  ``classicOverlayZ()`` to both by ``objectName`` at startup, exactly as it
+  does for the two host-registered overlays.  ``LEGACY_OVERLAY_Z`` is the
+  closed ledger of what is still tolerated and is now empty: any ``z:`` on a
+  registered overlay fails.
+* ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` no longer special-case
+  quick controls at the numeric rank 3 in ``topmostOverlay()``: they read the
+  priority the host injected, which quick controls exposes as
+  ``escapePrecedence`` (derived from ``overlayPriority``).  ``LEGACY_RANK_LITERALS``
+  is the closed ledger of hardcoded rank comparisons and is now empty.
+  Both files still declare a literal ``escapePrecedence`` (2 and 5); that is a
+  separate contract this gate does not own and does not license a new one of.
 * A stacking declaration hidden inside a JS object literal or a
   ``PropertyChanges`` block on the root is outside this scan's shape; frames
   and the compiled behaviour are evidence of a different kind.
@@ -100,22 +101,17 @@ HOST_OVERLAY_VARIABLES = {
 }
 
 # Exact, closed debt ledger.  (file, enclosing overlay type, literal value).
-# These two declarations pre-date the one ordering; the host overwrites both.
-# Any third entry fails, and a stale entry fails so the ledger cannot rot.
-LEGACY_OVERLAY_Z = {
-    ("Main.qml", "LauncherOverlay", "20"),
-    ("Main.qml", "NotificationCenter", "101"),
-}
+# Both former declarations are retired: Main.qml now declares no z on either
+# overlay instance and the host applies classicOverlayZ() by objectName.  The
+# ledger stays as the gate's allowance list, so it must remain empty: a new
+# literal is a second authority and fails here.
+LEGACY_OVERLAY_Z = set()
 
 # Exact, closed debt ledger for hardcoded rank fallbacks in QML.
-# LauncherOverlay.qml and NotificationCenter.qml predate the host-injected
-# overlayPriority and still special-case quick_controls at rank 3.  Pinned,
-# not licensed: a third file with a numeric rank fails, and the ledger must
-# shrink when either fallback is removed.
-LEGACY_RANK_LITERALS = {
-    ("LauncherOverlay.qml", "3"),
-    ("NotificationCenter.qml", "3"),
-}
+# LauncherOverlay.qml and NotificationCenter.qml now read the injected
+# priority in topmostOverlay() instead of naming quick controls' rank, so the
+# ledger is empty: a third file with a numeric rank fails.
+LEGACY_RANK_LITERALS = set()
 
 SENTINEL_RANK = 1000
 SENTINEL_PRIORITIES = {99, SENTINEL_RANK}

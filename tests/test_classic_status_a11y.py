@@ -49,7 +49,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
     "LauncherOverlay.qml":
-        "3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef",
+        "84bdf4de0cf78aadb4fe4167c1f4262b66593898e11fd946d4a3d77094a55f7c",
     "QuickControlsOverlay.qml":
         # Pin refreshed by the integrator for the eight-state power row:
         # sentenceFor() now prefers power_row and powerIconFor() prefixes the
@@ -66,7 +66,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # store. Geometry, colours, fonts and the row delegate are unchanged.
     # Old pin: 9b6dd5579b9c04583ef06ec30dd95e5075ee1e74027245dd391cf161055d27be
     "NotificationCenter.qml":
-        "fed7d453778af4ea44146afbcf6342728db51d487cadb94b9d8455c6dbd439a9",
+        "102fb3f1e71e8d8f9d8963b07cd7c7a09f788e143c27b8781ff613c4641eedf4",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

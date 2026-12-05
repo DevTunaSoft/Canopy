@@ -293,7 +293,9 @@ ApplicationWindow {
     LauncherOverlay {
         id: appLauncher
         anchors.fill: parent
-        z: 20
+        // No z here: the host applies the one ordering (classicOverlayOrder()
+        // in main.cpp) to this item by objectName, as it does for the two
+        // host-registered overlays. A literal would be a second authority.
         approvedMode: root.approvedAssetsActive
         framingReviewMode: canopyIconFramingReview
         onApplicationSelected: function(applicationName) {
@@ -309,7 +311,8 @@ ApplicationWindow {
     NotificationCenter {
         id: notificationCenter
         anchors.fill: parent
-        z: 101
+        // Stacking comes from the same one ordering; 101 here used to tie
+        // with settings, and insertion order decided which panel was seen.
         controller: typeof canopyNotificationSource !== "undefined"
                     ? canopyNotificationSource : null
     }

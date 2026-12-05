@@ -110,9 +110,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        # Refreshed after merging integration/canopy-plasma6-20261127;
-        # the launch-window resolution is preserved.
-        "f6f04efe0b50bb16ac291b6f806afcfcb891d9fa572f99c1ad133028e5ea570a",
+        "0000000000000000000000000000000000000000000000000000000000000000",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

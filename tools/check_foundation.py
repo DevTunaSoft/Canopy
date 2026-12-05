@@ -12,7 +12,12 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
 4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
    ``selftest``;
 5. fault-injection regressions: ``test_ci_fault_injection_regressions.py``;
-6. the full suite, run through ``tools/run_tests.py``'s shards: the same
+6. status probe: ``tools/ci/build_status_probe.py`` builds ``rust/canopy-status``
+   so the Python wire contract (``test_c100_status_probe_contract``,
+   ``test_c100_volume_parity``) exercises a real binary.  Without this step
+   those twenty tests reported ``OK (skipped=20)`` on a runner that can build
+   the crate: the build has to happen where the contract is checked;
+7. the full suite, run through ``tools/run_tests.py``'s shards: the same
    discovery, the same modules and the same test ids as
    ``python -m unittest discover -s tests -v``, in parallel, in a fifth of the
    wall clock.
@@ -220,6 +225,16 @@ def foundation_steps(root: Path, python: str | None = None, timings: Path | None
                 "-v",
             ),
             "unittest",
+        ),
+        # Build the Rust status probe before the suite.  The Python contract
+        # in tests/test_c100_status_probe_contract.py and
+        # tests/test_c100_volume_parity.py measures the real binary; building
+        # it here is what turns `OK (skipped=20)` into evidence.  On a host
+        # with no cargo the step prints SKIPPED and the contract skips with
+        # that reason; on the Actions gate a missing toolchain is a failure.
+        Step(
+            "status-probe-build",
+            (py, str(tools / "ci" / "build_status_probe.py"), "--root", "."),
         ),
         # The suite, sharded: same discovery, same loader, same ids, one
         # verdict. ``--json`` is appended by run_step so the report lands

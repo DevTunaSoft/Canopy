@@ -373,7 +373,6 @@ MEASUREMENTS = (
     Measurement("test_approved_art_zip.py", "CHILD_TIMEOUT_SECONDS", 1, 0.63, 0.81, 30),
     Measurement("test_approved_icon_optics.py", "CHILD_TIMEOUT_SECONDS", 2, 1.08, 1.87, 30),
     Measurement("test_authority_manifest.py", "CHILD_TIMEOUT_SECONDS", 1, 0.69, 0.72, 30),
-    Measurement("test_c100_acceptance_run_script.py", "CHILD_TIMEOUT_SECONDS", 1, 0.18, 0.27, 30),
     Measurement("test_c100_badge_context_property.py", "CHILD_TIMEOUT_SECONDS", 2, 0.22, 0.50, 30),
     Measurement("test_c100_build_lock.py", "CHILD_TIMEOUT_SECONDS", 2, 0.12, 0.13, 30),
     Measurement("test_c100_dock_badge_painting.py", "CHILD_TIMEOUT_SECONDS", 3, 0.71, 0.84, 30),
@@ -399,9 +398,12 @@ MEASUREMENTS = (
     Measurement("test_shell_scaffold.py", "CHILD_TIMEOUT_SECONDS", 2, 0.75, 0.89, 30),
 )
 
-#: The 42 sites this change bounded, at the tip it was written: 56 unbounded
-#: sites in 31 modules, 14 fixed in #1124's five modules, 42 left here.
-CONVERTED_SITES = 42
+#: The 41 sites this change bounded, at the tip it was written: 56 unbounded
+#: sites in 31 modules, 14 fixed in #1124's five modules, 42 left here.  The
+#: 42nd was ``test_c100_acceptance_run_script.py``'s harness call; #1133
+#: replaced its clock bound with a silence guard (the harness prints as it
+#: goes), so that module declares no bound and has no row here.
+CONVERTED_SITES = 41
 
 #: Multiple of the median child every bound must leave.
 BOUND_MULTIPLE_OF_MEDIAN = 6

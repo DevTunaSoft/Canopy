@@ -48,6 +48,11 @@ from canopy_features.quick_controls import status_contracts as contracts
 from canopy_features.system.quick_controls_state import Observation
 
 ROOT = Path(__file__).resolve().parents[1]
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
 CRATE = ROOT / "rust" / "canopy-status"
 REFERENCE = "canopy_features/quick_controls/host_status_provider.py"
 REFERENCE_REFS = (
@@ -280,16 +285,18 @@ class Tree:
 
 
 def _rust_probe(tree, mixer):
-    return subprocess.run(
+    # The shipped binary has a live mixer path that forks wpctl/pactl, so its
+    # child is not a proven leaf even when --mixer-fixture skips that path.
+    return run_bounded(
         [str(BINARY), "probe", "--root", str(tree.root),
          "--mixer-fixture", str(mixer.root)],
-        capture_output=True, timeout=60, check=False)
+        60, text=False, label="canopy-status probe for volume parity")
 
 
 def _rust_volume(mixer):
-    return subprocess.run(
+    return run_bounded(
         [str(BINARY), "volume", "--mixer-fixture", str(mixer.root)],
-        capture_output=True, timeout=60, check=False)
+        60, text=False, label="canopy-status volume for volume parity")
 
 
 def _assert_same_fields(outcome, field, rust, python):

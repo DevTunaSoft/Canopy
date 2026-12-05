@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "claims": {
+    "settings/none/idle/overlays/unlocked/none": "test=tests/test_classic_settings_reachability.py::CompiledFixtureTests::test_compiled_settings_shortcut_and_dock_paths | drives=--self-test-settings | assert=SETTINGS_SHORTCUT_FIXTURE_PASS | verified=2026-12-04"
+  }
+}

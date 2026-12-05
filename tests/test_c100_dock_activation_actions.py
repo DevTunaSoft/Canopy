@@ -20,6 +20,14 @@ This module holds the contract in two clearly separated columns:
 2. The remaining classes read the shipped source. They are contracts, NOT
    runtime evidence, and are labelled as such in every docstring.
 
+Approved mode is a different dock, not a rename of the six: the Repeater draws
+``Browser, Mail, Files, Calendar, Photos, Music, Terminal, Settings`` when
+``--approved-art-dir`` is present. ``ApprovedDockActivationTests`` runs the
+same compiled fixture in that configuration and pins one outcome per tile,
+including the three names (Mail, Calendar, Music) that no six-tile proof
+reaches. It also pins that those three refuse by name when no program is
+installed: Calendar on the dock card, Mail and Music in the launcher footer.
+
 The approved dock is byte-frozen: ``APPROVED_DOCK_FNV64`` is the FNV-1a-64
 digest of Main.qml from ``Rectangle { id: dock`` to EOF minus the trailing
 newline, and ``DockTile.qml`` is pinned by git blob SHA-1. This change adds no
@@ -148,6 +156,78 @@ def activation_lines(output: str) -> list[tuple[str, str]]:
     return found
 
 
+def dock_model_block(source: str) -> str:
+    """The Repeater model that chooses the tile list per mode."""
+    start = source.index("model: canopyApprovedMode")
+    return source[start:source.index("delegate: DockTile", start)]
+
+
+def _model_branches(source: str) -> tuple[str, str]:
+    """Split the Repeater's two list literals on the `] : [` separator."""
+    parts = re.split(r"\]\s*:\s*\[", dock_model_block(source))
+    if len(parts) != 2:
+        raise AssertionError("dock model does not hold exactly two branches")
+    return parts[0], parts[1]
+
+
+def approved_qml_tiles(source: str) -> tuple[str, ...]:
+    """The eight names the approved branch of Main.qml draws, in order."""
+    approved, _ = _model_branches(source)
+    return tuple(re.findall(r'title:\s*"([^"]+)"', approved))
+
+
+def six_qml_tiles(source: str) -> tuple[str, ...]:
+    """The six names the non-approved branch of Main.qml draws, in order."""
+    _, six = _model_branches(source)
+    return tuple(re.findall(r'title:\s*"([^"]+)"', six))
+
+
+def launcher_action_targets(source: str) -> dict[str, tuple[str, ...]]:
+    """SystemAppLauncher's fixed dock label -> desktop-id table."""
+    body = balanced_body(
+        source, source.index("QStringList SystemAppLauncher::candidatesFor"))
+    targets = {}
+    for name, entries in re.findall(
+            r'\{QStringLiteral\("([^"]+)"\),\s*\{(.*?)\}\}', body, re.S):
+        targets[name] = tuple(re.findall(r'"([^"]+\.desktop)"', entries))
+    return targets
+
+
+def unmapped_approved_tiles(launcher_source: str) -> list[str]:
+    """Approved tile names the fixed action table cannot resolve at all."""
+    targets = launcher_action_targets(launcher_source)
+    return [tile for tile in APPROVED_TILES if not targets.get(tile)]
+
+
+def fixture_expected_tiles(source: str) -> list[tuple[str, str]]:
+    """The (tile, family) rows the compiled fixture promises to click."""
+    start = source.index("static const Expectation expectations[] = {")
+    body = balanced_body(source, start)
+    return re.findall(r'\{"(\w+)", "(\w+)"\}', body)
+
+
+def tile_segment(output: str, tile: str) -> str:
+    """One tile's slice of the fixture stream, up to the next activation."""
+    start = output.find('CANOPY_DOCK_ACTIVATED "%s"' % tile)
+    if start < 0:
+        return ""
+    end = output.find('CANOPY_DOCK_ACTIVATED "', start + 1)
+    return output[start:end if end >= 0 else len(output)]
+
+
+_APPROVED_FIXTURE: str | None = None
+
+
+def approved_fixture_output() -> str:
+    """Run the eight-tile configuration once and share its stream."""
+    global _APPROVED_FIXTURE
+    if _APPROVED_FIXTURE is None:
+        _APPROVED_FIXTURE = run_dock_fixture(
+            "--enable-system-apps",
+            "--approved-art-dir", str(CLASSIC / "assets" / "approved"))
+    return _APPROVED_FIXTURE
+
+
 # ---------------------------------------------------------------------------
 # Column 1: behaviour proven by driving the real path.
 # ---------------------------------------------------------------------------
@@ -159,9 +239,7 @@ class CompiledDockActivationTests(unittest.TestCase):
         if not BINARY or not Path(BINARY).is_file():
             raise unittest.SkipTest(
                 "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
-        cls.approved = run_dock_fixture(
-            "--enable-system-apps",
-            "--approved-art-dir", str(CLASSIC / "assets" / "approved"))
+        cls.approved = approved_fixture_output()
         cls.six = run_dock_fixture("--enable-system-apps")
 
     def test_fixture_passes_on_the_eight_tile_dock(self):
@@ -469,6 +547,19 @@ class BrowserLaunchAllowlistTests(unittest.TestCase):
         for desktop_id in ("firefox.desktop", "org.mozilla.firefox.desktop",
                            "firefox_firefox.desktop", "chromium.desktop",
                            "chromium_chromium.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                self.assertIn('QStringLiteral("%s")' % desktop_id, block)
+
+    def test_the_mail_entries_include_the_ubuntu_snap_id(self):
+        # Measured on the guest: /usr/share/applications has no
+        # thunderbird.desktop, and /var/lib/snapd/desktop/applications holds
+        # thunderbird_thunderbird.desktop. Without the snap id the gate says
+        # REJECT for a machine that has Mail, and the card answers a question
+        # nobody asked. The id is exact, not a search.
+        block = self.launcher[self.launcher.index('{QStringLiteral("Mail"),'):]
+        block = block[:block.index("}}")]
+        for desktop_id in ("thunderbird.desktop",
+                           "thunderbird_thunderbird.desktop"):
             with self.subTest(desktop_id=desktop_id):
                 self.assertIn('QStringLiteral("%s")' % desktop_id, block)
 
@@ -851,5 +942,194 @@ class GioMarkerJobTests(unittest.TestCase):
         self.assertIn("--self-test-dock-disclosure-queue", self.workflow)
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+# ---------------------------------------------------------------------------
+# Column 3: the approved eight-tile arrangement, measured as its own dock.
+# ---------------------------------------------------------------------------
+class ApprovedDockArrangementTests(unittest.TestCase):
+    """The approved dock draws eight names; each must resolve to an action.
+
+    Reading only. Runtime evidence for the same eight rows lives in
+    ``ApprovedDockActivationTests`` below.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.qml = main_qml()
+        cls.cpp = main_cpp()
+        cls.launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
+
+    def test_approved_mode_list_is_the_eight_names(self):
+        self.assertEqual(approved_qml_tiles(self.qml), APPROVED_TILES)
+
+    def test_non_approved_mode_list_is_the_six_names(self):
+        self.assertEqual(six_qml_tiles(self.qml), SIX_TILES)
+
+    def test_approved_mode_adds_three_names_and_drops_trash(self):
+        # The two arrangements are not the same six renamed: approved mode
+        # swaps Trash for Mail/Calendar/Music, so those three have no coverage
+        # in any six-tile proof.
+        self.assertEqual(set(APPROVED_TILES) - set(SIX_TILES),
+                         {"Mail", "Calendar", "Music"})
+        self.assertEqual(set(SIX_TILES) - set(APPROVED_TILES), {"Trash"})
+
+    def test_every_approved_name_has_a_fixed_desktop_target(self):
+        targets = launcher_action_targets(self.launcher)
+        for tile in APPROVED_TILES:
+            with self.subTest(tile=tile):
+                self.assertTrue(targets.get(tile),
+                                "%s has no desktop-id candidate" % tile)
+                for desktop_id in targets[tile]:
+                    self.assertTrue(desktop_id.endswith(".desktop"))
+
+    def test_launcher_action_table_is_exactly_the_approved_eight(self):
+        # A label the table accepts is not a program the host has; but a label
+        # the table does not know can never launch, so the key set must match.
+        targets = launcher_action_targets(self.launcher)
+        self.assertEqual(set(targets), set(APPROVED_TILES))
+        self.assertNotIn("Trash", targets)
+
+    def test_negative_control_dropping_music_is_detected(self):
+        # Drop one row from a copy of the action table. The same predicate the
+        # per-tile tests use must notice, otherwise those tests prove nothing.
+        match = re.search(r'\{QStringLiteral\("Music"\), \{.*?\}\},',
+                          self.launcher, re.S)
+        self.assertIsNotNone(match, "Music row not found in the action table")
+        dropped = self.launcher[:match.start()] + self.launcher[match.end():]
+        self.assertEqual(unmapped_approved_tiles(dropped), ["Music"])
+        self.assertEqual(set(launcher_action_targets(dropped)),
+                         set(APPROVED_TILES) - {"Music"})
+        self.assertEqual(unmapped_approved_tiles(self.launcher), [])
+
+    def test_fixture_expectations_cover_all_eight_and_trash(self):
+        # A tile absent from the fixture's expectation table is never clicked,
+        # so a "pass" would not measure it. Pin the measured set here.
+        rows = fixture_expected_tiles(self.cpp)
+        names = [name for name, _ in rows]
+        self.assertEqual(set(names), set(APPROVED_TILES) | {"Trash"})
+        for tile in ("Mail", "Calendar", "Music"):
+            with self.subTest(tile=tile):
+                self.assertIn(tile, names)
+
+    def test_mail_and_music_refusals_reach_the_dock_card(self):
+        # Mail and Music take the intent-gate path. Their refusal text is
+        # composed by activationRefusal() and shown on the dock's own status
+        # card -- the one surface every tile uses (#1141), a visible
+        # AlertMessage, not a log-only warning. The launcher footer carries
+        # what a click did; it is not a second refusal surface.
+        mail = class_body(
+            self.cpp, "class MailDockLaunchBridge final : public QObject")
+        self.assertIn("m_disclosure->show(activationRefusal(", mail)
+        self.assertNotIn('m_status->setProperty("selectionMessage",', mail)
+        # Music is one of the remaining approved tiles: the shared bridge.
+        remaining = class_body(
+            self.cpp, "class IntentDockBridge final : public QObject")
+        self.assertIn(
+            "m_disclosure->show(activationRefusal(m_state, name, intent));",
+            remaining)
+        refusal = balanced_body(
+            self.cpp, self.cpp.rindex("static QString activationRefusal"))
+        self.assertIn('name + QStringLiteral(" could not be launched")',
+                      refusal)
+        overlay = (CLASSIC / "LauncherOverlay.qml").read_text(
+            encoding="utf-8")
+        self.assertIn("text: launcher.visibleStatus", overlay)
+        self.assertIn("Accessible.role: Accessible.AlertMessage", overlay)
+        self.assertIn("function feedback(message)", overlay)
+        self.assertIn('if (message.indexOf("Opened ") === 0)', overlay)
+
+    def test_calendar_refusal_reaches_the_dock_status_card(self):
+        remaining = class_body(
+            self.cpp, "class RemainingDockLaunchBridge final : public QObject")
+        self.assertIn("m_disclosure->show(", remaining)
+        self.assertIn('" is not installed on this system"', remaining)
+
+
+class ApprovedDockActivationTests(unittest.TestCase):
+    """Runtime evidence: the approved eight-tile dock, one line per tile."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not BINARY or not Path(BINARY).is_file():
+            raise unittest.SkipTest(
+                "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
+        cls.output = approved_fixture_output()
+        cls.outcomes = dict(activation_lines(cls.output))
+
+    def test_approved_fixture_measures_exactly_eight_tiles(self):
+        self.assertIn("DOCK_ACTIVATION_FIXTURE_PASS", self.output)
+        self.assertNotIn("DOCK_ACTIVATION_FIXTURE_FAIL", self.output)
+        self.assertRegex(self.output,
+                         r"DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome "
+                         r"for 8 dock tiles")
+        self.assertIn("rc=0", self.output)
+        self.assertIn("CANOPY_APPROVED_ART_VERIFIED", self.output)
+
+    def test_every_approved_tile_is_ok_and_never_skipped(self):
+        ok = dict(re.findall(
+            r"^DOCK_ACTIVATION_TILE_OK (\S+) (\S+)$", self.output, re.M))
+        skipped = set(re.findall(
+            r"^DOCK_ACTIVATION_TILE_SKIPPED (\S+)$", self.output, re.M))
+        self.assertEqual(set(ok), set(APPROVED_TILES))
+        self.assertEqual(skipped & set(APPROVED_TILES), set())
+        self.assertEqual(skipped, {"Trash"})
+
+    def test_each_approved_tile_produces_exactly_one_line(self):
+        lines = activation_lines(self.output)
+        names = [tile for tile, _ in lines]
+        self.assertEqual(sorted(names), sorted(APPROVED_TILES))
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_every_approved_tile_has_a_non_empty_outcome(self):
+        for tile in APPROVED_TILES:
+            with self.subTest(tile=tile):
+                outcome = self.outcomes.get(tile, "")
+                self.assertTrue(outcome)
+                self.assertTrue(outcome in OUTCOME_TOKENS
+                                or outcome.startswith("refused:"))
+
+    def test_mail_refuses_with_its_name_on_screen(self):
+        outcome = self.outcomes["Mail"]
+        self.assertTrue(outcome.startswith("refused:"), outcome)
+        # The fixture fails a refusal whose footer/card text does not contain
+        # the tile name, so TILE_OK is the on-screen proof.
+        self.assertIn("DOCK_ACTIVATION_TILE_OK Mail " + outcome, self.output)
+
+    def test_calendar_refuses_on_the_dock_status_card(self):
+        outcome = self.outcomes["Calendar"]
+        self.assertTrue(outcome.startswith("refused:"), outcome)
+        self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN",
+                      tile_segment(self.output, "Calendar"))
+
+    def test_music_refuses_with_its_name_on_screen(self):
+        outcome = self.outcomes["Music"]
+        self.assertTrue(outcome.startswith("refused:"), outcome)
+        self.assertIn("DOCK_ACTIVATION_TILE_OK Music " + outcome, self.output)
+
+    def test_the_three_uninstalled_names_all_refuse(self):
+        launched = [tile for tile in ("Mail", "Calendar", "Music")
+                    if self.outcomes[tile] == "launched"]
+        if launched:
+            self.skipTest("this host can launch: %r" % launched)
+        for tile in ("Mail", "Calendar", "Music"):
+            with self.subTest(tile=tile):
+                self.assertTrue(self.outcomes[tile].startswith("refused:"))
+                self.assertNotEqual(self.outcomes[tile], "launched")
+
+    def test_browser_fallback_opens_the_catalogue_in_approved_mode(self):
+        if self.outcomes["Browser"] != "preview":
+            self.skipTest("this host has a launchable browser")
+        self.assertIn("CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK", self.output)
+
+    def test_settings_reaches_the_panel_in_approved_mode(self):
+        self.assertEqual(self.outcomes["Settings"], "panel")
+        self.assertIn("CANOPY_SETTINGS_DOCK_PANEL_OPENED", self.output)
+
+    def test_terminal_refusal_is_on_the_dock_card_in_approved_mode(self):
+        outcome = self.outcomes["Terminal"]
+        if not outcome.startswith("refused:"):
+            self.skipTest("this host can launch a terminal")
+        self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN",
+                      tile_segment(self.output, "Terminal"))
+

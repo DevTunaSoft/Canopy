@@ -90,6 +90,29 @@ class Failure(str, Enum):
     GUEST_ONLY = "guest-only"
 
 
+class Disposition(str, Enum):
+    """What was decided about one declared signal, recorded in ADR-0007."""
+
+    IMPLEMENT = "implement"
+    DELETE = "delete"
+    OWNER_DECISION = "owner-decision"
+
+
+# The single record every remaining unhandled signal must point at.
+DECISIONS_DOC = "docs/decisions/ADR-0007-unhandled-intents.md"
+
+# The four signals #1069 found declared with no handler. Three are deleted
+# with their declarations; preference_change stays declared because no
+# component in this tree owns post-save propagation for a non-C++ store
+# adapter. That ownership question is the decision ADR-0007 records.
+DISPOSITIONS = {
+    "notification_select": Disposition.DELETE,
+    "control_request": Disposition.DELETE,
+    "settings_launch_failure": Disposition.DELETE,
+    "preference_change": Disposition.OWNER_DECISION,
+}
+
+
 @dataclass(frozen=True)
 class Emitter:
     surface: Surface
@@ -112,6 +135,10 @@ class Intent:
     covers: tuple = ()
     known_gap: str | None = None
     note: str = ""
+    # Set only on a signal that is still declared with no handler. It names
+    # the decision that explains why the row is allowed to stay open.
+    disposition: Disposition | None = None
+    decision: str | None = None
 
 
 def dock_tile(name):
@@ -375,47 +402,6 @@ INVENTORY = (
                   "directly, not the shortcut; no dock or bar emitter",
     ),
     Intent(
-        name="notification_select",
-        emitters=(),
-        handler=None,
-        connected=False,
-        click_test=None,
-        guest_only=True,
-        covers=("signal:notificationSelected",),
-        known_gap="declared signal is never emitted and never handled",
-    ),
-    Intent(
-        name="control_request",
-        emitters=(
-            Emitter(Surface.PANEL, "prototype/classic/QuickControlsOverlay.qml",
-                    "controlRequested(domain, action)",
-                    "quick-control action button"),
-        ),
-        handler=None,
-        connected=False,
-        click_test=None,
-        guest_only=True,
-        covers=("signal:controlRequested",),
-        known_gap="declared-intent-with-no-handler: controlRequested() has no consumer",
-    ),
-    Intent(
-        name="settings_launch_failure",
-        emitters=(
-            Emitter(Surface.PANEL, "prototype/classic/QuickControlsOverlay.qml",
-                    "settingsLaunchFailed(domain)",
-                    "quick-control settings button"),
-            Emitter(Surface.PANEL, "prototype/classic/SettingsPanel.qml",
-                    'settingsLaunchFailed("system_settings")',
-                    "settings panel system button"),
-        ),
-        handler=None,
-        connected=False,
-        click_test=None,
-        guest_only=True,
-        covers=("signal:settingsLaunchFailed",),
-        known_gap="declared-intent-with-no-handler: the failure signal has no consumer",
-    ),
-    Intent(
         name="preference_change",
         emitters=(
             Emitter(Surface.PANEL, "prototype/classic/SettingsPanel.qml",
@@ -427,23 +413,12 @@ INVENTORY = (
         click_test=None,
         guest_only=True,
         covers=("signal:preferenceChanged",),
-        known_gap="declared-intent-with-no-handler: persistence flows through the "
-                  "controller; the QML signal itself has no consumer",
-    ),
-    Intent(
-        name="dock_decision_mapper",
-        emitters=(),
-        handler="DockClickMapper.resolve()",
-        handler_proof=("canopy_features/dock/click_intents.py",
-                       "def resolve(self, activation):"),
-        connected=False,
-        click_test="tests/test_c100_dock_click_intents.py",
-        click_test_marker="DockClickMapper(",
-        guest_only=False,
-        covers=(),
-        known_gap="handler-with-no-emitter: the pure mapper is standalone and "
-                  "nothing in the compiled shell calls it",
-        note="Host-runnable 14-test unit suite, but no emitter reaches it.",
+        known_gap="declared-intent-with-no-handler: persistence flows through "
+                  "the controller; the QML signal itself has no consumer",
+        disposition=Disposition.OWNER_DECISION,
+        decision=DECISIONS_DOC + "#preference_change",
+        note="Kept declared until an owner names the component responsible "
+             "for propagating a QML-originated save to dependent policies.",
     ),
 )
 
@@ -499,6 +474,33 @@ def failures(intent):
 
 def statuses(intent):
     return tuple(sorted(failure.value for failure in failures(intent)))
+
+
+def decision_path(intent):
+    """The document a decision reference points at, without its anchor."""
+    if not intent.decision:
+        return None
+    return intent.decision.split("#", 1)[0]
+
+
+def unexplained(intent):
+    """A declared signal with no handler and no recorded decision.
+
+    This is the only shape #1069 may still fail on. A row that carries a
+    decision reference is explained: the record says why it is open.
+    """
+    return Failure.NO_HANDLER in failures(intent) and not intent.decision
+
+
+def unexplained_intents(inventory=INVENTORY):
+    return [intent.name for intent in inventory if unexplained(intent)]
+
+
+def label_for(intent):
+    """A report label that carries the decision reference when one exists."""
+    if not intent.decision:
+        return intent.name
+    return "%s [%s]" % (intent.name, intent.decision)
 
 
 # ---------------------------------------------------------------------------
@@ -592,11 +594,16 @@ def build_report(inventory=INVENTORY):
         "keyboard_or_menu_only": keyboard_only,
         "dock_keyboard_only": [intent.name for intent in inventory
                                if dock_intent_is_keyboard_only(intent)],
+        "decisions": {intent.name: intent.decision for intent in inventory
+                      if intent.decision},
+        "unexplained": [intent.name for intent in inventory
+                        if unexplained(intent)],
     }
 
 
 def format_report(inventory=INVENTORY):
     report = build_report(inventory)
+    by_name = {intent.name: intent for intent in inventory}
     lines = [
         "INTENTS: %d" % report["total"],
         "WHOLE (host-runnable): %d %s" % (
@@ -609,8 +616,12 @@ def format_report(inventory=INVENTORY):
     ]
     for failure in Failure:
         names = report["by_failure"].get(failure.value, [])
+        labels = [label_for(by_name[name]) if name in by_name else name
+                  for name in names]
         lines.append("%s: %d %s" % (
-            failure.value, len(names), ", ".join(names) or "-"))
+            failure.value, len(names), ", ".join(labels) or "-"))
+    lines.append("UNEXPLAINED (no handler, no decision): %d %s" % (
+        len(report["unexplained"]), ", ".join(report["unexplained"]) or "-"))
     lines.append("keyboard-or-menu-only paths: %s" % (
         ", ".join(report["keyboard_or_menu_only"]) or "-"))
     lines.append("dock intents not reachable from the dock: %s" % (
@@ -738,7 +749,7 @@ class DriftTests(unittest.TestCase):
 
 def fixture(*, emitters=None, handler: str | None = "fixture handler",
             connected=True, click_test: str | None =
-            "tests/test_c100_dock_click_intents.py",
+            "tests/test_c100_dock_intent_wiring.py",
             guest_only=False) -> Intent:
     return Intent(
         name="fixture",
@@ -746,7 +757,7 @@ def fixture(*, emitters=None, handler: str | None = "fixture handler",
         handler=handler,
         connected=connected,
         click_test=click_test,
-        click_test_marker="DockClickMapper(",
+        click_test_marker="class IntentTableTests",
         guest_only=guest_only,
         dock_expected=True,
     )
@@ -762,16 +773,22 @@ class ClassificationTests(unittest.TestCase):
         self.assertIn(Failure.GUEST_ONLY, failures(settings))
 
     def test_intent_without_handler_is_reported(self):
-        real = BY_NAME["control_request"]
+        real = BY_NAME["preference_change"]
         self.assertIn(Failure.NO_HANDLER, failures(real))
         self.assertFalse(is_whole(real))
         self.assertIn(Failure.NO_HANDLER, failures(fixture(handler=None)))
 
     def test_handler_without_emitter_is_reported(self):
-        real = BY_NAME["dock_decision_mapper"]
-        self.assertIn(Failure.NO_EMITTER, failures(real))
-        self.assertFalse(is_whole(real))
+        # No real row carries a handler with no emitter any more:
+        # ``dock_decision_mapper`` was deleted rather than wired, because the
+        # compiled shell already resolves the click (see
+        # tests/test_c100_dock_intent_wiring.py). The classifier must still
+        # report the class, so it is proven on a synthetic record.
+        self.assertNotIn("dock_decision_mapper", BY_NAME)
+        self.assertEqual([intent.name for intent in INVENTORY
+                          if Failure.NO_EMITTER in failures(intent)], [])
         self.assertIn(Failure.NO_EMITTER, failures(fixture(emitters=())))
+        self.assertFalse(is_whole(fixture(emitters=())))
 
     def test_emitter_and_handler_without_a_path_is_reported(self):
         broken = fixture(connected=False)
@@ -848,9 +865,8 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(set(report["whole"]).isdisjoint(report["incomplete"]))
         self.assertIn("launcher", report["dock_keyboard_only"])
         self.assertIn("music", report["by_failure"]["emitter-with-no-click-test"])
-        self.assertIn("dock_decision_mapper",
-                      report["by_failure"]["handler-with-no-emitter"])
-        self.assertIn("control_request",
+        self.assertNotIn("handler-with-no-emitter", report["by_failure"])
+        self.assertIn("preference_change",
                       report["by_failure"]["declared-intent-with-no-handler"])
         self.assertIn("terminal", report["guest_complete"])
 
@@ -867,6 +883,167 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("INTENTS: %d" % len(INVENTORY), text)
         self.assertIn("WHOLE (host-runnable): %d" % len(report["whole"]), text)
         self.assertIn("dock intents not reachable from the dock: launcher", text)
+
+
+# ---------------------------------------------------------------------------
+# Dispositions — the four signals #1069 found declared with no handler
+# ---------------------------------------------------------------------------
+
+# Deleted signals: their name, the file that declared them and the inventory
+# row that used to account for them.
+DELETED_SIGNALS = {
+    "notificationSelected": (
+        "prototype/classic/NotificationCenter.qml", "notification_select"),
+    "controlRequested": (
+        "prototype/classic/QuickControlsOverlay.qml", "control_request"),
+    "settingsLaunchFailed": (
+        "prototype/classic/SettingsPanel.qml", "settings_launch_failure"),
+}
+
+DELETED_TOKENS = ("signal:notificationSelected", "signal:controlRequested",
+                  "signal:settingsLaunchFailed")
+
+
+class DeletionTests(unittest.TestCase):
+    def test_notification_select_is_deleted(self):
+        self.assertIs(DISPOSITIONS["notification_select"], Disposition.DELETE)
+        self.assertNotIn("notification_select", BY_NAME)
+        self.assertNotIn(
+            "signal notificationSelected",
+            SOURCES["prototype/classic/NotificationCenter.qml"])
+
+    def test_control_request_is_deleted(self):
+        self.assertIs(DISPOSITIONS["control_request"], Disposition.DELETE)
+        self.assertNotIn("control_request", BY_NAME)
+        self.assertNotIn(
+            "signal controlRequested",
+            SOURCES["prototype/classic/QuickControlsOverlay.qml"])
+
+    def test_settings_launch_failure_is_deleted_from_both_panels(self):
+        self.assertIs(DISPOSITIONS["settings_launch_failure"],
+                      Disposition.DELETE)
+        self.assertNotIn("settings_launch_failure", BY_NAME)
+        for name in ("prototype/classic/QuickControlsOverlay.qml",
+                     "prototype/classic/SettingsPanel.qml"):
+            with self.subTest(source=name):
+                self.assertNotIn("signal settingsLaunchFailed", SOURCES[name])
+
+    def test_deleted_signals_are_declared_nowhere_and_emitted_nowhere(self):
+        for signal, (_, row) in DELETED_SIGNALS.items():
+            self.assertNotIn(row, BY_NAME)
+            for source, text in SOURCES.items():
+                with self.subTest(signal=signal, source=source):
+                    self.assertNotIn("signal " + signal, text)
+                    self.assertNotIn(signal + "(", text)
+
+    def test_deleted_tokens_are_no_longer_declared_in_the_source(self):
+        declared = declared_tokens()
+        for token in DELETED_TOKENS:
+            self.assertNotIn(token, declared)
+
+    def test_deleted_signals_reappearing_are_unclassified_again(self):
+        name = "prototype/classic/NotificationCenter.qml"
+        qml = qml_texts()
+        qml[name] = SOURCES[name] + \
+            "\n    signal notificationSelected(string identifier)\n"
+        self.assertIn("signal:notificationSelected",
+                      unclassified_intents(qml_sources=qml))
+
+
+class DecisionRecordTests(unittest.TestCase):
+    def test_each_of_the_four_signals_has_a_recorded_disposition(self):
+        self.assertEqual(set(DISPOSITIONS), {
+            "notification_select", "control_request",
+            "settings_launch_failure", "preference_change"})
+        for name, disposition in DISPOSITIONS.items():
+            with self.subTest(signal=name):
+                self.assertIsInstance(disposition, Disposition)
+        doc = (ROOT / DECISIONS_DOC).read_text(encoding="utf-8")
+        for name, disposition in DISPOSITIONS.items():
+            with self.subTest(signal=name):
+                self.assertIn("| `%s` | %s |" % (name, disposition.value),
+                              doc)
+
+    def test_preference_change_needs_an_owner_decision(self):
+        self.assertIs(DISPOSITIONS["preference_change"],
+                      Disposition.OWNER_DECISION)
+        real = BY_NAME["preference_change"]
+        self.assertIs(real.disposition, Disposition.OWNER_DECISION)
+        self.assertIsNone(real.handler)
+        self.assertEqual(real.decision,
+                         DECISIONS_DOC + "#preference_change")
+        source = SOURCES["prototype/classic/SettingsPanel.qml"]
+        self.assertIn("signal preferenceChanged", source)
+        self.assertIn("UNHANDLED-INTENT: preference_change", source)
+
+    def test_the_marker_names_the_decision_before_the_declaration(self):
+        source = SOURCES["prototype/classic/SettingsPanel.qml"]
+        marker = source.index("UNHANDLED-INTENT: preference_change")
+        declaration = source.index("signal preferenceChanged")
+        self.assertLess(marker, declaration)
+        self.assertIn(DECISIONS_DOC + "#preference_change",
+                      source[marker:declaration])
+
+    def test_every_remaining_unhandled_signal_carries_a_decision(self):
+        for intent in INVENTORY:
+            if Failure.NO_HANDLER in failures(intent):
+                with self.subTest(intent=intent.name):
+                    self.assertTrue(intent.decision, intent.name)
+                    self.assertTrue(intent.disposition, intent.name)
+        self.assertEqual(unexplained_intents(), [])
+
+    def test_the_report_reports_zero_unexplained_rows(self):
+        text = format_report()
+        self.assertIn("UNEXPLAINED (no handler, no decision): 0 -", text)
+
+    def test_the_report_names_the_decision_instead_of_a_bare_failure(self):
+        lines = [line for line in format_report().splitlines()
+                 if line.startswith(Failure.NO_HANDLER.value + ":")]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("preference_change [%s#preference_change]"
+                      % DECISIONS_DOC, lines[0])
+
+    def test_decision_references_resolve_to_a_real_document_heading(self):
+        for intent in INVENTORY:
+            if not intent.decision:
+                continue
+            with self.subTest(intent=intent.name):
+                path = ROOT / decision_path(intent)
+                self.assertTrue(path.is_file(), intent.decision)
+                anchor = intent.decision.split("#", 1)[1]
+                self.assertIn("## " + anchor,
+                              path.read_text(encoding="utf-8"))
+
+    def test_negative_control_a_fifth_unhandled_signal_is_unexplained(self):
+        fifth = Intent(
+            name="widget_request",
+            emitters=(dock_tile("Files"),),
+            handler=None,
+            connected=False,
+            click_test=None,
+            guest_only=True,
+        )
+        inventory = INVENTORY + (fifth,)
+        self.assertIn("widget_request", unexplained_intents(inventory))
+        self.assertIn("widget_request",
+                      build_report(inventory)["unexplained"])
+        text = format_report(inventory)
+        self.assertIn(
+            "UNEXPLAINED (no handler, no decision): 1 widget_request", text)
+        self.assertNotIn("UNEXPLAINED (no handler, no decision): 0", text)
+
+    def test_negative_control_is_falsifiable_by_the_decision_alone(self):
+        decided = Intent(
+            name="widget_request",
+            emitters=(dock_tile("Files"),),
+            handler=None,
+            connected=False,
+            click_test=None,
+            guest_only=True,
+            disposition=Disposition.OWNER_DECISION,
+            decision=DECISIONS_DOC + "#widget_request",
+        )
+        self.assertEqual(unexplained_intents(INVENTORY + (decided,)), [])
 
 
 if __name__ == "__main__":

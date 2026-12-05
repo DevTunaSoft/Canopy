@@ -125,6 +125,12 @@ _GAP = (
         "Canopy_Classic_Master_Wallpaper_1920x1080.png"),
     # tests/test_classic_window_activation_host.py: LF-normalised whole-file
     # digests of the PR #573 state component.
+    # tests/test_c100_dock_intent_wiring.py: the change that retires the second
+    # decider edits no C++, so the file pins the trunk bytes it was written
+    # against. Its owning test recomputes the digest from the file itself; the
+    # pin is rostered here because it names the file only in a comment.
+    Gap("tests/test_c100_dock_intent_wiring.py", "MAIN_CPP_SHA256", "",
+        "sha256:prototype/classic/main.cpp"),
     Gap("tests/test_classic_window_activation_host.py", "PR573_HEADER_SHA", "",
         "text-sha256:prototype/classic/WindowActivationState.h"),
     Gap("tests/test_classic_window_activation_host.py", "PR573_SOURCE_SHA", "",

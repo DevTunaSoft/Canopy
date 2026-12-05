@@ -273,7 +273,7 @@ class PowerTests(unittest.TestCase):
     def test_power_consumer_status_uses_the_shell_vocabulary(self):
         expected = {
             "charging": "charging", "discharging": "discharging",
-            "full": "unknown", "not-charging": "unknown",
+            "full": "full", "not-charging": "not_charging",
             "unknown": "unknown",
         }
         for token, consumer in expected.items():
@@ -290,7 +290,8 @@ class PowerTests(unittest.TestCase):
         self.assertEqual(parsed.power.status, "full")
         self.assertEqual(parsed.power.detail, "Full")
         view = parsed.view("power")
-        self.assertEqual(view["status"], "unknown")
+        self.assertEqual(view["status"], "full")
+        self.assertEqual(view["status_label"], "Fully charged")
         self.assertEqual(view["power_detail"], "Full")
         self.assertEqual(view["detail_kind"], "battery")
         self.assertEqual(view["detail_value"], 100)

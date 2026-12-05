@@ -51,7 +51,7 @@ FALLBACK_DOCK_TITLES = ("Files", "Browser", "Settings", "Photos", "Terminal",
 def committed(relative):
     """Committed bytes, so core.autocrlf cannot masquerade as a change."""
     return subprocess.check_output(
-        ["git", "-C", str(ROOT), "show", "HEAD:" + relative])
+        ["git", "-C", str(ROOT), "show", "HEAD:" + relative], timeout=60)
 
 
 def block(source, start_marker, end_marker="\n    }\n"):

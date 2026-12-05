@@ -392,7 +392,8 @@ class CliTests(unittest.TestCase):
             out = subprocess.run(
                 [sys.executable, str(REPO / "tools/qa/merge_plan.py"),
                  "--fixture", str(fixture), "--repo", str(REPO)],
-                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8")
+                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
+                timeout=180)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertIn("MERGE #2", out.stdout)
             self.assertIn("REFRESH MERGED_SHA256", out.stdout)
@@ -409,7 +410,8 @@ class CliTests(unittest.TestCase):
             out = subprocess.run(
                 [sys.executable, str(REPO / "tools/qa/merge_plan.py"),
                  "--fixture", str(fixture), "--repo", str(REPO), "--json"],
-                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8")
+                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
+                timeout=180)
             self.assertEqual(out.returncode, 0, out.stderr)
             data = json.loads(out.stdout)
             self.assertEqual(data["verdict"], "PLAN OK")

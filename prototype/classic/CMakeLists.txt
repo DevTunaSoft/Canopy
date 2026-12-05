@@ -85,9 +85,17 @@ install(TARGETS canopy-classic-spike RUNTIME DESTINATION bin)
 # Offscreen unit test for the SafeUriOpen gate. Separate target: it links only
 # SafeUriOpen and SystemAppLauncher, so it does not need the QML module or the
 # main.cpp entry point. Run with QT_QPA_PLATFORM=offscreen.
+#
+# It compiles the launcher itself, so it must also compile everything the
+# launcher's own translation unit needs: LaunchOutcome.h is the outcome type it
+# returns, and LaunchObservation.cpp is the process observation it calls under
+# CANOPY_HAVE_GIO. Omitting them still links on a host with no gio-unix-2.0 dev
+# package (that build compiles those calls out) and fails only on the
+# GIO-enabled CI job with undefined LaunchObservation symbols, so the membership
+# is pinned by tests/test_launch_outcome_target_membership.py.
 find_package(Qt6 QUIET COMPONENTS Test)
 if(Qt6Test_FOUND)
-    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h)
+    qt_add_executable(canopy-safe-uri-open-test SafeUriOpenTest.cpp SafeUriOpen.cpp SafeUriOpen.h SystemAppLauncher.cpp SystemAppLauncher.h LaunchOutcome.h LaunchObservation.cpp LaunchObservation.h)
     target_link_libraries(canopy-safe-uri-open-test PRIVATE Qt6::Core Qt6::Test)
     set_target_properties(canopy-safe-uri-open-test PROPERTIES WIN32_EXECUTABLE OFF)
     if(TARGET PkgConfig::GIO_UNIX)

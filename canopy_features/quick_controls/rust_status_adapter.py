@@ -68,6 +68,8 @@ import subprocess
 import threading
 from typing import Any, Callable, NoReturn, Optional
 
+from canopy_features.system.quick_controls_state import STATUS_LABELS
+
 __all__ = [
     "BINARY_ABSENT",
     "BINARY_SCHEMA_MISMATCH",
@@ -146,28 +148,22 @@ SESSION_TYPES = ("x11", "wayland", "tty", "mir", "unspecified")
 SIGNALS = ("route", "operstate")
 
 # The compiled shell accepts exactly these tokens (QuickControlsOverlay.qml
-# knownStatus/labelForStatus). full/not-charging have no shell token; they map
-# to unknown here and remain visible through the separate power_status key.
+# knownStatus/labelForStatus). The v2 document spells the fifth kernel state
+# "not-charging"; the shell vocabulary spells it "not_charging", so the hyphen
+# is translated here and nowhere else. Neither "full" nor "not-charging" is a
+# stand-in for "unknown": both are observations the row must be able to say.
 POWER_CONSUMER_STATUS = {
     "charging": "charging",
     "discharging": "discharging",
-    "full": "unknown",
-    "not-charging": "unknown",
+    "full": "full",
+    "not-charging": "not_charging",
     "unknown": "unknown",
 }
 
-LABELS = {
-    "connected": "Connected",
-    "disconnected": "Not connected",
-    "muted": "Muted",
-    "unmuted": "Sound on",
-    "charging": "Charging",
-    "discharging": "On battery",
-    "active": "Active",
-    "locked": "Locked",
-    "suspended": "Suspended",
-    "unknown": "Unknown — no host status",
-}
+# One label table for the whole product: the contract's STATUS_LABELS. A copy
+# here would be a second place to forget, and #1092 already found the cost of
+# a label table that lags the vocabulary.
+LABELS = dict(STATUS_LABELS)
 
 # Named rejection codes. They are stable strings, not exception text.
 BAD_BYTES = "bad-bytes"

@@ -9,12 +9,12 @@ from pathlib import Path
 
 from tests.acceptance_script_contract_support import (
     BASH,
+    CaptureFixture,
     EXPECTED_STATES,
     ExitContractAssertions,
     HARNESS_VERSION,
     SCRIPT,
     _png,
-    _run_capture,
     _run_verify,
     _states,
     _write_manifest,
@@ -29,18 +29,21 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
     def setUpClass(cls):
         if BASH is None:
             raise unittest.SkipTest("bash is not available")
-        cls.tmp = tempfile.mkdtemp(prefix="canopy-acceptance-contract-")
-        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
-        result, out, env = _run_capture(cls.tmp)
+        # This class owns the fixture: one root, one stub VBoxManage, one
+        # call log. Its teardown removes that root and nothing else.
+        cls.fixture = CaptureFixture(
+            tempfile.mkdtemp(prefix="canopy-acceptance-contract-"))
+        cls.addClassCleanup(cls.fixture.close)
+        result = cls.fixture.run()
         if result.returncode != 0:
             raise AssertionError(
                 f"stub capture failed: it "
                 f"{describe_exit(result.returncode)}\n"
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
-        cls.out = out
-        cls.env = env
+        cls.out = cls.fixture.out
+        cls.env = cls.fixture.env
         cls.manifest = json.loads(
-            (out / "manifest.json").read_text(encoding="utf-8"))
+            (cls.out / "manifest.json").read_text(encoding="utf-8"))
 
     def _copy_out(self):
         holder = tempfile.mkdtemp(prefix="canopy-acceptance-mut-")
@@ -95,14 +98,12 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
         self.assertEqual((entry["click_x"], entry["click_y"]), (61, 40))
 
     def test_verify_passes_on_the_script_own_capture(self):
-        log = Path(self.env["STUB_CALL_LOG"])
-        if log.exists():
-            log.unlink()
+        self.fixture.reset_call_log()
         result = _run_verify(self.out, self.env)
         self.assert_succeeded(result)
         self.assertIn("verify: OK", result.stdout)
         self.assertIn("states=8", result.stdout)
-        self.assertFalse(log.exists(),
+        self.assertFalse(self.fixture.call_log.exists(),
                          "--verify reached ssh or VBoxManage")
 
     def test_verify_accepts_an_explicit_manifest_path(self):
@@ -193,14 +194,12 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
     def test_verify_reports_missing_manifest_without_vm(self):
         empty = Path(tempfile.mkdtemp(prefix="canopy-acceptance-empty-"))
         self.addCleanup(shutil.rmtree, empty, True)
-        log = Path(self.env["STUB_CALL_LOG"])
-        if log.exists():
-            log.unlink()
+        self.fixture.reset_call_log()
         result = _run_verify(empty, self.env)
         self.assert_refused(result)
         self.assertIn("reason=manifest_missing", result.stderr)
         self.assertNotIn("--ssh-host", result.stderr)
-        self.assertFalse(log.exists(),
+        self.assertFalse(self.fixture.call_log.exists(),
                          "--verify reached ssh or VBoxManage")
 
 

@@ -15,6 +15,17 @@ import tempfile
 import unittest
 import zlib
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.66 s, the median child
+# 1.22 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
+
 from tools.qa import frame_measure as fm
 from tools.qa.visual_regression import encode_png
 
@@ -544,14 +555,11 @@ class CommandLine(FrameTestCase):
 
 class DirectInvocation(unittest.TestCase):
     def test_script_runs_as_a_file(self):
-        import subprocess
-
         repo = Path(__file__).resolve().parents[1]
         script = repo / "tools" / "qa" / "frame_measure.py"
-        result = subprocess.run(
+        result = run_required(
             [sys.executable, str(script), "--help"],
-            capture_output=True,
-            text=True,
+            CHILD_TIMEOUT_SECONDS, label="frame_measure.py --help",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--auto-region", result.stdout)

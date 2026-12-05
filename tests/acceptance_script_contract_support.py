@@ -13,9 +13,10 @@ import re
 import shutil
 import signal
 import struct
-import subprocess
 import zlib
 from pathlib import Path
+
+from tests.load_safety import run_guarded
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "qa" / "capture_classic_acceptance.sh"
@@ -318,7 +319,7 @@ def _prepare(tmp):
     return bin_dir, png_dir, key, env
 
 
-def _capture_argv(out_dir, key, vbox):
+def _capture_argv(out_dir, key, vbox, settle="0"):
     argv = [BASH, SCRIPT.as_posix()]
     for flag, _env, value in REQUIRED:
         if flag == "--out-dir":
@@ -328,26 +329,60 @@ def _capture_argv(out_dir, key, vbox):
         elif flag == "--vboxmanage":
             value = Path(vbox).as_posix()
         argv += [flag, value]
-    argv += ["--settle", "0"]
+    argv += ["--settle", settle]
     return argv
 
 
-def _run_capture(tmp):
-    tmp = Path(tmp)
-    bin_dir, _png_dir, key, env = _prepare(tmp)
-    out = tmp / "out"
-    result = subprocess.run(
-        _capture_argv(out, key, bin_dir / "VBoxManage"),
-        capture_output=True, text=True, timeout=180, env=env)
-    return result, out, env
+class CaptureFixture:
+    """One stub capture environment, owned by exactly one test class.
+
+    The stub `ssh` and `VBoxManage` binaries, the eight PNGs, the key, the
+    output directory and the call log all live under the root this fixture was
+    given. Nothing is module-global and nothing is shared, so a class that
+    closes its fixture can never delete a path another class is still reading,
+    and the capture is run once, by the class that asked for it.
+    """
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.bin_dir, self.png_dir, self.key, self.env = _prepare(self.root)
+        self.out = self.root / "out"
+        self._closed = False
+
+    @property
+    def vboxmanage(self):
+        return self.bin_dir / "VBoxManage"
+
+    @property
+    def call_log(self):
+        return Path(self.env["STUB_CALL_LOG"])
+
+    def reset_call_log(self):
+        """Clear this fixture's log only; the path belongs to it alone."""
+        if self.call_log.exists():
+            self.call_log.unlink()
+
+    def run(self):
+        """Run the real capture script against this fixture's stubs.
+
+        The child's exit is the signal: a loaded host makes the script's
+        several hundred process spawns slower, not different.
+        """
+        return run_guarded(_capture_argv(self.out, self.key, self.vboxmanage),
+                           env=self.env)
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        shutil.rmtree(self.root, ignore_errors=True)
 
 
 def _run_verify(out_dir, env, extra=()):
     argv = [BASH, SCRIPT.as_posix(), "--verify", "--out-dir",
             Path(out_dir).as_posix()]
     argv.extend(extra)
-    return subprocess.run(argv, capture_output=True, text=True,
-                          timeout=60, env=env)
+    return run_guarded(argv, env=env)
 
 
 def _write_manifest(path, data):

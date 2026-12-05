@@ -1,11 +1,21 @@
 """Nested/malformed evidence JSON must fail closed in the offline perf gate."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.76 s, the median child
+# 0.69 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 from tools.qa import perf_evidence_gate as gate
 
@@ -41,9 +51,9 @@ class NestedJsonEvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "metrics.json"
             path.write_bytes(payload)
-            proc = subprocess.run(
+            proc = run_required(
                 [sys.executable, str(Path(gate.__file__).resolve()), str(path)],
-                capture_output=True, text=True,
+                CHILD_TIMEOUT_SECONDS, label="perf_evidence_gate nested json",
             )
         self.assertEqual(proc.returncode, 1)
         self.assertIn("QT_PERF_GATE_FAIL:", proc.stderr)

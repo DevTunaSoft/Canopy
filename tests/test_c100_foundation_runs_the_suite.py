@@ -300,6 +300,7 @@ class ShapeOnlyTests(unittest.TestCase):
             encoding="utf-8",
             errors="replace",
             cwd=str(self.root),
+            timeout=120,
         )
 
     def test_shape_only_wording_in_process(self):
@@ -390,6 +391,7 @@ class EndToEndTests(unittest.TestCase):
             capture_output=True,
             text=True,
             encoding="utf-8",
+            timeout=120,
             errors="replace",
             cwd=str(self.root),
         )

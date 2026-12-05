@@ -100,7 +100,11 @@ MERGED_SHA256 = {
         # app adapters now test liveness before launching. No display-response,
         # geometry, QML art or approved-dock byte changed.
         # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
-        "0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330",
+                # Merged with the power-vocabulary branch: this file now carries the
+        # focus outcome AND the four-state power probe, and the pin is the
+        # sha256 of the merged prototype/classic/main.cpp.
+        # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
+        "49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

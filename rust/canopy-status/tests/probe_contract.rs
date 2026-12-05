@@ -466,21 +466,23 @@ fn discharging_maps_to_discharging() {
 }
 
 #[test]
-fn full_is_unknown_because_the_contract_cannot_express_it() {
+fn full_is_fully_charged_not_unknown() {
     let fixture = Fixture::new("power-full");
     battery(&fixture, "BAT0", "100\n", "Full\n");
     let (status, line) = status_of(&fixture, "power");
-    assert_eq!(status, Status::Unknown);
-    assert_eq!(line, "probe power unobserved=full");
+    assert_eq!(status, Status::Full);
+    assert_eq!(status.label(), "Fully charged");
+    assert_eq!(line, "probe power status=full");
 }
 
 #[test]
-fn not_charging_is_unknown_because_the_contract_cannot_express_it() {
+fn not_charging_is_named_not_unknown() {
     let fixture = Fixture::new("power-not-charging");
     battery(&fixture, "BAT0", "79\n", "Not charging\n");
     let (status, line) = status_of(&fixture, "power");
-    assert_eq!(status, Status::Unknown);
-    assert_eq!(line, "probe power unobserved=not-charging");
+    assert_eq!(status, Status::NotCharging);
+    assert_eq!(status.label(), "Plugged in, not charging");
+    assert_eq!(line, "probe power status=not_charging");
 }
 
 #[test]

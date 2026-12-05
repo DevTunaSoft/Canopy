@@ -47,9 +47,21 @@ BODY = "The build finished"
 TIMESTAMP = "2026-12-03T10:00:00Z"
 
 
+def host_id(app=APP, summary=SUMMARY, sequence=1):
+    """A host row id in the shape the snapshot producer emits."""
+    return "host-events:%s:%s:%d" % (app, summary, sequence)
+
+
 def make_identity(app=APP, summary=SUMMARY, body=BODY,
                   timestamp=TIMESTAMP, sequence=1):
-    return notification_identity(app, summary, body, timestamp, sequence)
+    """Return the canonical identity of the notification these fields name.
+
+    ``body`` and ``timestamp`` are accepted so the existing call sites keep
+    reading as "one notification" but they deliberately do **not** enter the
+    digest: text and delivery stamps are not identity. Only the host row id
+    identifies the event.
+    """
+    return notification_identity(host_id(app, summary, sequence))
 
 
 def write_document(path, entries):
@@ -57,7 +69,14 @@ def write_document(path, entries):
     path.write_bytes(encode_document(entries))
 
 
-class IdentityTests(unittest.TestCase):
+class IdentityAdapterTests(unittest.TestCase):
+    """The store module derives nothing itself; it delegates to the panel.
+
+    The canonical contract (re-delivery, text edits, refusal, migration) is
+    exercised end to end in ``tests.test_c100_identity_unification``. These
+    tests only pin that this module's helper is an adapter over it.
+    """
+
     def test_identity_is_deterministic_and_hex(self):
         first = make_identity()
         second = make_identity()
@@ -65,61 +84,39 @@ class IdentityTests(unittest.TestCase):
         self.assertEqual(len(first), 64)
         self.assertTrue(re.fullmatch(r"[0-9a-f]{64}", first))
 
-    def test_identity_differs_when_only_body_differs(self):
-        left = make_identity(body="first body")
-        right = make_identity(body="second body")
-        self.assertNotEqual(left, right)
+    def test_identity_is_the_canonical_panel_digest(self):
+        from canopy_features.notifications.panel_model import panel_identity
+        self.assertEqual(make_identity(), panel_identity(host_id()))
+        self.assertEqual(notification_identity(host_id()),
+                         panel_identity(host_id()))
 
-    def test_identity_differs_when_only_timestamp_differs(self):
-        left = make_identity(timestamp="2026-12-03T10:00:00Z")
-        right = make_identity(timestamp="2026-12-03T10:00:01Z")
-        self.assertNotEqual(left, right)
+    def test_identity_does_not_depend_on_body_or_timestamp(self):
+        # This is the fix: text and delivery stamps used to split one event
+        # into two identities, so a dismissal stopped matching after an edit.
+        self.assertEqual(make_identity(body="first body"),
+                         make_identity(body="second body"))
+        self.assertEqual(make_identity(timestamp="2026-12-03T10:00:00Z"),
+                         make_identity(timestamp="2026-12-03T10:00:01Z"))
 
-    def test_identity_differs_when_only_sequence_differs(self):
+    def test_identity_differs_for_distinct_events(self):
         self.assertNotEqual(make_identity(sequence=7),
                             make_identity(sequence=8))
-
-    def test_identity_differs_when_app_or_summary_differs(self):
         base = make_identity()
         self.assertNotEqual(base, make_identity(app="Chat"))
         self.assertNotEqual(base, make_identity(summary="Old message"))
 
-    def test_identity_framing_cannot_forge_field_boundaries(self):
-        # Length prefixes make ("ab", "c") and ("a", "bc") different inputs.
-        left = notification_identity("ab", "c", BODY, TIMESTAMP, 1)
-        right = notification_identity("a", "bc", BODY, TIMESTAMP, 1)
-        self.assertNotEqual(left, right)
+    def test_identity_refuses_an_unusable_id(self):
+        for value in (None, "", 7, b"bytes", "a" * 65, "a\x00b"):
+            with self.subTest(value=repr(value)):
+                self.assertIsNone(notification_identity(value))
 
-    def test_identity_accepts_empty_body_and_timestamp(self):
-        identity = notification_identity(APP, SUMMARY, "", "", 0)
-        self.assertEqual(len(identity), 64)
-
-    def test_identity_rejects_wrong_types_and_bounds(self):
-        cases = (
-            ("app", {"app": ""}),
-            ("app", {"app": None}),
-            ("app", {"app": "a" * 65}),
-            ("summary", {"summary": ""}),
-            ("summary", {"summary": "s" * 121}),
-            ("body", {"body": "b" * 281}),
-            ("body", {"body": 7}),
-            ("timestamp", {"timestamp": "t" * 65}),
-            ("timestamp", {"timestamp": b"bytes"}),
-            ("control", {"summary": "bad\x07summary"}),
-            ("surrogate", {"summary": "bad\ud800summary"}),
-            ("sequence", {"sequence": True}),
-            ("sequence", {"sequence": -1}),
-            ("sequence", {"sequence": 2**63}),
-            ("sequence", {"sequence": "1"}),
-        )
-        defaults = {"app": APP, "summary": SUMMARY, "body": BODY,
-                    "timestamp": TIMESTAMP, "sequence": 1}
-        for label, override in cases:
-            kwargs = dict(defaults)
-            kwargs.update(override)
-            with self.subTest(label=label, override=override):
-                with self.assertRaises(DismissalIdentityError):
-                    notification_identity(**kwargs)
+    def test_identity_is_not_a_second_hashing_implementation(self):
+        source = (Path(__file__).resolve().parents[1] / "canopy_features"
+                  / "notifications" / "dismissal_store.py"
+                  ).read_text(encoding="utf-8")
+        for token in ("hashlib", "sha256", "_frame", "IDENTITY_DOMAIN"):
+            with self.subTest(token=token):
+                self.assertNotIn(token, source)
 
 
 class PureDecisionTests(unittest.TestCase):

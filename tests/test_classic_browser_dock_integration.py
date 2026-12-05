@@ -49,10 +49,16 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
             cpp,
         )
         # No second launch path: no shell, argv builder or new GIO code.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # One child exists in the shell, and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py); the Browser dock still has no
+        # second launch path of its own.
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_fail_closed_user_visible_refusal(self):
         cpp = self.cpp

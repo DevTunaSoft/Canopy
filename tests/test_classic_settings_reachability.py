@@ -264,9 +264,12 @@ class TerminalProbeTests(unittest.TestCase):
         for forbidden in ("g_app_info", "QUrl", "launchUri", "SafeUriOpen"):
             self.assertNotIn(forbidden, TERMINAL_CPP)
 
-    def test_main_cpp_stays_free_of_process_launching(self):
-        # Existing dock contracts assert this too: the host never spawns.
-        self.assertNotIn("QProcess", MAIN)
+    def test_main_cpp_spawns_only_the_status_probe(self):
+        # The shell creates exactly one child, addressed by argv and never
+        # detached: `canopy-status probe`, whose contract is pinned in
+        # tests/test_c100_probe_consumption.py. Everything else in the host
+        # stays in-process, and no launcher gains a spawn.
+        self.assertEqual(MAIN.count("QProcess probe;"), 1)
         self.assertNotIn("startDetached", MAIN)
 
 

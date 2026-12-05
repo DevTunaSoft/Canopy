@@ -192,12 +192,19 @@ class ReadBoundedSourceContract(unittest.TestCase):
         self.assertIn("!reason.isEmpty()", self.predicate)
         self.assertNotIn("file-too-large", self.predicate)
 
-    def test_every_read_call_site_uses_the_truncation_aware_check(self):
+    def test_every_read_call_site_handles_truncation_deliberately(self):
         calls = re.findall(
             r"readBounded\(\s*[^;]*?&(\w+)\)", self.code, re.DOTALL)
-        self.assertEqual(len(calls), 6)
+        # Six reads, plus the two one-shot re-reads of the whole-file tables
+        # (route and ALSA cards) that a truncated prefix made necessary.
+        self.assertEqual(len(calls), 8)
         for variable in calls:
-            self.assertIn(f"readFailed({variable})", self.code, variable)
+            # A single token may use the prefix: readFailed() accepts
+            # truncation. A structured whole-file table may not: it must gate
+            # on the reason itself and leave nothing to parse.
+            guarded = (f"readFailed({variable})" in self.code
+                       or f"!{variable}.isEmpty()" in self.code)
+            self.assertTrue(guarded, variable)
         for stale in ("typeReason", "capacityReason", "statusReason",
                       "stateReason"):
             self.assertNotIn(f"!{stale}.isEmpty()", self.code)

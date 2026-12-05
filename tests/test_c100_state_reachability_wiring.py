@@ -39,12 +39,16 @@ import dataclasses
 import json
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from canopy_features.quick_controls import host_status_provider as provider
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -177,9 +181,9 @@ def render_quick_sentences(views):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "sentences.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run(
-            [node, str(script)], capture_output=True, text=True,
-            encoding="utf-8", timeout=60, check=False)
+        completed = run_required(
+            [node, str(script)], 60,
+            label="node QuickControlsOverlay sentence harness")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel function: "
                              + completed.stderr.strip()[:400])

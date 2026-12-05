@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +15,11 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from tools.qa import merge_plan
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 REPO = Path(__file__).resolve().parents[1]
 TRUNK = "integration/canopy-plasma6-20261127"
@@ -389,11 +393,11 @@ class CliTests(unittest.TestCase):
                      "files": ["prototype/classic/main.cpp"]},
                 ],
             }), encoding="utf-8")
-            out = subprocess.run(
+            out = run_required(
                 [sys.executable, str(REPO / "tools/qa/merge_plan.py"),
                  "--fixture", str(fixture), "--repo", str(REPO)],
-                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
-                timeout=180)
+                timeout=180, encoding="utf-8", cwd=str(REPO),
+                label="merge_plan.py " + str(fixture))
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertIn("MERGE #2", out.stdout)
             self.assertIn("REFRESH MERGED_SHA256", out.stdout)
@@ -407,11 +411,11 @@ class CliTests(unittest.TestCase):
                 "pull_requests": [{"number": 4, "base": TRUNK, "head": "a",
                                    "files": []}],
             }), encoding="utf-8")
-            out = subprocess.run(
+            out = run_required(
                 [sys.executable, str(REPO / "tools/qa/merge_plan.py"),
                  "--fixture", str(fixture), "--repo", str(REPO), "--json"],
-                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
-                timeout=180)
+                timeout=180, encoding="utf-8", cwd=str(REPO),
+                label="merge_plan.py --json " + str(fixture))
             self.assertEqual(out.returncode, 0, out.stderr)
             data = json.loads(out.stdout)
             self.assertEqual(data["verdict"], "PLAN OK")

@@ -21,7 +21,6 @@ real and whose other CI steps are stubs that pass, so argv wiring and the
 working directory are exercised without the multi-minute repository suite.
 """
 import io
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -29,6 +28,11 @@ import unittest
 from pathlib import Path
 
 from tools import check_foundation as cf
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 TAGLINE = "The Familiar Feel. The Freedom of Linux."
 TOOL = Path(cf.__file__).resolve()
@@ -293,14 +297,13 @@ class ShapeOnlyTests(unittest.TestCase):
         _write_shape_files(self.root)
 
     def _cli(self, *args):
-        return subprocess.run(
+        return run_required(
             [sys.executable, str(TOOL), "--lock-path", str(self.root / "gate.lock"), *args],
-            capture_output=True,
-            text=True,
+            timeout=120,
             encoding="utf-8",
             errors="replace",
             cwd=str(self.root),
-            timeout=120,
+            label="check_foundation.py " + " ".join(str(arg) for arg in args),
         )
 
     def test_shape_only_wording_in_process(self):
@@ -390,15 +393,14 @@ class EndToEndTests(unittest.TestCase):
         )
 
     def _cli(self, *args):
-        return subprocess.run(
+        return run_required(
             [sys.executable, str(TOOL), "--root", str(self.root),
              "--lock-path", str(self.root / "gate.lock"), *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
             timeout=120,
+            encoding="utf-8",
             errors="replace",
             cwd=str(self.root),
+            label="check_foundation.py " + " ".join(str(arg) for arg in args),
         )
 
     def test_green_tree_prints_pass_and_runs_the_suite_from_the_root(self):

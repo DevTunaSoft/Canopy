@@ -535,6 +535,9 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         return env
 
     def run_backend(self, mode, directories=(), **extra):
+        # bounds: leaf probe - this child is the compiled launcher probe whose C++ source
+        # (BACKEND_PROBE / QML_PROBE) is a constant in this module with no QProcess,
+        # std::system or popen, so it cannot spawn.
         result = subprocess.run(
             [self.backend_probe, mode, *map(str, directories)],
             env=self.environment(**extra), cwd=str(self.base),
@@ -705,6 +708,9 @@ class ClassicLauncherAppsTests(unittest.TestCase):
         env = self.environment(
             XDG_DATA_DIRS=str(data_dirs) if data_dirs else
             str(self.base / "empty-data-dirs"))
+        # bounds: leaf probe - this child is the compiled launcher probe whose C++ source
+        # (BACKEND_PROBE / QML_PROBE) is a constant in this module with no QProcess,
+        # std::system or popen, so it cannot spawn.
         result = subprocess.run([self.qml_probe, str(LAUNCHER)], env=env,
                                 cwd=str(self.base), stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, timeout=180,

@@ -16,6 +16,10 @@ import tempfile
 import time
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -267,8 +271,10 @@ class LauncherSearchCompiledTests(unittest.TestCase):
                            "-I" + str(MODEL.parent), str(source_file),
                            "-L" + libs, *extra_sources, "-o", str(binary)]
             def compile_once():
-                return subprocess.run(compile_cmd, cwd=str(work), stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, timeout=180, check=False)
+                built = run_required(compile_cmd, 180, cwd=str(work), text=False,
+                                     label="g++ compiled launcher search probe")
+                built.stdout = (built.stdout or b"") + (built.stderr or b"")
+                return built
             built = compile_once()
             if built.returncode != 0 and not built.stdout.strip():
                 # A compiler that emits no diagnostic under a loaded suite is
@@ -284,6 +290,9 @@ class LauncherSearchCompiledTests(unittest.TestCase):
             env["QT_QPA_PLATFORM"] = "offscreen"
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.pop("DISPLAY", None)
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+            # this module; that source has no QProcess, std::system or popen, and the
+            # test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary)] + ([qml_path] if qml_path else []),
                                  env=env, cwd=str(work), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, timeout=60, check=False)

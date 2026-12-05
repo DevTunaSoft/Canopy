@@ -35,6 +35,12 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: Browser dock tile: the adapter
     # now probes canLaunch before claiming an intent rejection and the Browser
     # allowlist names the Ubuntu snap ids.
+    # Pin refreshed by tools/qa/pin_refresh.py: the observer publishes a
+    # snapshot the state component accepts and the raise is pager-sourced;
+    # main.cpp merged with #1141 (browser dock intent)
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged with
+    # integration 1398c442 (owner-icon bounded read); the accepted-snapshot
+    # and pager-sourced raise changes are unchanged
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -132,7 +138,12 @@ MERGED_SHA256 = {
         # property registered before engine.load()). No display-response,
         # geometry, QML art or approved-dock byte changed by either half.
         # Old pin: a49ff5e5cef7ad710d8ead8ff9d1e20ab5c9eb2e955fe022de36e703eefff958
-        "3be44b4aa0a308e9c9c7562b7a69de75e028bc224dc896da5e00714f86ea6c9f",
+        # Merged again with trunk b3963d43 (#1115 window observer, #1135
+        # subprocess timeouts, #1012 quick-controls rows). main.cpp carries
+        # both halves; the pin is the sha256 of the merged file.
+        # Old pin (settings branch): 3be44b4aa0a308e9c9c7562b7a69de75e028bc224dc896da5e00714f86ea6c9f
+        # Old pin (trunk): 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11
+        "a3841042131ab5612eb2446b0aca41d8a251b6125b6e4f3340e0a8a77a6750c8",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use canopy_status::snapshot::{self, Snapshot};
 use canopy_status::{probe, Environment, HostPaths, HostStatus};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -57,6 +58,12 @@ impl Fixture {
     pub fn probe_env(&self, pairs: &[(&str, &str)]) -> HostStatus {
         let paths = HostPaths::rooted(&self.root).expect("root fixture");
         probe(&paths, &Environment::from_pairs(pairs.iter().copied()))
+    }
+
+    /// The `probe` contract document for this fixture tree.
+    pub fn snapshot(&self) -> Snapshot {
+        let paths = HostPaths::rooted(&self.root).expect("root fixture");
+        snapshot::probe(&paths)
     }
 }
 

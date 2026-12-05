@@ -1,0 +1,325 @@
+"""Contract test for ``canopy-status probe``: the real binary, the real parser.
+
+The probe is built (``cargo build`` in ``rust/canopy-status``) and run against a
+throwaway fixture tree, then its stdout is fed to
+``canopy_features.quick_controls.status_contracts`` — ``StatusRecord`` for each
+row and ``StatusSnapshot`` for the document. The test fails when the probe
+emits a missing field, an unknown field, or a confident status for a read it
+could not complete.
+
+Nothing here reads the host's ``/proc``, ``/sys`` or ``/run``: every input is a
+fixture file under a temporary root. A machine without a built binary and
+without ``cargo`` skips the class instead of inventing output.
+"""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from canopy_features.quick_controls.status_contracts import (
+    DOMAINS,
+    MAX_JSON_BYTES,
+    StatusContractError,
+    StatusRecord,
+    StatusSnapshot,
+    TRUSTED_SOURCES,
+)
+from canopy_features.system.quick_controls_state import STATUS_LABELS
+
+ROOT = Path(__file__).resolve().parents[1]
+CRATE = ROOT / "rust" / "canopy-status"
+ROW_FIELDS = frozenset({
+    "domain", "status", "status_label", "observed", "detail_kind",
+    "detail_value",
+})
+
+ROUTE = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU"
+    "\tWindow\tIRTT\n"
+    "eth0\t00000000\t0102A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"
+)
+CARDS = " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
+MAX_ROUTE_BYTES = 8192
+
+
+def _binary():
+    override = os.environ.get("CANOPY_STATUS_BIN")
+    if override:
+        return Path(override)
+    name = "canopy-status.exe" if os.name == "nt" else "canopy-status"
+    return CRATE / "target" / "debug" / name
+
+
+# The shipped binary is the subject of this test; it is never built here, and
+# nothing is fetched. Build it first (`cargo build` in rust/canopy-status) or
+# point CANOPY_STATUS_BIN at an existing one.
+BINARY = _binary()
+BUILD_HINT = (f"canopy-status is not built ({BINARY}); "
+              "run cargo build in rust/canopy-status")
+
+
+def _no_duplicates(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise StatusContractError(f"duplicate field in probe output: {key}")
+        seen[key] = value
+    return seen
+
+
+def snapshot_from_probe(raw):
+    """Parse a probe document with the contract's own classes.
+
+    Missing or extra fields are refused here rather than silently dropped: an
+    unknown field is a wire field no panel reads.
+    """
+    if type(raw) is not bytes:
+        raise StatusContractError("probe output must be bytes")
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        raise StatusContractError("probe output is not ASCII") from None
+    try:
+        document = json.loads(text, object_pairs_hook=_no_duplicates)
+    except ValueError:
+        raise StatusContractError("probe output is not JSON") from None
+    if type(document) is not dict:
+        raise StatusContractError("probe output is not an object")
+    if set(document) != {"source", "domains"}:
+        raise StatusContractError(
+            f"probe document fields are not the contract: {sorted(document)}")
+    domains = document["domains"]
+    if type(domains) is not dict or tuple(domains) != DOMAINS:
+        raise StatusContractError(
+            "probe domains are not the contract's three, in order")
+    records = []
+    for domain in DOMAINS:
+        row = domains[domain]
+        if type(row) is not dict:
+            raise StatusContractError("probe domain row is not an object")
+        if set(row) != ROW_FIELDS:
+            raise StatusContractError(
+                f"probe {domain} fields are not the contract: "
+                f"{sorted(set(row) ^ ROW_FIELDS)}")
+        if row["domain"] != domain:
+            raise StatusContractError("probe row names the wrong domain")
+        if type(row["observed"]) is not bool:
+            raise StatusContractError("probe observed is not a boolean")
+        records.append(StatusRecord(
+            row["domain"], row["status"],
+            detail_kind=row["detail_kind"], detail_value=row["detail_value"]))
+    return StatusSnapshot(document["source"], tuple(records))
+
+
+class _Tree:
+    """A throwaway root; every input is written by the test."""
+
+    def __init__(self):
+        self._directory = tempfile.TemporaryDirectory(prefix="canopy-probe-")
+        self.root = Path(self._directory.name)
+
+    def file(self, relative, text):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="ascii", newline="\n")
+        return path
+
+    def cleanup(self):
+        self._directory.cleanup()
+
+
+@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
+class StatusProbeContractTests(unittest.TestCase):
+    binary = None
+
+    @classmethod
+    def setUpClass(cls):
+        if not BINARY.is_file():
+            raise unittest.SkipTest(BUILD_HINT)
+        cls.binary = BINARY
+
+    def tree(self):
+        tree = _Tree()
+        self.addCleanup(tree.cleanup)
+        return tree
+
+    def healthy(self):
+        tree = self.tree()
+        tree.file("proc/net/route", ROUTE)
+        tree.file("proc/net/dev", "Inter-|   Receive  |  Transmit\n")
+        tree.file("proc/asound/cards", CARDS)
+        tree.file("sys/class/power_supply/BAT0/type", "Battery\n")
+        tree.file("sys/class/power_supply/BAT0/capacity", "87\n")
+        tree.file("sys/class/power_supply/BAT0/status", "Discharging\n")
+        return tree
+
+    def run_probe(self, tree, *extra):
+        result = subprocess.run(
+            [str(self.binary), "probe", "--root", str(tree.root), *extra],
+            capture_output=True, timeout=60, check=False)
+        return result
+
+    def probe(self, tree):
+        result = self.run_probe(tree)
+        self.assertEqual(result.returncode, 0, result.stderr.decode("ascii",
+                                                                   "replace"))
+        body = result.stdout
+        self.assertTrue(body.endswith(b"\n"), "probe output is not one line")
+        self.assertFalse(body[:-1].endswith(b"\n"), "probe emitted two documents")
+        return body.rstrip(b"\n"), result.stderr.decode("ascii", "replace")
+
+    def row(self, document, domain):
+        return document["domains"][domain]
+
+    # ---- the document itself ---------------------------------------------
+
+    def test_healthy_host_round_trips_through_the_snapshot_contract(self):
+        body, stderr = self.probe(self.healthy())
+        snapshot = snapshot_from_probe(body)
+        document = json.loads(body.decode("ascii"))
+        # The contract's own serializer must reproduce the binary byte for byte.
+        self.assertEqual(snapshot.to_json_bytes(), body)
+        self.assertEqual(snapshot.to_dict(), document)
+        self.assertEqual(
+            tuple(record.domain for record in snapshot.records), DOMAINS)
+        self.assertEqual(stderr.strip().splitlines(), [
+            "canopy-status: probe audio pending=volume",
+            "canopy-status: probe network status=connected",
+            "canopy-status: probe power status=discharging",
+        ])
+
+    def test_a_missing_field_is_refused(self):
+        body, _ = self.probe(self.healthy())
+        for domain, field in (("network", "detail_kind"),
+                              ("audio", "observed"),
+                              ("power", "status_label")):
+            with self.subTest(domain=domain, field=field):
+                document = json.loads(body.decode("ascii"))
+                del document["domains"][domain][field]
+                mutated = json.dumps(
+                    document, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=True).encode("ascii")
+                with self.assertRaises(StatusContractError):
+                    snapshot_from_probe(mutated)
+
+    def test_an_unknown_field_is_refused(self):
+        # `#1073`: a field the panels do not read is not a harmless extra.
+        body, _ = self.probe(self.healthy())
+        for extra, value in (("reason", "ok"), ("state", "present"),
+                             ("notes", []), ("percent", 87)):
+            with self.subTest(extra=extra):
+                document = json.loads(body.decode("ascii"))
+                document["domains"]["power"][extra] = value
+                mutated = json.dumps(
+                    document, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=True).encode("ascii")
+                with self.assertRaises(StatusContractError):
+                    snapshot_from_probe(mutated)
+
+    def test_an_out_of_vocabulary_status_is_refused_by_the_record(self):
+        # "full" is now a published token; the hyphenated spelling is not, and
+        # an unknown network word never becomes "offline".
+        with self.assertRaises(StatusContractError):
+            StatusRecord("power", "not-charging")
+        with self.assertRaises(StatusContractError):
+            StatusRecord("network", "offline")
+
+    def test_every_label_is_the_contract_label(self):
+        body, _ = self.probe(self.healthy())
+        document = json.loads(body.decode("ascii"))
+        for domain in DOMAINS:
+            row = self.row(document, domain)
+            with self.subTest(domain=domain):
+                self.assertEqual(row["status_label"],
+                                 STATUS_LABELS[row["status"]])
+                self.assertEqual(row["observed"], row["status"] != "unknown")
+
+    def test_the_source_is_a_trusted_provenance_token(self):
+        body, _ = self.probe(self.healthy())
+        document = json.loads(body.decode("ascii"))
+        self.assertIn(document["source"], TRUSTED_SOURCES)
+
+    def test_the_document_is_ascii_compact_and_within_the_cap(self):
+        body, _ = self.probe(self.healthy())
+        self.assertLessEqual(len(body), MAX_JSON_BYTES)
+        # Compact separators, not "no spaces at all": the label text itself has
+        # spaces. `to_json_bytes()` equality above is the exact check.
+        self.assertNotIn(b'", "', body)
+        self.assertNotIn(b'": "', body)
+        self.assertNotIn(b"\n", body)
+        self.assertTrue(body.decode("ascii").isascii())
+        self.assertIn(b"\\u2014", body, "the unknown label is ASCII-escaped")
+
+    # ---- refusals --------------------------------------------------------
+
+    def test_a_truncated_route_table_is_unknown_not_disconnected(self):
+        # `#1070`: a prefix of a route table is not a route table.
+        tree = self.tree()
+        tree.file("proc/net/route", ROUTE + "x" * MAX_ROUTE_BYTES)
+        body, stderr = self.probe(tree)
+        document = json.loads(body.decode("ascii"))
+        network = self.row(document, "network")
+        self.assertEqual(network["status"], "unknown")
+        self.assertFalse(network["observed"])
+        self.assertEqual(network["status_label"],
+                         STATUS_LABELS["unknown"])
+        self.assertNotEqual(network["status"], "disconnected")
+        self.assertIn("canopy-status: probe network refused=truncated", stderr)
+
+    def test_every_refused_domain_stays_unknown_and_is_named(self):
+        body, stderr = self.probe(self.tree())
+        snapshot = snapshot_from_probe(body)
+        for domain in DOMAINS:
+            record = snapshot.record(domain)
+            with self.subTest(domain=domain):
+                self.assertEqual(record.status, "unknown")
+                self.assertFalse(record.observed)
+                self.assertIsNone(record.detail_kind)
+                self.assertIsNone(record.detail_value)
+                self.assertIn(f"probe {domain} refused=file-absent", stderr)
+
+    def test_a_refused_document_is_not_a_process_failure(self):
+        # A desktop with no battery is a valid document, not an error.
+        result = self.run_probe(self.tree())
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(result.stdout.startswith(b"{\"domains\":{"))
+
+    def test_audio_never_claims_a_mute_state(self):
+        # `#1078`: card presence cannot produce muted/unmuted.
+        tree = self.healthy()
+        body, stderr = self.probe(tree)
+        audio = self.row(json.loads(body.decode("ascii")), "audio")
+        self.assertEqual(audio["status"], "unknown")
+        self.assertIsNone(audio["detail_kind"])
+        self.assertIsNone(audio["detail_value"])
+        self.assertNotIn(audio["status"], ("muted", "unmuted"))
+        self.assertIn("canopy-status: probe audio pending=volume", stderr)
+
+    def test_a_full_battery_is_fully_charged_and_named(self):
+        tree = self.tree()
+        tree.file("sys/class/power_supply/BAT0/type", "Battery\n")
+        tree.file("sys/class/power_supply/BAT0/status", "Full\n")
+        body, stderr = self.probe(tree)
+        power = self.row(json.loads(body.decode("ascii")), "power")
+        self.assertEqual(power["status"], "full")
+        self.assertEqual(power["status_label"], "Fully charged")
+        self.assertTrue(power["observed"])
+        self.assertIn("canopy-status: probe power status=full", stderr)
+
+    def test_a_complete_table_with_no_default_route_is_disconnected(self):
+        tree = self.tree()
+        tree.file(
+            "proc/net/route",
+            "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU"
+            "\tWindow\tIRTT\n"
+            "eth0\t0002A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n")
+        body, _ = self.probe(tree)
+        network = self.row(json.loads(body.decode("ascii")), "network")
+        self.assertEqual(network["status"], "disconnected")
+        self.assertTrue(network["observed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -58,8 +58,13 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin: 2a74c6e7c27b6dbf13d068a02ef30bdbf2e5db63d630f9f248cb84f62707713e
         "1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876",
     "SettingsPanel.qml":
-        # Same non-visual overlay-order change; rendered half identical.
-        "24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127",
+        # #986's four read-only host-status rows re-landed over the keyboard
+        # work (#1024): the disabled row badge now reads the row's own word
+        # ("Read-only" for a real host state, "Unavailable" otherwise) and the
+        # status sentence is the observation alone. Text only; no colour,
+        # geometry, font, elision or component order changed.
+        # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
+        "8f058f958f40e47d570c485e03bee64ff468bc60b2f42ffb4cf97c522a22ac3b",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

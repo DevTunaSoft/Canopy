@@ -27,8 +27,12 @@ OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 # exact base tip 7535c0e9bc030d8fdf500967e56e385530bede96. All geometry,
 # colours, fonts, object names, labels and component order live in this half.
 RENDERED_VISUAL_SHA256 = {
+    # Refreshed for #986's read-only host-status rows over the keyboard work
+    # (#1024): the row badge is bound to rowBadgeText() instead of the word
+    # "Unavailable". Same delegate, same order, same geometry and colours.
+    # Old pin: 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
     "SettingsPanel.qml":
-        "213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b",
+        "79e6bb903d1cf5aca88d286817bb72710f51be81da75bc09c39b637090b299e2",
     "QuickControlsOverlay.qml":
         "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
 }

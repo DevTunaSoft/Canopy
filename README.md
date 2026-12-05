@@ -80,6 +80,7 @@ a green verdict, never a merge argument.
 ```sh
 python tools/check_foundation.py
 python tools/check_foundation.py --shape-only   # fast shape check, not a verdict
+python tools/run_tests.py                       # the suite alone, sharded
 python tools/protected_asset_guard.py verify --root .
 python tools/protected_asset_guard.py selftest
 tools/ci/run_qt_tests.sh --require-toolchain
@@ -89,6 +90,14 @@ cargo test
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 ```
+
+`python tools/run_tests.py` runs the complete Python suite — the same
+discovery, modules and test ids as `python -m unittest discover -s tests`,
+which stays the reference implementation — in parallel shards with a single
+verdict. It fails closed on a shard that dies or times out. Use
+`--jobs 1` for a serial rerun and see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the shard rules and the
+modules that must stay serial.
 
 CI contexts: `foundation.yml` (contract, FOSS evidence, asset pins, full
 unittest suite), `classic-qt.yml` (CMake build, compiled Qt tests, screenshots),

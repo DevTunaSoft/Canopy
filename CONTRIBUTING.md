@@ -74,13 +74,25 @@ merge. A green guard only proves the bytes are pinned; it is not approval of a
 replacement. Never add, replace, recompress, symlink or regenerate art, and the
 owner-icons manifest is a preview opt-in, not approval of the default UI.
 
-## Run one gate at a time while you iterate
+## Run the full verdict, the suite, or one gate
 
-These are partial runs for a tight loop. None of them is the foundation
-verdict, and none may be quoted as green CI. The full verdict is
-`python tools/check_foundation.py`, which runs the shape checks and then the
-same `python -m unittest discover -s tests -v` suite the `foundation` job
-runs, from the repository root.
+`python tools/check_foundation.py` is the whole `foundation` verdict: the shape
+checks, the CI evidence steps and the full unittest suite, run through
+`tools/run_tests.py`'s shards. It prints `PASS` only when every step passed.
+
+The suite on its own:
+
+```bash
+python tools/run_tests.py
+```
+
+This executes every test that `python -m unittest discover -s tests` executes,
+sharded over `os.cpu_count()` worker processes on module boundaries, and prints
+one verdict with the failing test ids. A shard that dies, times out or writes
+no result is a failure. `--jobs 1` is the serial reference run; see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the serial-phase rules.
+
+## Run the gates without the full suite
 
 ```bash
 python tools/check_foundation.py --shape-only

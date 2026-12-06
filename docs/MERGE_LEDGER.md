@@ -258,3 +258,32 @@ mirrored by `prototype/classic/Main.qml:26`), the startup test
 `:94,96`) rather than in `Component.onCompleted` inside `engine.load`. The
 459 → 224 ms pair is #1162's own measurement from the harness it introduces, so
 this ledger does not restate it as an independent fact.
+
+## The Windows gate, 2026-12-06 (after #1174)
+
+**#1170's test was red on the machine that wrote it.** On trunk `27e37277`,
+`python -m unittest tests.test_worktree_reclaim -v` reported `Ran 30 tests` and
+`FAILED (failures=2, errors=16)`: the 16 errors were
+`KeyError: 'C:\\Users\\...'` and the two failures were `assertIn` misses of the
+same paths. `git worktree list --porcelain` prints `C:/Users/...`, while the
+test keyed its dict on `str(Path(...))`, which renders `C:\Users\...`; on Linux
+both spellings are the same string, so CI was green exactly where the fault is
+invisible. The test now folds both sides (`os.path.normcase` plus forward
+slashes) and pins the two spellings to one key. `tools/qa/worktree_reclaim.py`
+was already correct — its `norm()` normalises every path it compares and its
+nesting test appends the separator — so nothing in the tool changed for this.
+
+**#1170's "reclaimed 852" is a removal count, not a registry delta.** Measured
+2026-12-06T15:53Z on the primary worktree: `git worktree list | wc -l` → 615
+and `git worktree list --porcelain | grep -c '^worktree '` → 615 (614 before
+the worktree this correction was written in). The pass planned 1448, removed
+852, kept 596 and left 598 registered; 16 registrations have arrived since, so
+the registry change from the owner's pre-tool 1443 is **−829**, not −852.
+`docs/evidence/worktree-registry-20261206.md` §1 now states this beside both
+commands, and its apply excerpt no longer quotes the closing line as
+`(+850 during this run)`, which read as 850 arrivals.
+
+**The reclaim dry run now states what it leaves alone.** Its summary adds
+`kept-dirty`, `kept-locked`, `kept-local-branch`, `kept-busy`, `kept-unmerged`,
+`kept-nested`, `kept-primary`, `kept-unreadable` and `reclaimable` counts; a
+report that names only its deletions is silent about the trees it protects.

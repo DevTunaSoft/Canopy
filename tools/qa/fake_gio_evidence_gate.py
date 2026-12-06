@@ -24,8 +24,19 @@ class FakeGioEvidenceError(ValueError):
 
 
 SOURCE_SHA256 = {
+    # Merged bytes at the #1110 fold: this branch adds the Thunderbird snap id
+    # (thunderbird_thunderbird.desktop) to the Mail allowlist, and trunk added
+    # org.kde.elisa.desktop to the Music allowlist (#1163) on top of the
+    # Gwenview/Photos and one-refusal-sentence changes.  Neither side's digest
+    # describes the merged SystemAppLauncher.cpp, and the branch's own digest
+    # also predates the Mail snap id being de-duplicated against trunk's copy of
+    # the same id.  Recomputed from the merged bytes with
+    # `sha256sum prototype/classic/SystemAppLauncher.cpp`; the value is
+    # re-checked at TIP by fake_gio_launch_fixture/run_fixture.sh, which exports
+    # `git show $TIP:prototype/classic/SystemAppLauncher.cpp` and runs
+    # `sha256sum -c expected-source-sha256.txt` on the exported bytes.
     "SystemAppLauncher.cpp": (
-        "8bf9477dcf9f15b5e72ea1ec43d8257a7b85947e22b2bac1e671d1a810e0e3fc"
+        "34bf2238b7e0fd97280a0bd9618f096617c499d40550c2e8d69f2a31eefe873d"
     ),
     "SystemAppLauncher.h": (
         "a2498626f286bcd5c08b334e887d4eaca7cdfe90c62cedec8dc793f653a150d0"

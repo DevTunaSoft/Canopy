@@ -300,7 +300,11 @@ MERGED_SHA256 = {
         # Old pin: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
         # Old pin (HEAD): c15716b88beab11bc2f0bcfac00deb926fb27bf46fc0d7db93eaaf48b960503f
         # Old pin (origin/integration/canopy-plasma6-20261127): d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
-        "e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2",
+        # Old pin (window-token fix): e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+        # The window-token fix adds derived WM_CLASS/executable tokens and an
+        # Elisa window to the compiled observer fixture; the settings-target
+        # one-path input from trunk 0f1827ca is already in these bytes.
+        "724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

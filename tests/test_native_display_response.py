@@ -54,6 +54,10 @@ MERGED_SHA256 = {
     # app bridge answers through one refusal sentence composed from the
     # launcher's own Refusal enum).  Both changes are in the merged main.cpp, so
     # the digest below is the merged bytes, not either side's.
+    # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
+    # 3c6317e5 into #1154: the reader's schema gate and trunk's Mail/Photos
+    # refusals both live in main.cpp, so the pin is the sha256 of the merged
+    # bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -126,7 +130,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7",
+        "458390d55f228480afa1064848004a21f07c7578c38f24d9ca1d9360ec8a6ae1",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -48,10 +48,24 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1110: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
+    # changes -- #1080's overlayStackEvent declaration and open/close emits,
+    # and #1067's topmostOverlay() reading stack.owner with the carrier's
+    # write-only priority field deleted. No colour, geometry, font, elision,
+    # asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: A11Y dock/panel audit:
+    # NotificationCenter gains a tab stop and focus ring for Dismiss all,
+    # LauncherOverlay only a comment; no other rendered input changed
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1110: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -60,11 +74,16 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
+    # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
+    # write meta[overlayId] = { open: true }; no colour, geometry, font,
+    # elision, asset or visible string changed
+        # Old pin (HEAD): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
+        "fe1313a9fc556fd91f38c5b7be89710ab14407db63eaf361f4daf563faf906b3",
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -137,6 +156,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # tab stops and each carries an outline ring bound to activeFocus, drawn
     # with the shared focusTheme.accent token (transparent fill, border.width
     # 2, margins -2). The merge also adds the opener/shell handback steps.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1110: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # No existing geometry, colour, font, elision or delegate input changed;
     # the three visible row labels gained Accessible.ignored only (stripped
     # from this projection), and LayoutFreezeTests still pins every layout
@@ -150,7 +172,6 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
-    "NotificationCenter.qml":
         # Old pin (pre-ADR-0007): a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
         # Refreshed for a non-visual deletion (ADR-0007): the never emitted
         # notificationSelected declaration is removed. The row delegate, empty
@@ -160,7 +181,34 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # the ADR-0007 deletion and #1144's keyboard contract together, so
         # neither side's digest describes these bytes; the refresh commit that
         # follows this merge records the old and the new value.
-        "6d2032c2c61220736a0e607ea1b598c3a444f88ca10ece9bbad800e7431514e5",
+    # The notification centre also carries #1080's overlay event signal, which
+    # #1144 landed here as the same declaration, so there is one shape, not
+    # two. No existing geometry, colour, font, elision or delegate input
+    # changed; the three visible row labels gained Accessible.ignored only
+    # (stripped from this projection), and LayoutFreezeTests still pins every
+    # layout literal. The projection covers the new rings, so their bytes are
+    # pinned.
+    # Old pins: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+    # (before the keyboard contract), c66dcef76493060206fc64b14e451dd646a95f8f32e40a867b462d06a8b1f9e4
+    # (#1080's signal alone, before the keyboard contract and the handback)
+    # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080:
+    # topmostOverlay() reads stack.owner and the carriers write
+    # meta[overlayId] = { open: true }; no colour, geometry, font, elision,
+    # asset or visible string changed
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1161: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Dead-signal removal: notificationSelected() was declared, never
+    # emitted and never handled, so its declaration is gone. Nothing a
+    # reader sees moved; the projection moved because one dead line left.
+    # Old pin: d86c7598ebfbb8ca98b54c7bd6adb4df2f760db9e5d6a4897c317531207099dd
+    # Pin refreshed by tools/qa/pin_refresh.py: A11Y dock/panel audit:
+    # NotificationCenter gains a tab stop and focus ring for Dismiss all,
+    # LauncherOverlay only a comment; no other rendered input changed
+        # Old pin (HEAD): 6d2032c2c61220736a0e607ea1b598c3a444f88ca10ece9bbad800e7431514e5
+        # Old pin (origin/integration/canopy-plasma6-20261127): 06476cd09d0d53fb3f275a1bb7d9f3e1e1e3d98ebe2acb88c60170bdb3a7ebc6
+    "NotificationCenter.qml":
+        "1627ec2f3895b3b7a5db77b07bfecfc70e40e8edd413f5c848808dda9fa8ae64",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

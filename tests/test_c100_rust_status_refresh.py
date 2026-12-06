@@ -20,8 +20,28 @@ measured process launches rather than counted mocks. The path reader is only
 ever pointed at a temporary fixture tree; no test reads ``/proc``, ``/sys``, the
 real environment or the VM, and none claims a live host reading.
 
+This module never launches ``rust/canopy-status/target/debug/canopy-status.exe``:
+every refresh is handed a generated stub, which is what makes a fork count a
+counted process rather than a mocked one.  Its precondition is therefore the
+*stub harness* -- an interpreter that can run the generated batch/shell file --
+not the crate binary, and the difference matters when it is missing:
+
+* **no interpreter** -- this host genuinely cannot launch the stub (no
+  ``%COMSPEC%``, no ``/bin/sh``).  That is a host fact, so the launching classes
+  skip and the reason names the interpreter that was looked for;
+* **interpreter present, artifact missing or broken** -- the stub could not be
+  written, or was moved aside, or the interpreter refuses to run it.  That is a
+  defect, so ``StubHarnessProvenanceTests`` FAILS and names the artifact.
+
+A silent skip is not representable: the only skip kind is the absent
+interpreter, and the provenance test stays unskipped so the defect state cannot
+hide behind it.  ``tools/ci/status_probe.py`` already draws this line for the
+real binary (``no-cargo`` skips, ``absent``/``stale`` are defects); the gate
+below reuses its gate-host knobs rather than inventing a second convention.
+
 Run: python -m unittest tests.test_c100_rust_status_refresh -v
 """
+import atexit
 import json
 import os
 from pathlib import Path
@@ -30,10 +50,12 @@ import subprocess
 import tempfile
 import time
 import unittest
+from typing import NamedTuple
 from unittest import mock
 
 from canopy_features.quick_controls import host_status_provider as provider
 from canopy_features.quick_controls import rust_status_adapter as adapter
+from tools.ci import status_probe
 
 BIN_NAME = "canopy-status.bat" if os.name == "nt" else "canopy-status"
 ROUTE_HEADER = ("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask"
@@ -69,6 +91,165 @@ if [ "$1" = "--version" ]; then cat "$CANOPY_STUB_CONTRACT"; exit 0; fi
 if [ "$CANOPY_STUB_MODE" = "fail" ]; then exit 3; fi
 cat "$CANOPY_STUB_DOCUMENT"
 """
+
+# The interpreter that runs the stub, and the path of the artifact it runs.
+STUB_ENV_SHELL = "CANOPY_STUB_SHELL"
+STUB_ENV_BIN = "CANOPY_STUB_BIN"
+
+# Exactly one skip kind, as in ``tools/ci/status_probe.py``: a toolchain this
+# host does not have.  Every other not-ready kind is a defect with a named fix.
+STUB_READY = "ready"
+STUB_NO_INTERPRETER = "no-interpreter"
+STUB_MISSING = "stub-missing"
+STUB_BROKEN = "stub-broken"
+
+STUB_SKIP_REASONS = (STUB_NO_INTERPRETER,)
+STUB_DEFECT_REASONS = (STUB_MISSING, STUB_BROKEN)
+
+PROBE_TOKEN = "canopy-stub-probe"
+PROBE_NT = ("@echo off\r\n"
+            + 'if "%1"=="--version" (echo ' + PROBE_TOKEN + " & exit /b 0)\r\n"
+            + "exit /b 9\r\n")
+PROBE_POSIX = ('#!/bin/sh\nif [ "$1" = "--version" ]; then echo '
+               + PROBE_TOKEN + "; exit 0; fi\nexit 9\n")
+
+
+def _native_path(path):
+    """A path ``cmd.exe`` builtins can open, not the ``C:/...`` Python prints.
+
+    This interpreter reports ``os.name == "nt"`` but ``os.sep == "/"`` (MSYS2
+    build), so ``str(Path)`` yields ``C:/Users/...``.  A batch file launches from
+    that spelling, but its builtins -- ``type``, ``>>`` -- reject it with "The
+    system cannot find the file specified.", which makes ``--version`` exit 0
+    with empty stdout.  Every path the stub reads through ``%VAR%`` therefore
+    goes through here.  On a stock CPython Windows build the separator is already
+    a backslash, so this is the identity.
+    """
+    text = str(path)
+    return text.replace("/", "\\") if os.name == "nt" else text
+
+
+class StubHarness(NamedTuple):
+    """What the contract is about to launch, and whether that is evidence."""
+
+    kind: str
+    interpreter: str
+    path: Path
+    reason: str
+    detail: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """True only when a stub was actually launched and answered."""
+        return self.kind == STUB_READY
+
+    @property
+    def is_skip(self) -> bool:
+        return self.kind in STUB_SKIP_REASONS
+
+
+def _stub_interpreter(environ):
+    explicit = environ.get(STUB_ENV_SHELL)
+    if explicit:
+        return explicit
+    if os.name == "nt":
+        return environ.get("COMSPEC") or ""
+    return "/bin/sh"
+
+
+def classify_stub_harness(root=None, environ=None, run=subprocess.run):
+    """Launch a two-line stub and classify why the harness is (not) usable.
+
+    The three states are the ones ``status_probe.resolve()`` draws for the real
+    binary: a host with no interpreter may skip, a present interpreter with a
+    missing or unlaunchable artifact is a defect, and only a stub that actually
+    answered ``--version`` is evidence.  Nothing is assumed from ``isfile``
+    alone: the probe stub is executed, so an interpreter that exists but cannot
+    run a batch file is reported instead of being trusted.
+    """
+    env = os.environ if environ is None else environ
+    interpreter = _stub_interpreter(env)
+    root = Path(root) if root is not None else Path(
+        tempfile.mkdtemp(prefix="canopy-stub-probe-"))
+
+    if not interpreter or not os.path.isfile(interpreter):
+        return StubHarness(
+            STUB_NO_INTERPRETER, interpreter, Path(root) / BIN_NAME,
+            "no stub interpreter: %r is not a file on this host, so a generated "
+            "%s cannot be launched and the refresh contract is skipped rather "
+            "than passed" % (interpreter or "$COMSPEC/%s" % STUB_ENV_SHELL,
+                             BIN_NAME))
+
+    explicit = env.get(STUB_ENV_BIN)
+    if explicit:
+        path = Path(explicit)
+        if not path.is_file():
+            return StubHarness(
+                STUB_MISSING, interpreter, path,
+                "%s=%s names a file that does not exist: the stub executable the "
+                "refresh contract launches is missing, which is a defect to "
+                "report, not a reason to skip" % (STUB_ENV_BIN, explicit))
+    else:
+        path = Path(root) / BIN_NAME
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            body = PROBE_NT if os.name == "nt" else PROBE_POSIX
+            path.write_text(body, encoding="utf-8", newline="")
+            if os.name != "nt":
+                path.chmod(0o755)
+        except OSError as exc:
+            return StubHarness(
+                STUB_MISSING, interpreter, path,
+                "the stub executable %s could not be written: %s -- a missing "
+                "artifact is a defect, not a reason to skip" % (path, exc))
+
+    try:
+        completed = run([str(path), "--version"], stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return StubHarness(
+            STUB_BROKEN, interpreter, path,
+            "the stub executable %s could not be launched through %s: %s"
+            % (path, interpreter, exc))
+
+    stdout = (completed.stdout or b"").decode("utf-8", "replace")
+    if completed.returncode != 0 or stdout.strip() != PROBE_TOKEN:
+        return StubHarness(
+            STUB_BROKEN, interpreter, path,
+            "the stub interpreter %s could not run %s: exit %d, stdout %r, "
+            "stderr %r" % (interpreter, path, completed.returncode, stdout,
+                           (completed.stderr or b"").decode("utf-8", "replace")))
+    return StubHarness(
+        STUB_READY, interpreter, path,
+        "stub harness: %s runs %s" % (interpreter, path))
+
+
+def harness_problems(probe, environ=None):
+    """Reasons this harness state is a defect; empty is a runnable or honest state.
+
+    A host with no interpreter is honest only when we are not the gate; the same
+    ``GITHUB_ACTIONS``/``CANOPY_REQUIRE_STATUS_PROBE`` knobs that turn a missing
+    cargo into a defect do it here, so one convention governs both probes.
+    """
+    env = os.environ if environ is None else environ
+    if probe.is_skip:
+        required = str(env.get(status_probe.CI_ENV, "")).strip().lower() in (
+            "true", "1") or str(env.get(status_probe.ENV_REQUIRE, "")).strip() == "1"
+        if required:
+            return ["this is a gate host, so a missing stub interpreter is a "
+                    "defect and not a host fact: %s" % probe.reason]
+        return []
+    if probe.ok:
+        return []
+    return [probe.reason]
+
+
+# One temp root this module owns, removed on exit.  Never derived from
+# ``PROBE.path``: with ``CANOPY_STUB_BIN`` set that would name a directory the
+# operator owns, and cleaning it up would delete their files.
+_PROBE_ROOT = tempfile.mkdtemp(prefix="canopy-stub-probe-")
+atexit.register(shutil.rmtree, _PROBE_ROOT, True)
+PROBE = classify_stub_harness(root=_PROBE_ROOT)
 
 
 def _contract(schema=adapter.SCHEMA, version="0.1.0"):
@@ -241,6 +422,16 @@ class _Tree:
 SESSION = {"XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "X-Cinnamon",
            "XDG_SEAT": "seat0"}
 
+# Killing a hung child is not part of the wait the adapter budgets for.  On this
+# host TerminateProcess plus reaping measured 1.0-1.5 s under load: 5 of 30
+# sequential runs of TimeoutTests overshot a 1.0 s upper bound while the
+# configured timeout was 0.2-0.3 s.  The upper bounds below are therefore
+# "configured timeout + this allowance", and they stay far below the stub's own
+# 30 s schedule -- which is what an upper bound has to distinguish.  "No guessed
+# constant" is proved deterministically instead, by
+# ``test_the_configured_budget_is_what_the_document_read_is_given``.
+KILL_ALLOWANCE = 4.0
+
 
 class _RefreshCase(unittest.TestCase):
     def setUp(self):
@@ -265,6 +456,7 @@ class _RefreshCase(unittest.TestCase):
         return str(self.root / "nowhere" / BIN_NAME)
 
 
+@unittest.skipUnless(PROBE.ok, PROBE.reason)
 class SuccessTests(_RefreshCase):
     def test_a_resolved_binary_serves_the_refresh(self):
         with self.stub.configure(_document()):
@@ -375,6 +567,7 @@ class AbsentTests(_RefreshCase):
         self.assertEqual(result.source, adapter.PATH_SOURCE)
 
 
+@unittest.skipUnless(PROBE.ok, PROBE.reason)
 class BackoffTests(_RefreshCase):
     def test_a_wrong_schema_binary_is_refused_by_name(self):
         with self.stub.configure(_document(),
@@ -455,6 +648,7 @@ class BackoffTests(_RefreshCase):
         self.assertEqual(calls, ["--json"])
 
 
+@unittest.skipUnless(PROBE.ok, PROBE.reason)
 class TimeoutTests(_RefreshCase):
     def setUp(self):
         super().setUp()
@@ -474,7 +668,7 @@ class TimeoutTests(_RefreshCase):
         # own (30 s) schedule. The upper bound leaves room for killing the
         # process, which is not part of the wait.
         self.assertGreaterEqual(elapsed, 0.25)
-        self.assertLess(elapsed, 1.2)
+        self.assertLess(elapsed, 0.3 + KILL_ALLOWANCE)
 
     def test_the_timeout_budget_is_the_one_that_was_measured(self):
         short = _HangStub(self.root / "short")
@@ -490,12 +684,31 @@ class TimeoutTests(_RefreshCase):
                             paths=self.paths)
             long_elapsed = time.monotonic() - started
         # The module's default budget is 3 s. A guessed constant would fail the
-        # short bound; the long run proves the configured value is waited out.
+        # short bound; the long run proves the configured value is waited out,
+        # and the deterministic test below proves no constant is substituted.
+        # The upper bounds add only the measured kill allowance, so comparing
+        # the two raw totals here would compare two reaper latencies rather
+        # than two budgets.
         self.assertGreaterEqual(short_elapsed, 0.15)
-        self.assertLess(short_elapsed, 1.0)
+        self.assertLess(short_elapsed, 0.2 + KILL_ALLOWANCE)
         self.assertGreaterEqual(long_elapsed, 0.95)
-        self.assertLess(long_elapsed, 2.5)
-        self.assertLess(short_elapsed, long_elapsed)
+        self.assertLess(long_elapsed, 1.0 + KILL_ALLOWANCE)
+
+    def test_the_configured_budget_is_what_the_document_read_is_given(self):
+        # Deterministic twin of the wall-clock test above: the configured
+        # budget reaches the launch unchanged, so a guessed default cannot pass.
+        # 1.25 is chosen to be neither the module default (3 s) nor shorter than
+        # the real ``--version`` launch this stub has to answer first.
+        budgets = []
+
+        def runner(argv, timeout):
+            budgets.append((argv[-1], timeout))
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        with self.stub.configure(_document()):
+            adapter.refresh(str(self.stub.path), timeout=1.25, environ=SESSION,
+                            paths=self.paths, runner=runner)
+        self.assertEqual(budgets, [("--json", 1.25)])
 
     def test_a_timeout_does_not_stall_the_next_refreshes(self):
         with self.hang.configure():
@@ -521,6 +734,7 @@ class TimeoutTests(_RefreshCase):
         self.assertEqual(result.source, adapter.PATH_SOURCE)
 
 
+@unittest.skipUnless(PROBE.ok, PROBE.reason)
 class ForkBudgetTests(_RefreshCase):
     def test_twenty_refreshes_fork_twenty_documents_plus_one_probe(self):
         with self.stub.configure(_document()):
@@ -554,6 +768,7 @@ class ForkBudgetTests(_RefreshCase):
         self.assertEqual(len(documents), 1)
 
 
+@unittest.skipUnless(PROBE.ok, PROBE.reason)
 class DisagreementTests(_RefreshCase):
     def test_the_sources_disagree_and_each_result_names_its_source(self):
         with self.stub.configure(_document(connected=True, interface="wlan0")):
@@ -601,6 +816,100 @@ class DisagreementTests(_RefreshCase):
                          {"host-status"})
         self.assertTrue(all(result.view(d)["observed"]
                             for d in adapter.DOMAINS))
+
+
+class StubHarnessProvenanceTests(unittest.TestCase):
+    """The gate itself: evidence, an honest skip, or a named defect.
+
+    This class is never skipped.  On a host with no interpreter it passes and
+    the launching classes skip with the same sentence; where an interpreter
+    exists but the artifact does not, this test FAILS and names the artifact, so
+    "the binary is missing" can never be reported as "this host cannot do it".
+    """
+
+    def test_the_stub_harness_is_evidence_not_an_absentee(self):
+        problems = harness_problems(PROBE)
+        self.assertEqual(
+            problems, [],
+            "the refresh contract did not run (%s): %s" % (PROBE.kind,
+                                                           PROBE.reason))
+
+
+class StubHarnessVerdictTests(unittest.TestCase):
+    """The pure classification, so the policy is falsifiable on any host.
+
+    Every case pins its own interpreter file, so the ambient ``COMSPEC`` or
+    ``CANOPY_STUB_SHELL`` cannot turn an "artifact is missing" case into "this
+    host has no interpreter" and accidentally excuse it.
+    """
+
+    def setUp(self):
+        handle = tempfile.TemporaryDirectory(prefix="canopy-stub-verdict-")
+        self.addCleanup(handle.cleanup)
+        self.root = Path(handle.name)
+        # Exists, never executed: the cases that reach a launch inject ``run``.
+        self.interpreter = self.root / ("cmd.exe" if os.name == "nt" else "sh")
+        self.interpreter.write_bytes(b"")
+
+    def _env(self, **extra):
+        env = {STUB_ENV_SHELL: str(self.interpreter)}
+        env.update(extra)
+        return env
+
+    def _probe(self, environ=None, run=subprocess.run):
+        return classify_stub_harness(self.root, environ=environ, run=run)
+
+    def test_no_interpreter_is_the_only_honest_skip(self):
+        # An interpreter that is not a file is a host fact: skip.
+        absent = self._probe(
+            {STUB_ENV_SHELL: str(self.root / "nowhere" / "sh")})
+        self.assertEqual(absent.kind, STUB_NO_INTERPRETER)
+        self.assertTrue(absent.is_skip)
+        self.assertFalse(absent.ok)
+        self.assertEqual(harness_problems(absent, {}), [])
+        self.assertIn("no stub interpreter", absent.reason)
+
+    def test_a_missing_artifact_with_an_interpreter_is_a_defect(self):
+        # The interpreter is right there; only the executable is gone.
+        missing = self.root / "moved-aside" / BIN_NAME
+        probe = self._probe(self._env(**{STUB_ENV_BIN: str(missing)}))
+        self.assertEqual(probe.kind, STUB_MISSING)
+        self.assertFalse(probe.is_skip)
+        self.assertFalse(probe.ok)
+        problems = harness_problems(probe, {})
+        self.assertEqual(len(problems), 1)
+        self.assertIn(str(missing), problems[0])
+        self.assertNotIn("skipped", problems[0])
+
+    def test_a_broken_interpreter_is_a_defect_not_a_skip(self):
+        class Refuses:
+            returncode = 9
+            stdout = b""
+            stderr = b"refused"
+
+        probe = self._probe(self._env(),
+                            run=lambda argv, **kwargs: Refuses())
+        self.assertEqual(probe.kind, STUB_BROKEN)
+        self.assertFalse(probe.is_skip)
+        self.assertIn("refused", probe.reason)
+        self.assertEqual(len(harness_problems(probe, {})), 1)
+
+    def test_a_gate_host_without_an_interpreter_is_a_defect(self):
+        absent = self._probe(
+            {STUB_ENV_SHELL: str(self.root / "nowhere" / "sh")})
+        for environ in ({"GITHUB_ACTIONS": "true"},
+                        {status_probe.ENV_REQUIRE: "1"}):
+            with self.subTest(environ=environ):
+                problems = harness_problems(absent, environ)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("gate host", problems[0])
+
+    def test_a_ready_probe_launches_the_artifact(self):
+        if not PROBE.ok:  # pragma: no cover - absent toolchain
+            self.skipTest(PROBE.reason)
+        self.assertEqual(PROBE.kind, STUB_READY)
+        self.assertTrue(PROBE.path.is_file())
+        self.assertEqual(harness_problems(PROBE, {}), [])
 
 
 if __name__ == "__main__":

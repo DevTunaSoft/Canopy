@@ -122,11 +122,17 @@ class ClassicErrorFeedbackConsistencyTests(unittest.TestCase):
         # The host text is read-only here: compiled self-tests assert those
         # exact substrings. The QML boundary is what makes them actionable.
         for marker in ("Files could not be launched",
-                       "Browser could not be launched",
-                       "Mail could not be launched",
                        " could not be launched"):
             with self.subTest(dock=marker):
                 self.assertIn(marker, HOST)
+        # Browser and Mail no longer carry a hardcoded sentence. They answer
+        # through the one composer, which prefixes the label it was handed, so
+        # losing that call would leave the tile silent: pinned here.
+        for declaration in ("class BrowserDockLaunchBridge final : public QObject",
+                            "class MailDockLaunchBridge final : public QObject"):
+            with self.subTest(composed=declaration):
+                self.assertIn("launchRefusalSentence(m_launcher, name)",
+                              class_body(HOST, declaration))
         # One refusal surface for the dock: every dock adapter hands its text to
         # the dock card, and no dock refusal writes the launcher footer. The
         # single remaining selectionMessage write is the launcher's own.

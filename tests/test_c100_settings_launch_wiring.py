@@ -51,8 +51,10 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
+    from tests.qml_source_support import function_block
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
+    from qml_source_support import function_block
 
 from canopy_features.quick_controls import launcher_capability as capability
 from canopy_features.system import app_launcher
@@ -100,19 +102,6 @@ def rendered_visual_half(source: str) -> str:
             return "\n".join(lines[index:])
     raise AssertionError("no rendered visual boundary")
 
-
-def function_block(source: str, name: str) -> str:
-    lines = normalized(source).split("\n")
-    starts = [i for i, line in enumerate(lines)
-              if line.strip().startswith("function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    depth = 0
-    for index in range(starts[0], len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > starts[0]:
-            return "\n".join(lines[starts[0]:index + 1])
-    raise AssertionError("unbalanced function " + name)
 
 
 def panel_functions() -> str:

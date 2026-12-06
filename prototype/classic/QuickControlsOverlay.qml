@@ -288,7 +288,9 @@ FocusScope {
         if (!candidate || typeof candidate.probeOutcome !== "function")
             return ""
         var token = candidate.probeOutcome()
-        return typeof token === "string" && /^probe-[a-z]{2,12}$/.test(token)
+        // `schema` refusals extend the vocabulary with one hyphenated segment
+        // (`probe-schema-absent`), so the shape is "one or two lowercase words".
+        return typeof token === "string" && /^probe-[a-z]+(?:-[a-z]+)?$/.test(token)
                 ? token : ""
     }
 
@@ -313,6 +315,14 @@ FocusScope {
             return "canopy-status sent text that is not its document — these rows come from the built-in reader"
         case "probe-contract":
             return "canopy-status sent a document outside the status contract — these rows come from the built-in reader"
+        // A version refusal names the version, not the contract: which side is
+        // behind is the one thing the operator can act on.
+        case "probe-schema-absent":
+            return "canopy-status sent no status schema version — these rows come from the built-in reader"
+        case "probe-schema-older":
+            return "canopy-status speaks an older status schema than this panel reads — these rows come from the built-in reader"
+        case "probe-schema-newer":
+            return "canopy-status speaks a newer status schema than this panel reads — these rows come from the built-in reader"
         default:
             return ""
         }

@@ -112,7 +112,6 @@ FocusScope {
     // Host rows handed to the model on the last read. This is not a render
     // decision: it exists only to tell the two empty states apart.
     property int deliveredCount: 0
-    property string panelStatus: "unavailable"
     property string panelStatusLine: ""
 
     // The badge count the centre displays is the model's rendered count, never
@@ -320,7 +319,6 @@ FocusScope {
     function clearPanel() {
         panelRows = []
         deliveredCount = 0
-        panelStatus = "unavailable"
         panelStatusLine = ""
         return false
     }
@@ -388,7 +386,6 @@ FocusScope {
         // The model's rows are bound as-is; the model's count is the count.
         panelRows = view.rows
         deliveredCount = accepted.length
-        panelStatus = typeof view.status === "string" ? view.status : ""
         panelStatusLine = typeof view.status_line === "string"
                          ? view.status_line : ""
         reason = "ok"

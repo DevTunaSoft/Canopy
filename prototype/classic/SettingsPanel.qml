@@ -48,7 +48,6 @@ FocusScope {
     // docs/decisions/ADR-0007-unhandled-intents.md#preference_change.
     // Do not add a handler here without that decision.
     signal preferenceChanged(string key, string value)
-    signal preferenceSaveFailed(string key, string value)
 
     // ND-041 state binding only. The compiled shell registers the same
     // read-only preference bridge as `canopySettingsPreferences` and injects it
@@ -428,7 +427,6 @@ FocusScope {
         }
         selectionMessage = titleFor(key) + " — "
                 + failureReason(preferencesController())
-        preferenceSaveFailed(key, value)
         return false
     }
 

@@ -2031,16 +2031,19 @@ struct AppToken {
 // are listed: an app outside that set can never become a focus target.
 static const AppToken kExecutableTokens[] = {
     {"firefox", "Browser"}, {"firefox-esr", "Browser"},
-    {"firefox-bin", "Browser"}, {"chromium", "Browser"},
-    {"chromium-browser", "Browser"}, {"google-chrome", "Browser"},
+    {"firefox-bin", "Browser"}, {"firefox_firefox", "Browser"},
+    {"chromium", "Browser"}, {"chromium-browser", "Browser"},
+    {"chromium_chromium", "Browser"}, {"google-chrome", "Browser"},
     {"google-chrome-stable", "Browser"}, {"epiphany", "Browser"},
     {"epiphany-browser", "Browser"},
     {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
-    {"evolution", "Mail"},
+    {"thunderbird_thunderbird", "Mail"}, {"evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
     {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
-    {"rhythmbox", "Music"}, {"lollypop", "Music"},
+    {"gwenview", "Photos"},
+    {"rhythmbox", "Music"}, {"rhythmbox3", "Music"}, {"lollypop", "Music"},
+    {"elisa", "Music"},
     {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
     {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
     {"cinnamon-settings", "Settings"},
@@ -2051,19 +2054,28 @@ static const AppToken kExecutableTokens[] = {
 // Mirrors APP_CLASSES in the same module.
 static const AppToken kClassTokens[] = {
     {"firefox", "Browser"}, {"navigator", "Browser"},
-    {"chromium", "Browser"}, {"google-chrome", "Browser"},
+    {"org.mozilla.firefox", "Browser"}, {"firefox_firefox", "Browser"},
+    {"chromium", "Browser"}, {"chromium_chromium", "Browser"},
+    {"google-chrome", "Browser"},
     {"epiphany", "Browser"}, {"epiphany-browser", "Browser"},
-    {"thunderbird", "Mail"}, {"evolution", "Mail"},
+    {"org.gnome.epiphany", "Browser"},
+    {"thunderbird", "Mail"}, {"thunderbird_thunderbird", "Mail"},
+    {"org.mozilla.thunderbird", "Mail"},
+    {"evolution", "Mail"}, {"org.gnome.evolution", "Mail"},
     {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
     {"org.gnome.nautilus", "Files"},
     {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
-    {"evolution", "Calendar"},
+    {"evolution", "Calendar"}, {"org.gnome.evolution", "Calendar"},
     {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
     {"org.gnome.loupe", "Photos"},
-    {"rhythmbox", "Music"}, {"lollypop", "Music"},
-    {"org.gnome.rhythmbox3", "Music"},
-    {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
-    {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    {"org.kde.gwenview", "Photos"}, {"gwenview", "Photos"},
+    {"rhythmbox", "Music"}, {"rhythmbox3", "Music"},
+    {"org.gnome.rhythmbox3", "Music"}, {"lollypop", "Music"},
+    {"org.gnome.lollypop", "Music"},
+    {"org.kde.elisa", "Music"}, {"elisa", "Music"},
+    {"gnome-terminal", "Terminal"}, {"org.gnome.terminal", "Terminal"},
+    {"mate-terminal", "Terminal"}, {"xfce4-terminal", "Terminal"},
+    {"konsole", "Terminal"}, {"org.kde.konsole", "Terminal"},
     {"cinnamon-settings", "Settings"},
     {"gnome-control-center", "Settings"},
     {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},
@@ -8297,11 +8309,22 @@ int main(int argc, char *argv[]) {
         synthetic.append(ObservedWindow{11, 7000,
                                         QStringLiteral("/usr/bin/evolution"),
                                         QStringLiteral("Evolution")});
+        // The guest's measured Elisa window: WM_CLASS instance and class are
+        // both `elisa`, and /usr/bin/elisa is the executable. It is a real,
+        // visible window that used to fold to nothing and read `not_found`.
+        const QString elisaClass = QString::fromLatin1("elisa\0elisa\0", 12);
+        const QString musicTile = QStringLiteral("Music");
+        synthetic.append(ObservedWindow{12, 8000,
+                                        QStringLiteral("/usr/bin/elisa"),
+                                        elisaClass});
 
         const WindowAttribution byPid = attributeObservedWindow(synthetic.at(0));
         const WindowAttribution byClass = attributeObservedWindow(synthetic.at(1));
         const WindowAttribution disagree = attributeObservedWindow(synthetic.at(2));
         const WindowAttribution ambiguous = attributeObservedWindow(synthetic.at(4));
+        const WindowAttribution elisaByPid = attributeObservedWindow(synthetic.at(5));
+        const WindowAttribution elisaByClass = attributeObservedWindow(
+            ObservedWindow{12, 8000, QString(), elisaClass});
         if (byPid.appId != QStringLiteral("Files")
                 || byPid.via != QStringLiteral("pid")
                 || byClass.appId != QStringLiteral("Files")
@@ -8309,7 +8332,13 @@ int main(int argc, char *argv[]) {
                 // A disagreement is a conflict with no app: the window
                 // is unattributed, never silently assigned a side.
                 || !disagree.conflict || !disagree.appId.isEmpty()
-                || !ambiguous.appId.isEmpty()) {
+                || !ambiguous.appId.isEmpty()
+                // Elisa reaches Music by either route; before the token fix
+                // both were empty and the window was unattributable.
+                || elisaByPid.appId != QStringLiteral("Music")
+                || elisaByPid.via != QStringLiteral("pid")
+                || elisaByClass.appId != QStringLiteral("Music")
+                || elisaByClass.via != QStringLiteral("class")) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: attribution rule";
             return 1;
         }
@@ -8325,12 +8354,13 @@ int main(int argc, char *argv[]) {
         };
         // Window 9 disagrees (firefox pid, Nautilus class): it earns no
         // ref and no serial, but its pid still makes Browser running.
-        if (folded.observed != 5 || folded.owners.size() != 3
-                || folded.windowRefs.size() != 2 || folded.grants.size() != 2
-                || folded.attributed != 2
+        // Window 12 is Elisa and must earn a Music ref and serial 3.
+        if (folded.observed != 6 || folded.owners.size() != 4
+                || folded.windowRefs.size() != 3 || folded.grants.size() != 3
+                || folded.attributed != 3
                 || folded.missingPid != 1 || folded.conflicts != 1
                 || serialFor(folded, 7) != 1 || serialFor(folded, 8) != 2
-                || serialFor(folded, 9) != 0) {
+                || serialFor(folded, 9) != 0 || serialFor(folded, 12) != 3) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: fold bounds"
                         << folded.observed << folded.owners.size()
                         << folded.windowRefs.size() << folded.grants.size()
@@ -8351,7 +8381,7 @@ int main(int argc, char *argv[]) {
         snapshot.insert(QStringLiteral("sequence"), 1);
         snapshot.insert(QStringLiteral("launcherEnabled"), true);
         snapshot.insert(QStringLiteral("installed"),
-                        QVariantList{QStringLiteral("Files")});
+                        QVariantList{QStringLiteral("Files"), musicTile});
         snapshot.insert(QStringLiteral("owners"), folded.owners);
         snapshot.insert(QStringLiteral("grants"), folded.grants);
         snapshot.insert(QStringLiteral("windowRefs"), folded.windowRefs);
@@ -8368,6 +8398,13 @@ int main(int argc, char *argv[]) {
                 // addresses no window: FOCUS with nothing to raise.
                 || fixtureState.resolveActivation(
                        QStringLiteral("Browser"), QStringLiteral("Canopy"))
+                       != QStringLiteral("FOCUS")
+                // The measured defect, end to end: a running Elisa makes
+                // Music addressable, its window LIVE and the click a FOCUS.
+                || fixtureState.liveWindowFor(musicTile) != 12
+                || fixtureState.resolveActivationWithReference(
+                       musicTile, QStringLiteral("Canopy"), 12,
+                       serialFor(folded, 12), musicTile)
                        != QStringLiteral("FOCUS")) {
             qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: focus not reachable";
             return 1;

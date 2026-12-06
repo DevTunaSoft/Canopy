@@ -46,9 +46,14 @@ MERGED_SHA256 = {
     # through one helper, QuickControlsOverlay.qml names the reader that
     # answered beside the trunk's row badge; no geometry, colour, font, QML
     # art or approved-art bytes change.
-    # Pin refreshed by tools/qa/pin_refresh.py: the reader's schema gate
-    # rewrote main.cpp and its refusal tokens repainted
-    # QuickControlsOverlay.qml; both digests are recomputed from disk
+    # Pin refreshed by tools/qa/pin_refresh.py: merged both sides.  This branch
+    # adds the reader's schema gate (main.cpp still parses the status document
+    # but gates it on its schema version, and its refusal tokens repaint
+    # QuickControlsOverlay.qml); trunk adds the Mail/Photos dock refusals (the
+    # launcher allowlist names the Thunderbird snap id and Gwenview, and every
+    # app bridge answers through one refusal sentence composed from the
+    # launcher's own Refusal enum).  Both changes are in the merged main.cpp, so
+    # the digest below is the merged bytes, not either side's.
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -121,7 +126,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "c9c5218bc31133723b4b7a7a353611d8bee421120236d5eeda5fa28084b8ed08",
+        "593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

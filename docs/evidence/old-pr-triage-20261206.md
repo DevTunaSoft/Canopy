@@ -317,10 +317,11 @@ conflicts on; `behind` = commits the branch does not have.
   from 300-1 824 commits ago. Every PR's diff against the tip is dominated by
   other people's newer work, which is why 60 of the 86 merge conflicts outright.
 * The dangerous class is the one that touches `main.cpp` (`#1044`, `#1070`,
-  `#1137`, `#1042`, `#938`, `#874`, `#984`, `#872`): their branch copy of a
-  9 366-line file is 4 000-5 000 lines shorter, so resolving a conflict toward
-  the branch silently deletes landed work. No one should resolve these by
-  "take theirs".
+  `#1137`, `#1042`, `#938`, `#874`, `#984`, `#872`): their branch copy of the
+  file is 2 337-3 876 lines shorter than trunk's 9 366 (`#1137` 7 029,
+  `#938` 5 870, `#874` 5 745, `#1070` 5 533, `#1042` 5 508, `#1044` 5 490), so
+  resolving a conflict toward the branch silently deletes landed work. No one
+  should resolve these by "take theirs".
 * Stacked chains are the reason so many look unlandable: `#979 -> #989/#990/#994/#1025`,
   `#986 -> #999`, `#1009 -> #1066`, `#972 -> #1007`, `#1035 -> #1054/#1070`,
   `#963 -> #972 -> #1007`. Closable only from the top down.

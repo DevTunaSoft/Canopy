@@ -40,7 +40,7 @@ does not exist, never ran, or the number was never true at the commit it names).
 | **#1178** `ada10e57` | "Final head: `936f13bcbddca5476151f6d364f2836f21d187ea`" | **false** | Head merged is `bcfce979e318` (second parent of `ada10e57`); `headRefOid` also `bcfce979`. `936f13bc` is an earlier commit ("test(classic): count the fixture's comment mention of the dispatcher") inside the branch's merged history, not its head. |
 | #1178 | One construction-time `settingsTarget` for every entry point; no opener writes it | **held** | `SettingsPanel.qml:31` initial property; `main.cpp:7863` `initial.insert("settingsTarget", …)`; `main.cpp:7478-7485` comment; `setProperty("settingsTarget"` absent from `prototype/`. `test_c100_settings_target_binding` 18/18. |
 | #1178 | `test_classic_settings_target_entrypoints`: "4 passed (2 compiled, 2 source)" | **false** | `Ran 2 tests … OK (skipped=1)`: the compiled class is a single skipped `setUpClass` item ("no configured build directory"), and only the 2 source tests execute. No compiled test passes on this host. |
-| #1178 | `test_classic_lazy_host_panels` 9 passed | **false** | `Ran 6 tests … FAILED (errors=1)`: `setUpClass` raises `measured artifact missing: … canopy-classic-spike(.exe)`. The file has 9 `def test_`, but 3 live in the compiled class and never collect here. |
+| #1178 | `test_classic_lazy_host_panels` 9 passed | **false** | `Ran 6 tests … FAILED (errors=1)`: `setUpClass` raises `measured artifact missing: … canopy-classic-spike(.exe)`. The file defines 9 test methods; its 3 compiled ones collapse into that one `setUpClass` error, and no compiled test runs. |
 | #1178 | `test_classic_host_self_test_rows` 3 passed | **false** | `Ran 0 tests … OK (skipped=1)` — class-level skip for the absent build directory. |
 | #1178 | Suite budget **95,102 / 95,884 lines**, **10,450 / 10,630 methods** | **false** | At its head `bcfce979`: **95,642 / 10,506**. `no violations` survives. |
 | #1178 | Corrected comment at `prototype/classic/main.cpp:1603-1610` | **drifted** | The replacement sentence is at `main.cpp:1615-1618` (1603-1610 is `}`/`public slots:`/`activate()`); the old sentence is gone. |
@@ -119,7 +119,7 @@ merged and immutable, so these are ledger/doc corrections, not PR edits.
 
 **Wrong:** "| `tests.test_classic_lazy_host_panels` | 9 passed |" and "| `tests.test_classic_host_self_test_rows` | 3 passed |"
 
-**Replace with:** "| `tests.test_classic_lazy_host_panels` | **6 collected, `FAILED (errors=1)` — `setUpClass`: built `canopy-classic-spike(.exe)` not found** |" and "| `tests.test_classic_host_self_test_rows` | **`Ran 0 tests … OK (skipped=1)` — class skipped, no build directory** |"
+**Replace with:** "| `tests.test_classic_lazy_host_panels` | **`Ran 6 tests … FAILED (errors=1)` — `setUpClass`: built `canopy-classic-spike(.exe)` not found; no compiled test runs** |" and "| `tests.test_classic_host_self_test_rows` | **`Ran 0 tests … OK (skipped=1)` — class skipped, no build directory** |"
 
 ### #1178 — budget counts
 

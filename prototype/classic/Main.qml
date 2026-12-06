@@ -12,7 +12,7 @@ ApplicationWindow {
     title: "Canopy Classic — Technology Spike"
     color: "#eef2f8"
 
-    Theme { id: canopyTheme }
+    Theme { id: canopyTheme; Component.onCompleted: root.startupMark("theme") }
     readonly property bool compactLayout: width < 900
     // One gutter value for every top-bar menu button. Width and height are
     // derived from the rendered label plus this gutter on both sides, so the
@@ -22,6 +22,17 @@ ApplicationWindow {
     // Trusted host flag for the explicit owner-icons preview. It is false at
     // every default startup; approved QML geometry and colours stay frozen.
     readonly property bool ownerIconsPreviewActive: typeof canopyOwnerIconsPreview !== "undefined" && canopyOwnerIconsPreview
+    // Opt-in startup attribution. The compiled host publishes
+    // canopyStartupClock only when CANOPY_STARTUP_TIMING is in the
+    // environment; every mark below is then stamped on that one monotonic
+    // clock. Absent, startupTiming is false and each mark is one boolean test,
+    // so the resting composition is byte-for-byte the one that shipped.
+    readonly property bool startupTiming: typeof canopyStartupClock !== "undefined"
+        && canopyStartupClock.enabled
+    function startupMark(name) {
+        if (startupTiming)
+            canopyStartupClock.mark(name)
+    }
     // Keep the resting desktop composition unchanged until explicitly opened.
     Shortcut {
         sequence: "Ctrl+Space"
@@ -29,7 +40,7 @@ ApplicationWindow {
     }
 
     // Original static artwork; no rotating placeholder rectangles.
-    Wallpaper { anchors.fill: parent }
+    Wallpaper { anchors.fill: parent; Component.onCompleted: root.startupMark("wallpaper") }
 
     // Default desktop image is the SHA-locked approved alpine master.
     // The host may still override it with a separately validated
@@ -49,6 +60,7 @@ ApplicationWindow {
         return "file:prototype/classic/assets/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png"
     }
     Component.onCompleted: {
+        root.startupMark("qml_root")
         let wallpaperItem = null
         for (let i = 0; i < contentItem.children.length; ++i) {
             if (contentItem.children[i].objectName === "canopyWallpaper") {
@@ -78,6 +90,7 @@ ApplicationWindow {
     // menu requests through its explicit interface. Geometry stays unchanged.
     PreviewWindow {
         id: filesPreview
+        Component.onCompleted: root.startupMark("preview")
         width: Math.min(root.width - 72, Math.max(780, root.width * 0.56))
         height: Math.min(root.height - canopyTheme.barHeight - 166, Math.max(420, root.height * 0.56))
         x: Math.max(24, (root.width - width) / 2)
@@ -87,6 +100,7 @@ ApplicationWindow {
 
     ShellMenuBar {
         id: shellMenus
+        Component.onCompleted: root.startupMark("menuBar")
         filesWindow: filesPreview
         onShowLauncherRequested: appLauncher.openLauncher()
         onAboutRequested: aboutPopup.open()
@@ -112,6 +126,7 @@ ApplicationWindow {
 
     Rectangle {
         objectName: "canopyTopBar"
+        Component.onCompleted: root.startupMark("topBar")
         anchors.top: parent.top
         width: parent.width
         height: canopyTheme.barHeight
@@ -254,6 +269,7 @@ ApplicationWindow {
 
     Dialog {
         id: aboutPopup
+        Component.onCompleted: root.startupMark("aboutDialog")
         title: "Canopy Classic Preview"
         modal: false
         anchors.centerIn: parent
@@ -307,6 +323,7 @@ ApplicationWindow {
     // itself disconnected, so every opening shows a disclosure and no rows.
     NotificationCenter {
         id: notificationCenter
+        Component.onCompleted: root.startupMark("notificationCenter")
         anchors.fill: parent
         z: 101
         controller: typeof canopyNotificationSource !== "undefined"
@@ -419,7 +436,10 @@ ApplicationWindow {
         // Above the dock surface, below the launcher (20) and the notification
         // centre (101). No input handler here, so clicks reach the tiles.
         z: 10
-        Component.onCompleted: root.refreshDockBadges()
+        Component.onCompleted: {
+            root.refreshDockBadges()
+            root.startupMark("badgeLayer")
+        }
 
         // The tile the dock already draws for an application. The dock's own
         // delegate list is the only authority for position and label: no

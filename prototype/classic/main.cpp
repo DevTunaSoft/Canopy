@@ -5247,7 +5247,8 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
 // would be the duplicate policy this change exists to remove. An operator (or a
 // test) that points `CANOPY_STATUS_BIN` at the binary the contract measured gets
 // exactly that binary in the panel; with no override the installed program is
-// the subject, and if it is absent the run is named `probe-absent`.
+// the subject, and if it cannot be started the run is named `probe-absent`
+// (absent, not executable and loader-refused are one class at this boundary).
 static QString canopyStatusProgram() {
     const QByteArray override_path = qgetenv("CANOPY_STATUS_BIN");
     if (override_path.isEmpty())

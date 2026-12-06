@@ -687,7 +687,10 @@ class ProbeDocumentTests(unittest.TestCase):
 class ProbeRunTests(unittest.TestCase):
     """The compiled classifier: each named outcome, and its precedence."""
 
-    def test_an_absent_binary_is_named(self):
+    def test_a_binary_that_never_started_is_named(self):
+        # started=False is "the child never began executing": absent, not
+        # executable, or refused by the loader. The token names that whole
+        # class at this boundary; the sentence may not narrow it to absence.
         self.assertEqual(classify(started=False), "probe-absent")
 
     def test_a_non_zero_exit_is_named(self):
@@ -893,15 +896,21 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
                 self.assertTrue(sentences[token],
                                 token + " must have a user-visible sentence")
 
-    def test_an_absent_probe_names_itself_and_not_the_host(self):
+    def test_a_probe_that_did_not_start_names_itself_and_not_the_host(self):
+        # `probe-absent` is any run whose child never began executing, so the
+        # sentence may not claim the package is not installed: a binary on
+        # PATH that is not executable, or one the loader refuses, produces the
+        # same token. "could not be started" is the fact the run holds.
         sentence = self.sentences()["probe-absent"]
         self.assertEqual(
             sentence,
-            "canopy-status is not installed — these rows come from the "
+            "canopy-status could not be started — these rows come from the "
             "built-in reader")
         self.assertIn("canopy-status", sentence)
+        self.assertNotIn("not installed", sentence)
         self.assertNotIn("host", sentence.lower(),
-                         "the absent binary is the subject, not the host")
+                         "the binary that did not start is the subject, not "
+                         "the host")
 
     def test_a_neighbouring_failure_names_what_the_child_did(self):
         sentences = self.sentences()

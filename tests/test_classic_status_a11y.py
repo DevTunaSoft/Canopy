@@ -66,6 +66,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
     # elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: the reader's schema gate
+    # rewrote main.cpp and its refusal tokens repainted
+    # QuickControlsOverlay.qml; both digests are recomputed from disk
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -77,7 +80,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # visible strings are the row badge and its status line.
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
-        "7edf8d1b447bcfdb5da19a18b86e53eb37d59a4becb6a95b8ab609eb2dd1ce26",
+        "98a608a4548ee0ca4b259307232160c1dc25c39edfd537f0c938dde1499e4c42",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).

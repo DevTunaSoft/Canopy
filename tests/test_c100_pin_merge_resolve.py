@@ -18,6 +18,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools.qa import pin_audit, pin_merge_resolve
 
@@ -270,6 +271,185 @@ class RefusalTests(Fixture):
     def test_empty_reason_is_refused(self) -> None:
         with self.assertRaises(pin_merge_resolve.ResolveError):
             pin_merge_resolve.resolve(self.tree.root, reason="   ")
+
+
+OTHER = "prototype/classic/Other.qml"
+SECOND_MODULE = "tests/test_nd041_native_settings_controls_wiring.py"
+
+SECOND_MODULE_BODY = '''"""Synthetic rendered-visual pin module: a second table, for atomicity."""
+import hashlib
+
+RENDERED_VISUAL_SHA256 = {
+%s}
+
+def rendered_visual_half(source: str) -> str:
+    return source.replace("\\r\\n", "\\n")
+'''
+
+
+def comment_block(ours_note: str = "branch note: the panel gained a label",
+                  theirs_note: str = "trunk note: the panel gained a ring",
+                  indent: str = "    ") -> str:
+    """A conflict that carries provenance comments and no value of its own."""
+
+    return (
+        "<<<<<<< HEAD\n"
+        "%s# %s\n"
+        "=======\n"
+        "%s# %s\n"
+        ">>>>>>> trunk\n" % (indent, ours_note, indent, theirs_note))
+
+
+def value_conflict(ours: str, theirs: str, indent: str = "        ") -> str:
+    return (
+        "<<<<<<< HEAD\n"
+        '%s"%s",\n'
+        "=======\n"
+        '%s"%s",\n'
+        ">>>>>>> trunk\n" % (indent, ours, indent, theirs))
+
+
+class TwoEntryTests(Fixture):
+    """The real shape: a comment block between one entry's value and the next key."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.other_body = PANEL_BODY.replace("panel status", "other status")
+        self.tree.write(OTHER, self.other_body)
+        # A clean module, so ``expected`` can execute its projection.
+        self.tree.write(MODULE, module_text(
+            '    "Panel.qml":\n        "%s",\n' % self.digest))
+        self.other_digest = self.tree.expected(self.other_body)
+
+    def module(self, middle: str, tail: str = "") -> str:
+        return module_text(
+            '    "Panel.qml":\n        "%s",\n' % self.digest + middle + tail)
+
+    def test_merges_a_comment_block_that_sits_between_two_entries(self) -> None:
+        self.tree.write(MODULE, self.module(
+            comment_block(),
+            '    "Other.qml":\n        "%s",\n' % self.other_digest))
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, reason="the two panels merged")
+
+        text = self.tree.read(MODULE)
+        self.assertEqual(pin_merge_resolve.detect_markers(text), [])
+        compile(text, MODULE, "exec")
+        self.assertIn("branch note: the panel gained a label", text)
+        self.assertIn("trunk note: the panel gained a ring", text)
+        # No value was disputed by that block, so no value may be invented.
+        self.assertEqual(result.applied, [])
+        self.assertEqual(
+            self.tree.table(),
+            {"Panel.qml": self.digest, "Other.qml": self.other_digest})
+        self.assertEqual(text.count('"Panel.qml"'), 1)
+        self.assertEqual(text.count('"Other.qml"'), 1)
+
+    def test_writes_the_digest_of_the_entry_below_a_merged_comment_block(self) -> None:
+        self.tree.write(MODULE, self.module(
+            comment_block(),
+            '    "Other.qml":\n' + value_conflict(self.ours, self.theirs)))
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, reason="the two panels merged")
+
+        self.assertEqual([entry.entry for entry in result.applied], ["Other.qml"])
+        self.assertEqual(result.applied[0].digest, self.other_digest)
+        text = self.tree.read(MODULE)
+        compile(text, MODULE, "exec")
+        self.assertEqual(pin_merge_resolve.detect_markers(text), [])
+        self.assertEqual(
+            self.tree.table(),
+            {"Panel.qml": self.digest, "Other.qml": self.other_digest})
+        self.assertIn("branch note: the panel gained a label", text)
+        self.assertIn("trunk note: the panel gained a ring", text)
+
+    def test_keeps_every_comment_line_the_merge_preserved(self) -> None:
+        ours_notes = ["branch one", "branch two", "branch three"]
+        theirs_notes = ["trunk one", "trunk two"]
+        middle = (
+            "<<<<<<< HEAD\n"
+            + "".join("    # %s\n" % note for note in ours_notes)
+            + "=======\n"
+            + "".join("    # %s\n" % note for note in theirs_notes)
+            + ">>>>>>> trunk\n")
+        self.tree.write(MODULE, self.module(
+            middle,
+            '    "Other.qml":\n' + value_conflict(self.ours, self.theirs)))
+
+        pin_merge_resolve.resolve(self.tree.root, reason="merged")
+
+        text = self.tree.read(MODULE)
+        for note in ours_notes + theirs_notes:
+            self.assertEqual(text.count("# " + note), 1,
+                             "comment %r must survive exactly once" % note)
+        compile(text, MODULE, "exec")
+
+    def test_refusal_after_a_resolvable_block_leaves_the_file_byte_identical(self) -> None:
+        # A pin conflict that could be resolved, followed by a conflict that is
+        # not a pin conflict at all: the second must refuse first, and the first
+        # must never be written.
+        body = self.module(
+            comment_block(),
+            '    "Other.qml":\n' + value_conflict(self.ours, self.theirs))
+        body = body.replace(
+            'def visual_projection(source: str) -> str:\n',
+            'def visual_projection(source: str) -> str:\n'
+            '<<<<<<< HEAD\n'
+            '    return source\n'
+            '=======\n'
+            '    return source.upper()\n'
+            '>>>>>>> trunk\n')
+        self.tree.write(MODULE, body)
+        before = (self.tree.root / MODULE).read_bytes()
+
+        with self.assertRaises(pin_merge_resolve.ResolveError) as caught:
+            pin_merge_resolve.resolve(self.tree.root, reason="merged")
+
+        self.assertIn("outside every pin table", str(caught.exception))
+        self.assertEqual((self.tree.root / MODULE).read_bytes(), before,
+                         "a refusal must leave every byte on disk untouched")
+
+
+class AtomicWriteTests(unittest.TestCase):
+    """A failure while committing one module must roll the others back."""
+
+    def setUp(self) -> None:
+        self._base = Path(tempfile.mkdtemp(prefix="pin_merge_atomic_"))
+        self.tree = Tree(self._base)
+        self.tree.write(PANEL, PANEL_BODY)
+        self.tree.write(MODULE, module_text(
+            '    "Panel.qml":\n' + value_conflict("1" * 64, "2" * 64)))
+        self.digest = "0" * 64
+        self.tree.write(SECOND_MODULE, SECOND_MODULE_BODY % (
+            '    "Panel.qml":\n' + value_conflict("3" * 64, "4" * 64)))
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self._base, ignore_errors=True)
+
+    def test_a_failure_on_the_second_module_restores_the_first(self) -> None:
+        before = {
+            module: (self.tree.root / module).read_bytes()
+            for module in (MODULE, SECOND_MODULE)
+        }
+        real = pin_merge_resolve._write_atomic
+        calls: list[Path] = []
+
+        def failing(path: Path, text: str) -> None:
+            calls.append(Path(path))
+            if len(calls) == 2:
+                raise OSError("simulated write failure")
+            real(path, text)
+
+        with mock.patch.object(pin_merge_resolve, "_write_atomic", failing):
+            with self.assertRaises(OSError):
+                pin_merge_resolve.resolve(self.tree.root, reason="merged")
+
+        for module, original in before.items():
+            self.assertEqual((self.tree.root / module).read_bytes(), original,
+                             "%s must be byte-identical after a failed write"
+                             % module)
 
 
 class RealRepositoryTests(unittest.TestCase):

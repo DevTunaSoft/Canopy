@@ -24,8 +24,21 @@ What it refuses
       protected-asset pins are owner-gated, see docs/PIN_WORKFLOW.md);
     - a conflict block that carries anything other than comments, one key line
       and one digest line per side;
-    - two conflicting blocks for the same entry, or a table that would not
-      parse after the rewrite.
+    - a block that records a value where its key already records one, or two
+      conflicting blocks for the same entry, or a table that would not parse
+      after the rewrite.
+
+A block whose sides are only provenance comments records no value, so there is
+nothing to recompute: those comments are merged in place, above the key they
+describe, and no digest is invented for the entry above them.  That distinction
+is what keeps the rewrite parseable -- a digest written after the entry above
+would be a bare string literal in the dict, not a value.
+
+Every rewrite is proved before it is written: no marker survives, the file
+parses, each written entry reads back as the digest that was written, and every
+comment line the merge preserved is still present.  If any module fails, no
+file is left changed: the files already written are restored from the text read
+before the merge.
 
 It never decides whether the change was approved.  It proves only that the
 recorded digest equals the merged bytes; a reviewer still needs the diff of the
@@ -69,6 +82,11 @@ EXIT_REFUSED = 1
 EXIT_ERROR = 2
 
 TOOL = "tools/qa/pin_merge_resolve.py"
+
+# What the tool says it did when a block carried provenance and no value.  It
+# must not claim a digest was recomputed for a block that never recorded one.
+COMMENT_ONLY_LEAD = "Pin conflict comments merged by "
+PROMOTION_LEAD = "Pin resolved from a merge conflict by "
 
 # Only the three plain sha256 tables are mechanically resolvable.  The map is
 # built from pin_audit.KINDS, not copied, so a new pin kind cannot be edited
@@ -153,6 +171,8 @@ class ModuleEdit:
     before: str
     after: str
     entries: list[Entry] = field(default_factory=list)
+    comments_merged: int = 0
+    preserved: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -323,6 +343,23 @@ def _comments(lines: Sequence[str]) -> list[str]:
     return [line.rstrip() for line in lines if line.strip().startswith("#")]
 
 
+def _merged_comments(conflict: "Conflict") -> list[str]:
+    """Every distinct comment the merge kept, ours first then theirs."""
+
+    merged: list[str] = []
+    for line in _comments(conflict.ours) + _comments(conflict.theirs):
+        if line not in merged:
+            merged.append(line)
+    return merged
+
+
+def _comment_indent(conflict: "Conflict") -> str:
+    for line in list(conflict.ours) + list(conflict.theirs):
+        if line.strip().startswith("#"):
+            return line[:len(line) - len(line.lstrip())]
+    return ""
+
+
 def _digest_indent(lines: Sequence[str]) -> str:
     for line in lines:
         match = DIGEST_LINE.match(line)
@@ -453,8 +490,10 @@ def compute_digest(kind: pin_audit.PinKind, namespace: dict[str, object],
 # ---------------------------------------------------------------------------
 
 def _attribution(indent: str, reason: str, newline: str,
-                 width: int = 78) -> list[str]:
-    prefix = indent + "# Pin resolved from a merge conflict by " + TOOL + ": "
+                 width: int = 78,
+                 lead: str = "Pin resolved from a merge conflict by "
+                 ) -> list[str]:
+    prefix = indent + "# " + lead + TOOL + ": "
     continuation = indent + "# "
     lines: list[str] = []
     current = prefix
@@ -479,10 +518,7 @@ def _entry_replacement(conflict: Conflict, key: str, key_in_block: bool,
     if len(_digests(conflict.ours)) > 1 or len(_digests(conflict.theirs)) > 1:
         raise ResolveError(
             "a conflict side records more than one digest; refusing to choose")
-    comments: list[str] = []
-    for line in _comments(conflict.ours) + _comments(conflict.theirs):
-        if line not in comments:
-            comments.append(line)
+    comments = _merged_comments(conflict)
 
     old_values: list[str] = []
     seen_text = "\n".join(comments)
@@ -502,6 +538,31 @@ def _entry_replacement(conflict: Conflict, key: str, key_in_block: bool,
     if key_in_block:
         body.append("%s%s%s%s:%s" % (key_indent, quote, key, quote, newline))
     body.append("%s%s%s%s,%s" % (value_indent, quote, digest, quote, newline))
+    return body
+
+
+def _comment_only_replacement(conflict: Conflict, key_indent: str,
+                              newline: str, reason: str) -> list[str]:
+    """A block that records no value: keep the comments where they were.
+
+    A conflict whose sides are only provenance comments has no digest of its
+    own.  Those comments usually sit *above* the next entry's key, so the
+    nearest key *above* is the wrong entry to write a value for -- writing one
+    there appends a bare string literal to the dict and the table stops
+    parsing.  The block is therefore merged in place, and the entry it
+    describes keeps the digest the rest of the merge (or pin_audit) proves.
+    """
+
+    _check_side(conflict.ours, "ours")
+    _check_side(conflict.theirs, "theirs")
+    comments = _merged_comments(conflict)
+    if not comments:
+        raise ResolveError(
+            "the conflict block at line %d carries no comment on either side; "
+            "there is nothing here this tool can merge"
+            % (conflict.start + 1))
+    body = _attribution(key_indent, reason, newline, lead=COMMENT_ONLY_LEAD)
+    body.extend(line + newline for line in comments)
     return body
 
 
@@ -529,6 +590,8 @@ def _plan_module(root: Path, module: str, reason: str) -> ModuleEdit | None:
     entries: list[Entry] = []
     edits: list[tuple[int, int, list[str]]] = []
     used_keys: set[str] = set()
+    preserved: list[str] = []
+    comment_blocks = 0
 
     for conflict in conflicts:
         table = None
@@ -548,6 +611,19 @@ def _plan_module(root: Path, module: str, reason: str) -> ModuleEdit | None:
         side_keys = {match.group("key") for match in (ours_key, theirs_key)
                      if match}
         table_start = mapping[spans[table][0]]
+
+        if not side_keys and not conflict.ours_digest and not conflict.theirs_digest:
+            # Provenance only: no key, no value.  Nothing to compute, and
+            # nothing may be invented -- this is the block that used to be
+            # given a digest for the entry above it.
+            newline = _newline_of(lines[conflict.start])
+            replacement = _comment_only_replacement(
+                conflict, _comment_indent(conflict) or "    ", newline, reason)
+            edits.append((conflict.start, conflict.end + 1, replacement))
+            preserved.extend(_merged_comments(conflict))
+            comment_blocks += 1
+            continue
+
         if side_keys:
             if len(side_keys) != 1:
                 raise ResolveError(
@@ -561,6 +637,19 @@ def _plan_module(root: Path, module: str, reason: str) -> ModuleEdit | None:
         else:
             key_line_index, key_match = _nearest_key_above(
                 lines, conflict, table_start)
+            # A value belongs between its key and the next key (comments may
+            # sit in between).  If that key already records a value, this block
+            # is not where the value lives, so writing one here would append a
+            # bare string literal to the dict rather than a value.
+            already = [
+                _strip_eol(lines[index])
+                for index in range(key_line_index + 1, conflict.start)]
+            if any(DIGEST_LINE.match(line) for line in already):
+                raise ResolveError(
+                    "%s: the conflict at line %d follows the value already "
+                    "recorded for %r; it is not a value block, and writing a "
+                    "digest here would append a bare literal to the table"
+                    % (module, conflict.start + 1, key_match.group("key")))
             key = key_match.group("key")
             key_in_block = False
             key_indent = key_match.group("indent")
@@ -592,6 +681,7 @@ def _plan_module(root: Path, module: str, reason: str) -> ModuleEdit | None:
         if not key_in_block:
             edits.append((key_line_index, key_line_index,
                           _attribution(key_indent, reason, newline)))
+        preserved.extend(_merged_comments(conflict))
         entries.append(Entry(
             module=module, table=table, entry=key, file=relative,
             ours=conflict.ours_digest, theirs=conflict.theirs_digest,
@@ -599,8 +689,9 @@ def _plan_module(root: Path, module: str, reason: str) -> ModuleEdit | None:
             comments=_comments(conflict.ours) + _comments(conflict.theirs)))
 
     after = _apply(lines, edits, module)
-    _verify(after, module, entries)
-    return ModuleEdit(module=module, before=text, after=after, entries=entries)
+    _verify(after, module, entries, preserved)
+    return ModuleEdit(module=module, before=text, after=after, entries=entries,
+                      comments_merged=comment_blocks, preserved=preserved)
 
 
 def _standalone_marker_check(lines: list[str], conflicts: list[Conflict]) -> None:
@@ -653,7 +744,15 @@ def _apply(lines: list[str],
     return "".join(rewritten)
 
 
-def _verify(after: str, module: str, entries: list[Entry]) -> None:
+def _verify(after: str, module: str, entries: list[Entry],
+            preserved: Sequence[str] = ()) -> None:
+    """Prove the rewrite before anything is written.
+
+    Three properties, in the order they can fail: no marker survives, the file
+    parses, every entry the rewrite names reads back as the digest it wrote,
+    and every comment line the merge preserved is still in the file.
+    """
+
     if detect_markers(after):
         raise ResolveError(
             "%s still carries conflict markers after the rewrite; refusing to "
@@ -670,6 +769,13 @@ def _verify(after: str, module: str, entries: list[Entry]) -> None:
                 "%s: after rewriting, %s[%r] is %r, expected %r"
                 % (module, entry.table, entry.entry,
                    values.get(entry.entry), entry.digest))
+    if preserved:
+        survivors = {_strip_eol(line) for line in after.splitlines()}
+        dropped = [comment for comment in preserved if comment not in survivors]
+        if dropped:
+            raise ResolveError(
+                "%s: the rewrite would drop %d comment(s) the merge preserved: "
+                "%s" % (module, len(dropped), "; ".join(dropped[:3])))
 
 
 def _table_values(source: str, table: str, module: str) -> dict[str, str]:
@@ -740,23 +846,43 @@ def resolve(root: Path = ROOT, paths: Sequence[str] = (), reason: str = "",
 
     applied: list[Entry] = []
     if not dry_run:
+        _commit(Path(root), plans)
+        applied = [entry for plan in plans for entry in plan.entries]
+    return Result(modules=plans, applied=applied, dry_run=dry_run)
+
+
+def _commit(root: Path, plans: Sequence[ModuleEdit]) -> None:
+    """Write every planned module, or leave every file byte-identical.
+
+    Planning proves each rewrite; this proves the bytes that actually landed
+    and, if any write or re-read fails, restores every file it already touched
+    from the text it read before the merge.  A tool that half-writes and then
+    fails turns a conflicted file into an unparseable one.
+    """
+
+    originals = {plan.module: plan.before for plan in plans}
+    written: list[str] = []
+    try:
         for plan in plans:
-            _write_atomic(Path(root) / plan.module, plan.after)
-        for plan in plans:
-            written = (Path(root) / plan.module).read_bytes().decode("utf-8")
-            if written != plan.after:
+            path = root / plan.module
+            _write_atomic(path, plan.after)
+            written.append(plan.module)
+            on_disk = path.read_bytes().decode("utf-8")
+            if on_disk != plan.after:
                 raise ResolveError(
                     "%s: on-disk bytes differ from the planned rewrite"
                     % plan.module)
             for entry in plan.entries:
-                values = _table_values(written, entry.table, plan.module)
+                values = _table_values(on_disk, entry.table, plan.module)
                 if values.get(entry.entry) != entry.digest:
                     raise ResolveError(
                         "%s: on-disk %s[%r] is %r after the write, expected %r"
                         % (plan.module, entry.table, entry.entry,
                            values.get(entry.entry), entry.digest))
-        applied = [entry for plan in plans for entry in plan.entries]
-    return Result(modules=plans, applied=applied, dry_run=dry_run)
+    except BaseException:
+        for module in written:
+            _write_atomic(root / module, originals[module])
+        raise
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -771,32 +897,34 @@ def _write_atomic(path: Path, text: str) -> None:
 
 def render(result: Result) -> str:
     entries = [entry for module in result.modules for entry in module.entries]
+    comments = sum(module.comments_merged for module in result.modules)
     lines = [
         "Canopy pin merge resolve",
         "digests reuse each module's own projection, exactly as "
         "tools/qa/pin_audit.py computes them",
         "",
     ]
-    if not entries:
+    if not entries and not comments:
         lines.append("No conflicted pin entries found; nothing to resolve.")
         return "\n".join(lines)
 
-    header = ("PINNED FILE", "ENTRY", "TABLE", "OURS", "THEIRS", "MERGED")
-    rows: list[tuple[str, ...]] = []
-    for entry in entries:
-        rows.append((
-            entry.file, entry.entry, entry.table,
-            (entry.ours or "-")[:12], (entry.theirs or "-")[:12],
-            entry.digest[:12]))
-    widths = [max(len(row[index]) for row in rows + [header])
-              for index in range(len(header))]
-    lines.append("  ".join(cell.ljust(widths[index])
-                           for index, cell in enumerate(header)).rstrip())
-    lines.append("  ".join("-" * width for width in widths))
-    for row in rows:
+    if entries:
+        header = ("PINNED FILE", "ENTRY", "TABLE", "OURS", "THEIRS", "MERGED")
+        rows: list[tuple[str, ...]] = []
+        for entry in entries:
+            rows.append((
+                entry.file, entry.entry, entry.table,
+                (entry.ours or "-")[:12], (entry.theirs or "-")[:12],
+                entry.digest[:12]))
+        widths = [max(len(row[index]) for row in rows + [header])
+                  for index in range(len(header))]
         lines.append("  ".join(cell.ljust(widths[index])
-                               for index, cell in enumerate(row)).rstrip())
-    lines.append("")
+                               for index, cell in enumerate(header)).rstrip())
+        lines.append("  ".join("-" * width for width in widths))
+        for row in rows:
+            lines.append("  ".join(cell.ljust(widths[index])
+                                   for index, cell in enumerate(row)).rstrip())
+        lines.append("")
     for module in result.modules:
         lines.append("%s %s (%d entr%s)"
                      % ("would rewrite" if result.dry_run else "rewriting",
@@ -808,11 +936,22 @@ def render(result: Result) -> str:
             lines.append(
                 "  %s[%r]  %d provenance comment(s) kept"
                 % (entry.table, entry.entry, kept))
+        if module.comments_merged:
+            lines.append(
+                "  %d comment-only conflict block(s) merged in place; no digest "
+                "written for them" % module.comments_merged)
+        if module.preserved:
+            lines.append("  %d comment line(s) preserved verbatim"
+                         % len(module.preserved))
         lines.append("")
     lines.append("%d conflicted pin entr%s resolved in %d module(s).%s"
                  % (len(entries), "y" if len(entries) == 1 else "ies",
                     len(result.modules),
                     " Nothing written (dry run)." if result.dry_run else ""))
+    if comments:
+        lines.append("%d comment-only block(s) merged; run " % comments
+                     + "python tools/qa/pin_audit.py check to prove the table "
+                       "is current.")
     lines.append("")
     lines.append("Note - the pin is not an approval:")
     lines.extend("  " + line for line in _wrap(DOES_NOT, 74))

@@ -57,6 +57,11 @@ import subprocess
 import tempfile
 import unittest
 
+try:
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # imported from inside tests/
+    from test_c100_subprocess_bounds import run_bounded
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.qt_toolchain_support import qt_toolchain
 except ImportError:  # pragma: no cover - only the direct-script path
@@ -588,12 +593,13 @@ class CompiledLazyPanelTests(unittest.TestCase):
         environment.setdefault("QT_FORCE_STDERR_LOGGING", "1")
         environment["LOCALAPPDATA"] = str(self.work / "LocalAppData")
         environment["XDG_DATA_HOME"] = str(self.work / "data")
-        completed = subprocess.run(
-            [str(self.binary)] + arguments,
+        # The binary under test launches applications, so its child can spawn:
+        # a plain subprocess.run(timeout=) leaves grandchildren running past the
+        # deadline (the tree-bound contract in test_c100_subprocess_tree_bound).
+        completed = run_bounded(
+            [str(self.binary)] + arguments, TIMEOUT_S,
             cwd=str(self.binary.parent), env=environment,
-            capture_output=True, text=True, errors="replace",
-            encoding="utf-8", timeout=TIMEOUT_S,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            text=True, errors="replace", encoding="utf-8")
         return completed.returncode, normalize_dashes(
             completed.stdout + completed.stderr)
 

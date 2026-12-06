@@ -4648,9 +4648,12 @@ static CanopyProbeOutcome readCanopyStatusDocument(CanopyStatusDocument *documen
 // Read-only host status backend for Classic quick controls. It is the compiled
 // consumer of canopy_features/quick_controls/host_status_provider.py: one
 // bounded snapshot of the facts Linux already exposes without root -- the
-// kernel default route (or an operstate fallback), the ALSA card list, a
-// battery's capacity/status and the session environment. Each domain is either
-// a bounded fact or one closed reason token; one domain never hides another.
+// kernel default route, the ALSA card list, a battery's capacity/status and the
+// session environment. The operstate fallback named in that provider's contract
+// is the provider's own reader, not this class's: `_network_from_operstate()`
+// in host_status_provider.py reads /sys/class/net/*/operstate, while
+// probeNetwork() below reads /proc/net/route alone. Each domain is either a
+// bounded fact or one closed reason token; one domain never hides another.
 //
 // The facts now come from `canopy-status probe` (#1092), the Rust binary that
 // serializes `StatusSnapshot.to_dict()`: one argv exec per refresh, one hard

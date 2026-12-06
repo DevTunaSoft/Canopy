@@ -85,7 +85,8 @@ SIX_TILES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
 # outcome -> the one line it must produce. `refused:*` carries a reason token.
 OUTCOME_TOKENS = ("launched", "focused", "preview", "panel")
 
-ACTIVATION_LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
+ACTIVATION_LINE = re.compile(
+    r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)(?: (.*))?$')
 
 BINARY = os.environ.get("CANOPY_CLASSIC_BINARY", "")
 
@@ -335,7 +336,13 @@ class PerTileActionSourceTests(unittest.TestCase):
     def test_files_tile_action_is_the_preview_relay(self):
         body = self._bridge("class FilesPreviewDockRelay final : public QObject")
         self.assertIn('name != QStringLiteral("Files")', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("preview"))', body)
+        self.assertIn('logDockActivated(name, QStringLiteral("preview"),', body)
+        # The reported word is read off the view after the delegate's toggle,
+        # not chosen here: one token for both directions told the reader the
+        # opposite of the screen on half the clicks.
+        self.assertIn('m_preview->property("visible").toBool()', body)
+        self.assertIn('QStringLiteral("opened")', body)
+        self.assertIn('QStringLiteral("closed")', body)
         self.assertIn("refused:no_preview", body)
         # It never launches an app: the frozen delegate owns the toggle.
         for forbidden in ("launch(", "openLauncher", "QProcess"):
@@ -402,7 +409,8 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn('/Trash/files', body)
         self.assertIn('invokeMethod(m_view, "navigate"', body)
         self.assertIn("refused:no_trash_location", body)
-        self.assertIn('logDockActivated(name, QStringLiteral("preview"))', body)
+        self.assertIn('logDockActivated(name, QStringLiteral("preview"),', body)
+        self.assertIn('QStringLiteral("opened")', body)
         # A location target never becomes a process or a caller-supplied path.
         for forbidden in ("QProcess", "launch(", "QUrl::fromUserInput"):
             self.assertNotIn(forbidden, body)

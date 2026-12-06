@@ -630,8 +630,9 @@ cannot state either has nothing to compare against.
      property of the panel document, set at construction by the one lazy factory
      every opener goes through, and removes the bridge's open-time write.
 
-     So the check starts the binary, presses `Ctrl+Alt+S`, opens the panel's
-     action, and reads the argv of the process it started:
+     **So the check runs in a fresh process with no prior dock click:** start the
+     binary, press `Ctrl+Alt+S`, open the panel's action, and read the argv of
+     the process it started:
 
      ```bash
      pgrep -a systemsettings

@@ -65,7 +65,6 @@ public:
     Q_INVOKABLE bool applySnapshot(const QVariantMap &snapshot);
 
     Q_INVOKABLE bool isRunning(const QString &appId) const;
-    Q_INVOKABLE int runningPidCount(const QString &appId) const;
     Q_INVOKABLE bool isActive(const QString &appId) const;
 
     // Resolve one dock activation to FOCUS, LAUNCH, REJECT or IGNORE.

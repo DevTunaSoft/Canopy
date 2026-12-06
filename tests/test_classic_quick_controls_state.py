@@ -1449,9 +1449,15 @@ class HostStatusWiringTests(unittest.TestCase):
 
     def test_backend_reads_the_declared_absolute_paths_with_caps(self):
         backend = HOST_STATUS_BACKEND
-        for path in ("/proc/net/route", "/sys/class/net",
+        # The network row comes from /proc/net/route alone: probeNetwork() never
+        # consulted /sys/class/net/<if>/operstate, and networkFromOperstate() --
+        # the uncalled reader whose text used to satisfy this list -- was
+        # deleted as dead code.  The row's declared paths are the ones live code
+        # reads, so the two strings that no path reads any more are gone from
+        # here rather than kept as a claim about a function nothing calls.
+        for path in ("/proc/net/route",
                      "/proc/asound/cards", "/sys/class/power_supply",
-                     "operstate", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
+                     "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
             with self.subTest(path=path):
                 self.assertIn(path, backend)
         # Every read goes through one byte-capped helper.

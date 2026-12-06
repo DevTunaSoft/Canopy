@@ -57,6 +57,11 @@ from typing import List, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded  # type: ignore[no-redef]
+
 # Live source roots.  Archived evidence under docs/ holds frozen copies of old
 # modules; rewriting those would falsify evidence, so they are out of scope.
 SOURCE_ROOTS = ("tests", "tools", "canopy_core", "canopy_features",
@@ -453,14 +458,18 @@ class CmdBuiltinResolutionTests(unittest.TestCase):
                                 encoding="utf-8", newline="")
 
     def run_wrapper(self, rendered: str) -> subprocess.CompletedProcess:
+        # The wrapper is a batch file, so the child cmd.exe can spawn (and on
+        # Windows subprocess.run(timeout=) would reap only cmd, leaving the
+        # inherited pipe to `type` behind -- the hang the tree-bound contract in
+        # tests/test_c100_subprocess_tree_bound.py refuses).  run_bounded kills
+        # the tree and hands back the same CompletedProcess, text-mode.
         environment = dict(os.environ)
         environment["CANOPY_PROBE"] = rendered
-        return subprocess.run([str(self.wrapper)], env=environment,
-                              capture_output=True, timeout=30)
+        return run_bounded([str(self.wrapper)], timeout=30, env=environment)
 
     def test_a_path_derived_value_resolves_through_a_batch_builtin(self):
         result = self.run_wrapper(native_path(self.payload))
-        self.assertEqual(b"canopy-status 0.1.0", result.stdout.strip(),
+        self.assertEqual("canopy-status 0.1.0", result.stdout.strip(),
                          "type did not resolve a Path-derived value: %r"
                          % (result.stderr,))
         self.assertEqual(0, result.returncode)
@@ -469,10 +478,10 @@ class CmdBuiltinResolutionTests(unittest.TestCase):
                          "this interpreter already renders native separators")
     def test_the_posix_rendering_is_the_hazard_this_guard_exists_for(self):
         result = self.run_wrapper(str(self.payload))
-        self.assertNotIn(b"canopy-status 0.1.0", result.stdout,
+        self.assertNotIn("canopy-status 0.1.0", result.stdout,
                          "str(Path) resolved through the builtin, so this "
                          "interpreter's rendering changed; retire this control")
-        self.assertIn(b"cannot find", result.stderr.lower() + result.stdout.lower())
+        self.assertIn("cannot find", result.stderr.lower() + result.stdout.lower())
 
 
 if __name__ == "__main__":

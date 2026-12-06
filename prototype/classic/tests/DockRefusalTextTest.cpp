@@ -109,6 +109,24 @@ private slots:
             QVERIFY(contains(sentence, kFocusUnavailable));
     }
 
+    void ignoredLaunchNamesDisabledOnlyWhenTheLauncherSaidSo()
+    {
+        // IGNORE is produced by the intent gate when the launcher is off, and
+        // the launcher's own answer then says Disabled. If an IGNORE ever
+        // arrives with any other answer, the sentence may not claim the
+        // launcher was disabled: it falls back to the fact that is always true
+        // for a live tile.
+        const QString confirmed = DockRefusalText::activationRefusal(
+            QStringLiteral("Browser"), Refusal::Disabled,
+            /*running=*/true, /*stateReady=*/true, QStringLiteral("IGNORE"));
+        QVERIFY(contains(confirmed, QStringLiteral("launcher disabled")));
+        const QString unconfirmed = DockRefusalText::activationRefusal(
+            QStringLiteral("Browser"), Refusal::None,
+            /*running=*/true, /*stateReady=*/true, QStringLiteral("IGNORE"));
+        QVERIFY(!contains(unconfirmed, QStringLiteral("launcher disabled")));
+        QVERIFY(contains(unconfirmed, kFocusUnavailable));
+    }
+
     // ---- a stopped tile says what the launcher answered ----
 
     void stoppedTileUsesTheLauncherAnswer_data()
@@ -201,6 +219,13 @@ private slots:
                         QVERIFY2(contains(sentence, kLaunchingOff)
                                      == (ready && !running
                                          && refusal == Refusal::Disabled),
+                                 where.constData());
+                        // "launcher disabled" is a fact the launcher reports, so
+                        // it may only appear on a live tile whose intent was
+                        // IGNORE and whose answer was Disabled.
+                        QVERIFY2(contains(sentence, QStringLiteral("launcher disabled"))
+                                     == (ready && running && refusal == Refusal::Disabled
+                                         && intent == QStringLiteral("IGNORE")),
                                  where.constData());
                     }
                 }

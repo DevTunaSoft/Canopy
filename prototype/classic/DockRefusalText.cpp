@@ -37,12 +37,16 @@ QString activationRefusal(const QString &name,
         return name + QStringLiteral(" window activation state unavailable");
     }
     if (running) {
-        if (intent == QStringLiteral("IGNORE"))
+        if (intent == QStringLiteral("IGNORE")
+                && refusal == SystemAppLauncher::Refusal::Disabled)
             return name + QStringLiteral(
                 " activation ignored: launcher disabled");
         // The tile is live. Nothing was launched, so no sentence may say so;
         // what is unavailable is focus, and the log line carries the precise
         // reason token (no_grant / unsupported / no_window / raise_failed).
+        // "launcher disabled" is said only when the launcher itself confirmed
+        // it: an IGNORE that arrived with any other answer would make that
+        // claim false, so it falls back to the fact that is always true here.
         return name + QStringLiteral(" is running; focus is unavailable");
     }
     return launchRefusal(name, refusal);

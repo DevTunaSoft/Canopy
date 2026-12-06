@@ -126,3 +126,19 @@ in `tools/ci/status_probe.py` (no cargo: skip naming every path searched),
 naming the build command), and `rust_status_adapter.refresh()` (a degraded read
 is named in the result, never swallowed); #1104 made the shell consume the
 probe and fall back in the open.
+
+## Corrections from the 2026-12-06 landing audit
+
+The post-landing audit of the PRs merged onto `18a13053`
+(`docs/evidence/landing-audit-20261206.md`, PR #1167) found sentences in this
+tree that disagreed with the tree. Each entry names the PR whose number moved,
+states the measured value, and quotes the command that produced it. No budget
+constant moved; the constants are measurements, the prose follows them.
+
+**#1161 — production is −84; the merge is −67 over 15 files.** The entry said
+"net −83 lines across 14 files, of which the production change is −84". The
+production figure was exact and the total was not.
+`git diff --numstat d0decb8f^1 d0decb8f -- prototype/` sums to +1/−85, so the
+production change is −84. `git diff --numstat d0decb8f^1 d0decb8f` sums to 15
+files, +34/−101 = **−67**. The gap is the pin conflict: it was resolved by
+keeping both sides' comments, so the test files net +17, not +1.

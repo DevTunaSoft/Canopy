@@ -1,0 +1,21 @@
+//! The `extern "C"` face of `canopy-launch`, and nothing else.
+//!
+//! The three modules below are included by path from `../canopy-launch/src/`,
+//! so this crate holds no table, no decision order and no sentence of its own.
+//! `canopy-launch` is `#![forbid(unsafe_code)]`; this crate is where the one
+//! unavoidable `unsafe` boundary lives.
+#![allow(unsafe_code)]
+#![deny(missing_docs)]
+
+#[path = "../../canopy-launch/src/allowlist.rs"]
+pub mod allowlist;
+
+#[path = "../../canopy-launch/src/refusal.rs"]
+pub mod refusal;
+
+#[path = "../../canopy-launch/src/decide.rs"]
+pub mod decide;
+
+mod capi;
+
+pub use capi::{canopy_launch_decide, CanopyLaunchRefusal};

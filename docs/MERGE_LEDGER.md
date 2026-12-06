@@ -84,15 +84,26 @@ merge has only the tool.
 
 ## Trap 3 — the code-line budget is a dated measurement
 
-**Rule.** `tests/test_c100_suite_duration_budget.py` holds 83,291 code lines and
-9,307 test methods measured on this trunk on 2026-12-05 at `1c65d3db`, with a
-1.10 allowance (ceilings 91,620 lines / 10,237 methods). Re-measure before
-changing either constant, and never raise the allowance to absorb a single PR.
+**Rule.** `tests/test_c100_suite_duration_budget.py` holds 91,319 code lines and
+10,124 test methods measured at `18a13053` on 2026-12-05, with a 1.05 allowance
+(ceilings 95,884 lines / 10,630 methods, both computed from the baseline rather
+than typed in). At `f5173a1a` on 2026-12-06 the tree measures 93,145 code lines
+and 10,234 test methods, leaving 2,739 lines and 396 methods of slack. Re-measure
+before changing either constant, and never raise the allowance to absorb a
+single PR.
 
-**Why.** An allowance that admits one PR is not a policy: the previous 50%
-allowance was consumed in two days (83,291 against an 83,335 ceiling) and turned
-the gate into a moratorium on every test-adding PR. The revisit procedure is in
+**Why.** An allowance that admits one PR is not a policy: the 2026-12-03
+baseline carried 50% headroom and was consumed in two days (83,291 measured
+against an 83,335 ceiling), which turned the gate into a moratorium on every
+test-adding PR. The revisit procedure is in
 [docs/TEST_RUNNER.md](TEST_RUNNER.md#the-code-line-budget).
+
+**Corrected 2026-12-06 (landing audit).** This trap arrived quoting 83,291
+lines / 9,307 methods at allowance 1.10 as if current, but #1159 had
+re-baselined four merges earlier: the constants are 91,319 / 10,124 at 1.05.
+83,291 is the morning measurement at `1c65d3db`; it is history, not the gate.
+Measured with `python -m unittest tests.test_c100_suite_duration_budget -v`,
+which calls `collect_suite_cost` (`tests/test_c100_suite_duration_budget.py:282`).
 
 ## Trap 4 — absence is stated, never silent
 

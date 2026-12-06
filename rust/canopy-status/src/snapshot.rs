@@ -20,6 +20,36 @@
 //! stderr ([`Snapshot::diagnostics`]) because the JSON shape has no field for
 //! it and this module will not invent one.
 //!
+//! # Schema versions
+//!
+//! The document declares the contract version that produced it, exactly once,
+//! as the top-level integer `schema` ([`SCHEMA_VERSION`]). It is not repeated
+//! per row: a row's shape is fixed by the version, and three copies of one
+//! number would let a document disagree with itself.
+//!
+//! A consumer reads `schema` **before** any row and applies [`accept_schema`].
+//! Three values are refused, each by name:
+//!
+//! * [`SchemaRefusal::Absent`] (`schema-absent`) — the document has no
+//!   `schema` member. It was written before versioning, so its row vocabulary
+//!   is not this reader's; an unknown row cannot be told from a missing one.
+//! * [`SchemaRefusal::Older`] (`schema-older`) — the document declares a
+//!   version older than this reader implements.
+//! * [`SchemaRefusal::Newer`] (`schema-newer`) — the document declares a
+//!   version this reader does not implement yet.
+//!
+//! Refusing is the same honesty rule `#1104` applied to absence: a consumer
+//! that meets a document it cannot fully understand serves its own fallback
+//! and says so, rather than applying the rows it recognises and guessing at
+//! the rest. A partially-read document is a document that can report a status
+//! no producer measured.
+//!
+//! A `schema` member that is not a non-negative integer is not a version at
+//! all; the consumer's own JSON shape check refuses that document before this
+//! gate sees it, so [`accept_schema`] only has to distinguish "declared" from
+//! "absent". The gate is deliberately one function with one meaning: the
+//! version this reader implements is the only value that returns `Ok`.
+//!
 //! Audio is card presence plus, when a caller threads one through, the
 //! mixer's own reading. `status_contracts.KNOWN_STATUSES["audio"]` is
 //! `{muted, unmuted, unknown}`, and neither mute state can be observed by
@@ -51,6 +81,62 @@ pub const SOURCE: &str = "host-status-file";
 
 /// Domain order fixed by `status_contracts.DOMAINS`.
 pub const DOMAINS: [&str; 3] = ["audio", "network", "power"];
+
+/// Contract version of the probe document.
+///
+/// Bumped only when a row's meaning changes. `1` is the row contract `#1104`
+/// shipped: the rows, their keys and their tokens are exactly the ones
+/// `StatusRecord.to_dict()` has always serialized. The version member itself is
+/// new and changes no row. A consumer must refuse a document whose `schema` is
+/// not exactly this value — see [`accept_schema`] and the module documentation.
+pub const SCHEMA_VERSION: u8 = 1;
+
+/// Why a consumer refused a document before reading any row.
+///
+/// Every variant is a refusal: there is no "read it anyway" outcome, because
+/// a document a consumer only partly understands is a document that can
+/// report a status no producer measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaRefusal {
+    /// No `schema` member: the document predates versioning.
+    Absent,
+    /// The declared version is older than [`SCHEMA_VERSION`].
+    Older,
+    /// The declared version is newer than [`SCHEMA_VERSION`].
+    Newer,
+}
+
+impl SchemaRefusal {
+    /// Stable token a consumer names the refusal with.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SchemaRefusal::Absent => "schema-absent",
+            SchemaRefusal::Older => "schema-older",
+            SchemaRefusal::Newer => "schema-newer",
+        }
+    }
+}
+
+impl std::fmt::Display for SchemaRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+/// Admit or refuse a document by the version it declares.
+///
+/// This is the whole reader contract: the only accepted value is
+/// [`SCHEMA_VERSION`]. `declared` is the document's `schema` member as the
+/// consumer's JSON parser read it; `None` means the member is absent, which is
+/// itself a refusal. A consumer calls this **before** it reads a row.
+pub fn accept_schema(declared: Option<u64>) -> Result<(), SchemaRefusal> {
+    match declared {
+        None => Err(SchemaRefusal::Absent),
+        Some(version) if version == u64::from(SCHEMA_VERSION) => Ok(()),
+        Some(version) if version > u64::from(SCHEMA_VERSION) => Err(SchemaRefusal::Newer),
+        Some(_) => Err(SchemaRefusal::Older),
+    }
+}
 
 /// Byte cap matching `status_contracts.MAX_JSON_BYTES`.
 pub const MAX_JSON_BYTES: usize = 4096;
@@ -314,6 +400,11 @@ impl Snapshot {
         self.source
     }
 
+    /// The contract version this document declares, once, at the top level.
+    pub const fn schema(&self) -> u8 {
+        SCHEMA_VERSION
+    }
+
     /// The three rows, in contract order.
     pub fn records(&self) -> &[DomainReport; 3] {
         &self.records
@@ -324,10 +415,13 @@ impl Snapshot {
         self.records.iter().find(|record| record.domain == domain)
     }
 
-    /// Serialize the document exactly as `StatusSnapshot.to_json_bytes()` does:
-    /// compact, sorted keys, ASCII-only.
+    /// Serialize the document exactly as `StatusSnapshot.to_json_bytes()` does,
+    /// plus the leading `schema` member this contract version adds: compact,
+    /// sorted keys, ASCII-only.
     pub fn to_json(&self) -> String {
-        let mut out = String::from("{\"domains\":{");
+        let mut out = String::from("{\"schema\":");
+        out.push_str(&self.schema().to_string());
+        out.push_str(",\"domains\":{");
         for (index, record) in self.records.iter().enumerate() {
             if index > 0 {
                 out.push(',');
@@ -635,5 +729,81 @@ mod tests {
         assert_eq!(Refusal::from(ReadError::Unreadable), Refusal::Unreadable);
         assert_eq!(Refusal::from(ReadError::NotRegular), Refusal::Unreadable);
         assert_eq!(Refusal::from(ReadError::Malformed), Refusal::Unparseable);
+    }
+
+    fn sample_snapshot() -> Snapshot {
+        Snapshot::new(
+            DomainReport::new("audio", Outcome::NoCard),
+            DomainReport::new("network", Outcome::Status(Status::Connected)),
+            DomainReport::new("power", Outcome::Refused(Refusal::FileAbsent)),
+        )
+    }
+
+    #[test]
+    fn the_document_declares_its_schema_once_and_first() {
+        let document = sample_snapshot().to_json();
+        assert!(
+            document.starts_with("{\"schema\":1,\"domains\":{"),
+            "the version leads the document: {document}"
+        );
+        // Once at the top level, never repeated per row.
+        assert_eq!(document.matches("\"schema\"").count(), 1);
+    }
+
+    #[test]
+    fn the_declared_version_is_a_stable_positive_integer() {
+        // A version is a fixed point on the wire, not a computed value.
+        assert_eq!(SCHEMA_VERSION, 1);
+        assert_eq!(sample_snapshot().schema(), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn only_the_implemented_version_is_admitted() {
+        assert_eq!(accept_schema(Some(u64::from(SCHEMA_VERSION))), Ok(()));
+        assert_eq!(accept_schema(Some(0)), Err(SchemaRefusal::Older));
+        assert_eq!(accept_schema(Some(2)), Err(SchemaRefusal::Newer));
+        assert_eq!(accept_schema(Some(u64::MAX)), Err(SchemaRefusal::Newer));
+    }
+
+    #[test]
+    fn an_unversioned_document_is_refused_as_schema_absent() {
+        // The document `#1104` shipped carries no `schema` member at all.
+        let legacy = "{\"domains\":{},\"source\":\"host-status-file\"}";
+        assert!(!legacy.contains("\"schema\""));
+        let refusal = accept_schema(None).expect_err("an absent version is a refusal");
+        assert_eq!(refusal, SchemaRefusal::Absent);
+        assert_eq!(refusal.as_str(), "schema-absent");
+        assert_eq!(refusal.to_string(), "schema-absent");
+    }
+
+    #[test]
+    fn a_newer_document_is_refused_as_schema_newer() {
+        let newer = u64::from(SCHEMA_VERSION) + 1;
+        let refusal = accept_schema(Some(newer)).expect_err("a future version is a refusal");
+        assert_eq!(refusal, SchemaRefusal::Newer);
+        assert_eq!(refusal.as_str(), "schema-newer");
+        // The two causes are never collapsed into one name.
+        assert_ne!(refusal.as_str(), SchemaRefusal::Absent.as_str());
+        assert_ne!(SchemaRefusal::Newer.as_str(), SchemaRefusal::Older.as_str());
+    }
+
+    #[test]
+    fn every_schema_refusal_has_a_distinct_wire_token() {
+        let tokens: Vec<&str> = [
+            SchemaRefusal::Absent,
+            SchemaRefusal::Older,
+            SchemaRefusal::Newer,
+        ]
+        .iter()
+        .map(|refusal| refusal.as_str())
+        .collect();
+        assert_eq!(
+            tokens,
+            vec!["schema-absent", "schema-older", "schema-newer"]
+        );
+        let mut unique = tokens.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), tokens.len());
     }
 }

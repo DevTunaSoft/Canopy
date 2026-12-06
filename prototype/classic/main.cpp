@@ -1,3 +1,11 @@
+// GIO/GLib headers must be parsed BEFORE Qt defines its "signals" macro:
+// GLib's GDBus structs legitimately contain a member called "signals". Without
+// gio-unix-2.0 the launcher compiles as a disabled fallback.
+#ifdef CANOPY_HAVE_GIO
+#include <gio/gio.h>
+#include <glib.h>
+#endif
+
 #include "RoundedDockIconProvider.h"
 #include "FileManagerBackend.h"
 #include "TerminalBackend.h"
@@ -955,6 +963,577 @@ private:
     DockDisclosure *m_disclosure;
 };
 
+// ---------------------------------------------------------------------------
+// Settings argv launch entry
+// ---------------------------------------------------------------------------
+//
+// The dock-label path above stays exactly as it is: one exact label, a fixed
+// desktop-id list, and one GIO launch call with a null file list. That call
+// cannot carry an argument, while the resolver in
+// canopy_features/system/settings_targets.py emits
+// `systemsettings kcm_pulseaudio`. The resolved page therefore had no executor
+// at all: the request was argv-shaped and the executor was single-label-shaped.
+// This section adds the one executor that can take that argv, and nothing else.
+//
+// Why the dock-label GIO call is not reused
+// -----------------------------------------
+// A desktop file cannot express this argv. The only payload GAppInfo accepts is
+// a GFile list, and GIO renders every element of that list as a path or URI
+// before the launch (gio/gdesktopappinfo.c, expand_application_parameters:
+// the list is appended to Exec, defaulting to %f when Exec carries no field
+// code). So that call can deliver a path such as
+// /home/user/kcm_pulseaudio; it cannot deliver the bare token kcm_pulseaudio.
+// systemsettings.desktop ships `Exec=systemsettings` with no field code, so a
+// GFile handed to it would be appended as a path the control centre cannot use.
+// Synthesising a keyfile (`Exec=systemsettings kcm_...`) was rejected as well:
+// that fabricates a desktop entry and hands an already validated token to a
+// second parser, GIO's shell-quoting rules.
+//
+// What is used instead, and why: g_spawn_async with an explicit NULL-terminated
+// argv vector and G_SPAWN_SEARCH_PATH. The child receives exactly the tokens
+// validated below. There is no command string for a shell to interpret and no
+// fork/exec of a shell; every API that takes one command string was rejected
+// for that reason, because it would reintroduce the quoting problem this entry
+// exists to remove.
+//
+// The allowlist is source, not configuration. One program, `systemsettings`.
+// Nothing here reads an environment variable, a config file, a QML value or a
+// command-line option to extend it, so a second program is a source change and
+// a review, not a config entry.
+
+// BEGIN CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
+namespace canopy_settings_argv {
+
+// The allowlist. Exactly one program, by source, for every caller.
+static const char *const kAllowedPrograms[] = {"systemsettings"};
+static const int kAllowedProgramCount = 1;
+
+// At most one argument: the control centre home (zero) or one module (one).
+static const int kMaxArguments = 1;
+// A KCM id is `kcm_` plus 1..60 lowercase/underscore/digit characters, the
+// same shape MODULE_ID_PATTERN enforces in settings_targets.py.
+static const char kModulePrefix[] = "kcm_";
+static const char kModuleAlphabet[] = "abcdefghijklmnopqrstuvwxyz0123456789_";
+static const int kMinModuleChars = 1;
+static const int kMaxModuleChars = 60;
+static const int kMaxArgumentChars =
+        static_cast<int>(sizeof(kModulePrefix) - 1) + kMaxModuleChars;
+
+// Stable refusal codes. Logs and tests name these, never the rejected text.
+static const int kAccepted = 0;
+static const int kProgramNotAllowed = 1;
+static const int kTooManyArguments = 2;
+static const int kArgumentEmpty = 3;
+static const int kArgumentTooLong = 4;
+static const int kSpaceOrPathSeparator = 5;
+static const int kShellMetacharacter = 6;
+static const int kNotAModuleId = 7;
+
+static inline const char *refusalReason(int code) {
+    switch (code) {
+    case kAccepted: return "accepted";
+    case kProgramNotAllowed: return "program-not-allowlisted";
+    case kTooManyArguments: return "too-many-arguments";
+    case kArgumentEmpty: return "argument-empty";
+    case kArgumentTooLong: return "argument-too-long";
+    case kSpaceOrPathSeparator: return "space-or-path-separator";
+    case kShellMetacharacter: return "shell-metacharacter";
+    case kNotAModuleId: return "not-a-module-id";
+    }
+    return "unknown-refusal";
+}
+
+static inline bool isAllowedProgram(const std::string &program) {
+    for (int i = 0; i < kAllowedProgramCount; ++i) {
+        if (program == kAllowedPrograms[i])
+            return true;
+    }
+    return false;
+}
+
+// Any byte a shell could act on, and any control byte. Rejected, never quoted:
+// a token this file cannot hand over verbatim is not launched at all.
+static inline bool hasShellMetacharacter(const std::string &token) {
+    static const char metacharacters[] = ";&|<>()$`\\\"'*?[]{}!~#";
+    for (std::string::size_type i = 0; i < token.size(); ++i) {
+        const unsigned char byte = static_cast<unsigned char>(token[i]);
+        if (byte < 0x20 || byte == 0x7f)
+            return true;
+        if (std::strchr(metacharacters, token[i]) != nullptr)
+            return true;
+    }
+    return false;
+}
+
+// A space would split one token into two arguments; a separator would make it
+// a path. Both are refused rather than folded or escaped.
+static inline bool hasSpaceOrPathSeparator(const std::string &token) {
+    for (std::string::size_type i = 0; i < token.size(); ++i) {
+        if (token[i] == ' ' || token[i] == '\t'
+                || token[i] == '/' || token[i] == '\\')
+            return true;
+    }
+    return false;
+}
+
+static inline bool isModuleId(const std::string &token) {
+    const std::string prefix(kModulePrefix);
+    if (token.size() <= prefix.size())
+        return false;
+    if (token.compare(0, prefix.size(), prefix) != 0)
+        return false;
+    const int rest = static_cast<int>(token.size() - prefix.size());
+    if (rest < kMinModuleChars || rest > kMaxModuleChars)
+        return false;
+    for (std::string::size_type i = prefix.size(); i < token.size(); ++i) {
+        if (std::strchr(kModuleAlphabet, token[i]) == nullptr)
+            return false;
+    }
+    return true;
+}
+
+// The whole decision, in one place. kAccepted or one stable refusal code.
+static inline int decide(const std::string &program,
+                         const std::vector<std::string> &arguments) {
+    if (!isAllowedProgram(program))
+        return kProgramNotAllowed;
+    if (static_cast<int>(arguments.size()) > kMaxArguments)
+        return kTooManyArguments;
+    for (std::string::size_type i = 0; i < arguments.size(); ++i) {
+        const std::string &argument = arguments[i];
+        if (argument.empty())
+            return kArgumentEmpty;
+        if (static_cast<int>(argument.size()) > kMaxArgumentChars)
+            return kArgumentTooLong;
+        if (hasSpaceOrPathSeparator(argument))
+            return kSpaceOrPathSeparator;
+        if (hasShellMetacharacter(argument))
+            return kShellMetacharacter;
+        if (!isModuleId(argument))
+            return kNotAModuleId;
+    }
+    return kAccepted;
+}
+
+}  // namespace canopy_settings_argv
+// END CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
+
+// ---------------------------------------------------------------------------
+// Settings target resolution (the producer the panel was missing)
+// ---------------------------------------------------------------------------
+//
+// #1098 connected the Settings tile to the panel and proved the route, but
+// nothing published `canopySettingsTarget`, so QML received no value and the
+// panel could only ever mean the control-centre home. The resolver that
+// decides the page already exists as pure data:
+// `canopy_features/system/settings_targets.py`. C++ cannot execute it (the
+// tree has no Python runtime in the shell) and the module itself reads no file
+// at all -- its Bounds section says "Fixed table, set membership, no filesystem
+// access, no shell, no subprocess" -- so the only value it holds is the
+// DOMAIN_TARGETS table plus the resolution rules below. This block is that
+// table and those rules as source, and
+// tests/test_c100_settings_target_publish.py parses DOMAIN_TARGETS out of the
+// Python module and compares every row field for field, so the two cannot
+// drift silently. Nothing here imports, embeds or shells out to Python.
+//
+// The supervisor that computes the decision hands the two inputs the Python
+// function takes to the shell at launch: the requested row token and the
+// module ids the desktop reported. Both are read once, before the QML engine
+// loads, and never from QML, a config file or a command-line option.
+//
+// Failure shape: an unknown or unreadable token is a `refused` decision with
+// an empty argv and a null module. SettingsPanel.qml reads that as `invalid`
+// and launches nothing (#1098 measured that). It is never an empty string and
+// never retargeted to the home slot, which would open a different page than
+// the row resolved.
+// BEGIN CANOPY_SETTINGS_TARGET_PUBLISH
+namespace canopy_settings_target {
+
+struct Row {
+    const char *domain;
+    const char *title;
+    const char *module;
+    const char *listedAs;
+    const char *package;
+};
+
+// Copied field for field from DOMAIN_TARGETS in settings_targets.py. Row order
+// is the Python mapping's insertion order; tests compare both.
+static const Row kRows[] = {
+    {"network", "Network", "kcm_networkmanagement",
+     "Edit network connections", "plasma-nm"},
+    {"audio", "Sound", "kcm_pulseaudio",
+     "Configure audio devices and volume", "plasma-pa"},
+    {"power", "Power", "kcm_powerdevilprofilesconfig",
+     "Power Management", "powerdevil"},
+    {"session", "Session", "kcm_smserver",
+     "Desktop Session Login and Logout", "plasma-desktop"},
+};
+static const int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
+
+// Same constants the module exports.
+static const char kProgram[] = "systemsettings";
+static const char kDesktopId[] = "systemsettings.desktop";
+static const char kModuleListSource[] = "systemsettings --list";
+
+static const char kStatusModule[] = "module";
+static const char kStatusControlCentre[] = "control-centre";
+static const char kStatusRefused[] = "refused";
+
+static const char kReasonModuleTargeted[] = "module-targeted";
+static const char kReasonModuleNotInstalled[] = "module-not-installed";
+static const char kReasonModuleListUnavailable[] = "module-list-unavailable";
+static const char kReasonUnknownDomain[] = "unknown-domain";
+static const char kReasonInvalidModuleId[] = "invalid-module-id";
+// Not a Python reason: no row was requested at all, so the panel's one action
+// keeps its long-standing meaning (the control centre home).
+static const char kReasonNoRowRequested[] = "no-row-requested";
+
+// One resolved decision, in the exact shape resolve_settings_target() returns.
+// hasX flags distinguish "field is null" from "field is the empty string".
+struct Decision {
+    bool hasRequested = false;
+    bool hasDomain = false;
+    bool hasTitle = false;
+    bool hasModule = false;
+    bool hasProvenance = false;
+    bool hasArgument = false;  // argv is {program, module}; otherwise {program}
+    std::string requested;
+    std::string domain;
+    std::string title;
+    std::string module;
+    std::string status;
+    std::string desktopId;
+    std::string reason;
+    std::string disclosure;
+    std::string provenance;
+};
+
+static inline bool isSpace(char c) {
+    return c == 0x20 || c == 0x09 || c == 0x0a || c == 0x0d
+        || c == 0x0c || c == 0x0b;
+}
+
+static inline bool moduleIdLooksValid(const std::string &token) {
+    // One rule for a KCM id in this file: the argv guard's isModuleId(), which
+    // mirrors the module's MODULE_ID_PATTERN (^kcm_[a-z0-9_]{1,60}$).
+    return canopy_settings_argv::isModuleId(token);
+}
+
+static inline std::string provenanceFor(const Row &row) {
+    return std::string(kModuleListSource) + ": " + row.module + " - "
+        + row.listedAs + " (" + row.package + ")";
+}
+
+// _canonical(): exact token first, then the one accepted synonym. A padded,
+// empty or non-matching token is not repaired; it is refused by the caller.
+static inline const Row *findRow(const std::string &requested) {
+    for (int i = 0; i < kRowCount; ++i) {
+        if (requested == kRows[i].domain)
+            return &kRows[i];
+    }
+    if (requested == "sound") {
+        for (int i = 0; i < kRowCount; ++i) {
+            if (std::string(kRows[i].domain) == "audio")
+                return &kRows[i];
+        }
+    }
+    return nullptr;
+}
+
+static inline Decision refused(const std::string &requested) {
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.status = kStatusRefused;
+    decision.reason = kReasonUnknownDomain;
+    decision.disclosure = "This row has no settings page; nothing was opened.";
+    // argv stays empty and module/desktop/provenance stay null on purpose:
+    // the panel refuses on this value and launches nothing.
+    return decision;
+}
+
+static inline Decision home(const std::string &requested, const std::string &key,
+                            bool hasTitle, const std::string &title,
+                            const char *reason, const std::string &disclosure,
+                            bool hasProvenance,
+                            const std::string &provenance) {
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.hasDomain = !key.empty();
+    decision.domain = key;
+    decision.hasTitle = hasTitle;
+    decision.title = title;
+    decision.status = kStatusControlCentre;
+    decision.desktopId = kDesktopId;
+    decision.reason = reason;
+    decision.disclosure = disclosure;
+    decision.hasProvenance = hasProvenance;
+    decision.provenance = provenance;
+    return decision;
+}
+
+// resolve_settings_target(), minus the Python object model. `requestPresent`
+// stands in for a non-None domain; `listSupplied` for a caller-supplied
+// available_modules. An empty or wholly malformed report is "no list", never
+// evidence that a module is absent.
+static inline Decision resolve(bool requestPresent, const std::string &requested,
+                               bool listSupplied,
+                               const std::vector<std::string> &reported) {
+    if (!requestPresent) {
+        return home(std::string(), std::string(), false, std::string(),
+                    kReasonNoRowRequested,
+                    "No settings row was requested; System Settings opens at "
+                    "its home page.",
+                    false, std::string());
+    }
+
+    const bool padded = !requested.empty()
+        && (isSpace(requested.front()) || isSpace(requested.back()));
+    const Row *row = requested.empty() || padded ? nullptr : findRow(requested);
+    if (row == nullptr)
+        return refused(requested);
+
+    const std::string key(row->domain);
+    const std::string title(row->title);
+    const std::string provenance = provenanceFor(*row);
+
+    if (!moduleIdLooksValid(row->module)) {
+        return home(requested, key, true, title, kReasonInvalidModuleId,
+                    title + " settings could not be resolved; System Settings "
+                    "opened at its home page.",
+                    true, provenance);
+    }
+
+    std::vector<std::string> usable;
+    if (listSupplied) {
+        for (std::vector<std::string>::size_type i = 0; i < reported.size();
+             ++i) {
+            if (moduleIdLooksValid(reported[i]))
+                usable.push_back(reported[i]);
+        }
+    }
+    if (!listSupplied || usable.empty()) {
+        return home(requested, key, true, title,
+                    kReasonModuleListUnavailable,
+                    "This desktop did not report its settings pages; System "
+                    "Settings opened at its home page.",
+                    true, provenance);
+    }
+
+    bool installed = false;
+    for (std::vector<std::string>::size_type i = 0; i < usable.size(); ++i) {
+        if (usable[i] == row->module) {
+            installed = true;
+            break;
+        }
+    }
+    if (!installed) {
+        return home(requested, key, true, title, kReasonModuleNotInstalled,
+                    "This desktop does not provide the " + title
+                        + " settings page; System Settings opened at its home "
+                          "page.",
+                    true, provenance);
+    }
+
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.hasDomain = true;
+    decision.domain = key;
+    decision.hasTitle = true;
+    decision.title = title;
+    decision.status = kStatusModule;
+    decision.hasModule = true;
+    decision.module = row->module;
+    decision.desktopId = kDesktopId;
+    decision.hasArgument = true;
+    decision.reason = kReasonModuleTargeted;
+    decision.disclosure = "System Settings opened on the " + title + " page.";
+    decision.hasProvenance = true;
+    decision.provenance = provenance;
+    return decision;
+}
+
+}  // namespace canopy_settings_target
+// END CANOPY_SETTINGS_TARGET_PUBLISH
+
+// The one argv-shaped launch entry in the shell.
+//
+// launchProgram() is the boundary: a program from the allowlist above and at
+// most one module argument. launchControlCentre() is the same program with no
+// argument, kept as its own slot so an argument cannot be attached to the home
+// request by accident. Neither takes a dock label, and no dock label is routed
+// here, so the existing labels keep their exact behaviour.
+class SettingsTargetLaunch final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsTargetLaunch(bool enabled, QObject *parent = nullptr)
+        : QObject(parent), m_enabled(enabled) {}
+
+    bool isEnabled() const { return m_enabled; }
+
+    // Control centre home: the allowlisted program and no argument at all.
+    Q_INVOKABLE bool launchControlCentre() const {
+        return launchProgram(QStringLiteral("systemsettings"), QStringList());
+    }
+
+    // The entry. Everything refused here was refused before any spawn.
+    Q_INVOKABLE bool launchProgram(const QString &program,
+                                   const QStringList &arguments) const {
+        std::string programText = program.toStdString();
+        std::vector<std::string> tokens;
+        tokens.reserve(static_cast<std::vector<std::string>::size_type>(
+            arguments.size()));
+        for (const QString &argument : arguments)
+            tokens.push_back(argument.toStdString());
+
+        const int decision = canopy_settings_argv::decide(programText, tokens);
+        if (decision != canopy_settings_argv::kAccepted) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED:"
+                       << canopy_settings_argv::refusalReason(decision);
+            return false;
+        }
+#ifdef CANOPY_HAVE_GIO
+        if (!m_enabled) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED: launcher-disabled";
+            return false;
+        }
+        return spawn(programText, tokens);
+#else
+        qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED: gio-unavailable";
+        return false;
+#endif
+    }
+
+private:
+#ifdef CANOPY_HAVE_GIO
+    bool spawn(const std::string &program,
+               const std::vector<std::string> &arguments) const {
+        // A NULL-terminated vector of pointers into the validated tokens.
+        // g_spawn_async executes exactly this vector: no command string exists,
+        // so no shell or quoting layer sits between decide() and the child.
+        std::vector<char *> argv;
+        argv.reserve(arguments.size() + 2);
+        argv.push_back(const_cast<char *>(program.c_str()));
+        for (std::vector<std::string>::size_type i = 0; i < arguments.size(); ++i)
+            argv.push_back(const_cast<char *>(arguments[i].c_str()));
+        argv.push_back(nullptr);
+
+        GError *error = nullptr;
+        const gboolean started = g_spawn_async(
+            nullptr, argv.data(), nullptr,
+            static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH
+                                     | G_SPAWN_STDOUT_TO_DEV_NULL
+                                     | G_SPAWN_STDERR_TO_DEV_NULL),
+            nullptr, nullptr, nullptr, &error);
+        if (error)
+            g_error_free(error);  // never expose paths or command lines
+        if (!started) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_FAILED";
+            return false;
+        }
+        qInfo() << "CANOPY_SETTINGS_LAUNCH_REQUESTED" << program.c_str();
+        return true;
+    }
+#endif
+    bool m_enabled;
+};
+
+// Host-side publication of the decision above.
+//
+// The supervisor that runs canopy_features.system.settings_targets hands the
+// two inputs resolve_settings_target() takes over the process environment, the
+// same ambient host boundary XDG_CURRENT_DESKTOP is read from at startup:
+//
+//   CANOPY_SETTINGS_TARGET    the requested row token ("audio", "network", ...)
+//   CANOPY_SETTINGS_MODULES   the module ids the desktop reported, separated by
+//                             commas, semicolons or whitespace (the output of
+//                             `systemsettings --list`)
+//
+// Both are read exactly once, here, before the QML engine loads. No QML value,
+// config file or command-line option extends them: the CLI validator owns the
+// option table and this file does not add a second input surface.
+namespace canopy_settings_target {
+
+static std::vector<std::string> reportedModules() {
+    std::vector<std::string> modules;
+    const std::string text = qEnvironmentVariable(
+        "CANOPY_SETTINGS_MODULES").toStdString();
+    std::string token;
+    for (std::string::size_type i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        const bool separator = c == ',' || c == ';' || isSpace(c);
+        if (separator) {
+            if (!token.empty()) {
+                modules.push_back(token);
+                token.clear();
+            }
+        } else {
+            token += c;
+        }
+    }
+    if (!token.empty())
+        modules.push_back(token);
+    return modules;
+}
+
+// The exact shape SettingsPanel.qml's settingsTarget reads. A null field is
+// QVariant(), never an empty string, so "no value" and "" stay distinct.
+static QVariantMap toVariantMap(const Decision &decision) {
+    QVariantMap map;
+    map.insert(QStringLiteral("requested"),
+               decision.hasRequested
+                   ? QVariant(QString::fromStdString(decision.requested))
+                   : QVariant());
+    map.insert(QStringLiteral("domain"),
+               decision.hasDomain
+                   ? QVariant(QString::fromStdString(decision.domain))
+                   : QVariant());
+    map.insert(QStringLiteral("title"),
+               decision.hasTitle
+                   ? QVariant(QString::fromStdString(decision.title))
+                   : QVariant());
+    map.insert(QStringLiteral("status"),
+               QString::fromStdString(decision.status));
+    map.insert(QStringLiteral("module"),
+               decision.hasModule
+                   ? QVariant(QString::fromStdString(decision.module))
+                   : QVariant());
+    map.insert(QStringLiteral("desktop_id"),
+               decision.desktopId.empty()
+                   ? QVariant()
+                   : QVariant(QString::fromStdString(decision.desktopId)));
+    QVariantList argv;
+    argv << QString::fromUtf8(kProgram);
+    if (decision.hasArgument)
+        argv << QString::fromStdString(decision.module);
+    map.insert(QStringLiteral("argv"), argv);
+    map.insert(QStringLiteral("reason"),
+               QString::fromStdString(decision.reason));
+    map.insert(QStringLiteral("disclosure"),
+               QString::fromStdString(decision.disclosure));
+    map.insert(QStringLiteral("provenance"),
+               decision.hasProvenance
+                   ? QVariant(QString::fromStdString(decision.provenance))
+                   : QVariant());
+    return map;
+}
+
+static QVariantMap publishedTarget() {
+    const bool requestPresent =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_TARGET");
+    const std::string requested = requestPresent
+        ? qEnvironmentVariable("CANOPY_SETTINGS_TARGET").toStdString()
+        : std::string();
+    const bool listSupplied =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_MODULES");
+    return toVariantMap(
+        resolve(requestPresent, requested, listSupplied, reportedModules()));
+}
+
+}  // namespace canopy_settings_target
 
 // Host-side adapter for the Settings dock tile.
 //
@@ -989,12 +1568,38 @@ class SettingsDockLaunchBridge final : public QObject {
 public:
     using PanelProvider = std::function<QObject *()>;
 
-    explicit SettingsDockLaunchBridge(PanelProvider panel,
+    // Both sides' work in one constructor: the panel arrives as #1164's lazy
+    // provider (built on first open, never before app.exec()), and the exact
+    // QVariantMap #1110's producer published before engine.load() arrives with
+    // it. Neither replaces the other.
+    explicit SettingsDockLaunchBridge(PanelProvider panel, const QVariantMap &target,
                                       SettingsAppLaunchFallback *fallback = nullptr,
                                       DockDisclosure *disclosure = nullptr,
                                       QObject *parent = nullptr)
-        : QObject(parent), m_panelProvider(std::move(panel)), m_fallback(fallback),
-          m_disclosure(disclosure) {}
+        : QObject(parent), m_panelProvider(std::move(panel)), m_target(target),
+          m_fallback(fallback), m_disclosure(disclosure) {}
+
+    // Resolves the panel and hands it the published target, in that order.
+    //
+    // The build is #1164's: the provider runs on the first ask, not before
+    // app.exec(). The assignment is #1110's: the map the host registered as
+    // `canopySettingsTarget` before engine.load() is written to the panel that
+    // was just built, so the page the panel routes and the page the host
+    // published are one value. Doing it here rather than at the open call site
+    // is what makes the two facts inseparable: every caller that gets a panel
+    // from this bridge gets the panel that already carries the published
+    // target, and no later caller can open a target-less one. `indexOfProperty`
+    // guards the write, so a panel that never declared the property is left
+    // alone instead of growing a stray dynamic one.
+    QObject *ensurePanel() {
+        if (!m_panel && m_panelProvider) {
+            m_panel = m_panelProvider();
+            if (m_panel
+                && m_panel->metaObject()->indexOfProperty("settingsTarget") >= 0)
+                m_panel->setProperty("settingsTarget", m_target);
+        }
+        return m_panel;
+    }
 
 public slots:
     void activate(const QString &name) {
@@ -1002,10 +1607,13 @@ public slots:
             qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
             return;
         }
-        // One target first: the in-process panel, through openPanel() (never
-        // toggle) so a click always ends with the panel visible. The panel is
-        // built on first open, so the provider runs here; a build failure has
-        // already reported the reason and asked the process to stop.
+        // One target first: the in-process panel, through its openPanel slot
+        // (never toggle) so a click always ends with the panel visible. The
+        // panel is built on first open, so the provider runs here; a build
+        // failure has already reported the reason and asked the process to
+        // stop. The published target is already on the panel by the time this
+        // returns (see ensurePanel()), so the open shows the page the host
+        // decided.
         if (ensurePanel() && QMetaObject::invokeMethod(m_panel, "openPanel",
                                                        Qt::DirectConnection)) {
             qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
@@ -1025,14 +1633,9 @@ public slots:
     }
 
 private:
-    QObject *ensurePanel() {
-        if (!m_panel && m_panelProvider)
-            m_panel = m_panelProvider();
-        return m_panel;
-    }
-
     PanelProvider m_panelProvider;
     QPointer<QObject> m_panel;
+    QVariantMap m_target;
     SettingsAppLaunchFallback *m_fallback;
     DockDisclosure *m_disclosure;
 };
@@ -4099,16 +4702,29 @@ private:
 };
 
 // BEGIN CANOPY_STATUS_PROBE_DOCUMENT
-// `canopy-status probe` emits one document, byte-identical to
+// `canopy-status probe` emits one document: the members of
 // `StatusSnapshot.to_dict()` from
-// canopy_features/quick_controls/status_contracts.py:
+// canopy_features/quick_controls/status_contracts.py, preceded by the contract
+// version that produced it:
 //
-//   {"domains":{"audio":{...},"network":{...},"power":{...}},
+//   {"schema":1,
+//    "domains":{"audio":{...},"network":{...},"power":{...}},
 //    "source":"host-status-file"}
+//
+// `schema` is the one sanctioned top-level member beside `domains` and
+// `source`, and it is a gate, not an opening: only the version this reader
+// implements is admitted, and absence, an older version and a newer version
+// are refused under three different names, because they are three different
+// things an operator can be told to do something about. A document written
+// before versioning is not "version 1 by default" -- an unknown row cannot be
+// told from an old one.
 //
 // Six keys per row -- detail_kind, detail_value, domain, observed, status,
 // status_label -- and nothing else. A field the contract lacks is refused by
-// name, never ignored: it would be a wire field no row reads.
+// name, never ignored: it would be a wire field no row reads. That strictness
+// is unchanged and is the reason `schema` is enumerated here rather than
+// tolerated as an extra: an unexpected member still means a contract this
+// reader does not understand.
 //
 // This block is deliberately Qt-free, I/O-free and allocation-free (fixed
 // buffers only), so a hostile document cannot make the shell grow and so the
@@ -4119,10 +4735,21 @@ static const int CANOPY_STATUS_MAX_BYTES = 4096;  // status_contracts.MAX_JSON_B
 static const int CANOPY_STATUS_TEXT_BYTES = 64;   // one bounded wire string
 static const int CANOPY_PROBE_TIMEOUT_MS = 250;   // hard deadline for the whole child
 static const char *const CANOPY_STATUS_SOURCE = "host-status-file";
+// The contract version this reader implements, and the only value it admits.
+// The crate source is the authority (`pub const SCHEMA_VERSION: u8` in
+// rust/canopy-status/src/snapshot.rs); a test reads both so they cannot drift.
+static const int CANOPY_STATUS_SCHEMA_VERSION = 1;
 
 // Every outcome a child run can have. `CANOPY_PROBE_OK` means the bytes were
 // the contract document; a row inside it may still be unobserved, which is the
 // probe's own refusal and not a process failure.
+//
+// The three `SCHEMA_*` outcomes are refusals of the document as a whole,
+// before any row is applied. They are separate outcomes rather than one
+// "mismatch" because each names a different condition with a different
+// remedy: a document with no version was written before versioning, an older
+// version means the binary is behind this panel, a newer one means the panel
+// is behind the binary.
 enum CanopyProbeOutcome {
     CANOPY_PROBE_OK = 0,
     CANOPY_PROBE_BINARY_ABSENT,
@@ -4130,7 +4757,10 @@ enum CanopyProbeOutcome {
     CANOPY_PROBE_TIMED_OUT,
     CANOPY_PROBE_OVERSIZED,
     CANOPY_PROBE_UNPARSABLE,
-    CANOPY_PROBE_CONTRACT_MISMATCH
+    CANOPY_PROBE_CONTRACT_MISMATCH,
+    CANOPY_PROBE_SCHEMA_ABSENT,
+    CANOPY_PROBE_SCHEMA_OLDER,
+    CANOPY_PROBE_SCHEMA_NEWER
 };
 
 static const char *canopy_probe_outcome_token(CanopyProbeOutcome outcome) {
@@ -4142,6 +4772,9 @@ static const char *canopy_probe_outcome_token(CanopyProbeOutcome outcome) {
     case CANOPY_PROBE_OVERSIZED: return "probe-oversized";
     case CANOPY_PROBE_UNPARSABLE: return "probe-unparsable";
     case CANOPY_PROBE_CONTRACT_MISMATCH: return "probe-contract";
+    case CANOPY_PROBE_SCHEMA_ABSENT: return "probe-schema-absent";
+    case CANOPY_PROBE_SCHEMA_OLDER: return "probe-schema-older";
+    case CANOPY_PROBE_SCHEMA_NEWER: return "probe-schema-newer";
     }
     return "probe-contract";
 }
@@ -4328,6 +4961,27 @@ static bool canopy_read_bounded_int(CanopyCursor *cursor, int *out) {
     return true;
 }
 
+// The document's contract version: a small non-negative integer with no sign
+// and no leading zeros, which is the only shape `SCHEMA_VERSION: u8` can
+// serialize. A member that is not that shape is not a version, so the caller
+// names it a contract failure rather than gate on a number it did not read.
+static bool canopy_read_schema_version(CanopyCursor *cursor, int *out) {
+    canopy_skip_space(cursor);
+    int value = 0;
+    int digits = 0;
+    while (cursor->at < cursor->end && *cursor->at >= '0' && *cursor->at <= '9') {
+        if (digits == 3) return false;
+        value = value * 10 + (*cursor->at - '0');
+        ++digits;
+        ++cursor->at;
+    }
+    if (digits == 0) return false;
+    if (digits > 1 && value < 10) return false;  // no leading zeros
+    if (value > 255) return false;               // the version is a `u8`
+    *out = value;
+    return true;
+}
+
 static const char *canopy_status_label(const char *status) {
     if (canopy_text_equal(status, "connected")) return "Connected";
     if (canopy_text_equal(status, "disconnected")) return "Not connected";
@@ -4474,6 +5128,7 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
     bool seen_row[3] = {false, false, false};
     bool have_domains = false;
     bool have_source = false;
+    bool have_schema = false;
 
     CanopyCursor cursor;
     cursor.at = data;
@@ -4517,6 +5172,22 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
             if (!canopy_read_string(&cursor, parsed.source,
                                     static_cast<int>(sizeof(parsed.source))))
                 return CANOPY_PROBE_UNPARSABLE;
+        } else if (canopy_text_equal(key, "schema")) {
+            // The one sanctioned member beside `domains`/`source`, and a gate:
+            // the version is read before any row is applied below, so a
+            // document this reader does not implement is refused whole. The
+            // three refusals are named separately because they are three
+            // different conditions, not one mismatch.
+            if (have_schema) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_schema = true;
+            int version = 0;
+            // A `schema` whose value is not a non-negative integer is not a
+            // version at all: it is a member whose shape the contract lacks.
+            if (!canopy_read_schema_version(&cursor, &version))
+                return CANOPY_PROBE_CONTRACT_MISMATCH;
+            if (version != CANOPY_STATUS_SCHEMA_VERSION)
+                return version < CANOPY_STATUS_SCHEMA_VERSION
+                        ? CANOPY_PROBE_SCHEMA_OLDER : CANOPY_PROBE_SCHEMA_NEWER;
         } else {
             return CANOPY_PROBE_CONTRACT_MISMATCH;  // a field the contract lacks
         }
@@ -4532,6 +5203,13 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
     if (cursor.at != cursor.end) return CANOPY_PROBE_UNPARSABLE;  // trailing bytes
 
     if (!have_domains || !have_source) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    // A complete document with no `schema` member was written before
+    // versioning. It is not admitted as "version 1 by default": its row
+    // vocabulary predates the one this reader applies, and an unknown row
+    // cannot be told from an old one. This sits after the member-set check so
+    // a document missing `domains` or `source` is still named malformed rather
+    // than old -- the two are different conditions.
+    if (!have_schema) return CANOPY_PROBE_SCHEMA_ABSENT;
     for (int index = 0; index < 3; ++index)
         if (!seen_row[index]) return CANOPY_PROBE_CONTRACT_MISMATCH;
     // The document must name the producer that wrote it. A token the probe
@@ -4648,9 +5326,12 @@ static CanopyProbeOutcome readCanopyStatusDocument(CanopyStatusDocument *documen
 // Read-only host status backend for Classic quick controls. It is the compiled
 // consumer of canopy_features/quick_controls/host_status_provider.py: one
 // bounded snapshot of the facts Linux already exposes without root -- the
-// kernel default route (or an operstate fallback), the ALSA card list, a
-// battery's capacity/status and the session environment. Each domain is either
-// a bounded fact or one closed reason token; one domain never hides another.
+// kernel default route, the ALSA card list, a battery's capacity/status and the
+// session environment. The operstate fallback named in that provider's contract
+// is the provider's own reader, not this class's: `_network_from_operstate()`
+// in host_status_provider.py reads /sys/class/net/*/operstate, while
+// probeNetwork() below reads /proc/net/route alone. Each domain is either a
+// bounded fact or one closed reason token; one domain never hides another.
 //
 // The facts now come from `canopy-status probe` (#1092), the Rust binary that
 // serializes `StatusSnapshot.to_dict()`: one argv exec per refresh, one hard
@@ -6267,6 +6948,10 @@ int main(int argc, char *argv[]) {
     // geometry and screenshot contracts are unchanged when the flag is absent.
     const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));
     SystemAppLauncher systemLauncher(enableSystemApps);
+    // The one argv-shaped launch entry: allowlisted program, at most one KCM
+    // module. Same opt-in flag as the dock-label launcher, so a default preview
+    // launches nothing through either path.
+    SettingsTargetLaunch settingsTargetLaunch(enableSystemApps);
     // Ordered fallback probe for a real file-manager backend. It covers the
     // sessions where the GIO desktop-entry allowlist resolves nothing (Plasma 6
     // Dolphin) without inventing availability: it starts no process while
@@ -6787,6 +7472,26 @@ int main(int argc, char *argv[]) {
         QStringLiteral("canopySystemLaunchEnabled"), enableSystemApps);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLauncher"), &systemLauncher);
+    // The argv-shaped settings entry, beside the dock-label launcher. QML reaches
+    // it only through launchProgram()/launchControlCentre(), both allowlisted.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopySettingsTargetLauncher"), &settingsTargetLaunch);
+    // The producer for that entry: the resolved SettingsTarget as plain data,
+    // registered beside the launcher and before engine.load(), so Main.qml's
+    // `settingsTarget` binding has a value when the window is built and the
+    // panel created later at the SettingsPanel.qml component reads the same
+    // bytes (#1098 measured load-before-create; this must precede both). No
+    // launch, spawn or open happens here: registration is data only, so the
+    // existing SettingsDockLaunchBridge stays the single opener. An unknown or
+    // unreadable row is a `refused` map with an empty argv, which the panel
+    // refuses visibly; it is never null or an empty string.
+    const QVariantMap resolvedSettingsTarget =
+        canopy_settings_target::publishedTarget();
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopySettingsTarget"), resolvedSettingsTarget);
+    qInfo() << "CANOPY_SETTINGS_TARGET_PUBLISHED:"
+            << resolvedSettingsTarget.value(QStringLiteral("status")).toString()
+            << resolvedSettingsTarget.value(QStringLiteral("reason")).toString();
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
     engine.rootContext()->setContextProperty(
@@ -7437,8 +8142,8 @@ int main(int argc, char *argv[]) {
                         return static_cast<QObject *>(settingsPanel.get());
                     };
                     auto *settingsBridge = new SettingsDockLaunchBridge(
-                        settingsPanelProvider, settingsFallback,
-                        &dockDisclosure, &app);
+                        settingsPanelProvider, resolvedSettingsTarget,
+                        settingsFallback, &dockDisclosure, &app);
                     QObject::connect(tile, SIGNAL(activated(QString)),
                                      settingsBridge, SLOT(activate(QString)));
                     qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
@@ -8293,10 +8998,26 @@ int main(int argc, char *argv[]) {
                + silentTitle
                + QStringLiteral(") —")
             << controlReason;
+        // The system button's gate is the host's, not this fixture's: the panel
+        // enables it only when `canopySystemLaunchEnabled` is true and an entry
+        // for it exists. #1110 publishes that entry -- the allowlisted argv
+        // `canopySettingsTargetLauncher` -- unconditionally, so on a run with
+        // --enable-system-apps the button is enabled by design and a refusal
+        // comes from the entry itself (a `refused` target opens nothing and says
+        // so). The check is therefore against the flag this run was given, not
+        // the pre-#1063 "always closed" shape: that only held while this host
+        // had no Settings entry at all, which is no longer what the tree
+        // publishes. An enabled button without an entry behind it is still a
+        // failure, and so is a closed one on a run that enabled system apps.
         auto *systemButton = findVisualItem(window->contentItem(),
             QStringLiteral("canopySettingsOpenSystem"));
-        if (!systemButton || systemButton->property("enabled").toBool()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: system bridge must fail closed by default";
+        if (!systemButton) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: system bridge button missing";
+            return 1;
+        }
+        if (systemButton->property("enabled").toBool() != enableSystemApps) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: system bridge does not follow"
+                           " the host's system-app decision";
             return 1;
         }
         // Persist only the contract-backed value; refusal must not write.

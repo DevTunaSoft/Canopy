@@ -742,6 +742,12 @@ REVIEWED_LAUNCH_SITES = {
     # stays free of QProcess: the launcher never spawns.
     ("TerminalBackend.cpp", "QProcess"): 2,
     ("TerminalBackend.cpp", "startDetached("): 1,
+    # main.cpp: the one allowlisted argv entry (SettingsTargetLaunch). It spawns
+    # the fixed program `systemsettings` with at most one validated KCM module
+    # through g_spawn_async over an explicit argv vector: no shell, no command
+    # string, no caller path or URI, and the dock-label path still uses GIO in
+    # SystemAppLauncher.cpp. A second program is a source edit to the allowlist.
+    ("main.cpp", "g_spawn_async("): 1,
     # main.cpp: the host-status probe child (#1092). Six `QProcess` tokens, each
     # named in tests/test_c100_probe_consumption.py so that deleting one fails a
     # test and not just this number: the include; `QProcess probe;` (one stack

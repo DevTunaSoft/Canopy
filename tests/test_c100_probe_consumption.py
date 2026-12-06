@@ -297,11 +297,13 @@ def healthy_rows():
     }
 
 
-def document(rows=None, source="host-status-file"):
-    return json.dumps(
-        {"domains": healthy_rows() if rows is None else rows,
-         "source": source},
-        sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+def document(rows=None, source="host-status-file", schema=1):
+    envelope = {"domains": healthy_rows() if rows is None else rows,
+                "source": source}
+    if schema is not None:
+        envelope["schema"] = schema
+    return json.dumps(envelope, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True).encode("ascii")
 
 
 # ---------------------------------------------------------------------------
@@ -487,13 +489,16 @@ class ProbeDocumentTests(unittest.TestCase):
         self.assertEqual(source, "host-status-file")
 
     def test_an_extra_field_is_refused(self):
-        # #1073: a field the panels do not read is not a harmless extra.
-        payload = healthy_rows()
-        payload["power"]["percent"] = 87
-        outcome, rows, source = parse_document(document(payload))
-        self.assertEqual(outcome, "probe-contract")
-        self.assertEqual(rows, {})
-        self.assertIsNone(source)
+        # #1073: a field the panels do not read is not a harmless extra. The
+        # top-level `schema` exception does not reach a row.
+        for field in ("percent", "schema"):
+            with self.subTest(field=field):
+                payload = healthy_rows()
+                payload["power"][field] = 87
+                outcome, rows, source = parse_document(document(payload))
+                self.assertEqual(outcome, "probe-contract")
+                self.assertEqual(rows, {})
+                self.assertIsNone(source)
 
     def test_a_missing_field_is_refused(self):
         for field in ROW_FIELDS:
@@ -593,6 +598,71 @@ class ProbeDocumentTests(unittest.TestCase):
         outcome, rows, _ = parse_document(b'{"source":"host-status-file"}')
         self.assertEqual(outcome, "probe-contract")
         self.assertEqual(rows, {})
+
+    # ------------------------------------------------------------------
+    # The version gate. `schema` is admitted as part of the contract, and is
+    # the only member that is: everything else unknown is still refused.
+    # ------------------------------------------------------------------
+
+    def test_the_version_member_is_admitted(self):
+        outcome, rows, source = parse_document(document())
+        self.assertEqual(outcome, "probe-ok")
+        self.assertEqual(tuple(rows), DOMAINS)
+        self.assertEqual(source, "host-status-file")
+
+    def test_only_the_implemented_version_is_admitted(self):
+        for version in (0, 2, 3, 99):
+            with self.subTest(schema=version):
+                outcome, rows, source = parse_document(document(schema=version))
+                self.assertIn(outcome, ("probe-schema-older", "probe-schema-newer"))
+                self.assertEqual(rows, {})
+                self.assertIsNone(source)
+
+    def test_an_older_version_is_named_apart_from_a_newer_one(self):
+        # Two causes, two names: a panel that says "newer" sends the operator
+        # to the panel, one that says "older" sends them to the binary.
+        older, _, _ = parse_document(document(schema=0))
+        newer, _, _ = parse_document(document(schema=2))
+        self.assertEqual(older, "probe-schema-older")
+        self.assertEqual(newer, "probe-schema-newer")
+        self.assertNotEqual(older, newer)
+
+    def test_a_document_written_before_versioning_is_named_absent(self):
+        # The document #1104 shipped. Not "version 1 by default": an unknown
+        # row cannot be told from a missing one.
+        outcome, rows, source = parse_document(document(schema=None))
+        self.assertEqual(outcome, "probe-schema-absent")
+        self.assertEqual(rows, {})
+        self.assertIsNone(source)
+        self.assertNotIn(outcome, ("probe-schema-older", "probe-schema-newer",
+                                   "probe-contract"))
+
+    def test_an_unknown_member_beside_the_version_is_still_refused(self):
+        # The exception is `schema` alone. A document that uses it as licence
+        # for a field this reader does not know is the contract mismatch the
+        # strict reader exists to report.
+        payload = json.loads(document().decode("ascii"))
+        payload["session"] = {"status": "connected"}
+        outcome, rows, source = parse_document(
+            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("ascii"))
+        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(rows, {})
+        self.assertIsNone(source)
+
+    def test_a_duplicate_version_member_is_refused(self):
+        raw = document().replace(b'"schema":1,', b'"schema":1,"schema":1,', 1)
+        self.assertIn(b'"schema":1,"schema":1', raw)
+        outcome, _, _ = parse_document(raw)
+        self.assertEqual(outcome, "probe-contract")
+
+    def test_a_version_that_is_not_an_integer_is_refused(self):
+        # A string, a float, a boolean and a negative number are all "a
+        # schema member" and none of them is a version.
+        for bad in ("1", 1.5, True, -1):
+            with self.subTest(schema=bad):
+                outcome, rows, _ = parse_document(document(schema=bad))
+                self.assertNotEqual(outcome, "probe-ok")
+                self.assertEqual(rows, {})
 
     def test_an_embedded_nul_is_unparsable(self):
         outcome, _, _ = parse_document(document() + b"\x00")
@@ -720,6 +790,25 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
                 self.assertEqual(tuple(sorted(entry)), tuple(sorted(ROW_FIELDS)))
                 self.assertEqual(entry["domain"], domain)
 
+    def test_the_real_document_carries_the_version_the_reader_admits(self):
+        # End to end: the bytes the shipped binary wrote are the bytes the gate
+        # admits, and the same bytes with the version moved are refused by name.
+        completed = self.run_probe("--root", str(self.healthy()))
+        raw = completed.stdout.rstrip(b"\n")
+        document_json = json.loads(raw.decode("ascii"))
+        self.assertEqual(document_json["schema"], 1)
+        outcome, _, _ = parse_document(raw)
+        self.assertEqual(outcome, "probe-ok")
+        for mutated, expected in (
+                (raw.replace(b'"schema":1', b'"schema":2', 1), "probe-schema-newer"),
+                (raw.replace(b'"schema":1', b'"schema":0', 1), "probe-schema-older"),
+                (raw.replace(b'"schema":1,', b"", 1), "probe-schema-absent")):
+            with self.subTest(expected=expected):
+                self.assertNotEqual(mutated, raw)
+                outcome, rows, _ = parse_document(mutated)
+                self.assertEqual(outcome, expected)
+                self.assertEqual(rows, {})
+
     def test_a_refused_row_is_unknown_and_still_a_valid_document(self):
         # No inputs at all: three refusals, exit 0, a document the reader takes.
         completed = self.run_probe("--root", str(self.tree()))
@@ -795,7 +884,7 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
     """The words a host with no probe sees, from the QML that ships them."""
 
     # The closed set, read from the compiled block rather than restated here.
-    TOKENS = tuple(sorted(set(re.findall(r'return "(probe-[a-z]+)"', block()))))
+    TOKENS = tuple(sorted(set(re.findall(r'return "(probe-[a-z-]+)"', block()))))
 
     def sentences(self):
         rendered = render_probe_sentences(list(self.TOKENS) + ["probe-future", ""])
@@ -806,7 +895,7 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
 
     def test_every_outcome_has_one_sentence(self):
         sentences = self.sentences()
-        self.assertEqual(len(self.TOKENS), 7)
+        self.assertEqual(len(self.TOKENS), 10)
         self.assertEqual(sentences["probe-ok"], "",
                          "a probe that answered speaks for itself")
         for token in self.TOKENS:
@@ -829,11 +918,30 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
     def test_a_neighbouring_failure_names_what_the_child_did(self):
         sentences = self.sentences()
         for token in ("probe-exit", "probe-timeout", "probe-oversized",
-                      "probe-unparsable", "probe-contract"):
+                      "probe-unparsable", "probe-contract",
+                      "probe-schema-absent", "probe-schema-older",
+                      "probe-schema-newer"):
             with self.subTest(token=token):
                 self.assertIn("canopy-status", sentences[token])
                 self.assertIn("built-in reader", sentences[token])
                 self.assertNotIn("host", sentences[token].lower())
+
+    def test_each_version_refusal_says_which_side_is_behind(self):
+        # #1104's honesty rule, applied to a version: the sentence names the
+        # condition, not a generic mismatch, and the direction is the remedy.
+        sentences = self.sentences()
+        self.assertIn("no status schema version", sentences["probe-schema-absent"])
+        self.assertIn("older", sentences["probe-schema-older"])
+        self.assertIn("newer", sentences["probe-schema-newer"])
+        self.assertEqual(len({sentences["probe-schema-absent"],
+                              sentences["probe-schema-older"],
+                              sentences["probe-schema-newer"]}), 3,
+                         "three conditions must not collapse into one sentence")
+        for token in ("probe-schema-absent", "probe-schema-older",
+                      "probe-schema-newer"):
+            with self.subTest(token=token):
+                self.assertNotIn("outside the status contract", sentences[token],
+                                 "a version refusal is not a contract mismatch")
 
     def test_a_token_outside_the_vocabulary_says_nothing(self):
         sentences = self.sentences()
@@ -855,7 +963,7 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
         outcome = js_function(QUICK, "probeOutcome")
         self.assertIn("candidate.probeOutcome()", outcome)
         self.assertIn("canopyHostStatus", outcome)
-        self.assertIn("/^probe-[a-z]{2,12}$/", outcome)
+        self.assertIn("/^probe-[a-z]+(?:-[a-z]+)?$/", outcome)
 
     def test_the_backend_exposes_the_same_closed_token(self):
         self.assertIn('Q_INVOKABLE QString probeOutcome() const',
@@ -1049,10 +1157,11 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                       "child stderr must not reach a row")
 
     def test_only_the_closed_outcome_tokens_exist(self):
-        tokens = set(re.findall(r'return "(probe-[a-z]+)"', block()))
+        tokens = set(re.findall(r'return "(probe-[a-z-]+)"', block()))
         self.assertEqual(tokens, {
             "probe-ok", "probe-absent", "probe-exit", "probe-timeout",
-            "probe-oversized", "probe-unparsable", "probe-contract"})
+            "probe-oversized", "probe-unparsable", "probe-contract",
+            "probe-schema-absent", "probe-schema-older", "probe-schema-newer"})
 
     def test_the_two_provenance_tokens_are_the_two_paths(self):
         self.assertIn('CANOPY_STATUS_SOURCE = "host-status-file"', block())
@@ -1106,6 +1215,16 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
         rust = (CRATE / "src" / "snapshot.rs").read_text(encoding="utf-8")
         self.assertIn('pub const SOURCE: &str = "host-status-file";', rust)
         self.assertIn('CANOPY_STATUS_SOURCE = "host-status-file"', block())
+
+    def test_the_schema_gate_admits_the_rust_probes_version(self):
+        # One number in two languages: the reader admits exactly the version
+        # the crate writes, and this test reads both so neither drifts alone.
+        rust = (CRATE / "src" / "snapshot.rs").read_text(encoding="utf-8")
+        declared = re.search(r"pub const SCHEMA_VERSION: u8 = (\d+);", rust)
+        self.assertIsNotNone(declared, "the crate no longer declares SCHEMA_VERSION")
+        gate = re.search(r"CANOPY_STATUS_SCHEMA_VERSION = (\d+);", block())
+        self.assertIsNotNone(gate, "the reader no longer declares the version it admits")
+        self.assertEqual(gate.group(1), declared.group(1))
 
     def test_the_session_row_is_documented_as_in_process(self):
         # The document has three domains; session is not one of them, so the

@@ -9,6 +9,12 @@ PR's base. Mechanical claims were decided by a command whose output is quoted;
 measurements that need the Plasma guest or a Qt build were not re-run and are
 marked as such rather than counted as held.
 
+**Corrected after this document landed (2026-12-06).** One verdict moved because
+a PR merged after the audit was written: #1162 landed as `c62f3b49`, so the
+"not on this trunk" finding is true of `d0decb8f` and false of the trunk that
+now carries this file. The spots are marked inline and the finding is kept as
+the record of the trunk it measured.
+
 Merge order on the trunk (first-parent), oldest first:
 `95a32777` #1159 → `047fce18` #1157 → `3c6317e5` #1152 → `61431a66` #1150 →
 `34590540` #1155 → `d82897d2` #1148 → `0277e1fa` #1163 → `02eb9e85` #1149 →
@@ -29,10 +35,12 @@ Merge order on the trunk (first-parent), oldest first:
 | #1156 | guard the MSYS forward-slash-into-cmd.exe boundary; 14 tests; owner-gated `type nul` site | **held as a guard; test count drifted (15 collected)** | `tests/test_msys_cmd_path_boundary.py:52-63,442-480`; 15 tests, 1 skipped (the negative control); sweep tests OK |
 | #1158 | roles Grouping/List/ListItem, names from visible headings, Dismiss all a tab stop, 15 tests, pins 48/48 | **held** | `LauncherOverlay.qml:617-618`, `NotificationCenter.qml:1072-1073,1095-1096,1226-1235`; 15 tests OK; pin audit 48/48 |
 | #1161 | fifteen dead symbols, the `notificationSelected` ledger entry, refreshed guard list, net −83 | **held for deletion, the ledger entry and the C++ guard list; net line count drifted** | all 15 absent; `test_c100_dock_intent_coverage.py` drops `notification_select`; production −84 exact; net −67 not −83 (D4) |
-| #1162 | XDG scan off the load path, first frame 459 → 224 ms | **false — not on this trunk** | no `CANOPY_STARTUP_TIMING`, no startup test; `Main.qml:292` still instantiates `LauncherOverlay`, which calls `LauncherBackend::refresh()` → `discover()` during `engine.load` (D7) |
+| #1162 | XDG scan off the load path, first frame 459 → 224 ms | **false at `d0decb8f` — landed afterwards as `c62f3b49`** | at `d0decb8f`: no `CANOPY_STARTUP_TIMING`, no startup test; `Main.qml:292` still instantiates `LauncherOverlay`, which calls `LauncherBackend::refresh()` → `discover()` during `engine.load` (D7). On trunk now: `main.cpp:6214`, `tests/test_c100_classic_startup_timing.py`, scan moved to `LauncherOverlay.qml:497` |
 
 **52 claims held, 2 drifted, 3 false on the trunk it landed in, 1 false for the
-shape it must handle, 7 not re-run here, 1 host-dependent skip.**
+shape it must handle, 7 not re-run here, 1 host-dependent skip.** The three
+false are measured at `d0decb8f`; one of them (#1162) landed afterwards and is
+marked corrected below.
 
 ---
 
@@ -248,9 +256,17 @@ in `LauncherModel.cpp:130` (a different symbol the accessor happened to name).
 
 ## #1162 — first frame 459 → 224 ms
 
-**This PR is OPEN, not merged.** `gh pr view 1162` → `OPEN`, `mergeCommit: NONE`;
-no commit from `perf/classic-startup-attribution-20261205` is an ancestor of
-`d0decb8f`.
+**Corrected 2026-12-06, after this document landed.** #1162 merged as
+`c62f3b49` after the audit was written. The trunk now carries
+`CANOPY_STARTUP_TIMING` (read at `prototype/classic/main.cpp:6214`, mirrored by
+`Main.qml:26`), `tests/test_c100_classic_startup_timing.py`, and the scan in
+`openLauncher()` (`LauncherOverlay.qml:497`, bounded by the marks at `:94,96`)
+instead of `Component.onCompleted`. The verdicts below were true at `d0decb8f`
+and are kept as the record of that trunk.
+
+**At `d0decb8f` this PR was OPEN, not merged.** `gh pr view 1162` → `OPEN`,
+`mergeCommit: NONE`; no commit from
+`perf/classic-startup-attribution-20261205` is an ancestor of `d0decb8f`.
 
 | Claim | Verdict | Artifact |
 |---|---|---|
@@ -258,9 +274,9 @@ no commit from `perf/classic-startup-attribution-20261205` is an ancestor of
 | The scan still runs on first open | not applicable — the scan never moved | `Main.qml:292` instantiates `LauncherOverlay`; `LauncherOverlay.qml:81-84` creates `LauncherBackend {}` and calls `refresh([])`, which reaches `LauncherBackend::refresh()` → `discover()` (`LauncherBackend.cpp:291-303`) during `engine.load` |
 | 459 → 224 ms, paired reduction 237/212 ms, 8 alternating runs per condition | not verifiable as a landed claim | the measuring harness `tools/qa/classic_startup_measure.py` (399 lines) is **introduced by this same PR** — there is no pre-existing harness whose 459 ms could be compared against, so the pair is self-measured; the PR does report a control run (nonexistent tree, 466 vs 219 ms) and a second linked pair |
 
-The brief's premise — that #1162 landed and moved startup — is wrong on this
-trunk. If it merges later, the number to check is not 459 but the same
-harness's "eager" arm rebuilt from the trunk at that time.
+The brief's premise — that #1162 landed and moved startup — was wrong on
+`d0decb8f`; it became true at `c62f3b49`. The number to check is still not 459
+but the same harness's "eager" arm rebuilt from the trunk at that time.
 
 ---
 
@@ -268,6 +284,13 @@ harness's "eager" arm rebuilt from the trunk at that time.
 
 What it was, what it is now, and the PR I would open if I were allowed to (I am
 not).
+
+**Corrected 2026-12-06 (same PR as the D7 note).** D1, D2, D4, D5 and D6 are
+restated in `docs/MERGE_LEDGER.md` and `docs/TEST_RUNNER.md` with the measured
+numbers and the command that produced them; D3 is answered in `main.cpp` (the
+Python provider is the live operstate reader, not the C++ backend); D7 needed
+its own correction because #1162 landed after this audit. D6 needed no prose
+fix beyond naming the merged #1166.
 
 ### D1 — `MERGE_LEDGER` Trap 3 and `TEST_RUNNER` quote a budget that no longer exists
 - **Was:** 83,291 code lines / 9,307 methods at `1c65d3db`, allowance 1.10,
@@ -330,13 +353,18 @@ not).
 - **PR to open:** **#1166** is already open for this and is the right fix; it
   should land before the next pin-bearing PR is landed by hand.
 
-### D7 — #1162 is not on this trunk
+### D7 — #1162 was not on the audited trunk; it landed afterwards
+- **Corrected 2026-12-06:** it merged as `c62f3b49`. `CANOPY_STARTUP_TIMING` is
+  read at `prototype/classic/main.cpp:6214`, the startup test
+  `tests/test_c100_classic_startup_timing.py` is present, and the scan runs from
+  `openLauncher()` (`LauncherOverlay.qml:497`), not `Component.onCompleted`.
+  The entry below describes `d0decb8f`.
 - **Was:** "cut first-frame time in half" as if landed.
-- **Is now:** the XDG scan is still inside `engine.load`; the PR is open with no
-  merge commit. Anyone reading the session summary as "startup is fixed" is
-  reading a branch.
-- **PR to open:** none — #1162 is the PR; it needs its own review, and its
-  before/after pair should be re-taken with the harness it adds.
+- **Is now:** at `d0decb8f` the XDG scan was still inside `engine.load` and the
+  PR was open with no merge commit. Anyone reading the session summary as
+  "startup is fixed" was reading a branch.
+- **PR to open:** none — #1162 was the PR, and its before/after pair should
+  still be re-taken with the harness it adds rather than quoted from the PR.
 
 ---
 

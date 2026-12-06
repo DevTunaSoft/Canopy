@@ -34,7 +34,11 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
             QStringLiteral("org.gnome.Epiphany.desktop")}},
         {QStringLiteral("Mail"), {
             QStringLiteral("thunderbird.desktop"),
-            QStringLiteral("org.mozilla.Thunderbird.desktop"),
+            // Thunderbird is a snap on Ubuntu/Kubuntu too, and snapd names the
+            // desktop file <snap>_<app>.desktop. Without this id a stock guest
+            // has Mail and the allowlist cannot see it -- the same fact about
+            // the list, not about the machine, that #1141 fixed for Browser.
+            //
             // Kubuntu and Ubuntu ship Thunderbird as a snap, and snapd names
             // its desktop file <snap>_<app>.desktop in /var/lib/snapd/desktop.
             // The click round found exactly this: the tile refused with
@@ -42,6 +46,7 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
             // Thunderbird in the same session. That was a fact about the list,
             // not about the machine.
             QStringLiteral("thunderbird_thunderbird.desktop"),
+            QStringLiteral("org.mozilla.Thunderbird.desktop"),
             QStringLiteral("org.gnome.Evolution.desktop")}},
         {QStringLiteral("Files"), {
             QStringLiteral("nemo.desktop"),

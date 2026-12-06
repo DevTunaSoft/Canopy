@@ -31,14 +31,6 @@ REMOVED_IDS = (
 # indicatorsAvailable and sequence; nothing called these projections.
 REMOVED_ADAPTER_FUNCTIONS = ("running", "active", "activation")
 
-# Pinned literals that stay.  tests/test_nd037_window_reference_compiled_wiring.py
-# names them; deleting them would leave the pin describing a ghost.
-PINNED_ADAPTER_SURVIVORS = (
-    "readonly property int liveWindowCount",
-    "function referenceStatus(windowId, serial, owner)",
-    "function activationForWindow(appId, originApp, windowId, serial, owner)",
-)
-
 
 def read(name: str) -> str:
     return (CLASSIC / name).read_text(encoding="utf-8")
@@ -94,12 +86,6 @@ class RemovedAdapterFunctionTests(unittest.TestCase):
         main = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
         self.assertNotIn("invokeMethod(activationAdapter", main)
         self.assertIn('activationAdapter->property("indicatorsAvailable")', main)
-
-    def test_pinned_survivors_are_still_declared(self):
-        adapter = read("WindowActivationIndicators.qml")
-        for marker in PINNED_ADAPTER_SURVIVORS:
-            with self.subTest(marker=marker):
-                self.assertIn(marker, adapter)
 
 
 if __name__ == "__main__":

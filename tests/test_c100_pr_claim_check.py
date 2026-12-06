@@ -221,6 +221,67 @@ class TestCountTests(unittest.TestCase):
         out, _ = report("445 test modules across the tree.", good_checks())
         self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
 
+    def test_suite_measurement_is_not_a_test_count(self):
+        # The field failure: collect_suite_cost's own output ("10,455 test
+        # methods") became a phantom claim of "455 test".
+        body = ("`collect_suite_cost` measures 10,455 test methods across "
+                "the tree.")
+        out, client = report(body, good_checks())
+        found = claims_of(out, pcc.KIND_TEST_COUNT)
+        print("NEGATIVE %r -> %r, job logs read %d, status %s"
+              % (body, found,
+                 len([c for c in client.calls if c[0] == "job_log"]),
+                 out["status"]))
+        self.assertEqual(found, [])
+        self.assertEqual(out["status"], pcc.STATUS_NO_CLAIMS)
+
+    def test_module_count_with_a_thousands_separator_is_not_a_test_count(self):
+        body = "The tree carries 1,234 modules and 95,269 code lines."
+        out, _ = report(body, good_checks())
+        print("NEGATIVE %r -> %r"
+              % (body, claims_of(out, pcc.KIND_TEST_COUNT)))
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_number_ending_a_line_is_not_joined_to_the_next_line(self):
+        body = "Measured 10,455\ntest methods in 1,234\nmodules."
+        out, _ = report(body, good_checks())
+        print("NEGATIVE %r -> %r"
+              % (body, claims_of(out, pcc.KIND_TEST_COUNT)))
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_flag_ending_in_cases_is_not_a_test_count(self):
+        body = "Shard with `--max-cases=42` when the suite is slow."
+        out, _ = report(body, good_checks())
+        print("NEGATIVE %r -> %r"
+              % (body, claims_of(out, pcc.KIND_TEST_COUNT)))
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_real_claims_survive_the_stricter_parser(self):
+        cases = [
+            ("A stale commit is a claim", "Commit tested: `%s`" % OTHER,
+             None, pcc.KIND_COMMIT_SHA, pcc.CONTRADICTED),
+            ("A wrong full-suite count is a claim",
+             "The full suite: 42 tests, all green.", "Ran 6099 tests",
+             pcc.KIND_TEST_COUNT, pcc.CONTRADICTED),
+            ("A thousands-separated count is read whole",
+             "Ran 1,234 tests in 0.4s, OK", "Ran 1234 tests",
+             pcc.KIND_TEST_COUNT, pcc.MATCH),
+            ("cases=N is a count",
+             "cases=6099", "Ran 6099 tests",
+             pcc.KIND_TEST_COUNT, pcc.MATCH),
+            ("N test cases is a count",
+             "9 test cases cover the two dismissals.", "Ran 46 tests",
+             pcc.KIND_TEST_COUNT, pcc.UNVERIFIABLE),
+        ]
+        for label, body, log, kind, verdict in cases:
+            out, _ = report(body, good_checks(),
+                            logs={11: log} if log else None)
+            claim = claims_of(out, kind)[0]
+            print("POSITIVE %s: %r -> claimed=%r verdict=%s"
+                  % (label, claim["text"], claim["claimed"],
+                     claim["verdict"]))
+            self.assertEqual(claim["verdict"], verdict, label)
+
     def test_repeated_count_is_reported_once(self):
         out, _ = report("42 tests pass. Yes, 42 tests.", good_checks(), logs={})
         self.assertEqual(len(claims_of(out, pcc.KIND_TEST_COUNT)), 1)

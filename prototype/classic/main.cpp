@@ -1621,6 +1621,14 @@ private:
 // for every tile and checks that the view the delegate toggles actually exists,
 // so a click on a tile whose view is missing is still a named refusal instead
 // of silence. It opens no second window and launches no system application.
+//
+// The tile is a toggle, so "preview" alone reports no direction: the click
+// round's line said `preview` while the panel closed, which is the opposite of
+// what a reader takes from it. The delegate's handler was connected first, so
+// by the time this slot runs the toggle has happened; the relay therefore
+// READS the view's visible state and reports that, never the fact that it
+// could toggle. `preview opened` / `preview closed` is the state the person is
+// looking at.
 class FilesPreviewDockRelay final : public QObject {
     Q_OBJECT
 public:
@@ -1635,7 +1643,10 @@ public slots:
             return;
         }
         if (m_preview) {
-            logDockActivated(name, QStringLiteral("preview"));
+            const bool shown = m_preview->property("visible").toBool();
+            logDockActivated(name, QStringLiteral("preview"),
+                             shown ? QStringLiteral("opened")
+                                   : QStringLiteral("closed"));
             return;
         }
         logDockActivated(name, QStringLiteral("refused:no_preview"));
@@ -1713,7 +1724,8 @@ public slots:
                     QStringLiteral("Trash — the files view did not open it"));
             return;
         }
-        logDockActivated(name, QStringLiteral("preview"));
+        logDockActivated(name, QStringLiteral("preview"),
+                         QStringLiteral("opened"));
     }
 
 private:
@@ -3208,6 +3220,74 @@ static void captureDockActivation(QtMsgType type,
         fprintf(stderr, "%s\n", qPrintable(message));
 }
 
+// The Files tile is a toggle, so a line that says only "preview" reports no
+// direction and cannot be checked against the screen. This fixture clicks it
+// twice and requires each line to name the state the view is in *after* the
+// click, with the view actually changing in between. A relay that logged a
+// constant word, or read the property before the delegate's toggle ran, fails
+// here instead of in a screenshot nobody diffed.
+static bool runFilesPreviewStateFixture(QQuickWindow *window,
+                                        QStringList &captured)
+{
+    QQuickItem *tile = findDockTile(window->contentItem(),
+                                    QStringLiteral("Files"));
+    QObject *view = findVisualItem(window->contentItem(),
+                                   QStringLiteral("canopyPreviewWindow"));
+    if (!tile || !view) {
+        // An absent Files surface is the main loop's refused:no_preview case;
+        // this fixture only judges the reporting of a working toggle.
+        qInfo().noquote() << "DOCK_FILES_PREVIEW_STATE_SKIPPED: no Files view";
+        return true;
+    }
+    const QRegularExpression lineFormat(QStringLiteral(
+        "^CANOPY_DOCK_ACTIVATED \"Files\" preview (opened|closed)$"));
+    bool ok = true;
+    int checked = 0;
+    for (int step = 0; step < 2; ++step) {
+        const bool before = view->property("visible").toBool();
+        captured.clear();
+        if (!QMetaObject::invokeMethod(tile, "clicked", Qt::DirectConnection)) {
+            qCritical() << "DOCK_FILES_PREVIEW_STATE_FAIL: tile not clickable";
+            return false;
+        }
+        QCoreApplication::processEvents();
+        const bool after = view->property("visible").toBool();
+        const QString want = after ? QStringLiteral("opened")
+                                   : QStringLiteral("closed");
+        if (after == before) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: click did not toggle the view";
+            ok = false;
+            continue;
+        }
+        if (captured.size() != 1) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: expected one line, got"
+                << captured.size();
+            ok = false;
+            continue;
+        }
+        const QRegularExpressionMatch match = lineFormat.match(captured.first());
+        if (!match.hasMatch()) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: line does not name a state"
+                << captured.first();
+            ok = false;
+            continue;
+        }
+        if (match.captured(1) != want) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: reported"
+                << match.captured(1) << "but the view is" << want;
+            ok = false;
+            continue;
+        }
+        ++checked;
+        qInfo().noquote() << "DOCK_FILES_PREVIEW_STATE_OK" << want;
+    }
+    return ok && checked == 2;
+}
+
 static bool runDockActivationFixture(QQuickWindow *window,
                                      DockDisclosure *disclosure)
 {
@@ -3231,7 +3311,7 @@ static bool runDockActivationFixture(QQuickWindow *window,
     };
 
     const QRegularExpression lineFormat(
-        QStringLiteral("^CANOPY_DOCK_ACTIVATED \"([^\"]+)\" (\\S+)$"));
+        QStringLiteral("^CANOPY_DOCK_ACTIVATED \"([^\"]+)\" (\\S+)(?: (.*))?$"));
     bool ok = true;
     int checked = 0;
     for (const Expectation &expectation : expectations) {
@@ -3341,6 +3421,9 @@ static bool runDockActivationFixture(QQuickWindow *window,
         ++checked;
         qInfo().noquote() << "DOCK_ACTIVATION_TILE_OK" << name << outcome;
     }
+
+    if (ok && !runFilesPreviewStateFixture(window, captured))
+        ok = false;
 
     g_dockActivationCapture = nullptr;
     qInstallMessageHandler(g_previousMessageHandler);

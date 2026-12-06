@@ -57,11 +57,20 @@ MERGED_SHA256 = {
     # every app bridge answers through one refusal sentence composed from the
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1110: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # fold #1110 + #1145 onto integration/canopy-plasma6-20261127 at 3c6317e5:
     # main.cpp carries the settings-target producer, the dock intent rewrite
     # and trunk's probe child; neither side's digest describes the merged
     # bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: The Files preview relay now
+    # reports the observed opened/closed state, so the merged main.cpp bytes
+    # moved; no display-response, QML or dock byte changed.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1110: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -170,7 +179,9 @@ MERGED_SHA256 = {
         # QML art or approved-dock byte changed by any half.
         # Old pin (branch head ac33a6f3): ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490
         # Old pin (trunk 3c6317e5): 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
-        "eced0f4aeb9331b2a7a9144a995c81f9b15cd21e9592edaa31b746206993af6d",
+        # Old pin (HEAD): eced0f4aeb9331b2a7a9144a995c81f9b15cd21e9592edaa31b746206993af6d
+        # Old pin (0277e1fa): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
+        "1c57c893a1614e808edc200939f87cd748c869ad81d2afffb46e861e93fd4559",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

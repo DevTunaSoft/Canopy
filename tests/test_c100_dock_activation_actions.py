@@ -1312,7 +1312,19 @@ class ApprovedDockArrangementTests(unittest.TestCase):
         remaining = class_body(
             self.cpp, "class RemainingDockLaunchBridge final : public QObject")
         self.assertIn("m_disclosure->show(", remaining)
-        self.assertIn('" is not installed on this system"', remaining)
+        # Trunk composed every launcher refusal into one sentence
+        # (launchRefusalSentence) after this bridge inlined the text, so the
+        # bridge now names the tile and the composed answer carries the
+        # machine fact. Assert the composition, not a stale copy of one of
+        # its branches -- a log-only warning would still fail the first line.
+        self.assertIn(
+            "m_disclosure->show(launchRefusalSentence(m_launcher, name));",
+            remaining)
+        refusal = balanced_body(
+            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+        self.assertIn(
+            'name + QStringLiteral(" is not installed on this system")',
+            refusal)
 
 
 class ApprovedDockActivationTests(unittest.TestCase):

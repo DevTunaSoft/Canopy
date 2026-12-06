@@ -168,8 +168,8 @@ MERGED_SHA256 = {
         # bytes: the probe child, the settings-target producer and the
         # #1038 refusal split all coexist. No display-response, geometry,
         # QML art or approved-dock byte changed by any half.
-        # Old pin (HEAD): ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490
-        # Old pin (3c6317e5): 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
+        # Old pin (branch head ac33a6f3): ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490
+        # Old pin (trunk 3c6317e5): 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
         "eced0f4aeb9331b2a7a9144a995c81f9b15cd21e9592edaa31b746206993af6d",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",

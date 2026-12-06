@@ -12,13 +12,20 @@ down without a guest, an X server, xdotool or SSH:
   default-web-browser`` and ``gio mime x-scheme-handler/http``, must run
   before the evidence directory and before any click, and a poisoned value
   must exit ``HARNESS_ENV_INVALID`` without leaving a run directory;
-* stub probes prove a missing handler and an unresolvable handler abort;
-* a stub guest (xdotool/import/pkill on PATH) drives one full round and
-  proves six clicks at the measured pixels, six screenshots, one activation
-  line per tile, and ``pkill -x`` cleanup;
-* missing window, empty log, an unanswered tile and a misattributed line are
-  HARNESS_*; only a duplicate line or an invalid outcome is a product
-  failure.
+* the activation parser is driven by the exact stdout lines recorded in
+  ``tests/fixtures/dock_round_20261205_activation_lines.tsv``: a detail suffix
+  after the outcome token is evidence, not a misattribution;
+* the click order puts the Settings panel last, and the default waits cover a
+  cold snap launch instead of polling for three seconds;
+* a ``launched`` line is verified against a new managed window, so a launch
+  with no window is a product failure and a window that appears despite the
+  product's own ``launch_window=not_found`` is still a pass;
+* a refusal keeps its reason and is checked against the session: a refusal the
+  session contradicts is a product failure, an uncheckable one is reported
+  ``REFUSED check=unverified`` rather than counted as a pass;
+* a stub guest (xdotool/import/wmctrl/pkill on PATH) drives full rounds for
+  pass, refusal, contradicted refusal, launch without a window, missing
+  window, empty log and mixed harness/product outcomes.
 
 Nothing here opens SSH or touches the Plasma VM.
 """
@@ -38,6 +45,8 @@ except ImportError:  # pragma: no cover - only the direct-script path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "qa" / "guest_click_round.sh"
+FIXTURE = (ROOT / "tests" / "fixtures"
+           / "dock_round_20261205_activation_lines.tsv")
 BASH = shutil.which("bash")
 
 SESSION_XDG_DATA_DIRS = (
@@ -46,15 +55,18 @@ SESSION_XDG_DATA_DIRS = (
     "/usr/share",
     "/var/lib/snapd/desktop",
 )
+# The measured six-tile dock, in the order the round clicks it. Settings is
+# last because its in-window panel consumes the next dock click.
 TILES = (
     ("Files", 787),
     ("Browser", 855),
-    ("Settings", 923),
     ("Photos", 991),
     ("Terminal", 1059),
     ("Trash", 1127),
+    ("Settings", 923),
 )
 DOCK_Y = 817
+PANEL_TILE = "Settings"
 
 
 def _source():
@@ -74,10 +86,17 @@ def _assignment(name):
     return match.group(1)
 
 
+def _scalar(name):
+    match = re.search(rf"^{re.escape(name)}=([^\s#]+)$", _source(), re.M)
+    if not match:
+        raise AssertionError(f"scalar not found: {name}")
+    return match.group(1)
+
+
 def _tiles():
     rows = []
     for line in _source().splitlines():
-        match = re.match(r'\s*"([A-Za-z]+)\|(\d+)",?\s*$', line)
+        match = re.match(r'\s*"([A-Za-z]+)\|(\d+)(?:\|[^"]*)?"\s*,?\s*$', line)
         if match:
             rows.append((match.group(1), int(match.group(2))))
     return rows
@@ -105,6 +124,25 @@ def _bash(snippet, extra_env=None):
                        env=env)
 
 
+def fixture_rows():
+    """(source, line number, exact activation line) from the recorded round."""
+    rows = []
+    for raw in FIXTURE.read_text(encoding="utf-8").splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        source, lineno, line = raw.split("\t", 2)
+        rows.append((source, int(lineno), line))
+    return rows
+
+
+def expected_fields(line):
+    match = re.match(r'^CANOPY_DOCK_ACTIVATED "([^"]*)" ([^ ]+)(?: (.*))?$',
+                     line)
+    if not match:
+        raise AssertionError(f"not an activation line: {line}")
+    return match.group(1), match.group(2), match.group(3) or ""
+
+
 STUB_XDG_SETTINGS = """#!/usr/bin/env bash
 case "${STUB_XDG_MODE:-ok}" in
     empty) exit 0 ;;
@@ -113,29 +151,67 @@ case "${STUB_XDG_MODE:-ok}" in
 esac
 """
 
+# One stub answers both probes: `mime x-scheme-handler/http` for the session
+# assertion and any role mime a refusal check asks about.
 STUB_GIO = """#!/usr/bin/env bash
-case "${STUB_XDG_MODE:-ok}" in
-    no_http) printf 'No default applications for "x-scheme-handler/http"\\n'; exit 0 ;;
-    ghost) printf 'Default application for "x-scheme-handler/http": ghost.desktop\\n'; exit 0 ;;
-    *) printf 'Default application for "x-scheme-handler/http": firefox.desktop\\n' ;;
-esac
+if [ "${1:-}" = mime ]; then
+    mime=${2:-}
+    case "$mime" in
+        x-scheme-handler/http)
+            case "${STUB_XDG_MODE:-ok}" in
+                no_http) printf 'No default applications for "%s"\\n' "$mime"; exit 0 ;;
+                ghost) printf 'Default application for "%s": ghost.desktop\\n' "$mime"; exit 0 ;;
+                *) printf 'Default application for "%s": firefox.desktop\\n' "$mime"; exit 0 ;;
+            esac ;;
+        image/jpeg)
+            case "${STUB_GIO_MIME_MODE:-none}" in
+                gwenview) printf 'Default application for "%s": gwenview.desktop\\n' "$mime" ;;
+                ghost) printf 'Default application for "%s": ghost.desktop\\n' "$mime" ;;
+                *) printf 'No default applications for "%s"\\n' "$mime" ;;
+            esac
+            exit 0 ;;
+        x-scheme-handler/mailto)
+            case "${STUB_GIO_MIME_MODE:-none}" in
+                thunderbird) printf 'Default application for "%s": thunderbird_thunderbird.desktop\\n' "$mime" ;;
+                *) printf 'No default applications for "%s"\\n' "$mime" ;;
+            esac
+            exit 0 ;;
+        *) printf 'No default applications for "%s"\\n' "$mime"; exit 0 ;;
+    esac
+fi
+exit 0
 """
 
 STUB_XDOTOOL = r"""#!/usr/bin/env bash
 set -u
 mode=${STUB_MODE:-ok}
+state=$STUB_STATE
+add_window() { # tile
+    local tile=$1 n id class title
+    n=$(wc -l <"$state/windows")
+    id=$(printf '0x%08x' $((5000 + n)))
+    case "$tile" in
+        Browser) class=firefox.Firefox; title='Mozilla Firefox' ;;
+        Terminal) class=konsole.Konsole; title='Canopy : bash - Konsole' ;;
+        *) class="app.${tile}"; title="${tile} window" ;;
+    esac
+    printf '%s  0  %s  host  %s\n' "$id" "$class" "$title" >>"$state/windows"
+}
 case "${1:-}" in
     getdisplaygeometry) printf '1200 750\n' ;;
     search)
-        if [ "$mode" != "no_window" ]; then printf '4242\n'; fi ;;
+        if [ "$mode" != "no_window" ]; then printf '1092\n'; fi ;;
     getwindowgeometry)
-        printf 'WINDOW=4242\nX=360\nY=152\nWIDTH=1200\nHEIGHT=750\n' ;;
+        printf 'WINDOW=1092\nX=360\nY=152\nWIDTH=1200\nHEIGHT=750\n' ;;
+    getactivewindow)
+        if [ "${2:-}" = getwindowname ]; then printf 'Canopy Classic\n'; else printf '1092\n'; fi ;;
+    windowactivate) : ;;
     mousemove)
         shift 2
-        printf '%s %s\n' "$1" "$2" >"$STUB_STATE/xpos" ;;
+        printf '%s %s\n' "$1" "$2" >"$state/xpos" ;;
     click)
-        read -r x y <"$STUB_STATE/xpos"
-        printf '%s\t%s\n' "$x" "$y" >>"$STUB_STATE/clicks.tsv"
+        read -r x y <"$state/xpos"
+        printf '%s\t%s\n' "$x" "$y" >>"$state/clicks.tsv"
         case "$x" in
             787) tile=Files ;;
             855) tile=Browser ;;
@@ -147,23 +223,41 @@ case "${1:-}" in
         esac
         emit=1
         if [ "$mode" = "empty_log" ]; then emit=0; fi
-        if [ "$tile" = "Browser" ]; then
-            if [ "$mode" = "silent_browser" ] || [ "$mode" = "mixed" ]; then emit=0; fi
+        if [ "$tile" = "Browser" ] && { [ "$mode" = "silent_browser" ] || [ "$mode" = "mixed" ]; }; then
+            emit=0
         fi
-        if [ "$emit" -eq 1 ]; then
-            case "$mode:$tile" in
-                duplicate_files:Files|mixed:Files)
-                    printf 'CANOPY_DOCK_ACTIVATED "Files" launched\n' >>"$STUB_STATE/log"
-                    printf 'CANOPY_DOCK_ACTIVATED "Files" launched\n' >>"$STUB_STATE/log" ;;
-                invalid_outcome:Files|mixed:Settings)
-                    printf 'CANOPY_DOCK_ACTIVATED "%s" kaboom\n' "$tile" >>"$STUB_STATE/log" ;;
-                misattributed:Browser|mixed:Photos)
-                    printf 'CANOPY_DOCK_ACTIVATED "Files" launched\n' >>"$STUB_STATE/log" ;;
-                *)
-                    printf 'CANOPY_DOCK_ACTIVATED "%s" launched\n' "$tile" >>"$STUB_STATE/log" ;;
-            esac
-        fi ;;
+        [ "$emit" -eq 1 ] || exit 0
+        case "$mode:$tile" in
+            duplicate_files:Files|mixed:Files)
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=not_found\n' >>"$state/log"
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=not_found\n' >>"$state/log" ;;
+            invalid_outcome:Files|mixed:Settings)
+                printf 'CANOPY_DOCK_ACTIVATED "%s" kaboom\n' "$tile" >>"$state/log" ;;
+            misattributed:Browser|mixed:Photos)
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=not_found\n' >>"$state/log" ;;
+            refusal_contradicted:Photos|refusal_honest:Photos)
+                printf 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable\n' >>"$state/log" ;;
+            *)
+                case "$tile" in
+                    Files) line=preview ;;
+                    Settings) line=panel ;;
+                    *) line='launched launch_window=not_found' ;;
+                esac
+                printf 'CANOPY_DOCK_ACTIVATED "%s" %s\n' "$tile" "$line" >>"$state/log"
+                case "$line" in
+                    launched*)
+                        if [ "$mode" = "launch_no_window" ] && [ "$tile" = "Browser" ]; then
+                            :
+                        else
+                            add_window "$tile"
+                        fi ;;
+                esac ;;
+        esac ;;
 esac
+"""
+
+STUB_WMCTRL = """#!/usr/bin/env bash
+cat "$STUB_STATE/windows"
 """
 
 STUB_IMPORT = """#!/usr/bin/env bash
@@ -183,38 +277,51 @@ def _write_exec(path, text):
 
 
 class Harness:
-    """One stub guest: probes, xdotool, import and pkill on PATH."""
+    """One stub guest: probes, xdotool, wmctrl, import and pkill on PATH."""
 
-    def __init__(self, mode="ok", xdg_mode="ok"):
+    def __init__(self, mode="ok", xdg_mode="ok", gio_mime_mode="none"):
         self.root = Path(tempfile.mkdtemp(prefix="gcr-"))
         self.bin = self.root / "bin"
         self.state = self.root / "state"
         self.data = self.root / "data"
-        (self.data / "applications").mkdir(parents=True)
-        (self.data / "applications" / "firefox.desktop").write_text(
-            "[Desktop Entry]\nType=Application\n", encoding="utf-8")
+        apps = self.data / "applications"
+        apps.mkdir(parents=True)
+        for name in ("firefox.desktop", "gwenview.desktop",
+                     "thunderbird_thunderbird.desktop"):
+            (apps / name).write_text("[Desktop Entry]\nType=Application\n",
+                                     encoding="utf-8")
         self.bin.mkdir()
         self.state.mkdir()
         _write_exec(self.bin / "xdg-settings", STUB_XDG_SETTINGS)
         _write_exec(self.bin / "gio", STUB_GIO)
         _write_exec(self.bin / "xdotool", STUB_XDOTOOL)
+        _write_exec(self.bin / "wmctrl", STUB_WMCTRL)
         _write_exec(self.bin / "import", STUB_IMPORT)
         _write_exec(self.bin / "pkill", STUB_PKILL)
+        self.windows = self.state / "windows"
+        self.windows.write_text(
+            "0x00001092  0  canopy-classic-  host  Canopy Classic\n",
+            encoding="utf-8")
         self.log = self.state / "log"
         self.log.write_text("", encoding="utf-8")
         self.evidence = self.root / "evidence"
         self.mode = mode
         self.xdg_mode = xdg_mode
+        self.gio_mime_mode = gio_mime_mode
 
     def close(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def run(self, *args, override=None, remove=()):
+        args = tuple(args)
+        if "--window-polls" not in args and "--dry-run" not in args:
+            args += ("--window-polls", "2")
         env = dict(os.environ)
         env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
         env["STUB_STATE"] = _msys(self.state)
         env["STUB_MODE"] = self.mode
         env["STUB_XDG_MODE"] = self.xdg_mode
+        env["STUB_GIO_MIME_MODE"] = self.gio_mime_mode
         env["CANOPY_GUEST_LOG"] = _msys(self.log)
         # The default session value plus the stub data dir, so handler
         # resolution succeeds against a directory this test owns.
@@ -238,9 +345,24 @@ class Harness:
         path = self.state / "clicks.tsv"
         return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
+    def table(self):
+        path = self.evidence / "table.tsv"
+        if not path.exists():
+            return {}
+        rows = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                fields = line.split("\t")
+                rows[fields[0]] = fields
+        return rows
 
-def _harness(test, mode="ok", xdg_mode="ok"):
-    harness = Harness(mode=mode, xdg_mode=xdg_mode)
+    def activation_lines(self):
+        path = self.evidence / "activation.log"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+def _harness(test, mode="ok", xdg_mode="ok", gio_mime_mode="none"):
+    harness = Harness(mode=mode, xdg_mode=xdg_mode, gio_mime_mode=gio_mime_mode)
     test.addCleanup(harness.close)
     return harness
 
@@ -262,6 +384,11 @@ class ScriptShapeTests(unittest.TestCase):
         code = _code()
         for token in ("launched", "focused", "preview", "panel", "refused:"):
             self.assertIn(token, code)
+
+    def test_the_parser_accepts_a_detail_suffix_and_keeps_it(self):
+        self.assertIn('ACTIVATION_RE=', _code())
+        self.assertIn('( (.*))?$', _source())
+        self.assertIn("SLICE_DETAIL", _code())
 
 
 class SessionEnvironmentTests(unittest.TestCase):
@@ -311,13 +438,33 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(int(re.search(r"^WINDOW_WIDTH=(\d+)$", _source(), re.M).group(1)), 1200)
         self.assertEqual(int(re.search(r"^WINDOW_HEIGHT=(\d+)$", _source(), re.M).group(1)), 750)
 
-    def test_tiles_are_clicked_left_to_right_at_their_measured_pixels(self):
+    def test_tiles_are_clicked_at_their_measured_pixels_with_the_panel_last(self):
         self.assertEqual(tuple(_tiles()), TILES)
+        self.assertEqual(_tiles()[-1][0], PANEL_TILE,
+                         "the Settings panel must not precede another click")
 
     def test_every_tile_x_lies_inside_the_window(self):
         for name, x in _tiles():
             self.assertGreater(x, 360)
             self.assertLess(x, 360 + 1200)
+
+    def test_the_default_waits_cover_a_cold_snap_launch(self):
+        snap_polls = int(_scalar("SNAP_POLLS"))
+        window_polls = int(_scalar("WINDOW_POLLS"))
+        sleep = float(_scalar("POLL_SLEEP"))
+        self.assertGreaterEqual(snap_polls * sleep, 120,
+                                "the activation wait must outlast a ~40 s snap start")
+        self.assertGreaterEqual(window_polls * sleep, 60,
+                                "the launch window needs its own cold-start bound")
+        self.assertLessEqual(sleep, 1.0,
+                             "a six-tile round should not spend minutes asleep")
+
+    def test_the_panel_tile_last_invariant_is_asserted_before_any_click(self):
+        code = _code()
+        self.assertIn("panel_tile_is_last", code)
+        main = code[code.index("main() {"):]
+        self.assertLess(main.index("validate_settings"),
+                        main.index("assert_session_env"))
 
 
 class HarnessDisciplineTests(unittest.TestCase):
@@ -328,44 +475,251 @@ class HarnessDisciplineTests(unittest.TestCase):
                             "pkill -f also matches this SSH command line")
         self.assertIn("Exact comm only", _source())
 
-    def test_a_screenshot_is_taken_once_after_each_click(self):
+    def test_a_screenshot_is_taken_once_after_the_destination_bound(self):
         code = _code()
-        click = code.index("xdotool click 1")
-        shot = code.index("import -window root")
-        self.assertGreater(shot, click)
         self.assertEqual(code.count("import -window root"), 1)
+        self.assertGreater(code.index("import -window root"),
+                           code.index("wait_new_window"))
+        self.assertGreater(code.index("import -window root"),
+                           code.index("xdotool click 1"))
+
+    def test_every_click_is_preceded_by_a_verified_foreground_activation(self):
+        code = _code()
+        run = code[code.index("run_round() {"):]
+        self.assertLess(run.index("activate_canopy"), run.index("xdotool click 1"))
+        self.assertIn("NOT_FOREGROUND", code)
+        self.assertIn("xdotool getactivewindow", code)
 
     def test_harness_failures_have_their_own_prefixes(self):
         code = _code()
         self.assertIn("'HARNESS_%s: %s\\n'", code)
         for token in ("ENV_INVALID", "NO_WINDOW", "TIMEOUT", "EMPTY_LOG",
-                      "MISATTRIBUTED", "SCREENSHOT_FAILED", "TOOL_MISSING"):
+                      "MISATTRIBUTED", "SCREENSHOT_FAILED", "TOOL_MISSING",
+                      "LOG_ROTATED", "NOT_FOREGROUND"):
             self.assertIn(token, code, token)
+
+
+@functools.lru_cache(maxsize=None)
+def parser_matrix():
+    """One bash call for the parser over every recorded activation line."""
+    snippet = ""
+    for source, lineno, line in fixture_rows():
+        key = f"{source}:{lineno}"
+        snippet += (f"parse_activation_line {sh(line)}; rc=$?\n"
+                    f"printf '%s|%s|%s|%s|%s\\n' {sh(key)} \"$rc\" "
+                    "\"$AL_TILE\" \"$AL_OUTCOME\" \"$AL_DETAIL\"\n")
+    malformed = "CANOPY_DOCK_ACTIVATED Files launched"
+    snippet += (f"parse_activation_line {sh(malformed)}; rc=$?\n"
+                "printf '%s|%s|%s|%s|%s\\n' malformed \"$rc\" "
+                "\"$AL_TILE\" \"$AL_OUTCOME\" \"$AL_DETAIL\"\n")
+    matrix = {}
+    for line in _bash(snippet).stdout.splitlines():
+        key, _, rest = line.partition("|")
+        rc, _, rest = rest.partition("|")
+        tile, _, rest = rest.partition("|")
+        outcome, _, detail = rest.partition("|")
+        matrix[key] = (rc, tile, outcome, detail)
+    return matrix
+
+
+class RecordedLogParserTests(unittest.TestCase):
+    def test_the_fixture_is_the_recorded_stdout(self):
+        evidence = Path.home() / "canopy-work" / "evidence" / "dock-round-20261205"
+        if not evidence.is_dir():
+            self.skipTest("recorded dock-round evidence is not on this host")
+        for source, name in (("default", "guest-default.log"),
+                             ("approved", "guest-approved.log")):
+            lines = (evidence / name).read_text(encoding="utf-8").splitlines()
+            rows = [row for row in fixture_rows() if row[0] == source]
+            self.assertTrue(rows, source)
+            for _, lineno, line in rows:
+                self.assertEqual(lines[lineno - 1], line,
+                                 f"{name}:{lineno} drifted from the fixture")
+
+    def test_every_recorded_line_parses_to_its_own_tile_and_full_detail(self):
+        matrix = parser_matrix()
+        for source, lineno, line in fixture_rows():
+            key = f"{source}:{lineno}"
+            tile, outcome, detail = expected_fields(line)
+            self.assertEqual(matrix[key], ("0", tile, outcome, detail),
+                             f"{key}: {line}")
+
+    def test_a_launch_with_a_detail_suffix_is_not_a_misattribution(self):
+        matrix = parser_matrix()
+        self.assertEqual(matrix["default:37"],
+                         ("0", "Browser", "launched", "launch_window=not_found"))
+        self.assertEqual(
+            matrix["default:46"],
+            ("0", "Terminal", "launched",
+             "launch_window=found window=54525965 raise=accepted"))
+
+    def test_a_refusal_keeps_its_reason_token_and_no_detail(self):
+        matrix = parser_matrix()
+        self.assertEqual(matrix["default:41"],
+                         ("0", "Photos", "refused:unavailable", ""))
+        self.assertEqual(matrix["approved:107"],
+                         ("0", "Mail", "refused:intent_reject", ""))
+        self.assertEqual(matrix["default:48"],
+                         ("0", "Trash", "refused:no_trash_location", ""))
+
+    def test_a_line_without_the_quoted_tile_does_not_parse(self):
+        self.assertEqual(parser_matrix()["malformed"],
+                         ("1", "", "", ""))
 
 
 @functools.lru_cache(maxsize=None)
 def classification_matrix():
     """One bash call for every slice classification."""
+    default_lines = "\n".join(line for source, _, line in fixture_rows()
+                              if source == "default")
     cases = (
-        ("pass", "Files", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
+        ("recorded_default_browser", "Browser", default_lines),
+        ("full_detail", "Terminal",
+         'CANOPY_DOCK_ACTIVATED "Terminal" launched '
+         'launch_window=found window=54525965 raise=accepted'),
+        ("preview", "Files", 'CANOPY_DOCK_ACTIVATED "Files" preview'),
+        ("refusal", "Photos", 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable'),
         ("duplicate", "Files",
-         'CANOPY_DOCK_ACTIVATED "Files" launched\nCANOPY_DOCK_ACTIVATED "Files" launched'),
+         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=not_found\n'
+         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=not_found'),
         ("invalid", "Files", 'CANOPY_DOCK_ACTIVATED "Files" kaboom'),
         ("misattributed", "Browser", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
         ("empty", "Files", ""),
-        ("wrong_shape", "Files", 'CANOPY_DOCK_ACTIVATED Files launched'),
+        ("wrong_shape", "Files", "CANOPY_DOCK_ACTIVATED Files launched"),
     )
     snippet = ""
     for key, tile, slice_text in cases:
         snippet += (f"classify_slice {sh(tile)} {sh(slice_text)}\n"
-                    f"printf '%s|%s|%s|%s\\n' {key} \"$SLICE_COUNT\" "
-                    f"\"$SLICE_LINE\" \"$SLICE_OTHER\"\n")
+                    f"printf '%s|%s|%s|%s|%s|%s\\n' {key} \"$SLICE_COUNT\" "
+                    f"\"$SLICE_OUTCOME\" \"$SLICE_DETAIL\" \"$SLICE_OTHER\" "
+                    "\"$SLICE_LINE\"\n")
     matrix = {}
     for line in _bash(snippet).stdout.splitlines():
-        parts = line.split("|")
-        if len(parts) == 4:
-            matrix[parts[0]] = tuple(parts[1:])
+        fields = line.split("|")
+        if len(fields) >= 6:
+            matrix[fields[0]] = tuple(fields[1:6])
     return matrix
+
+
+class SliceClassificationTests(unittest.TestCase):
+    def test_the_recorded_default_log_attributes_browser_to_itself(self):
+        row = classification_matrix()["recorded_default_browser"]
+        self.assertEqual(row[0], "1")
+        self.assertEqual(row[1], "launched")
+        self.assertEqual(row[2], "launch_window=not_found")
+
+    def test_the_full_detail_line_is_kept_verbatim(self):
+        row = classification_matrix()["full_detail"]
+        self.assertEqual(row[1], "launched")
+        self.assertEqual(row[2], "launch_window=found window=54525965 raise=accepted")
+
+    def test_preview_and_refusal_are_single_lines(self):
+        self.assertEqual(classification_matrix()["preview"][:3],
+                         ("1", "preview", ""))
+        self.assertEqual(classification_matrix()["refusal"][:3],
+                         ("1", "refused:unavailable", ""))
+
+    def test_duplicate_invalid_and_misattributed_keep_their_shape(self):
+        duplicate = classification_matrix()["duplicate"]
+        self.assertEqual(duplicate[0], "2")
+        self.assertEqual(duplicate[1], "launched")
+        self.assertEqual(classification_matrix()["invalid"][:2], ("1", "kaboom"))
+        misattributed = classification_matrix()["misattributed"]
+        self.assertEqual(misattributed[0], "0")
+        self.assertEqual(misattributed[3], "Files")
+        self.assertEqual(classification_matrix()["empty"][:2], ("0", ""))
+        self.assertEqual(classification_matrix()["wrong_shape"][:2], ("0", ""))
+
+
+@functools.lru_cache(maxsize=None)
+def refusal_matrix():
+    """One bash call for the refusal checks, against a stub gio and data dir."""
+    tmp = Path(tempfile.mkdtemp(prefix="gcr-refusal-"))
+    try:
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        _write_exec(bin_dir / "gio", STUB_GIO)
+        data = tmp / "data"
+        apps = data / "applications"
+        apps.mkdir(parents=True)
+        for name in ("gwenview.desktop", "thunderbird_thunderbird.desktop"):
+            (apps / name).write_text("[Desktop Entry]\n", encoding="utf-8")
+        empty_home = tmp / "empty-home"
+        empty_home.mkdir()
+        trash_home = tmp / "trash-home"
+        (trash_home / "Trash").mkdir(parents=True)
+        snippet = (
+            f"export XDG_DATA_DIRS={sh(':'.join(SESSION_XDG_DATA_DIRS) + ':'
+                                        + _msys(data))}\n"
+            f"export XDG_DATA_HOME={sh(_msys(empty_home))}\n"
+        )
+        cases = (
+            ("photos_gwenview", "photos", "Photos", "image/jpeg", "unavailable", "gwenview"),
+            ("photos_none", "photos", "Photos", "image/jpeg", "unavailable", "none"),
+            ("photos_ghost", "photos", "Photos", "image/jpeg", "unavailable", "ghost"),
+            ("mail_thunderbird", "mail", "Mail", "x-scheme-handler/mailto",
+             "intent_reject", "thunderbird"),
+            ("mail_none", "mail", "Mail", "x-scheme-handler/mailto",
+             "intent_reject", "none"),
+            ("trash_absent", "trash", "Trash", "", "no_trash_location", "none"),
+            ("no_grant", "focus", "Browser", "x-scheme-handler/http",
+             "no_grant", "none"),
+        )
+        for key, kind, tile, mime, reason, mode in cases:
+            if key == "trash_absent":
+                snippet += f"export XDG_DATA_HOME={sh(_msys(empty_home))}\n"
+            elif key == "no_grant":
+                snippet += f"export XDG_DATA_HOME={sh(_msys(empty_home))}\n"
+            snippet += (f"export STUB_GIO_MIME_MODE={sh(mode)}; "
+                        f"check_refusal {sh(tile)} {sh(mime)} {sh(reason)}; "
+                        f"printf '%s|%s|%s\\n' {key} \"$REF_CHECK\" "
+                        "\"$REF_EVIDENCE\"\n")
+        # Trash present contradicts a no_trash_location refusal.
+        snippet += (f"export XDG_DATA_HOME={sh(_msys(trash_home))}; "
+                    "export STUB_GIO_MIME_MODE=none; "
+                    "check_refusal Trash '' no_trash_location; "
+                    "printf '%s|%s|%s\\n' trash_present \"$REF_CHECK\" "
+                    "\"$REF_EVIDENCE\"\n")
+        env = dict(os.environ)
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+        env["STUB_STATE"] = _msys(tmp)
+        result = _bash(snippet, env)
+        matrix = {}
+        for line in result.stdout.splitlines():
+            key, _, rest = line.partition("|")
+            check, _, evidence = rest.partition("|")
+            matrix[key] = (check, evidence)
+        return matrix
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class RefusalReasonTests(unittest.TestCase):
+    def test_a_refusal_contradicted_by_the_session_is_a_failure(self):
+        check, evidence = refusal_matrix()["photos_gwenview"]
+        self.assertEqual(check, "contradicted")
+        self.assertIn("handler=gwenview.desktop", evidence)
+        check, evidence = refusal_matrix()["mail_thunderbird"]
+        self.assertEqual(check, "contradicted")
+        self.assertIn("handler=thunderbird_thunderbird.desktop", evidence)
+
+    def test_an_honest_absence_is_consistent_not_contradicted(self):
+        self.assertEqual(refusal_matrix()["photos_none"][0], "consistent")
+        self.assertEqual(refusal_matrix()["mail_none"][0], "consistent")
+        self.assertEqual(refusal_matrix()["trash_absent"][0], "consistent")
+
+    def test_a_named_handler_that_does_not_resolve_does_not_contradict(self):
+        self.assertEqual(refusal_matrix()["photos_ghost"][0], "consistent")
+
+    def test_a_refusal_the_harness_cannot_check_is_unverified(self):
+        check, evidence = refusal_matrix()["no_grant"]
+        self.assertEqual(check, "unverified")
+        self.assertIn("not_checkable", evidence)
+
+    def test_a_trash_directory_contradicts_no_trash_location(self):
+        check, evidence = refusal_matrix()["trash_present"]
+        self.assertEqual(check, "contradicted")
+        self.assertIn("trash_exists=", evidence)
 
 
 def _row(tile, status, detail="detail"):
@@ -374,12 +728,15 @@ def _row(tile, status, detail="detail"):
 
 @functools.lru_cache(maxsize=None)
 def verdict_matrix():
-    """One bash call for the four verdict outcomes and their exit codes."""
+    """One bash call for the five verdict outcomes and their exit codes."""
     tmp = Path(tempfile.mkdtemp(prefix="gcr-verdict-"))
     try:
         cases = (
             ("pass", "", [_row("Files", "PASS"), _row("Browser", "PASS")]),
-            ("product", "", [_row("Files", "PRODUCT_DUPLICATE")]),
+            ("refused", "", [_row("Files", "PASS"),
+                             _row("Photos", "REFUSED", "outcome=refused:unavailable")]),
+            ("product", "", [_row("Files", "PASS"),
+                             _row("Browser", "PRODUCT_NO_WINDOW", "no_new_window")]),
             ("harness", "", [_row("Files", "PASS"),
                              _row("Browser", "HARNESS_TIMEOUT")]),
             ("empty_log", "EMPTY_LOG", [_row("Files", "HARNESS_TIMEOUT")]),
@@ -463,6 +820,8 @@ class DryRunTests(unittest.TestCase):
         expected = "".join(
             f"CLICKTARGET {name} x={x} y={DOCK_Y}\n" for name, x in TILES)
         self.assertIn(expected, result.stdout)
+        self.assertIn("PLAN: activation_polls=360 window_polls=240 sleep=0.5",
+                      result.stdout)
         self.assertIn("DRY-RUN", result.stdout)
 
     def test_dry_run_does_not_require_an_evidence_directory(self):
@@ -477,22 +836,81 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("wait polls must be at least 1", result.stderr)
 
+    def test_a_zero_window_poll_is_a_usage_error(self):
+        harness = _harness(self)
+        result = harness.run("--dry-run", "--window-polls", "0")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("window polls must be at least 1", result.stderr)
+
 
 @unittest.skipUnless(BASH, "bash is not installed")
 class RoundTests(unittest.TestCase):
     def test_a_clean_round_clicks_every_tile_and_captures_one_screenshot_each(self):
         harness = _harness(self)
         result = harness.run("--out-dir", _msys(harness.evidence),
-                             "--wait-polls", "1", "--poll-sleep", "0")
+                             "--wait-polls", "2", "--poll-sleep", "0")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         clicks = harness.clicks()
         self.assertEqual(len(clicks), 6)
         self.assertEqual([tuple(line.split("\t")) for line in clicks],
                          [(str(x), str(DOCK_Y)) for _, x in TILES])
         self.assertEqual(len(harness.screenshots()), 6, harness.screenshots())
-        self.assertIn("VERDICT: PASS tiles=6 pass=6 harness=0 product=0",
+        self.assertIn("VERDICT: PASS tiles=6 pass=6 harness=0 product=0 refused=0",
                       result.stdout)
         self.assertEqual(harness.pkill_args(), "-x -- canopy-classic-")
+
+        # One click, one activation line, in the product log and in evidence.
+        lines = harness.activation_lines()
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(all(line.startswith("CANOPY_DOCK_ACTIVATED ") for line in lines))
+        self.assertEqual(len(harness.log.read_text(encoding="utf-8").splitlines()), 6)
+
+        # A launch is verified against the window that actually appeared, not
+        # against the product's own 2 s poll that said not_found.
+        browser = harness.table()["Browser"]
+        self.assertEqual(browser[3], "PASS")
+        self.assertIn("outcome=launched", browser[4])
+        self.assertIn("window=0x", browser[4])
+        self.assertIn("title=Mozilla Firefox", browser[4])
+        self.assertIn("product_claim=not_found", browser[4])
+
+    def test_a_launch_with_no_window_is_a_product_failure(self):
+        harness = _harness(self, mode="launch_no_window")
+        result = harness.run("--out-dir", _msys(harness.evidence),
+                             "--wait-polls", "2", "--poll-sleep", "0")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        browser = harness.table()["Browser"]
+        self.assertEqual(browser[3], "PRODUCT_NO_WINDOW")
+        self.assertIn("no_new_window", browser[4])
+        self.assertIn("VERDICT: FAIL tiles=6 pass=5 harness=0 product=1 refused=0",
+                      result.stdout)
+
+    def test_a_contradicted_refusal_is_a_product_failure(self):
+        harness = _harness(self, mode="refusal_contradicted",
+                           gio_mime_mode="gwenview")
+        result = harness.run("--out-dir", _msys(harness.evidence),
+                             "--wait-polls", "2", "--poll-sleep", "0")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        photos = harness.table()["Photos"]
+        self.assertEqual(photos[3], "PRODUCT_REFUSAL_CONTRADICTION")
+        self.assertIn("outcome=refused:unavailable", photos[4])
+        self.assertIn("check=contradicted", photos[4])
+        self.assertIn("handler=gwenview.desktop", photos[4])
+        self.assertIn("VERDICT: FAIL tiles=6 pass=5 harness=0 product=1",
+                      result.stdout)
+
+    def test_an_honest_refusal_is_reported_with_its_reason_and_not_a_pass(self):
+        harness = _harness(self, mode="refusal_honest",
+                           gio_mime_mode="none")
+        result = harness.run("--out-dir", _msys(harness.evidence),
+                             "--wait-polls", "2", "--poll-sleep", "0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        photos = harness.table()["Photos"]
+        self.assertEqual(photos[3], "REFUSED")
+        self.assertIn("outcome=refused:unavailable", photos[4])
+        self.assertIn("check=consistent", photos[4])
+        self.assertIn("VERDICT: REFUSED tiles=6 pass=5 harness=0 product=0 refused=1",
+                      result.stdout)
 
     def test_a_missing_window_is_harness_not_product(self):
         harness = _harness(self, mode="no_window")
@@ -515,7 +933,7 @@ class RoundTests(unittest.TestCase):
         """One round carries all four classifications; only two are product."""
         harness = _harness(self, mode="mixed")
         result = harness.run("--out-dir", _msys(harness.evidence),
-                             "--wait-polls", "1", "--poll-sleep", "0")
+                             "--wait-polls", "2", "--poll-sleep", "0")
         self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
         rows = {line.split()[1]: line for line in result.stdout.splitlines()
                 if line.startswith("TILE ")}
@@ -528,24 +946,17 @@ class RoundTests(unittest.TestCase):
         self.assertIn("VERDICT: HARNESS tiles=6 pass=2 harness=2 product=2",
                       result.stdout)
 
-    def test_slice_classification_keeps_product_and_harness_apart(self):
-        matrix = classification_matrix()
-        self.assertEqual(matrix["pass"][0], "1")
-        self.assertEqual(matrix["duplicate"][0], "2")
-        self.assertEqual(matrix["invalid"][0], "1")
-        self.assertEqual(matrix["misattributed"][0], "0")
-        self.assertEqual(matrix["misattributed"][2], "Files")
-        self.assertEqual(matrix["empty"][0], "0")
-        self.assertEqual(matrix["empty"][2], "")
-        self.assertEqual(matrix["wrong_shape"][0], "0")
-
     def test_verdict_precedence_and_exit_codes(self):
         matrix = verdict_matrix()
         self.assertEqual(matrix["pass"][0], "0")
-        self.assertIn("VERDICT: PASS tiles=2 pass=2 harness=0 product=0",
+        self.assertIn("VERDICT: PASS tiles=2 pass=2 harness=0 product=0 refused=0",
                       matrix["pass"][1])
+        self.assertEqual(matrix["refused"][0], "0")
+        self.assertIn("VERDICT: REFUSED tiles=2 pass=1 harness=0 product=0 refused=1",
+                      matrix["refused"][1])
         self.assertEqual(matrix["product"][0], "1")
         self.assertIn("VERDICT: FAIL", matrix["product"][1])
+        self.assertIn("first=PRODUCT_NO_WINDOW", matrix["product"][1])
         self.assertEqual(matrix["harness"][0], "3")
         self.assertIn("VERDICT: HARNESS", matrix["harness"][1])
         self.assertEqual(matrix["empty_log"][0], "3")

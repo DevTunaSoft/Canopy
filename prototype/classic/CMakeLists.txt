@@ -122,6 +122,72 @@ if(Qt6Test_FOUND)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
+# Opt-in Rust launch-allowlist boundary. DEFAULT OFF, and that is the point:
+# with the option off this block emits nothing at all - no cargo process, no
+# imported target, no link flags, no artifact - so the default build is the
+# build it was before this block existed. Nothing in the click path calls Rust;
+# the staticlib is linked only into the probe binary below, and
+# canopy-classic-spike does not link it.
+option(CANOPY_RUST_LAUNCH "Build rust/canopy-launch as a staticlib and its C++ probe" OFF)
+
+if(CANOPY_RUST_LAUNCH)
+    if(MSVC)
+        message(FATAL_ERROR
+            "CANOPY_RUST_LAUNCH=ON builds a windows-gnu staticlib; an MSVC "
+            "classic build cannot link it. Use the UCRT64 toolchain.")
+    endif()
+    find_program(CANOPY_CARGO_EXECUTABLE cargo REQUIRED)
+    set(CANOPY_RUST_TARGET "" CACHE STRING
+        "Rust target triple for the staticlib; empty builds rustc's host")
+
+    set(_canopy_rust_capi "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch-capi")
+    set(_canopy_rust_target_dir "${CMAKE_CURRENT_BINARY_DIR}/rust-launch")
+    if(CANOPY_RUST_TARGET)
+        set(_canopy_rust_release "${_canopy_rust_target_dir}/${CANOPY_RUST_TARGET}/release")
+        set(_canopy_rust_target_arg --target "${CANOPY_RUST_TARGET}")
+    else()
+        set(_canopy_rust_release "${_canopy_rust_target_dir}/release")
+        set(_canopy_rust_target_arg "")
+    endif()
+    set(_canopy_rust_archive "${_canopy_rust_release}/libcanopy_launch_capi.a")
+
+    file(GLOB_RECURSE _canopy_rust_sources CONFIGURE_DEPENDS
+        "${_canopy_rust_capi}/src/*.rs"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch/src/*.rs")
+    add_custom_command(
+        OUTPUT "${_canopy_rust_archive}"
+        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}"
+                "${CANOPY_CARGO_EXECUTABLE}" build --release --locked
+                --manifest-path "${_canopy_rust_capi}/Cargo.toml" ${_canopy_rust_target_arg}
+        DEPENDS ${_canopy_rust_sources}
+                "${_canopy_rust_capi}/Cargo.toml" "${_canopy_rust_capi}/Cargo.lock"
+        COMMENT "Building canopy-launch staticlib (CANOPY_RUST_LAUNCH=ON)"
+        VERBATIM)
+
+    add_library(canopy_rust_launch STATIC IMPORTED GLOBAL)
+    set_target_properties(canopy_rust_launch PROPERTIES
+        IMPORTED_LOCATION "${_canopy_rust_archive}"
+        INTERFACE_INCLUDE_DIRECTORIES "${_canopy_rust_capi}/include")
+    add_custom_target(canopy_rust_launch_build DEPENDS "${_canopy_rust_archive}")
+    add_dependencies(canopy_rust_launch canopy_rust_launch_build)
+    # Measured per platform with `cargo rustc -- --print native-static-libs`,
+    # not copied from the spike: the archive's own report is the authority.
+    if(WIN32)
+        set_property(TARGET canopy_rust_launch APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+            kernel32 ntdll userenv ws2_32 dbghelp synchronization)
+    else()
+        find_package(Threads REQUIRED)
+        set_property(TARGET canopy_rust_launch APPEND PROPERTY INTERFACE_LINK_LIBRARIES
+            gcc_s util rt Threads::Threads m ${CMAKE_DL_LIBS} c)
+    endif()
+
+    add_executable(canopy-rust-launch-probe tests/RustLaunchProbe.cpp)
+    target_link_libraries(canopy-rust-launch-probe PRIVATE canopy_rust_launch)
+    set_target_properties(canopy-rust-launch-probe PROPERTIES WIN32_EXECUTABLE OFF)
+    enable_testing()
+    add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
+endif()
+
 # Offline truth table for every user-visible dock refusal sentence. These are
 # the honesty acceptance tests: each one builds the condition that would make a
 # sentence's stated cause false and asserts the sentence is not produced. It

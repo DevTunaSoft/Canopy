@@ -598,6 +598,34 @@ class LauncherAllowlistResolutionTests(unittest.TestCase):
                                 "an installed Gwenview must satisfy Photos")
                 self.assertEqual(chosen, desktop_id)
 
+    def test_music_names_the_elisa_handler_the_guest_has(self):
+        # The click round's third instance of the same bug: the Plasma 6 guest
+        # installs Elisa, `gio mime audio/mpeg` names org.kde.elisa.desktop as
+        # the default handler and `/usr/bin/elisa` exists, while the tile said
+        # "Music could not be launched" because the list named rhythmbox and
+        # lollypop - two players that guest does not have.
+        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                self.assertIn(desktop_id, self.table["Music"])
+
+    def test_elisa_satisfies_music(self):
+        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                can_launch, chosen = resolve_candidate(
+                    self.table, "Music", {desktop_id})
+                self.assertTrue(can_launch,
+                                "the installed audio/mpeg handler must launch")
+                self.assertEqual(chosen, desktop_id)
+
+    def test_the_existing_music_preference_order_is_kept(self):
+        # The KDE entry is an addition, not a reordering: where Rhythmbox is
+        # installed it is still the one started.
+        can_launch, chosen = resolve_candidate(
+            self.table, "Music",
+            {"rhythmbox.desktop", "org.kde.elisa.desktop"})
+        self.assertTrue(can_launch)
+        self.assertEqual(chosen, "rhythmbox.desktop")
+
     def test_a_genuinely_absent_app_stays_refused(self):
         # The negative control: the same table, an empty machine. Nothing is
         # invented, and the answer is still "no", never a substitute program.

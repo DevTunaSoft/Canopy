@@ -85,7 +85,8 @@ SIX_TILES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
 # outcome -> the one line it must produce. `refused:*` carries a reason token.
 OUTCOME_TOKENS = ("launched", "focused", "preview", "panel")
 
-ACTIVATION_LINE = re.compile(r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)$')
+ACTIVATION_LINE = re.compile(
+    r'^CANOPY_DOCK_ACTIVATED "([^"]+)" (\S+)(?: (.*))?$')
 
 BINARY = os.environ.get("CANOPY_CLASSIC_BINARY", "")
 
@@ -335,7 +336,13 @@ class PerTileActionSourceTests(unittest.TestCase):
     def test_files_tile_action_is_the_preview_relay(self):
         body = self._bridge("class FilesPreviewDockRelay final : public QObject")
         self.assertIn('name != QStringLiteral("Files")', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("preview"))', body)
+        self.assertIn('logDockActivated(name, QStringLiteral("preview"),', body)
+        # The reported word is read off the view after the delegate's toggle,
+        # not chosen here: one token for both directions told the reader the
+        # opposite of the screen on half the clicks.
+        self.assertIn('m_preview->property("visible").toBool()', body)
+        self.assertIn('QStringLiteral("opened")', body)
+        self.assertIn('QStringLiteral("closed")', body)
         self.assertIn("refused:no_preview", body)
         # It never launches an app: the frozen delegate owns the toggle.
         for forbidden in ("launch(", "openLauncher", "QProcess"):
@@ -402,7 +409,8 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn('/Trash/files', body)
         self.assertIn('invokeMethod(m_view, "navigate"', body)
         self.assertIn("refused:no_trash_location", body)
-        self.assertIn('logDockActivated(name, QStringLiteral("preview"))', body)
+        self.assertIn('logDockActivated(name, QStringLiteral("preview"),', body)
+        self.assertIn('QStringLiteral("opened")', body)
         # A location target never becomes a process or a caller-supplied path.
         for forbidden in ("QProcess", "launch(", "QUrl::fromUserInput"):
             self.assertNotIn(forbidden, body)
@@ -597,6 +605,34 @@ class LauncherAllowlistResolutionTests(unittest.TestCase):
                 self.assertTrue(can_launch,
                                 "an installed Gwenview must satisfy Photos")
                 self.assertEqual(chosen, desktop_id)
+
+    def test_music_names_the_elisa_handler_the_guest_has(self):
+        # The click round's third instance of the same bug: the Plasma 6 guest
+        # installs Elisa, `gio mime audio/mpeg` names org.kde.elisa.desktop as
+        # the default handler and `/usr/bin/elisa` exists, while the tile said
+        # "Music could not be launched" because the list named rhythmbox and
+        # lollypop - two players that guest does not have.
+        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                self.assertIn(desktop_id, self.table["Music"])
+
+    def test_elisa_satisfies_music(self):
+        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                can_launch, chosen = resolve_candidate(
+                    self.table, "Music", {desktop_id})
+                self.assertTrue(can_launch,
+                                "the installed audio/mpeg handler must launch")
+                self.assertEqual(chosen, desktop_id)
+
+    def test_the_existing_music_preference_order_is_kept(self):
+        # The KDE entry is an addition, not a reordering: where Rhythmbox is
+        # installed it is still the one started.
+        can_launch, chosen = resolve_candidate(
+            self.table, "Music",
+            {"rhythmbox.desktop", "org.kde.elisa.desktop"})
+        self.assertTrue(can_launch)
+        self.assertEqual(chosen, "rhythmbox.desktop")
 
     def test_a_genuinely_absent_app_stays_refused(self):
         # The negative control: the same table, an empty machine. Nothing is

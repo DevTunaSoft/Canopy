@@ -52,10 +52,14 @@
 #   * a refusal is reported with its reason token AND checked against the
 #     session where the claim is mechanical: `no_trash_location` against the
 #     Trash directory, and the "app cannot be reached" family against the
-#     session's default handler for the tile's role mime. A refusal that the
-#     session contradicts is PRODUCT_REFUSAL_CONTRADICTION, never a pass. A
-#     refusal the harness cannot check is reported REFUSED with
-#     check=unverified, not silently accepted as a pass.
+#     session's own handlers for the tile's INTENT - an installed entry that
+#     both registers for the tile's role mime and declares the tile's desktop
+#     category. A refusal the session contradicts is
+#     PRODUCT_REFUSAL_CONTRADICTION, never a pass. A refusal the harness cannot
+#     check is reported REFUSED with check=unverified, not silently accepted as
+#     a pass. Asking only "does the role mime have a default handler" cried wolf
+#     once: Thunderbird registers text/calendar for .ics files and is not a
+#     calendar, so an honest Calendar refusal was scored a contradiction.
 #   * `preview` and `panel` are in-window destinations and pass as themselves.
 #
 # Click order: Settings is last. Its in-window panel consumes the next dock
@@ -81,6 +85,9 @@
 #   --window-polls N       polls for a launched window (default 240)
 #   --keep-running         do not kill the product on exit
 #   --dry-run              assert the environment, print the plan, exit
+#   --approved-dock        click the eight-tile approved composition
+#                          (measured x centres, dock y=832) instead of the
+#                          six-tile unapproved preview
 #   --help                 print this help and exit
 #
 # The default waits are the snap bound: 360 polls x 0.5 s = 180 s for the
@@ -148,6 +155,7 @@ WINDOW_POLLS=240
 POLL_SLEEP=0.5
 DRY_RUN=0
 KEEP_RUNNING=0
+APPROVED_DOCK=0
 
 # Measured geometry of the 1200x750 window at 360,152 on the 1920x1080 guest.
 # Dock tiles are addressed at their real screen pixels, not re-derived from a
@@ -158,17 +166,38 @@ WINDOW_WIDTH=1200
 WINDOW_HEIGHT=750
 DOCK_Y=817
 
-# "tile|x|role-mime". The role mime is used only to check a refusal that
-# claims the tile's app cannot be reached: the session's default handler for
-# the role is the independent answer to "is a handler for this name installed".
+# "tile|x|role-mime|intent-category". The role mime and the category together
+# are the tile's intent, and they are used together to check a refusal that
+# claims the tile's app cannot be reached: the session's own answer is the set
+# of installed entries that BOTH register for the role mime AND declare the
+# intent category. A registration alone is not a claim of kind - Thunderbird
+# registers text/calendar to write .ics files while its Categories name Network
+# and Email, so it is not a calendar and cannot make a Calendar refusal false.
 # Settings is deliberately last; its in-window panel eats the next click.
 DOCK_TILES=(
-    "Files|787|inode/directory"
-    "Browser|855|x-scheme-handler/http"
-    "Photos|991|image/jpeg"
-    "Terminal|1059|x-scheme-handler/terminal"
-    "Trash|1127|"
-    "Settings|923|"
+    "Files|787|inode/directory|FileManager"
+    "Browser|855|x-scheme-handler/http|WebBrowser"
+    "Photos|991|image/jpeg|Graphics"
+    "Terminal|1059|x-scheme-handler/terminal|TerminalEmulator"
+    "Trash|1127||"
+    "Settings|923||"
+)
+
+# The approved composition is a different dock: eight tiles at a lower y, and
+# their x centres were measured from the live frame (icon bands at
+# 731/796/861/926/991/1056/1121/1186, pitch 65) rather than re-derived from a
+# QML layout that may have moved. The six-tile table above is the unapproved
+# preview; against this dock it would click neighbours.
+APPROVED_DOCK_Y=832
+APPROVED_DOCK_TILES=(
+    "Browser|731|x-scheme-handler/http|WebBrowser"
+    "Mail|796|x-scheme-handler/mailto|Email"
+    "Files|861|inode/directory|FileManager"
+    "Calendar|926|text/calendar|Calendar"
+    "Photos|991|image/jpeg|Graphics"
+    "Music|1056|audio/mpeg|AudioVideo"
+    "Terminal|1121|x-scheme-handler/terminal|TerminalEmulator"
+    "Settings|1186||"
 )
 
 usage() {
@@ -231,10 +260,15 @@ parse_args() {
             --window-polls)  WINDOW_POLLS=$(arg_value "$1" "${2:-}"); shift 2 ;;
             --keep-running)  KEEP_RUNNING=1; shift ;;
             --dry-run)       DRY_RUN=1; shift ;;
+            --approved-dock) APPROVED_DOCK=1; shift ;;
             --help|-h)       usage; exit 0 ;;
             *) die "unknown argument: $1 (see --help)" ;;
         esac
     done
+    if [ "$APPROVED_DOCK" -eq 1 ]; then
+        DOCK_Y=$APPROVED_DOCK_Y
+        DOCK_TILES=("${APPROVED_DOCK_TILES[@]}")
+    fi
 }
 
 panel_tile_is_last() {
@@ -340,6 +374,60 @@ session_mime_handler() { # mime -> handler id or empty
         'Default application for '*': '*) printf '%s' "${line##*: }" ;;
         *) return 0 ;;
     esac
+}
+
+# Every desktop id the session lists for a mime: the default first, then the
+# registered handlers, one per line, duplicates dropped. `gio mime` prints the
+# default on a titled line and the rest as tab-indented ids under
+# "Registered applications:".
+session_mime_ids() { # mime -> ids
+    LC_ALL=C gio mime "$1" 2>/dev/null | tr -d '\r' | awk '
+        /^Default application for / {
+            sub(/^.*: /, "")
+            if ($0 ~ /\.desktop$/) print
+            next
+        }
+        /^[ \t]/ {
+            gsub(/^[ \t]+/, "")
+            gsub(/[ \t]+$/, "")
+            if ($0 ~ /\.desktop$/) print
+        }
+    ' | awk 'NF && !seen[$0]++'
+}
+
+desktop_categories() { # path -> Categories value, empty when the key is absent
+    sed -n 's/^Categories=//p' "$1" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+# The product's question, asked independently: is there an installed program
+# for this tile's *intent*? A program answers that only when it both registers
+# for the intent's content type and declares the intent's desktop category.
+# Both are the session's own statements (GIO's MIME registry, the entry's
+# Categories key), so this is not "does any .desktop mention the word". That
+# looser question is what made an honest Calendar refusal look false: a mail
+# client registers text/calendar to write .ics files while its Categories name
+# Network and Email, so it is not a calendar.
+#
+# Sets INTENT_HANDLER to the id that answers (first match) and INTENT_REJECTED
+# to the ids that registered but do not declare the category, for evidence.
+intent_handler() { # mime category
+    local mime=$1 category=$2 id path categories
+    INTENT_HANDLER=""
+    INTENT_REJECTED=""
+    [ -n "$mime" ] && [ -n "$category" ] || return 1
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        is_desktop_id "$id" || continue
+        path=$(handler_resolves "$id" 2>/dev/null) || continue
+        categories=$(desktop_categories "$path")
+        case ";$categories;" in
+            *";$category;"*)
+                INTENT_HANDLER=$id
+                return 0 ;;
+        esac
+        INTENT_REJECTED="${INTENT_REJECTED}${INTENT_REJECTED:+,}$id(${categories:-no_categories})"
+    done <<<"$(session_mime_ids "$mime")"
+    return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -531,11 +619,11 @@ activate_canopy() {
 
 # A refusal is a claim about the world. Check the claims the session can
 # answer: the Trash location, and "the app cannot be reached" against the
-# session's default handler for the tile's role. A contradiction is a product
+# session's own handlers for the tile's intent. A contradiction is a product
 # failure, not a pass; a claim this harness cannot check is reported as
 # unverified rather than tolerated.
-check_refusal() { # tile role reason -> REF_CHECK REF_EVIDENCE
-    local mime=$2 reason=$3 handler trash
+check_refusal() { # tile role-mime intent-category reason -> REF_CHECK REF_EVIDENCE
+    local mime=$2 category=$3 reason=$4 handler trash
     REF_CHECK=unverified
     REF_EVIDENCE="reason=$reason"
     case "$reason" in
@@ -549,20 +637,17 @@ check_refusal() { # tile role reason -> REF_CHECK REF_EVIDENCE
                 REF_EVIDENCE="reason=$reason trash_absent=$trash"
             fi ;;
         unavailable|intent_reject)
-            if [ -z "$mime" ]; then
-                REF_EVIDENCE="reason=$reason no_role_mime"
+            if [ -z "$mime" ] || [ -z "$category" ]; then
+                REF_EVIDENCE="reason=$reason no_role_intent"
                 return 0
             fi
             handler=$(session_mime_handler "$mime")
-            if [ -z "$handler" ]; then
-                REF_CHECK=consistent
-                REF_EVIDENCE="reason=$reason mime=$mime no_default_handler"
-            elif handler_resolves "$handler" >/dev/null 2>&1; then
+            if intent_handler "$mime" "$category"; then
                 REF_CHECK=contradicted
-                REF_EVIDENCE="reason=$reason mime=$mime handler=$handler resolves"
+                REF_EVIDENCE="reason=$reason mime=$mime category=$category handler=$INTENT_HANDLER declares_intent"
             else
                 REF_CHECK=consistent
-                REF_EVIDENCE="reason=$reason mime=$mime handler=$handler unresolvable"
+                REF_EVIDENCE="reason=$reason mime=$mime category=$category default=${handler:-none} no_handler_declares_intent rejected=${INTENT_REJECTED:-none}"
             fi ;;
         *)
             REF_EVIDENCE="reason=$reason not_checkable" ;;
@@ -585,7 +670,9 @@ run_round() {
         name=${entry%%|*}
         rest=${entry#*|}
         x=${rest%%|*}
-        role=${rest#*|}
+        rest=${rest#*|}
+        role=${rest%%|*}
+        category=${rest#*|}
         read_log
         before=$LOG_SIZE
         snapshot_window_ids "$OUT_DIR/.before-windows"
@@ -653,10 +740,14 @@ run_round() {
                             DETAIL="tile=$name outcome=focused active_window=${got_title:-unknown}" ;;
                         preview|panel)
                             STATUS=PASS
-                            DETAIL="tile=$name outcome=$outcome" ;;
+                            # Keep the product's own suffix: for Files it is
+                            # the direction the toggle went (`preview opened`
+                            # / `preview closed`), and a table without it
+                            # cannot be compared with the screenshot.
+                            DETAIL="tile=$name outcome=$outcome${SLICE_DETAIL:+ $SLICE_DETAIL}" ;;
                         refused:*)
                             reason=${outcome#refused:}
-                            check_refusal "$name" "$role" "$reason"
+                            check_refusal "$name" "$role" "$category" "$reason"
                             if [ "$REF_CHECK" = contradicted ]; then
                                 STATUS=PRODUCT_REFUSAL_CONTRADICTION
                             else
@@ -780,8 +871,11 @@ print_plan() {
     for entry in "${DOCK_TILES[@]}"; do
         name=${entry%%|*}
         rest=${entry#*|}
-        role=${rest#*|}
-        printf 'ROLE %s %s\n' "$name" "$role"
+        rest=${rest#*|}
+        role=${rest%%|*}
+        category=${rest#*|}
+        printf 'INTENT %s mime=%s category=%s\n' \
+            "$name" "${role:-none}" "${category:-none}"
     done
     printf 'VOCABULARY launched focused preview panel refused:<reason>\n'
     printf 'DRY-RUN: environment asserted; no xdotool, screenshot or log read\n'

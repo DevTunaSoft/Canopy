@@ -63,7 +63,21 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
         {QStringLiteral("Music"), {
             QStringLiteral("rhythmbox.desktop"),
             QStringLiteral("org.gnome.Rhythmbox3.desktop"),
-            QStringLiteral("org.gnome.Lollypop.desktop")}},
+            QStringLiteral("org.gnome.Lollypop.desktop"),
+            // KDE ships Elisa on the Plasma 6 guest this dock runs on. The
+            // click round measured `org.kde.elisa.desktop` as the session's
+            // own default handler for audio/mpeg, with /usr/bin/elisa
+            // present and `gio launch` opening it - while the tile said
+            // "Music could not be launched" because this list named two
+            // players that guest does not have. KF6 names the entry
+            // org.kde.*; the bare id is the older KDE4-era name.
+            //
+            // The list stays a list on purpose: it is the closed vocabulary
+            // of programs the tile may start, so a hostile label can never
+            // reach GIO with an id of its choosing. Every addition here is a
+            // fact measured on a distro this shell ships to, not a guess.
+            QStringLiteral("org.kde.elisa.desktop"),
+            QStringLiteral("elisa.desktop")}},
         {QStringLiteral("Terminal"), {
             QStringLiteral("gnome-terminal.desktop"),
             QStringLiteral("org.gnome.Terminal.desktop"),

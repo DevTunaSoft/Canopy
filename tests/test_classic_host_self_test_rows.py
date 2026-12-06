@@ -130,7 +130,7 @@ class HostSelfTestRows(unittest.TestCase):
 
     def test_quick_controls_rows_name_the_facts_they_report(self):
         code, output = self.run_self_test("--self-test-quick-controls-host")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 0, f"binary={self.binary}\n{output}")
         self.assertIn("QUICK_CONTROLS_HOST_SELF_TEST_PASS", output)
         self.assertNotIn("QUICK_CONTROLS_HOST_FIXTURE_FAIL", output)
         rows = self.quick_controls_rows(output)
@@ -177,7 +177,7 @@ class HostSelfTestRows(unittest.TestCase):
 
     def test_settings_rows_are_disclosed_or_settable(self):
         code, output = self.run_self_test("--self-test-settings")
-        self.assertEqual(code, 0, output)
+        self.assertEqual(code, 0, f"binary={self.binary}\n{output}")
         self.assertIn("SETTINGS_FIXTURE_PASS", output)
         self.assertNotIn("SETTINGS_FIXTURE_FAIL", output)
         rows = self.settings_rows(output)
@@ -224,7 +224,7 @@ class HostSelfTestRows(unittest.TestCase):
                             ("--self-test-settings", 0)):
             with self.subTest(flag=flag):
                 honest, output = self.run_self_test(flag)
-                self.assertEqual(honest, 0, output)
+                self.assertEqual(honest, 0, f"binary={self.binary}\n{output}")
                 code, poisoned = self.run_self_test(flag, fault=fault)
                 self.assertNotEqual(code, 0,
                                     "a dishonest row must fail the self-test:\n"

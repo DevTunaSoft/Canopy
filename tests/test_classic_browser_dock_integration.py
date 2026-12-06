@@ -68,8 +68,8 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
         # the launcher's answer (see tests/test_c100_dock_activation_actions).
         # The bridge must answer through it rather than hardcode a sentence
         # that cannot distinguish "failed" from "absent" from "not opted in".
-        composer = cpp[cpp.rindex("static QString launchRefusalSentence"):]
-        composer = composer[:composer.index("\n}")]
+        self.assertIn("launchRefusalSentence(m_launcher, name)", cpp)
+        composer = (SOURCE / "DockRefusalText.cpp").read_text(encoding="utf-8")
         self.assertIn('return name + QStringLiteral(" could not be launched")',
                       composer)
         # One surface: the dock card, never the launcher footer.

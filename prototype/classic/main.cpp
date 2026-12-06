@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -5763,8 +5764,57 @@ private:
     QPointer<QQuickItem> m_overlay;
 };
 
+namespace canopy_startup {
+// Opt-in stage clock. With CANOPY_STARTUP_TIMING in the environment it prints
+// one "CANOPY_STARTUP_STAGE <stage> <ms>" line per stage on stderr; with the
+// variable absent every mark() is a single bool test and nothing is printed.
+// The clock starts at entry to main, so a stage value is "milliseconds since
+// this process began running main", not wall clock and not the loader's own
+// work. It is measurement only: no stage changes control flow.
+//
+// The same object is published to QML as canopyStartupClock so a child's own
+// completion instant is stamped on this one monotonic clock instead of a
+// second JavaScript Date.now() clock with different resolution. QML reads
+// enabled and skips the call entirely when the variable is absent.
+class StageClock final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool enabled READ enabled CONSTANT)
+public:
+    explicit StageClock(QObject *parent = nullptr) : QObject(parent) {
+        m_timer.start();
+    }
+    bool enabled() const { return m_enabled; }
+    Q_INVOKABLE void mark(const QString &stage) const {
+        mark(stage.toUtf8().constData());
+    }
+    // One bounded integer for a stage that produces a count (entries parsed).
+    // Same opt-in guard and same stderr path as mark(), so a reader sees the
+    // number in the same log as the timing.
+    Q_INVOKABLE void count(const QString &name, int value) const {
+        if (!m_enabled)
+            return;
+        std::fprintf(stderr, "CANOPY_STARTUP_COUNT %s %d\n",
+                     name.toUtf8().constData(), value);
+        std::fflush(stderr);
+    }
+    void mark(const char *stage) const {
+        if (!m_enabled)
+            return;
+        std::fprintf(stderr, "CANOPY_STARTUP_STAGE %s %lld\n", stage,
+                     static_cast<long long>(m_timer.elapsed()));
+        std::fflush(stderr);
+    }
+private:
+    QElapsedTimer m_timer;
+    const bool m_enabled = qEnvironmentVariableIsSet(
+        "CANOPY_STARTUP_TIMING");
+};
+}  // namespace canopy_startup
+
 int main(int argc, char *argv[]) {
+    canopy_startup::StageClock startupStage;
     QGuiApplication app(argc, argv);
+    startupStage.mark("gui_app_constructed");
     // Validate Qt-filtered arguments before any window, QML load or event
     // loop. Unknown/malformed options used to be ignored and the app hung in
     // app.exec(); now they exit promptly with a stable stderr diagnostic.
@@ -6157,9 +6207,11 @@ int main(int argc, char *argv[]) {
     }
     canopy_single_instance::ScopedInstanceLock singleInstanceLock(
         singleInstance, QCoreApplication::applicationPid());
+    startupStage.mark("instance_guard");
     // Declared before the engine so the context property never outlives it.
     QuickControlsBridge quickControlsBridge;
     QQmlApplicationEngine engine;
+    startupStage.mark("engine_created");
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyQuickControls"), &quickControlsBridge);
     if (approvedMode) {
@@ -6322,6 +6374,12 @@ int main(int argc, char *argv[]) {
             approvedWallpaperFile;
     }
     engine.rootContext()->setContextProperty(QStringLiteral("canopyApprovedMode"), approvedMode);
+    // Measurement only: publishing the clock (not just a boolean) lets Main.qml
+    // and LauncherOverlay.qml stamp their own completion instants on this one
+    // monotonic clock. Absent the environment variable QML sees enabled=false
+    // and every mark is skipped; no behaviour depends on this object.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyStartupClock"), &startupStage);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyOwnerIconsPreview"), ownerIconsMode);
     engine.rootContext()->setContextProperty(
@@ -6440,13 +6498,44 @@ int main(int argc, char *argv[]) {
         engine.rootContext()->setContextProperty(
             QStringLiteral("canopyNativeDisplay"), &nativeDisplay);
     }
+    startupStage.mark("engine_context_ready");
     engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));
+    startupStage.mark("main_qml_loaded");
     if (engine.rootObjects().isEmpty())
         return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     if (!window || !window->isVisible()) {
         qCritical() << "Canopy Classic: QML root did not create a visible window";
         return 1;
+    }
+    startupStage.mark("window_visible");
+    // First presented frame, not merely a created window: one shot, so the
+    // stage is the first swap and never a per-frame cost afterwards.
+    QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                     [&startupStage]() { startupStage.mark("frame.first"); },
+                     Qt::SingleShotConnection);
+    // Measurement-only probe, off by default: with CANOPY_STARTUP_TIMING and
+    // CANOPY_STARTUP_OPEN_LAUNCHER both set, the application launcher is
+    // opened once the first frame is presented. That lets one run time the
+    // catalogue scan where it now happens (on open) on the same clock and
+    // prove the deferred scan still populates, without a second timeline.
+    // The process exits by itself after a bounded wait.
+    if (startupStage.enabled()
+        && qEnvironmentVariableIsSet("CANOPY_STARTUP_OPEN_LAUNCHER")) {
+        QObject::connect(
+            window, &QQuickWindow::frameSwapped, window,
+            [window]() {
+                QQuickItem *launcherItem = window->findChild<QQuickItem *>(
+                    QStringLiteral("canopyApplicationLauncher"));
+                if (launcherItem != nullptr
+                    && !QMetaObject::invokeMethod(
+                        launcherItem, "openLauncher")) {
+                    qWarning() << "CANOPY_STARTUP_LAUNCHER_OPEN_FAILED";
+                }
+                QTimer::singleShot(1000, qApp,
+                                   []() { QCoreApplication::quit(); });
+            },
+            Qt::SingleShotConnection);
     }
     if (enableNativeDisplayHost) {
         // Only a relayout plan touches the existing window; no window is
@@ -6608,6 +6697,7 @@ int main(int argc, char *argv[]) {
         qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, "
                    "one narrow pointer bridge, no visual asset changes";
     }
+    startupStage.mark("quick_controls_created");
 
     // Classic settings panel: host-side registration without editing any
     // approved QML or artwork. Only the trusted preference bridge is injected;
@@ -6674,6 +6764,7 @@ int main(int argc, char *argv[]) {
         qInfo() << "CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, "
                    "one contract-backed preference, no approved visual changes";
     }
+    startupStage.mark("settings_created");
 
     // One ordering for stacking, focus and Escape. The launcher and the
     // notification centre are declared by Main.qml, so their QML z values are
@@ -8611,6 +8702,7 @@ int main(int argc, char *argv[]) {
             QCoreApplication::quit();
         });
     }
+    startupStage.mark("event_loop_enter");
     return app.exec();
 }
 

@@ -69,6 +69,13 @@ FocusScope {
     property var launcherDiscovery: null
     readonly property bool discoveryActive: launcherDiscovery !== null
         && launcherDiscovery.active
+    // Opt-in startup attribution. canopyStartupClock exists only when the
+    // compiled host is run with CANOPY_STARTUP_TIMING; otherwise this is one
+    // boolean test and nothing is printed.
+    function startupMark(name) {
+        if (typeof canopyStartupClock !== "undefined" && canopyStartupClock.enabled)
+            canopyStartupClock.mark(name)
+    }
     function startApplicationDiscovery() {
         if (typeof canopyLauncherCatalog === "undefined"
                 || canopyLauncherCatalog.active)
@@ -82,13 +89,23 @@ FocusScope {
             launcherDiscovery = Qt.createQmlObject(
                 "import Canopy.Classic 1.0; LauncherBackend {}",
                 launcher, "canopyLauncherDiscovery")
+            // The XDG scan is synchronous. These two marks bound it exactly so
+            // the startup log can say how much of engine.load it accounts for.
+            startupMark("launcher_discovery_start")
             launcherDiscovery.refresh([])
+            startupMark("launcher_discovery_done")
+            if (typeof canopyStartupClock !== "undefined"
+                    && canopyStartupClock.enabled)
+                canopyStartupClock.count("launcher_entries",
+                                         launcherDiscovery.count)
         } catch (error) {
             console.warn("CANOPY_LAUNCHER_DISCOVERY_UNAVAILABLE: " + error)
             launcherDiscovery = null
         }
     }
-    Component.onCompleted: launcher.startApplicationDiscovery()
+    Component.onCompleted: {
+        launcher.startupMark("launcher")
+    }
     readonly property string visibleStatus: {
         const hinted = launcher.feedback(launcher.selectionMessage)
         if (hinted.length > 0)
@@ -473,6 +490,11 @@ FocusScope {
     function openLauncher() {
         searchField.text = ""
         selectionMessage = ""
+        // First open pays the one bounded XDG scan. It used to run in
+        // Component.onCompleted, inside engine.load, so every desktop entry
+        // delayed the first frame although the launcher starts hidden. The
+        // scan itself is unchanged; only its moment moved.
+        launcher.startApplicationDiscovery()
         launcher.claimOverlayFocus()
     }
     function closeLauncher() {

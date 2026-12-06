@@ -47,6 +47,15 @@ if the verdict is unchanged, so the rules it keeps are explicit:
   `test_c100_status_probe_contract` and `test_c100_volume_parity` exercise the
   real binary instead of reporting `OK (skipped=20)`; only a host with no cargo
   at all may skip, and that skip names every path searched for it.
+
+That rule has three shapes and no fourth: an absent toolchain is a skip that
+names what is missing, a missing artifact is a failure that names the artifact,
+and a skipped run is never reported as a pass. `pr-claim-check` follows it too —
+a body it cannot read is a `SKIP` on a developer host and a `FAIL` on the
+`pull_request` gate (`tools/check_foundation.py`); the refresh contract names a
+degraded read in its result instead of swallowing it
+(`canopy_features/quick_controls/rust_status_adapter.py`).
+
 * `--shape-only` prints `SHAPE PASS (suite not run)` and never `PASS`.
 * The gate holds `tools/qa/integrator_lock.py` -- the merge train's lock -- for
   its whole run, and refuses to start beside another gate, naming the holder.

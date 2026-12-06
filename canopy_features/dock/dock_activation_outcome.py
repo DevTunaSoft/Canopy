@@ -41,6 +41,14 @@ In-window tiles keep their one action and never reach the focus branch:
 ``panel`` (or ``refused:no_target``), ``Trash`` -> ``preview`` of the Trash
 folder (or ``refused:no_trash_location``).
 
+A ``preview`` outcome names the state the view is in after the click:
+``preview opened`` or ``preview closed``. Files is a toggle, and one
+directionless token told the reader the opposite of the screen on half its
+clicks (the click round measured the panel closing while the line said
+``preview``). ``decide()`` therefore refuses to fold a preview without the
+observed ``preview_visible`` fact, and the word is derived from that boolean
+by ``preview_state()`` rather than chosen by a caller.
+
 The ordering rule between ``launched`` and ``focused``
 ------------------------------------------------------
 Liveness is tested first and it is absolute. A tile with any liveness evidence
@@ -96,6 +104,7 @@ __all__ = [
     "OUTCOMES",
     "REASONS",
     "REFUSAL_PREFIX",
+    "PREVIEW_STATES",
     "SURFACES",
     "TILES",
     "VERIFICATION_NONE",
@@ -108,6 +117,7 @@ __all__ = [
     "addressable_window",
     "decide",
     "is_running",
+    "preview_state",
     "resolve_intent",
 ]
 
@@ -117,6 +127,12 @@ __all__ = [
 BARE_OUTCOMES = ("launched", "focused", "preview", "panel")
 OUTCOMES = frozenset(BARE_OUTCOMES)
 REFUSAL_PREFIX = "refused:"
+
+# A `preview` outcome names the state the view is in *after* the click. The
+# Files tile is a toggle, so one directionless token reported the opposite of
+# the screen on half its clicks; ``preview opened`` and ``preview closed`` is
+# the state a person can compare with what they are looking at.
+PREVIEW_STATES = ("opened", "closed")
 
 # Every reason the table can carry inside `refused:<reason>`. The first three
 # already exist in #1114; the focus reasons are new values under the existing
@@ -165,6 +181,17 @@ def _check_bool(value: object, name: str) -> bool:
     if type(value) is not bool:
         raise TypeError(name + " must be a bool")
     return value
+
+
+def preview_state(visible: bool) -> str:
+    """The one word a preview click reports for the state it produced.
+
+    This is the whole contract: the word is computed from the observed boolean
+    the caller read off the view, never chosen by the caller. A line that says
+    ``opened`` therefore means the view was visible when the click finished.
+    """
+    _check_bool(visible, "preview visible")
+    return "opened" if visible else "closed"
 
 
 @dataclass(frozen=True)
@@ -219,6 +246,10 @@ class ClickFacts:
     read_back: Optional[bool] = None
     launch_accepted: Optional[bool] = None
     surface_available: bool = True
+    # For the in-window preview tiles: the visible state the click produced,
+    # read from the view afterwards. None is "the caller did not observe", and
+    # a preview outcome may not be reported without it.
+    preview_visible: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if type(self.tile) is not str:
@@ -245,7 +276,8 @@ class ClickFacts:
             seen.add(window.window_id)
         for name, value in (("raise_accepted", self.raise_accepted),
                             ("read_back", self.read_back),
-                            ("launch_accepted", self.launch_accepted)):
+                            ("launch_accepted", self.launch_accepted),
+                            ("preview_visible", self.preview_visible)):
             if value is not None:
                 _check_bool(value, name)
 
@@ -262,6 +294,10 @@ class Outcome:
     verification: str = VERIFICATION_NONE
     message: str = ""
     focus_log: str = ""
+    # The observed direction of a `preview` click: "opened" or "closed", read
+    # from the view after the click. Empty only for outcomes that are not the
+    # preview toggle.
+    detail: str = ""
 
     def __post_init__(self) -> None:
         if self.intent not in INTENTS:
@@ -301,11 +337,19 @@ class Outcome:
             raise OutcomeError("window id must not be negative")
         if self.focus_log.startswith("CANOPY_DOCK_ACTIVATED"):
             raise OutcomeError("a click writes exactly one activation line")
+        if self.detail:
+            if self.token != "preview":
+                raise OutcomeError("only a preview names a view state")
+            if self.detail not in PREVIEW_STATES:
+                raise OutcomeError("unknown preview state: " + self.detail)
 
     @property
     def line(self) -> str:
-        """The exact #1114 line: quoted tile, one bare token."""
-        return 'CANOPY_DOCK_ACTIVATED "%s" %s' % (self.tile, self.token)
+        """The exact #1114 line: quoted tile, one bare token, optional state."""
+        line = 'CANOPY_DOCK_ACTIVATED "%s" %s' % (self.tile, self.token)
+        if self.detail:
+            line += " " + self.detail
+        return line
 
     @property
     def refused(self) -> bool:
@@ -373,13 +417,22 @@ def _decide_surface(facts: ClickFacts, surface: str) -> Outcome:
         if not facts.surface_available:
             return _refusal(facts, "PREVIEW", "no_trash_location",
                             facts.tile + " \u2014 no Trash folder on this system")
-        return Outcome(facts.tile, "PREVIEW", "preview")
+        if facts.preview_visible is None:
+            raise OutcomeError(
+                "a preview must report the state it produced")
+        return Outcome(facts.tile, "PREVIEW", "preview",
+                       detail=preview_state(facts.preview_visible))
     # Files: the frozen delegate has exactly one action, so a running Files app
     # still previews and never raises. `focused` is not this tile's outcome.
     if not facts.surface_available:
         return _refusal(facts, "PREVIEW", "no_preview",
                         facts.tile + " preview is unavailable")
-    return Outcome(facts.tile, "PREVIEW", "preview")
+    # The tile is a toggle. Its line names the direction the click produced, so
+    # `preview opened` can never be read as the panel closing.
+    if facts.preview_visible is None:
+        raise OutcomeError("a preview must report the state it produced")
+    return Outcome(facts.tile, "PREVIEW", "preview",
+                   detail=preview_state(facts.preview_visible))
 
 
 def decide(facts: ClickFacts) -> Outcome:

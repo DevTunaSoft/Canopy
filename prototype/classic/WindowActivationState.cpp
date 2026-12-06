@@ -473,20 +473,6 @@ bool WindowActivationState::isRunning(const QString &appId) const
     return false;
 }
 
-int WindowActivationState::runningPidCount(const QString &appId) const
-{
-    if (!m_trusted || !isApprovedDockName(appId)) {
-        return 0;
-    }
-    int count = 0;
-    for (const Owner &owner : m_owners) {
-        if (owner.appId == appId) {
-            ++count;
-        }
-    }
-    return count;
-}
-
 bool WindowActivationState::isActive(const QString &appId) const
 {
     return m_trusted && m_focusGranted && isRunning(appId)

@@ -297,11 +297,18 @@ class SettingsSentencesTests(unittest.TestCase):
                 self.assertNotIn("bridge disabled", sentence)
                 self.assertNotIn("host control bridge", sentence)
 
-    def test_disclosure_and_button_read_the_same_answer(self):
-        # The two Settings surfaces that show this sentence share it: the
-        # disclosure in openSystemSettings(), the button's spoken description,
-        # and the function they both call.
-        self.assertGreaterEqual(SETTINGS.count("settingsUnavailableLine()"), 3)
+    def test_the_buttons_spoken_description_reads_the_derived_answer(self):
+        # #1110's published settings entry replaced the handler's own refusal
+        # with three sentences of its own ("no settings-page launch entry", an
+        # unreadable target, and a refused launch), so the derived line has one
+        # reader left in this panel: the Settings button's spoken description,
+        # which is the surface with no other answer to give. It reads the
+        # function rather than a copy of the vocabulary, and the entry guard's
+        # sentence is the fact it checked.
+        self.assertEqual(SETTINGS.count("settingsUnavailableLine()"), 2)
+        self.assertIn('"Unavailable — " + settingsPanel.settingsUnavailableLine()',
+                      SETTINGS)
+        self.assertIn('if (!settingsEntryAvailable())', SETTINGS)
 
     def test_an_unreadable_row_is_not_reported_as_no_store(self):
         # Two different facts used to share one sentence: no adapter at all,

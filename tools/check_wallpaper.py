@@ -118,7 +118,11 @@ def check(root: Path, expected_sha: str = APPROVED_SHA256,
         else:
             main_text = main_path.read_text(encoding="utf-8", errors="replace")
             required = (
-                "Wallpaper { anchors.fill: parent }",
+                # The wallpaper's own startup mark was added inside the same
+                # braces (#1162), so this token names the line as it is now: the
+                # Wallpaper item, anchored to its parent, marking its completion.
+                "Wallpaper { anchors.fill: parent; Component.onCompleted: "
+                "root.startupMark(\"wallpaper\") }",
                 MASTER_NAME,
                 "approvedMasterWallpaperUrl",
                 "Qt.binding",
@@ -161,7 +165,8 @@ def _write_fixture(root: Path, raw: bytes) -> None:
             path.write_bytes(raw)
         else:
             path.write_text(
-                "Wallpaper { anchors.fill: parent }\n"
+                "Wallpaper { anchors.fill: parent; Component.onCompleted: "
+                "root.startupMark(\"wallpaper\") }\n"
                 "Canopy_Classic_Master_Wallpaper_1920x1080.png\n"
                 "approvedMasterWallpaperUrl Qt.binding\n"
                 "canopyLandscapeWallpaperUrl.length > 0\n"

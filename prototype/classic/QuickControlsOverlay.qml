@@ -288,7 +288,9 @@ FocusScope {
         if (!candidate || typeof candidate.probeOutcome !== "function")
             return ""
         var token = candidate.probeOutcome()
-        return typeof token === "string" && /^probe-[a-z]{2,12}$/.test(token)
+        // `schema` refusals extend the vocabulary with one hyphenated segment
+        // (`probe-schema-absent`), so the shape is "one or two lowercase words".
+        return typeof token === "string" && /^probe-[a-z]+(?:-[a-z]+)?$/.test(token)
                 ? token : ""
     }
 
@@ -313,6 +315,14 @@ FocusScope {
             return "canopy-status sent text that is not its document — these rows come from the built-in reader"
         case "probe-contract":
             return "canopy-status sent a document outside the status contract — these rows come from the built-in reader"
+        // A version refusal names the version, not the contract: which side is
+        // behind is the one thing the operator can act on.
+        case "probe-schema-absent":
+            return "canopy-status sent no status schema version — these rows come from the built-in reader"
+        case "probe-schema-older":
+            return "canopy-status speaks an older status schema than this panel reads — these rows come from the built-in reader"
+        case "probe-schema-newer":
+            return "canopy-status speaks a newer status schema than this panel reads — these rows come from the built-in reader"
         default:
             return ""
         }
@@ -356,9 +366,6 @@ FocusScope {
             return "Status comes from the host; unavailable controls stay disabled"
         return "No host control backend · every control is unavailable"
     }
-
-    signal controlRequested(string domain, string action)
-    signal settingsLaunchFailed(string domain)
 
     // ND-041 state binding only. The compiled shell registers the read-only
     // host controller as `canopyHostState` and injects the same object as
@@ -670,7 +677,6 @@ FocusScope {
         if (!canOpenSettings(domain)) {
             selectionMessage = titleFor(domain) + " settings "
                     + viewFor(domain).settings.disclosure
-            settingsLaunchFailed(domain)
             return
         }
         // Existing host bridge only. No process API, shell command or privilege.
@@ -680,7 +686,6 @@ FocusScope {
         } else {
             selectionMessage = "Settings bridge could not open "
                     + titleFor(domain).toLowerCase()
-            settingsLaunchFailed(domain)
         }
     }
 
@@ -691,7 +696,6 @@ FocusScope {
         }
         var action = actionFor(domain)
         var accepted = actionBridge.request(domain, action)
-        controlRequested(domain, action)
         selectionMessage = accepted
                 ? titleFor(domain) + " request accepted by host"
                 : titleFor(domain) + " request refused by host"

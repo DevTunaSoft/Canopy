@@ -141,8 +141,6 @@ FocusScope {
 
     property string reason: "no-host-notification-source"
 
-    signal notificationSelected(string identifier)
-
     function connectedFromController() {
         if (!controllerPresent)
             return false
@@ -1068,6 +1066,11 @@ FocusScope {
             // filters, reorders or adds a row.
             model: notificationCenter.panelRows
             ScrollBar.vertical: ScrollBar { }
+            // The list is one announced grouping. Its name is the heading the
+            // user reads, so the spoken name and the visible title cannot
+            // drift into two different sentences.
+            Accessible.role: Accessible.List
+            Accessible.name: heading.text
 
             delegate: Rectangle {
                 id: notificationRow
@@ -1086,6 +1089,10 @@ FocusScope {
                 // One announced node per row: title and body, each stated
                 // once. The three visible labels below stay ignored so the
                 // same fields are not announced again as separate stops.
+                // A focusable Rectangle has no implicit role, so the row names
+                // its own: without this the one node a screen reader lands on
+                // is announced as an untyped client.
+                Accessible.role: Accessible.ListItem
                 Accessible.name: notificationCenter.rowAccessibleName(modelData)
 
                 Column {
@@ -1143,6 +1150,10 @@ FocusScope {
                     // which notification it removes rather than only
                     // "Dismiss".
                     activeFocusOnTab: true
+                    // The dismissal is a real button, and its role is stated
+                    // here instead of inferred from the QML base type, so the
+                    // role cannot disappear with a restyle of the delegate.
+                    Accessible.role: Accessible.Button
                     Accessible.name: "Dismiss "
                         + notificationRow.modelData.summary
                     onClicked: notificationCenter.dismissRow(
@@ -1215,8 +1226,26 @@ FocusScope {
                 objectName: "canopyNotificationDismissAllButton"
                 text: "Dismiss all"
                 enabled: notificationCenter.notificationState === "has-items"
+                // A dismissal is a keyboard action, not a pointer-only one.
+                // Without this the button is filtered out of
+                // collectFocusTargets(), and because Tab wraps inside the
+                // panel's own cycle there is no other way to reach it.
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
                 Accessible.name: "Dismiss all notifications"
+                Accessible.description: enabled ? "Remove every notification in this list" : ""
                 onClicked: notificationCenter.dismissAllNotifications()
+                // The same visible focus ring the two neighbouring footer
+                // buttons use, from the same tokens: no new colour, no new
+                // geometry, no size change.
+                background: Rectangle {
+                    radius: 8
+                    color: dismissAllButton.activeFocus ? focusTheme.tileHover
+                                                        : focusTheme.tile
+                    border.width: dismissAllButton.activeFocus ? 2 : 1
+                    border.color: dismissAllButton.activeFocus ? focusTheme.accent
+                                                               : "#b7d0dce8"
+                }
             }
             Button {
                 id: closeButton

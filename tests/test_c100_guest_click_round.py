@@ -67,6 +67,20 @@ TILES = (
 )
 DOCK_Y = 817
 PANEL_TILE = "Settings"
+# The approved eight-tile composition, measured from the live frame. It is a
+# different dock at a different y, and the round must be able to address it
+# instead of clicking neighbours with the six-tile table.
+APPROVED_TILES = (
+    ("Browser", 731),
+    ("Mail", 796),
+    ("Files", 861),
+    ("Calendar", 926),
+    ("Photos", 991),
+    ("Music", 1056),
+    ("Terminal", 1121),
+    ("Settings", 1186),
+)
+APPROVED_DOCK_Y = 832
 
 
 def _source():
@@ -93,13 +107,26 @@ def _scalar(name):
     return match.group(1)
 
 
-def _tiles():
+def _tile_rows(text):
     rows = []
-    for line in _source().splitlines():
+    for line in text.splitlines():
         match = re.match(r'\s*"([A-Za-z]+)\|(\d+)(?:\|[^"]*)?"\s*,?\s*$', line)
         if match:
             rows.append((match.group(1), int(match.group(2))))
     return rows
+
+
+def _tiles():
+    """The default (unapproved six-tile) table, up to the approved block."""
+    return _tile_rows(_source().split("APPROVED_DOCK_TILES", 1)[0])
+
+
+def _approved_tiles():
+    """The approved eight-tile table declared after ``APPROVED_DOCK_TILES``."""
+    head, sep, tail = _source().partition("APPROVED_DOCK_TILES")
+    if not sep:
+        raise AssertionError("APPROVED_DOCK_TILES not found")
+    return _tile_rows(tail)
 
 
 def _msys(path):
@@ -176,11 +203,41 @@ if [ "${1:-}" = mime ]; then
                 *) printf 'No default applications for "%s"\\n' "$mime" ;;
             esac
             exit 0 ;;
+        text/calendar)
+            case "${STUB_GIO_MIME_MODE:-none}" in
+                calendar)
+                    printf 'Default application for "%s": thunderbird_thunderbird.desktop\\n' "$mime" ;;
+                calendar_app)
+                    printf 'Default application for "%s": org.gnome.Calendar.desktop\\n' "$mime" ;;
+                *) printf 'No default applications for "%s"\\n' "$mime" ;;
+            esac
+            exit 0 ;;
         *) printf 'No default applications for "%s"\\n' "$mime"; exit 0 ;;
     esac
 fi
 exit 0
 """
+
+# The applications the stub guest "installs", with the one key the refusal
+# check reads. Categories are freedesktop's own vocabulary, so the stub world
+# means what a real session means: Gwenview is a Graphics program, and
+# Thunderbird is an Email client that also registers text/calendar to write
+# .ics files without being a calendar.
+STUB_APPS = {
+    "firefox.desktop": "Network;WebBrowser;",
+    "gwenview.desktop": "Qt;KDE;Graphics;",
+    "thunderbird_thunderbird.desktop": "Application;Network;Email;",
+    "org.gnome.Calendar.desktop": "Office;Calendar;",
+}
+
+
+def write_stub_apps(apps, names):
+    """Write the named entries into an applications dir, with Categories."""
+    for name in names:
+        (apps / name).write_text(
+            "[Desktop Entry]\nType=Application\nCategories=%s\n"
+            % STUB_APPS[name], encoding="utf-8")
+
 
 STUB_XDOTOOL = r"""#!/usr/bin/env bash
 set -u
@@ -239,7 +296,8 @@ case "${1:-}" in
                 printf 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable\n' >>"$state/log" ;;
             *)
                 case "$tile" in
-                    Files) line=preview ;;
+                    Files)
+                        if [ "$mode" = "files_closed" ]; then line='preview closed'; else line=preview; fi ;;
                     Settings) line=panel ;;
                     *) line='launched launch_window=not_found' ;;
                 esac
@@ -286,10 +344,8 @@ class Harness:
         self.data = self.root / "data"
         apps = self.data / "applications"
         apps.mkdir(parents=True)
-        for name in ("firefox.desktop", "gwenview.desktop",
-                     "thunderbird_thunderbird.desktop"):
-            (apps / name).write_text("[Desktop Entry]\nType=Application\n",
-                                     encoding="utf-8")
+        write_stub_apps(apps, ("firefox.desktop", "gwenview.desktop",
+                               "thunderbird_thunderbird.desktop"))
         self.bin.mkdir()
         self.state.mkdir()
         _write_exec(self.bin / "xdg-settings", STUB_XDG_SETTINGS)
@@ -443,8 +499,18 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(_tiles()[-1][0], PANEL_TILE,
                          "the Settings panel must not precede another click")
 
+    def test_the_approved_dock_table_is_the_measured_eight_tile_one(self):
+        # The shipped approved composition is a different dock: eight tiles at
+        # y=832, measured icon bands 731..1186 pitch 65. Without this table the
+        # round cannot address the dock the product actually draws.
+        self.assertEqual(tuple(_approved_tiles()), APPROVED_TILES)
+        self.assertEqual(
+            int(re.search(r"^APPROVED_DOCK_Y=(\d+)$", _source(), re.M).group(1)),
+            APPROVED_DOCK_Y)
+        self.assertEqual(_approved_tiles()[-1][0], PANEL_TILE)
+
     def test_every_tile_x_lies_inside_the_window(self):
-        for name, x in _tiles():
+        for name, x in _tiles() + _approved_tiles():
             self.assertGreater(x, 360)
             self.assertLess(x, 360 + 1200)
 
@@ -642,8 +708,9 @@ def refusal_matrix():
         data = tmp / "data"
         apps = data / "applications"
         apps.mkdir(parents=True)
-        for name in ("gwenview.desktop", "thunderbird_thunderbird.desktop"):
-            (apps / name).write_text("[Desktop Entry]\n", encoding="utf-8")
+        write_stub_apps(apps, ("gwenview.desktop",
+                               "thunderbird_thunderbird.desktop",
+                               "org.gnome.Calendar.desktop"))
         empty_home = tmp / "empty-home"
         empty_home.mkdir()
         trash_home = tmp / "trash-home"
@@ -654,30 +721,38 @@ def refusal_matrix():
             f"export XDG_DATA_HOME={sh(_msys(empty_home))}\n"
         )
         cases = (
-            ("photos_gwenview", "photos", "Photos", "image/jpeg", "unavailable", "gwenview"),
-            ("photos_none", "photos", "Photos", "image/jpeg", "unavailable", "none"),
-            ("photos_ghost", "photos", "Photos", "image/jpeg", "unavailable", "ghost"),
-            ("mail_thunderbird", "mail", "Mail", "x-scheme-handler/mailto",
+            ("photos_gwenview", "Photos", "image/jpeg", "Graphics", "unavailable", "gwenview"),
+            ("photos_none", "Photos", "image/jpeg", "Graphics", "unavailable", "none"),
+            ("photos_ghost", "Photos", "image/jpeg", "Graphics", "unavailable", "ghost"),
+            ("mail_thunderbird", "Mail", "x-scheme-handler/mailto", "Email",
              "intent_reject", "thunderbird"),
-            ("mail_none", "mail", "Mail", "x-scheme-handler/mailto",
+            ("mail_none", "Mail", "x-scheme-handler/mailto", "Email",
              "intent_reject", "none"),
-            ("trash_absent", "trash", "Trash", "", "no_trash_location", "none"),
-            ("no_grant", "focus", "Browser", "x-scheme-handler/http",
+            # The measured false alarm: the session names a handler for
+            # text/calendar, but that handler is a mail client and does not
+            # declare Calendar, so the refusal is true.
+            ("calendar_thunderbird", "Calendar", "text/calendar", "Calendar",
+             "unavailable", "calendar"),
+            ("calendar_app", "Calendar", "text/calendar", "Calendar",
+             "unavailable", "calendar_app"),
+            ("calendar_none", "Calendar", "text/calendar", "Calendar",
+             "unavailable", "none"),
+            ("trash_absent", "Trash", "", "", "no_trash_location", "none"),
+            ("no_grant", "Browser", "x-scheme-handler/http", "WebBrowser",
              "no_grant", "none"),
         )
-        for key, kind, tile, mime, reason, mode in cases:
-            if key == "trash_absent":
-                snippet += f"export XDG_DATA_HOME={sh(_msys(empty_home))}\n"
-            elif key == "no_grant":
+        for key, tile, mime, category, reason, mode in cases:
+            if key in ("trash_absent", "no_grant"):
                 snippet += f"export XDG_DATA_HOME={sh(_msys(empty_home))}\n"
             snippet += (f"export STUB_GIO_MIME_MODE={sh(mode)}; "
-                        f"check_refusal {sh(tile)} {sh(mime)} {sh(reason)}; "
+                        f"check_refusal {sh(tile)} {sh(mime)} {sh(category)} "
+                        f"{sh(reason)}; "
                         f"printf '%s|%s|%s\\n' {key} \"$REF_CHECK\" "
                         "\"$REF_EVIDENCE\"\n")
         # Trash present contradicts a no_trash_location refusal.
         snippet += (f"export XDG_DATA_HOME={sh(_msys(trash_home))}; "
                     "export STUB_GIO_MIME_MODE=none; "
-                    "check_refusal Trash '' no_trash_location; "
+                    "check_refusal Trash '' '' no_trash_location; "
                     "printf '%s|%s|%s\\n' trash_present \"$REF_CHECK\" "
                     "\"$REF_EVIDENCE\"\n")
         env = dict(os.environ)
@@ -703,9 +778,31 @@ class RefusalReasonTests(unittest.TestCase):
         self.assertEqual(check, "contradicted")
         self.assertIn("handler=thunderbird_thunderbird.desktop", evidence)
 
+    def test_a_registration_that_is_not_the_intent_does_not_contradict(self):
+        # The measured false alarm. `gio mime text/calendar` names Thunderbird,
+        # which registers the type to write .ics files; its Categories are
+        # Network and Email. A Calendar tile that refuses is telling the truth,
+        # and the harness must not score that as PRODUCT_REFUSAL_CONTRADICTION.
+        check, evidence = refusal_matrix()["calendar_thunderbird"]
+        self.assertEqual(check, "consistent")
+        self.assertIn("category=Calendar", evidence)
+        self.assertIn("no_handler_declares_intent", evidence)
+        self.assertIn("thunderbird_thunderbird.desktop(", evidence)
+        self.assertIn("Network;Email;", evidence)
+
+    def test_a_real_calendar_app_does_contradict(self):
+        # Negative control for the check itself: when a program that declares
+        # Calendar is installed, the same refusal is a contradiction. The
+        # category test is not a blanket "always consistent".
+        check, evidence = refusal_matrix()["calendar_app"]
+        self.assertEqual(check, "contradicted")
+        self.assertIn("handler=org.gnome.Calendar.desktop", evidence)
+        self.assertIn("declares_intent", evidence)
+
     def test_an_honest_absence_is_consistent_not_contradicted(self):
         self.assertEqual(refusal_matrix()["photos_none"][0], "consistent")
         self.assertEqual(refusal_matrix()["mail_none"][0], "consistent")
+        self.assertEqual(refusal_matrix()["calendar_none"][0], "consistent")
         self.assertEqual(refusal_matrix()["trash_absent"][0], "consistent")
 
     def test_a_named_handler_that_does_not_resolve_does_not_contradict(self):
@@ -873,6 +970,20 @@ class RoundTests(unittest.TestCase):
         self.assertIn("window=0x", browser[4])
         self.assertIn("title=Mozilla Firefox", browser[4])
         self.assertIn("product_claim=not_found", browser[4])
+
+    def test_a_preview_row_keeps_the_direction_the_product_reported(self):
+        # Files is a toggle, so the line names the state it produced. A table
+        # row that dropped the suffix (`outcome=preview`) could not be compared
+        # with the screenshot it sits next to.
+        harness = _harness(self, mode="files_closed")
+        result = harness.run("--out-dir", _msys(harness.evidence),
+                             "--wait-polls", "2", "--poll-sleep", "0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        files = harness.table()["Files"]
+        self.assertEqual(files[3], "PASS")
+        self.assertIn("outcome=preview closed", files[4])
+        self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview closed',
+                      harness.activation_lines())
 
     def test_a_launch_with_no_window_is_a_product_failure(self):
         harness = _harness(self, mode="launch_no_window")

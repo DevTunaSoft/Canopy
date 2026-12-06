@@ -34,7 +34,11 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
             QStringLiteral("org.gnome.Epiphany.desktop")}},
         {QStringLiteral("Mail"), {
             QStringLiteral("thunderbird.desktop"),
-            QStringLiteral("org.mozilla.Thunderbird.desktop"),
+            // Thunderbird is a snap on Ubuntu/Kubuntu too, and snapd names the
+            // desktop file <snap>_<app>.desktop. Without this id a stock guest
+            // has Mail and the allowlist cannot see it -- the same fact about
+            // the list, not about the machine, that #1141 fixed for Browser.
+            //
             // Kubuntu and Ubuntu ship Thunderbird as a snap, and snapd names
             // its desktop file <snap>_<app>.desktop in /var/lib/snapd/desktop.
             // The click round found exactly this: the tile refused with
@@ -42,6 +46,7 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
             // Thunderbird in the same session. That was a fact about the list,
             // not about the machine.
             QStringLiteral("thunderbird_thunderbird.desktop"),
+            QStringLiteral("org.mozilla.Thunderbird.desktop"),
             QStringLiteral("org.gnome.Evolution.desktop")}},
         {QStringLiteral("Files"), {
             QStringLiteral("nemo.desktop"),
@@ -63,7 +68,21 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
         {QStringLiteral("Music"), {
             QStringLiteral("rhythmbox.desktop"),
             QStringLiteral("org.gnome.Rhythmbox3.desktop"),
-            QStringLiteral("org.gnome.Lollypop.desktop")}},
+            QStringLiteral("org.gnome.Lollypop.desktop"),
+            // KDE ships Elisa on the Plasma 6 guest this dock runs on. The
+            // click round measured `org.kde.elisa.desktop` as the session's
+            // own default handler for audio/mpeg, with /usr/bin/elisa
+            // present and `gio launch` opening it - while the tile said
+            // "Music could not be launched" because this list named two
+            // players that guest does not have. KF6 names the entry
+            // org.kde.*; the bare id is the older KDE4-era name.
+            //
+            // The list stays a list on purpose: it is the closed vocabulary
+            // of programs the tile may start, so a hostile label can never
+            // reach GIO with an id of its choosing. Every addition here is a
+            // fact measured on a distro this shell ships to, not a guess.
+            QStringLiteral("org.kde.elisa.desktop"),
+            QStringLiteral("elisa.desktop")}},
         {QStringLiteral("Terminal"), {
             QStringLiteral("gnome-terminal.desktop"),
             QStringLiteral("org.gnome.Terminal.desktop"),

@@ -111,6 +111,9 @@ MERGED_SHA256 = {
     # from the merged main.cpp
     # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 4993b453 into
     # the lazy-panel branch
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp comment now names
+    # host_status_provider.py as the operstate reader; no code, geometry or
+    # text changed
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -205,7 +208,7 @@ MERGED_SHA256 = {
         # Old pin (HEAD): c13b63ad09bf1c138a3356570130df508472003846a1a6f351ac8100021ebd80
         # Old pin (HEAD): 916eb0da52bfcadcb691191f77028d324b8e342456d69b8bb25bb069a49d0752
         # Old pin (origin/integration/canopy-plasma6-20261127): 768b06611c85bcfa4aa8829c62ec3354f93a1cdbf59e9e4e86c8d458c0d16f76
-        "9036dda9150e9df2bb9f1746b5abdcdce69e55dd0fde39f05348706a427f2214",
+        "b049f107cfa84bd06569cd663cfac40ecf8593dfce2cdb71573d80c55a882300",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

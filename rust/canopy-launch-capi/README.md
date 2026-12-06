@@ -17,6 +17,22 @@ CMake option is ON; `canopy-classic-spike` does not link it.
 The header the C++ side compiles against is `include/canopy_launch.h`, kept
 beside the implementation so the two are reviewed together.
 
-Known gap: a Rust panic in the crate would abort the process. `decide()` is
-allocation-free and cannot panic today, but a future edit could, and this
-boundary does not yet `catch_unwind`.
+## Panics stop here
+
+`decide()` is allocation-free today, but a future edit could panic, and a panic
+that leaves an `extern "C"` frame aborts the process - one bad `unwrap()` would
+take the whole shell down with no message a user could act on. So
+`canopy_launch_decide` runs its body under `catch_unwind`:
+
+* the call returns `-1` with `out = {-1, "invalid"}`, the same fail-closed
+  shape bad input already used - never `0` and never a refusal that claims a
+  fact about the machine;
+* both out-parameters are overwritten, so a panic *after* a partial success
+  cannot be read as `available` or as a launchable id;
+* the panic payload's own text is copied into `canopy_launch_last_error()`,
+  bounded to 512 bytes, so the C++ side can print why instead of just that it
+  failed.
+
+`cargo test` proves all of that, including the old behaviour: a panic that
+leaves an `extern "C"` frame still aborts, which is why that control test runs
+in a child process rather than in the runner.

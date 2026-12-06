@@ -1,5 +1,7 @@
 //! `canopy-status`: one bounded status document, or a fixture self-test.
 
+use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -50,6 +52,56 @@ Every field is total: absent, unreadable, unrecognised and truncated inputs
 produce a defined value plus a reason token. Unknown values are null; this
 binary never emits an empty string.
 ";
+
+/// Write one line to stdout, or name the failure instead of panicking.
+///
+/// `println!` panics when the write fails (a closed pipe is the ordinary
+/// case: the consumer exited before the document was printed), which would
+/// replace a real reason with a panic message. The contract document is only
+/// emitted once this returns `Ok`.
+fn write_line<W: Write>(writer: &mut W, text: &str) -> Result<(), String> {
+    writer
+        .write_all(text.as_bytes())
+        .and_then(|()| writer.write_all(b"\n"))
+        .map_err(|error| format!("could not write to stdout: {error}"))
+}
+
+/// Emit `text` plus one trailing newline on stdout.
+fn emit_stdout(text: &str) -> Result<(), String> {
+    let stdout = std::io::stdout();
+    let mut handle = stdout.lock();
+    write_line(&mut handle, text)
+}
+
+/// Emit one diagnostic line on stderr, ignoring its failure.
+///
+/// A closed stderr must not turn a successfully produced document into a
+/// panic; the document on stdout is the product.
+fn emit_stderr(text: &str) {
+    let stderr = std::io::stderr();
+    let mut handle = stderr.lock();
+    let _ = writeln!(handle, "{text}");
+}
+
+/// Decode the process arguments, refusing the undecodable ones by name.
+///
+/// `std::env::args()` panics when one argument is not valid Unicode; argv is
+/// bytes on Unix and may be arbitrary, so that panic is reachable. The caller
+/// gets a sentence it can print instead.
+fn decode_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Vec<String>, String> {
+    let mut decoded = Vec::new();
+    for argument in arguments {
+        match argument.into_string() {
+            Ok(text) => decoded.push(text),
+            Err(_) => {
+                return Err(
+                    "an argument is not valid UTF-8; canopy-status cannot read it".to_string(),
+                )
+            }
+        }
+    }
+    Ok(decoded)
+}
 
 /// The root of the filesystem this host actually has.
 ///
@@ -129,15 +181,18 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
                 mixer_fixture = Some(PathBuf::from(value));
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
+                emit_stdout(USAGE)?;
                 return Ok(None);
             }
             "-V" | "--version" => {
                 // Two `key value` lines, nothing else on stdout. Callers parse
                 // the crate version and the wire contract independently; the
                 // install script refuses a binary that prints any other shape.
-                println!("canopy-status {}", env!("CARGO_PKG_VERSION"));
-                println!("wire-schema {}", canopy_status::SCHEMA);
+                emit_stdout(&format!(
+                    "canopy-status {}\nwire-schema {}",
+                    env!("CARGO_PKG_VERSION"),
+                    canopy_status::SCHEMA
+                ))?;
                 return Ok(None);
             }
             other if other.starts_with("--root=") => {
@@ -214,9 +269,9 @@ fn run_probe(root: PathBuf, fixture: Option<PathBuf>) -> Result<ExitCode, String
     if document.len() > canopy_status::snapshot::MAX_JSON_BYTES {
         return Err("probe document exceeds its byte bound".to_string());
     }
-    println!("{document}");
+    emit_stdout(&document)?;
     for line in snapshot.diagnostics() {
-        eprintln!("canopy-status: {line}");
+        emit_stderr(&format!("canopy-status: {line}"));
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -224,11 +279,11 @@ fn run_probe(root: PathBuf, fixture: Option<PathBuf>) -> Result<ExitCode, String
 fn run_volume(fixture: Option<PathBuf>) -> Result<ExitCode, String> {
     let mut mixer = mixer(fixture.as_deref())?;
     let reading = mixer.read();
-    println!("{}", reading.to_json());
+    emit_stdout(&reading.to_json())?;
     // Provenance for the parity harness: the document itself must stay the
     // three-key reading `#1093` returns, so the launch count and the client
     // are reported here rather than added as unread wire fields.
-    eprintln!(
+    emit_stderr(&format!(
         "canopy-status: volume state={} client={} launches={}",
         reading.state.as_str(),
         if reading.client.is_empty() {
@@ -237,12 +292,12 @@ fn run_volume(fixture: Option<PathBuf>) -> Result<ExitCode, String> {
             reading.client
         },
         mixer.launches()
-    );
+    ));
     Ok(ExitCode::SUCCESS)
 }
 
 fn run() -> Result<ExitCode, String> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = decode_arguments(std::env::args_os().skip(1))?;
     let Some(options) = parse_args(&args)? else {
         return Ok(ExitCode::SUCCESS);
     };
@@ -256,7 +311,9 @@ fn run() -> Result<ExitCode, String> {
 
     if options.self_test {
         let checks = canopy_status::self_test()?;
-        println!("self-test: PASS ({checks} checks, fixture tree only)");
+        emit_stdout(&format!(
+            "self-test: PASS ({checks} checks, fixture tree only)"
+        ))?;
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -274,7 +331,7 @@ fn run() -> Result<ExitCode, String> {
     if document.len() > canopy_status::MAX_JSON_BYTES {
         return Err("status document exceeds its byte bound".to_string());
     }
-    println!("{document}");
+    emit_stdout(&document)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -282,8 +339,67 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(message) => {
-            eprintln!("canopy-status: {message}");
+            emit_stderr(&format!("canopy-status: {message}"));
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ClosedStdout;
+
+    impl Write for ClosedStdout {
+        fn write(&mut self, _buffer: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "broken pipe",
+            ))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// An `OsString` this platform cannot decode as Unicode.
+    fn undecodable() -> OsString {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            OsString::from_vec(vec![0xff, 0xfe])
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            // An unpaired surrogate is never valid UTF-16.
+            OsString::from_wide(&[0xd800])
+        }
+    }
+
+    #[test]
+    fn an_undecodable_argument_is_named_not_a_panic() {
+        let error = decode_arguments([OsString::from("probe"), undecodable()])
+            .expect_err("the argument cannot be decoded");
+        assert_eq!(
+            error,
+            "an argument is not valid UTF-8; canopy-status cannot read it"
+        );
+    }
+
+    #[test]
+    fn decodable_arguments_are_returned_in_order() {
+        let args = decode_arguments([OsString::from("probe"), OsString::from("--json")])
+            .expect("both arguments decode");
+        assert_eq!(args, vec!["probe".to_string(), "--json".to_string()]);
+    }
+
+    #[test]
+    fn a_closed_stdout_is_a_named_failure_not_a_panic() {
+        let error =
+            write_line(&mut ClosedStdout, "{}").expect_err("the closed stream refuses the write");
+        assert_eq!(error, "could not write to stdout: broken pipe");
     }
 }

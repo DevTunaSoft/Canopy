@@ -83,6 +83,13 @@ chosen side records bytes that never merged. A train resolves the pin-table
 conflict on `SYNC` and recomputes on `REFRESH` (`docs/MERGE_PLAN.md`); a hand
 merge has only the tool.
 
+Since #1166 (merged `1471b67e`) the tool also merges a comment-only conflict
+block in place. A block whose two sides are only notes above the next entry's
+key is no longer attributed to that key as if it carried a value, so the shape
+the #1154 merge produced resolves mechanically instead of failing with
+`does not parse after the rewrite`. A block that does carry two values is still
+refused.
+
 ## Trap 3 — the code-line budget is a dated measurement
 
 **Rule.** `tests/test_c100_suite_duration_budget.py` holds 91,319 code lines and

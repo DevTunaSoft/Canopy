@@ -3,7 +3,8 @@
 `git worktree list` reported **1443** registrations when this started and
 `git worktree prune` freed none of them, because the directories were still on
 disk. This page records what was provably stale, what was reclaimed, and what
-was deliberately kept. The registry is **598** at the end of the run.
+was deliberately kept. The registry is **598** at the end of the run, and
+**615** when re-measured later that day (§1).
 
 Evidence tokens: **MEASURED** (command run here, output quoted), **DERIVED**
 (arithmetic over MEASURED values), **NOT_RUN** (not measured, and why).
@@ -29,6 +30,19 @@ The fleet is live: two worktrees were registered by other agents while the
 48-minute apply ran, and a handful were removed by their owners. 1448 − 852 =
 596, and the two extra at the end are those concurrent registrations. The
 counts in §3 are from the plan that was executed, not from a later re-read.
+
+**Re-measured 2026-12-06T15:53Z: 615.** `git worktree list | wc -l` and
+`git worktree list --porcelain | grep -c '^worktree '` both report **615**
+(they agreed at 614 twenty-three minutes earlier, at 15:30Z), of which one is
+the worktree this correction was written in, `C:/tmp/wt-reclaim-path-27e37277`
+— 614 belong to everybody else, against 598 at the end of the pass. So **852
+is the number of removals the executed plan performed** (`852 actions, 852
+applied`, §5), never the drop in the registry: 1448 − 852 = 596 kept is the
+plan's own arithmetic, the registry change is 1448 − 598 = −850 for the run,
+and from the owner's pre-tool count it is 1443 → 614 = **−829**, because 16
+registrations arrived after the pass ended. A bare "reclaimed 852" reads as an
+852-entry smaller registry, which was never true; quote it as removals, with
+this date and these two commands.
 
 Branch refs: **1536** before this branch existed, **1537** after (the extra is
 `chore/worktree-registry-reclaim-20261206`). Every one of the **461** branch
@@ -177,15 +191,27 @@ Apply output ends with:
 
 ```
 REMOVE  C:/Users/X1/scratch/wt_qc  rule=clean-merged  clean  head=148b00f4  branch=refs/heads/fix/quick-controls-state-wallpaper-20261203  applied
-after: 598 worktrees registered (+850 during this run)
+after: 598 worktrees registered  (removed 852, net -850, concurrent registrations during this run: 2)
 exit=0
 ```
+
+Earlier revisions of this page quoted that closing line as
+`after: 598 worktrees registered (+850 during this run)`, which drops the
+`net` label and the concurrent-arrival count and so reads as 850 arrivals
+when the run removed 852 and gained 2. The line above is the tool's format;
+the numbers are the run's.
 
 852 actions, 852 `applied`, 0 `FAILED`, 0 pruned. The net figure is the
 registry delta (852 removed, 2 registered by other agents mid-run); the tool now
 prints removed / net / concurrent arrivals separately instead of a net-only
 number (§7). There was nothing to prune: all six registrations whose directory
 is gone are `locked initializing`, and rule 1 keeps them.
+
+The two summary blocks above are what the executed run printed. Since then the
+summary adds one line grouping the keeps by rule —
+`kept-dirty: 2  kept-locked: 1  kept-local-branch: 0  kept-busy: 1  …  reclaimable: 5 (remove 4, prune 1)`
+— so a dry run states what it would leave alone and on which rule, not only
+what it would delete; `worktrees:` and `rules:` are unchanged.
 
 ## 6. Process and build activity — reported, not touched
 

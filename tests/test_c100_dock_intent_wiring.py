@@ -203,8 +203,12 @@ UNGATED_BRIDGES = {
 # merge as its proof.
 # Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
 # Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
-MAIN_CPP_SHA256 = "e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2"
-MAIN_CPP_GIT_BLOB = "6c13ed3924fb6a0b489170b07a0f680d04b525d2"
+# Old sha256: e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+# Old git blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
+# Re-pinned by hand for the window-token fix: the merged bytes carry the
+# settings-target one-path input and the derived window token tables.
+MAIN_CPP_SHA256 = "724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad"
+MAIN_CPP_GIT_BLOB = "235421f3bb97aca179da23aaca978e6e5e9965a4"
 
 
 @dataclass(frozen=True)

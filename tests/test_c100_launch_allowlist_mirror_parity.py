@@ -24,8 +24,12 @@ Named gaps (not asserted, because the answer cannot be derived here):
   in that module. The aliases cannot be parity-checked against the C++ and are
   listed there with the measurement each one came from.
 * Whether Elisa reports ``WM_CLASS`` as ``elisa\\0elisa`` (class half
-  ``elisa``) or the joined ``elisa.elisa`` the click round printed needs a
-  guest re-measurement; the VM belongs to another agent this round.
+  ``elisa``) or the joined ``elisa.elisa`` the click round printed: MEASURED
+  on the guest as instance ``elisa``, class ``elisa`` -> normalises to
+  ``elisa``. The joined ``elisa.elisa`` is *not* what the normaliser accepts
+  (feed it the joined string and it returns ``None``); the compiled
+  ``kClassTokens`` table is held to the derived tokens by
+  ``tests/test_c100_window_token_table_parity.py``.
 """
 import ast
 import re

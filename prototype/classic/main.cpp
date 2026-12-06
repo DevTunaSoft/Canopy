@@ -8401,7 +8401,8 @@ int main(int argc, char *argv[]) {
             [window, screenshotPath, launcherScreenshotPath, approvedMode,
              ownerIconsMode, landscapeMode,
              launcherCatalogActive, expectedLauncherCount, expectedLauncherTitles,
-             framingReviewMode, quickSettingsExpected, &settingsPanel,
+             framingReviewMode, quickSettingsExpected, &quickControlsPanel,
+             &settingsPanel,
              settingsOpen = args.contains(QStringLiteral("--self-test-settings-open")),
              terminalCandidateMode = !terminalCandidatePath.isEmpty()]() {
             auto *bar = window->findChild<QQuickItem *>(QStringLiteral("canopyTopBar"));
@@ -8464,6 +8465,23 @@ int main(int argc, char *argv[]) {
             // Exercise the registered quick-controls overlay on the real
             // compiled scene, then leave it closed so the captured desktop
             // remains the approved resting composition at every resolution.
+            //
+            // Both host panels are built on first open, so this self-test has
+            // to open them itself. Reading the accessor is not enough on its
+            // own either: a null here is a panel that could not be built, and
+            // the check below must fail for that reason rather than pass on an
+            // absent overlay (which is how a lazy panel would hide a fixture
+            // that never proves anything).
+            if (quickControlsPanel.get() == nullptr) {
+                qCritical() << "SELF_TEST_FAIL: quick controls panel could not be built";
+                QCoreApplication::exit(1);
+                return;
+            }
+            if (quickSettingsExpected && settingsPanel.get() == nullptr) {
+                qCritical() << "SELF_TEST_FAIL: settings panel could not be built";
+                QCoreApplication::exit(1);
+                return;
+            }
             QString quickReason;
             if (!verifyQuickControlsScene(window->contentItem(),
                                           quickSettingsExpected, &quickReason)) {

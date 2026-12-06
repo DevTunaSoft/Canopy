@@ -119,7 +119,7 @@ fn cli_probe_emits_the_contract_document() {
         .expect("run probe");
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.starts_with("{\"domains\":{\"audio\":"));
+    assert!(text.starts_with("{\"schema\":1,\"domains\":{\"audio\":"));
     assert!(text.contains("\"source\":\"host-status-file\""));
     assert!(text.contains("\"status\":\"connected\""));
     assert!(text.contains("\"status\":\"discharging\""));

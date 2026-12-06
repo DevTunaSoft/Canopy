@@ -3842,6 +3842,12 @@ static void updateDockActivationProperties(QQuickItem *root,
             description = name + QStringLiteral(" available to launch");
         else if (intent == QStringLiteral("IGNORE"))
             description = name + QStringLiteral(" activation ignored");
+        // A stopped REJECT is two different facts: no entry on this machine,
+        // or launching switched off. The tile used to call both "not
+        // installed", a claim about the machine the gate never made. The
+        // launcher opt-in the resolver already reads separates them.
+        else if (!state.launcherEnabled())
+            description = name + QStringLiteral(" preview only; launching is off in this session");
         else
             description = name + QStringLiteral(" preview only; not installed in this session");
         QQmlProperty accessibleDescription(

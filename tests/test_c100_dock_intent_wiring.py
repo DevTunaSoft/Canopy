@@ -171,10 +171,12 @@ UNGATED_BRIDGES = {
 # Refreshed again onto the sync of trunk 0277e1fa, which moved main.cpp after 3c6317e5
 # (#1163 dock click round and the Files preview relay state); the dock intent change
 # still edits no C++, so this is the merged bytes, not a new activation path.
+# Refreshed a third time onto trunk d0decb8f (#1161 deadcode pass removed 44 lines
+# from main.cpp). Old values are kept below.
 # Old git blobs: 1aab0533b74de783e0b5aab008899d58e50621b6, cfb62a4343b02b5679443c61160c0046d6bba154,
-# 2c74a2617e542c699ec1236ef6e6911c2482e375.
-MAIN_CPP_SHA256 = "1c57c893a1614e808edc200939f87cd748c869ad81d2afffb46e861e93fd4559"
-MAIN_CPP_GIT_BLOB = "b90a671e2424e2be8e4734f7bde6fc95cfe94458"
+# 2c74a2617e542c699ec1236ef6e6911c2482e375, b90a671e2424e2be8e4734f7bde6fc95cfe94458.
+MAIN_CPP_SHA256 = "ae89b2c355d3895019ccb84eb91cae05a00d463d8ebf286cc50464b85e37daea"
+MAIN_CPP_GIT_BLOB = "9416d86c4e2172041797c735f0785d40fd6e40d2"
 
 
 @dataclass(frozen=True)

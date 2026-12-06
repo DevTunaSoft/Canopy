@@ -21,7 +21,8 @@ modified: it is kept by rule (`primary`) before any other test is applied.
 | same command at the plan snapshot, 2026-12-06T12:12Z | **1448** |
 | removed | **852** |
 | pruned | **0** |
-| kept (incl. 461 local-branch skips in the default run) | **596** |
+| kept (`KEEP`, every run) | **596** |
+| skipped in the default run, removed by the executed `--local-branches` run | 461 |
 | after the apply | **598** |
 
 The fleet is live: two worktrees were registered by other agents while the

@@ -52,10 +52,13 @@ starting anything.
 Bounds
 ------
 
-No subprocess, no shell, no ``exec``/``eval``, no filesystem read, no Qt, no
-network, no clock. The only inputs are a resolver decision (or a domain token
-and the already-collected module ids) and this module's fixed tables. The
-desktop-id table is a mirror for comparison only: nothing here opens one.
+No subprocess, no shell, no ``exec``/``eval``, no filesystem read at call time,
+no Qt, no network, no clock. The only inputs are a resolver decision (or a
+domain token and the already-collected module ids) and this module's fixed
+tables. The desktop-id table is a mirror for comparison only: nothing here
+opens one. It is parsed once at import from the compiled table
+(:mod:`canopy_features.system.launch_allowlist`), so it cannot drift from
+``SystemAppLauncher.cpp``; that read is the module's only filesystem access.
 """
 from __future__ import annotations
 
@@ -69,6 +72,7 @@ from canopy_features.quick_controls.launcher_capability import (
     EntryCapability,
     entry_capability,
 )
+from canopy_features.system.launch_allowlist import ids_for
 from canopy_features.system.settings_targets import (
     MODULE_ID_PATTERN,
     SETTINGS_PROGRAM,
@@ -123,15 +127,12 @@ GIO_BRIDGE = "gio"
 #: The dock label whose row this module serves.
 SETTINGS_DOCK_LABEL = "Settings"
 
-#: :func:`SystemAppLauncher::candidatesFor` for ``"Settings"``, in source order.
-#: A mirror for comparison, never a launch input. ``systemsettings.desktop`` is
-#: deliberately absent: adding it would start the control centre home and
-#: silently drop the resolved module.
-SETTINGS_CANDIDATES: Tuple[str, ...] = (
-    "cinnamon-settings.desktop",
-    "org.gnome.Settings.desktop",
-    "xfce4-settings-manager.desktop",
-)
+#: :func:`SystemAppLauncher::candidatesFor` for ``"Settings"``, in source order,
+#: read from the compiled table instead of restated. A mirror for comparison,
+#: never a launch input. ``systemsettings.desktop`` is deliberately absent:
+#: adding it would start the control centre home and silently drop the resolved
+#: module.
+SETTINGS_CANDIDATES: Tuple[str, ...] = ids_for(SETTINGS_DOCK_LABEL)
 
 #: The resolver's one program, and the only executable this boundary accepts.
 ALLOWED_EXECUTABLES = frozenset({SETTINGS_PROGRAM})

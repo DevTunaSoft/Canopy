@@ -31,9 +31,22 @@ Attribution rule (the part that must never guess):
 5. A class or executable name that maps to more than one approved app
    (``evolution`` is both Mail and Calendar) is ambiguous and never attributed.
 
-Nothing here opens an X connection, reads a file, starts a process, polls or
-keeps history. ``build_observation`` is a one-shot fold over a caller-supplied
-list; serial minting is carried explicitly in the returned observation.
+Nothing here opens an X connection, reads a file at call time, starts a
+process, polls or keeps history. ``build_observation`` is a one-shot fold over a
+caller-supplied list; serial minting is carried explicitly in the returned
+observation. The one import-time read is the compiled allowlist (see below).
+
+Where the application table comes from
+--------------------------------------
+
+:data:`APP_CLASSES` and :data:`APP_EXECUTABLES` are derived from the compiled
+allowlist (:mod:`canopy_features.system.launch_allowlist`), not restated: each
+desktop id yields its reverse-DNS stem and trailing component as ``WM_CLASS``
+candidates and its trailing component as an executable. Two additions are
+explicit and bounded -- :data:`PACKAGING_ALIASES` for packaging names no id can
+imply (Firefox's ``Navigator``, Debian's ``chromium-browser``) and
+:data:`GENERIC_TOKENS` for words that name a category rather than a
+program. Both are described where they are declared.
 """
 from __future__ import annotations
 
@@ -41,6 +54,13 @@ from dataclasses import dataclass
 import re
 from types import MappingProxyType
 from typing import Callable, Mapping, Optional, Sequence, Tuple
+
+from canopy_features.system.launch_allowlist import (
+    LABELS,
+    class_tokens,
+    executable_tokens,
+    ids_for,
+)
 
 __all__ = [
     "MAX_OBSERVED_WINDOWS",
@@ -56,6 +76,9 @@ __all__ = [
     "APPROVED_APPS",
     "APP_EXECUTABLES",
     "APP_CLASSES",
+    "GENERIC_TOKENS",
+    "PACKAGING_ALIASES",
+    "packaging_alias_tokens",
     "ClientWindow",
     "Attribution",
     "Owner",
@@ -94,49 +117,66 @@ HEADLESS_REASON = "no X11 client list on this platform"
 # The approved dock set (mirrors approvedDockNames()) and the desktop entries
 # SystemAppLauncher.cpp already resolves for each name. Only these families can
 # ever be attributed: an unapproved app must never become a focus target.
-APPROVED_APPS = (
-    "Browser", "Mail", "Files", "Calendar",
-    "Photos", "Music", "Terminal", "Settings",
-)
+#
+# Both token tables are DERIVED from the compiled allowlist
+# (canopy_features.system.launch_allowlist), never restated. They used to be a
+# hand copy, and the copy went stale: #1163 added org.kde.elisa.desktop and
+# #1110 the Thunderbird snap id, so the dock could launch a window whose class
+# this module had never heard of. The window was visibly running and the tile
+# stayed dark -- `refused:no_window` for an app the user could see.
+APPROVED_APPS = LABELS
+
+# Names a desktop id cannot imply, each anchored to the id it belongs with.
+# This is the *named gap*: the table carries a desktop id, this module needs an
+# executable or a WM_CLASS, and the desktop stack does not agree on the
+# spelling. Every entry is an existing measured token the derivation cannot
+# reach -- a Firefox window whose class is `Navigator`, Debian's
+# `chromium-browser`, GNOME's `gnome-calendar` binary behind
+# `org.gnome.Calendar.desktop`. None is invented here, and the parity test
+# fails if one becomes derivable (that would mean the table moved and the alias
+# is now a stale duplicate).
+PACKAGING_ALIASES = MappingProxyType({
+    "firefox.desktop": ("navigator", "firefox-esr", "firefox-bin"),
+    "chromium.desktop": ("chromium-browser",),
+    "google-chrome.desktop": ("google-chrome-stable",),
+    "org.gnome.Epiphany.desktop": ("epiphany-browser",),
+    "thunderbird.desktop": ("thunderbird-bin",),
+    "org.gnome.Calendar.desktop": ("gnome-calendar",),
+    "org.gnome.Settings.desktop": ("gnome-control-center",),
+})
+
+# Tokens that name a category, not a program. A window whose WM_CLASS is
+# literally `terminal`, or a pid whose executable is `/usr/bin/settings`, is
+# some program this allowlist never named -- possibly one the tile may not
+# start -- so it is not attributed at all. Raising the wrong application is
+# worse than raising nothing. The full reverse-DNS names (org.gnome.terminal,
+# org.gnome.settings, org.gnome.calendar) and the hyphenated ids
+# (gnome-terminal, cinnamon-settings) stay: those identify one program.
+GENERIC_TOKENS = frozenset(("calendar", "settings", "terminal"))
+
+
+def packaging_alias_tokens() -> frozenset:
+    """Every alias token, whatever id it is anchored to."""
+    return frozenset(token for tokens in PACKAGING_ALIASES.values()
+                     for token in tokens)
+
+
+def _row(label: str, derive, drop=frozenset()) -> Tuple[str, ...]:
+    """One label's tokens: derived from its ids, plus that id's aliases."""
+    tokens = []
+    for desktop_id in ids_for(label):
+        tokens.extend(derive(desktop_id))
+        tokens.extend(PACKAGING_ALIASES.get(desktop_id, ()))
+    return tuple(token for token in dict.fromkeys(tokens) if token not in drop)
+
 
 APP_EXECUTABLES = MappingProxyType({
-    "Browser": (
-        "firefox", "firefox-esr", "firefox-bin",
-        "chromium", "chromium-browser",
-        "google-chrome", "google-chrome-stable",
-        "epiphany", "epiphany-browser",
-    ),
-    "Mail": ("thunderbird", "thunderbird-bin", "evolution"),
-    "Files": ("nemo", "nautilus", "thunar"),
-    "Calendar": ("gnome-calendar", "evolution"),
-    "Photos": ("pix", "loupe", "gthumb"),
-    "Music": ("rhythmbox", "lollypop"),
-    "Terminal": (
-        "gnome-terminal", "mate-terminal", "xfce4-terminal", "konsole",
-    ),
-    "Settings": (
-        "cinnamon-settings", "gnome-control-center", "xfce4-settings-manager",
-    ),
-})
+    label: _row(label, executable_tokens, GENERIC_TOKENS)
+    for label in APPROVED_APPS})
 
 APP_CLASSES = MappingProxyType({
-    "Browser": (
-        "firefox", "navigator", "chromium", "google-chrome",
-        "epiphany", "epiphany-browser",
-    ),
-    "Mail": ("thunderbird", "evolution"),
-    "Files": ("nemo", "nautilus", "thunar", "org.gnome.nautilus"),
-    "Calendar": ("gnome-calendar", "org.gnome.calendar", "evolution"),
-    "Photos": ("pix", "loupe", "gthumb", "org.gnome.loupe"),
-    "Music": ("rhythmbox", "lollypop", "org.gnome.rhythmbox3"),
-    "Terminal": (
-        "gnome-terminal", "mate-terminal", "xfce4-terminal", "konsole",
-    ),
-    "Settings": (
-        "cinnamon-settings", "gnome-control-center",
-        "xfce4-settings-manager", "org.gnome.settings",
-    ),
-})
+    label: _row(label, class_tokens, GENERIC_TOKENS)
+    for label in APPROVED_APPS})
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 

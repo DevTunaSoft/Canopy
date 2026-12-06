@@ -1568,36 +1568,29 @@ class SettingsDockLaunchBridge final : public QObject {
 public:
     using PanelProvider = std::function<QObject *()>;
 
-    // Both sides' work in one constructor: the panel arrives as #1164's lazy
-    // provider (built on first open, never before app.exec()), and the exact
-    // QVariantMap #1110's producer published before engine.load() arrives with
-    // it. Neither replaces the other.
-    explicit SettingsDockLaunchBridge(PanelProvider panel, const QVariantMap &target,
+    // The panel arrives as #1164's lazy provider (built on first open, never
+    // before app.exec()). It already carries #1110's published target: the
+    // target is an initial property of the panel document, so every opener
+    // gets the same value without an open-time write.
+    explicit SettingsDockLaunchBridge(PanelProvider panel,
                                       SettingsAppLaunchFallback *fallback = nullptr,
                                       DockDisclosure *disclosure = nullptr,
                                       QObject *parent = nullptr)
-        : QObject(parent), m_panelProvider(std::move(panel)), m_target(target),
+        : QObject(parent), m_panelProvider(std::move(panel)),
           m_fallback(fallback), m_disclosure(disclosure) {}
 
-    // Resolves the panel and hands it the published target, in that order.
+    // Resolves the panel through the one lazy provider.
     //
     // The build is #1164's: the provider runs on the first ask, not before
-    // app.exec(). The assignment is #1110's: the map the host registered as
-    // `canopySettingsTarget` before engine.load() is written to the panel that
-    // was just built, so the page the panel routes and the page the host
-    // published are one value. Doing it here rather than at the open call site
-    // is what makes the two facts inseparable: every caller that gets a panel
-    // from this bridge gets the panel that already carries the published
-    // target, and no later caller can open a target-less one. `indexOfProperty`
-    // guards the write, so a panel that never declared the property is left
-    // alone instead of growing a stray dynamic one.
+    // app.exec(). The target is #1110's and is not this bridge's to write: the
+    // document is constructed with the map the host published before
+    // engine.load(), so the page the panel's one action routes and the page the
+    // host published are one value for every entry point. A dock-only
+    // assignment is what made Ctrl+Alt+S target-blind; this class opens the
+    // panel and logs the activation, nothing else.
     QObject *ensurePanel() {
-        if (!m_panel && m_panelProvider) {
+        if (!m_panel && m_panelProvider)
             m_panel = m_panelProvider();
-            if (m_panel
-                && m_panel->metaObject()->indexOfProperty("settingsTarget") >= 0)
-                m_panel->setProperty("settingsTarget", m_target);
-        }
         return m_panel;
     }
 
@@ -1607,13 +1600,14 @@ public slots:
             qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
             return;
         }
-        // One target first: the in-process panel, through its openPanel slot
+        // One panel first: the in-process panel, through its openPanel slot
         // (never toggle) so a click always ends with the panel visible. The
         // panel is built on first open, so the provider runs here; a build
         // failure has already reported the reason and asked the process to
-        // stop. The published target is already on the panel by the time this
-        // returns (see ensurePanel()), so the open shows the page the host
-        // decided.
+        // stop. The panel was constructed with the published target, so the
+        // action it shows is the page the host decided; opening the panel does
+        // not display that page — the action starts system Settings, which
+        // draws it in its own window.
         if (ensurePanel() && QMetaObject::invokeMethod(m_panel, "openPanel",
                                                        Qt::DirectConnection)) {
             qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
@@ -1635,7 +1629,6 @@ public slots:
 private:
     PanelProvider m_panelProvider;
     QPointer<QObject> m_panel;
-    QVariantMap m_target;
     SettingsAppLaunchFallback *m_fallback;
     DockDisclosure *m_disclosure;
 };
@@ -7477,14 +7470,13 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsTargetLauncher"), &settingsTargetLaunch);
     // The producer for that entry: the resolved SettingsTarget as plain data,
-    // registered beside the launcher and before engine.load(), so Main.qml's
-    // `settingsTarget` binding has a value when the window is built and the
-    // panel created later at the SettingsPanel.qml component reads the same
-    // bytes (#1098 measured load-before-create; this must precede both). No
-    // launch, spawn or open happens here: registration is data only, so the
-    // existing SettingsDockLaunchBridge stays the single opener. An unknown or
-    // unreadable row is a `refused` map with an empty argv, which the panel
-    // refuses visibly; it is never null or an empty string.
+    // registered beside the launcher and before engine.load(). No launch,
+    // spawn or open happens here: registration is data only. The panel document
+    // is constructed later with this map as its `settingsTarget` initial
+    // property, so every opener receives the same value and none of them
+    // assigns it. An unknown or unreadable row is a `refused` map with an empty
+    // argv, which the panel refuses visibly; it is never null or an empty
+    // string.
     const QVariantMap resolvedSettingsTarget =
         canopy_settings_target::publishedTarget();
     engine.rootContext()->setContextProperty(
@@ -7856,6 +7848,13 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
                        QVariant::fromValue<QObject *>(&settingsPreferences));
+        // The published target is a construction input, never an open-time
+        // mutation: the panel document is created with this map applied, so
+        // every opener (dock tile, Ctrl+Alt+S, a QML caller of openPanel())
+        // gets a panel that already carries the page the host resolved. #1110
+        // wrote the map from the dock bridge only, which made the keyboard
+        // path depend on the dock having run first in the same process.
+        initial.insert(QStringLiteral("settingsTarget"), resolvedSettingsTarget);
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("settings")));
         settingsPanel.setFactory("SETTINGS_PANEL_FAIL:",
@@ -7924,6 +7923,9 @@ int main(int argc, char *argv[]) {
             // not been asked for yet, so the build happens here; a failed
             // build has already reported the reason and asked the process to
             // stop, so there is no panel to fall back to and nothing to open.
+            // No target is assigned here: the panel document is constructed
+            // with the published map, which is what the dock path, this key and
+            // a QML caller of openPanel() all receive.
             QQuickItem *settingsOverlay = settingsPanel.get();
             if (!settingsOverlay)
                 return;
@@ -8142,8 +8144,8 @@ int main(int argc, char *argv[]) {
                         return static_cast<QObject *>(settingsPanel.get());
                     };
                     auto *settingsBridge = new SettingsDockLaunchBridge(
-                        settingsPanelProvider, resolvedSettingsTarget,
-                        settingsFallback, &dockDisclosure, &app);
+                        settingsPanelProvider, settingsFallback,
+                        &dockDisclosure, &app);
                     QObject::connect(tile, SIGNAL(activated(QString)),
                                      settingsBridge, SLOT(activate(QString)));
                     qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
@@ -8154,6 +8156,108 @@ int main(int argc, char *argv[]) {
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
             }
         }
+    // The published target must reach the panel's one action from every entry
+    // point, and each mode below runs in its own process. That is the shape the
+    // defect required: the dock tile wrote the target and Ctrl+Alt+S did not, so
+    // a process that used only the keyboard opened an untargeted panel. One
+    // process per entry point makes the old order-dependence impossible to
+    // observe, and comparing the panel's settingsTarget with the map published
+    // before engine.load() makes a re-introduced assignment fail here.
+    if (args.contains(QStringLiteral("--self-test-settings-entrypoint"))) {
+        const int entryPointIndex = args.indexOf(
+            QStringLiteral("--self-test-settings-entrypoint"));
+        if (entryPointIndex + 1 >= args.size()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: mode missing";
+            return 2;
+        }
+        const QString mode = args.at(entryPointIndex + 1);
+        const bool qmlEntry = mode == QStringLiteral("qml");
+        if (mode == QStringLiteral("dock")) {
+            // The QML pointer: the frozen tile's own activated signal, the
+            // same one a mouse press emits.
+            auto *tile = findDockTile(window->contentItem(),
+                                      QStringLiteral("Settings"));
+            if (!tile) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: dock tile missing";
+                return 1;
+            }
+            if (!QMetaObject::invokeMethod(
+                    tile, "activated", Qt::DirectConnection,
+                    Q_ARG(QString, QStringLiteral("Settings")))) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: dock signal not invokable";
+                return 1;
+            }
+        } else if (mode == QStringLiteral("keyboard")) {
+            // The real Ctrl+Alt+S dispatcher: the window-scoped QShortcut
+            // calls the QAction, exactly as a key press does.
+            if (!settingsShortcut
+                || !QMetaObject::invokeMethod(
+                    settingsShortcut, "activated", Qt::DirectConnection)) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: Ctrl+Alt+S not invokable";
+                return 1;
+            }
+        } else if (!qmlEntry) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: unknown mode" << mode;
+            return 2;
+        }
+        // One accessor read for all three modes. The dock and keyboard routes
+        // built the panel on the way here; the QML mode builds it now and opens
+        // it through its own slot, with no host opener in front. A panel built
+        // without the published target fails that mode even when both host
+        // openers are correct.
+        QQuickItem *settingsOverlay = settingsPanel.get();
+        if (qmlEntry
+            && (!settingsOverlay
+                || !QMetaObject::invokeMethod(settingsOverlay, "openPanel",
+                                              Qt::DirectConnection))) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: QML open not invokable";
+            return 1;
+        }
+        if (!settingsOverlay || !settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "panel did not open";
+            return 1;
+        }
+        const QVariantMap received =
+            settingsOverlay->property("settingsTarget").toMap();
+        // Every field the panel's action can read, not just the module: a
+        // second assignment with the same module but a different title or
+        // argv would still be a different target than the host published.
+        for (const QString &key : {QStringLiteral("status"),
+                                   QStringLiteral("module"),
+                                   QStringLiteral("title"),
+                                   QStringLiteral("reason"),
+                                   QStringLiteral("requested")}) {
+            if (received.value(key) != resolvedSettingsTarget.value(key)) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                            << "panel target field differs:" << key;
+                return 1;
+            }
+        }
+        if (received.value(QStringLiteral("argv")).toStringList()
+            != resolvedSettingsTarget.value(QStringLiteral("argv")).toStringList()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "panel target argv differs";
+            return 1;
+        }
+        // This fixture is run with a page requested; a home or refused map
+        // means the producer, not the panel, is being tested.
+        if (resolvedSettingsTarget.value(QStringLiteral("status")).toString()
+                != QStringLiteral("module")
+            || resolvedSettingsTarget.value(QStringLiteral("argv"))
+                   .toStringList().size() != 2) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "no page was published for this run";
+            return 1;
+        }
+        qInfo().noquote()
+            << QStringLiteral("SETTINGS_ENTRYPOINT_FIXTURE_PASS: %1 target=%2 %3")
+                   .arg(mode,
+                        received.value(QStringLiteral("status")).toString(),
+                        received.value(QStringLiteral("module")).toString());
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
     // Compiled evidence for the owner's directive: every dock tile must lead
     // where it says it leads and must say so in one log line. This drives the
     // real click path for each rendered tile and fails on a silent or

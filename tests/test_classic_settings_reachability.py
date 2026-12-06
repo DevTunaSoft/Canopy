@@ -153,13 +153,14 @@ class SettingsReachabilityTests(unittest.TestCase):
     """D3/D4: both routes reach the same in-process panel."""
 
     def test_shortcut_and_dock_share_one_open_path(self):
-        # Three call sites, all "open": the settings capture fixture, the
-        # Ctrl+Alt+S action handler and the dock bridge. None toggles.
+        # Four call sites, all "open": the settings capture fixture, the
+        # Ctrl+Alt+S action handler, the dock bridge and the per-entry-point
+        # fixture. None toggles.
         opens = re.findall(r'invokeMethod\([^,]+,\s*"(openPanel|togglePanel)"',
                            MAIN)
-        self.assertEqual(opens, ["openPanel", "openPanel", "openPanel"])
+        self.assertEqual(opens, ["openPanel"] * 4)
         self.assertNotIn('"togglePanel"', MAIN)
-        self.assertEqual(MAIN.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"'), 2)
+        self.assertEqual(MAIN.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"'), 3)
 
     def test_panel_is_registered_and_starts_hidden(self):
         self.assertIn('QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml"))', MAIN)

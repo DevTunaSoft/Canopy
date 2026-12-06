@@ -275,7 +275,7 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
         main = _source()
         self.assertIn(
             "SettingsDockLaunchBridge(\n"
-            "                        settingsPanelProvider, resolvedSettingsTarget,",
+            "                        settingsPanelProvider, settingsFallback,",
             main)
         self.assertIn("SLOT(activate(QString))", main)
         self.assertIn('SLOT(launch(QString))', main)

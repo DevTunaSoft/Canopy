@@ -78,7 +78,7 @@ class ClassicDockInteractionAuditTests(unittest.TestCase):
     def test_keyboard_focus_border_matches_pinned_gate_details(self):
         for needle in (
                 "border.color: tile.activeFocus",
-                '? (canopyApprovedMode ? "#2f4f69" : "#aac9f2ff")',
+                '? (canopyApprovedMode ? "#496b82" : "#aac9f2ff")',
                 ': "transparent"',
                 "border.width: tile.activeFocus ? 2 : 0"):
             with self.subTest(needle=needle):

@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import function_body_named
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -38,21 +39,6 @@ def code_only(source: str) -> str:
     return "\n".join(line for line in normalized(source).split("\n")
                      if not line.lstrip().startswith("//"))
 
-
-def function_body(source: str, name: str) -> str:
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
-    if not match:
-        raise AssertionError("missing function " + name)
-    brace = source.index("{", match.end())
-    depth = 0
-    for index in range(brace, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function " + name)
 
 
 def overlay_order(main_source: str | None = None) -> list[str]:
@@ -120,7 +106,7 @@ class OverlayOrderSource(unittest.TestCase):
                     for name in OWNED_QML}
 
     def body(self, name: str, function: str) -> str:
-        return function_body(self.code[name], function)
+        return function_body_named(self.code[name], function)
 
 
 class SingleOrderTests(OverlayOrderSource):
@@ -306,9 +292,9 @@ class EscapeChainTests(OverlayOrderSource):
         for name in OWNED_QML:
             with self.subTest(file=name):
                 code = self.code[name]
-                claim = function_body(code, "claimOverlayFocus")
-                release = function_body(code, "releaseOverlayFocus")
-                close = function_body(code, "closeTopmostOverlay")
+                claim = function_body_named(code, "claimOverlayFocus")
+                release = function_body_named(code, "releaseOverlayFocus")
+                close = function_body_named(code, "closeTopmostOverlay")
                 self.assertIn('overlayStackEvent("open", overlayId, "")', claim)
                 self.assertIn("topmostOverlay()", release)
                 self.assertIn("dockTile()", release)
@@ -330,7 +316,7 @@ class EscapeChainTests(OverlayOrderSource):
                 # that closes this overlay is logged exactly once, like Escape.
                 dismiss_fn = ("dismissPanel" if "settingsPanel" in code
                               else "dismissControls")
-                dismiss = function_body(code, dismiss_fn)
+                dismiss = function_body_named(code, dismiss_fn)
                 self.assertEqual(
                     dismiss.count(
                         'overlayStackEvent("close", overlayId, reason)'), 1)
@@ -349,7 +335,7 @@ class EscapeChainTests(OverlayOrderSource):
     def test_previous_focus_is_captured_before_the_overlay_takes_focus(self):
         for name in OWNED_QML:
             with self.subTest(file=name):
-                claim = function_body(self.code[name], "claimOverlayFocus")
+                claim = function_body_named(self.code[name], "claimOverlayFocus")
                 capture = claim.index("previousFocusItem = Window.window")
                 forced = claim.index("focusFirst()")
                 self.assertLess(capture, forced)

@@ -233,6 +233,12 @@ FocusScope {
     property Item previousFocusItem: null
     property bool siblingWatchConnected: false
 
+    // Observable handoff: one line per state change, so the acceptance log can
+    // tell "closed because a peer opened" from "never opened". The host
+    // connects this signal for every overlay that declares it and appends the
+    // rank from classicOverlayOrder(); a panel never passes a rank itself.
+    signal overlayStackEvent(string action, string overlay, string target)
+
     Theme { id: focusTheme }
 
     // One explicit stack object is shared by every Classic overlay. Any
@@ -241,7 +247,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -387,14 +392,14 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 launcher.dismissLauncher()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
+        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
     }
 
@@ -403,10 +408,8 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 99
-            }
         }
         if (previousFocusItem && previousFocusItem.visible === true
                 && previousFocusItem.enabled === true)
@@ -414,25 +417,18 @@ FocusScope {
         previousFocusItem = null
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick.opened === true && 3 < bestPriority) {
-            best = "quick_controls"
-            bestPriority = 3
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -440,7 +436,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            launcher.dismissLauncher()
+            launcher.dismissLauncher("topmost")
             return true
         }
         if (top === "quick_controls") {
@@ -456,7 +452,7 @@ FocusScope {
             return true
         }
         if (launcher.opened) {
-            launcher.dismissLauncher()
+            launcher.dismissLauncher("topmost")
             return true
         }
         return false
@@ -482,9 +478,16 @@ FocusScope {
     function closeLauncher() {
         return launcher.closeTopmostOverlay()
     }
-    function dismissLauncher() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissLauncher(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         searchField.text = ""
+        overlayStackEvent("close", overlayId, reason)
         launcher.releaseOverlayFocus()
     }
     function toggleLauncher() {

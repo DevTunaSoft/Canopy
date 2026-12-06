@@ -48,6 +48,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+    # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
+    # changes -- #1080's overlayStackEvent declaration and open/close emits,
+    # and #1067's topmostOverlay() reading stack.owner with the carrier's
+    # write-only priority field deleted. No colour, geometry, font, elision,
+    # asset or visible string changed
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -56,12 +61,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "abd72e899401801995da41d1984e2f1e81869307e92b99249d4fe634e07ea568",
-    # Pin refreshed by tools/qa/pin_refresh.py: Merge of the row-semantics
-    # trunk with the reader-naming change: main.cpp resolves the probe program
-    # through one helper, QuickControlsOverlay.qml names the reader that
-    # answered beside the trunk's row badge; no geometry, colour, font, QML
-    # art or approved-art bytes change.
+        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
+    # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
+    # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
+    # write meta[overlayId] = { open: true }; no colour, geometry, font,
+    # elision, asset or visible string changed
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -73,7 +77,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # visible strings are the row badge and its status line.
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
-        "6e69414fe7068894bb1d4efa9abbbfed0348149831a117b90e4fd0addf8f0659",
+        "7edf8d1b447bcfdb5da19a18b86e53eb37d59a4becb6a95b8ab609eb2dd1ce26",
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -86,7 +90,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
         # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
-        "dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9",
+        "6497ebad9a51fe357ee0ae8511bbefc2147a121e1e3ee16a472599c79b28c497",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS
@@ -107,17 +111,28 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # 256badf4b1251 (the split alone, before the buffer's empty-state text),
     # 4e2b99cd58476dd8b6a5214f7b98fc2d868d9d991d1717704c1a9a3018d84c0a (the
     # two PRs merely merged, before the shape-preserving projection).
+    # #1067's topmostOverlay()/carrier change is on top of the keyboard
+    # contract below, so this one pin covers both.
     # Refreshed for the keyboard contract: each row and its dismiss action are
     # tab stops and each carries an outline ring bound to activeFocus, drawn
     # with the shared focusTheme.accent token (transparent fill, border.width
     # 2, margins -2). The merge also adds the opener/shell handback steps.
-    # No existing geometry, colour, font, elision or delegate input changed;
-    # the three visible row labels gained Accessible.ignored only (stripped
-    # from this projection), and LayoutFreezeTests still pins every layout
-    # literal. The projection covers the new rings, so their bytes are pinned.
-    # Old pin: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+    # The notification centre also carries #1080's overlay event signal, which
+    # #1144 landed here as the same declaration, so there is one shape, not
+    # two. No existing geometry, colour, font, elision or delegate input
+    # changed; the three visible row labels gained Accessible.ignored only
+    # (stripped from this projection), and LayoutFreezeTests still pins every
+    # layout literal. The projection covers the new rings, so their bytes are
+    # pinned.
+    # Old pins: a294074950407e7dbb70fd13ecc8010c7d129756455b7b2bc356fb335942048c
+    # (before the keyboard contract), c66dcef76493060206fc64b14e451dd646a95f8f32e40a867b462d06a8b1f9e4
+    # (#1080's signal alone, before the keyboard contract and the handback)
+    # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080:
+    # topmostOverlay() reads stack.owner and the carriers write
+    # meta[overlayId] = { open: true }; no colour, geometry, font, elision,
+    # asset or visible string changed
     "NotificationCenter.qml":
-        "71f806d7996b7440e1e6f3b2d2a6725c50bb6d878dda1f6543d9695c916648bd",
+        "d86c7598ebfbb8ca98b54c7bd6adb4df2f760db9e5d6a4897c317531207099dd",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

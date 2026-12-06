@@ -39,10 +39,10 @@ Known limits, stated so the gate cannot overclaim:
   ``LEGACY_OVERLAY_Z`` as a closed debt ledger, not as correct source: the set
   is exact, a third declaration fails, and removing one requires deleting its
   ledger entry in the same change.
-* ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` still special-case
-  quick controls at the numeric rank 3 in ``topmostOverlay()``, and still
-  declare a literal ``escapePrecedence`` (2 and 5).  Those two rank literals
-  are pinned in ``LEGACY_RANK_LITERALS`` as a closed ledger; this gate does
+* ``LauncherOverlay.qml`` and ``NotificationCenter.qml`` no longer special-case
+  quick controls at the numeric rank 3 in ``topmostOverlay()``: that function
+  returns ``stack.owner``, which needs no rank. ``LEGACY_RANK_LITERALS`` is the
+  closed ledger of hardcoded rank comparisons and is now empty; this gate does
   not license a new one and does not perform the literal/precedence contract
   that ``tests/test_c100_overlay_order_source.py`` already owns.
 * A stacking declaration hidden inside a JS object literal or a
@@ -108,14 +108,11 @@ LEGACY_OVERLAY_Z = {
 }
 
 # Exact, closed debt ledger for hardcoded rank fallbacks in QML.
-# LauncherOverlay.qml and NotificationCenter.qml predate the host-injected
-# overlayPriority and still special-case quick_controls at rank 3.  Pinned,
-# not licensed: a third file with a numeric rank fails, and the ledger must
-# shrink when either fallback is removed.
-LEGACY_RANK_LITERALS = {
-    ("LauncherOverlay.qml", "3"),
-    ("NotificationCenter.qml", "3"),
-}
+# LauncherOverlay.qml and NotificationCenter.qml used to special-case quick
+# controls at rank 3 in topmostOverlay(). #1067 made the owner the top
+# authority, so the ledger is empty: any numeric rank comparison in an overlay
+# fails, and a stale entry fails too.
+LEGACY_RANK_LITERALS = set()
 
 SENTINEL_RANK = 1000
 SENTINEL_PRIORITIES = {99, SENTINEL_RANK}

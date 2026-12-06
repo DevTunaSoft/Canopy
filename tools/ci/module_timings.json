@@ -73,7 +73,6 @@
 "test_c100_build_lock": 0.053445,
 "test_c100_canopy_release_gate": 0.459559,
 "test_c100_classic_keyboard_accessibility": 31.702421,
-"test_c100_composition_seams": 2.230433,
 "test_c100_contrast_audit_color_bounds": 0.08002,
 "test_c100_contrast_audit_hostile_ratio": 0.120057,
 "test_c100_core_registry": 0.657892,

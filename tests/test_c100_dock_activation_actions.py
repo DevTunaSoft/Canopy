@@ -39,6 +39,14 @@ one token. A fixed allowlist that did not name the Ubuntu snap browser
 "Browser could not be launched". The bridge now asks the launcher whether a
 program exists and answers with the closed vocabulary: ``refused:unavailable``
 plus Photos' sentence when none does, the gate's own refusal when one does.
+
+Follow-up on Mail and Photos, measured on the same guest: the allowlist was
+blind in exactly the same way twice more. Mail's tile refused while the snap id
+``thunderbird_thunderbird.desktop`` launched Thunderbird from that session, and
+Photos said it "is not installed" while ``/usr/bin/gwenview`` existed. Both ids
+are now first-class candidates, and the refusal sentence is composed once from
+the launcher's own answer, so "not installed" can only be said when its table
+found no entry at all - not when the session merely declined to launch.
 """
 from __future__ import annotations
 
@@ -114,6 +122,34 @@ def balanced_body(source: str, start: int) -> str:
 
 def class_body(source: str, declaration: str) -> str:
     return balanced_body(source, source.index(declaration))
+
+
+def candidate_table(source: str) -> dict:
+    """``{dock label: [desktop id, ...]}`` parsed from the fixed literal table.
+
+    Parsed rather than restated: a test that copied the ids would keep passing
+    after the table moved. Only ``QStringLiteral`` ids inside a label's block
+    are collected, so comments and helper names cannot be mistaken for ids.
+    """
+    table = {}
+    for label, block in re.findall(
+            r'\{\s*QStringLiteral\("(\w+)"\),\s*\{(.*?)\}\}', source, re.S):
+        table[label] = re.findall(r'QStringLiteral\("([^"]+)"\)', block)
+    return table
+
+
+def resolve_candidate(table: dict, label: str, installed) -> tuple:
+    """Model of the launcher's own loop: first allowlisted entry that exists.
+
+    ``canLaunch()`` probes the candidates in table order and stops at the first
+    entry ``g_app_info_should_show()`` accepts; ``launch()`` starts that same
+    first entry and never falls through to another one. ``installed`` is the
+    set of desktop ids the desktop database would resolve on this machine.
+    """
+    for desktop_id in table.get(label, ()):
+        if desktop_id in installed:
+            return True, desktop_id
+    return False, None
 
 
 def dock_block(source: str) -> str:
@@ -329,8 +365,9 @@ class PerTileActionSourceTests(unittest.TestCase):
         self.assertIn('QStringLiteral("Photos")', body)
         self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
         self.assertIn("refused:unavailable", body)
-        # A refusal names the tile on the dock's own status card.
-        self.assertIn("is not installed on this system", body)
+        # A refusal names the tile on the dock's own status card, and the
+        # launcher's own answer decides which fact the sentence states.
+        self.assertIn("launchRefusalSentence(m_launcher, name)", body)
 
     def test_music_tile_action_is_the_intent_gate(self):
         body = self._bridge("class IntentDockBridge final : public QObject")
@@ -403,26 +440,40 @@ class BrowserMissingProgramTests(unittest.TestCase):
             :cls.refusal.index("// Intent is authoritative")]
 
     def test_a_missing_program_refuses_as_unavailable_not_as_intent_reject(self):
-        # The pin. Absence of the program is decided by the launcher's own
-        # capability probe, before anything is logged as an intent outcome.
+        # The pin, restated on the launcher's own answer. The old guard asked
+        # `!canLaunch()`, which is also false for a launcher that was simply
+        # not opted in - so a real browser could be reported as missing. The
+        # branch now asks the one question whose answer it prints: only
+        # `Refusal::NotInstalled` is a machine fact. This is not weaker: the
+        # guard still precedes the intent token, the branch still logs
+        # `refused:unavailable`, and it now also cannot fire for Disabled or
+        # Unsupported.
         branch = self.refusal
-        guard = branch.index("if (!m_launcher.canLaunch(name))")
+        guard = branch.index("m_launcher.refusalFor(name)")
+        self.assertRegex(
+            branch[guard:guard + 120],
+            r"refusalFor\(name\)\s*==\s*SystemAppLauncher::Refusal::NotInstalled")
         self.assertLess(guard, branch.index('"refused:intent_"'))
         missing = balanced_body(branch, guard)
         self.assertIn(
             'logDockActivated(name, QStringLiteral("refused:unavailable"))',
             missing)
         self.assertNotIn("refused:no_grant", missing)
-        self.assertIn("Browser is not installed on this system", missing)
+        self.assertIn("launchRefusalSentence(m_launcher, name)", missing)
 
     def test_the_machine_answer_is_the_sentence_photos_already_uses(self):
         remaining = class_body(
             self.cpp, "class RemainingDockLaunchBridge final : public QObject")
-        # One sentence for one fact, whichever tile reports it.
-        self.assertIn('name + QStringLiteral(" is not installed on this system")',
-                      remaining)
-        self.assertIn('QStringLiteral("Browser is not installed on this system")',
-                      self.body)
+        # One sentence for one fact, whichever tile reports it: Photos, Browser
+        # and Mail all answer through the single composer below.
+        for label, body in (("Remaining", remaining), ("Browser", self.body)):
+            with self.subTest(tile=label):
+                self.assertIn("launchRefusalSentence(m_launcher, name)", body)
+        composer = balanced_body(
+            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+        self.assertIn(
+            'name + QStringLiteral(" is not installed on this system")',
+            composer)
 
     def test_the_intent_gate_still_audits_its_own_refusal(self):
         # The audit line is not swallowed: the gate did refuse, and the cause
@@ -434,12 +485,15 @@ class BrowserMissingProgramTests(unittest.TestCase):
     def test_the_card_text_follows_the_branch_that_produced_it(self):
         # A policy refusal keeps the gate's own sentence composer.
         self.assertIn("activationRefusal(m_state, name, intent)", self.refusal)
-        # A failed launch distinguishes a real failure from a missing program.
+        # A failed launch asks the launcher which fact applies - a real
+        # failure, a missing program, or a session that never tried.
         launch = self.body[self.body.index("// Intent is authoritative"):]
-        self.assertIn("m_launcher.canLaunch(name)", launch)
-        self.assertIn('QStringLiteral("Browser could not be launched")', launch)
-        self.assertIn('QStringLiteral("Browser is not installed on this system")',
-                      launch)
+        self.assertIn("launchRefusalSentence(m_launcher, name)", launch)
+        composer = balanced_body(
+            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+        self.assertIn("SystemAppLauncher::Refusal::NotInstalled", composer)
+        self.assertIn('return name + QStringLiteral(" could not be launched")',
+                      composer)
 
     def test_the_old_unconditional_answer_is_gone(self):
         # Negative control: the pre-fix bridge wrote this line whatever the
@@ -480,6 +534,171 @@ class BrowserLaunchAllowlistTests(unittest.TestCase):
                           "g_desktop_app_info_search", "QDir::entryList"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, self.launcher)
+
+
+class LauncherAllowlistResolutionTests(unittest.TestCase):
+    """The allowlist must name the programs the guest actually has.
+
+    Measured on the Plasma 6 guest (trunk ``862ca6e5``,
+    ``XDG_DATA_DIRS=/usr/share/plasma:/usr/local/share:/usr/share:/var/lib/snapd/desktop``):
+    Mail refused with ``refused:intent_reject`` / "Mail could not be launched"
+    while ``gio launch thunderbird_thunderbird.desktop`` opened Thunderbird in
+    the same session, and Photos said it "is not installed" while
+    ``/usr/bin/gwenview`` existed. Both were facts about the fixed table, not
+    about the machine.
+
+    The table is PARSED from ``SystemAppLauncher.cpp`` and resolved by a model
+    of the launcher's own loop, so a test cannot pass against a copy of the ids
+    that has drifted from the source. No GIO, desktop session or real launch is
+    exercised: this is a source contract, and the live re-click is still owed.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        source = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
+        cls.table = candidate_table(source)
+
+    def test_the_table_is_still_the_eight_approved_tiles(self):
+        # Exact dock labels only. Trash is a location, not an application.
+        self.assertEqual(set(self.table), set(APPROVED_TILES))
+        self.assertNotIn("Trash", self.table)
+
+    def test_mail_names_the_thunderbird_snap_the_guest_launches(self):
+        self.assertIn("thunderbird_thunderbird.desktop", self.table["Mail"])
+
+    def test_snap_only_mail_launches(self):
+        # The click round's machine: no deb Thunderbird, the snap installed.
+        can_launch, chosen = resolve_candidate(
+            self.table, "Mail", {"thunderbird_thunderbird.desktop"})
+        self.assertTrue(can_launch, "an installed snap Thunderbird must launch")
+        self.assertEqual(chosen, "thunderbird_thunderbird.desktop")
+
+    def test_the_deb_mail_entry_still_wins_where_it_exists(self):
+        # The snap id is an addition, not a reordering: where the distro deb
+        # entry exists it is still the one started.
+        can_launch, chosen = resolve_candidate(
+            self.table, "Mail",
+            {"thunderbird.desktop", "thunderbird_thunderbird.desktop"})
+        self.assertTrue(can_launch)
+        self.assertEqual(chosen, "thunderbird.desktop")
+
+    def test_photos_names_gwenview(self):
+        for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                self.assertIn(desktop_id, self.table["Photos"])
+
+    def test_gwenview_satisfies_photos(self):
+        # The click round's machine: pix, loupe and gthumb absent, Gwenview
+        # installed from the KDE desktop.
+        for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
+            with self.subTest(desktop_id=desktop_id):
+                can_launch, chosen = resolve_candidate(
+                    self.table, "Photos", {desktop_id})
+                self.assertTrue(can_launch,
+                                "an installed Gwenview must satisfy Photos")
+                self.assertEqual(chosen, desktop_id)
+
+    def test_a_genuinely_absent_app_stays_refused(self):
+        # The negative control: the same table, an empty machine. Nothing is
+        # invented, and the answer is still "no", never a substitute program.
+        for label in ("Mail", "Photos", "Music"):
+            with self.subTest(label=label):
+                can_launch, chosen = resolve_candidate(self.table, label, set())
+                self.assertFalse(can_launch)
+                self.assertIsNone(chosen)
+        # A label the table does not name resolves to nothing at all.
+        self.assertEqual(resolve_candidate(self.table, "Trash", set()),
+                         (False, None))
+
+    def test_every_candidate_is_a_bare_desktop_id(self):
+        # Adding ids must not turn the boundary into a search, a glob or a
+        # shell: each entry is one literal <name>.desktop token.
+        for label, ids in self.table.items():
+            with self.subTest(label=label):
+                self.assertTrue(ids, "a label with no candidate can never launch")
+            for desktop_id in ids:
+                with self.subTest(label=label, desktop_id=desktop_id):
+                    self.assertRegex(
+                        desktop_id, r"^[A-Za-z0-9][A-Za-z0-9._-]*\.desktop$")
+                    self.assertNotIn("/", desktop_id)
+                    self.assertNotIn(" ", desktop_id)
+
+
+class LauncherRefusalReasonTests(unittest.TestCase):
+    """A refusal names the condition that stopped it, in both directions.
+
+    "Not installed" is a fact about the machine. It may not be printed for a
+    launcher that was only not opted in, and it may not be printed for a
+    program whose entry exists but failed to start. ``canLaunch()`` is defined
+    as ``refusalFor() == Refusal::None``, so the boolean the QML gate reads and
+    the sentence the card shows cannot disagree.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.source = (CLASSIC / "SystemAppLauncher.cpp").read_text(
+            encoding="utf-8")
+        cls.cpp = main_cpp()
+
+    def test_canlaunch_is_the_enum_and_cannot_disagree(self):
+        body = balanced_body(
+            self.source, self.source.index("bool SystemAppLauncher::canLaunch"))
+        self.assertIn("return refusalFor(dockName) == Refusal::None;", body)
+
+    def test_absence_is_only_reported_when_no_candidate_matched(self):
+        body = balanced_body(
+            self.source,
+            self.source.index(
+                "SystemAppLauncher::Refusal SystemAppLauncher::refusalFor"))
+        # Exactly two ways to answer NotInstalled: a label the table does not
+        # name, and the loop running out of candidates. A failed launch is not
+        # one of them.
+        self.assertEqual(body.count("return Refusal::NotInstalled;"), 2)
+        # Opt-in is decided before the desktop database is touched, so a
+        # disabled launcher makes no GIO call and still says "disabled".
+        self.assertLess(body.index("return Refusal::Disabled;"),
+                        body.index("g_desktop_app_info_new"))
+        # A build without GIO says so instead of claiming the program is gone.
+        self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
+
+    def test_each_condition_gets_its_own_sentence(self):
+        composer = balanced_body(
+            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+        arms = {}
+        for name in ("NotInstalled", "Disabled", "Unsupported", "None"):
+            start = composer.index("case SystemAppLauncher::Refusal::%s:" % name)
+            arms[name] = composer[start:start + 320]
+        self.assertIn("is not installed on this system", arms["NotInstalled"])
+        self.assertIn("system app launching is off in this session",
+                      arms["Disabled"])
+        self.assertIn("no desktop entry support", arms["Unsupported"])
+        # Neither of the two non-absence arms may borrow the absence sentence.
+        for name in ("Disabled", "Unsupported"):
+            with self.subTest(arm=name):
+                self.assertNotIn("is not installed", arms[name])
+        # One sentence per condition, each present exactly once.
+        for fragment in ("is not installed on this system",
+                         "system app launching is off in this session",
+                         "no desktop entry support"):
+            with self.subTest(fragment=fragment):
+                self.assertEqual(composer.count(fragment), 1)
+        self.assertIn("break;", arms["None"])
+        self.assertIn('return name + QStringLiteral(" could not be launched")',
+                      composer)
+
+    def test_no_refusal_path_decides_its_sentence_from_the_boolean(self):
+        # The old shape `canLaunch(name) ? "could not be launched" : "not
+        # installed"` is the defect: the boolean folds three conditions into
+        # one. No bridge may reintroduce it.
+        for declaration in ("class BrowserDockLaunchBridge final : public QObject",
+                            "class MailDockLaunchBridge final : public QObject",
+                            "class RemainingDockLaunchBridge final : public QObject"):
+            with self.subTest(adapter=declaration):
+                body = class_body(self.cpp, declaration)
+                self.assertIsNone(
+                    re.search(r"canLaunch\([^)]*\)\s*\?", body),
+                    "a sentence must not be chosen by the launch boolean")
+                self.assertIn("launchRefusalSentence(m_launcher, name)", body)
 
 
 class DockActivationLoggingTests(unittest.TestCase):
@@ -554,8 +773,9 @@ class RefusalVisibilityTests(unittest.TestCase):
         body = class_body(
             self.cpp, "class RemainingDockLaunchBridge final : public QObject")
         self.assertIn("m_disclosure->show(", body)
-        self.assertIn("could not be launched", body)
-        self.assertIn("is not installed on this system", body)
+        # The sentence names the tile it was composed for; the four conditions
+        # it can state are pinned on the composer itself.
+        self.assertIn("launchRefusalSentence(m_launcher, name)", body)
 
     def test_trash_and_settings_refusals_are_named_on_the_card(self):
         trash = class_body(self.cpp,
@@ -795,8 +1015,6 @@ class RefusalSurfaceTests(unittest.TestCase):
         cpp = self.cpp
         named = {
             "FilesDockLaunchBridge": "Files could not be launched",
-            "BrowserDockLaunchBridge": "Browser could not be launched",
-            "MailDockLaunchBridge": "Mail could not be launched",
             "SettingsDockLaunchBridge": "Settings unavailable",
             "TrashDockLaunchBridge": "Trash — ",
             "TerminalDockLaunchBridge": "Terminal unavailable — ",
@@ -807,12 +1025,24 @@ class RefusalSurfaceTests(unittest.TestCase):
                 body = class_body(
                     cpp, "class %s final : public QObject" % adapter)
                 self.assertIn(text, body)
-        # Calendar/Photos build the text from the tile name itself.
-        remaining = class_body(
-            cpp, "class RemainingDockLaunchBridge final : public QObject")
-        self.assertIn('? name + QStringLiteral(" could not be launched")', remaining)
-        self.assertIn('name + QStringLiteral(" is not installed on this system")',
-                      remaining)
+        # Browser, Mail, Calendar and Photos answer through the one composer,
+        # which prefixes whichever tile label it was handed. The assertion
+        # moves onto the call and onto the composer's `name +`, so a tile can
+        # still not answer without naming itself, and the three conditions it
+        # can state are now pinned in one place instead of four.
+        for adapter in ("BrowserDockLaunchBridge", "MailDockLaunchBridge",
+                        "RemainingDockLaunchBridge"):
+            with self.subTest(adapter=adapter):
+                body = class_body(
+                    cpp, "class %s final : public QObject" % adapter)
+                self.assertIn("launchRefusalSentence(m_launcher, name)", body)
+        launch_composer = balanced_body(
+            cpp, cpp.rindex("static QString launchRefusalSentence"))
+        for sentence in (
+                'name + QStringLiteral(" is not installed on this system")',
+                'return name + QStringLiteral(" could not be launched")'):
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, launch_composer)
         # Music: the shared refusal composer prefixes the tile name.
         composer = balanced_body(
             cpp, cpp.rindex("static QString activationRefusal"))

@@ -72,9 +72,10 @@ rerun is not a re-read.
 **Rule.** Any PR that touches one of the five projection-pinned Classic QML
 files conflicts in `tests/test_classic_status_a11y.py`, and the only correct
 resolution is to recompute `BASE_VISUAL_PROJECTION_SHA256` from the merged
-bytes — never to pick a side. `tools/qa/pin_merge_resolve.py` (PR #1150, not in
-this trunk at `862ca6e5`) does the recompute from the file's current bytes and
-refuses when the pinned file still carries conflict markers.
+bytes — never to pick a side. `tools/qa/pin_merge_resolve.py` (PR #1150) does
+the recompute from the file's current bytes and refuses when the pinned file
+still carries conflict markers. It landed one merge before this ledger, so the
+`862ca6e5` trunk in the table above predates it: absent there, present now.
 
 **Why.** The pin hashes the whole projection, so every content change moves it;
 a digest over a file that still contains `<<<<<<<` describes nothing, and a

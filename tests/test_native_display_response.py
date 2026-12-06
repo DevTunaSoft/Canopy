@@ -51,7 +51,18 @@ MERGED_SHA256 = {
     # every app bridge answers through one refusal sentence composed from the
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: fix(classic): the host row
+    # self-tests derive their verdict from the row's own fact, so main.cpp
+    # gains the two verifiers and the self-test-only fault hook
     "prototype/classic/main.cpp":
+        # Pin refreshed for the host row self-test fix: both fixtures now derive
+        # their verdict from the fact a row reports (a shared fact-derived
+        # verifier per panel, a self-test-only fault hook, and a negative
+        # control) instead of comparing against a sentence or a census one
+        # revision happened to have. No display-response path, resource or
+        # approved-visual byte is touched; the edit is confined to the
+        # --self-test-* handlers and the helpers they call.
+        # Old pin: 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
         # geometry behavior changed.
@@ -123,7 +134,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7",
+        "cc2636a2c63004d6f2e3eb2674cd2aa975edf3ad6ac59b86b020b60bedd72623",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

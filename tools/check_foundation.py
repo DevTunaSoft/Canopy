@@ -59,12 +59,15 @@ the gate lie:
   (``tools/qa/integrator_lock.py``, the primitive the merge train uses) and
   refuses to start while another gate holds it, naming the holder. It does not
   invent a second locking scheme.
-* **Load sensitivity.**  Two modules and one class fixture change outcome
-  between an idle and a busy host: they carry fixed internal timeouts, so a
-  saturated machine makes them fail. The gate names those units in its output,
-  and when they are the only thing failing it says so with a distinct
-  ``LOAD_SENSITIVE`` message. That outcome is neither a pass nor a product
-  failure, and the gate calls it neither.
+* **Load sensitivity.**  A unit whose verdict depends on host load is not a
+  product verdict, so the gate can name such units and, when they are the only
+  thing failing, report ``LOAD_SENSITIVE`` instead of a product failure. The
+  table that drives that is empty: the three units it used to carry bounded an
+  internal child by a fixed timeout and now wait for that child's exit or
+  output with a stated deadline (``tests/test_c100_load_sensitivity.py`` holds
+  the property), so a slow host no longer flips their verdict. Listing them
+  anyway would excuse a genuine failure as the machine's load, which is the
+  false negative this gate exists to avoid.
 
 Exit status: 0 only for a full ``PASS`` (or ``SHAPE PASS`` under
 ``--shape-only``); 1 for any shape error, a contradicted pull request claim, a
@@ -106,20 +109,21 @@ TIMINGS_FILE = Path("tools") / "ci" / "module_timings.json"
 SUITE_REPORT_NAME = "suite-report.json"
 DISCOVERY_TIMEOUT = 900.0
 
-# The units measured to change outcome between an idle and a busy host. This is
-# not a theory: each entry failed on a busy host and passed alone, on the same
-# tree, in #1125's measurement. A gate that hid that would report a machine's
-# load as a property of the product; a gate that called it a pass would lie.
-# Extend this table only with the failure that justified it.
-LOAD_SENSITIVE_MODULES = {
-    "test_c100_launcher_runtime_catalog": "compiles C++ with a fixed timeout; fails under shard load",
-    "test_c100_acceptance_run_script": "runs bash steps with fixed timeouts; fails under shard load",
-}
-LOAD_SENSITIVE_CLASSES = {
-    "test_c100_acceptance_script_contract_capture.StubCaptureTests": (
-        "setUpClass drives a full stub capture (ssh + VBoxManage) with fixed timeouts"
-    ),
-}
+# The units measured to change outcome between an idle and a busy host. Empty
+# on purpose, and only measurement may refill it: the three entries this table
+# carried (the launcher catalogue compile, the acceptance_run.sh replay and
+# StubCaptureTests) bounded a real child by a fixed internal timeout, so a
+# saturated host made them fail. Each of those children now waits for its exit
+# or its output under a stated deadline (``tests/load_safety.py``, proven in
+# ``tests/test_c100_load_sensitivity.py``), which a slow-but-working host
+# reaches and a wedged child does not. Keeping the entries would report a
+# genuine failure in those units as "neither a pass nor a product failure" -- a
+# false negative. A gate that hides load would report a machine's state as a
+# property of the product; a gate that calls a real failure load would hide a
+# defect. Extend this table only with a fresh failure and the measurement that
+# still shows the unit flipping under load.
+LOAD_SENSITIVE_MODULES: dict[str, str] = {}
+LOAD_SENSITIVE_CLASSES: dict[str, str] = {}
 
 GATE_LOCK_ENV = "CANOPY_FOUNDATION_LOCK"
 GATE_LOCK_NAME = "canopy-foundation-gate.lock"
@@ -952,14 +956,18 @@ def _shard_summary(verdict: ShardVerdict) -> str:
 
 def load_sensitive_lines() -> list[str]:
     """The load-sensitive units, named with the reason each one is listed."""
+    units = list(LOAD_SENSITIVE_MODULES.items()) + list(LOAD_SENSITIVE_CLASSES.items())
+    if not units:
+        return [
+            "LOAD_SENSITIVE units: none — every suite unit waits for a child "
+            "signal under a stated deadline, so host load cannot flip a verdict"
+        ]
     lines = [
         "LOAD_SENSITIVE units (measured to change outcome between an idle and a busy "
         "host; never a product verdict):"
     ]
-    for module, reason in LOAD_SENSITIVE_MODULES.items():
-        lines.append(f"  {module} — {reason}")
-    for cls, reason in LOAD_SENSITIVE_CLASSES.items():
-        lines.append(f"  {cls} — {reason}")
+    for unit, reason in units:
+        lines.append(f"  {unit} — {reason}")
     return lines
 
 

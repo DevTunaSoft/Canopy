@@ -6723,8 +6723,10 @@ int main(int argc, char *argv[]) {
     // Register the PR #582 overlay in the compiled shell without changing
     // Main.qml or any approved QML/asset bytes. The panel is built on its
     // first open, not before app.exec(): it is hidden until requested, so its
-    // construction was 19 ms of the first-frame budget spent on nothing the
-    // user could see. The shortcut is registered now, so the keyboard path
+    // construction was first-frame budget spent on nothing the user could see
+    // (the two panels together cost 25 ms median, 19-43 ms, between
+    // main_qml_loaded and event_loop_enter in 16/16 paired runs, 2026-12-06).
+    // The shortcut is registered now, so the keyboard path
     // exists from the first frame; the factory below runs once, on that first
     // open. A build failure is printed and ends the process, exactly as the
     // eager path did.
@@ -6842,8 +6844,8 @@ int main(int argc, char *argv[]) {
     // Classic settings panel: host-side registration without editing any
     // approved QML or artwork. Only the trusted preference bridge is injected;
     // the panel starts hidden and every unimplemented setting stays disclosed.
-    // Like quick controls it is built on its first open (21 ms of the startup
-    // budget) while the Ctrl+Alt+S registration is up from the first frame.
+    // Like quick controls it is built on its first open, while the Ctrl+Alt+S
+    // registration is up from the first frame.
     QAction *settingsOpener = nullptr;
     QShortcut *settingsShortcut = nullptr;
     LazyHostPanel settingsPanel;

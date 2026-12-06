@@ -44,8 +44,8 @@ has `require_code_owner_reviews: false` — so the lander is the gate.
 → A self-edited gate proves nothing about the change it admits.
 
 **Green CI is not merge authorization.** The required checks (`foundation`,
-`qt-evidence`, `fake-gio-launch-fixture`, `strict`) are necessary, not
-sufficient.
+`qt-evidence`, `fake-gio-launch-fixture`, all enforced with `strict: true`) are
+necessary, not sufficient.
 → They answer a question about the branch, never about the trunk, the pins or
 the product (ADR-0006, rule 7).
 
@@ -69,12 +69,12 @@ rerun is not a re-read.
 
 ## Trap 2 — the pin tax
 
-**Rule.** Any PR that touches a pinned QML file conflicts in
-`tests/test_classic_status_a11y.py`, and the only correct resolution is to
-recompute `BASE_VISUAL_PROJECTION_SHA256` from the merged bytes — never to pick
-a side. `tools/qa/pin_merge_resolve.py` (PR #1150, not in this trunk at
-`862ca6e5`) does the recompute from the file's current bytes and refuses when
-the pinned file still carries conflict markers.
+**Rule.** Any PR that touches one of the five projection-pinned Classic QML
+files conflicts in `tests/test_classic_status_a11y.py`, and the only correct
+resolution is to recompute `BASE_VISUAL_PROJECTION_SHA256` from the merged
+bytes — never to pick a side. `tools/qa/pin_merge_resolve.py` (PR #1150, not in
+this trunk at `862ca6e5`) does the recompute from the file's current bytes and
+refuses when the pinned file still carries conflict markers.
 
 **Why.** The pin hashes the whole projection, so every content change moves it;
 a digest over a file that still contains `<<<<<<<` describes nothing, and a

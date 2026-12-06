@@ -53,6 +53,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
     # write-only priority field deleted. No colour, geometry, font, elision,
     # asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: A11Y dock/panel audit:
+    # NotificationCenter gains a tab stop and focus ring for Dismiss all,
+    # LauncherOverlay only a comment; no other rendered input changed
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -61,7 +64,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
+        "fe1313a9fc556fd91f38c5b7be89710ab14407db63eaf361f4daf563faf906b3",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
@@ -131,8 +134,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # topmostOverlay() reads stack.owner and the carriers write
     # meta[overlayId] = { open: true }; no colour, geometry, font, elision,
     # asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: A11Y dock/panel audit:
+    # NotificationCenter gains a tab stop and focus ring for Dismiss all,
+    # LauncherOverlay only a comment; no other rendered input changed
     "NotificationCenter.qml":
-        "d86c7598ebfbb8ca98b54c7bd6adb4df2f760db9e5d6a4897c317531207099dd",
+        "06476cd09d0d53fb3f275a1bb7d9f3e1e1e3d98ebe2acb88c60170bdb3a7ebc6",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

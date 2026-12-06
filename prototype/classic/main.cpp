@@ -12,6 +12,8 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <functional>
+#include <utility>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -987,11 +989,13 @@ private:
 class SettingsDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
-    explicit SettingsDockLaunchBridge(QObject *panel,
+    using PanelProvider = std::function<QObject *()>;
+
+    explicit SettingsDockLaunchBridge(PanelProvider panel,
                                       SettingsAppLaunchFallback *fallback = nullptr,
                                       DockDisclosure *disclosure = nullptr,
                                       QObject *parent = nullptr)
-        : QObject(parent), m_panel(panel), m_fallback(fallback),
+        : QObject(parent), m_panelProvider(std::move(panel)), m_fallback(fallback),
           m_disclosure(disclosure) {}
 
 public slots:
@@ -1001,9 +1005,11 @@ public slots:
             return;
         }
         // One target first: the in-process panel, through openPanel() (never
-        // toggle) so a click always ends with the panel visible.
-        if (m_panel && QMetaObject::invokeMethod(m_panel, "openPanel",
-                                                 Qt::DirectConnection)) {
+        // toggle) so a click always ends with the panel visible. The panel is
+        // built on first open, so the provider runs here; a build failure has
+        // already reported the reason and asked the process to stop.
+        if (ensurePanel() && QMetaObject::invokeMethod(m_panel, "openPanel",
+                                                       Qt::DirectConnection)) {
             qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
             logDockActivated(name, QStringLiteral("panel"));
             return;
@@ -1021,7 +1027,14 @@ public slots:
     }
 
 private:
-    QObject *m_panel;
+    QObject *ensurePanel() {
+        if (!m_panel && m_panelProvider)
+            m_panel = m_panelProvider();
+        return m_panel;
+    }
+
+    PanelProvider m_panelProvider;
+    QPointer<QObject> m_panel;
     SettingsAppLaunchFallback *m_fallback;
     DockDisclosure *m_disclosure;
 };
@@ -5682,6 +5695,18 @@ public slots:
 // rank the QML focus stack reads both come from classicOverlayOrder(). It
 // refuses to run a scene where the two could disagree, and wires the
 // observable open/close/focus handoff events.
+//
+// The two host-registered panels are built on first open, so they are absent
+// from the scene when this runs at startup. Absence of exactly those two is
+// expected, not a refusal: the arithmetic below is still computed and checked
+// for every entry in the table, and each panel applies its own rank and z from
+// the same table when it is created. A missing launcher or notification centre
+// is still a hard failure.
+static bool classicOverlayBuiltOnFirstOpen(const QString &overlayId) {
+    return overlayId == QStringLiteral("quick_controls")
+        || overlayId == QStringLiteral("settings");
+}
+
 static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     if (!window) {
         *reason = QStringLiteral("no window");
@@ -5694,11 +5719,6 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     int previousZ = classicOverlayZ(QStringLiteral("menu"));
     for (const ClassicOverlayEntry &entry : kClassicOverlayItems) {
         const QString id = QString::fromLatin1(entry.overlayId);
-        auto *item = findVisualItem(content, QString::fromLatin1(entry.objectName));
-        if (!item) {
-            *reason = QStringLiteral("missing overlay ") + id;
-            return false;
-        }
         const int rank = classicOverlayRank(id);
         const int z = classicOverlayZ(id);
         if (rank != previousRank + 1 || z >= previousZ) {
@@ -5708,6 +5728,16 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
         }
         previousRank = rank;
         previousZ = z;
+        auto *item = findVisualItem(content, QString::fromLatin1(entry.objectName));
+        if (!item) {
+            if (classicOverlayBuiltOnFirstOpen(id)) {
+                qInfo().noquote() << "CLASSIC_OVERLAY_DEFERRED" << id
+                                  << "rank" << rank << "z" << z;
+                continue;
+            }
+            *reason = QStringLiteral("missing overlay ") + id;
+            return false;
+        }
         item->setZ(z);
         item->setProperty("overlayPriority", rank);
         // Only the owned overlays declare the event signal; the launcher and
@@ -5719,7 +5749,8 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
             QObject::connect(item,
                              SIGNAL(overlayStackEvent(QString,QString,QString)),
                              &eventLogger,
-                             SLOT(onOverlayEvent(QString,QString,QString)));
+                             SLOT(onOverlayEvent(QString,QString,QString)),
+                             Qt::UniqueConnection);
         }
         qInfo().noquote() << "CLASSIC_OVERLAY_ORDER" << id << "rank" << rank
                           << "z" << z;
@@ -5727,17 +5758,82 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     return true;
 }
 
+// A host panel built on its first open instead of before app.exec().
+//
+// QuickControlsOverlay.qml (1239 lines) and SettingsPanel.qml (1083) are the
+// two largest documents in the shell and neither can be visible before the
+// first frame: both are `visible: opened` with `opened: false`. Constructing
+// them eagerly cost ~19 ms and ~21 ms of the first-frame budget (measured
+// 2026-12-06), so the factory runs when the first open asks for the panel and
+// every later caller gets the same instance.
+//
+// A construction failure must stay a hard error. The eager path ended the
+// process before the window was shown; the lazy path prints the same
+// *_FAIL diagnostic the factory produced, prints the panel's own tag, and
+// asks the event loop to end with a non-zero status. It never falls back to a
+// shortcut that silently does nothing. get() returns nullptr only so the
+// caller can stop doing work in a process that is already exiting; the
+// self-test fixtures treat a nullptr as a named failure and return non-zero.
+class LazyHostPanel final {
+public:
+    using Factory = std::function<QQuickItem *()>;
+
+    LazyHostPanel() = default;
+
+    void setFactory(const char *failureTag, Factory factory)
+    {
+        m_failureTag = failureTag;
+        m_factory = std::move(factory);
+    }
+
+    QQuickItem *get()
+    {
+        if (!m_item && m_factory) {
+            Factory factory = std::move(m_factory);
+            // One shot: a failed build is reported, not silently retried on
+            // the next keypress.
+            m_factory = nullptr;
+            m_item = factory();
+            if (!m_item) {
+                qCritical().noquote() << m_failureTag
+                    << "panel could not be built on first open; the shell "
+                       "cannot continue without it";
+                QCoreApplication::exit(EXIT_FAILURE);
+            }
+        }
+        return m_item;
+    }
+
+    // True once the factory produced an item. The compiled fixtures read this
+    // before pressing an entry point, so a panel that was built too early is a
+    // named failure instead of a silently untested lazy path.
+    bool built() const { return !m_item.isNull(); }
+
+private:
+    const char *m_failureTag = "";
+    Factory m_factory;
+    QPointer<QQuickItem> m_item;
+};
+
 // Narrow host bridge for the quick-controls pointer affordance in Main.qml.
 // The panel is created here and parented to the window's content item, which is
 // a sibling of the item Main.qml reaches as root.contentItem, so QML cannot
 // find it by walking its own subtree. The bridge is the only pointer opener and
 // it ends in the same overlay methods the Ctrl+Alt+Q shortcut uses; it declares
 // no rank, no stacking value and no second panel.
+//
+// The panel is now built on first open, so the bridge holds the provider
+// instead of the item: both entry points ask for it, and the first ask builds.
 class QuickControlsBridge final : public QObject {
     Q_OBJECT
 public:
     explicit QuickControlsBridge(QObject *parent = nullptr)
         : QObject(parent) {}
+
+    void setProvider(std::function<QQuickItem *()> provider)
+    {
+        m_provider = std::move(provider);
+    }
 
     void attach(QQuickItem *overlay) { m_overlay = overlay; }
 
@@ -5745,6 +5841,7 @@ public:
     // the user just asked for.
     Q_INVOKABLE bool open()
     {
+        ensureOverlay();
         if (!m_overlay)
             return false;
         return QMetaObject::invokeMethod(m_overlay, "openControls",
@@ -5754,6 +5851,7 @@ public:
     // Keyboard entry point: the shortcut keeps its existing toggle semantics.
     Q_INVOKABLE bool toggle()
     {
+        ensureOverlay();
         if (!m_overlay)
             return false;
         return QMetaObject::invokeMethod(m_overlay, "toggleControls",
@@ -5761,6 +5859,13 @@ public:
     }
 
 private:
+    void ensureOverlay()
+    {
+        if (!m_overlay && m_provider)
+            m_overlay = m_provider();
+    }
+
+    std::function<QQuickItem *()> m_provider;
     QPointer<QQuickItem> m_overlay;
 };
 
@@ -6616,19 +6721,16 @@ int main(int argc, char *argv[]) {
         window->contentItem(), activationState, activationAdapter);
 
     // Register the PR #582 overlay in the compiled shell without changing
-    // Main.qml or any approved QML/asset bytes. It is created hidden, filled
-    // to the window and raised above the existing chrome; the only opener is
-    // a local host shortcut, mirroring the existing host-side dock bridges.
+    // Main.qml or any approved QML/asset bytes. The panel is built on its
+    // first open, not before app.exec(): it is hidden until requested, so its
+    // construction was 19 ms of the first-frame budget spent on nothing the
+    // user could see. The shortcut is registered now, so the keyboard path
+    // exists from the first frame; the factory below runs once, on that first
+    // open. A build failure is printed and ends the process, exactly as the
+    // eager path did.
     QShortcut *quickControlsShortcut = nullptr;
-    QQuickItem *quickControlsOverlay = nullptr;
+    LazyHostPanel quickControlsPanel;
     {
-        QQmlComponent component(&engine,
-            QUrl(QStringLiteral("qrc:/Canopy/Classic/QuickControlsOverlay.qml")));
-        if (!component.isReady() || component.isError()) {
-            qCritical().noquote() << "QUICK_CONTROLS_FAIL: QML component:"
-                                  << component.errorString();
-            return 1;
-        }
         QVariantMap initial;
         initial.insert(QStringLiteral("width"), window->contentItem()->width());
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
@@ -6640,51 +6742,90 @@ int main(int argc, char *argv[]) {
         // from this number and declares none of its own.
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("quick_controls")));
-        quickControlsOverlay = qobject_cast<QQuickItem *>(
-            component.createWithInitialProperties(initial, engine.rootContext()));
-        if (!quickControlsOverlay) {
-            qCritical().noquote() << "QUICK_CONTROLS_FAIL: could not instantiate overlay:"
-                                  << component.errorString();
-            return 1;
-        }
-        auto *content = window->contentItem();
-        quickControlsOverlay->setParent(content);
-        quickControlsOverlay->setParentItem(content);
-        // QML cannot reach this item by walking the tree; the bridge is the
-        // only pointer path, and it holds the same instance the shortcut owns.
-        quickControlsBridge.attach(quickControlsOverlay);
-        // Stacking value from the same order as the focus rank (was z=100).
-        quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
-        const auto syncGeometry = [quickControlsOverlay, content]() {
-            quickControlsOverlay->setWidth(content->width());
-            quickControlsOverlay->setHeight(content->height());
-        };
-        QObject::connect(content, &QQuickItem::widthChanged,
-                         quickControlsOverlay, syncGeometry);
-        QObject::connect(content, &QQuickItem::heightChanged,
-                         quickControlsOverlay, syncGeometry);
-        // A trusted host update invalidates the live view() bindings without
-        // touching any visual QML: rebind the same controller on the overlay.
-        // The connection is scoped to the overlay, which is owned by the QML
-        // engine; the controller is declared before the engine and outlives it.
-        QObject::connect(&hostStateController,
-                         &QuickControlsHostStateController::viewChanged,
-                         quickControlsOverlay,
-                         [quickControlsOverlay, &hostStateController]() {
-            quickControlsOverlay->setProperty("hostState", QVariant());
-            quickControlsOverlay->setProperty("hostState",
-                QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
-        });
-        // The read-only probe returns one bounded snapshot per refresh. Rebind
-        // the same object so the four view() bindings re-read it; no timer and
-        // no second model is involved.
-        QObject::connect(&hostStatusBackend,
-                         &QuickControlsHostStatusBackend::viewChanged,
-                         quickControlsOverlay,
-                         [quickControlsOverlay, &hostStatusBackend]() {
-            quickControlsOverlay->setProperty("hostStatus", QVariant());
-            quickControlsOverlay->setProperty("hostStatus",
-                QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+        quickControlsPanel.setFactory("QUICK_CONTROLS_FAIL:",
+            [&engine, &startupStage, window, &hostStateController,
+             &hostStatusBackend, &quickControlsBridge, initial]() -> QQuickItem * {
+                QQmlComponent component(&engine,
+                    QUrl(QStringLiteral("qrc:/Canopy/Classic/QuickControlsOverlay.qml")));
+                if (!component.isReady() || component.isError()) {
+                    qCritical().noquote() << "QUICK_CONTROLS_FAIL: QML component:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                // The window may have been resized while the panel waited.
+                QVariantMap properties = initial;
+                properties.insert(QStringLiteral("width"),
+                                  window->contentItem()->width());
+                properties.insert(QStringLiteral("height"),
+                                  window->contentItem()->height());
+                QQuickItem *quickControlsOverlay = qobject_cast<QQuickItem *>(
+                    component.createWithInitialProperties(properties,
+                                                          engine.rootContext()));
+                if (!quickControlsOverlay) {
+                    qCritical().noquote() << "QUICK_CONTROLS_FAIL: could not instantiate overlay:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                auto *content = window->contentItem();
+                quickControlsOverlay->setParent(content);
+                quickControlsOverlay->setParentItem(content);
+                // QML cannot reach this item by walking the tree; the bridge is the
+                // only pointer path, and it holds the same instance the shortcut owns.
+                quickControlsBridge.attach(quickControlsOverlay);
+                // Stacking value from the same order as the focus rank (was z=100).
+                quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
+                const auto syncGeometry = [quickControlsOverlay, content]() {
+                    quickControlsOverlay->setWidth(content->width());
+                    quickControlsOverlay->setHeight(content->height());
+                };
+                syncGeometry();
+                QObject::connect(content, &QQuickItem::widthChanged,
+                                 quickControlsOverlay, syncGeometry);
+                QObject::connect(content, &QQuickItem::heightChanged,
+                                 quickControlsOverlay, syncGeometry);
+                // A trusted host update invalidates the live view() bindings without
+                // touching any visual QML: rebind the same controller on the overlay.
+                // The connection is scoped to the overlay, which is owned by the QML
+                // engine; the controller is declared before the engine and outlives it.
+                QObject::connect(&hostStateController,
+                                 &QuickControlsHostStateController::viewChanged,
+                                 quickControlsOverlay,
+                                 [quickControlsOverlay, &hostStateController]() {
+                    quickControlsOverlay->setProperty("hostState", QVariant());
+                    quickControlsOverlay->setProperty("hostState",
+                        QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
+                });
+                // The read-only probe returns one bounded snapshot per refresh. Rebind
+                // the same object so the four view() bindings re-read it; no timer and
+                // no second model is involved.
+                QObject::connect(&hostStatusBackend,
+                                 &QuickControlsHostStatusBackend::viewChanged,
+                                 quickControlsOverlay,
+                                 [quickControlsOverlay, &hostStatusBackend]() {
+                    quickControlsOverlay->setProperty("hostStatus", QVariant());
+                    quickControlsOverlay->setProperty("hostStatus",
+                        QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+                });
+                // The startup pass skipped this panel because it did not exist
+                // yet. Run the same pass now so the created item takes its rank,
+                // z and the open/close/focus logger from the one table; the
+                // logger connect is Qt::UniqueConnection, so the overlays that
+                // were already present are not connected twice.
+                QString orderReason;
+                const bool ordered = applyClassicOverlayOrder(window, &orderReason);
+                if (!ordered) {
+                    qCritical().noquote() << "QUICK_CONTROLS_FAIL: overlay order:"
+                                          << orderReason;
+                    return nullptr;
+                }
+                // The stage now dates the build, not the registration: a
+                // startup run legitimately has no such mark at all, which is
+                // what "built on first open" means on this clock.
+                startupStage.mark("quick_controls_created");
+                return quickControlsOverlay;
+            });
+        quickControlsBridge.setProvider([&quickControlsPanel]() {
+            return quickControlsPanel.get();
         });
         quickControlsShortcut = new QShortcut(
             QKeySequence(QStringLiteral("Ctrl+Alt+Q")), window);
@@ -6697,22 +6838,16 @@ int main(int argc, char *argv[]) {
         qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, "
                    "one narrow pointer bridge, no visual asset changes";
     }
-    startupStage.mark("quick_controls_created");
 
     // Classic settings panel: host-side registration without editing any
     // approved QML or artwork. Only the trusted preference bridge is injected;
     // the panel starts hidden and every unimplemented setting stays disclosed.
+    // Like quick controls it is built on its first open (21 ms of the startup
+    // budget) while the Ctrl+Alt+S registration is up from the first frame.
     QAction *settingsOpener = nullptr;
     QShortcut *settingsShortcut = nullptr;
-    QQuickItem *settingsOverlay = nullptr;
+    LazyHostPanel settingsPanel;
     {
-        QQmlComponent component(&engine,
-            QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml")));
-        if (!component.isReady() || component.isError()) {
-            qCritical().noquote() << "SETTINGS_PANEL_FAIL: QML component:"
-                                  << component.errorString();
-            return 1;
-        }
         QVariantMap initial;
         initial.insert(QStringLiteral("width"), window->contentItem()->width());
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
@@ -6720,26 +6855,54 @@ int main(int argc, char *argv[]) {
                        QVariant::fromValue<QObject *>(&settingsPreferences));
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("settings")));
-        settingsOverlay = qobject_cast<QQuickItem *>(
-            component.createWithInitialProperties(initial, engine.rootContext()));
-        if (!settingsOverlay) {
-            qCritical().noquote() << "SETTINGS_PANEL_FAIL: could not instantiate:"
-                                  << component.errorString();
-            return 1;
-        }
-        auto *content = window->contentItem();
-        settingsOverlay->setParent(content);
-        settingsOverlay->setParentItem(content);
-        // Stacking value from the same order as the focus rank (was z=101).
-        settingsOverlay->setZ(classicOverlayZ(QStringLiteral("settings")));
-        const auto syncSettingsGeometry = [settingsOverlay, content]() {
-            settingsOverlay->setWidth(content->width());
-            settingsOverlay->setHeight(content->height());
-        };
-        QObject::connect(content, &QQuickItem::widthChanged,
-                         settingsOverlay, syncSettingsGeometry);
-        QObject::connect(content, &QQuickItem::heightChanged,
-                         settingsOverlay, syncSettingsGeometry);
+        settingsPanel.setFactory("SETTINGS_PANEL_FAIL:",
+            [&engine, &startupStage, window, initial]() -> QQuickItem * {
+                QQmlComponent component(&engine,
+                    QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml")));
+                if (!component.isReady() || component.isError()) {
+                    qCritical().noquote() << "SETTINGS_PANEL_FAIL: QML component:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                QVariantMap properties = initial;
+                properties.insert(QStringLiteral("width"),
+                                  window->contentItem()->width());
+                properties.insert(QStringLiteral("height"),
+                                  window->contentItem()->height());
+                QQuickItem *settingsOverlay = qobject_cast<QQuickItem *>(
+                    component.createWithInitialProperties(properties,
+                                                          engine.rootContext()));
+                if (!settingsOverlay) {
+                    qCritical().noquote() << "SETTINGS_PANEL_FAIL: could not instantiate:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                auto *content = window->contentItem();
+                settingsOverlay->setParent(content);
+                settingsOverlay->setParentItem(content);
+                // Stacking value from the same order as the focus rank (was z=101).
+                settingsOverlay->setZ(classicOverlayZ(QStringLiteral("settings")));
+                const auto syncSettingsGeometry = [settingsOverlay, content]() {
+                    settingsOverlay->setWidth(content->width());
+                    settingsOverlay->setHeight(content->height());
+                };
+                syncSettingsGeometry();
+                QObject::connect(content, &QQuickItem::widthChanged,
+                                 settingsOverlay, syncSettingsGeometry);
+                QObject::connect(content, &QQuickItem::heightChanged,
+                                 settingsOverlay, syncSettingsGeometry);
+                // Re-run the one ordering pass for the same reason the quick
+                // controls factory does: this panel was absent at startup.
+                QString orderReason;
+                const bool ordered = applyClassicOverlayOrder(window, &orderReason);
+                if (!ordered) {
+                    qCritical().noquote() << "SETTINGS_PANEL_FAIL: overlay order:"
+                                          << orderReason;
+                    return nullptr;
+                }
+                startupStage.mark("settings_created");
+                return settingsOverlay;
+            });
         // Ctrl+Alt+S. An action shortcut is only dispatched when the action is
         // in a widget action list, and a Qt Quick window has none: neither
         // QWindow nor QQuickWindow exposes addAction, which is exactly why the
@@ -6753,7 +6916,14 @@ int main(int argc, char *argv[]) {
         settingsOpener->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
         settingsOpener->setShortcutContext(Qt::WindowShortcut);
         QObject::connect(settingsOpener, &QAction::triggered,
-                         settingsOverlay, [settingsOverlay]() {
+                         window, [&settingsPanel]() {
+            // The one open entry. This is the panel's first open when it has
+            // not been asked for yet, so the build happens here; a failed
+            // build has already reported the reason and asked the process to
+            // stop, so there is no panel to fall back to and nothing to open.
+            QQuickItem *settingsOverlay = settingsPanel.get();
+            if (!settingsOverlay)
+                return;
             QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                       Qt::DirectConnection);
         });
@@ -6764,9 +6934,8 @@ int main(int argc, char *argv[]) {
         qInfo() << "CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, "
                    "one contract-backed preference, no approved visual changes";
     }
-    startupStage.mark("settings_created");
 
-    // One ordering for stacking, focus and Escape. The launcher and the
+    // One ordering for stacking, focus and Escape.
     // notification centre are declared by Main.qml, so their QML z values are
     // creation-order defaults only: the shipped shell always overwrites both
     // items (and the two host-registered overlays above) from this table.
@@ -6966,8 +7135,12 @@ int main(int argc, char *argv[]) {
                     // #1063 fallback only when the panel cannot open.
                     auto *settingsFallback = new SettingsAppLaunchFallback(
                         systemLauncher, &app);
+                    auto settingsPanelProvider = [&settingsPanel]() -> QObject * {
+                        return static_cast<QObject *>(settingsPanel.get());
+                    };
                     auto *settingsBridge = new SettingsDockLaunchBridge(
-                        settingsOverlay, settingsFallback, &dockDisclosure, &app);
+                        settingsPanelProvider, settingsFallback,
+                        &dockDisclosure, &app);
                     QObject::connect(tile, SIGNAL(activated(QString)),
                                      settingsBridge, SLOT(activate(QString)));
                     qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
@@ -7428,6 +7601,9 @@ int main(int argc, char *argv[]) {
     if (args.contains(QStringLiteral("--self-test-quick-controls"))) {
         const bool settingsExpected =
             enableSystemApps && systemLauncher.canLaunch(QStringLiteral("Settings"));
+        // Built on first open: the fixture builds it here, before it reads any
+        // property, and names a null instead of dereferencing it.
+        QQuickItem *quickControlsOverlay = quickControlsPanel.get();
         if (!quickControlsShortcut || !quickControlsOverlay) {
             qCritical() << "QUICK_CONTROLS_FIXTURE_FAIL: overlay or opener missing";
             return 1;
@@ -7467,10 +7643,30 @@ int main(int argc, char *argv[]) {
         // the injected controller and the live QML scene renders bounded real
         // values, while privileged controls stay denied and hostile input is
         // rejected atomically. No bus, socket, process or host change is used.
-        if (!quickControlsOverlay || !quickControlsShortcut) {
-            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay/opener missing";
+        //
+        // The panel is built on first open, so this fixture presses the real
+        // shortcut before it reads any pointer: that press is what proves the
+        // registered keyboard path builds the panel. Reading the pointer first
+        // would test a null and pass for the wrong reason.
+        if (!quickControlsShortcut) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener missing";
             return 1;
         }
+        if (quickControlsPanel.built()) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: panel built before its first open";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",
+                                       Qt::DirectConnection)) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";
+            return 1;
+        }
+        QQuickItem *quickControlsOverlay = quickControlsPanel.get();
+        if (!quickControlsOverlay) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay missing after first open";
+            return 1;
+        }
+        QCoreApplication::processEvents();
         QObject *wired = quickControlsOverlay->property("hostState").value<QObject *>();
         if (wired != &hostStateController) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: controller not wired";
@@ -7494,11 +7690,6 @@ int main(int argc, char *argv[]) {
         if (!hostStateController.applyHostEvent(
                 QStringLiteral("capabilities.report"), facts)) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: bounded event rejected";
-            return 1;
-        }
-        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",
-                                       Qt::DirectConnection)) {
-            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";
             return 1;
         }
         QCoreApplication::processEvents();
@@ -7631,19 +7822,65 @@ int main(int argc, char *argv[]) {
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-settings"))) {
-        if (!settingsOpener || !settingsOverlay) {
+        if (!settingsOpener || !settingsShortcut) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: panel or opener missing";
             return 1;
         }
-        if (settingsOverlay->property("opened").toBool()
-            || settingsOverlay->isVisible()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: panel must start hidden";
+        // The panel is built on first open, so the old "panel must start
+        // hidden" check becomes the stronger one: nothing has built it yet, so
+        // it cannot have been opened, and the dock tile below is the first
+        // entry point that can build it. That ordering is also the only way to
+        // prove the dock route builds the panel instead of falling back to the
+        // application launch.
+        if (settingsPanel.built()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel built before its first open";
             return 1;
         }
+        // Dock intent first: the tile must open the same panel directly, and it
+        // must never use the application launcher as an error surface.
+        auto *settingsTile = findDockTile(window->contentItem(),
+                                          QStringLiteral("Settings"));
+        auto *launcherOverlay = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
+        if (!settingsTile || !launcherOverlay) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: Settings tile or launcher missing";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(settingsTile, "activated",
+                                       Qt::DirectConnection,
+                                       Q_ARG(QString, QStringLiteral("Settings")))) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock activation not invokable";
+            return 1;
+        }
+        // The panel exists only because that click built it: a null here is a
+        // named failure, never a skipped check.
+        QQuickItem *settingsOverlay = settingsPanel.get();
+        if (!settingsOverlay) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel missing after first open";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        if (!settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings intent did not open panel";
+            return 1;
+        }
+        if (launcherOverlay->property("opened").toBool()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings used the launcher";
+            return 1;
+        }
+        qInfo() << "SETTINGS_DOCK_FIXTURE_PASS: dock Settings intent opens the panel";
         if (settingsOverlay->property("rowCount").toInt() != 8) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: expected eight setting rows";
             return 1;
         }
+        // Close it again so every path below proves its own open from closed.
+        if (!QMetaObject::invokeMethod(settingsOverlay, "closePanel",
+                                       Qt::DirectConnection)) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel cannot close";
+            return 1;
+        }
+        QCoreApplication::processEvents();
         // The dead-shortcut defect: the QAction existed but nothing dispatched
         // it. Prove the window-scoped dispatcher is registered on this window,
         // and that activating it (the real Ctrl+Alt+S path) opens the panel.
@@ -7757,33 +7994,6 @@ int main(int argc, char *argv[]) {
         qInfo() << "SELF_TEST_PASS: Classic settings panel fail closed in compiled shell";
         qInfo() << "SETTINGS_FIXTURE_PASS: one persisted preference, seven disclosed,"
                    " approved visuals unchanged";
-        // Dock intent: the tile must open the same panel directly, and it must
-        // never use the application launcher as an error surface.
-        auto *settingsTile = findDockTile(window->contentItem(),
-                                          QStringLiteral("Settings"));
-        auto *launcherOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
-        if (!settingsTile || !launcherOverlay) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: Settings tile or launcher missing";
-            return 1;
-        }
-        if (!QMetaObject::invokeMethod(settingsTile, "activated",
-                                       Qt::DirectConnection,
-                                       Q_ARG(QString, QStringLiteral("Settings")))) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: dock activation not invokable";
-            return 1;
-        }
-        QCoreApplication::processEvents();
-        if (!settingsOverlay->property("opened").toBool()
-            || !settingsOverlay->isVisible()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings intent did not open panel";
-            return 1;
-        }
-        if (launcherOverlay->property("opened").toBool()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings used the launcher";
-            return 1;
-        }
-        qInfo() << "SETTINGS_DOCK_FIXTURE_PASS: dock Settings intent opens the panel";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (launcherFixture) {
@@ -8150,7 +8360,7 @@ int main(int argc, char *argv[]) {
             [window, screenshotPath, launcherScreenshotPath, approvedMode,
              ownerIconsMode, landscapeMode,
              launcherCatalogActive, expectedLauncherCount, expectedLauncherTitles,
-             framingReviewMode, quickSettingsExpected, settingsOverlay,
+             framingReviewMode, quickSettingsExpected, &settingsPanel,
              settingsOpen = args.contains(QStringLiteral("--self-test-settings-open")),
              terminalCandidateMode = !terminalCandidatePath.isEmpty()]() {
             auto *bar = window->findChild<QQuickItem *>(QStringLiteral("canopyTopBar"));
@@ -8164,7 +8374,16 @@ int main(int argc, char *argv[]) {
                 QCoreApplication::exit(1);
                 return;
             }
-            if (settingsOpen && settingsOverlay
+            // The panel is built on first open, and this capture is one: the
+            // same accessor the shortcuts use, so a build failure is the same
+            // named failure instead of a silently empty screenshot.
+            QQuickItem *settingsOverlay = settingsOpen ? settingsPanel.get() : nullptr;
+            if (settingsOpen && !settingsOverlay) {
+                qCritical() << "SELF_TEST_FAIL: settings panel could not be built for capture";
+                QCoreApplication::exit(1);
+                return;
+            }
+            if (settingsOpen
                 && !QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                               Qt::DirectConnection)) {
                 qCritical() << "SELF_TEST_FAIL: settings panel could not open for capture";

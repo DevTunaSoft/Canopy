@@ -75,6 +75,33 @@ Rectangle {
         preview.fileManagerProbeReady
             ? canopyFileManagerBackend.reason()
             : "No file manager probe is registered by the host"
+    // The launcher's own answer for the Files label, never a guess from the
+    // boolean: `canLaunch()` is false for "not installed", "launching is off"
+    // and "no entry support" alike, and "bridge unavailable" was printed for
+    // all three even when the bridge was present and working.
+    readonly property string fileManagerRefusalToken: {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(preview.fileManagerDockName)
+        return typeof token === "string" ? token : ""
+    }
+    // One short cause-naming sentence for the footer and the action result.
+    // Each branch is a condition the host actually reported; none of them
+    // claims absence when the only fact is that launching is switched off.
+    readonly property string fileManagerUnavailableLine: {
+        switch (preview.fileManagerRefusalToken) {
+        case "not-installed":
+            return "No file manager is installed"
+        case "disabled":
+            return "File launching is off in this session"
+        case "unsupported":
+            return "No desktop entry support in this build"
+        }
+        if (preview.fileManagerProbeReady)
+            return "No usable file manager backend"
+        return "No file manager probe from the host"
+    }
 
     FileModel { id: fileModel }
 
@@ -149,7 +176,10 @@ Rectangle {
             return false
         }
         if (!preview.canOpenInFileManager()) {
-            fileManagerStatus = "File manager not opened — bridge unavailable"
+            // The bridge is not the only possible cause, so it may not be
+            // named as one: the host's own refusal says which condition holds.
+            fileManagerStatus = "File manager not opened — "
+                    + preview.fileManagerUnavailableLine
             return false
         }
         if (preview.fileManagerBridgeReady) {
@@ -704,7 +734,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: {
                     const status = preview.fileManagerStatus !== "" ? preview.fileManagerStatus
-                        : (preview.canOpenInFileManager() ? "" : "File manager unavailable")
+                        : (preview.canOpenInFileManager() ? "" : preview.fileManagerUnavailableLine)
                     return preview.feedback(status)
                 }
                 color: "#79899b"

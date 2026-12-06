@@ -116,16 +116,22 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
     def test_unavailable_and_refused_intents_are_disclosed(self):
         cpp = self.cpp
         for marker in (
-                "window activation state unavailable",
-                "is running; focus is unavailable",
-                "activation ignored: launcher disabled",
-                "could not be launched",
                 # The refusal text is still composed by the shared helper, but
                 # it is now shown on the dock's one status card.
-                "m_disclosure->show(activationRefusal(m_state, name, intent))",
+                "m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent))",
                 "state.applySnapshot(QVariantMap());  // clear every indicator"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)
+        # The four sentences live in the one pure table main.cpp delegates to;
+        # that is what keeps the compiled arms and the offline truth-table test
+        # from drifting apart.
+        composer = (CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
+        for marker in ("window activation state unavailable",
+                       "is running; focus is unavailable",
+                       "activation ignored: launcher disabled",
+                       "could not be launched"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, composer)
 
     def test_compiled_host_selftest_covers_live_closed_and_fail_closed(self):
         cpp = self.cpp

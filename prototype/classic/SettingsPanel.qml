@@ -67,6 +67,32 @@ FocusScope {
                 && canopySystemLauncher.canLaunch(settingsApp)
     }
 
+    // Why the system Settings app cannot be opened, from the launcher's own
+    // answer. "host control bridge disabled" used to be printed whenever
+    // bridgeReady() was false - including when no Settings entry exists or the
+    // build has no entry support, where the bridge is not the cause at all.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
+    }
+
     function titleFor(key) {
         switch (key) {
         case "reduced_motion": return "Reduced motion"
@@ -162,9 +188,13 @@ FocusScope {
     }
 
     // Stable fallback used when no trusted model is registered. It describes
-    // absence instead of inventing state or writing any durable value.
-    function fallbackView(key) {
-        var closed = "Unavailable — no persisted preference store"
+    // absence instead of inventing state or writing any durable value. The
+    // caller passes the condition it actually observed: "no store" and "a
+    // store answered with a row this panel cannot read" are different facts
+    // and used to share one sentence.
+    function fallbackView(key, reason) {
+        var closed = typeof reason === "string" && reason.length > 0
+                ? reason : "Unavailable — no persisted preference store"
         return {
             key: key,
             title: titleFor(key),
@@ -228,6 +258,11 @@ FocusScope {
                 if (valueFits)
                     return supplied
             }
+            // The store exists and answered, but not with a row this panel can
+            // read. Saying "no persisted preference store" here would name a
+            // condition that is false.
+            return fallbackView(key,
+                "Unavailable — the preferences store returned an unreadable row")
         }
         return fallbackView(key)
     }
@@ -303,8 +338,8 @@ FocusScope {
 
     function openSystemSettings() {
         if (!bridgeReady()) {
-            selectionMessage = "System Settings — "
-                    + "Unavailable — host control bridge disabled"
+            selectionMessage = "System Settings unavailable — "
+                    + settingsUnavailableLine()
             settingsLaunchFailed("system_settings")
             return
         }
@@ -1052,7 +1087,7 @@ FocusScope {
             Accessible.name: text
             Accessible.description: enabled
                     ? "Opens the system Settings app through the host bridge"
-                    : "Unavailable — host control bridge disabled"
+                    : "Unavailable — " + settingsPanel.settingsUnavailableLine()
             onClicked: settingsPanel.openSystemSettings()
             Keys.onTabPressed: function(event) {
                 settingsPanel.focusCycleNext()

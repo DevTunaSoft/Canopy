@@ -62,6 +62,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 MAIN_QML_PATH = CLASSIC / "Main.qml"
 MAIN_CPP_PATH = CLASSIC / "main.cpp"
+COMPOSER_CPP_PATH = CLASSIC / "DockRefusalText.cpp"
 DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 
 # The dock-tile blob pin has one owner: ``test_classic_dock_frozen``. Declaring
@@ -108,6 +109,11 @@ def main_qml() -> str:
 
 def main_cpp() -> str:
     return MAIN_CPP_PATH.read_text(encoding="utf-8")
+
+
+def composer_cpp() -> str:
+    """The pure sentence table main.cpp delegates to (see DockRefusalText.h)."""
+    return COMPOSER_CPP_PATH.read_text(encoding="utf-8")
 
 
 def balanced_body(source: str, start: int) -> str:
@@ -470,7 +476,7 @@ class BrowserMissingProgramTests(unittest.TestCase):
             with self.subTest(tile=label):
                 self.assertIn("launchRefusalSentence(m_launcher, name)", body)
         composer = balanced_body(
-            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+            composer_cpp(), composer_cpp().index("QString launchRefusal(const QString &name,"))
         self.assertIn(
             'name + QStringLiteral(" is not installed on this system")',
             composer)
@@ -483,14 +489,16 @@ class BrowserMissingProgramTests(unittest.TestCase):
         self.assertIn('"CANOPY_BROWSER_DOCK_UNAVAILABLE:"', self.refusal)
 
     def test_the_card_text_follows_the_branch_that_produced_it(self):
-        # A policy refusal keeps the gate's own sentence composer.
-        self.assertIn("activationRefusal(m_state, name, intent)", self.refusal)
+        # A policy refusal keeps the gate's own sentence composer, now told the
+        # launcher as well so it can name the real condition.
+        self.assertIn("activationRefusal(m_state, m_launcher, name, intent)",
+                      self.refusal)
         # A failed launch asks the launcher which fact applies - a real
         # failure, a missing program, or a session that never tried.
         launch = self.body[self.body.index("// Intent is authoritative"):]
         self.assertIn("launchRefusalSentence(m_launcher, name)", launch)
         composer = balanced_body(
-            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+            composer_cpp(), composer_cpp().index("QString launchRefusal(const QString &name,"))
         self.assertIn("SystemAppLauncher::Refusal::NotInstalled", composer)
         self.assertIn('return name + QStringLiteral(" could not be launched")',
                       composer)
@@ -639,6 +647,7 @@ class LauncherRefusalReasonTests(unittest.TestCase):
         cls.source = (CLASSIC / "SystemAppLauncher.cpp").read_text(
             encoding="utf-8")
         cls.cpp = main_cpp()
+        cls.composer = composer_cpp()
 
     def test_canlaunch_is_the_enum_and_cannot_disagree(self):
         body = balanced_body(
@@ -662,8 +671,17 @@ class LauncherRefusalReasonTests(unittest.TestCase):
         self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
 
     def test_each_condition_gets_its_own_sentence(self):
+        # The arms live in one pure table (DockRefusalText.cpp) that both the
+        # compiled shell and its offline test drive, so main.cpp cannot carry a
+        # second copy of any of them.
         composer = balanced_body(
-            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+            self.composer,
+            self.composer.index("QString launchRefusal(const QString &name,"))
+        self.assertIn("DockRefusalText::launchRefusal", self.cpp)
+        self.assertNotIn("case SystemAppLauncher::Refusal::",
+                         balanced_body(
+                             self.cpp,
+                             self.cpp.rindex("static QString launchRefusalSentence")))
         arms = {}
         for name in ("NotInstalled", "Disabled", "Unsupported", "None"):
             start = composer.index("case SystemAppLauncher::Refusal::%s:" % name)
@@ -1014,7 +1032,6 @@ class RefusalSurfaceTests(unittest.TestCase):
     def test_every_refusal_text_names_its_tile(self):
         cpp = self.cpp
         named = {
-            "FilesDockLaunchBridge": "Files could not be launched",
             "SettingsDockLaunchBridge": "Settings unavailable",
             "TrashDockLaunchBridge": "Trash — ",
             "TerminalDockLaunchBridge": "Terminal unavailable — ",
@@ -1025,29 +1042,36 @@ class RefusalSurfaceTests(unittest.TestCase):
                 body = class_body(
                     cpp, "class %s final : public QObject" % adapter)
                 self.assertIn(text, body)
-        # Browser, Mail, Calendar and Photos answer through the one composer,
-        # which prefixes whichever tile label it was handed. The assertion
-        # moves onto the call and onto the composer's `name +`, so a tile can
-        # still not answer without naming itself, and the three conditions it
-        # can state are now pinned in one place instead of four.
+        # Browser, Mail, Calendar, Photos and Files answer through the one
+        # composer, which prefixes whichever tile label it was handed. The
+        # assertion moves onto the call and onto the composer's `name +`, so a
+        # tile can still not answer without naming itself, and the three
+        # conditions it can state are pinned in one place instead of five.
         for adapter in ("BrowserDockLaunchBridge", "MailDockLaunchBridge",
-                        "RemainingDockLaunchBridge"):
+                        "RemainingDockLaunchBridge", "FilesDockLaunchBridge"):
             with self.subTest(adapter=adapter):
                 body = class_body(
                     cpp, "class %s final : public QObject" % adapter)
                 self.assertIn("launchRefusalSentence(m_launcher, name)", body)
+        # Negative control for the Files tile: the constant that could appear
+        # while nothing had been launched is gone from every adapter.
+        self.assertNotIn('QStringLiteral("Files could not be launched")', cpp)
         launch_composer = balanced_body(
-            cpp, cpp.rindex("static QString launchRefusalSentence"))
+            composer_cpp(),
+            composer_cpp().index("QString launchRefusal(const QString &name,"))
         for sentence in (
                 'name + QStringLiteral(" is not installed on this system")',
                 'return name + QStringLiteral(" could not be launched")'):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, launch_composer)
-        # Music: the shared refusal composer prefixes the tile name.
+        # Music: the shared refusal composer prefixes the tile name, and the
+        # stopped-app arm delegates to it instead of keeping a second copy of
+        # the "could not be launched" sentence.
         composer = balanced_body(
-            cpp, cpp.rindex("static QString activationRefusal"))
-        self.assertIn('return name + QStringLiteral(" could not be launched")',
-                      composer)
+            composer_cpp(),
+            composer_cpp().index("QString activationRefusal(const QString &name,"))
+        self.assertIn("return launchRefusal(name, refusal);", composer)
+        self.assertNotIn("could not be launched", composer)
 
     def test_the_card_is_the_approved_disclosure_not_a_new_asset(self):
         card = self.cpp[self.cpp.index("static const char *const kDockDisclosureQml"):]

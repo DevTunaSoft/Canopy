@@ -34,6 +34,7 @@ The table (one row per click)
 | Wayland | running=true, backend=wayland | FOCUS | `refused:unsupported` | "Terminal is running; focus is unavailable" |
 | xcb, no grant | running=true, no ("Canopy", tile) grant | REJECT | `refused:no_grant` | "Terminal is running; focus is unavailable" |
 | launcher off | running=true, launcher_enabled=false | IGNORE | `refused:intent_ignore` | "Browser activation ignored: launcher disabled" |
+| launcher off, stopped | running=false, launcher_enabled=false | REJECT | `refused:intent_reject` | "Mail cannot be launched: system app launching is off in this session" |
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
@@ -410,9 +411,12 @@ def decide(facts: ClickFacts) -> Outcome:
     if intent == "REJECT":
         if not facts.launcher_enabled:
             # Installed but the launcher is off: nothing may start and nothing
-            # may be raised. resolveActivation calls this REJECT, not IGNORE.
+            # may be raised. "Activation ignored" describes a running app; a
+            # stopped one was never activated at all, so the sentence names the
+            # condition that actually stopped it.
             return _refusal(facts, intent, "intent_reject",
-                            facts.tile + " activation ignored: launcher disabled")
+                            facts.tile + " cannot be launched: system app "
+                            "launching is off in this session")
         return _refusal(facts, intent, "unavailable",
                         facts.tile + " is not installed on this system")
 

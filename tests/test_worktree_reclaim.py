@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.qa import worktree_reclaim as wr
+from tests.test_c100_subprocess_bounds import run_required
 
 GIT_ID = ["-c", "user.name=reclaim", "-c", "user.email=reclaim@example.invalid"]
 
@@ -89,10 +90,10 @@ class Fixture:
 
     # -- helpers ---------------------------------------------------------
     def git(self, *args: str, cwd: Path | None = None):
-        import subprocess
-        proc = subprocess.run(["git", *GIT_ID, *args],
-                              cwd=str(cwd or self.repo), capture_output=True,
-                              text=True, encoding="utf-8", errors="replace")
+        proc = run_required(["git", *GIT_ID, *args], 120,
+                            label=f"git {args[0]}",
+                            cwd=str(cwd or self.repo), text=True,
+                            encoding="utf-8", errors="replace")
         if proc.returncode != 0:
             raise AssertionError(f"git {' '.join(args)} failed: {proc.stderr}")
         return proc.stdout

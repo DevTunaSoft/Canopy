@@ -77,7 +77,9 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.qt_toolchain_support import build_failure_report
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
+from tests.qt_toolchain_support import undefined_references
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -337,10 +339,17 @@ def compile_probe(folder: Path) -> Path:
     ]
     built = run_required(command, 300, cwd=str(folder), env=_tool_env(gpp),
                          text=False, label="g++ notification state probe")
-    built.stdout = (built.stdout or b"") + (built.stderr or b"")
+    output = ((built.stdout or b"") + (built.stderr or b"")).decode(
+        "utf-8", "replace")
     if built.returncode != 0:
-        message = built.stdout.decode("utf-8", "replace")[-4000:]
-        raise AssertionError("notification probe compile failed:\n" + message)
+        # A link failure here means the gate cannot run on this host at all, so
+        # the message has to name the symbol and the line: the toolchain is
+        # present (it edited a source and invoked the driver), which is a FAIL
+        # and not a skip -- and the undefined symbol is what says which of the
+        # two it is.
+        raise AssertionError(build_failure_report(
+            command, output, compiler=gpp, libs=libs,
+            context="the notification state probe did not build"))
     return binary
 
 
@@ -352,6 +361,55 @@ def parse_scalars(output: str) -> dict:
         if sep and key.isupper() and key.replace("_", "").isalnum():
             values[key] = value
     return values
+
+
+class BuildFailureMessageTests(unittest.TestCase):
+    """A link failure must read as a diagnosis: symbol, line, cause.
+
+    The defect this pins is legibility, and it is the one that costs the most
+    time: a probe that will not link leaves the gate unrun, and the report a
+    reader gets must say which symbol was missing and which line asked for it.
+    A bare ``CalledProcessError`` or a truncated ``ld`` dump does not.
+    """
+
+    def test_a_link_failure_names_the_undefined_symbol_and_the_link_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            libs = Path(folder)
+            (libs / "libmingw32.a").write_bytes(b"")
+            command = [r"C:\msys64\ucrt64\bin\g++.exe", "-std=c++17",
+                       "-L" + str(libs), "-lQt6Core", "-o", "probe.exe"]
+            output = (
+                "ld.exe: crt2.o:crtexe.c:(.xdata+0x54): undefined reference to"
+                " `_gnu_exception_handler'\n"
+                "collect2.exe: error: ld returned 1 exit status\n")
+            message = build_failure_report(
+                command, output, compiler=command[0], libs=str(libs),
+                context="the notification state probe did not build")
+        self.assertIn("_gnu_exception_handler", message)
+        self.assertIn("link line:", message)
+        self.assertIn("-lQt6Core", message)
+        self.assertIn("g++.exe", message)
+        # The cause, not only the symptom: the archive ld actually picked is
+        # named, and it is the one that does not define the symbol.
+        self.assertIn("libmingw32.a", message)
+        self.assertIn("not define", message)
+        self.assertIn("different prefixes", message)
+
+    def test_every_undefined_symbol_is_named_once(self):
+        output = ("undefined reference to `b'\n"
+                  "undefined reference to `a'\n"
+                  "undefined reference to `a'\n")
+        self.assertEqual(undefined_references(output), ["b", "a"])
+        message = build_failure_report(["g++"], output, context="x")
+        self.assertIn("undefined symbols (2): b, a", message)
+
+    def test_a_failure_before_the_link_stage_says_so(self):
+        message = build_failure_report(
+            ["g++", "probe.cpp"], "probe.cpp:3:1: error: expected ';'",
+            context="the probe did not build")
+        self.assertIn("undefined symbol: none", message)
+        self.assertIn("expected ';'", message)
+        self.assertNotIn("libmingw32", message)
 
 
 class CentreSourceContractTests(unittest.TestCase):

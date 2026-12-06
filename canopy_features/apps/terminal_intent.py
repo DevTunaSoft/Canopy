@@ -9,20 +9,21 @@ It does not start a process, invoke GIO, interpret a shell command, read the
 desktop database, check that a ``.desktop`` file exists or grant privileges.
 Execution remains a separate host-owned bridge; a PREPARED result is only
 data that bridge may consume and proves nothing about a running terminal.
+
+The terminal ids are the ``Terminal`` row of the compiled allowlist, parsed once
+at import from ``prototype/classic/SystemAppLauncher.cpp`` -- one file read, and
+the only one this module performs.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
-TERMINAL_DESKTOP_IDS = (
-    "gnome-terminal.desktop",
-    "org.gnome.Terminal.desktop",
-    "mate-terminal.desktop",
-    "xfce4-terminal.desktop",
-    "org.kde.konsole.desktop",
-    "konsole.desktop",
-)
+from canopy_features.system.launch_allowlist import ids_for
+
+#: The Terminal row of the compiled allowlist, in its own order. Derived, not
+#: copied: this list and `SystemAppLauncher.cpp` cannot disagree.
+TERMINAL_DESKTOP_IDS = ids_for("Terminal")
 
 MAX_INSTALLED = 64
 MAX_DESKTOP_ID_CHARS = 128

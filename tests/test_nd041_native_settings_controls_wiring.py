@@ -47,8 +47,11 @@ RENDERED_VISUAL_SHA256 = {
         # Old pin (trunk, keyboard/focus-ring half):
         # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
         "fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795",
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "QuickControlsOverlay.qml":
-        "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
+        "19a48af870650d946f77ec4c557202019258d1500a7fe1535f8d6ec993f50993",
 }
 
 FORBIDDEN = (

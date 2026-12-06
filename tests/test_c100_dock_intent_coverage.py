@@ -375,16 +375,6 @@ INVENTORY = (
                   "directly, not the shortcut; no dock or bar emitter",
     ),
     Intent(
-        name="notification_select",
-        emitters=(),
-        handler=None,
-        connected=False,
-        click_test=None,
-        guest_only=True,
-        covers=("signal:notificationSelected",),
-        known_gap="declared signal is never emitted and never handled",
-    ),
-    Intent(
         name="control_request",
         emitters=(
             Emitter(Surface.PANEL, "prototype/classic/QuickControlsOverlay.qml",

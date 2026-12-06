@@ -25,6 +25,9 @@ gh api repos/DevTunaSoft/Canopy/branches/integration%2Fcanopy-plasma6-20261127/p
 
 - Green checks are not merge authorization. A protected visual change and a
   high-risk security change still need owner approval.
+- The current trunk SHA, the day's merge count and the traps that cost cycles
+  are in [docs/MERGE_LEDGER.md](docs/MERGE_LEDGER.md); read it before planning
+  a landing.
 
 ## Independent review
 
@@ -117,6 +120,27 @@ tools/ci/run_qt_tests.sh --require-toolchain
 Each line runs alone. The last compiles the Classic tree, runs ctest and the
 SafeUriOpen matrix against local Qt6; `--require-toolchain` fails rather than
 reporting `NOT RUN` when Qt6 is absent.
+
+## Windows host: native paths
+
+MSYS2 does not translate path arguments for native programs. This interpreter
+reports `os.name == "nt"` with `os.sep == "/"`, so `str(Path)` renders
+`C:/Users/...` and a native program receives exactly those bytes. `git.exe`
+accepts that spelling and rejects the POSIX one (`git -C C:/Users/x` works,
+`git -C /c/Users/x` does not), so no ambient fix exists.
+
+**Pass native `C:/...` paths to native programs; pass POSIX `/c/...` only to
+bash builtins.** `cmd.exe` builtins are the exception: `type`, `>>`, `copy` and
+`del` reject even a forward-slash absolute path ("The system cannot find the
+file specified."), so a path written into a `.bat`/`.cmd` body or a `cmd /c`
+string goes through a `_native_path()` conversion (backslashes) first. A
+wrapper that exits 0 after a failed builtin turns that into a silent wrong
+answer: `rc=0`, empty stdout, blamed on the binary.
+
+`tests/test_msys_cmd_path_boundary.py` is the guard: it sweeps every live module
+that writes a batch body or builds a `cmd /c`, and fails on a new raw `Path`
+spelling. The `tools/qa/*.sh` scripts already convert at the boundary with
+`cygpath -m`/`-w` for the same reason.
 
 ## Rust lane
 

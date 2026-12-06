@@ -125,7 +125,6 @@ ApplicationWindow {
     }
 
     Rectangle {
-        id: topBar
         objectName: "canopyTopBar"
         Component.onCompleted: root.startupMark("topBar")
         anchors.top: parent.top

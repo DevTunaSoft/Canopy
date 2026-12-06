@@ -56,6 +56,9 @@ MERGED_SHA256 = {
     # PR's startup clock and trunk's edits, so both pins are the bytes of the
     # merged files (the QML change is a function plus a call-site move — no
     # colour, font, geometry or text moved)
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp builds the two hidden
+    # host panels on first open instead of before app.exec(); the file hash
+    # pin moves with that approved startup change
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -128,7 +131,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "df4429ae868d80ddb0c10d2de59eaaf5b82b81761656fe3c8456c9ccb7f468d2",
+        "d6e3d6d16967aace1dab292e3326a9555131d30035ca8db5a18ebd0c89aa8c23",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

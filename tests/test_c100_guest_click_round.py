@@ -296,7 +296,8 @@ case "${1:-}" in
                 printf 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable\n' >>"$state/log" ;;
             *)
                 case "$tile" in
-                    Files) line=preview ;;
+                    Files)
+                        if [ "$mode" = "files_closed" ]; then line='preview closed'; else line=preview; fi ;;
                     Settings) line=panel ;;
                     *) line='launched launch_window=not_found' ;;
                 esac
@@ -969,6 +970,20 @@ class RoundTests(unittest.TestCase):
         self.assertIn("window=0x", browser[4])
         self.assertIn("title=Mozilla Firefox", browser[4])
         self.assertIn("product_claim=not_found", browser[4])
+
+    def test_a_preview_row_keeps_the_direction_the_product_reported(self):
+        # Files is a toggle, so the line names the state it produced. A table
+        # row that dropped the suffix (`outcome=preview`) could not be compared
+        # with the screenshot it sits next to.
+        harness = _harness(self, mode="files_closed")
+        result = harness.run("--out-dir", _msys(harness.evidence),
+                             "--wait-polls", "2", "--poll-sleep", "0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        files = harness.table()["Files"]
+        self.assertEqual(files[3], "PASS")
+        self.assertIn("outcome=preview closed", files[4])
+        self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview closed',
+                      harness.activation_lines())
 
     def test_a_launch_with_no_window_is_a_product_failure(self):
         harness = _harness(self, mode="launch_no_window")

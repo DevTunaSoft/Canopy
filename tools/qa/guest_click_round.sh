@@ -740,7 +740,11 @@ run_round() {
                             DETAIL="tile=$name outcome=focused active_window=${got_title:-unknown}" ;;
                         preview|panel)
                             STATUS=PASS
-                            DETAIL="tile=$name outcome=$outcome" ;;
+                            # Keep the product's own suffix: for Files it is
+                            # the direction the toggle went (`preview opened`
+                            # / `preview closed`), and a table without it
+                            # cannot be compared with the screenshot.
+                            DETAIL="tile=$name outcome=$outcome${SLICE_DETAIL:+ $SLICE_DETAIL}" ;;
                         refused:*)
                             reason=${outcome#refused:}
                             check_refusal "$name" "$role" "$category" "$reason"

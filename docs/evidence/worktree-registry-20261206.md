@@ -189,7 +189,14 @@ is gone are `locked initializing`, and rule 1 keeps them.
 
 ## 6. Process and build activity — reported, not touched
 
-- **`C:/Users/X1/scratch/wt-1110-trunkmerge` is (or just was) building.**
+- **A build is configuring right now at `C:/Users/X1/scratch/pm-merged`.**
+  Observed at 07:54–07:55 local: `build-pm/CMakeFiles` mtime `07:53:59`,
+  `build-pm/` and `configure-pm-merged.log` untracked, and a live process
+  `cmake.exe -S prototype/classic -B build-pm -G Ninja -DCMAKE_BUILD_TYPE=Release`
+  (PID 19976). That worktree was registered after the plan; the tool's
+  `active-build` and `dirty-untracked` rules both keep it. It is another agent's
+  tree and was not touched or signalled.
+- **`C:/Users/X1/scratch/wt-1110-trunkmerge` was building earlier.**
   `build/classic/.ninja_log` mtime `2026-12-06 06:19:55`, `build.ninja` and
   `CMakeCache.txt` `06:12:49`; the worktree itself has staged and unstaged
   changes and an unmerged HEAD. It was kept by `dirty-tracked`/`unmerged`,

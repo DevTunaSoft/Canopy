@@ -142,3 +142,10 @@ production figure was exact and the total was not.
 production change is −84. `git diff --numstat d0decb8f^1 d0decb8f` sums to 15
 files, +34/−101 = **−67**. The gap is the pin conflict: it was resolved by
 keeping both sides' comments, so the test files net +17, not +1.
+
+**#1156 — the module collects 15 tests, not 14.** `python -m unittest
+tests.test_msys_cmd_path_boundary -v` → `Ran 15 tests ... OK`. The fifteenth is
+`test_the_posix_rendering_is_the_hazard_this_guard_exists_for`, the raw-spelling
+negative control; on an interpreter whose `str(Path)` already renders native
+separators it skips, so a run can report 14 run + 1 skip, but the collected
+count is 15.

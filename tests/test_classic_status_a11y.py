@@ -46,8 +46,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed for a non-visual Files change: the ordered file-manager
     # probe adds properties/functions and an Accessible.description only. No
     # colour, geometry, font, elision or visible string changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "PreviewWindow.qml":
-        "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+        "eb2ca200cdbdfb8d816f08bd8e2778e857158e6427b2a5335055da0da22bf534",
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
@@ -70,6 +73,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # verifiers): LauncherOverlay.qml is trunk's bytes -- this branch never
     # edited it -- so this is the projection of the merged file, which is
     # trunk's a8cd2703 value, not the branch's pre-merge fe1313a9.
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -81,7 +87,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (HEAD): 55bb016a432e45ae381e10d4cf8013e7a4c2b6eb3ff3102021fd5d250cce883a
         # Old pin (origin/integration/canopy-plasma6-20261127): fe1313a9fc556fd91f38c5b7be89710ab14407db63eaf361f4daf563faf906b3
         # Old pin (#1110 before this merge): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
-        "a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b",
+        "ba50004a1fc3833e19a3daea3130c1fb60f9d8380eeb8cfb56a7e3d0804333f9",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
@@ -92,6 +98,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1154: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -115,7 +124,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # this branch removes ADR-0007's retired controlRequested/
         # settingsLaunchFailed signals. Both are in the merged file, so the
         # digest is the projection of the merged bytes.
-        "7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728",
+        "8481c49e749713f0b7f0cd23b68220eaaf699719e603100198064eb7f6a84cd5",
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
@@ -238,8 +247,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # LauncherOverlay only a comment; no other rendered input changed
         # Old pin (HEAD): 6d2032c2c61220736a0e607ea1b598c3a444f88ca10ece9bbad800e7431514e5
         # Old pin (origin/integration/canopy-plasma6-20261127): 06476cd09d0d53fb3f275a1bb7d9f3e1e1e3d98ebe2acb88c60170bdb3a7ebc6
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "NotificationCenter.qml":
-        "1627ec2f3895b3b7a5db77b07bfecfc70e40e8edd413f5c848808dda9fa8ae64",
+        "d047bcef07ae331fbb8d2fad7292e57123b5a12cf7849b9de8b71465047a99a2",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

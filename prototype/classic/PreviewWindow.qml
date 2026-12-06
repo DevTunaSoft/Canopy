@@ -213,7 +213,6 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             Button {
-                id: closePreviewButton
                 objectName: "canopyPreviewClose"
                 width: 12
                 height: 12
@@ -465,7 +464,6 @@ Rectangle {
         }
 
         Item {
-            id: contentArea
             anchors.top: toolbar.bottom
             anchors.left: parent.left
             anchors.right: parent.right

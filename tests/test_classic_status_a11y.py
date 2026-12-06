@@ -131,8 +131,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # topmostOverlay() reads stack.owner and the carriers write
     # meta[overlayId] = { open: true }; no colour, geometry, font, elision,
     # asset or visible string changed
+    # Dead-signal removal: notificationSelected() was declared, never
+    # emitted and never handled, so its declaration is gone. Nothing a
+    # reader sees moved; the projection moved because one dead line left.
+    # Old pin: d86c7598ebfbb8ca98b54c7bd6adb4df2f760db9e5d6a4897c317531207099dd
     "NotificationCenter.qml":
-        "d86c7598ebfbb8ca98b54c7bd6adb4df2f760db9e5d6a4897c317531207099dd",
+        "6d2032c2c61220736a0e607ea1b598c3a444f88ca10ece9bbad800e7431514e5",
 }
 
 ANNOUNCE_BEGIN = "// A11Y-ANNOUNCE-BEGIN"

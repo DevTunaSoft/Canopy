@@ -1,0 +1,86 @@
+ 0 A_base_page   create=   71.95 open=  2.51 items=111
+ 0 B_spike_page  create=   74.48 open=  7.62 items=139
+ 0 C_spike_none  create=   59.28 open=  2.16 items=116
+ 0 D_base_none   create=   43.92 open=  2.06 items=111
+ 1 D_base_none   create=   47.20 open=  1.50 items=111
+ 1 C_spike_none  create=   53.31 open=  2.24 items=116
+ 1 B_spike_page  create=   89.16 open= 10.32 items=139
+ 1 A_base_page   create=   88.86 open=  2.51 items=111
+ 2 A_base_page   create=   54.03 open=  2.83 items=111
+ 2 B_spike_page  create=   56.17 open=  7.90 items=139
+ 2 C_spike_none  create=   65.03 open=  2.06 items=116
+ 2 D_base_none   create=   80.91 open=  2.46 items=111
+ 3 D_base_none   create=   58.99 open=  1.79 items=111
+ 3 C_spike_none  create=   72.09 open=  2.04 items=116
+ 3 B_spike_page  create=   84.79 open= 12.40 items=139
+ 3 A_base_page   create=   87.67 open=  3.11 items=111
+ 4 A_base_page   create=   64.07 open=  2.54 items=111
+ 4 B_spike_page  create=   52.24 open=  6.50 items=139
+ 4 C_spike_none  create=   60.75 open=  1.89 items=116
+ 4 D_base_none   create=   80.13 open=  2.12 items=111
+ 5 D_base_none   create=   57.96 open=  2.19 items=111
+ 5 C_spike_none  create=   76.66 open=  2.02 items=116
+ 5 B_spike_page  create=  101.73 open= 12.70 items=139
+ 5 A_base_page   create=   73.26 open=  2.54 items=111
+ 6 A_base_page   create=   70.61 open=  2.46 items=111
+ 6 B_spike_page  create=   60.87 open=  6.05 items=139
+ 6 C_spike_none  create=   69.28 open=  2.51 items=116
+ 6 D_base_none   create=   90.00 open=  1.89 items=111
+ 7 D_base_none   create=   55.93 open=  1.97 items=111
+ 7 C_spike_none  create=   49.80 open=  3.40 items=116
+ 7 B_spike_page  create=   79.60 open= 13.85 items=139
+ 7 A_base_page   create=   72.88 open=  3.09 items=111
+ 8 A_base_page   create=   74.62 open=  2.35 items=111
+ 8 B_spike_page  create=   57.80 open=  6.49 items=139
+ 8 C_spike_none  create=   49.73 open=  1.97 items=116
+ 8 D_base_none   create=   50.88 open=  1.88 items=111
+{
+  "A_base_page": {
+    "label": "SYNTHETIC_OFFSCREEN_HOST",
+    "invocations": 9,
+    "median_create_ms": 72.88,
+    "median_open_ms": 2.54,
+    "median_reopen_ms": 1.56,
+    "min_create_ms": 54.03,
+    "min_open_ms": 2.35,
+    "items": [
+      111
+    ]
+  },
+  "B_spike_page": {
+    "label": "SYNTHETIC_OFFSCREEN_HOST",
+    "invocations": 9,
+    "median_create_ms": 74.48,
+    "median_open_ms": 7.9,
+    "median_reopen_ms": 1.96,
+    "min_create_ms": 52.24,
+    "min_open_ms": 6.05,
+    "items": [
+      139
+    ]
+  },
+  "C_spike_none": {
+    "label": "SYNTHETIC_OFFSCREEN_HOST",
+    "invocations": 9,
+    "median_create_ms": 60.75,
+    "median_open_ms": 2.06,
+    "median_reopen_ms": 1.32,
+    "min_create_ms": 49.73,
+    "min_open_ms": 1.89,
+    "items": [
+      116
+    ]
+  },
+  "D_base_none": {
+    "label": "SYNTHETIC_OFFSCREEN_HOST",
+    "invocations": 9,
+    "median_create_ms": 57.96,
+    "median_open_ms": 1.97,
+    "median_reopen_ms": 1.26,
+    "min_create_ms": 43.92,
+    "min_open_ms": 1.5,
+    "items": [
+      111
+    ]
+  }
+}

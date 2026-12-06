@@ -163,11 +163,13 @@ invocations × 5 runs per arm:
 | C | spike | none | 60.75 | 2.06 | 1.32 | 116 |
 | D | base | none | 57.96 | 1.97 | 1.26 | 111 |
 
-Paired medians, three independent 9-invocation batches:
+Paired medians, three independent 9-invocation batches (all retained:
+`batch1.log`, `batch2.log`, `batch3.log`; batch 1 predates the stub's row-title
+map, batch 2 predates the `pageBuilt` latch, batch 3 is the measured artifact):
 
 | pair | open delta | reopen delta | create delta |
 |---|---|---|---|
-| B − A (page target) | **+5.11 (9/9)**; earlier batches **+5.67 (9/9)**, **+5.91 (9/9)** | +0.07 (3/9) | +0.30 (4/9); earlier +4.97 (3/9), −2.58 (6/9) |
+| B − A (page target) | **+5.11 (9/9)** [batch 3]; **+5.67 (9/9)** [batch 2], **+5.91 (9/9)** [batch 1] | +0.07 (3/9) | +0.30 (4/9); earlier +4.97 (3/9), −2.58 (6/9) |
 | C − D (no target) | +0.10 (3/9) | +0.15 (4/9) | −1.15 (5/9) |
 
 Readings:
@@ -236,7 +238,7 @@ system process for any real change.
 Four tests fail on the spike, all on `SettingsPanel.qml` digests and only on
 digests. Pins were **not** refreshed in the spike, per the task's rule.
 
-| Test | Expected | Recorded |
+| Test | Pin (expected) | Computed on the spike |
 |---|---|---|
 | `test_classic_status_a11y::test_visual_inputs_are_byte_frozen` | `4d9b70c0…` | `376898612f98…` |
 | `test_c100_pin_roster::test_recorded_rendered_halves_recompute_from_the_files` | `4ca07a75…` | `341dfdfb1413…` |
@@ -294,3 +296,6 @@ Artifacts (`sha256sum`):
 | `probe_main.cpp` | `ddc0be092301cdb3b0ce4b304999a43210e56e49532cc734114e208b1ddd4253` |
 | `probe_CMakeLists.txt` | `ba06598218ece217d175f7d7620db945e7578d27fbf4f61b4619913462421554` |
 | `run_paired.py` | `16a342c5ee0ee7232e7151bcc57a47e65e10aed7e1eb2484811463d823756e9c` |
+| `batch1.log` | `217e10e56a3e661d5a94ce52dadc7eefa7ce1a9b3a5d26c045307b6acbb968e5` |
+| `batch2.log` | `78951c837f83f76c439a7fcd7531b712ffd28ae7121374c859ebcb9e842e4e39` |
+| `batch3.log` | `d268da7c7276bc2aed22398b9bc608fb98262aa40ae1b4563d2e00365bd9bced` |

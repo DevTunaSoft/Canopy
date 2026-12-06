@@ -52,6 +52,16 @@ MERGED_SHA256 = {
     # resolver-target route with ADR-0007's retired signal removed; no
     # geometry, colour, font, elision, display-response or approved-art bytes
     # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Mail and Photos dock refusals:
+    # the launcher allowlist names the Thunderbird snap id and Gwenview, and
+    # every app bridge answers through one refusal sentence composed from the
+    # launcher's own Refusal enum. No display-response, geometry, QML or
+    # approved-art bytes changed.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # fold #1110 + #1145 onto integration/canopy-plasma6-20261127 at 3c6317e5:
+    # main.cpp carries the settings-target producer, the dock intent rewrite
+    # and trunk's probe child; neither side's digest describes the merged
+    # bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -141,7 +151,6 @@ MERGED_SHA256 = {
         # Settings target producer: main.cpp gains the resolver table, its
         # QVariantMap adapter and the canopySettingsTarget context property,
         # registered before engine.load() and before the panel is created. No
-        # display-response, geometry, QML art or approved-dock byte changed.
         # Old pin: 18637489a81d1623525389849913439e382b03b035e8a4ac5c02f2423c3d8753
         # Merged with the settings-target chain (#1063/#1098/#1110): main.cpp
         # now also carries the settings-target producer (the DOMAIN_TARGETS
@@ -154,12 +163,14 @@ MERGED_SHA256 = {
         # both halves; the pin is the sha256 of the merged file.
         # Old pin (settings branch): 3be44b4aa0a308e9c9c7562b7a69de75e028bc224dc896da5e00714f86ea6c9f
         # Old pin (trunk): 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11
-        "ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490",
         # Trunk added #1104's one bounded `canopy-status probe` child after
         # this branch's base, so the merged main.cpp is neither side's
         # bytes: the probe child, the settings-target producer and the
         # #1038 refusal split all coexist. No display-response, geometry,
         # QML art or approved-dock byte changed by any half.
+        # Old pin (HEAD): ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490
+        # Old pin (3c6317e5): 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
+        "eced0f4aeb9331b2a7a9144a995c81f9b15cd21e9592edaa31b746206993af6d",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

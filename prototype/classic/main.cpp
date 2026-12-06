@@ -82,6 +82,11 @@ static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
                                  const QString &name,
                                  const QString &intent);
+// The one sentence a tile shows when the launcher could not start it. Defined
+// below with the other refusal composers; declared here because every app
+// bridge answers through it.
+static QString launchRefusalSentence(const SystemAppLauncher &launcher,
+                                     const QString &name);
 
 // ---- Dock activation log -------------------------------------------------
 // Exactly one line per tile activation, in the vocabulary the dock contract
@@ -813,9 +818,11 @@ public slots:
             // to the decision rather than folding them into one line.
             qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
             // A missing program is a fact about this machine, not a policy
-            // opinion. It is not the gate's business to have an opinion about
-            // it, and the person can act on the fact: install a browser.
-            if (!m_launcher.canLaunch(name)) {
+            // opinion and not a gate decision. The launcher's own answer says
+            // which fact it is, so only "no allowlisted entry at all" can be
+            // reported as absence.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::NotInstalled) {
                 qWarning() << "CANOPY_BROWSER_DOCK_UNAVAILABLE:"
                            << "no allowlisted browser program is installed";
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
@@ -823,8 +830,7 @@ public slots:
                     qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
                     return;
                 }
-                m_disclosure->show(QStringLiteral(
-                    "Browser is not installed on this system"));
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
                 return;
             }
             // A browser exists, so the grant or the launcher state is the
@@ -855,11 +861,10 @@ public slots:
             qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        // The same two facts again at the point of use: an entry that failed to
-        // start is not the same answer as a machine with no browser at all.
-        m_disclosure->show(m_launcher.canLaunch(name)
-                ? QStringLiteral("Browser could not be launched")
-                : QStringLiteral("Browser is not installed on this system"));
+        // The same facts again at the point of use: an entry that failed to
+        // start is not the same answer as a machine with no browser at all,
+        // and a launcher that never tried is a third answer.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
     }
 
 private:
@@ -898,6 +903,22 @@ public slots:
             if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
+            // No allowlisted mail entry exists at all: that is a machine
+            // fact the person can act on, and it is answered as one instead of
+            // as a policy refusal. Any other refusal keeps the gate's own
+            // sentence, because the program is on the machine.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::NotInstalled) {
+                qWarning() << "CANOPY_MAIL_DOCK_UNAVAILABLE:"
+                           << "no allowlisted mail program is installed";
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+                return;
+            }
             // A running tile the gate refused never launched anywhere: the
             // missing ("Canopy", tile) grant is the cause, not a disabled
             // launcher, and no raise was attempted.
@@ -928,10 +949,9 @@ public slots:
             return;
         }
         // The launcher's own capability probe decides the reason; it is never
-        // guessed from an exit code.
-        m_disclosure->show(m_launcher.canLaunch(name)
-                               ? QStringLiteral("Mail could not be launched")
-                               : QStringLiteral("Mail is not installed on this system"));
+        // guessed from an exit code, and it never says "not installed" for a
+        // program whose entry exists but did not start.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
     }
 
 private:
@@ -1829,11 +1849,9 @@ public slots:
         }
         // Measured on the guest: Photos only produced log lines, so the click
         // looked like nothing happened. The same card Terminal uses names the
-        // tile on screen, and it distinguishes "not installed" from "failed"
-        // with the launcher's own capability probe - never a guessed reason.
-        m_disclosure->show(m_launcher.canLaunch(name)
-                ? name + QStringLiteral(" could not be launched")
-                : name + QStringLiteral(" is not installed on this system"));
+        // tile on screen, and the launcher's own answer distinguishes "not
+        // installed" from "failed" from "launching is off" - never a guess.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
     }
 
 private:
@@ -2957,6 +2975,30 @@ static QString activationRefusal(const WindowActivationState &state,
         return name + QStringLiteral(" is running; focus is unavailable");
     if (intent == QStringLiteral("IGNORE"))
         return name + QStringLiteral(" activation ignored: launcher disabled");
+    return name + QStringLiteral(" could not be launched");
+}
+
+// One refusal, one sentence. A tile that cannot start says the condition that
+// stopped it; "not installed" is a fact about the machine and may only be said
+// when the launcher's own allowlist found no entry at all. Before this, a
+// launcher that was merely not opted in - or had no snap id for an installed
+// program - answered "is not installed", which was false in both cases.
+static QString launchRefusalSentence(const SystemAppLauncher &launcher,
+                                     const QString &name)
+{
+    switch (launcher.refusalFor(name)) {
+    case SystemAppLauncher::Refusal::NotInstalled:
+        return name + QStringLiteral(" is not installed on this system");
+    case SystemAppLauncher::Refusal::Disabled:
+        return name + QStringLiteral(
+            " cannot be launched: system app launching is off in this session");
+    case SystemAppLauncher::Refusal::Unsupported:
+        return name + QStringLiteral(
+            " cannot be launched: this build has no desktop entry support");
+    case SystemAppLauncher::Refusal::None:
+        break;
+    }
+    // A candidate exists and starting it is what failed.
     return name + QStringLiteral(" could not be launched");
 }
 

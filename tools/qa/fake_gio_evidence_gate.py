@@ -24,11 +24,16 @@ class FakeGioEvidenceError(ValueError):
 
 
 SOURCE_SHA256 = {
+    # Merged bytes at the #1110+#1145 fold: #1145 added the Thunderbird snap id
+    # and Gwenview to the launcher allowlist in SystemAppLauncher.cpp, while
+    # trunk added the one refusal sentence composed from the launcher's own
+    # Refusal enum. Neither side's digest describes the merged file, so both
+    # were recomputed from `git show :<path> | sha256sum`.
     "SystemAppLauncher.cpp": (
-        "1bd68c723f2bfdff7514e94f59b696d178b0e06d1da3f822649689b3f0abf790"
+        "b7d1890dad82bdb3c98532c688e67e9e0fb74d92d74295f182327e342d94628f"
     ),
     "SystemAppLauncher.h": (
-        "4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75"
+        "a2498626f286bcd5c08b334e887d4eaca7cdfe90c62cedec8dc793f653a150d0"
     ),
 }
 

@@ -126,6 +126,87 @@ FocusScope {
         return module
     }
 
+    // ---- The page surface ------------------------------------------------
+    // A page target is shown as a page, not described by a button. The keys
+    // array above is an index of preference domains, not a page: every row
+    // carries one title, one badge and one sentence and none of them has
+    // per-target content. The smallest surface that can hold one target page
+    // is the Loader below, occupying the index's own rectangle while
+    // pageShown is true. It is driven by the target (module, title) and by the
+    // one read-only host-status source the shell already publishes.
+    //
+    // Nothing here writes a setting and nothing here is a second panel: the
+    // component is declared in this document and created by a Loader, so the
+    // lazy factory in main.cpp still builds exactly one panel.
+    property bool pageShown: false
+    // Built once, then kept: back and close only hide the page, so a reopen
+    // of this panel does not rebuild it. The latch is what makes the first
+    // open the only open that pays for the surface.
+    property bool pageBuilt: false
+    readonly property bool pageTargetExists: settingsTargetState() === "page"
+
+    // The page a module names, in the vocabulary the status probe publishes.
+    // An unmapped module has no data source and must not borrow another
+    // domain's facts; its page shows the note below instead.
+    function pageDomain(module) {
+        switch (module) {
+        case "kcm_networkmanagement": return "network"
+        default: return ""
+        }
+    }
+
+    function pageModule() {
+        return pageTargetExists ? settingsTarget.argv[1] : ""
+    }
+
+    // The facts one page can show today. Only an observed reading is quoted,
+    // both fields are bounded, and an absent reading yields no row at all
+    // rather than an invented one.
+    function pageFacts() {
+        if (!pageTargetExists)
+            return []
+        var domain = pageDomain(pageModule())
+        if (domain === "")
+            return []
+        var adapter = hostStatusAdapter()
+        if (adapter === null)
+            return []
+        var view = null
+        try {
+            view = adapter.view(domain)
+        } catch (error) {
+            return []
+        }
+        if (!view || view.domain !== domain || view.observed !== true)
+            return []
+        var facts = []
+        if (typeof view.status_label === "string"
+                && view.status_label.length > 0
+                && view.status_label.length <= 64)
+            facts.push({ label: "Status", value: view.status_label })
+        if (typeof view.source === "string" && view.source.length > 0
+                && view.source.length <= 64)
+            facts.push({ label: "Read from", value: view.source })
+        return facts
+    }
+
+    // What this page honestly is: a read-only summary. The page's own settings
+    // live in the system Settings app, which remains this shell's one
+    // executor for them.
+    function pageNote() {
+        if (pageFacts().length === 0)
+            return "This build has no read-only reading for this page."
+        return "Read-only summary. Changes are made in System Settings."
+    }
+
+    function showPage() {
+        pageShown = pageTargetExists
+    }
+
+    function hidePage() {
+        pageShown = false
+    }
+
     function bridgeReady() {
         if (typeof canopySystemLaunchEnabled === "undefined"
                 || canopySystemLaunchEnabled !== true)
@@ -486,6 +567,10 @@ FocusScope {
             return
         selectionMessage = ""
         refreshStore()
+        // The target is the panel's subject: a published page opens as the
+        // page, not as an index plus a button. A panel with no page target
+        // never activates the Loader, so it pays nothing for this surface.
+        pageShown = pageTargetExists
         settingsPanel.claimOverlayFocus()
     }
     function closePanel() {
@@ -959,11 +1044,15 @@ FocusScope {
             anchors.top: parent.top
             anchors.topMargin: 14
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Settings"
+            // The page speaks its own name at the top of the card, so the
+            // surface is identifiable as the target and not as a generic
+            // settings sheet.
+            text: settingsPanel.pageShown ? settingsPanel.settingsPageLabel()
+                                          : "Settings"
             color: "#2b3e52"
             font.pixelSize: 19
             font.weight: Font.DemiBold
-            Accessible.name: "Settings"
+            Accessible.name: text
         }
         Label {
             id: subheading
@@ -971,7 +1060,9 @@ FocusScope {
             anchors.topMargin: 3
             anchors.horizontalCenter: parent.horizontalCenter
             width: panel.width - 36
-            text: "Preferences are saved locally; unavailable settings stay disabled"
+            text: settingsPanel.pageShown
+                  ? "Read-only page from the system Settings target"
+                  : "Preferences are saved locally; unavailable settings stay disabled"
             color: "#69798b"
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -980,6 +1071,10 @@ FocusScope {
 
         Flickable {
             id: rowsViewport
+            // The index and the page share one rectangle: only one of them is
+            // on screen, so a hidden page costs no focus stops and a shown
+            // page does not shrink the rows.
+            visible: !settingsPanel.pageShown
             anchors.top: subheading.bottom
             anchors.topMargin: 10
             anchors.left: panel.left
@@ -997,6 +1092,47 @@ FocusScope {
                 id: rowsColumn
                 width: rowsViewport.width
                 spacing: 4
+
+                // Return path: the index can go back to the page it was
+                // opened on. Invisible (and therefore skipped by this Column)
+                // when the host published no page, so a target-less panel
+                // keeps its exact row layout.
+                Button {
+                    id: pageChip
+                    objectName: "canopySettingsPageChip"
+                    visible: settingsPanel.pageTargetExists
+                    width: rowsColumn.width
+                    height: 26
+                    text: "Show " + settingsPanel.settingsPageLabel() + " page"
+                    hoverEnabled: true
+                    activeFocusOnTab: true
+                    Accessible.name: text
+                    Accessible.description: settingsPanel.pageNote()
+                    onClicked: settingsPanel.showPage()
+                    Keys.onTabPressed: function(event) {
+                        settingsPanel.focusCycleNext()
+                        event.accepted = true
+                    }
+                    Keys.onBacktabPressed: function(event) {
+                        settingsPanel.focusCyclePrevious()
+                        event.accepted = true
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: pageChip.hovered || pageChip.activeFocus
+                               ? "#d7e7f7" : "#eef2f8"
+                        border.width: pageChip.activeFocus ? 2 : 1
+                        border.color: pageChip.activeFocus
+                                      ? focusTheme.accent : "#b7d0dce8"
+                    }
+                    contentItem: Label {
+                        text: pageChip.text
+                        color: "#273345"
+                        font.pixelSize: 10
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
 
                 Repeater {
                     model: settingsPanel.keys
@@ -1179,6 +1315,192 @@ FocusScope {
             }
         }
 
+        // One target page, in the index's rectangle. A Loader (not a second
+        // document and not a second panel): the component lives in this file,
+        // is active only while this panel is open and the host published a
+        // page, and is hidden — not destroyed — when the user steps back to
+        // the index, so returning costs no second build.
+        Loader {
+            id: pageSurface
+            objectName: "canopySettingsPageSurface"
+            active: settingsPanel.pageTargetExists
+                    && (settingsPanel.opened || settingsPanel.pageBuilt)
+            visible: active && settingsPanel.pageShown
+            onLoaded: settingsPanel.pageBuilt = true
+            anchors.top: subheading.bottom
+            anchors.topMargin: 10
+            anchors.left: panel.left
+            anchors.right: panel.right
+            anchors.bottom: message.top
+            anchors.bottomMargin: 6
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            sourceComponent: pageComponent
+        }
+
+        Component {
+            id: pageComponent
+            ColumnLayout {
+                id: pageColumn
+                width: pageSurface.width
+                height: pageSurface.height
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Button {
+                        id: backButton
+                        objectName: "canopySettingsPageBack"
+                        Layout.preferredHeight: 24
+                        text: "‹ Settings"
+                        hoverEnabled: true
+                        activeFocusOnTab: true
+                        Accessible.name: text
+                        Accessible.description: "Returns to the settings index"
+                        onClicked: settingsPanel.hidePage()
+                        Keys.onTabPressed: function(event) {
+                            settingsPanel.focusCycleNext()
+                            event.accepted = true
+                        }
+                        Keys.onBacktabPressed: function(event) {
+                            settingsPanel.focusCyclePrevious()
+                            event.accepted = true
+                        }
+                        background: Rectangle {
+                            radius: 8
+                            color: backButton.hovered || backButton.activeFocus
+                                   ? "#d7e7f7" : "#eef2f8"
+                            border.width: backButton.activeFocus ? 2 : 1
+                            border.color: backButton.activeFocus
+                                          ? focusTheme.accent : "#b7d0dce8"
+                        }
+                        contentItem: Label {
+                            text: backButton.text
+                            color: "#273345"
+                            font.pixelSize: 10
+                            verticalAlignment: Text.AlignVCenter
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Label {
+                            objectName: "canopySettingsPageTitle"
+                            Layout.fillWidth: true
+                            text: settingsPanel.settingsPageLabel()
+                            color: "#273345"
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            Accessible.name: text + " page"
+                        }
+                        Label {
+                            objectName: "canopySettingsPageModule"
+                            Layout.fillWidth: true
+                            text: settingsPanel.pageModule()
+                            color: "#69798b"
+                            font.pixelSize: 10
+                            elide: Text.ElideRight
+                            Accessible.name: text
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: "#d5e1ec"
+                }
+
+                // One row per fact this build can honestly quote. A page with
+                // no reading draws no rows and says so in the note below.
+                Repeater {
+                    model: settingsPanel.pageFacts()
+                    delegate: RowLayout {
+                        id: factRow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Accessible.name: factRow.modelData.label + ", "
+                                         + factRow.modelData.value
+                        Label {
+                            Layout.preferredWidth: 90
+                            text: factRow.modelData.label
+                            color: "#69798b"
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            objectName: "canopySettingsPageFact"
+                            Layout.fillWidth: true
+                            text: factRow.modelData.value
+                            color: "#273345"
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+
+                Label {
+                    objectName: "canopySettingsPageNote"
+                    Layout.fillWidth: true
+                    text: settingsPanel.pageNote()
+                    color: "#69798b"
+                    font.pixelSize: 10
+                    wrapMode: Text.WordWrap
+                    Accessible.name: text
+                }
+
+                Item { Layout.fillHeight: true }
+
+                Button {
+                    id: pageAction
+                    objectName: "canopySettingsPageAction"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 26
+                    text: "Open " + settingsPanel.settingsPageLabel()
+                          + " in System Settings"
+                    enabled: settingsPanel.bridgeReady()
+                    hoverEnabled: true
+                    activeFocusOnTab: true
+                    Accessible.name: text
+                    Accessible.description: enabled
+                            ? "Starts the system Settings app on this page"
+                            : "Unavailable — " + settingsPanel.settingsUnavailableLine()
+                    onClicked: settingsPanel.openSystemSettings()
+                    Keys.onTabPressed: function(event) {
+                        settingsPanel.focusCycleNext()
+                        event.accepted = true
+                    }
+                    Keys.onBacktabPressed: function(event) {
+                        settingsPanel.focusCyclePrevious()
+                        event.accepted = true
+                    }
+                    background: Rectangle {
+                        radius: 8
+                        color: pageAction.enabled
+                               && (pageAction.hovered || pageAction.activeFocus)
+                               ? "#d7e7f7" : "#eef2f8"
+                        border.width: pageAction.activeFocus ? 2 : 1
+                        border.color: pageAction.activeFocus
+                                      ? focusTheme.accent : "#b7d0dce8"
+                    }
+                    contentItem: Label {
+                        text: pageAction.text
+                        color: pageAction.enabled ? "#273345" : "#69798b"
+                        font.pixelSize: 11
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+        }
+
         Label {
             id: message
             objectName: "canopySettingsMessage"
@@ -1213,6 +1535,10 @@ FocusScope {
         Button {
             id: systemButton
             objectName: "canopySettingsOpenSystem"
+            // The page carries its own, target-named action; two buttons that
+            // start the same process on the same page would be a second route
+            // to one fact.
+            visible: !settingsPanel.pageShown
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 12

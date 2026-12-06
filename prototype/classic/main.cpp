@@ -16,6 +16,7 @@
 #include "cli_argument_validation.h"
 #include "NativeHostEventSource.h"
 #include "SingleInstanceGuard.h"
+#include "DockRefusalText.h"
 
 #include <iostream>
 #include <string>
@@ -82,6 +83,7 @@
 #endif
 
 static QString activationRefusal(const WindowActivationState &state,
+                                 const SystemAppLauncher &launcher,
                                  const QString &name,
                                  const QString &intent);
 // The one sentence a tile shows when the launcher could not start it. Defined
@@ -594,6 +596,7 @@ private:
 // claim the window is now active: nothing in this tree reads
 // _NET_ACTIVE_WINDOW back (see ForeignWindowRaiser above).
 static bool reportDockFocus(WindowActivationState &state,
+                            const SystemAppLauncher &launcher,
                             ForeignWindowRaiser *raiser,
                             DockDisclosure *disclosure,
                             const QString &name, const QString &intent)
@@ -609,7 +612,7 @@ static bool reportDockFocus(WindowActivationState &state,
             "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
             .arg(name, QStringLiteral("unsupported-backend"));
         if (disclosure)
-            disclosure->show(activationRefusal(state, name, intent));
+            disclosure->show(activationRefusal(state, launcher, name, intent));
         return true;
     }
 
@@ -622,7 +625,7 @@ static bool reportDockFocus(WindowActivationState &state,
             "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
             .arg(name, QStringLiteral("no-live-window"));
         if (disclosure)
-            disclosure->show(activationRefusal(state, name, intent));
+            disclosure->show(activationRefusal(state, launcher, name, intent));
         return true;
     }
 
@@ -632,7 +635,7 @@ static bool reportDockFocus(WindowActivationState &state,
             "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
             .arg(name, QStringLiteral("request-refused"));
         if (disclosure)
-            disclosure->show(activationRefusal(state, name, intent));
+            disclosure->show(activationRefusal(state, launcher, name, intent));
         return true;
     }
 
@@ -650,6 +653,7 @@ static bool reportDockFocus(WindowActivationState &state,
 // named on the same card and one activation line is written. Used by the tiles
 // whose adapter has no other refusal branch of its own.
 static void reportRunningDockRefusal(WindowActivationState &state,
+                                     const SystemAppLauncher &launcher,
                                      DockDisclosure *disclosure,
                                      const QString &name, const QString &intent)
 {
@@ -659,7 +663,7 @@ static void reportRunningDockRefusal(WindowActivationState &state,
             : QStringLiteral("no_grant");
     logDockActivated(name, QStringLiteral("refused:") + reason);
     if (disclosure)
-        disclosure->show(activationRefusal(state, name, intent));
+        disclosure->show(activationRefusal(state, launcher, name, intent));
 }
 
 // Host-side adapter for the single frozen Files dock interaction. It owns
@@ -731,7 +735,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
             // A running tile the gate refused never launched anywhere: the
@@ -744,7 +748,7 @@ public slots:
                                            + intent.toLower());
             }
             if (m_disclosure)
-                m_disclosure->show(activationRefusal(m_state, name, intent));
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -763,7 +767,11 @@ public slots:
             qWarning() << "CANOPY_FILES_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        m_disclosure->show(QStringLiteral("Files could not be launched"));
+        // Files is not special: a refused launch answers with the same
+        // launcher-derived sentence every other tile uses. The old constant
+        // said "could not be launched" even when nothing was ever handed to
+        // GIO (launcher off) or no entry existed at all - the Mail-class lie.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
     }
 
 private:
@@ -812,7 +820,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             // The gate did refuse, so its own token stays in the audit trail.
             // What it refused is still to be established: name the cause next
@@ -843,7 +851,7 @@ public slots:
                                            + intent.toLower());
             }
             if (m_disclosure)
-                m_disclosure->show(activationRefusal(m_state, name, intent));
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -901,7 +909,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
             // No allowlisted mail entry exists at all: that is a machine
@@ -930,7 +938,7 @@ public slots:
                                            + intent.toLower());
             }
             if (m_disclosure)
-                m_disclosure->show(activationRefusal(m_state, name, intent));
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -1785,8 +1793,8 @@ public slots:
         if (m_state.isRunning(name)) {
             const QString intent = m_state.resolveActivation(
                 name, QStringLiteral("Canopy"));
-            if (!reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
-                reportRunningDockRefusal(m_state, m_disclosure, name, intent);
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
         // 1. A desktop entry that can start is preferred: it carries the
@@ -1859,8 +1867,8 @@ public slots:
         if (m_state.isRunning(name)) {
             const QString intent = m_state.resolveActivation(
                 name, QStringLiteral("Canopy"));
-            if (!reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
-                reportRunningDockRefusal(m_state, m_disclosure, name, intent);
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
         // Only the host-owned launcher may actuate. It accepts fixed desktop
@@ -1939,6 +1947,13 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
         QStringLiteral("Terminal"), QStringLiteral("Settings")
     };
     for (const QString &name : approved) {
+        // This list is "launchable in this session", not "present on the
+        // machine": `canLaunch()` is false when launching is off or when the
+        // build cannot see the desktop database. It is an internal snapshot
+        // field, so the user-facing sentences never read it - each refusal is
+        // derived from the launcher's own Refusal instead (see
+        // activationRefusal), because a sentence that says "not installed" for
+        // a disabled launcher is exactly the Mail-class lie.
         if (launcher.canLaunch(name))
             installed.append(name);
     }
@@ -2997,17 +3012,19 @@ static bool loadActivationSnapshotFile(WindowActivationState &state,
     return applyActivationJson(state, file.readAll());
 }
 
+// One refusal, one sentence. The composition lives in DockRefusalText, a pure
+// function of facts the shell already holds, so the compiled shell and the
+// offline truth-table test (tests/DockRefusalTextTest.cpp) exercise the very
+// same arms. See that header for why a sentence may not be chosen from an
+// intent name or a boolean.
 static QString activationRefusal(const WindowActivationState &state,
+                                 const SystemAppLauncher &launcher,
                                  const QString &name,
                                  const QString &intent)
 {
-    if (state.status() != QStringLiteral("READY"))
-        return name + QStringLiteral(" window activation state unavailable");
-    if (intent == QStringLiteral("FOCUS"))
-        return name + QStringLiteral(" is running; focus is unavailable");
-    if (intent == QStringLiteral("IGNORE"))
-        return name + QStringLiteral(" activation ignored: launcher disabled");
-    return name + QStringLiteral(" could not be launched");
+    return DockRefusalText::activationRefusal(
+        name, launcher.refusalFor(name), state.isRunning(name),
+        state.status() == QStringLiteral("READY"), intent);
 }
 
 // One refusal, one sentence. A tile that cannot start says the condition that
@@ -3015,23 +3032,11 @@ static QString activationRefusal(const WindowActivationState &state,
 // when the launcher's own allowlist found no entry at all. Before this, a
 // launcher that was merely not opted in - or had no snap id for an installed
 // program - answered "is not installed", which was false in both cases.
+// The arms live in DockRefusalText so the offline test proves the same strings.
 static QString launchRefusalSentence(const SystemAppLauncher &launcher,
                                      const QString &name)
 {
-    switch (launcher.refusalFor(name)) {
-    case SystemAppLauncher::Refusal::NotInstalled:
-        return name + QStringLiteral(" is not installed on this system");
-    case SystemAppLauncher::Refusal::Disabled:
-        return name + QStringLiteral(
-            " cannot be launched: system app launching is off in this session");
-    case SystemAppLauncher::Refusal::Unsupported:
-        return name + QStringLiteral(
-            " cannot be launched: this build has no desktop entry support");
-    case SystemAppLauncher::Refusal::None:
-        break;
-    }
-    // A candidate exists and starting it is what failed.
-    return name + QStringLiteral(" could not be launched");
+    return DockRefusalText::launchRefusal(name, launcher.refusalFor(name));
 }
 
 // The remaining approved dock tiles use the same fail-closed intent gate.
@@ -3060,13 +3065,14 @@ public slots:
                 finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             } else {
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
+                // The intent was LAUNCH and the launcher itself said no: its
+                // own answer names the cause, never a generic "rejected".
                 if (m_disclosure)
-                    m_disclosure->show(activationRefusal(
-                        m_state, name, QStringLiteral("REJECT")));
+                    m_disclosure->show(launchRefusalSentence(m_launcher, name));
             }
             return;
         }
-        if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+        if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
             return;
         qWarning() << "CANOPY_INTENT_DOCK_REFUSED" << name << intent;
         // A running tile the gate refused never launched anywhere: the missing
@@ -3079,7 +3085,7 @@ public slots:
                                        + intent.toLower());
         }
         if (m_disclosure)
-            m_disclosure->show(activationRefusal(m_state, name, intent));
+            m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
     }
 
 private:

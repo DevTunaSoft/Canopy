@@ -27,6 +27,20 @@ from tests.test_c100_subprocess_bounds import run_required
 GIT_ID = ["-c", "user.name=reclaim", "-c", "user.email=reclaim@example.invalid"]
 
 
+def path_key(path: str | Path) -> str:
+    """The one spelling of a path this module compares on.
+
+    ``git worktree list --porcelain`` prints ``C:/Users/...`` on Windows while
+    ``str(Path(...))`` prints ``C:\\Users\\...``, and ``Decision.path`` keeps
+    whichever spelling the registry gave it.  Both sides are folded here --
+    ``os.path.normcase`` for case, forward slashes for the separator -- so a
+    decision keyed by one spelling is found by the other.  This is written
+    out rather than borrowed from ``worktree_reclaim.norm`` so the suite tests
+    the tool's paths instead of agreeing with them by construction.
+    """
+    return os.path.normcase(os.path.abspath(str(path))).replace("\\", "/")
+
+
 class Fixture:
     """A repository with one of every worktree shape the tool must judge."""
 
@@ -113,6 +127,12 @@ class Fixture:
         path.write_bytes(text.encode("utf-8"))
         return path
 
+    def registered(self) -> set[str]:
+        """The registry as ``git worktree list`` reports it, one key per path."""
+        return {path_key(line[len("worktree "):])
+                for line in self.git("worktree", "list", "--porcelain").splitlines()
+                if line.startswith("worktree ")}
+
     def plan(self, *extra: str) -> dict[str, wr.Decision]:
         out = self.base / "plan.json"
         if out.exists():
@@ -122,7 +142,7 @@ class Fixture:
         with mock.patch.object(wr, "probe_path_activity", return_value={}):
             wr.main(argv)
         payload = json.loads(out.read_text(encoding="utf-8"))
-        return {d["path"]: wr.Decision(**d) for d in payload["decisions"]}
+        return {path_key(d["path"]): wr.Decision(**d) for d in payload["decisions"]}
 
 
 class BuildOutputTest(unittest.TestCase):
@@ -181,62 +201,62 @@ class PlanTest(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def test_primary_worktree_is_never_touched(self) -> None:
-        d = self.decisions[str(self.fx.repo)]
+        d = self.decisions[path_key(self.fx.repo)]
         self.assertEqual((d.action, d.rule), (wr.KEEP, "primary"))
 
     def test_locked_is_kept_even_though_clean_and_merged(self) -> None:
-        d = self.decisions[str(self.fx.locked)]
+        d = self.decisions[path_key(self.fx.locked)]
         self.assertEqual((d.action, d.rule), (wr.KEEP, "locked"))
 
     def test_clean_merged_detached_is_removable(self) -> None:
-        d = self.decisions[str(self.fx.detached)]
+        d = self.decisions[path_key(self.fx.detached)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
         self.assertFalse(d.force)
 
     def test_local_branch_is_skipped_by_default(self) -> None:
-        d = self.decisions[str(self.fx.branch)]
+        d = self.decisions[path_key(self.fx.branch)]
         self.assertEqual((d.action, d.rule), (wr.SKIP, "local-branch"))
 
     def test_local_branch_is_removable_only_with_the_flag(self) -> None:
         allowed = self.fx.plan("--local-branches")
-        d = allowed[str(self.fx.branch)]
+        d = allowed[path_key(self.fx.branch)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
 
     def test_unmerged_tip_is_kept(self) -> None:
-        d = self.decisions[str(self.fx.unmerged)]
+        d = self.decisions[path_key(self.fx.unmerged)]
         self.assertEqual((d.action, d.rule), (wr.KEEP, "unmerged"))
 
     def test_tracked_edit_is_kept(self) -> None:
-        d = self.decisions[str(self.fx.dirty)]
+        d = self.decisions[path_key(self.fx.dirty)]
         self.assertEqual((d.action, d.rule), (wr.KEEP, "dirty-tracked"))
 
     def test_untracked_source_is_kept(self) -> None:
-        d = self.decisions[str(self.fx.untracked)]
+        d = self.decisions[path_key(self.fx.untracked)]
         self.assertEqual((d.action, d.rule), (wr.KEEP, "dirty-untracked"))
         self.assertIn("src/new_module.py", d.detail)
 
     def test_build_only_dirt_is_removable_with_force(self) -> None:
-        d = self.decisions[str(self.fx.buildonly)]
+        d = self.decisions[path_key(self.fx.buildonly)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
         self.assertTrue(d.force)
         self.assertIn("build/", d.detail)
 
     def test_fresh_build_marker_is_kept(self) -> None:
-        d = self.decisions[str(self.fx.busy)]
+        d = self.decisions[path_key(self.fx.busy)]
         self.assertEqual((d.action, d.rule), (wr.KEEP, "active-build"))
 
     def test_crlf_only_difference_is_not_uncommitted_work(self) -> None:
-        d = self.decisions[str(self.fx.crlf)]
+        d = self.decisions[path_key(self.fx.crlf)]
         self.assertEqual((d.action, d.rule), (wr.REMOVE, "clean-merged"))
 
     def test_missing_directory_is_pruned_not_removed(self) -> None:
-        d = self.decisions[str(self.fx.missing)]
+        d = self.decisions[path_key(self.fx.missing)]
         self.assertEqual((d.action, d.rule), (wr.PRUNE, "missing-directory"))
 
     def test_nested_worktrees_are_both_kept(self) -> None:
         # Removing either side would delete a file the other registration owns.
-        outer = self.decisions[str(self.fx.outer)]
-        inner = self.decisions[str(self.fx.inner)]
+        outer = self.decisions[path_key(self.fx.outer)]
+        inner = self.decisions[path_key(self.fx.inner)]
         self.assertEqual((outer.action, outer.rule), (wr.KEEP, "nested-children"))
         self.assertEqual((inner.action, inner.rule), (wr.KEEP, "nested-in-parent"))
 
@@ -251,6 +271,27 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(len(decisions), len(self.decisions))
         for line in decisions:
             self.assertRegex(line, r"^(KEEP|SKIP|PRUNE|REMOVE)\s{2,}\S+  rule=\S+")
+
+    def test_summary_states_the_keeps_by_rule_and_what_is_reclaimable(self) -> None:
+        # A dry run that names only what it would delete is silent about what
+        # it would leave alone; the summary line must carry both.
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), \
+                mock.patch.object(wr, "probe_path_activity", return_value={}):
+            wr.main(["--repo", str(self.fx.repo), "--trunk", "integration"])
+        summary = next(ln for ln in buf.getvalue().splitlines()
+                       if ln.startswith("kept-dirty:"))
+        counts: dict[str, int] = {}
+        for d in self.decisions.values():
+            counts[d.rule] = counts.get(d.rule, 0) + 1
+        self.assertIn(f"kept-locked: {counts.get('locked', 0)}", summary)
+        self.assertIn(f"kept-local-branch: {counts.get('local-branch', 0)}",
+                      summary)
+        dirty = counts.get("dirty-tracked", 0) + counts.get("dirty-untracked", 0)
+        self.assertIn(f"kept-dirty: {dirty}", summary)
+        reclaimable = sum(1 for d in self.decisions.values()
+                          if d.action in (wr.REMOVE, wr.PRUNE))
+        self.assertIn(f"reclaimable: {reclaimable} ", summary)
 
     def test_dry_run_changes_nothing(self) -> None:
         before = self.fx.git("worktree", "list", "--porcelain")
@@ -300,7 +341,7 @@ class ApplyTest(unittest.TestCase):
     def test_build_only_worktree_is_removed_with_force(self) -> None:
         self.run_tool()
         self.assertFalse(self.fx.buildonly.exists())
-        self.assertNotIn(str(self.fx.buildonly), self.fx.git("worktree", "list"))
+        self.assertNotIn(path_key(self.fx.buildonly), self.fx.registered())
 
     def test_second_apply_is_a_no_op(self) -> None:
         self.run_tool()
@@ -312,17 +353,17 @@ class ApplyTest(unittest.TestCase):
         self.fx.write("src/app.txt", "uncommitted\n", root=self.fx.locked)
         self.run_tool("--local-branches")
         self.assertTrue(self.fx.locked.is_dir())
-        self.assertIn(str(self.fx.locked), self.fx.git("worktree", "list"))
+        self.assertIn(path_key(self.fx.locked), self.fx.registered())
 
     def test_local_branches_flag_removes_the_branch_worktree(self) -> None:
-        self.assertIn(str(self.fx.branch), self.fx.git("worktree", "list"))
+        self.assertIn(path_key(self.fx.branch), self.fx.registered())
         self.run_tool("--local-branches")
         self.assertFalse(self.fx.branch.exists())
         self.assertIn("merged-branch", self.fx.git("branch", "--format=%(refname:short)"))
 
     def test_guard_refuses_a_forced_removal_that_became_source_dirty(self) -> None:
         decisions = self.fx.plan()
-        target = decisions[str(self.fx.buildonly)]
+        target = decisions[path_key(self.fx.buildonly)]
         self.assertTrue(target.force)
         self.fx.write("src/late.py", "arrived after the plan\n", root=self.fx.buildonly)
         refusal = wr.guard(str(self.fx.repo), target)
@@ -330,23 +371,51 @@ class ApplyTest(unittest.TestCase):
 
     def test_guard_refuses_a_crlf_removal_that_became_a_real_edit(self) -> None:
         decisions = self.fx.plan()
-        target = decisions[str(self.fx.crlf)]
+        target = decisions[path_key(self.fx.crlf)]
         self.assertTrue(target.force)
         self.fx.write("src/app.txt", "one\ntwo, a real edit\n", root=self.fx.crlf)
         refusal = wr.guard(str(self.fx.repo), target)
         self.assertIn("tracked edits", refusal)
 
     def test_busy_process_naming_a_worktree_is_kept(self) -> None:
-        busy = {str(self.fx.detached): ["pid=4242 name=ninja.exe"]}
         trees = wr.list_worktrees(str(self.fx.repo))
+        # The probe maps the path the registry printed, which on Windows is
+        # `C:/...`; feed that spelling rather than `str(Path(...))`.
+        detached = next(t for t in trees
+                        if path_key(t.path) == path_key(self.fx.detached))
+        busy = {detached.path: ["pid=4242 name=ninja.exe"]}
         for t in trees:
             t.exists = os.path.isdir(t.path)
         merged = wr.merged_commits(str(self.fx.repo), "integration")
-        result = {d.path: d for d in wr.decide(trees, merged, trunk="integration",
-                                              local_branches=False,
-                                              busy_processes=busy)}
-        self.assertEqual(result[str(self.fx.detached)].rule, "busy-process")
-        self.assertEqual(result[str(self.fx.buildonly)].rule, "clean-merged")
+        result = {path_key(d.path): d for d in wr.decide(trees, merged,
+                                                        trunk="integration",
+                                                        local_branches=False,
+                                                        busy_processes=busy)}
+        self.assertEqual(result[path_key(self.fx.detached)].rule, "busy-process")
+        self.assertEqual(result[path_key(self.fx.buildonly)].rule, "clean-merged")
+
+
+class PathSpellingTest(unittest.TestCase):
+    """The registry and ``Path`` disagree on separators; the key must not."""
+
+    def test_the_porcelain_and_native_spellings_are_one_key(self) -> None:
+        # `git worktree list --porcelain` prints the first on Windows, the
+        # second is what `str(Path(...))` renders there.  Both must index the
+        # same decision, which is what a KeyError used to say they did not.
+        porcelain = "C:/Users/x/wt-outer"
+        native = "C:\\Users\\x\\wt-outer"
+        self.assertEqual(path_key(porcelain), path_key(native))
+        self.assertEqual(path_key(Path(porcelain)), path_key(porcelain))
+        decisions = {path_key(porcelain): "removable"}
+        self.assertEqual(decisions[path_key(native)], "removable")
+
+    def test_folding_does_not_merge_a_path_with_its_children_or_neighbours(self) -> None:
+        # The tool tests nesting with `startswith(norm(path) + "/")`; a fold
+        # that merged a sibling or a child would hide work from the rules.
+        self.assertNotEqual(path_key("C:/Users/x/wt-outer"),
+                            path_key("C:/Users/x/wt-outer/inner"))
+        self.assertNotEqual(path_key("C:/Users/x/wt-ou"),
+                            path_key("C:/Users/x/wt-outer"))
 
 
 if __name__ == "__main__":

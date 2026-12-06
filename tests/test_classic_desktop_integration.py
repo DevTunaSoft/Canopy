@@ -82,7 +82,10 @@ class ClassicDesktopIntegrationTests(unittest.TestCase):
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
         self.assertIn("canopySystemLaunchEnabled && canopySystemLauncher.launch(name)", overlay)
         self.assertIn("applicationSelected(name)", overlay)
-        self.assertIn('selectionMessage = name + " is not connected in this preview"', overlay)
+        # The no-bridge sentence is one arm of the derived line, not a constant
+        # printed after a failed canLaunch() lookup.
+        self.assertIn("return name + \" is not connected in this preview\"", overlay)
+        self.assertIn("selectionMessage = launchRefusalLine(name)", overlay)
 
     def test_frozen_visual_dock_unchanged(self):
         # read_text() uses universal newlines, so this holds on both LF CI and

@@ -249,8 +249,10 @@ class DockFocusActuationTests(unittest.TestCase):
         for bridge in FOCUS_BRIDGES:
             with self.subTest(bridge=bridge):
                 body = class_body(self.cpp, bridge)
+                # reportDockFocus now also carries the launcher, so the card can
+                # name the launcher's own answer instead of a boolean guess.
                 self.assertIn(
-                    "reportDockFocus(m_state, m_raiser, m_disclosure, name, intent)",
+                    "reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent)",
                     body)
         for tag in ("CANOPY_FILES_DOCK_INTENT_REFUSED",
                     "CANOPY_BROWSER_DOCK_INTENT_REFUSED",
@@ -290,17 +292,23 @@ class DockFocusActuationTests(unittest.TestCase):
     # -- disclosure --------------------------------------------------------
 
     def test_original_disclosure_sentence_is_retained(self):
+        # The sentence is still shown; it now lives in the one pure table the
+        # shell delegates to, so the compiled arms and the offline truth table
+        # cannot drift.
         refusal = function_body(
             self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
-        self.assertIn("is running; focus is unavailable", refusal)
+        self.assertIn("DockRefusalText::activationRefusal", refusal)
+        composer = (CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
+        self.assertIn("is running; focus is unavailable", composer)
 
     def test_unactuated_focus_still_discloses_on_the_one_card(self):
         for cause in ("unsupported-backend", "no-live-window", "request-refused"):
             with self.subTest(cause=cause):
                 self.assertIn('QStringLiteral("%s")' % cause, self.report)
         # Each failure branch shows the same pre-existing sentence and returns.
-        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
-                      self.report)
+        self.assertIn(
+            "disclosure->show(activationRefusal(state, launcher, name, intent))",
+            self.report)
         self.assertEqual(self.report.count("return true;"), 4)
 
     def test_a_sent_request_opens_no_card(self):

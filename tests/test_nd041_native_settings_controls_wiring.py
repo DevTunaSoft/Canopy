@@ -33,9 +33,19 @@ RENDERED_VISUAL_SHA256 = {
     # says "Read-only" instead of "Unavailable". Geometry, colours, fonts and
     # component order are unchanged.
     # Old pin: adde7e81b3ef5f5ed5a49836c840a4ea9e2bce3699aea20c886a1e3e0b55b6c7
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk dbae33e4 into the refusal-truth branch: digest recomputed from the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal sentences in the
+    # pinned QML panels and main.cpp now derive from the launcher's own
+    # Refusal answer; only user-visible failure text and its comments changed,
+    # no geometry, colour or layout.
     # Refreshed for the row-shape fix: see tests/test_classic_status_a11y.py;
     # the rendered half's one delta is the Appearance row's choices replaced by
     # its badge and the choice announcement naming its own row.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
+    # from the merged bytes
     "SettingsPanel.qml":
         # Merged with the post-#1114 trunk: the no-options badge now reads
         # rowBadgeFor(modelData) through rowBadgeText(), so a Row that carries a
@@ -46,9 +56,14 @@ RENDERED_VISUAL_SHA256 = {
         # 220c1ffd0d0da28b3a1720c02e19ebbfd898bb2cb75a2ef048843c0efc83cad8
         # Old pin (trunk, keyboard/focus-ring half):
         # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
-        "fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795",
+        # Old pin (HEAD): b82c5e666d03ab33a5a9992d0ee067a20879187d2b3fc34fbdf36deeb1519555
+        # Old pin (origin/integration/canopy-plasma6-20261127): fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795
+        "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010",
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "QuickControlsOverlay.qml":
-        "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
+        "19a48af870650d946f77ec4c557202019258d1500a7fe1535f8d6ec993f50993",
 }
 
 FORBIDDEN = (

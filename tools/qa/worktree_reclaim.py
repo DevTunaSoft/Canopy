@@ -29,6 +29,10 @@ Evidence order (first matching rule wins)
     clean-merged     clean, on a merged commit -> remove.
 
 ``--dry-run`` is the default; ``--apply`` is the only way to change anything.
+The closing summary counts the decisions by rule -- how many are reclaimable
+and how many are kept, by rule (dirty, locked, local-branch, busy, unmerged,
+nested, primary) -- so a dry run states what it would leave alone and why
+instead of only what it would delete.
 Removal never uses ``--force`` unless the only dirt was build output, and never
 uses ``--force --force`` (that would remove a locked tree).
 
@@ -88,6 +92,20 @@ BUILD_PROCESSES = {
     "cl.exe", "link.exe", "clang++.exe", "g++.exe", "gcc.exe",
     "qmake.exe", "qmake6.exe", "moc.exe", "rcc.exe", "uic.exe",
 }
+
+# KEEP rules, grouped the way the summary reports them.  Every rule that leaves
+# a tree in place appears here -- including `local-branch`, which is a SKIP
+# only because it needs `--local-branches`; the tree stays either way.
+KEPT_BY_RULE = (
+    ("dirty", ("dirty-tracked", "dirty-untracked")),
+    ("locked", ("locked",)),
+    ("local-branch", ("local-branch",)),
+    ("busy", ("active-build", "busy-process")),
+    ("unmerged", ("unmerged",)),
+    ("nested", ("nested-children", "nested-in-parent")),
+    ("primary", ("primary",)),
+    ("unreadable", ("status-unreadable",)),
+)
 
 
 def norm(path: str) -> str:
@@ -445,6 +463,14 @@ def summarise(decisions: list[Decision], total: int, dry: bool) -> None:
     print(f"worktrees: {total}  " + "  ".join(
         f"{k.lower()}: {actions.get(k, 0)}" for k in (REMOVE, PRUNE, SKIP, KEEP)))
     print("rules: " + "  ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+    # A keep is only useful with its reason: the grouped line answers "how many
+    # does this run leave alone, and on which rule" without reading every line.
+    kept = "  ".join(
+        f"kept-{label}: " + str(sum(counts.get(rule, 0) for rule in rules))
+        for label, rules in KEPT_BY_RULE)
+    reclaimable = actions.get(REMOVE, 0) + actions.get(PRUNE, 0)
+    print(f"{kept}  reclaimable: {reclaimable} "
+          f"(remove {actions.get(REMOVE, 0)}, prune {actions.get(PRUNE, 0)})")
     if dry:
         plan = actions.get(REMOVE, 0) + actions.get(PRUNE, 0)
         print(f"dry-run: {plan} action(s) planned, nothing was changed "

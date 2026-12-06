@@ -188,8 +188,23 @@ UNGATED_BRIDGES = {
 # initial property of the panel document, so no opener writes it and Ctrl+Alt+S
 # can no longer open a target-less panel. No geometry, colour, font, elision,
 # display-response or approved-art bytes changed.
-MAIN_CPP_SHA256 = "090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426"
-MAIN_CPP_GIT_BLOB = "eca6e972c2cd5e0b7d4acdfbf4bed7ad971192fe"
+# Re-pinned by hand for the trunk-dbae33e4 merge: main.cpp gains #1110's
+# published settings target registration and this branch removes ADR-0007's
+# retired emitter-less signals (settingsLaunchFailed/controlRequested), so the
+# merged bytes are neither side's. No pin kind covers these two constants: this
+# module's own byte check is the only thing that reads them, which is why the
+# value is written by hand with the merge as its proof.
+# Old sha256: d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
+# Old git blob: 46f9e2afd37f084cf5484ada390ab6c3861412cb
+# Merged bytes of the settings-target one-path branch over trunk 3755eb49
+# (this branch is the panel construction input; #1160 added the refusal text
+# and its card tests). No pin kind covers these two constants: this module's
+# own byte check is the only reader, so the value is written by hand with the
+# merge as its proof.
+# Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
+# Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
+MAIN_CPP_SHA256 = "e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2"
+MAIN_CPP_GIT_BLOB = "6c13ed3924fb6a0b489170b07a0f680d04b525d2"
 
 
 @dataclass(frozen=True)

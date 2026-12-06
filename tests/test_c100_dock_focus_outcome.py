@@ -643,11 +643,23 @@ class MergedSurfaceTests(unittest.TestCase):
 
     def test_refusals_go_through_the_card_and_the_shared_sentence(self):
         # The same DockDisclosure and the same activationRefusal() composer
-        # #1114 uses; no parallel surface and no invented sentence.
-        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
-                      self.focus)
+        # #1114 uses; no parallel surface and no invented sentence. The
+        # composer now receives the launcher's own answer, so a refusal cannot
+        # name a cause the launcher never reported.
+        self.assertIn(
+            "disclosure->show(activationRefusal(state, launcher, name, intent))",
+            self.focus)
+        # The static helper is the only place that consults the launcher, and
+        # it delegates the sentence table rather than composing its own arms.
+        helper = function_body(
+            self.cpp,
+            "static QString activationRefusal(const WindowActivationState &state,")
+        self.assertIn("launcher.refusalFor(name)", helper)
+        self.assertIn("DockRefusalText::activationRefusal", helper)
+        composer = (
+            CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
         refusal = function_body(
-            self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
+            composer, "QString activationRefusal(const QString &name,")
         self.assertIn("is running; focus is unavailable", refusal)
 
     def test_no_app_bridge_is_left_on_the_deleted_surface(self):

@@ -54,6 +54,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # write-only priority field deleted. No colour, geometry, font, elision,
     # asset or visible string changed
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1164: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # #1164: digest recomputed from the merged bytes of
     # #1162: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
@@ -65,6 +69,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # NotificationCenter gains a tab stop and focus ring for Dismiss all,
     # LauncherOverlay only a comment; no other rendered input changed
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1164: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # land #1164: digest recomputed from the merged bytes of
     # land #1162: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     "LauncherOverlay.qml":

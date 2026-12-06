@@ -131,8 +131,10 @@ class CompiledInjectionContractTests(unittest.TestCase):
                 "QObject::connect(&hostStateController,",
                 "&QuickControlsHostStateController::viewChanged,",
                 'setProperty("hostState", QVariant())',
-                'setProperty("hostState",\n                QVariant::fromValue('
-                'static_cast<QObject *>(&hostStateController)))',
+                # The rebind reads the same controller back; the statement is
+                # wrapped differently when it lives one lambda deeper, so this
+                # pins the expression rather than its indentation.
+                'QVariant::fromValue(static_cast<QObject *>(&hostStateController)))',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)

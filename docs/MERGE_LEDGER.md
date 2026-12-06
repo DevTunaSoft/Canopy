@@ -1,16 +1,16 @@
 # Merge ledger — `integration/canopy-plasma6-20261127`
 
-Measured 2026-12-06 (CST) at `6a1a957f`. Two waves of that day are recorded
+Measured 2026-12-06 (CST) at `5b81429b`. Two waves of that day are recorded
 below: the first at `2793fc7f` (24 merges since `862ca6e5`), the second at
-`6a1a957f` (13 more, since `2793fc7f`). The fact table and Trap 3 are read at
-`6a1a957f`; where a number moved, the entry says what it was and what it is.
+`5b81429b` (14 more, since `2793fc7f`). The fact table and Trap 3 are read at
+`5b81429b`; where a number moved, the entry says what it was and what it is.
 
 | Fact | Value | Command |
 |---|---|---|
-| Trunk | `6a1a957f71ea8d9100b15fa271c0e17091350cdd` — moved here by the second wave; was `2793fc7f74c12736d27d19b10f45dc8fafa55699` when the first wave's table was written | `git rev-parse origin/integration/canopy-plasma6-20261127` |
-| Merged on 2026-12-06 | 13 pull requests since `2793fc7f` (37 since `862ca6e5`) | `git log --first-parent --oneline 2793fc7f..origin/integration/canopy-plasma6-20261127 \| wc -l` |
+| Trunk | `5b81429be7b8a530f15018725b024dd28089be16` — moved here by the second wave, which took twelve merges and then two more while this file was being written; was `2793fc7f74c12736d27d19b10f45dc8fafa55699` when the first wave's table was written | `git rev-parse origin/integration/canopy-plasma6-20261127` |
+| Merged on 2026-12-06 | 14 pull requests since `2793fc7f` (38 since `862ca6e5`) | `git log --first-parent --oneline 2793fc7f..origin/integration/canopy-plasma6-20261127 \| wc -l` |
 | Merged on 2026-12-05 | 43 pull requests | `gh pr list --base integration/canopy-plasma6-20261127 --state merged --limit 400 --json number,mergedAt`, filtered to `2026-12-05T06:00Z`–`2026-12-06T06:00Z` |
-| Merged in total | 296 pull requests (259 recorded on 2026-12-05 + 24 in the first wave + the 13 below) | the same list, unfiltered; `--json number --jq 'length'` |
+| Merged in total | 297 pull requests (259 recorded on 2026-12-05 + 24 in the first wave + the 14 below) | the same list, unfiltered; `--json number --jq 'length'` |
 
 `git log --grep='Merge pull request'` is not the count: #1106 landed with the
 hand-written subject `merge: stack on #1106 (check_foundation runs the suite)`,
@@ -110,13 +110,13 @@ re-click, the 459 → 224 ms pair and the eager/lazy millisecond pairs are the
 pull requests' own measurements, marked as such above; #1167 counts them among
 the claims it did not re-run for the same reason.
 
-## Landed 2026-12-06, second wave — the 13 merges since `2793fc7f`
+## Landed 2026-12-06, second wave — the 14 merges since `2793fc7f`
 
-`git log --first-parent --oneline 2793fc7f..6a1a957f` prints the 13 merges
+`git log --first-parent --oneline 2793fc7f..5b81429b` prints the 14 merges
 below, oldest first. Each "what the diff does" cell is read from
 `git show --stat` and the diff itself, never from the pull request's own
 summary. Each "measured here" cell is a command run on this host at
-`6a1a957f`, in a worktree of its own holding that sha and nothing else. Where a
+`5b81429b`, in a worktree of its own holding that sha and nothing else. Where a
 number belongs to the pull request and this host could not reproduce it — no Qt
 6 toolchain and no Plasma guest live here — the cell says so instead of
 borrowing the PR's authority.
@@ -136,15 +136,16 @@ borrowing the PR's authority.
 | **#1181** | `88ef6674` | **Correction, see below.** `pin_merge_resolve` attempts every module in the conflict set on its own: one it owns is rewritten and proved as before, anything else is left byte-for-byte as git left it and named, and the run exits 3 with `PIN-RESOLVE RESULT: partial resolved=N remaining=M` instead of aborting a merge it could mostly finish. Its shipped `lander-partial-resolve.patch` carries **4** hunks (3 in `resolve_pin_conflict`, 1 in the caller) although its preamble says two, and the dry-run it claims against `landN4.sh` is not reproducible here — that file is not in this repository. | `tests.test_c100_pin_merge_resolve` → Ran 28 tests, OK (21 at #1166); `EXIT_PARTIAL=3` at `tools/qa/pin_merge_resolve.py:105-110`; 4 files, +489/−54. |
 | #1182 | `0cea58ff` | Makes the two compiled `AppToken` tables the full derivation of `SystemAppLauncher.cpp`: 22 tokens added inside their own label's block at `main.cpp:2032` (`kExecutableTokens`, e.g. `elisa` → Music at `:2046`) and `:2055` (`kClassTokens`, e.g. `org.kde.elisa` → Music at `:2075`), and the compiled `--self-test-window-observer-fixture` folds a measured Elisa window (pid 8000, `/usr/bin/elisa`, `WM_CLASS` `elisa\0elisa\0`, id 12) and asserts Music by both pid and class. Adds `tests/test_c100_window_token_table_parity.py`, which derives the tokens from the C++ with its own parser and checks both directions. | `tests.test_c100_window_token_table_parity` → Ran 3, OK; `tests.test_c100_dock_intent_wiring` 36 OK; 5 files, +209/−22. The compiled fixture is not built here. |
 | #1183 | `6a1a957f` | The Qt probe's compiler is the `g++` installed beside the `qmake` that answered (`_driver_beside`), `CANOPY_QT_GPP` still the override; adds `toolchain_env()` (the driver's own `bin` first on `PATH`, so a loader failure is no longer silence on both streams) and `build_failure_report()` (the argv, the compiler and every undefined symbol, with a mingw CRT-archive diagnosis when `-L` carries a foreign `libmingw32.a`). | 5 files, +279/−29. On this host `qmake6` is absent, so `qt_toolchain()` still returns None and the seven modules sharing it skip naming the missing toolchain; the budget moved +31 code lines (§ below). |
+| **#1186** | `5b81429b` | **Correction, see below.** Re-derives the six pins #1174 reported and removes the four that are dead: `liveWindowCount`, `referenceStatus` and `activationForWindow` leave `WindowActivationIndicators.qml` (the compiled host reads only `indicatorsAvailable` and `sequence` off that adapter, `main.cpp:3799-3800`, and derives the rest from `WindowActivationState`), `preferenceSaveFailed` leaves `SettingsPanel.qml` with its emitter, and the pin lines that named them go with them. `preferenceChanged` stays (ADR-0007 records that decision) and `applicationSelected` stays — it is handled at `Main.qml:314`. Adds `docs/evidence/qml-ghost-pins-removal-20261206.md`. | `tests.test_c100_qml_dead_sweep` → Ran 7 tests, OK; `tests.test_c100_dock_intent_coverage` and `tests.test_c100_preferences_store` now record the deletion instead of the survivor; 10 files, +210/−41, of which QML is 2 files, +0/−22; pins 48/48 after the three pin-line edits. |
 
-Two merges of the first wave are worth re-reading here because their follow-ups
-landed in this one: #1176 is the fix for the red test #1170 merged, and #1178
-takes apart the dock-only write #1110 introduced. Both are in the corrections
-below.
+Three merges of the first wave are worth re-reading here because their
+follow-ups landed in this one: #1176 is the fix for the red test #1170 merged,
+#1178 takes apart the dock-only write #1110 introduced, and #1186 decides the
+six pins #1174 only reported. All three are in the corrections below.
 
-### Corrections in this wave (the second wave's four)
+### Corrections in this wave (the second wave's five)
 
-Four of the thirteen correct an earlier claim instead of adding a feature (a fifth, #1175, is bolded for a different reason — it cannot change what the guest sees — and is handled in *What #1175 cannot do* below). The
+Five of the fourteen correct an earlier claim instead of adding a feature (a sixth, #1175, is bolded for a different reason — it cannot change what the guest sees — and is handled in *What #1175 cannot do* below). The
 first wave's rule holds: a ledger that hides its corrections is not a ledger.
 
 **#1176 (`b182da01`) corrects #1170 (`2793fc7f`) and this file's note about it.**
@@ -196,22 +197,34 @@ the tool could have done. Since this merge each module is attempted on its own
 and the rest is named, so the honest outcome is "these two files need a human",
 not "the tool broke".
 
-### The code budget at `6a1a957f`: 20 lines of room
+**#1186 (`5b81429b`) corrects #1174's report.** #1174's sweep (`27e37277`) said it
+had "reported six pins that described things nothing reaches". Two of the six
+reach things: `preferenceChanged` is kept by an explicit ADR-0007 decision, and
+`applicationSelected` is handled at `Main.qml:314` — which a `Connections {`-only
+search cannot see, and the report's search was that. #1186 re-derived all six
+against four sources (QML graph, C++ string reads, evaluated QML, pin tables),
+removed the four that are dead, and deleted the pins that named them. The
+lesson is the sweep's own rule applied to itself: a report is a starting list,
+not a verdict, and a pin removed because a report called it a ghost is how a
+ghost becomes a fact.
 
-`collect_suite_cost()` at `6a1a957f` reads **95,864 code lines and 10,524 test
+### The code budget at `5b81429b`: 16 lines of room
+
+`collect_suite_cost()` at `5b81429b` reads **95,868 code lines and 10,524 test
 methods over 596 modules**, against ceilings of **95,884 / 10,630** — that is
-**20 lines and 106 methods of slack**. Twenty lines is not headroom; it is the
+**16 lines and 106 methods of slack**. Sixteen lines is not headroom; it is the
 margin between the tree and a gate that refuses the next test-adding PR of any
-size worth having. Nothing in this wave is free: #1183 alone moved the line
-count by +31, and a single 20-line test method is enough to fail it.
+size worth having. Nothing in this wave is free: #1183 moved the line
+count by +31 and #1186 by another +4, and a single 17-line test method is enough
+to fail it.
 
 **The ~125-line figure in the hand-off does not exist at any merge in this
 wave.** Measured with the same call: `88ef6674` reads 95,745 / 10,518 over 595
-modules, `0cea58ff` reads 95,833 / 10,521 over 596, and `6a1a957f` reads
-95,864 / 10,524. 95,759 is reproducible only as a tree that carried #1182's
-edits to three existing test modules (+14 code lines) without #1182's new
-88-line parity module — a rebase candidate, not a merged sha. The difference
-between 125 and 20 lines of slack is the difference between "watch it" and "the
+modules, `0cea58ff` reads 95,833 / 10,521 over 596, `6a1a957f` reads 95,864 /
+10,524, and `5b81429b` reads 95,868 / 10,524. 95,759 is reproducible only as a
+tree that carried #1182's edits to three existing test modules (+14 code
+lines) without #1182's new 88-line parity module — a rebase candidate, not a merged sha. The difference
+between 125 and 16 lines of slack is the difference between "watch it" and "the
 next PR needs an owner decision", so it is stated here as measured.
 
 **The two owner-gated PRs each move it if merged.** Both are open at this
@@ -220,7 +233,7 @@ reading (`gh pr view <n> --json state,mergeCommit` → `OPEN`, `null`):
 - **#1180** (accessible names) adds **14 code lines and 1 test method** across
   its nine test modules, measured as `module_cost(head) − module_cost(0f1827ca)`
   over exactly the files it touches. Merged against this tip it would leave
-  **about 6 lines** of slack — inside the margin, not comfortably.
+  **2 lines** of slack — the margin, with nothing behind it.
 - **#1184** (focus ring) adds **0 code lines and 0 methods**: its test edits
   move a git-blob pin, a comment and an assertion's text, and the AST is
   unchanged. It costs the budget nothing and is still owner-gated.
@@ -254,9 +267,10 @@ The audit's table, which this ledger's own numbers agree with where they overlap
 | `0f1827ca` | #1181 base | 595 | 95,671 | 10,511 |
 | `e09b3482` | #1181 head (the tree of `88ef6674`) | 595 | 95,745 | 10,518 |
 | `0cea58ff` | #1182 | 596 | 95,833 | 10,521 |
-| `6a1a957f` | this ledger's tip | 596 | **95,864** | **10,524** |
+| `6a1a957f` | #1183 | 596 | 95,864 | 10,524 |
+| `5b81429b` | #1186, and this ledger's tip | 596 | **95,868** | **10,524** |
 
-The last row is the only one that matters for "can the next PR land": 20 lines.
+The last row is the only one that matters for "can the next PR land": 16 lines.
 Measure with the same call at the sha you name, and quote the sha beside it.
 
 ### The guest verdicts that moved
@@ -342,7 +356,7 @@ probe builds. The Python sides say so by name rather than passing quietly — th
 single skip in this wave's runs is
 `tests.test_classic_settings_target_entrypoints`, naming the absent configured
 build. Aggregate of the eight modules this ledger's rows rest on, at
-`6a1a957f`: **Ran 162 tests, OK (skipped=1)**, plus
+`5b81429b`: **Ran 162 tests, OK (skipped=1)**, plus
 `tests.test_worktree_reclaim` separately at 33, OK. Pins: `tools/qa/pin_audit.py
 check` exits 0 with `6 pin kind(s), 48 pin(s)` — 48/48, unchanged, as a
 doc-only change must leave them.
@@ -440,10 +454,10 @@ as a tool failure throws away the half that worked.
 (ceilings 95,884 lines / 10,630 methods, both computed from the baseline rather
 rather than typed in). At `f5173a1a` on 2026-12-06 the tree measures 93,145 code lines
 and 10,234 test methods, leaving 2,739 lines and 396 methods of slack. At
-`6a1a957f`, after both waves of 2026-12-06, `collect_suite_cost` reads **95,864
-code lines and 10,524 test methods over 596 modules — 20 lines and 106 methods
-of slack** — so the `f5173a1a` pair is +2,719 / +290 behind the tree and
-`2793fc7f`'s 95,026 / 10,445 over 591 modules (+838 / +79) is history too, not
+`5b81429b`, after both waves of 2026-12-06, `collect_suite_cost` reads **95,868
+code lines and 10,524 test methods over 596 modules — 16 lines and 106 methods
+of slack** — so the `f5173a1a` pair is +2,723 / +290 behind the tree and
+`2793fc7f`'s 95,026 / 10,445 over 591 modules (+842 / +79) is history too, not
 the current size. Re-measure before changing either constant, and never raise
 the allowance to absorb a single PR.
 
@@ -463,10 +477,10 @@ which calls `collect_suite_cost` (`tests/test_c100_suite_duration_budget.py:282`
 **Corrected again 2026-12-06 (second wave).** The ~125 lines of slack in the
 hand-off were not measured on a merged sha: a tree carrying #1182's edits to
 three test modules without its new 88-line parity module reads 95,759, and no
-merge in the wave does. At `6a1a957f` the same call leaves **20 lines and 106
+merge in the wave does. At `5b81429b` the same call leaves **16 lines and 106
 methods**. The gate is not close to comfortable, and the next test-adding PR
 needs an owner decision about the baseline, not a raised allowance. The three
-tip measurements and the reproduction are in *The code budget at `6a1a957f`*
+tip measurements and the reproduction are in *The code budget at `5b81429b`*
 above.
 
 ## Trap 4 — absence is stated, never silent
@@ -591,7 +605,7 @@ replacements, for anyone reading the PR:
 **Budget counts, in four PRs.** #1176, #1178, #1179 and #1181 each quote a
 `collect_suite_cost` figure 33–540 lines and 1–56 methods under the tree they
 name, and `0 violations` survives every one. The corrected pairs are in *The
-code budget at `6a1a957f`* above, with the audit's per-commit table; the rule to
+code budget at `5b81429b`* above, with the audit's per-commit table; the rule to
 carry is that the tool measures a tree, so the sha and the number travel
 together.
 
@@ -633,8 +647,8 @@ the worktree this correction was written in). The pass planned 1448, removed
 852, kept 596 and left 598 registered; 16 registrations have arrived since, so
 the registry change from the owner's pre-tool 1443 is **−829**, not −852.
 The census is dated, not current: the wave-2 audit re-measured 641 at
-`88ef6674` and this unit reads **643 / 643** at `6a1a957f`, so the registry has
-grown ~28 since the pass — which is why the arithmetic is quoted against 1443
+`88ef6674` and this unit reads **650 / 650** while writing this at `5b81429b`, so
+the registry has grown ~35 since the pass (and by a handful more every hour) — which is why the arithmetic is quoted against 1443
 and 598 rather than against today's `git worktree list`.
 `docs/evidence/worktree-registry-20261206.md` §1 now states this beside both
 commands, and its apply excerpt no longer quotes the closing line as
@@ -646,7 +660,7 @@ commands, and its apply excerpt no longer quotes the closing line as
 report that names only its deletions is silent about the trees it protects.
 
 **The gate is green at the tip.** #1176's fix is in this tree, so the red
-paragraphs above describe `27e37277`, not `6a1a957f`:
+paragraphs above describe `27e37277`, not `5b81429b`:
 `python -m unittest tests.test_worktree_reclaim` → `Ran 33 tests ... OK` in
 181 s on this host. The 596 kept / 598 registered reconciliation stands
 unchanged — the fix was to the test's path key, not to the tool's counts — and

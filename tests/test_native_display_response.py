@@ -304,7 +304,12 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad",
+        # Old pin (trunk 6a1a957f, #1183 probe link): 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
+        # Merged bytes: the deferred host-panel warm-up (HostPanelWarmer, its
+        # one call site in main() and the measurement-only probe blocks) over
+        # trunk 6a1a957f. No display-response, geometry, QML or approved-art
+        # byte changed; the panels are still built through LazyHostPanel.
+        "df1966cacf26c929a6a6348171d87075d21c46b24cce8607ee52c3c07444e23c",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

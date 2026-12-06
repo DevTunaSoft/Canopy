@@ -207,8 +207,13 @@ UNGATED_BRIDGES = {
 # Old git blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
 # Re-pinned by hand for the window-token fix: the merged bytes carry the
 # settings-target one-path input and the derived window token tables.
-MAIN_CPP_SHA256 = "724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad"
-MAIN_CPP_GIT_BLOB = "235421f3bb97aca179da23aaca978e6e5e9965a4"
+# Re-pinned again for the deferred host-panel warm-up (HostPanelWarmer, its
+# one arm() call site in main() and the timing-only probe blocks) over trunk
+# cb7ee002. No dock-intent, QML or tile-resolution byte changed.
+# Old sha256: 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
+# Old git blob: 235421f3bb97aca179da23aaca978e6e5e9965a4
+MAIN_CPP_SHA256 = "df1966cacf26c929a6a6348171d87075d21c46b24cce8607ee52c3c07444e23c"
+MAIN_CPP_GIT_BLOB = "23965aaa82212d51f7c3dd36b42e3327ceca6f1b"
 
 
 @dataclass(frozen=True)

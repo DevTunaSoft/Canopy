@@ -73,8 +73,10 @@ from pathlib import Path
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
+    from tests.qml_source_support import qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+    from qml_source_support import qml_function
 
 ROOT = Path(__file__).resolve().parents[1]
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
@@ -577,20 +579,6 @@ console.log(JSON.stringify(results));
 """
 
 
-def js_function(source: str, name: str) -> str:
-    """One top-level QML function, declaration to its four-space close."""
-    lines = source.replace("\r\n", "\n").split("\n")
-    starts = [index for index, line in enumerate(lines)
-              if line.startswith("    function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    block = [lines[starts[0]]]
-    for line in lines[starts[0] + 1:]:
-        block.append(line)
-        if line == "    }":
-            return "\n".join(block)
-    raise AssertionError("unterminated function " + name)
-
 
 def escape_precedence(source: str) -> int:
     """The Escape rank the panel registers, read rather than re-declared."""
@@ -619,7 +607,7 @@ def harness_program(source: str) -> str:
     """The whole node program for one QML text."""
     parts = [PRELUDE, "var escapePrecedence = %d;"
              % escape_precedence(source)]
-    parts.extend(js_function(source, name) for name in HARNESS_FUNCTIONS)
+    parts.extend(qml_function(source, name) for name in HARNESS_FUNCTIONS)
     parts.append("function pressEscape() {\n    %s;\n}"
                  % escape_expression(source))
     parts.append(CASES)

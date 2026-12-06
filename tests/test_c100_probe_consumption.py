@@ -42,8 +42,10 @@ from tools.ci import status_probe
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded, run_required
+    from tests.qml_source_support import qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_bounded, run_required
+    from qml_source_support import qml_function
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -844,20 +846,6 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
         self.assertLessEqual(len(completed.stdout), int(cap.group(1)))
 
 
-def js_function(source, name):
-    """One top-level QML function, from its declaration to its 4-space close."""
-    lines = source.replace("\r\n", "\n").split("\n")
-    starts = [index for index, line in enumerate(lines)
-              if line.startswith("    function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    block = [lines[starts[0]]]
-    for line in lines[starts[0] + 1:]:
-        block.append(line)
-        if line == "    }":
-            return "\n".join(block)
-    raise AssertionError("unterminated function " + name)
-
 
 def render_probe_sentences(tokens):
     """Run the real panel's probeSentence under node, or None when absent."""
@@ -865,7 +853,7 @@ def render_probe_sentences(tokens):
     if node is None:
         return None
     program = "\n".join((
-        js_function(QUICK, "probeSentence"),
+        qml_function(QUICK, "probeSentence"),
         "const tokens = " + json.dumps(tokens) + ";",
         "console.log(JSON.stringify(tokens.map(t => probeSentence(t))));",
     ))
@@ -949,7 +937,7 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
         self.assertEqual(sentences[""], "")
 
     def test_the_panel_summary_carries_the_provenance_first(self):
-        summary = js_function(QUICK, "stateSummary")
+        summary = qml_function(QUICK, "stateSummary")
         self.assertIn("probeSentence(probeOutcome())", summary)
         self.assertLess(summary.index("probeSentence(probeOutcome())"),
                         summary.index("Read-only host status from canopy-status"),
@@ -960,7 +948,7 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
                       summary)
 
     def test_the_token_comes_from_the_backend_and_is_shape_checked(self):
-        outcome = js_function(QUICK, "probeOutcome")
+        outcome = qml_function(QUICK, "probeOutcome")
         self.assertIn("candidate.probeOutcome()", outcome)
         self.assertIn("canopyHostStatus", outcome)
         self.assertIn("/^probe-[a-z]+(?:-[a-z]+)?$/", outcome)

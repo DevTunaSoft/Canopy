@@ -54,6 +54,23 @@ def write_metadata_pack(root: Path, dirname: str, pack_id: str,
     return directory
 
 
+def valid_pack_manifest():
+    """A safe, schema-shaped untrusted Shell Pack metadata mapping."""
+    return {
+        "manifest_version": 1,
+        "id": "com.community.calm.desktop",
+        "name": "Calm Desktop",
+        "description": "An original Canopy presentation pack",
+        "shell_api": 1,
+        "kind": "presentation",
+        "ui_engine": "qt-qml",
+        "entrypoint": "ui/Main.qml",
+        "capabilities": ["dock", "app-launcher"],
+        "switch_strategy": "same-session",
+        "permissions": [],
+    }
+
+
 def cargo_executable():
     """PATH first, then the per-user cargo bin dir; None when absent."""
     exe = "cargo.exe" if os.name == "nt" else "cargo"

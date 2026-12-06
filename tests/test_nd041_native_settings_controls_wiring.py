@@ -59,8 +59,11 @@ RENDERED_VISUAL_SHA256 = {
         # Old pin (HEAD): b82c5e666d03ab33a5a9992d0ee067a20879187d2b3fc34fbdf36deeb1519555
         # Old pin (origin/integration/canopy-plasma6-20261127): fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795
         "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010",
+    # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
+    # unused ids and one write-only property; no colour, geometry, font,
+    # elision or visible string moved
     "QuickControlsOverlay.qml":
-        "ad2a2189129e045cce71f8513da6f2f31540f1b6d8de8ab6412faac7a10aa69a",
+        "19a48af870650d946f77ec4c557202019258d1500a7fe1535f8d6ec993f50993",
 }
 
 FORBIDDEN = (

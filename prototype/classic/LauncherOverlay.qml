@@ -701,7 +701,6 @@ FocusScope {
                     currentIndex = 0
             }
             Item {
-                id: gridSurface
                 objectName: "canopyLauncherGridSurface"
                 visible: !launcher.catalogueEmpty
                 width: grid.columns * grid.cellWidth

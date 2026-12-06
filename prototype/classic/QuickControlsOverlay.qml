@@ -1107,7 +1107,6 @@ FocusScope {
             Repeater {
                 model: quickControls.domains
                 delegate: Rectangle {
-                    id: controlRow
                     required property string modelData
                     objectName: "canopyQuickControlRow"
                     width: rows.width

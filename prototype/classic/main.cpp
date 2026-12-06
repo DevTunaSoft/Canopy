@@ -70,7 +70,6 @@
 #include <QtGui/qguiapplication_platform.h>
 #endif
 
-static void showActivationStatus(QObject *status, const QString &message);
 static QString activationRefusal(const WindowActivationState &state,
                                  const QString &name,
                                  const QString &intent);
@@ -265,7 +264,6 @@ public:
     Q_INVOKABLE int duration(int nominalMs) const {
         return canopyReducedMotion::duration(nominalMs, reduced());
     }
-    Q_INVOKABLE bool motionAllowed() const { return !reduced(); }
 
 public slots:
     void setUserPreference(const QString &value) {
@@ -4830,46 +4828,6 @@ private:
         return reading;
     }
 
-    Reading networkFromOperstate() const {
-        QString reason;
-        const QStringList names = listBounded(
-            QStringLiteral("/sys/class/net"), &reason);
-        if (!reason.isEmpty())
-            return unavailable();
-        static const QRegularExpression interfaceName(
-            QStringLiteral("\\A[A-Za-z0-9_.:-]{1,15}\\z"));
-        int interfaceCount = 0;
-        for (const QString &name : names) {
-            if (interfaceCount >= 32)
-                break;
-            if (name == QStringLiteral("lo")
-                    || !interfaceName.match(name).hasMatch())
-                continue;
-            QString stateReason;
-            const QString state = readBounded(
-                QStringLiteral("/sys/class/net/") + name
-                    + QStringLiteral("/operstate"),
-                32, &stateReason);
-            if (!stateReason.isEmpty())
-                continue;
-            ++interfaceCount;
-            if (state.trimmed() == QStringLiteral("up")) {
-                Reading reading;
-                reading.available = true;
-                reading.status = QStringLiteral("connected");
-                reading.detailKind = QStringLiteral("interface");
-                reading.detailValue = name;
-                return reading;
-            }
-        }
-        if (interfaceCount == 0)
-            return unavailable();
-        Reading reading;
-        reading.available = true;
-        reading.status = QStringLiteral("disconnected");
-        return reading;
-    }
-
     Reading probeAudio() const {
         QString reason;
         const QString cards = readBounded(
@@ -5108,8 +5066,6 @@ public:
         m_wired = true;
         qInfo() << "CANOPY_NATIVE_DISPLAY_WIRED: qt screen signals only";
     }
-
-    bool isWired() const { return m_wired; }
 
     Q_INVOKABLE QVariantMap snapshot() const {
         QVariantMap out;

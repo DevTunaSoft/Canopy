@@ -60,6 +60,22 @@ brought their commits into trunk, but the PR records were never closed, so
 GitHub still lists them as open. `git rev-list --count origin/<branch> ^trunk`
 is 0 for each, which is the proof.
 
+Each was read back after closing (`gh pr view <n> --json state,closed,closedAt`):
+
+| PR | state | closedAt |
+|---:|---|---|
+| #1023 | CLOSED | 2026-12-06T13:17:43Z |
+| #1031 | CLOSED | 2026-12-06T13:17:45Z |
+| #1033 | CLOSED | 2026-12-06T13:17:47Z |
+| #1039 | CLOSED | 2026-12-06T13:17:50Z |
+| #881 | CLOSED | 2026-12-06T13:17:52Z |
+| #982 | CLOSED | 2026-12-06T13:17:54Z |
+| #947 | CLOSED | 2026-12-06T13:17:56Z |
+| #992 | CLOSED | 2026-12-06T13:17:58Z |
+| #997 | CLOSED | 2026-12-06T13:18:00Z |
+
+`mergedAt` is empty for all nine: closed, never merged.
+
 ## The five named PRs
 
 All five were written before today's merges and all five are behind the tip.
@@ -315,6 +331,15 @@ conflicts on; `behind` = commits the branch does not have.
 
 ## Comments posted
 
-One comment per non-draft PR with its own numbers, under rule 3. #1160
-(created 2026-12-06, base trunk) is today's train, not the old queue, and was
-left alone.
+One comment per open non-draft PR (86), each with its own measured numbers
+under rule 3. Nine of them also state the proof and the trunk commit, and those
+nine were closed; the other 77 say in terms that they are **not** closed and
+that closing them is an owner decision.
+
+#1160 (created 2026-12-06, base trunk) is today's train, not the old queue. It
+was measured with the rest for completeness and its comment says so; it carries
+no verdict.
+
+The 241 draft PRs are out of scope: a draft cannot land, and most of them target
+bases that no longer exist (`feat/classic-qt-port-buildable-20261121`,
+`integration/canopy-classic-20261123`).

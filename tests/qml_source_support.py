@@ -145,3 +145,45 @@ def property_expression(body: str, name: str) -> str:
             break
         value.append(line)
     return " ".join(part.strip() for part in value).strip()
+
+
+def qml_function(source: str, name: str) -> str:
+    """One top-level QML function, from its declaration to its four-space close.
+
+    Line indentation is trusted instead of brace counting: a regex literal in
+    the function (``{1,64}``) has braces that are not block braces. Nested
+    blocks are indented further, so only a line that closes at the member
+    indent ends the function.
+    """
+    lines = source.replace("\r\n", "\n").split("\n")
+    starts = [index for index, line in enumerate(lines)
+              if line.startswith("    function " + name + "(")]
+    if len(starts) != 1:
+        raise AssertionError("%s found %d times" % (name, len(starts)))
+    block = [lines[starts[0]]]
+    for line in lines[starts[0] + 1:]:
+        block.append(line)
+        if line == "    }":
+            return "\n".join(block)
+    raise AssertionError("unterminated function " + name)
+
+
+def function_body_named(source: str, name: str) -> str:
+    """Balanced-brace body of the first ``function name(...)``, header excluded.
+
+    Unlike :func:`function_body` the header is found by name (not by an exact
+    substring), so a caller that only knows the function name can slice it.
+    """
+    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
+    if not match:
+        raise AssertionError("missing function " + name)
+    brace = source.index("{", match.end())
+    depth = 0
+    for index in range(brace, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace + 1:index]
+    raise AssertionError("unbalanced function " + name)

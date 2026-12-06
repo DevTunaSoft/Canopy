@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import Callable
 import re
 import unittest
+from tests.qml_source_support import function_body_named
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -157,21 +158,6 @@ def code_only(source: str) -> str:
                      if not line.lstrip().startswith("//"))
 
 
-def function_body(source: str, name: str) -> str:
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
-    if not match:
-        raise AssertionError("missing function " + name)
-    brace = source.index("{", match.end())
-    depth = 0
-    for index in range(brace, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function " + name)
-
 
 def line_of(source: str, needle: str, nth: int = 0) -> int:
     """1-based line of the nth occurrence, for failure messages."""
@@ -208,25 +194,25 @@ class Contract:
         self.code = code_only(self.text)
         self.order = order
         self.rank = order.index(overlay_id) + 1
-        self.open = function_body(
+        self.open = function_body_named(
             self.code, {
                 "launcher": "openLauncher",
                 "quick_controls": "openControls",
                 "settings": "openPanel",
                 "notifications": "openCenter",
             }[overlay_id])
-        self.claim = function_body(self.code, "claimOverlayFocus")
-        self.release = function_body(self.code, "releaseOverlayFocus")
-        self.topmost = function_body(self.code, "topmostOverlay")
-        self.close = function_body(self.code, "closeTopmostOverlay")
-        self.dismiss = function_body(
+        self.claim = function_body_named(self.code, "claimOverlayFocus")
+        self.release = function_body_named(self.code, "releaseOverlayFocus")
+        self.topmost = function_body_named(self.code, "topmostOverlay")
+        self.close = function_body_named(self.code, "closeTopmostOverlay")
+        self.dismiss = function_body_named(
             self.code, {
                 "launcher": "dismissLauncher",
                 "quick_controls": "dismissControls",
                 "settings": "dismissPanel",
                 "notifications": "dismissCenter",
             }[overlay_id])
-        self.toggle = function_body(
+        self.toggle = function_body_named(
             self.code, {
                 "launcher": "toggleLauncher",
                 "quick_controls": "toggleControls",

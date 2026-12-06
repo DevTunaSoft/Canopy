@@ -51,10 +51,6 @@ MAIN = ROOT / "prototype" / "classic" / "main.cpp"
 STATE_CPP = ROOT / "prototype" / "classic" / "WindowActivationState.cpp"
 
 
-def _exe(path):
-    return path
-
-
 def _lookup(mapping):
     def resolve(pid):
         return mapping.get(pid)

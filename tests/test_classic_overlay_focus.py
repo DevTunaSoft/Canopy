@@ -17,6 +17,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import function_body_named
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -99,22 +100,6 @@ def host_overlay_order() -> list[str]:
     return order
 
 
-def function_body(source: str, name: str) -> str:
-    """Return the balanced-brace body of one QML function declaration."""
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
-    if not match:
-        raise AssertionError("missing function " + name)
-    brace = source.index("{", match.end())
-    depth = 0
-    for index in range(brace, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function " + name)
-
 
 class OverlaySources(unittest.TestCase):
     @classmethod
@@ -124,7 +109,7 @@ class OverlaySources(unittest.TestCase):
         cls.code = {name: code_only(text) for name, text in cls.text.items()}
 
     def body(self, name: str, function: str) -> str:
-        return function_body(self.code[name], function)
+        return function_body_named(self.code[name], function)
 
 
 class EscapePrecedenceTests(OverlaySources):

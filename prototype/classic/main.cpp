@@ -670,11 +670,11 @@ static void reportRunningDockRefusal(WindowActivationState &state,
 // no launcher logic: it forwards only the exact dock label to the existing
 // SystemAppLauncher and reports a refusal on the dock's own status card - the
 // one refusal surface every dock tile uses.
-// The dock's launch path needs two answers from the observer, and nothing
-// else: which windows exist before a launch, and which window belonged to the
-// app that just started. A source that cannot answer (non-xcb, explicit host
-// snapshot, self-test) is null, and the click says launch_window=unsupported
-// rather than pretending.
+// The dock's launch path needs three answers from the observer: which windows
+// exist before a launch, which window belonged to the app that just started,
+// and whether this app could ever be attributed at all. A source that cannot
+// answer (non-xcb, explicit host snapshot, self-test) is null, and the click
+// says launch_window=unsupported rather than pretending.
 class DockWindowSource {
 public:
     virtual ~DockWindowSource() = default;
@@ -683,12 +683,27 @@ public:
     virtual quint32 awaitWindowForTile(const QString &appId,
                                        const QSet<quint32> &before,
                                        int budgetMs) = 0;
+    // False when the compiled token tables carry no token for this tile, so no
+    // observation will ever attribute its window. A launch of such an app is
+    // resolvable only by saying it cannot be resolved.
+    virtual bool canAttribute(const QString &appId) const = 0;
 };
+
+// The one bound on how long a click may hold the UI thread after the launcher
+// accepts, while it watches for the window. It is an observation bound, never
+// an assertion of absence: measured cold starts on the Mint guest take Music
+// 4.85-5.22 s and Mail 23.6 s, and warm opens take 250-350 ms. Covering Mail
+// would mean holding the GUI thread for 24 s, which is the stall class this
+// same round disproved, and covering Music alone would still miss Mail while
+// adding 3 s to every click that finds nothing. So the bound stays at the warm
+// case and the line below reports what the bound actually produced.
+static constexpr int kLaunchWindowObservationMs = 2000;
 
 // A launch is still one activation line. After the launcher accepts, resolve
 // the window that appeared and bring it forward through the same raiser the
-// focus path uses. A pid is not a window: when no window is found the line
-// says so, and the click never claims the user saw anything.
+// focus path uses. A pid is not a window, and -- measured on the guest -- a
+// slow window is not a missing one: the line names the observation, never a
+// verdict the shell could not reach inside its bound.
 static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
                              DockWindowSource *windows,
                              DockDisclosure *disclosure,
@@ -699,10 +714,21 @@ static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
                          QStringLiteral("launch_window=unsupported"));
         return;
     }
-    const quint32 launched = windows->awaitWindowForTile(name, before, 2000);
+    const quint32 launched = windows->awaitWindowForTile(
+        name, before, kLaunchWindowObservationMs);
     if (launched == 0) {
+        // Nothing was attributed inside the bound. `not_found` used to be
+        // written here, and it was false for every cold start on the guest:
+        // Mail reported it and has always opened. Two different facts remain,
+        // and they are not the same word. An app with no token can never be
+        // attributed, so its launch is terminal and says why; anything else
+        // was merely still starting, and the bound is named so a reader can
+        // tell "we stopped looking" from "there was nothing to see".
         logDockActivated(name, QStringLiteral("launched"),
-                         QStringLiteral("launch_window=not_found"));
+                         windows->canAttribute(name)
+                             ? QStringLiteral("launch_window=pending poll_ms=%1")
+                                   .arg(kLaunchWindowObservationMs)
+                             : QStringLiteral("launch_window=unattributable"));
         return;
     }
     const bool raised = raiser && raiser->supported()
@@ -2929,8 +2955,9 @@ private slots:
 public:
     // DockWindowSource: the launch path's questions, plus the liveness query
     // the host asks once at startup to decide whether a source exists at all.
-    // All four are reads of the last applied observation; none mutates state,
-    // so they are public rather than reached through a slot.
+    // The first four are reads of the last applied observation and the fifth
+    // reads the token tables; none mutates state, so they are public rather
+    // than reached through a slot.
     bool isActive() const { return m_timer.isActive(); }
 
     QSet<quint32> windowIds() const override
@@ -2955,6 +2982,21 @@ public:
                 found = quint32(id);
         }
         return found;
+    }
+
+    // The token tables are the whole attribution vocabulary, so "this app has
+    // no token" is decidable here and nowhere else in the shell.
+    bool canAttribute(const QString &appId) const override
+    {
+        for (const AppToken &token : kClassTokens) {
+            if (appId == QLatin1String(token.app))
+                return true;
+        }
+        for (const AppToken &token : kExecutableTokens) {
+            if (appId == QLatin1String(token.app))
+                return true;
+        }
+        return false;
     }
 
     quint32 awaitWindowForTile(const QString &appId,

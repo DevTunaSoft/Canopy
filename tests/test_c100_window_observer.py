@@ -545,11 +545,34 @@ class LaunchWindowTests(unittest.TestCase):
         launch = body.index("m_launcher.launch(name)")
         self.assertLess(snapshot, launch)
 
-    def test_a_missing_window_is_an_explicit_not_found(self):
-        self.assertIn("launch_window=not_found", self.cpp)
+    def test_a_window_still_starting_is_pending_not_absent(self):
+        # Measured on the Mint guest: cold starts take Music 4.85-5.22 s and
+        # Mail 23.6 s, both outside the click's bound, and Mail has always
+        # opened. `not_found` asserted an absence the shell never observed;
+        # the line now names the observation and the bound it ran out of.
+        self.assertIn("launch_window=pending poll_ms=%1", self.cpp)
         self.assertIn("launch_window=found window=%1 raise=%2", self.cpp)
         self.assertIn("launch_window=unsupported", self.cpp)
+        self.assertNotIn("launch_window=not_found", self.cpp)
         self.assertNotIn("launch_window=seen", self.cpp)
+
+    def test_an_app_with_no_token_is_terminal_not_pending(self):
+        # The kcalc shape: no token in either compiled table means no
+        # observation can ever attribute its window, so `pending` would be a
+        # promise that never resolves. That launch says it cannot be
+        # attributed, and says it once.
+        self.assertIn("launch_window=unattributable", self.cpp)
+        self.assertIn("bool canAttribute(const QString &appId) const override",
+                      self.cpp)
+
+    def test_the_click_bound_is_one_constant_and_is_not_extended(self):
+        # The bound is the whole click-to-line latency: the poll holds the GUI
+        # thread, so it stays at the measured warm open and never at a cold
+        # start. Every bridge reaches it through the same constant.
+        self.assertIn("static constexpr int kLaunchWindowObservationMs = 2000;",
+                      self.cpp)
+        self.assertIn("name, before, kLaunchWindowObservationMs)", self.cpp)
+        self.assertNotIn("awaitWindowForTile(name, before, 2000)", self.cpp)
 
     def test_the_raise_uses_the_same_raiser_as_focus(self):
         start = self.cpp.index("static void finishDockLaunch")

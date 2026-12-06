@@ -149,3 +149,14 @@ tests.test_msys_cmd_path_boundary -v` → `Ran 15 tests ... OK`. The fifteenth i
 negative control; on an interpreter whose `str(Path)` already renders native
 separators it skips, so a run can report 14 run + 1 skip, but the collected
 count is 15.
+
+**#1162 — it landed, and the XDG scan is off the load path.** The audit recorded
+#1162 as open; it merged as `c62f3b49` on
+`perf/classic-startup-attribution-20261205` after the audit was written. This
+trunk has `CANOPY_STARTUP_TIMING` (read at `prototype/classic/main.cpp:6214`,
+mirrored by `prototype/classic/Main.qml:26`), the startup test
+`tests/test_c100_classic_startup_timing.py`, and the scan in `openLauncher()`
+(`prototype/classic/LauncherOverlay.qml:497`, bounded by the start/done marks at
+`:94,96`) rather than in `Component.onCompleted` inside `engine.load`. The
+459 → 224 ms pair is #1162's own measurement from the harness it introduces, so
+this ledger does not restate it as an independent fact.

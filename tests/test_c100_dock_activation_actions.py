@@ -72,6 +72,9 @@ MAIN_QML_PATH = CLASSIC / "Main.qml"
 MAIN_CPP_PATH = CLASSIC / "main.cpp"
 DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 
+sys.path.insert(0, str(ROOT))
+from canopy_features.system.launch_allowlist import parse_table  # noqa: E402
+
 # The dock-tile blob pin has one owner: ``test_classic_dock_frozen``. Declaring
 # a second constant here would add a pin the audit does not know about, and the
 # pin inventory is closed on purpose.
@@ -137,14 +140,12 @@ def candidate_table(source: str) -> dict:
     """``{dock label: [desktop id, ...]}`` parsed from the fixed literal table.
 
     Parsed rather than restated: a test that copied the ids would keep passing
-    after the table moved. Only ``QStringLiteral`` ids inside a label's block
-    are collected, so comments and helper names cannot be mistaken for ids.
+    after the table moved. Delegates to the one shared parser
+    (:mod:`canopy_features.system.launch_allowlist`), so the production mirrors
+    and this contract test read the table through the same code; the mirror
+    parity test keeps an independent second parse to catch a parser bug.
     """
-    table = {}
-    for label, block in re.findall(
-            r'\{\s*QStringLiteral\("(\w+)"\),\s*\{(.*?)\}\}', source, re.S):
-        table[label] = re.findall(r'QStringLiteral\("([^"]+)"\)', block)
-    return table
+    return {label: list(ids) for label, ids in parse_table(source).items()}
 
 
 def resolve_candidate(table: dict, label: str, installed) -> tuple:
@@ -224,14 +225,11 @@ def six_qml_tiles(source: str) -> tuple[str, ...]:
 
 
 def launcher_action_targets(source: str) -> dict[str, tuple[str, ...]]:
-    """SystemAppLauncher's fixed dock label -> desktop-id table."""
-    body = balanced_body(
-        source, source.index("QStringList SystemAppLauncher::candidatesFor"))
-    targets = {}
-    for name, entries in re.findall(
-            r'\{QStringLiteral\("([^"]+)"\),\s*\{(.*?)\}\}', body, re.S):
-        targets[name] = tuple(re.findall(r'"([^"]+\.desktop)"', entries))
-    return targets
+    """SystemAppLauncher's fixed dock label -> desktop-id table.
+
+    Same shared parser as :func:`candidate_table`: one table, one reader.
+    """
+    return {label: tuple(ids) for label, ids in parse_table(source).items()}
 
 
 def unmapped_approved_tiles(launcher_source: str) -> list[str]:

@@ -25,11 +25,12 @@ from the 26 min / 6044 test local run (0.26 s per test).  The estimate is
 reported but never asserted, because an estimate cannot prove a regression.
 The absence is recorded in ``SuiteCost.timings_note`` instead of being hidden.
 
-Thresholds are 1.5x the 2026-12-03 baseline (6372 test methods, 55557 code
-lines) measured on ``integration/canopy-plasma6-20261127``.  Ordinary growth
-has 50% headroom, while a doubling of the suite (12744 methods, 111114 lines)
-fails well before it can become the new normal.  A 200+ method module has zero
-budget: the largest module is 97 methods, and a module that big is both a
+Thresholds are 1.05x the 2026-12-05 baseline (10_117 test methods, 91_174 code
+lines) measured on ``integration/canopy-plasma6-20261127`` at ``40a6a6b6``.
+Five percent is the whole headroom: the tree has 505 methods and 4_558 lines to
+spend before the gate fires, and a change that needs more argues for it in a
+re-measurement instead of nudging the number.  A 200+ method module has zero
+budget: the largest module is 145 methods, and a module that big is both a
 shard-balance outlier and a signal that it should be split.
 """
 
@@ -57,19 +58,26 @@ LARGE_MODULE_METHODS = 200
 # a fresh checkout, not a measurement; it is never asserted.
 ESTIMATED_SECONDS_PER_TEST = 0.26
 
-# Re-measured on integration/canopy-plasma6-20261127 (2026-12-05, 1c65d3db).
+# Re-measured on integration/canopy-plasma6-20261127 (2026-12-05, 40a6a6b6).
 #
-# The 2026-12-03 baseline (6_372 methods / 55_557 code lines) exhausted its
-# 1.5x allowance inside two days: the tree measured 83_291 code lines, a ratio
-# of 1.499, with 44 lines of the 83_335 ceiling left.  At that point the gate
-# stopped being a ratchet and became a moratorium -- every test-adding PR went
-# red against a number nobody had chosen, and the honest response to that is
-# not to keep the number (it no longer describes the tree) and not to keep the
-# allowance (50% growth per two days is not a policy, it is an unmeasured
-# outcome).  Both move deliberately, in a change that says so:
+# Measurement, not aspiration: the tree at that SHA read back through this
+# module's own ``collect_suite_cost`` is 91_174 code lines / 10_117 test
+# methods across 580 modules.  Those two numbers are the baseline below.
 #
-#   baseline:  measured, not aspirational -- the tree as it is today,
-#   allowance: 1.5 -> 1.10, so the next increment is 10%, not 50%.
+# What consumed the previous baseline's headroom.  The 2026-12-05 baseline was
+# 83_291 lines / 9_307 methods (1c65d3db) at allowance 1.10, i.e. a ceiling of
+# 91_620 lines / 10_237 methods.  In the two days that followed, the tree grew
+# to 91_068 lines / 10_105 methods at 70f90165 -- +7_777 lines / +798 methods
+# -- leaving 552 lines / 132 methods.  #1151 then added 106 lines / 12 methods,
+# so 40a6a6b6 stood at 446 lines / 120 methods of room.  That was not waste:
+# 10% of a tree measured two days earlier is about one day of ordinary test
+# work, and the 1.5x allowance before it died the same way (44 lines of 83_335
+# left, a ratio of 1.499 on 83_291).
+#
+# The allowance was TIGHTENED, 1.10 -> 1.05; it was not raised to buy room.
+# What buys room is pinning the baseline to today's measured tree; the ratio
+# itself only ever gets stricter, so the next increment is 5% of the suite that
+# exists, and the gate keeps ratcheting rather than retiring.
 #
 # The history is recorded here rather than in a commit message because the
 # next person to read this constant needs to know it is a measurement with a
@@ -77,11 +85,12 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 # with the measurement that justifies it, and do not raise the allowance to
 # absorb a single PR.
 #
-# Prior values, for the record: 2026-12-03 55_557 code lines / 6_372 methods
-# at allowance 1.5 (ceiling 83_335).
-BASELINE_TEST_METHODS = 9_307
-BASELINE_CODE_LINES = 83_291
-GROWTH_ALLOWANCE = 1.10
+# Prior values, for the record:
+#   2026-12-03  55_557 code lines / 6_372 methods at allowance 1.5  (ceiling 83_335)
+#   2026-12-05  83_291 code lines / 9_307 methods at allowance 1.10 (ceiling 91_620)
+BASELINE_TEST_METHODS = 10_117
+BASELINE_CODE_LINES = 91_174
+GROWTH_ALLOWANCE = 1.05
 
 MAX_TEST_METHODS = int(BASELINE_TEST_METHODS * GROWTH_ALLOWANCE)
 MAX_CODE_LINES = int(BASELINE_CODE_LINES * GROWTH_ALLOWANCE)

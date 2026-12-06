@@ -887,7 +887,6 @@ class PanelWiringTests(unittest.TestCase):
             "storeRevision = storeRevision + 1",
             "accepted && viewFor(key).value === value",
             "failureReason(preferencesController())",
-            "preferenceSaveFailed(key, value)",
             "return false",
         ):
             with self.subTest(required=required):
@@ -938,8 +937,7 @@ class PanelWiringTests(unittest.TestCase):
         for marker in ("property int storeRevision",
                        "function refreshStore",
                        "function failureReason",
-                       "function setValue",
-                       "signal preferenceSaveFailed"):
+                       "function setValue"):
             with self.subTest(marker=marker):
                 self.assertLess(self.source.index(marker), boundary)
 

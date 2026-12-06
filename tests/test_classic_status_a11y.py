@@ -198,6 +198,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # panel carries #1110's entry guard and handler sentences with this
     # branch's derived description; the conflict comment records which side
     # won and no geometry, colour, font or elision moved
+    # Pin refreshed by tools/qa/pin_refresh.py: ghost-pin removal:
+    # SettingsPanel.qml drops the emitted-only preferenceSaveFailed signal and
+    # its one emission; no colour, geometry, font, elision or visible string
+    # and no other pinned byte moved
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -233,7 +237,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # bytes (#1110's route plus #1165's badge replace one control group).
         # Old pin (HEAD): fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b
         # Old pin (origin/integration/canopy-plasma6-20261127): d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c
-        "4d9b70c06332d242461c46f72f76c70650f69977b34c1dde2c076f51581c3284",
+        "9b327a71c1bc4e76e0a8d484d48c1cbaba889a5dfec5d16c744afad9609bf243",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

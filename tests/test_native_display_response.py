@@ -59,6 +59,9 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp builds the two hidden
     # host panels on first open instead of before app.exec(); the file hash
     # pin moves with that approved startup change
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp comment states the
+    # measured 25 ms median instead of the loaded-host 19+21 ms figures;
+    # behaviour and bytes of the lazy build path are unchanged
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -131,7 +134,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "d6e3d6d16967aace1dab292e3326a9555131d30035ca8db5a18ebd0c89aa8c23",
+        "87eff38e53b92394cdbc1ed6649408971751d885f2042dc3ef6700b1e5595051",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

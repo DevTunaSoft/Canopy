@@ -180,12 +180,23 @@ spelling preserved in `detail`.
 
 `canopy-status probe` answers the contract the panels already consume:
 `StatusSnapshot.to_dict()` from
-`canopy_features/quick_controls/status_contracts.py`. One compact, sorted,
-ASCII-only line, byte-identical to `StatusSnapshot.to_json_bytes()`:
+`canopy_features/quick_controls/status_contracts.py`. One compact, ASCII-only
+line: the same document `StatusSnapshot.to_json_bytes()` writes, with the
+leading `schema` member this contract version adds.
 
 ```json
-{"domains":{"audio":{"detail_kind":"volume","detail_value":42,"domain":"audio","observed":true,"status":"unmuted","status_label":"Sound on"},"network":{"detail_kind":null,"detail_value":null,"domain":"network","observed":true,"status":"connected","status_label":"Connected"},"power":{"detail_kind":null,"detail_value":null,"domain":"power","observed":true,"status":"discharging","status_label":"On battery"}},"source":"host-status-file"}
+{"schema":1,"domains":{"audio":{"detail_kind":"volume","detail_value":42,"domain":"audio","observed":true,"status":"unmuted","status_label":"Sound on"},"network":{"detail_kind":null,"detail_value":null,"domain":"network","observed":true,"status":"connected","status_label":"Connected"},"power":{"detail_kind":null,"detail_value":null,"domain":"power","observed":true,"status":"discharging","status_label":"On battery"}},"source":"host-status-file"}
 ```
+
+`schema` is the contract version that produced the document — a small integer,
+emitted once at the top level and never repeated on a row (`SCHEMA_VERSION` in
+`src/snapshot.rs`). A consumer reads it **before** any row and applies
+`snapshot::accept_schema`: only the value it implements is admitted, and the
+three refusals are named — `schema-absent` (a document written before
+versioning), `schema-older`, `schema-newer`. A refused document is served as
+the consumer's own fallback, never half-read: applying the rows it recognises
+and guessing at the rest is how a panel ends up reporting a status no producer
+measured. That is the same rule `#1104` applied to an absent binary.
 
 Each row has exactly the six keys `StatusRecord.to_dict()` serializes —
 `domain`, `status`, `status_label`, `observed`, `detail_kind`, `detail_value`.
@@ -348,17 +359,24 @@ was wrong:
 
 ```
 cd rust/canopy-status
-cargo test          # 89 tests: 8 unit, 35 v2 contract, 35 probe contract, 11 CLI
+cargo test          # 162 tests: 57 unit, 35 v2 contract, 46 probe contract, 11 CLI, 13 volume
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all --check
 canopy-status --self-test
 ```
 
 `tests/probe_contract.rs` pins the probe document byte for byte and exercises
-every refusal by name. `tests/test_c100_status_probe_contract.py` (repo root)
+every refusal by name. `src/snapshot.rs`'s unit tests pin the version itself:
+the field is emitted once at the top level and never on a row, and
+`accept_schema` names an unversioned document `schema-absent` and a future one
+`schema-newer` (never the same name for the two causes).
+`tests/test_c100_status_probe_contract.py` (repo root)
 runs the real binary against a fixture tree and feeds its output to
 `StatusSnapshot`'s own parser: it fails on a missing field, on an unknown field
 and on any confident status for a refused read.
+`tests/test_c100_status_schema_version.py` runs the same binary and asserts the
+shipped document carries the `schema` member once, as an integer equal to
+`SCHEMA_VERSION`; it skips only when this host has no cargo at all.
 
 All fixtures are throwaway directories passed with `--root`/`HostPaths::rooted`;
 no test reads a real `/sys` or `/proc`.

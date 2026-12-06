@@ -182,8 +182,10 @@ UNGATED_BRIDGES = {
 # 2c74a2617e542c699ec1236ef6e6911c2482e375, b90a671e2424e2be8e4734f7bde6fc95cfe94458,
 # 9416d86c4e2172041797c735f0785d40fd6e40d2.
 # Old sha256: ae89b2c355d3895019ccb84eb91cae05a00d463d8ebf286cc50464b85e37daea.
-MAIN_CPP_SHA256 = "57b24ca0fecfa2edd70afe620a42282a0c23140ee26a309dcb31bf6c7a39133c"
-MAIN_CPP_GIT_BLOB = "67c5e1e554e6f8e1b0131abe3c974c582cc9c416"
+# Refreshed for the trunk-1187b995 merge: main.cpp gains the status-schema gate
+# plus this branch's published target (both sides in the merged bytes).
+MAIN_CPP_SHA256 = "d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74"
+MAIN_CPP_GIT_BLOB = "46f9e2afd37f084cf5484ada390ab6c3861412cb"
 
 
 @dataclass(frozen=True)

@@ -86,6 +86,12 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
     # elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: the reader's schema gate
+    # rewrote main.cpp and its refusal tokens repainted
+    # QuickControlsOverlay.qml; both digests are recomputed from disk
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -102,7 +108,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk, #1165 row-shape fix): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
         # Old pin (trunk, #1165 row-shape fix, other side): 7edf8d1b447bcfdb5da19a18b86e53eb37d59a4becb6a95b8ab609eb2dd1ce26
-        "090db54dba38e04f72d66b9459e0382d5d6c09755fc8946987e9c537b9e0da37",
+        # Old pin (#1110, after the ce214502 merge): 090db54dba38e04f72d66b9459e0382d5d6c09755fc8946987e9c537b9e0da37
+        # Old pin (trunk 1187b995, status-schema gate): 98a608a4548ee0ca4b259307232160c1dc25c39edfd537f0c938dde1499e4c42
+        # Resolved by hand for the 1187b995 merge: trunk repaints the schema
+        # refusal tokens in this file (the vocabulary gains probe-schema-*) and
+        # this branch removes ADR-0007's retired controlRequested/
+        # settingsLaunchFailed signals. Both are in the merged file, so the
+        # digest is the projection of the merged bytes.
+        "7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728",
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };

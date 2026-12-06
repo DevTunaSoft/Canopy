@@ -1455,10 +1455,13 @@ class HostStatusWiringTests(unittest.TestCase):
         backend = HOST_STATUS_BACKEND
         # The network row comes from /proc/net/route alone: probeNetwork() never
         # consulted /sys/class/net/<if>/operstate, and networkFromOperstate() --
-        # the uncalled reader whose text used to satisfy this list -- was
-        # deleted as dead code.  The row's declared paths are the ones live code
-        # reads, so the two strings that no path reads any more are gone from
-        # here rather than kept as a claim about a function nothing calls.
+        # the uncalled C++ reader whose text used to satisfy this list -- was
+        # deleted as dead code.  The row's declared paths are the ones this
+        # backend reads, so the two strings are gone from here rather than kept
+        # as a claim about a function nothing calls.  The operstate read itself
+        # is not dead: it lives in the Python provider
+        # (canopy_features/quick_controls/host_status_provider.py:780,788,
+        # `_network_from_operstate`), which this backend does not call.
         for path in ("/proc/net/route",
                      "/proc/asound/cards", "/sys/class/power_supply",
                      "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):

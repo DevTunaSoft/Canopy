@@ -106,13 +106,25 @@ proves the table is current.
 
 Every rewrite is proved before it is written -- no marker survives, the file
 parses, each written entry reads back as the value written, every preserved
-comment is still present -- and if any module fails, every file already written
-is restored byte for byte. A refusal therefore leaves the tree exactly as it
-was, with the conflict blocks intact.
+comment is still present -- and if a write fails part-way, every file this run
+already wrote is restored byte for byte.
 
-It refuses, writes nothing, and exits non-zero when the pinned file itself
-still carries conflict markers: a digest over a file with `<<<<<<<` in it is
-meaningless. Resolve the QML conflict first, then rerun it. It also refuses a
+A conflict set is **not** all-or-nothing. Each module is attempted on its own:
+the ones this tool owns are resolved, and a module it does not own -- a wiring
+test that carries no pin table, or a pin table whose conflict it cannot prove --
+is left exactly as git left it, markers and all, and named. That run exits 3
+and its stdout ends with `PIN-RESOLVE RESULT: partial resolved=N remaining=M`
+and `PIN-RESOLVE REMAINING: <path> ...`. Only the named paths need a human; the
+rest of the merge is finished and does not have to be redone. Exit 1 means
+nothing at all could be resolved and nothing was written -- the message names
+every remaining path and why. Exit 2 means the tool itself failed (an
+unreadable module, or a write that was rolled back). Resolved files are written
+clean and left **unstaged**: staging, committing and finishing the merge stay
+the caller's, because a resolver that also commits hides which half it decided.
+
+It leaves a module unresolved when the pinned file itself still carries
+conflict markers: a digest over a file with `<<<<<<<` in it is meaningless.
+Resolve the QML conflict first, then rerun it. It also leaves unresolved a
 conflict outside a table it may rewrite (git-blob and protected-asset pins are
 owner-gated), a block that carries code rather than comments and a digest, and a
 value block that follows a value already recorded for the same key.
@@ -273,8 +285,19 @@ Any value here, or `PIN_TIP_COMMIT`, moves only after the owner decides and the 
 python tools/qa/pin_audit.py report
 python tools/qa/pin_audit.py check
 python tools/qa/pin_refresh.py check
-python tools/qa/pin_merge_resolve.py --reason "<sentence>"
+python tools/qa/pin_merge_resolve.py --reason "<sentence>" [PATH ...]
 ```
+
+`pin_merge_resolve` takes the whole conflict set, not just the pin modules:
+anything it does not own is reported on the `PIN-RESOLVE REMAINING:` line and
+exit 3, so a lander can report the modules it resolved and hand only the named
+paths to a human instead of aborting the merge it could mostly finish. Its exit
+codes are 0 (all resolved), 1 (nothing resolved, nothing written), 2 (the tool
+failed) and 3 (partial). A lander acting on 3 should read the `REMAINING:` line,
+log those paths verbatim, and skip the PR as "needs a human for these files"
+rather than as a tool failure. It cannot commit the resolved modules -- git
+refuses a commit while any path is still unmerged -- so 3 buys a distinct,
+honest outcome and a precise list, not a resumable worktree.
 
 `report` prints every pin with its recorded and computed value plus a
 copy-paste replacement; it exits 0 even when stale. `check` exits 1 on stale

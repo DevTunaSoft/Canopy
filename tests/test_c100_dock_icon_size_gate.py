@@ -232,6 +232,24 @@ def _which(name: str, extra: list[Path]) -> str | None:
     return None
 
 
+def _which_beside(name: str, directories: list[Path]) -> str | None:
+    """*name* from *directories* first, ``PATH`` only after.
+
+    The compiler has to be the one installed with the Qt that provides these
+    libraries.  ``_which`` searches ``PATH`` first, and on a host with a second
+    mingw-w64 in front of the Qt prefix that picks a driver whose CRT support
+    archive does not match this Qt -- ld then resolves ``-lmingw32`` to the Qt
+    prefix's ``libmingw32.a`` and reports ``_gnu_exception_handler`` as
+    undefined.  The Qt prefix wins here for that reason.
+    """
+    for directory in directories:
+        for suffix in ("", ".exe"):
+            candidate = directory / (name + suffix)
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which(name)
+
+
 class Toolchain:
     """Local Qt C++ toolchain used to build the behavioural harness."""
 
@@ -251,8 +269,8 @@ class Toolchain:
         self.env["PATH"] = self.path + os.pathsep + self.env.get("PATH", "")
         rcc = _which("rcc", dirs)
         pkgconfig = _which("pkg-config", dirs)
-        cxx = (_which("g++", dirs) or _which("c++", dirs)
-               or _which("clang++", dirs))
+        cxx = (_which_beside("g++", dirs) or _which_beside("c++", dirs)
+               or _which_beside("clang++", dirs))
         missing = [name for name, value in
                    (("rcc", rcc), ("pkg-config", pkgconfig),
                     ("C++ compiler", cxx)) if value is None]

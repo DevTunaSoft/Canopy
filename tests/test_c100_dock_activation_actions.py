@@ -928,11 +928,17 @@ class RefusalVisibilityTests(unittest.TestCase):
         trash = class_body(self.cpp,
                            "class TrashDockLaunchBridge final : public QObject")
         self.assertIn("Trash — no Trash folder on this system", trash)
-        self.assertIn("Trash — the files view is unavailable", trash)
+        self.assertIn("Trash — the files view was not created in this session",
+                      trash)
+        self.assertNotIn("the files view is unavailable", trash)
         settings = class_body(
             self.cpp, "class SettingsDockLaunchBridge final : public QObject")
-        self.assertIn('m_disclosure->show(QStringLiteral("Settings unavailable"))',
+        # Both targets were tried, so the sentence names both failures; the
+        # old "Settings unavailable" named neither.
+        self.assertIn('"Settings could not be opened: the panel and the system "',
                       settings)
+        self.assertIn('"Settings app both failed"', settings)
+        self.assertNotIn('QStringLiteral("Settings unavailable")', settings)
 
     def test_no_refusal_path_ends_with_only_a_warning(self):
         # Each refusal branch either shows the card or sets the launcher footer.
@@ -1161,10 +1167,11 @@ class RefusalSurfaceTests(unittest.TestCase):
     def test_every_refusal_text_names_its_tile(self):
         cpp = self.cpp
         named = {
-            "SettingsDockLaunchBridge": "Settings unavailable",
+            "SettingsDockLaunchBridge": "Settings could not be opened: ",
             "TrashDockLaunchBridge": "Trash — ",
             "TerminalDockLaunchBridge": "Terminal unavailable — ",
-            "FilesPreviewDockRelay": "Files preview is unavailable",
+            "FilesPreviewDockRelay":
+                "Files preview was not created in this session",
         }
         for adapter, text in named.items():
             with self.subTest(adapter=adapter):

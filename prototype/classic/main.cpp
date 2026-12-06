@@ -1631,7 +1631,13 @@ public slots:
         }
         logDockActivated(name, QStringLiteral("refused:no_target"));
         if (m_disclosure)
-            m_disclosure->show(QStringLiteral("Settings unavailable"));
+            // Both targets were tried: the in-process panel did not open and
+            // the system Settings fallback did not start. "Settings
+            // unavailable" named neither, and could have been read as a
+            // missing page or a crashed panel.
+            m_disclosure->show(QStringLiteral(
+                "Settings could not be opened: the panel and the system "
+                "Settings app both failed"));
     }
 
 private:
@@ -1679,7 +1685,10 @@ public slots:
         }
         logDockActivated(name, QStringLiteral("refused:no_preview"));
         if (m_disclosure)
-            m_disclosure->show(QStringLiteral("Files preview is unavailable"));
+            // The checked fact is that no preview surface was created for
+            // this window, not that some unnamed thing is unavailable.
+            m_disclosure->show(
+                QStringLiteral("Files preview was not created in this session"));
     }
 
 private:
@@ -1734,8 +1743,8 @@ public slots:
             qWarning() << "CANOPY_TRASH_DOCK_STATUS_UNAVAILABLE";
             logDockActivated(name, QStringLiteral("refused:no_files_view"));
             if (m_disclosure)
-                m_disclosure->show(
-                    QStringLiteral("Trash — the files view is unavailable"));
+                m_disclosure->show(QStringLiteral(
+                    "Trash — the files view was not created in this session"));
             return;
         }
         // navigate() is the files view's own entry point: it validates the

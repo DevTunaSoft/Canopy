@@ -52,12 +52,22 @@ MERGED_SHA256 = {
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4993b453 into the lazy-panel branch: digest recomputed from the
+    # merged main.cpp
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
     # #1164: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
-    # #1164: digest recomputed from the merged bytes of
     # #1162: digest recomputed from the merged bytes of
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk c62f3b49 into the self-test row branch: digest recomputed from the
+    # merged main.cpp
+    # #1165: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: fix(classic): the host row
+    # self-tests derive their verdict from the row's own fact, so main.cpp
+    # gains the two verifiers and the self-test-only fault hook
+    # #1162: digest recomputed from the merged bytes of
     # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
     # 3c6317e5 into #1162: LauncherOverlay.qml and main.cpp carry both this
     # PR's startup clock and trunk's edits, so both pins are the bytes of the
@@ -79,18 +89,35 @@ MERGED_SHA256 = {
     # land #1161: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4993b453 into the lazy-panel branch: digest recomputed from the
+    # merged main.cpp
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
     # #1164: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # land #1164: digest recomputed from the merged bytes of
     # land #1162: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
-    # land #1164: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: host panels built before the
     # approved-art self-test verifies them
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk c62f3b49 into the self-test row branch: digest recomputed from the
+    # merged main.cpp
+    # land #1165: digest recomputed from the merged bytes of
+    # merge of trunk c62f3b49 into the self-test row branch: digest recomputed
+    # from the merged main.cpp
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk 4993b453 into the lazy-panel branch: digest recomputed
+    # from the merged main.cpp
     "prototype/classic/main.cpp":
+        # Pin refreshed for the host row self-test fix: both fixtures now derive
+        # their verdict from the fact a row reports (a shared fact-derived
+        # verifier per panel, a self-test-only fault hook, and a negative
+        # control) instead of comparing against a sentence or a census one
+        # revision happened to have. No display-response path, resource or
+        # approved-visual byte is touched; the edit is confined to the
+        # --self-test-* handlers and the helpers they call.
+        # Old pin: 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
         # geometry behavior changed.
@@ -172,7 +199,11 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
         # Old pin (HEAD): df4429ae868d80ddb0c10d2de59eaaf5b82b81761656fe3c8456c9ccb7f468d2
         # Old pin (origin/integration/canopy-plasma6-20261127): a3299a247d31b32bc7c1a168cf1eaf7928c42a14a9f0539a7488e7ecf21191aa
-        "916eb0da52bfcadcb691191f77028d324b8e342456d69b8bb25bb069a49d0752",
+        # Old pin (HEAD): cc2636a2c63004d6f2e3eb2674cd2aa975edf3ad6ac59b86b020b60bedd72623
+        # Old pin (HEAD): c13b63ad09bf1c138a3356570130df508472003846a1a6f351ac8100021ebd80
+        # Old pin (HEAD): 916eb0da52bfcadcb691191f77028d324b8e342456d69b8bb25bb069a49d0752
+        # Old pin (origin/integration/canopy-plasma6-20261127): 768b06611c85bcfa4aa8829c62ec3354f93a1cdbf59e9e4e86c8d458c0d16f76
+        "523d8c87b8469ced73e176d19efb9f81dd5c8b6b04ca11500632c7d0902e8871",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

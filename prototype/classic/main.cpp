@@ -5908,6 +5908,263 @@ private:
     QPointer<QQuickItem> m_overlay;
 };
 
+// Fault injection, self-test path only: CANOPY_SELFTEST_ROW_FAULT=<index>
+// writes `text` into the <index>th item carrying `objectName` before the rows
+// are verified. It exists so the non-zero exit these fixtures promise is
+// observable by a test (run the binary with the variable set and watch it
+// fail) instead of being a claim in a comment. Nothing on the desktop path
+// reads the variable, and an absent or unusable value changes nothing.
+static void applySelfTestRowFault(QQuickItem *root, const QString &objectName,
+                                  const QString &text)
+{
+    const QString value = qEnvironmentVariable("CANOPY_SELFTEST_ROW_FAULT");
+    if (value.isEmpty())
+        return;
+    bool numeric = false;
+    const int index = value.toInt(&numeric);
+    QVector<QQuickItem *> rows;
+    collectVisualItems(root, objectName, &rows);
+    if (!numeric || index < 0 || index >= rows.size()) {
+        qWarning() << "CANOPY_SELFTEST_ROW_FAULT: no row" << value << "to poison";
+        return;
+    }
+    rows.at(index)->setProperty("text", text);
+    qWarning() << "CANOPY_SELFTEST_ROW_FAULT: row" << index << objectName
+               << "poisoned with" << text;
+}
+
+// ---- Host self-tests: one verifier per panel, both fact-derived -----------
+// A row is honest when its rendered sentence is the fact its own producer
+// holds. These verifiers therefore ask the panel how many rows it declares and
+// ask the adapter what it observed, instead of comparing against the row texts
+// one panel revision happened to render. The census (rows, disclosures,
+// controls) is read from the panel's declared properties; a literal 4 or 8 in
+// an assertion is a snapshot, not a contract, and it goes stale without the
+// panel changing at all.
+
+// Quick controls: the fixture delivers a capabilities.report for network,
+// audio and power, so those three rows are the payload rendered. The session
+// row has no delivered fact -- the payload carries none -- so its truth is the
+// read-only probe's own answer. A control's disclosure ("privileged host
+// changes are not performed") is never a status line, and this verifier does
+// not accept one in place of the observation the probe reported.
+static bool verifyQuickControlsHostRows(QQuickItem *overlay,
+                                        const QuickControlsHostStatusBackend &probe,
+                                        QString *reason, QStringList *rows = nullptr)
+{
+    if (!overlay) {
+        *reason = QStringLiteral("overlay missing from scene");
+        return false;
+    }
+    const QStringList domains = overlay->property("domains").toStringList();
+    if (domains.isEmpty() || overlay->property("domainCount").toInt()
+            != domains.size()) {
+        *reason = QStringLiteral("panel declares no row list");
+        return false;
+    }
+    QVector<QQuickItem *> statuses;
+    QVector<QQuickItem *> disclosures;
+    QVector<QQuickItem *> controlButtons;
+    collectVisualItems(overlay, QStringLiteral("canopyQuickStatus"), &statuses);
+    collectVisualItems(overlay, QStringLiteral("canopyQuickDisclosure"),
+                       &disclosures);
+    collectVisualItems(overlay, QStringLiteral("canopyQuickControlButton"),
+                       &controlButtons);
+    if (statuses.size() != domains.size()
+            || disclosures.size() != domains.size()
+            || controlButtons.size() != domains.size()) {
+        *reason = QStringLiteral(
+            "row census: declared=%1 status=%2 disclosures=%3 controls=%4")
+                .arg(domains.size()).arg(statuses.size())
+                .arg(disclosures.size()).arg(controlButtons.size());
+        return false;
+    }
+    // The three rows the delivered payload decides. Each string is the fact
+    // itself rendered -- the payload says connected, unmuted at 42%, on
+    // battery at 68% -- so an exact comparison is a statement about the
+    // fixture, not about the host.
+    static const QStringList delivered = {
+        QStringLiteral("Connected"),
+        QStringLiteral("Sound on · Volume 42%"),
+        QStringLiteral("On battery · Brightness 68%"),
+    };
+    // The session row's fact: whatever the probe actually observed. On a host
+    // with no XDG session environment that is "nothing", which is an honest
+    // answer and is named as such, not as a failure.
+    const QVariantMap session = probe.view(QStringLiteral("session"));
+    const bool sessionObserved = session.value(QStringLiteral("observed")).toBool();
+    const QString sessionLabel =
+        session.value(QStringLiteral("status_label")).toString();
+    static const QString noObservation =
+        QStringLiteral("Unavailable — no session status was observed");
+    static const QString noSource =
+        QStringLiteral("Unavailable — no host status source is connected");
+
+    for (int i = 0; i < domains.size(); ++i) {
+        const QString text = statuses.at(i)->property("text").toString();
+        if (rows)
+            *rows << QStringLiteral("%1=\"%2\"").arg(domains.at(i), text);
+        bool honest = false;
+        QString fact;
+        if (i < delivered.size()) {
+            honest = text == delivered.at(i);
+            fact = QStringLiteral("the delivered capabilities.report payload");
+        } else if (sessionObserved) {
+            honest = !sessionLabel.isEmpty() && text.startsWith(sessionLabel);
+            fact = QStringLiteral("the probe observed \"%1\"").arg(sessionLabel);
+        } else {
+            honest = text == noObservation || text == noSource;
+            fact = QStringLiteral("the probe observed no session at all on this"
+                                  " host (no XDG_SESSION_TYPE/"
+                                  "XDG_CURRENT_DESKTOP)");
+        }
+        if (!honest) {
+            *reason = QStringLiteral("row %1 (%2) rendered \"%3\" but %4")
+                          .arg(i).arg(domains.at(i), text, fact);
+            return false;
+        }
+        if (!disclosures.at(i)->property("text").toString().startsWith(
+                QStringLiteral("Unavailable — "))) {
+            *reason = QStringLiteral("row %1 (%2) lost its control disclosure")
+                          .arg(i).arg(domains.at(i));
+            return false;
+        }
+        if (controlButtons.at(i)->property("enabled").toBool()) {
+            *reason = QStringLiteral("row %1 (%2) offers a privileged or direct"
+                                     " control").arg(i).arg(domains.at(i));
+            return false;
+        }
+    }
+    return true;
+}
+
+// Settings: the panel has one persisted preference row and the rest are
+// disclosed placeholders, but which row can carry choices is the adapter's
+// answer, not a count. The invariant is structural: a row shows either its
+// placeholder badge or at least one choice it can actually set -- never dead
+// controls, and never a badge that hides behind them.
+static bool verifySettingsRows(QQuickItem *overlay, QString *reason,
+                               QStringList *rows = nullptr)
+{
+    if (!overlay) {
+        *reason = QStringLiteral("panel missing from scene");
+        return false;
+    }
+    const int declared = overlay->property("rowCount").toInt();
+    QVector<QQuickItem *> rendered;
+    collectVisualItems(overlay, QStringLiteral("canopySettingsRow"), &rendered);
+    if (declared <= 0 || rendered.size() != declared) {
+        *reason = QStringLiteral("row census: declared=%1 rendered=%2")
+                      .arg(declared).arg(rendered.size());
+        return false;
+    }
+    // Every value token a row could offer, so a choice rendered as its raw
+    // internal token ("system") is caught as a sentence that was never written
+    // for a reader.
+    QStringList tokens;
+    const QStringList keys = overlay->property("keys").toStringList();
+    for (const QString &key : keys) {
+        QVariant values;
+        if (QMetaObject::invokeMethod(overlay, "allowedValues",
+                                      Q_RETURN_ARG(QVariant, values),
+                                      Q_ARG(QVariant, QVariant(key)))) {
+            const QVariantList list = values.toList();
+            for (const QVariant &token : list)
+                tokens << token.toString();
+        }
+    }
+    QStringList titles;
+    for (int i = 0; i < rendered.size(); ++i) {
+        auto *row = rendered.at(i);
+        auto *title = findVisualItem(row, QStringLiteral("canopySettingsTitle"));
+        auto *disclosure =
+            findVisualItem(row, QStringLiteral("canopySettingsDisclosure"));
+        QVector<QQuickItem *> options;
+        QVector<QQuickItem *> badges;
+        collectVisualItems(row, QStringLiteral("canopySettingsOptionButton"),
+                           &options);
+        collectVisualItems(row,
+                           QStringLiteral("canopySettingsUnavailableButton"),
+                           &badges);
+        const QString name = title ? title->property("text").toString() : QString();
+        const QString sentence =
+            disclosure ? disclosure->property("text").toString() : QString();
+        if (name.isEmpty()) {
+            *reason = QStringLiteral("row %1 has no title").arg(i);
+            return false;
+        }
+        if (titles.contains(name)) {
+            *reason = QStringLiteral("row %1 names itself \"%2\", which row %3"
+                                     " already names")
+                          .arg(i).arg(name).arg(titles.indexOf(name));
+            return false;
+        }
+        titles << name;
+        if (!sentence.startsWith(QStringLiteral("Unavailable — "))
+                && !sentence.startsWith(QStringLiteral("Saved for the host"))) {
+            *reason = QStringLiteral("row %1 (%2) states \"%3\", which is"
+                                     " neither a refusal nor a save")
+                          .arg(i).arg(name, sentence);
+            return false;
+        }
+        if (badges.size() != 1) {
+            *reason = QStringLiteral("row %1 (%2) has %3 badges")
+                          .arg(i).arg(name).arg(badges.size());
+            return false;
+        }
+        auto *badge = badges.first();
+        const QString badgeText = badge->property("text").toString();
+        if (badgeText != QStringLiteral("Read-only")
+                && badgeText != QStringLiteral("Editable")
+                && badgeText != QStringLiteral("Unavailable")) {
+            *reason = QStringLiteral("row %1 (%2) is badged \"%3\"")
+                          .arg(i).arg(name, badgeText);
+            return false;
+        }
+        int enabledOptions = 0;
+        for (QQuickItem *option : options) {
+            const QString label = option->property("text").toString();
+            if (option->property("enabled").toBool())
+                ++enabledOptions;
+            if (label.isEmpty()) {
+                *reason = QStringLiteral("row %1 (%2) offers a nameless choice")
+                              .arg(i).arg(name);
+                return false;
+            }
+            if (tokens.contains(label)) {
+                *reason = QStringLiteral("row %1 (%2) offers the raw token"
+                                         " \"%3\" as a choice label")
+                              .arg(i).arg(name, label);
+                return false;
+            }
+        }
+        if (rows)
+            *rows << QStringLiteral("%1 badge=%2 visible=%3 choices=%4 enabled=%5"
+                                    " sentence=\"%6\"")
+                         .arg(name, badgeText,
+                              badge->isVisible() ? QStringLiteral("yes")
+                                                 : QStringLiteral("no"))
+                         .arg(options.size()).arg(enabledOptions).arg(sentence);
+        if (options.isEmpty()) {
+            if (!badge->isVisible()) {
+                *reason = QStringLiteral("row %1 (%2) shows no choice and no"
+                                         " badge").arg(i).arg(name);
+                return false;
+            }
+        } else if (enabledOptions == 0) {
+            *reason = QStringLiteral("row %1 (%2) offers %3 choices and none of"
+                                     " them can be set")
+                          .arg(i).arg(name).arg(options.size());
+            return false;
+        } else if (badge->isVisible()) {
+            *reason = QStringLiteral("row %1 (%2) offers settable choices and a"
+                                     " badge at once").arg(i).arg(name);
+            return false;
+        }
+    }
+    return true;
+}
+
 namespace canopy_startup {
 // Opt-in stage clock. With CANOPY_STARTUP_TIMING in the environment it prints
 // one "CANOPY_STARTUP_STAGE <stage> <ms>" line per stage on stderr; with the
@@ -7738,58 +7995,35 @@ int main(int argc, char *argv[]) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay did not open";
             return 1;
         }
-        auto *content = window->contentItem();
-        QVector<QQuickItem *> statuses;
-        QVector<QQuickItem *> disclosures;
-        QVector<QQuickItem *> controlButtons;
-        collectVisualItems(content, QStringLiteral("canopyQuickStatus"), &statuses);
-        collectVisualItems(content, QStringLiteral("canopyQuickDisclosure"), &disclosures);
-        collectVisualItems(content, QStringLiteral("canopyQuickControlButton"),
-                           &controlButtons);
-        const QStringList expected = {
-            QStringLiteral("Connected"),
-            QStringLiteral("Sound on · Volume 42%"),
-            QStringLiteral("On battery · Brightness 68%"),
-            // Session has no delivered host observation in this fixture. On a
-            // host with a session environment the read-only probe supplies the
-            // running-session fact instead, which is equally bounded; both
-            // honest outcomes are accepted and nothing else is.
-            QStringLiteral("Unavailable — privileged host changes are not performed"),
-        };
-        const auto rowMatches = [&expected](int index, const QString &text) {
-            if (index != 3)
-                return text == expected.at(index);
-            return text == expected.at(3)
-                    || text.startsWith(QStringLiteral("Active"))
-                    || text.startsWith(QStringLiteral("Locked"))
-                    || text.startsWith(QStringLiteral("Suspended"));
-        };
-        if (statuses.size() != expected.size() || disclosures.size() != 4
-                || controlButtons.size() != 4) {
-            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: incomplete row scene";
+        QString reason;
+        QStringList renderedRows;
+        applySelfTestRowFault(quickControlsOverlay,
+                              QStringLiteral("canopyQuickStatus"),
+                              QStringLiteral("Unavailable"));
+        if (!verifyQuickControlsHostRows(quickControlsOverlay, hostStatusBackend,
+                                         &reason, &renderedRows)) {
+            qCritical().noquote() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL:" << reason;
             return 1;
         }
-        for (int i = 0; i < expected.size(); ++i) {
-            const QString text = statuses.at(i)->property("text").toString();
-            if (!rowMatches(i, text)) {
-                qCritical().noquote() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: row"
-                                      << i << text;
-                return 1;
-            }
-        }
-        for (QQuickItem *label : disclosures) {
-            if (!label->property("text").toString().startsWith(
-                    QStringLiteral("Unavailable — "))) {
-                qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: disclosure lost";
-                return 1;
-            }
-        }
-        for (QQuickItem *button : controlButtons) {
-            if (button->property("enabled").toBool()) {
-                qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: privileged/direct control enabled";
-                return 1;
-            }
-        }
+        qInfo().noquote() << "QUICK_CONTROLS_HOST_ROW:"
+                          << renderedRows.join(QStringLiteral(" "));
+        // Host-dependent, named rather than hidden: the session row has no
+        // delivered observation, so it reports the probe's answer. A host
+        // without XDG_SESSION_TYPE/XDG_CURRENT_DESKTOP has no session fact to
+        // report and says exactly that; a host with one reports it.
+        const QVariantMap sessionView =
+            hostStatusBackend.view(QStringLiteral("session"));
+        qInfo().noquote()
+            << "QUICK_CONTROLS_HOST_SESSION:"
+            << (sessionView.value(QStringLiteral("observed")).toBool()
+                    ? QStringLiteral("observed as %1 — this host exports a"
+                                     " session environment")
+                          .arg(sessionView.value(
+                                   QStringLiteral("status_label")).toString())
+                    : QStringLiteral("unobserved — this host exports no"
+                                     " XDG_SESSION_TYPE/XDG_CURRENT_DESKTOP, so"
+                                     " \"no session status was observed\" is the"
+                                     " honest sentence"));
         // Atomic rejection: malformed value or unlisted topic must leave the
         // rendered observations byte-for-byte unchanged.
         QVariantMap hostile;
@@ -7803,13 +8037,50 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         QCoreApplication::processEvents();
-        for (int i = 0; i < expected.size(); ++i) {
-            const QString text = statuses.at(i)->property("text").toString();
-            if (!rowMatches(i, text)) {
-                qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated view";
-                return 1;
-            }
+        QStringList afterHostile;
+        if (!verifyQuickControlsHostRows(quickControlsOverlay, hostStatusBackend,
+                                         &reason, &afterHostile)) {
+            qCritical().noquote()
+                << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated the"
+                   " view:" << reason;
+            return 1;
         }
+        if (afterHostile != renderedRows) {
+            qCritical().noquote()
+                << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated the"
+                   " rows:" << afterHostile.join(QStringLiteral(" "));
+            return 1;
+        }
+        // Negative control, run by the fixture itself: the check above must
+        // reject a row whose sentence is not the fact. The string written here
+        // is the exact one the old fixture demanded -- a control's disclosure
+        // standing in for the host's status -- so a verifier that accepted it
+        // would let that defect through while reporting a pass. Writing the
+        // text detaches the label's binding, which is why the healthy state is
+        // verified before this runs; the overlay closes immediately after.
+        QVector<QQuickItem *> probeRows;
+        collectVisualItems(quickControlsOverlay,
+                           QStringLiteral("canopyQuickStatus"), &probeRows);
+        if (probeRows.size() != 4) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: negative control"
+                           " could not find the rows";
+            return 1;
+        }
+        const QString honestSession = probeRows.at(3)->property("text").toString();
+        probeRows.at(3)->setProperty(
+            "text",
+            QStringLiteral("Unavailable — privileged host changes are not performed"));
+        QString controlReason;
+        const bool controlRejected = !verifyQuickControlsHostRows(
+            quickControlsOverlay, hostStatusBackend, &controlReason);
+        probeRows.at(3)->setProperty("text", honestSession);
+        if (!controlRejected) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: a dishonest row"
+                           " passed the check";
+            return 1;
+        }
+        qInfo().noquote() << "QUICK_CONTROLS_HOST_NEGATIVE_CONTROL: rejected a"
+                             " dishonest session row —" << controlReason;
         if (!QMetaObject::invokeMethod(quickControlsOverlay, "closeControls",
                                        Qt::DirectConnection)) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay close failed";
@@ -7922,6 +8193,10 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         QCoreApplication::processEvents();
+        // The row count is the panel's own declaration (keys.length); the
+        // verifier run once the panel is open compares it with the rows
+        // actually instantiated, so the fixture never restates a number the
+        // panel owns.
         // The dead-shortcut defect: the QAction existed but nothing dispatched
         // it. Prove the window-scoped dispatcher is registered on this window,
         // and that activating it (the real Ctrl+Alt+S path) opens the panel.
@@ -7964,47 +8239,60 @@ int main(int argc, char *argv[]) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: opener did not open panel";
             return 1;
         }
-        QVector<QQuickItem *> rows;
-        QVector<QQuickItem *> disclosures;
-        QVector<QQuickItem *> disabledButtons;
-        QVector<QQuickItem *> optionButtons;
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsRow"), &rows);
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsDisclosure"), &disclosures);
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsUnavailableButton"),
-                           &disabledButtons);
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsOptionButton"),
-                           &optionButtons);
-        int visibleDisabled = 0;
-        for (QQuickItem *button : disabledButtons) {
-            if (button->property("enabled").toBool()) {
-                qCritical() << "SETTINGS_FIXTURE_FAIL: unavailable setting enabled";
-                return 1;
-            }
-            if (button->isVisible())
-                ++visibleDisabled;
-        }
-        if (rows.size() != 8 || disclosures.size() != 8
-            || disabledButtons.size() != 8 || visibleDisabled != 7
-            || optionButtons.size() != 3) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: incomplete instantiated rows"
-                        << rows.size() << disclosures.size()
-                        << disabledButtons.size() << visibleDisabled
-                        << optionButtons.size();
+        QString reason;
+        QStringList renderedRows;
+        applySelfTestRowFault(settingsOverlay,
+                              QStringLiteral("canopySettingsDisclosure"),
+                              QStringLiteral("Fine."));
+        if (!verifySettingsRows(settingsOverlay, &reason, &renderedRows)) {
+            qCritical().noquote() << "SETTINGS_FIXTURE_FAIL:" << reason;
             return 1;
         }
-        for (QQuickItem *label : disclosures) {
-            if (!label->property("text").toString().startsWith(
-                    QStringLiteral("Unavailable — "))
-                && !label->property("text").toString().startsWith(
-                    QStringLiteral("Saved for the host"))) {
-                qCritical() << "SETTINGS_FIXTURE_FAIL: missing honest disclosure";
-                return 1;
-            }
+        for (const QString &line : renderedRows)
+            qInfo().noquote() << "SETTINGS_ROW:" << line;
+        // Negative control: the Appearance row's old shape was a row with no
+        // placeholder badge and three choices it could never set -- a control
+        // that said nothing. Reproduce the silent half on the first row that
+        // has a badge and no choices; the check must reject it, or the check
+        // is only echoing the panel back at itself.
+        QVector<QQuickItem *> shapedRows;
+        collectVisualItems(settingsOverlay, QStringLiteral("canopySettingsRow"),
+                           &shapedRows);
+        QQuickItem *silentBadge = nullptr;
+        QString silentTitle;
+        for (QQuickItem *row : shapedRows) {
+            QVector<QQuickItem *> choices;
+            collectVisualItems(row, QStringLiteral("canopySettingsOptionButton"),
+                               &choices);
+            auto *badge = findVisualItem(
+                row, QStringLiteral("canopySettingsUnavailableButton"));
+            if (!choices.isEmpty() || !badge || !badge->isVisible())
+                continue;
+            auto *title = findVisualItem(row, QStringLiteral("canopySettingsTitle"));
+            silentBadge = badge;
+            silentTitle = title ? title->property("text").toString() : QString();
+            break;
         }
+        if (!silentBadge) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: negative control found no"
+                           " disclosed placeholder row";
+            return 1;
+        }
+        silentBadge->setProperty("visible", false);
+        QString controlReason;
+        const bool controlRejected =
+            !verifySettingsRows(settingsOverlay, &controlReason);
+        silentBadge->setProperty("visible", true);
+        if (!controlRejected) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: a row with no badge and no"
+                           " choice passed the check";
+            return 1;
+        }
+        qInfo().noquote()
+            << "SETTINGS_NEGATIVE_CONTROL: rejected a silent row ("
+               + silentTitle
+               + QStringLiteral(") —")
+            << controlReason;
         auto *systemButton = findVisualItem(window->contentItem(),
             QStringLiteral("canopySettingsOpenSystem"));
         if (!systemButton || systemButton->property("enabled").toBool()) {
@@ -8033,8 +8321,21 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: Classic settings panel fail closed in compiled shell";
-        qInfo() << "SETTINGS_FIXTURE_PASS: one persisted preference, seven disclosed,"
-                   " approved visuals unchanged";
+        // The census in the pass line is counted from the scene that was just
+        // verified, so it cannot disagree with the rows above it.
+        int choiceRows = 0;
+        for (QQuickItem *row : shapedRows) {
+            QVector<QQuickItem *> choices;
+            collectVisualItems(row, QStringLiteral("canopySettingsOptionButton"),
+                               &choices);
+            if (!choices.isEmpty())
+                ++choiceRows;
+        }
+        qInfo().noquote() << QStringLiteral(
+            "SETTINGS_FIXTURE_PASS: %1 rows, %2 with settable choices, %3"
+            " disclosed placeholders, approved visuals unchanged")
+            .arg(shapedRows.size()).arg(choiceRows)
+            .arg(shapedRows.size() - choiceRows);
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (launcherFixture) {

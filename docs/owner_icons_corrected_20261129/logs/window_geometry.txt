@@ -1,0 +1,15 @@
+=== 1920x1080
+Window 60817426
+  Position: 0,0 (screen: 0)
+  Geometry: 1920x1080
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_FULLSCREEN, _NET_WM_STATE_FOCUSED
+=== 1200x750
+Window 60817426
+  Position: 0,28 (screen: 0)
+  Geometry: 1200x750
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED
+=== 760x500
+Window 60817426
+  Position: 0,28 (screen: 0)
+  Geometry: 760x500
+_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED

@@ -9,22 +9,26 @@ assigned the page and opened the panel, and the host bridge that opened the
 panel again and logged the line. The page worked only because the QML handler
 happened to connect first.
 
-This module pins the collapsed contract -- one published value, one path:
+This module pins the collapsed contract -- one published value, one construction
+site:
 
     main.cpp publishes canopySettingsTarget before engine.load()
-      -> the one QObject::connect on the Settings tile
-      -> SettingsDockLaunchBridge::activate
-      -> sets the panel's settingsTarget to that same map
-      -> openPanel()
-      -> CANOPY_DOCK_ACTIVATED "Settings" panel
+      -> the panel document is created with that map as settingsTarget
+      -> every opener opens that same panel
+         (dock tile, Ctrl+Alt+S, a QML caller of openPanel())
+      -> the panel's one action routes the page the host published
 
-Main.qml declares no Settings tile handler and connects nothing. The bridge's
-order (target, then open) is asserted from the shipped source; the panel's
-routing decision is executed in Node against its real functions.
+Main.qml declares no Settings tile handler and connects nothing. The target is
+an initial property of the panel document, so no opener assigns it and the
+order in which entry points run cannot change the page. The construction
+assignment and the absence of an open-time write are asserted from the shipped
+source; the panel's routing decision is executed in Node against its real
+functions.
 
 SYNTHETIC: no Qt runtime, no ``systemsettings`` process, no desktop session and
-no guest. A green run means one path is wired and the page is routed, not that
-a window was photographed.
+no guest. A green run means one construction site is wired and the page is
+routed; the compiled per-entry-point proof lives in
+``tests/test_classic_settings_target_entrypoints.py``.
 """
 from __future__ import annotations
 
@@ -84,7 +88,20 @@ CONNECT_SETTINGS = re.compile(
     r"QObject::connect\(tile, SIGNAL\(activated\(QString\)\),\s*\n"
     r"\s*settingsBridge, SLOT\(activate\(QString\)\)\)")
 
+CONSTRUCTION_ASSIGNMENT = (
+    'initial.insert(QStringLiteral("settingsTarget"), resolvedSettingsTarget);')
+
 BRIDGE_HEADER = "class SettingsDockLaunchBridge final : public QObject"
+
+
+def construction_assignment(source: str) -> int:
+    """Index of the one construction-time target assignment, or raise."""
+
+    if source.count(CONSTRUCTION_ASSIGNMENT) != 1:
+        raise AssertionError(
+            "construction target assignment found %d times"
+            % source.count(CONSTRUCTION_ASSIGNMENT))
+    return source.index(CONSTRUCTION_ASSIGNMENT)
 
 
 def normalized(source: str) -> str:
@@ -240,26 +257,34 @@ class OneDockPathTests(unittest.TestCase):
     def test_the_one_connection_is_the_host_bridge(self):
         match = CONNECT_SETTINGS.search(self.cpp)
         self.assertIsNotNone(match)
-        # The bridge is constructed with the panel's lazy provider and the
-        # published target before the connect, so the connection cannot precede
-        # the value: the provider builds the panel on first open (#1164) and the
-        # bridge writes this map to it as it builds it (#1110).
+        # The bridge is constructed with the panel's lazy provider and no
+        # target: the panel document already carries the published map, so the
+        # bridge has nothing to write. A target argument here would be the
+        # second assignment this change exists to remove.
         construction = self.cpp[:match.start()]
         self.assertIn("SettingsDockLaunchBridge(\n"
                       "                        settingsPanelProvider, "
-                      "resolvedSettingsTarget,", construction)
+                      "settingsFallback,", construction)
 
-    def test_bridge_assigns_the_target_before_opening(self):
-        assigned = self.bridge.index('setProperty("settingsTarget", m_target)')
-        opened = self.bridge.index('QMetaObject::invokeMethod(m_panel, '
-                                   '"openPanel"')
-        self.assertLess(assigned, opened,
-                        "the page must be set before the panel is opened")
-        self.assertLess(self.bridge.index("m_target(target)"), assigned)
+    def test_the_panel_is_constructed_with_the_published_target(self):
+        initial = self.cpp.index("QVariantMap initial;")
+        assigned = construction_assignment(self.cpp)
+        factory = self.cpp.index(
+            'settingsPanel.setFactory("SETTINGS_PANEL_FAIL:"', initial)
+        self.assertLess(initial, assigned)
+        self.assertLess(assigned, factory,
+                        "the target must be an initial property of the panel")
+
+    def test_no_opener_assigns_the_target_after_construction(self):
+        # The defect: the dock bridge wrote settingsTarget and the keyboard
+        # path did not, so the page depended on which entry point ran first.
+        # The target is now a construction input, and no opener may write it.
+        self.assertNotIn('setProperty("settingsTarget"', self.cpp)
+        self.assertNotIn("m_target", class_body(self.cpp, BRIDGE_HEADER))
 
     def test_the_assigned_target_is_the_published_map(self):
-        # One producer, one name: the map the bridge holds is the map the host
-        # registered as canopySettingsTarget before engine.load().
+        # One producer, one name: the map the panel is constructed with is the
+        # map the host registered as canopySettingsTarget before engine.load().
         self.assertEqual(
             self.cpp.count('QStringLiteral("canopySettingsTarget")'), 1)
         registration = self.cpp.index('QStringLiteral("canopySettingsTarget")')
@@ -364,22 +389,18 @@ class NegativeControlTests(unittest.TestCase):
                    + cpp[match.end():])
         self.assertEqual(len(CONNECT_SETTINGS.findall(doubled)), 2)
 
-    def test_reordering_the_bridge_is_detected(self):
-        bridge = class_body(normalized(MAIN_CPP.read_text(encoding="utf-8")),
-                            BRIDGE_HEADER)
-        lines = bridge.split("\n")
-        assigned = next(i for i, line in enumerate(lines)
-                        if 'setProperty("settingsTarget"' in line)
-        opened = next(i for i, line in enumerate(lines)
-                      if 'QMetaObject::invokeMethod(m_panel, "openPanel"' in line)
-        self.assertLess(assigned, opened)
-        # Move the assignment after the open: the order claim must flip.
-        mutated = (lines[:assigned] + [lines[opened]]
-                   + lines[assigned + 1:opened] + [lines[assigned]]
-                   + lines[opened + 1:])
-        body = "\n".join(mutated)
-        self.assertGreater(body.index('setProperty("settingsTarget"'),
-                           body.index("QMetaObject::invokeMethod"))
+    def test_removing_the_construction_assignment_is_detected(self):
+        cpp = normalized(MAIN_CPP.read_text(encoding="utf-8"))
+        # The shipped bytes carry exactly one assignment.
+        self.assertGreaterEqual(construction_assignment(cpp), 0)
+        # Remove the one line an opener-independent target depends on: the
+        # finder the positive test uses must now fail. This is the source half
+        # of the compiled RED shown in
+        # tests/test_classic_settings_target_entrypoints.py.
+        mutated = cpp.replace(CONSTRUCTION_ASSIGNMENT + "\n", "", 1)
+        with self.assertRaises(AssertionError):
+            construction_assignment(mutated)
+        self.assertNotIn(CONSTRUCTION_ASSIGNMENT, mutated)
 
     def test_a_returning_qml_handler_is_detected(self):
         # The handler is gone from Main.qml; if it came back, the one-path

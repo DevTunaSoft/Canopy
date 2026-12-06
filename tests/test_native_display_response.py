@@ -142,6 +142,10 @@ MERGED_SHA256 = {
     # land #1168: digest recomputed from the merged bytes of
     # merge of trunk 1187b995 (status-schema gate) into the #1110 lazy-panel
     # merge; digest recomputed from the merged main.cpp
+    # Pin refreshed by tools/qa/pin_refresh.py: Settings target is an initial
+    # property of the panel document: no opener writes it, so Ctrl+Alt+S can
+    # no longer open a target-less panel; no visual, geometry or font bytes
+    # change
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -291,9 +295,12 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): fd2889b976624478665a13b02b1753e1ac13c7273582b2d723ac7afed738fd0b
         # Old pin (HEAD): 57b24ca0fecfa2edd70afe620a42282a0c23140ee26a309dcb31bf6c7a39133c
         # Old pin (origin/integration/canopy-plasma6-20261127): bd212323bf35287465082a56f0b75efa18ec609c73f5e371d105b8a1b30d30b6
+        # Merged bytes: settings-target one-path construction input over trunk
+        # 3755eb49 (#1160 refusal text + card tests).
+        # Old pin: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
         # Old pin (HEAD): c15716b88beab11bc2f0bcfac00deb926fb27bf46fc0d7db93eaaf48b960503f
         # Old pin (origin/integration/canopy-plasma6-20261127): d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
-        "5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736",
+        "e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

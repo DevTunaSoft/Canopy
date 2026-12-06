@@ -341,7 +341,8 @@ class PublicationOrderTests(unittest.TestCase):
         self.assertEqual(self.source.count(REGISTRATION), 1)
 
     def test_property_is_registered_before_the_qml_root_loads(self):
-        # Main.qml's `readonly property var settingsTarget` binds at load.
+        # The panel document is created after the root loads and reads the
+        # map as an initial property, so registration must precede both.
         self.assertLess(find_registration(self.source), find_load(self.source))
 
     def test_property_is_registered_before_the_panel_is_created(self):

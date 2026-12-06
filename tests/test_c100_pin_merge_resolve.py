@@ -412,6 +412,165 @@ class TwoEntryTests(Fixture):
                          "a refusal must leave every byte on disk untouched")
 
 
+FOREIGN = "tests/test_c100_dock_intent_wiring.py"
+
+FOREIGN_TEXT = (
+    '"""A wiring test, not a pin table: this tool does not own it."""\n'
+    "import unittest\n"
+    "\n"
+    "\n"
+    "class WiredTests(unittest.TestCase):\n"
+    "    def test_widget_is_wired(self) -> None:\n"
+    "<<<<<<< HEAD\n"
+    "        self.assertTrue(panel.wired)\n"
+    "=======\n"
+    "        self.assertEqual(panel.wired, 1)\n"
+    ">>>>>>> trunk\n")
+
+
+class ScopeTests(Fixture):
+    """One file this tool does not own must not cost it the files it does.
+
+    Today's shape: a conflict set of three files where the two pin modules were
+    perfectly resolvable and one wiring test was not.  Refusing the set meant a
+    human did by hand what the tool could have done for two of the three.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.other_body = PANEL_BODY.replace("panel status", "other status")
+        self.tree.write(OTHER, self.other_body)
+        self.tree.write(SECOND_MODULE, SECOND_MODULE_BODY % (
+            '    "Other.qml":\n        "%s",\n' % ("0" * 64)))
+        namespace = pin_merge_resolve.load_namespace(
+            self.tree.root / SECOND_MODULE, self.tree.read(SECOND_MODULE))
+        self.other_digest = hashlib.sha256(
+            namespace["rendered_visual_half"](self.other_body)
+            .encode("utf-8")).hexdigest()
+        # A resolvable pin module whose only conflict is provenance comments.
+        self.tree.write(MODULE, module_text(
+            '    "Panel.qml":\n        "%s",\n' % self.digest + comment_block()))
+        # A resolvable pin module with a real value conflict.
+        self.tree.write(SECOND_MODULE, SECOND_MODULE_BODY % (
+            '    "Other.qml":\n' + value_conflict(self.ours, self.theirs)))
+        self.tree.write(FOREIGN, FOREIGN_TEXT)
+
+    def conflicts(self) -> list[str]:
+        return [MODULE, SECOND_MODULE, FOREIGN]
+
+    def test_resolves_the_pin_modules_and_names_the_one_it_does_not_own(self) -> None:
+        foreign_before = (self.tree.root / FOREIGN).read_bytes()
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, self.conflicts(), reason="the panels merged")
+
+        # Both modules the tool owns are finished: the comment-only block was
+        # merged in place and the real conflict carries the merged digest.
+        self.assertEqual(
+            pin_merge_resolve.detect_markers(self.tree.read(MODULE)), [])
+        self.assertEqual(
+            pin_merge_resolve.detect_markers(self.tree.read(SECOND_MODULE)), [])
+        self.assertEqual(self.tree.table(), {"Panel.qml": self.digest})
+        self.assertEqual(pin_merge_resolve._table_values(
+            self.tree.read(SECOND_MODULE), "RENDERED_VISUAL_SHA256",
+            SECOND_MODULE), {"Other.qml": self.other_digest})
+        self.assertIn("branch note: the panel gained a label",
+                      self.tree.read(MODULE))
+
+        # The module it does not own is untouched, marker for marker.
+        self.assertEqual((self.tree.root / FOREIGN).read_bytes(), foreign_before)
+        self.assertEqual(result.remaining, [FOREIGN])
+        self.assertEqual([module.module for module in result.modules],
+                         [MODULE, SECOND_MODULE])
+        self.assertEqual(result.exit_code, pin_merge_resolve.EXIT_PARTIAL)
+
+    def test_cli_exits_partial_with_a_machine_readable_remaining_line(self) -> None:
+        code, out, err = self.run_cli(*self.conflicts())
+
+        self.assertEqual(code, pin_merge_resolve.EXIT_PARTIAL)
+        self.assertEqual(err, "")
+        self.assertIn("%s partial resolved=2 remaining=1"
+                      % pin_merge_resolve.RESULT_TAG, out)
+        self.assertIn("%s %s" % (pin_merge_resolve.REMAINING_TAG, FOREIGN), out)
+        self.assertIn("left conflicted for a human: " + FOREIGN, out)
+        self.assertIn("<<<<<<< HEAD", self.tree.read(FOREIGN))
+
+    def test_dry_run_predicts_the_partial_code_and_writes_nothing(self) -> None:
+        before = {path: (self.tree.root / path).read_bytes()
+                  for path in self.conflicts()}
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, self.conflicts(), reason="merged", dry_run=True)
+
+        self.assertEqual(result.exit_code, pin_merge_resolve.EXIT_PARTIAL)
+        self.assertIn("Nothing written", pin_merge_resolve.render(result))
+        for path, original in before.items():
+            self.assertEqual((self.tree.root / path).read_bytes(), original)
+
+    def test_a_clean_non_pin_path_is_already_done_not_remaining(self) -> None:
+        self.tree.write(FOREIGN, FOREIGN_TEXT.replace(
+            "<<<<<<< HEAD\n"
+            "        self.assertTrue(panel.wired)\n"
+            "=======\n"
+            "        self.assertEqual(panel.wired, 1)\n"
+            ">>>>>>> trunk\n", "        self.assertTrue(panel.wired)\n"))
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, [MODULE, FOREIGN], reason="merged")
+
+        self.assertEqual(result.remaining, [])
+        self.assertEqual(result.already_clean, [FOREIGN])
+        self.assertEqual(result.exit_code, pin_merge_resolve.EXIT_OK)
+
+    def test_an_absent_path_is_never_reported_as_already_done(self) -> None:
+        # A delete/modify conflict leaves no file to read: calling that "clean"
+        # would tell the caller the merge is finished when it is not.
+        (self.tree.root / FOREIGN).unlink()
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, [MODULE, FOREIGN], reason="merged")
+
+        self.assertEqual(result.remaining, [FOREIGN])
+        self.assertEqual(result.exit_code, pin_merge_resolve.EXIT_PARTIAL)
+        self.assertIn("absent", result.unresolved[0].reason)
+
+    def test_a_pin_module_that_cannot_be_proved_writes_nothing_at_all(self) -> None:
+        # The pinned file itself still carries markers, so no digest over it can
+        # mean anything.  Alone in the set, that is still a whole refusal.
+        self.tree.write(MODULE, module_text(
+            '    "Panel.qml":\n' + value_conflict(self.ours, self.theirs)))
+        self.tree.write(PANEL, PANEL_BODY
+                        + "<<<<<<< HEAD\n// ours\n=======\n// theirs\n"
+                        + ">>>>>>> trunk\n")
+        before = (self.tree.root / MODULE).read_bytes()
+
+        with self.assertRaises(pin_merge_resolve.ResolveError) as caught:
+            pin_merge_resolve.resolve(self.tree.root, [MODULE], reason="merged")
+
+        self.assertIn("refusing to hash a conflicted file", str(caught.exception))
+        self.assertIn(MODULE, str(caught.exception))
+        self.assertEqual((self.tree.root / MODULE).read_bytes(), before,
+                         "a whole refusal must leave every byte untouched")
+
+    def test_one_unprovable_pin_module_does_not_stop_the_other(self) -> None:
+        self.tree.write(MODULE, module_text(
+            '    "Panel.qml":\n' + value_conflict(self.ours, self.theirs)))
+        self.tree.write(PANEL, PANEL_BODY
+                        + "<<<<<<< HEAD\n// ours\n=======\n// theirs\n"
+                        + ">>>>>>> trunk\n")
+        unprovable = (self.tree.root / MODULE).read_bytes()
+
+        result = pin_merge_resolve.resolve(
+            self.tree.root, [MODULE, SECOND_MODULE], reason="merged")
+
+        self.assertEqual((self.tree.root / MODULE).read_bytes(), unprovable)
+        self.assertEqual(
+            pin_merge_resolve.detect_markers(self.tree.read(SECOND_MODULE)), [])
+        self.assertEqual(result.remaining, [MODULE])
+        self.assertEqual(result.exit_code, pin_merge_resolve.EXIT_PARTIAL)
+        self.assertIn("conflicted file", result.unresolved[0].reason)
+
+
 class AtomicWriteTests(unittest.TestCase):
     """A failure while committing one module must roll the others back."""
 

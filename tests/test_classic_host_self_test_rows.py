@@ -29,6 +29,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # imported from inside tests/
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_DIRS = (ROOT / "build" / "classic", ROOT / "build")
 BINARY_NAMES = ("canopy-classic-spike", "canopy-classic-spike.exe")
@@ -73,15 +78,18 @@ def _build_binary() -> tuple[Path | None, str]:
     cmake = shutil.which("cmake")
     if not cmake:
         return None, "cmake is not on PATH, so the spike cannot be built here"
-    completed = subprocess.run(
+    # cmake drives ninja and the compilers: a timed subprocess.run() here would
+    # leave grandchildren running past the deadline (test_c100_subprocess_tree_bound).
+    # Binary mode keeps Qt's console-codepage bytes intact for _decode(): a text
+    # mode decode would fail on 0xb7 and leave the captured pipe as None.
+    completed = run_bounded(
         [cmake, "--build", str(configured[0]), "--target", "canopy-classic-spike",
          "-j1"],
-        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800,
-        check=False,
+        timeout=1800, cwd=ROOT, text=False,
     )
     binary = _find_binary()
     if completed.returncode != 0 or binary is None:
-        tail = _decode(completed.stdout)[-600:]
+        tail = _decode((completed.stdout or b"") + (completed.stderr or b""))[-600:]
         return None, ("canopy-classic-spike could not be built here "
                       f"(cmake --build exit {completed.returncode}): {tail}")
     return binary, ""
@@ -119,11 +127,13 @@ class HostSelfTestRows(unittest.TestCase):
             # refusal. Each invocation gets its own lock file instead.
             environment["CANOPY_SINGLE_INSTANCE_LOCK"] = str(
                 Path(lock) / "canopy-classic-spike.lock")
-            completed = subprocess.run(
-                [str(self.binary), *arguments], env=environment, timeout=180,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+            # The classic binary launches applications, so its child can spawn.
+            completed = run_bounded(
+                [str(self.binary), *arguments], timeout=180, env=environment,
+                text=False,
             )
-        return completed.returncode, _decode(completed.stdout).replace(
+        return completed.returncode, _decode(
+            (completed.stdout or b"") + (completed.stderr or b"")).replace(
             "\r\n", "\n").replace("\r", "\n")
 
     # -- quick controls ----------------------------------------------------

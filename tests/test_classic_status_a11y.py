@@ -53,6 +53,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merged panels after #1174's
+    # dead-QML sweep: four unused ids and one write-only property removed from
+    # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
+    # font, elision or visible string moved
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -62,7 +66,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
-        "bfcfd7b5279222adca52d803c8b27774d40b33e79d4add3fa505e9d6d5fe991d",
+        "2ba2f65e566b4eeb8bb4d5e52fbfe3d2e320132da9d917dc4d667e22f6736583",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
@@ -94,6 +98,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: merged panels after #1174's
+    # dead-QML sweep: four unused ids and one write-only property removed from
+    # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
+    # font, elision or visible string moved
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -107,7 +115,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (#1110 before this merge): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
         # Old pin (HEAD): 3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb
         # Old pin (origin/integration/canopy-plasma6-20261127): a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b
-        "8e2f8c914575c37ff7fbea5d205e74b9db992f6825a7a6a17d5c72cce2763275",
+        "653f9bf4b376c7b71650d99587ab22e971e7edf6a9ac100cf699759d12c6cf15",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
@@ -131,6 +139,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: merged panels after #1174's
+    # dead-QML sweep: four unused ids and one write-only property removed from
+    # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
+    # font, elision or visible string moved
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -174,7 +186,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # a choice announces its own row's title
         # Old pin (HEAD): a6c8ecbf6efed8fde075c875f14abbaa95bce9a399beea411f1abd4156187d26
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
-        "68d93e49b2f2f673bafa2db6004da8ee8136303cb2ea16d615ab6c33f52491b8",
+        "38ce9e7e8fce1234cd812299524ad7ce6c52b3db5c9922233069ba72d7ff4617",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

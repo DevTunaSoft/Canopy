@@ -94,6 +94,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
         "7edf8d1b447bcfdb5da19a18b86e53eb37d59a4becb6a95b8ab609eb2dd1ce26",
+    # Refreshed by tools/qa/pin_refresh.py: fix(classic): the Appearance
+    # row draws its placeholder badge instead of three unsettable choices, and
+    # a choice announces its own row's title
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -106,7 +109,16 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
         # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
-        "6497ebad9a51fe357ee0ae8511bbefc2147a121e1e3ee16a472599c79b28c497",
+        # Refreshed for the row-shape fix: the Appearance row declares a value
+        # vocabulary (system/light/dark) the injected bridge cannot set, so the
+        # row now draws the placeholder badge it already had instead of three
+        # permanently-disabled choices; a choice also announces its own row's
+        # title rather than a fixed "reduced motion". No row, column, colour,
+        # font, elision or component moved; the one rendered delta is a control
+        # group replaced by the badge, and one disclosure sentence that now
+        # comes from the bridge instead of the no-store fallback.
+        # Old pin: 6497ebad9a51fe357ee0ae8511bbefc2147a121e1e3ee16a472599c79b28c497
+        "115235d9729ffa5375060482d6760fe36684a2e390856a0aa4c46b559620b517",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

@@ -28,8 +28,11 @@ ADAPTER = CLASSIC / "WindowActivationIndicators.qml"
 # one decision-only accessor (liveWindowFor) and no behaviour change to any
 # existing method.
 # Digests are over LF-normalized whole-file bytes.
-PR573_HEADER_SHA = "4941ca1d16ef1d29a2daf0beffe284d235e864af397eff88e3f309b58c4fbaf1"
-PR573_SOURCE_SHA = "4a57ecfeaba115c3b874cfc7bb59fdfbe65622295af442a3c7ca5640c4304336"
+# Resynced for the dead-code sweep: runningPidCount() was dead (no caller,
+# no string reference), so its declaration and definition left the component.
+# No behaviour of any surviving method changed.
+PR573_HEADER_SHA = "123efdcc853964e60d16ff3db8cf8192df6006214eaf762102999b238ba2d49b"
+PR573_SOURCE_SHA = "783817d723b5ea1d623a6e3d81414f0ed56ef0a1852f6b3757891fd938467582"
 
 
 class ClassicWindowActivationHostTests(unittest.TestCase):

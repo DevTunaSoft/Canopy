@@ -70,6 +70,13 @@ MERGED_SHA256 = {
     # reports the observed opened/closed state, so the merged main.cpp bytes
     # moved; no display-response, QML or dock byte changed.
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # land #1154: digest recomputed from the merged bytes of
+    # land #1161: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1154: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     "prototype/classic/main.cpp":
@@ -146,7 +153,15 @@ MERGED_SHA256 = {
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
         # Old pin (HEAD): 458390d55f228480afa1064848004a21f07c7578c38f24d9ca1d9360ec8a6ae1
         # Old pin (0277e1fa): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
-        "7c4befa684d15fbfbf7fd7bd1ea254a048113234800b57dd4aac0f5802641dd4",
+        # Dead-code removal: a stale static forward declaration, an unread
+        # network-fallback reader and three unreferenced accessors left the
+        # file. No display-response, geometry, QML or approved-art byte moved.
+        # Old pin: 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
+        # Old pin (HEAD): c935ab889fd2d997377bd2b05906eeada4c8268383603a28ddd356ea2d0faee2
+        # Old pin (origin/integration/canopy-plasma6-20261127): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
+        # Old pin (HEAD): 7c4befa684d15fbfbf7fd7bd1ea254a048113234800b57dd4aac0f5802641dd4
+        # Old pin (d0decb8f): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
+        "60687e8333a4183d0c4baa1efad98d67b2fd94cdd3f2eb009876d9eda90a51a7",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

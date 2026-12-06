@@ -289,6 +289,21 @@ def _document(connected=True, interface="wlan0", percent=87,
     }
 
 
+def _native_path(path):
+    """A path ``cmd.exe`` builtins can open, not the ``C:/...`` Python prints.
+
+    This interpreter reports ``os.name == "nt"`` but ``os.sep == "/"`` (MSYS2
+    build), so ``str(Path)`` yields ``C:/Users/...``.  A batch file launches from
+    that spelling, but its builtins -- ``type``, ``>>`` -- reject it with "The
+    system cannot find the file specified.", which makes ``--version`` exit 0
+    with empty stdout.  Every path the stub reads through ``%VAR%`` therefore
+    goes through here.  On a stock CPython Windows build the separator is already
+    a backslash, so this is the identity.
+    """
+    text = str(path)
+    return text.replace("/", "\\") if os.name == "nt" else text
+
+
 class _Stub:
     """A real executable that records every launch to a ledger file."""
 
@@ -368,7 +383,7 @@ class _HangStub:
 
     def configure(self):
         return mock.patch.dict(
-            os.environ, {"CANOPY_STUB_LEDGER": str(self.ledger)},
+            os.environ, {"CANOPY_STUB_LEDGER": _native_path(self.ledger)},
             clear=False)
 
     def launches(self):

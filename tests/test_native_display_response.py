@@ -46,6 +46,21 @@ MERGED_SHA256 = {
     # through one helper, QuickControlsOverlay.qml names the reader that
     # answered beside the trunk's row badge; no geometry, colour, font, QML
     # art or approved-art bytes change.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: merged both sides.  This branch
+    # adds the reader's schema gate (main.cpp still parses the status document
+    # but gates it on its schema version, and its refusal tokens repaint
+    # QuickControlsOverlay.qml); trunk adds the Mail/Photos dock refusals (the
+    # launcher allowlist names the Thunderbird snap id and Gwenview, and every
+    # app bridge answers through one refusal sentence composed from the
+    # launcher's own Refusal enum).  Both changes are in the merged main.cpp, so
+    # the digest below is the merged bytes, not either side's.
+    # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
+    # 3c6317e5 into #1154: the reader's schema gate and trunk's Mail/Photos
+    # refusals both live in main.cpp, so the pin is the sha256 of the merged
+    # bytes
     # Pin refreshed by tools/qa/pin_refresh.py: Mail and Photos dock refusals:
     # the launcher allowlist names the Thunderbird snap id and Gwenview, and
     # every app bridge answers through one refusal sentence composed from the
@@ -86,34 +101,47 @@ MERGED_SHA256 = {
     # reports the observed opened/closed state, so the merged main.cpp bytes
     # moved; no display-response, QML or dock byte changed.
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # land #1154: digest recomputed from the merged bytes of
     # land #1161: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # land #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
     # trunk 4993b453 into the lazy-panel branch: digest recomputed from the
     # merged main.cpp
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
     # #1164: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
     # land #1164: digest recomputed from the merged bytes of
     # land #1162: digest recomputed from the merged bytes of
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # Pin refreshed by tools/qa/pin_refresh.py: host panels built before the
     # approved-art self-test verifies them
-    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
     # trunk c62f3b49 into the self-test row branch: digest recomputed from the
-    # merged main.cpp
     # land #1165: digest recomputed from the merged bytes of
     # merge of trunk c62f3b49 into the self-test row branch: digest recomputed
     # from the merged main.cpp
-    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk 4993b453 into the lazy-panel branch: digest recomputed
-    # from the merged main.cpp
     # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 4993b453 into
     # the lazy-panel branch
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1168: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp comment now names
     # host_status_provider.py as the operstate reader; no code, geometry or
     # text changed
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1168: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -194,12 +222,16 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
+        # Old pin (HEAD): 458390d55f228480afa1064848004a21f07c7578c38f24d9ca1d9360ec8a6ae1
+        # Old pin (0277e1fa): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
         # Dead-code removal: a stale static forward declaration, an unread
         # network-fallback reader and three unreferenced accessors left the
         # file. No display-response, geometry, QML or approved-art byte moved.
         # Old pin: 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
         # Old pin (HEAD): c935ab889fd2d997377bd2b05906eeada4c8268383603a28ddd356ea2d0faee2
         # Old pin (origin/integration/canopy-plasma6-20261127): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
+        # Old pin (HEAD): 7c4befa684d15fbfbf7fd7bd1ea254a048113234800b57dd4aac0f5802641dd4
+        # Old pin (d0decb8f): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
         # Old pin (HEAD): 87eff38e53b92394cdbc1ed6649408971751d885f2042dc3ef6700b1e5595051
         # Old pin (origin/integration/canopy-plasma6-20261127): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
         # Old pin (HEAD): df4429ae868d80ddb0c10d2de59eaaf5b82b81761656fe3c8456c9ccb7f468d2
@@ -208,7 +240,11 @@ MERGED_SHA256 = {
         # Old pin (HEAD): c13b63ad09bf1c138a3356570130df508472003846a1a6f351ac8100021ebd80
         # Old pin (HEAD): 916eb0da52bfcadcb691191f77028d324b8e342456d69b8bb25bb069a49d0752
         # Old pin (origin/integration/canopy-plasma6-20261127): 768b06611c85bcfa4aa8829c62ec3354f93a1cdbf59e9e4e86c8d458c0d16f76
-        "b049f107cfa84bd06569cd663cfac40ecf8593dfce2cdb71573d80c55a882300",
+        # Old pin (HEAD): 60687e8333a4183d0c4baa1efad98d67b2fd94cdd3f2eb009876d9eda90a51a7
+        # Old pin (origin/integration/canopy-plasma6-20261127): 9036dda9150e9df2bb9f1746b5abdcdce69e55dd0fde39f05348706a427f2214
+        # Old pin (HEAD): b049f107cfa84bd06569cd663cfac40ecf8593dfce2cdb71573d80c55a882300
+        # Old pin (origin/integration/canopy-plasma6-20261127): fd2889b976624478665a13b02b1753e1ac13c7273582b2d723ac7afed738fd0b
+        "bd212323bf35287465082a56f0b75efa18ec609c73f5e371d105b8a1b30d30b6",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

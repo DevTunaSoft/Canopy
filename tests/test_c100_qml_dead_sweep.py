@@ -31,9 +31,10 @@ REMOVED_IDS = (
 # indicatorsAvailable and sequence; nothing called these projections.
 REMOVED_ADAPTER_FUNCTIONS = ("running", "active", "activation")
 
-# Pinned literals that stay.  tests/test_nd037_window_reference_compiled_wiring.py
-# names them; deleting them would leave the pin describing a ghost.
-PINNED_ADAPTER_SURVIVORS = (
+# Removed after the sweep: three more adapter projections that no host, QML
+# file, evaluated string or pin reads. tests/test_nd037_... used to pin them;
+# that pin now names the two properties main.cpp really reads.
+REMOVED_ADAPTER_PROJECTIONS = (
     "readonly property int liveWindowCount",
     "function referenceStatus(windowId, serial, owner)",
     "function activationForWindow(appId, originApp, windowId, serial, owner)",
@@ -95,11 +96,17 @@ class RemovedAdapterFunctionTests(unittest.TestCase):
         self.assertNotIn("invokeMethod(activationAdapter", main)
         self.assertIn('activationAdapter->property("indicatorsAvailable")', main)
 
-    def test_pinned_survivors_are_still_declared(self):
+    def test_pinned_adapter_projections_are_gone(self):
         adapter = read("WindowActivationIndicators.qml")
-        for marker in PINNED_ADAPTER_SURVIVORS:
+        for marker in REMOVED_ADAPTER_PROJECTIONS:
             with self.subTest(marker=marker):
-                self.assertIn(marker, adapter)
+                self.assertNotIn(marker, adapter)
+        # The C++ falls through to these symbols; if a projection returns it
+        # would reach them again, so assert the adapter no longer names them.
+        for symbol in ("state.liveWindowCount", "state.referenceStatus",
+                       "resolveActivationWithReference"):
+            with self.subTest(symbol=symbol):
+                self.assertNotIn(symbol, adapter)
 
 
 if __name__ == "__main__":

@@ -19,32 +19,17 @@ from canopy_features.security.pack_manifest_metadata import (
     to_safe_metadata,
 )
 from tools.check_shell_pack import PackValidationError
+from tests.fixture_files_support import valid_pack_manifest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 STARTER = ROOT / "examples" / "shell-pack-starter"
 
 
-def valid_manifest():
-    """A schema-shaped, untrusted metadata mapping used as the safe baseline."""
-    return {
-        "manifest_version": 1,
-        "id": "com.community.calm.desktop",
-        "name": "Calm Desktop",
-        "description": "An original Canopy presentation pack",
-        "shell_api": 1,
-        "kind": "presentation",
-        "ui_engine": "qt-qml",
-        "entrypoint": "ui/Main.qml",
-        "capabilities": ["dock", "app-launcher"],
-        "switch_strategy": "same-session",
-        "permissions": [],
-    }
-
 
 class DataOnlyMetadataTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = valid_manifest()
+        self.manifest = valid_pack_manifest()
 
     def project(self):
         return to_safe_metadata(self.manifest)
@@ -196,7 +181,7 @@ class UnicodeDisplaySafetyTests(unittest.TestCase):
     """
 
     def setUp(self):
-        self.manifest = valid_manifest()
+        self.manifest = valid_pack_manifest()
 
     def project(self, **changes):
         manifest = dict(self.manifest)

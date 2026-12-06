@@ -27,3 +27,13 @@ def encode(record) -> bytes:
     """Deterministic compact UTF-8 encoding of a snapshot record."""
     return json.dumps(plain(record.to_dict()), sort_keys=True,
                       separators=(",", ":")).encode("utf-8")
+
+
+def switcher_snapshot():
+    """The switcher record every window/reliability snapshot module composes."""
+    from canopy_features.windows import switcher_state as switcher
+
+    state = switcher.SwitcherState([10, 20, 30], current=10)
+    state.begin()
+    state.next()
+    return state.snapshot()

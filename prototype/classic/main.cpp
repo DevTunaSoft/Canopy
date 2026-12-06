@@ -3962,16 +3962,29 @@ private:
 };
 
 // BEGIN CANOPY_STATUS_PROBE_DOCUMENT
-// `canopy-status probe` emits one document, byte-identical to
+// `canopy-status probe` emits one document: the members of
 // `StatusSnapshot.to_dict()` from
-// canopy_features/quick_controls/status_contracts.py:
+// canopy_features/quick_controls/status_contracts.py, preceded by the contract
+// version that produced it:
 //
-//   {"domains":{"audio":{...},"network":{...},"power":{...}},
+//   {"schema":1,
+//    "domains":{"audio":{...},"network":{...},"power":{...}},
 //    "source":"host-status-file"}
+//
+// `schema` is the one sanctioned top-level member beside `domains` and
+// `source`, and it is a gate, not an opening: only the version this reader
+// implements is admitted, and absence, an older version and a newer version
+// are refused under three different names, because they are three different
+// things an operator can be told to do something about. A document written
+// before versioning is not "version 1 by default" -- an unknown row cannot be
+// told from an old one.
 //
 // Six keys per row -- detail_kind, detail_value, domain, observed, status,
 // status_label -- and nothing else. A field the contract lacks is refused by
-// name, never ignored: it would be a wire field no row reads.
+// name, never ignored: it would be a wire field no row reads. That strictness
+// is unchanged and is the reason `schema` is enumerated here rather than
+// tolerated as an extra: an unexpected member still means a contract this
+// reader does not understand.
 //
 // This block is deliberately Qt-free, I/O-free and allocation-free (fixed
 // buffers only), so a hostile document cannot make the shell grow and so the
@@ -3982,10 +3995,21 @@ static const int CANOPY_STATUS_MAX_BYTES = 4096;  // status_contracts.MAX_JSON_B
 static const int CANOPY_STATUS_TEXT_BYTES = 64;   // one bounded wire string
 static const int CANOPY_PROBE_TIMEOUT_MS = 250;   // hard deadline for the whole child
 static const char *const CANOPY_STATUS_SOURCE = "host-status-file";
+// The contract version this reader implements, and the only value it admits.
+// The crate source is the authority (`pub const SCHEMA_VERSION: u8` in
+// rust/canopy-status/src/snapshot.rs); a test reads both so they cannot drift.
+static const int CANOPY_STATUS_SCHEMA_VERSION = 1;
 
 // Every outcome a child run can have. `CANOPY_PROBE_OK` means the bytes were
 // the contract document; a row inside it may still be unobserved, which is the
 // probe's own refusal and not a process failure.
+//
+// The three `SCHEMA_*` outcomes are refusals of the document as a whole,
+// before any row is applied. They are separate outcomes rather than one
+// "mismatch" because each names a different condition with a different
+// remedy: a document with no version was written before versioning, an older
+// version means the binary is behind this panel, a newer one means the panel
+// is behind the binary.
 enum CanopyProbeOutcome {
     CANOPY_PROBE_OK = 0,
     CANOPY_PROBE_BINARY_ABSENT,
@@ -3993,7 +4017,10 @@ enum CanopyProbeOutcome {
     CANOPY_PROBE_TIMED_OUT,
     CANOPY_PROBE_OVERSIZED,
     CANOPY_PROBE_UNPARSABLE,
-    CANOPY_PROBE_CONTRACT_MISMATCH
+    CANOPY_PROBE_CONTRACT_MISMATCH,
+    CANOPY_PROBE_SCHEMA_ABSENT,
+    CANOPY_PROBE_SCHEMA_OLDER,
+    CANOPY_PROBE_SCHEMA_NEWER
 };
 
 static const char *canopy_probe_outcome_token(CanopyProbeOutcome outcome) {
@@ -4005,6 +4032,9 @@ static const char *canopy_probe_outcome_token(CanopyProbeOutcome outcome) {
     case CANOPY_PROBE_OVERSIZED: return "probe-oversized";
     case CANOPY_PROBE_UNPARSABLE: return "probe-unparsable";
     case CANOPY_PROBE_CONTRACT_MISMATCH: return "probe-contract";
+    case CANOPY_PROBE_SCHEMA_ABSENT: return "probe-schema-absent";
+    case CANOPY_PROBE_SCHEMA_OLDER: return "probe-schema-older";
+    case CANOPY_PROBE_SCHEMA_NEWER: return "probe-schema-newer";
     }
     return "probe-contract";
 }
@@ -4191,6 +4221,27 @@ static bool canopy_read_bounded_int(CanopyCursor *cursor, int *out) {
     return true;
 }
 
+// The document's contract version: a small non-negative integer with no sign
+// and no leading zeros, which is the only shape `SCHEMA_VERSION: u8` can
+// serialize. A member that is not that shape is not a version, so the caller
+// names it a contract failure rather than gate on a number it did not read.
+static bool canopy_read_schema_version(CanopyCursor *cursor, int *out) {
+    canopy_skip_space(cursor);
+    int value = 0;
+    int digits = 0;
+    while (cursor->at < cursor->end && *cursor->at >= '0' && *cursor->at <= '9') {
+        if (digits == 3) return false;
+        value = value * 10 + (*cursor->at - '0');
+        ++digits;
+        ++cursor->at;
+    }
+    if (digits == 0) return false;
+    if (digits > 1 && value < 10) return false;  // no leading zeros
+    if (value > 255) return false;               // the version is a `u8`
+    *out = value;
+    return true;
+}
+
 static const char *canopy_status_label(const char *status) {
     if (canopy_text_equal(status, "connected")) return "Connected";
     if (canopy_text_equal(status, "disconnected")) return "Not connected";
@@ -4337,6 +4388,7 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
     bool seen_row[3] = {false, false, false};
     bool have_domains = false;
     bool have_source = false;
+    bool have_schema = false;
 
     CanopyCursor cursor;
     cursor.at = data;
@@ -4380,6 +4432,22 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
             if (!canopy_read_string(&cursor, parsed.source,
                                     static_cast<int>(sizeof(parsed.source))))
                 return CANOPY_PROBE_UNPARSABLE;
+        } else if (canopy_text_equal(key, "schema")) {
+            // The one sanctioned member beside `domains`/`source`, and a gate:
+            // the version is read before any row is applied below, so a
+            // document this reader does not implement is refused whole. The
+            // three refusals are named separately because they are three
+            // different conditions, not one mismatch.
+            if (have_schema) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_schema = true;
+            int version = 0;
+            // A `schema` whose value is not a non-negative integer is not a
+            // version at all: it is a member whose shape the contract lacks.
+            if (!canopy_read_schema_version(&cursor, &version))
+                return CANOPY_PROBE_CONTRACT_MISMATCH;
+            if (version != CANOPY_STATUS_SCHEMA_VERSION)
+                return version < CANOPY_STATUS_SCHEMA_VERSION
+                        ? CANOPY_PROBE_SCHEMA_OLDER : CANOPY_PROBE_SCHEMA_NEWER;
         } else {
             return CANOPY_PROBE_CONTRACT_MISMATCH;  // a field the contract lacks
         }
@@ -4395,6 +4463,13 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
     if (cursor.at != cursor.end) return CANOPY_PROBE_UNPARSABLE;  // trailing bytes
 
     if (!have_domains || !have_source) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    // A complete document with no `schema` member was written before
+    // versioning. It is not admitted as "version 1 by default": its row
+    // vocabulary predates the one this reader applies, and an unknown row
+    // cannot be told from an old one. This sits after the member-set check so
+    // a document missing `domains` or `source` is still named malformed rather
+    // than old -- the two are different conditions.
+    if (!have_schema) return CANOPY_PROBE_SCHEMA_ABSENT;
     for (int index = 0; index < 3; ++index)
         if (!seen_row[index]) return CANOPY_PROBE_CONTRACT_MISMATCH;
     // The document must name the producer that wrote it. A token the probe

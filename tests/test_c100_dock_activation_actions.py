@@ -1358,13 +1358,28 @@ class ApprovedDockArrangementTests(unittest.TestCase):
         # Music is one of the remaining approved tiles: the shared bridge.
         remaining = class_body(
             self.cpp, "class IntentDockBridge final : public QObject")
+        # #1160 tells the composer the launcher as well, so the card names the
+        # real cause instead of a boolean's guess.
         self.assertIn(
-            "m_disclosure->show(activationRefusal(m_state, name, intent));",
+            "m_disclosure->show(activationRefusal(m_state, m_launcher, name,"
+            " intent));",
             remaining)
         refusal = balanced_body(
             self.cpp, self.cpp.rindex("static QString activationRefusal"))
-        self.assertIn('name + QStringLiteral(" could not be launched")',
-                      refusal)
+        self.assertIn("DockRefusalText::activationRefusal(", refusal)
+        # The table prefixes the tile name and delegates to launchRefusal
+        # instead of keeping a second copy of the sentence.
+        table = balanced_body(
+            composer_cpp(), composer_cpp().index(
+                "QString activationRefusal(const QString &name,"))
+        self.assertIn("return launchRefusal(name, refusal);", table)
+        # The "could not be launched" arm lives in the table main.cpp delegates
+        # to, not in the shell: one home for the sentence.
+        composer = balanced_body(
+            composer_cpp(), composer_cpp().index(
+                "QString launchRefusal(const QString &name,"))
+        self.assertIn('return name + QStringLiteral(" could not be launched")',
+                      composer)
         overlay = (CLASSIC / "LauncherOverlay.qml").read_text(
             encoding="utf-8")
         self.assertIn("text: launcher.visibleStatus", overlay)
@@ -1384,11 +1399,14 @@ class ApprovedDockArrangementTests(unittest.TestCase):
         self.assertIn(
             "m_disclosure->show(launchRefusalSentence(m_launcher, name));",
             remaining)
-        refusal = balanced_body(
-            self.cpp, self.cpp.rindex("static QString launchRefusalSentence"))
+        # The absent arm lives in the table main.cpp delegates to (#1160), so a
+        # second copy in the shell cannot drift from the launcher's answer.
+        composer = balanced_body(
+            composer_cpp(), composer_cpp().index(
+                "QString launchRefusal(const QString &name,"))
         self.assertIn(
             'name + QStringLiteral(" is not installed on this system")',
-            refusal)
+            composer)
 
 
 class ApprovedDockActivationTests(unittest.TestCase):

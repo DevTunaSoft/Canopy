@@ -52,13 +52,20 @@ MERGED_SHA256 = {
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
     # #1164: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # #1164: digest recomputed from the merged bytes of
+    # #1162: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
     # 3c6317e5 into #1162: LauncherOverlay.qml and main.cpp carry both this
     # PR's startup clock and trunk's edits, so both pins are the bytes of the
     # merged files (the QML change is a function plus a call-site move — no
     # colour, font, geometry or text moved)
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1164: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp builds the two hidden
     # host panels on first open instead of before app.exec(); the file hash
     # pin moves with that approved startup change
@@ -70,6 +77,13 @@ MERGED_SHA256 = {
     # moved; no display-response, QML or dock byte changed.
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1161: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1164: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # land #1164: digest recomputed from the merged bytes of
+    # land #1162: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1164: digest recomputed from the merged bytes of
@@ -154,6 +168,8 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
         # Old pin (HEAD): 87eff38e53b92394cdbc1ed6649408971751d885f2042dc3ef6700b1e5595051
         # Old pin (origin/integration/canopy-plasma6-20261127): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
+        # Old pin (HEAD): df4429ae868d80ddb0c10d2de59eaaf5b82b81761656fe3c8456c9ccb7f468d2
+        # Old pin (origin/integration/canopy-plasma6-20261127): a3299a247d31b32bc7c1a168cf1eaf7928c42a14a9f0539a7488e7ecf21191aa
         "394756276f4f6d366a9b4e2879f11e0e679d8936efe87605ebeecde8fc00b7d2",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",

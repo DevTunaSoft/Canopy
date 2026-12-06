@@ -69,6 +69,13 @@ FocusScope {
     property var launcherDiscovery: null
     readonly property bool discoveryActive: launcherDiscovery !== null
         && launcherDiscovery.active
+    // Opt-in startup attribution. canopyStartupClock exists only when the
+    // compiled host is run with CANOPY_STARTUP_TIMING; otherwise this is one
+    // boolean test and nothing is printed.
+    function startupMark(name) {
+        if (typeof canopyStartupClock !== "undefined" && canopyStartupClock.enabled)
+            canopyStartupClock.mark(name)
+    }
     function startApplicationDiscovery() {
         if (typeof canopyLauncherCatalog === "undefined"
                 || canopyLauncherCatalog.active)
@@ -82,13 +89,23 @@ FocusScope {
             launcherDiscovery = Qt.createQmlObject(
                 "import Canopy.Classic 1.0; LauncherBackend {}",
                 launcher, "canopyLauncherDiscovery")
+            // The XDG scan is synchronous. These two marks bound it exactly so
+            // the startup log can say how much of engine.load it accounts for.
+            startupMark("launcher_discovery_start")
             launcherDiscovery.refresh([])
+            startupMark("launcher_discovery_done")
+            if (typeof canopyStartupClock !== "undefined"
+                    && canopyStartupClock.enabled)
+                canopyStartupClock.count("launcher_entries",
+                                         launcherDiscovery.count)
         } catch (error) {
             console.warn("CANOPY_LAUNCHER_DISCOVERY_UNAVAILABLE: " + error)
             launcherDiscovery = null
         }
     }
-    Component.onCompleted: launcher.startApplicationDiscovery()
+    Component.onCompleted: {
+        launcher.startupMark("launcher")
+    }
     readonly property string visibleStatus: {
         const hinted = launcher.feedback(launcher.selectionMessage)
         if (hinted.length > 0)
@@ -220,8 +237,51 @@ FocusScope {
     // Availability comes from the host bridge, never from a local guess.
     signal applicationSelected(string applicationName)
 
-    function isInstalled(name) {
-        return canopySystemLaunchEnabled && canopySystemLauncher.canLaunch(name)
+    // The launcher's own answer for this label. Nothing here is inferred from
+    // a boolean: canLaunch() is false for "not installed", "launching is off"
+    // and "no desktop-entry support", and a sentence composed from it cannot
+    // tell those apart - which is how a tile once said "not installed" for an
+    // installed program and "could not be launched" for one never handed to
+    // GIO. An older host without the refusal() probe answers "" and the panel
+    // falls back to the one true statement it can make: no bridge is connected.
+    function refusalToken(name) {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(name)
+        return typeof token === "string" ? token : ""
+    }
+
+    // One visible sentence per refusal, each naming the condition the launcher
+    // actually reported.
+    function launchRefusalLine(name) {
+        switch (refusalToken(name)) {
+        case "not-installed":
+            return name + " is not installed on this system"
+        case "disabled":
+            return name + " cannot be launched: system app launching is off in this session"
+        case "unsupported":
+            return name + " cannot be launched: this build has no desktop entry support"
+        case "available":
+            // A candidate exists and the start attempt is what failed.
+            return name + " could not be launched"
+        }
+        return name + " is not connected in this preview"
+    }
+
+    // Spoken form of the same answer, for the tile's own announcement.
+    function launchRefusalDescription(name) {
+        switch (refusalToken(name)) {
+        case "available":
+            return "Launches with the system application bridge"
+        case "not-installed":
+            return "Not installed on this system"
+        case "disabled":
+            return "Cannot launch: system app launching is off in this session"
+        case "unsupported":
+            return "Cannot launch: this build has no desktop entry support"
+        }
+        return "No system application bridge in this preview"
     }
 
     // ---- Explicit overlay focus stack ------------------------------------
@@ -233,6 +293,12 @@ FocusScope {
     property Item previousFocusItem: null
     property bool siblingWatchConnected: false
 
+    // Observable handoff: one line per state change, so the acceptance log can
+    // tell "closed because a peer opened" from "never opened". The host
+    // connects this signal for every overlay that declares it and appends the
+    // rank from classicOverlayOrder(); a panel never passes a rank itself.
+    signal overlayStackEvent(string action, string overlay, string target)
+
     Theme { id: focusTheme }
 
     // One explicit stack object is shared by every Classic overlay. Any
@@ -241,7 +307,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -387,14 +452,14 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 launcher.dismissLauncher()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
+        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
     }
 
@@ -403,10 +468,8 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 99
-            }
         }
         if (previousFocusItem && previousFocusItem.visible === true
                 && previousFocusItem.enabled === true)
@@ -414,25 +477,18 @@ FocusScope {
         previousFocusItem = null
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick.opened === true && 3 < bestPriority) {
-            best = "quick_controls"
-            bestPriority = 3
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -440,7 +496,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            launcher.dismissLauncher()
+            launcher.dismissLauncher("topmost")
             return true
         }
         if (top === "quick_controls") {
@@ -456,7 +512,7 @@ FocusScope {
             return true
         }
         if (launcher.opened) {
-            launcher.dismissLauncher()
+            launcher.dismissLauncher("topmost")
             return true
         }
         return false
@@ -477,14 +533,26 @@ FocusScope {
     function openLauncher() {
         searchField.text = ""
         selectionMessage = ""
+        // First open pays the one bounded XDG scan. It used to run in
+        // Component.onCompleted, inside engine.load, so every desktop entry
+        // delayed the first frame although the launcher starts hidden. The
+        // scan itself is unchanged; only its moment moved.
+        launcher.startApplicationDiscovery()
         launcher.claimOverlayFocus()
     }
     function closeLauncher() {
         return launcher.closeTopmostOverlay()
     }
-    function dismissLauncher() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissLauncher(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         searchField.text = ""
+        overlayStackEvent("close", overlayId, reason)
         launcher.releaseOverlayFocus()
     }
     function toggleLauncher() {
@@ -502,10 +570,9 @@ FocusScope {
             closeLauncher()
             return
         }
-        selectionMessage = name + " is not connected in this preview"
-        // Distinguish an installed app that failed from one not present.
-        if (isInstalled(name))
-            selectionMessage = name + " could not be launched"
+        // Distinguish an installed app that failed from one not present, and
+        // both from a launcher that never ran: the host answers which it is.
+        selectionMessage = launchRefusalLine(name)
     }
 
     Rectangle {
@@ -607,6 +674,11 @@ FocusScope {
                 border.width: grid.activeFocus ? 2 : 0
                 border.color: focusTheme.accent
             }
+            // A focus stop on a bare Item has no implicit role. This grid is
+            // the container the arrow keys move through, so it states that it
+            // groups the results instead of being announced as an untyped
+            // client. The name is the visible caption the panel shows.
+            Accessible.role: Accessible.Grouping
             Accessible.name: "Application results"
             Accessible.description: launcher.resultCountText
             readonly property var metrics: launcher.gridMetrics(
@@ -629,7 +701,6 @@ FocusScope {
                     currentIndex = 0
             }
             Item {
-                id: gridSurface
                 objectName: "canopyLauncherGridSurface"
                 visible: !launcher.catalogueEmpty
                 width: grid.columns * grid.cellWidth
@@ -656,9 +727,7 @@ FocusScope {
                         hoverEnabled: true
                         activeFocusOnTab: true
                         Accessible.name: "Select " + modelData.title
-                        Accessible.description: launcher.isInstalled(modelData.title)
-                                ? "Launches with the system application bridge"
-                                : "Not installed on this system"
+                        Accessible.description: launcher.launchRefusalDescription(modelData.title)
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
                         onClicked: launcher.choose(modelData.title)

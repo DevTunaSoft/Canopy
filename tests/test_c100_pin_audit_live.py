@@ -125,6 +125,12 @@ _GAP = (
         "Canopy_Classic_Master_Wallpaper_1920x1080.png"),
     # tests/test_classic_window_activation_host.py: LF-normalised whole-file
     # digests of the PR #573 state component.
+    # tests/test_c100_dock_intent_wiring.py: the change that retires the second
+    # decider edits no C++, so the file pins the trunk bytes it was written
+    # against. Its owning test recomputes the digest from the file itself; the
+    # pin is rostered here because it names the file only in a comment.
+    Gap("tests/test_c100_dock_intent_wiring.py", "MAIN_CPP_SHA256", "",
+        "sha256:prototype/classic/main.cpp"),
     Gap("tests/test_classic_window_activation_host.py", "PR573_HEADER_SHA", "",
         "text-sha256:prototype/classic/WindowActivationState.h"),
     Gap("tests/test_classic_window_activation_host.py", "PR573_SOURCE_SHA", "",
@@ -166,6 +172,15 @@ _GAP = (
         "sha256:prototype/classic/assets/approved/wallpaper/"
         "Canopy_Classic_Master_Wallpaper_1920x1080.png",
         declared=True),
+    # tests/test_c100_settings_launch_wiring.py: the settings-target route pins
+    # the rendered half of SettingsPanel.qml with the same projection and the
+    # same boundary ("visible: opened") as the PinKind table
+    # RENDERED_VISUAL_SHA256 in tests/test_nd041_native_settings_controls_wiring.py.
+    # The audit recomputes that table once, for its owning module; this copy is
+    # rostered here and recomputed through the same owned function, so the two
+    # cannot disagree about the merged bytes.
+    Gap("tests/test_c100_settings_launch_wiring.py", "RENDERED_VISUAL_SHA256", "",
+        "rendered-half-sha256:prototype/classic/SettingsPanel.qml"),
 )
 
 GAP: dict[tuple[str, str, str], Gap] = {gap.key: gap for gap in _GAP}

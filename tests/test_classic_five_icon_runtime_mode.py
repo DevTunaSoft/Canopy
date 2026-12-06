@@ -240,7 +240,9 @@ class ClassicFiveIconRuntimeModeTests(unittest.TestCase):
             # construction): a Qt Quick window has no addAction, so a QAction
             # alone can never be dispatched (measured defect D3). No other
             # count above changed.
-            "QShortcut": 6,
+            # 7 since the per-entry-point settings fixture: its keyboard mode
+            # names the dispatcher in a comment (no new shortcut is created).
+            "QShortcut": 7,
         }
         for marker, count in expected.items():
             with self.subTest(marker=marker):

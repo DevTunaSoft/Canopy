@@ -22,7 +22,6 @@ Item {
     // no new color, artwork, geometry, timer, daemon or menu action.
     Theme { id: menuTheme }
 
-    readonly property var menuPalette: menuTheme
     readonly property var menuPresentation: menusLoader.item
                                             ? menusLoader.item.presentation
                                             : null

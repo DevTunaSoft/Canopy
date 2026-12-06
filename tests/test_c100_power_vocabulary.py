@@ -39,8 +39,10 @@ from canopy_features.system import quick_controls_state as state
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
+    from tests.qml_source_support import qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+    from qml_source_support import qml_function
 
 ROOT = Path(__file__).resolve().parents[1]
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
@@ -55,24 +57,6 @@ FULL_LABEL = "Fully charged"
 NOT_CHARGING_LABEL = "Plugged in, not charging"
 UNKNOWN_LABEL = "Unknown — no host status"
 
-
-def qml_function(source: str, name: str) -> str:
-    """One top-level QML function, from its declaration to its 4-space close.
-
-    Line indentation is trusted instead of brace counting so the regex literals
-    inside ``observedSentence`` (``{1,64}``) cannot unbalance the slice.
-    """
-    lines = source.replace("\r\n", "\n").split("\n")
-    starts = [index for index, line in enumerate(lines)
-              if line.startswith("    function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    block = [lines[starts[0]]]
-    for line in lines[starts[0] + 1:]:
-        block.append(line)
-        if line == "    }":
-            return "\n".join(block)
-    raise AssertionError("unterminated function " + name)
 
 
 def run_js(program: str):

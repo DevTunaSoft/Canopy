@@ -273,8 +273,12 @@ class QmlOverlayContractTests(unittest.TestCase):
         self.assertIn("Unavailable — no host control interface", QML)
         self.assertIn("Unavailable — privileged host changes are not performed",
                       QML)
-        self.assertIn("signal controlRequested(string domain, string action)", QML)
-        self.assertIn("signal settingsLaunchFailed(string domain)", QML)
+        # control_request and settings_launch_failure were declared here with
+        # no consumer (#1069). Each failure site already writes its bounded
+        # selectionMessage, so ADR-0007 deletes the declarations rather than
+        # leaving a promise nothing receives.
+        self.assertNotIn("signal controlRequested", QML)
+        self.assertNotIn("signal settingsLaunchFailed", QML)
 
     def test_settings_use_existing_host_bridge_only(self):
         self.assertIn('typeof canopySystemLaunchEnabled !== "undefined"', QML)
@@ -1449,9 +1453,18 @@ class HostStatusWiringTests(unittest.TestCase):
 
     def test_backend_reads_the_declared_absolute_paths_with_caps(self):
         backend = HOST_STATUS_BACKEND
-        for path in ("/proc/net/route", "/sys/class/net",
+        # The network row comes from /proc/net/route alone: probeNetwork() never
+        # consulted /sys/class/net/<if>/operstate, and networkFromOperstate() --
+        # the uncalled C++ reader whose text used to satisfy this list -- was
+        # deleted as dead code.  The row's declared paths are the ones this
+        # backend reads, so the two strings are gone from here rather than kept
+        # as a claim about a function nothing calls.  The operstate read itself
+        # is not dead: it lives in the Python provider
+        # (canopy_features/quick_controls/host_status_provider.py:780,788,
+        # `_network_from_operstate`), which this backend does not call.
+        for path in ("/proc/net/route",
                      "/proc/asound/cards", "/sys/class/power_supply",
-                     "operstate", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
+                     "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
             with self.subTest(path=path):
                 self.assertIn(path, backend)
         # Every read goes through one byte-capped helper.

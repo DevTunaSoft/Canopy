@@ -48,6 +48,32 @@ test failed.
 * `Ran N tests` counts what actually executed. If a shard produced no verdict,
   the report says so explicitly instead of implying its tests passed.
 
+## The code-line budget
+
+`tests/test_c100_suite_duration_budget.py` measures the suite structurally —
+AST test methods and code lines, never a run — against a baseline that is a
+dated measurement, not a target: 91,319 code lines and 10,124 test methods
+measured on `integration/canopy-plasma6-20261127` at `18a13053` on 2026-12-05,
+with a 1.05 growth allowance (ceilings 95,884 lines / 10,630 methods). At
+`f5173a1a` on 2026-12-06 the tree measured 93,145 code lines and 10,234 test
+methods against those ceilings — 2,739 lines and 396 methods of slack.
+
+To revisit it:
+
+1. Run `python -m unittest tests.test_c100_suite_duration_budget -v` on a clean
+   checkout of the trunk; a violation names the measured total, the ceiling and
+   the largest modules.
+2. Raise `BASELINE_CODE_LINES` / `BASELINE_TEST_METHODS` only to the measured
+   value, and record the trunk commit it was measured at in the comment above
+   them.
+3. Leave `GROWTH_ALLOWANCE` at 1.05 or lower.
+
+Never raise the allowance to cover a single PR. The 2026-12-03 baseline carried
+50% headroom and was consumed in two days (83,291 measured against an 83,335
+ceiling): every test-adding PR then failed against a number nobody had chosen,
+and the gate became a moratorium instead of a ratchet. An allowance that admits
+one change is not a policy.
+
 ## Balancing
 
 Assignment is longest-processing-time-first over module costs. Costs come from

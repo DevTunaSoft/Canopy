@@ -90,8 +90,8 @@ So the Network page built here shows: heading `Network`, module
 `kcm_networkmanagement`, `Status — Connected`, `Read from — host-status`, and
 `Read-only summary. Changes are made in System Settings.` That is the whole
 truth available without new plumbing. Joined network names, addresses, Wi-Fi
-selection and enable/disable are not in the tree: the only NetworkManager
-reference outside docs is a *connectivity recheck plan* in
+selection and enable/disable are not in the tree: the only NetworkManager use
+in code is a *connectivity recheck plan* in
 `canopy_features/quick_controls/native_controls.py`, not a client. The panel's
 own header says "no privileged host change is performed", so an editable page
 is an owner decision about a new privileged adapter, not a QML task.

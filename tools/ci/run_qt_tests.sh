@@ -8,6 +8,15 @@
 # with "no Qt6 Core toolchain found" whenever the job that discovers it has no
 # Qt6 dev packages. PR #832 changed SafeUriOpen and nothing in CI executed it.
 #
+# Second gap this closes: canopy-file-manager-backend-test was registered with
+# add_test in prototype/classic/CMakeLists.txt, compiled by the workflow's
+# whole-tree build, and executed by nobody - ctest here filtered it out with
+# -R. A binary that is built and never run proves nothing. All three registered
+# tests are built, named and gated below, and the target list is closed: a
+# target added to CMakeLists.txt without a line here leaves the build below
+# already compiling it while ctest ignores it, which is the defect this gate
+# exists to prevent.
+#
 # This script is the single gate used by the Qt workflow and by a developer
 # locally, so both reproduce the same runs. It fails closed:
 #   * a configure that silently omits the test targets (Qt6Test absent) is a
@@ -214,10 +223,10 @@ else
         || die "--no-configure but $BUILD_DIR/CMakeCache.txt does not exist"
 fi
 
-# Qt6Test is what produces both test binaries. Its absence is the root cause of
+# Qt6Test is what produces every test binary. Its absence is the root cause of
 # the old silent skip, so it is never allowed to be a quiet pass.
 if ! grep -q '^Qt6Test_DIR:' "$BUILD_DIR/CMakeCache.txt" 2>/dev/null; then
-    reason="Qt6 Test component not found at configure time; canopy-safe-uri-open-test and canopy-single-instance-test were not generated"
+    reason="Qt6 Test component not found at configure time; canopy-safe-uri-open-test, canopy-single-instance-test and canopy-file-manager-backend-test were not generated"
     if [ "$REQUIRE_TOOLCHAIN" -eq 1 ]; then
         record "| Test targets | FAIL - $reason |"
         die "$reason (install qt6-base-dev / set CANOPY_QT6_PREFIX)"
@@ -231,20 +240,22 @@ fi
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-file-manager-backend-test"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
-        canopy-single-instance-test --parallel "$JOBS"
+        canopy-single-instance-test canopy-file-manager-backend-test \
+        --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
 
-QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test)
+QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test
+        canopy-file-manager-backend-test)
 for test_name in "${QTESTS[@]}"; do
     exe="$BUILD_DIR/$test_name"
     [ -f "$exe" ] || exe="$BUILD_DIR/$test_name.exe"
     [ -f "$exe" ] || die "expected binary $test_name was not produced in $BUILD_DIR"
     # --no-build must not hide a stale binary: compare against every input that
-    # can change these two targets.
+    # can change any test target.
     for input in \
         "$SOURCE_ROOT/prototype/classic/CMakeLists.txt" \
         "$SOURCE_ROOT/prototype/classic/SafeUriOpen.cpp" \
@@ -254,7 +265,10 @@ for test_name in "${QTESTS[@]}"; do
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.h" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.h" \
-        "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp"; do
+        "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp" \
+        "$SOURCE_ROOT/prototype/classic/FileManagerBackend.cpp" \
+        "$SOURCE_ROOT/prototype/classic/FileManagerBackend.h" \
+        "$SOURCE_ROOT/prototype/classic/tests/FileManagerBackendTest.cpp"; do
         if [ -f "$input" ] && [ "$input" -nt "$exe" ]; then
             die "$test_name is older than $input; rerun without --no-build"
         fi
@@ -266,10 +280,10 @@ CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
 JUNIT_ARG=$(to_native "$CTEST_JUNIT")
 rm -f "$CTEST_JUNIT"
 
-note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard"
+note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard, canopy-file-manager-backend-test"
 ctest_rc=0
 ( cd "$BUILD_DIR" && ctest -V \
-    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard)$' \
+    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-file-manager-backend-test)$' \
     --output-junit "$JUNIT_ARG" ) >"$CTEST_LOG" 2>&1 || ctest_rc=$?
 cat "$CTEST_LOG"
 
@@ -278,8 +292,23 @@ if [ ! -f "$CTEST_JUNIT" ]; then
     die "ctest exited $ctest_rc and wrote no junit report; see $CTEST_LOG"
 fi
 
-# ctest names, not binary names: the guard is that both registered tests ran.
-CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard)
+# ctest names, not binary names: the guard is that every registered test ran.
+# The name set is closed on purpose. A new add_test() in CMakeLists.txt that no
+# line of this script names would otherwise be compiled by the workflow's
+# whole-tree build and silently skipped by the -R filter above - exactly how
+# canopy-file-manager-backend-test sat unexecuted. ctest -N is the only source
+# that knows what CMake actually registered, so compare against it directly.
+CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard
+             canopy-file-manager-backend-test)
+REGISTERED=$(cd "$BUILD_DIR" && ctest -N 2>/dev/null \
+    | sed -n 's/^ *Test #[0-9][0-9]*: //p' | sort)
+EXPECTED=$(printf '%s\n' "${CTEST_NAMES[@]}" | sort)
+if [ "$REGISTERED" != "$EXPECTED" ]; then
+    printf 'REGISTERED_TESTS:\n%s\n' "$REGISTERED" >&2
+    printf 'WIRED_TESTS:\n%s\n' "$EXPECTED" >&2
+    record "| ctest registration set | FAIL - registered tests and executed tests differ |"
+    die "CMakeLists.txt registers a test this script does not execute (or vice versa); wire it into CTEST_NAMES and the -R filter, or delete the target"
+fi
 python3 - "$JUNIT_ARG" "${CTEST_NAMES[@]}" \
     <<'PY' || die "ctest results did not satisfy the gate (see $CTEST_LOG)"
 import sys
@@ -358,7 +387,7 @@ totals = re.findall(r"Totals:\s*(\d+) passed,\s*(\d+) failed,\s*(\d+) skipped", 
 for passed, failed, skipped in totals:
     print("QTEST_ROW: %s passed, %s failed, %s skipped" % (passed, failed, skipped),
           file=sys.stderr)
-if len(totals) < 2:
+if len(totals) < 3:
     if not require:
         print("QTEST_NOT_CAPTURED: ctest did not relay QTest stdout on this host",
               file=sys.stderr)
@@ -376,7 +405,7 @@ PY
 if [ "$qtest_cases" = "not-captured" ]; then
     record "| QTest case counts | NOT CAPTURED by ctest on Windows; exit status gated |"
 else
-    record "| QTest case counts | $qtest_cases passed across 2 binaries |"
+    record "| QTest case counts | $qtest_cases passed across 3 binaries |"
 fi
 
 # ---------------------------------------------------------------------------

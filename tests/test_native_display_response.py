@@ -51,6 +51,11 @@ MERGED_SHA256 = {
     # every app bridge answers through one refusal sentence composed from the
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
+    # 3c6317e5 into #1162: LauncherOverlay.qml and main.cpp carry both this
+    # PR's startup clock and trunk's edits, so both pins are the bytes of the
+    # merged files (the QML change is a function plus a call-site move — no
+    # colour, font, geometry or text moved)
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -123,7 +128,7 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7",
+        "df4429ae868d80ddb0c10d2de59eaaf5b82b81761656fe3c8456c9ccb7f468d2",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

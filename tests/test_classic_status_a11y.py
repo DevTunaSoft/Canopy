@@ -53,6 +53,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
     # write-only priority field deleted. No colour, geometry, font, elision,
     # asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
+    # 3c6317e5 into #1162: LauncherOverlay.qml and main.cpp carry both this
+    # PR's startup clock and trunk's edits, so both pins are the bytes of the
+    # merged files (the QML change is a function plus a call-site move — no
+    # colour, font, geometry or text moved)
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -61,7 +66,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
+        "55bb016a432e45ae381e10d4cf8013e7a4c2b6eb3ff3102021fd5d250cce883a",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,

@@ -3787,6 +3787,30 @@ static void setTileProperty(QObject *object, const QString &name,
     object->setProperty(name.toUtf8().constData(), value);
 }
 
+// One short sentence per approved dock label. A screen reader reads this on
+// every arrow press, so it names what the tile does, not what the activation
+// gate is currently thinking.
+static QString dockTileAction(const QString &name)
+{
+    if (name == QStringLiteral("Browser"))
+        return QStringLiteral("opens the web browser");
+    if (name == QStringLiteral("Mail"))
+        return QStringLiteral("opens the mail application");
+    if (name == QStringLiteral("Files"))
+        return QStringLiteral("opens the Files preview");
+    if (name == QStringLiteral("Calendar"))
+        return QStringLiteral("opens the calendar application");
+    if (name == QStringLiteral("Photos"))
+        return QStringLiteral("opens the photo viewer");
+    if (name == QStringLiteral("Music"))
+        return QStringLiteral("opens the music player");
+    if (name == QStringLiteral("Terminal"))
+        return QStringLiteral("opens a terminal");
+    if (name == QStringLiteral("Settings"))
+        return QStringLiteral("opens the Settings panel in this window");
+    return QStringLiteral("opens this application");
+}
+
 // Apply trusted state to the frozen DockTile QObjects from the host. No
 // visual QML byte is changed: these are dynamic object properties and the
 // existing accessibility attached property, updated only on stateChanged.
@@ -3819,19 +3843,15 @@ static void updateDockActivationProperties(QQuickItem *root,
         setTileProperty(tile, QStringLiteral("windowActive"), active);
         setTileProperty(tile, QStringLiteral("activationIntent"), intent);
 
-        QString description;
-        if (!available)
-            description = name + QStringLiteral(" window activation state unavailable");
-        else if (active)
-            description = name + QStringLiteral(" active window");
-        else if (running)
-            description = name + QStringLiteral(" running; focus requires an explicit grant");
-        else if (intent == QStringLiteral("LAUNCH"))
-            description = name + QStringLiteral(" available to launch");
-        else if (intent == QStringLiteral("IGNORE"))
-            description = name + QStringLiteral(" activation ignored");
-        else
-            description = name + QStringLiteral(" preview only; not installed in this session");
+        // One sentence that says what the tile does. The previous wording
+        // described the activation gate ("available to launch", "preview
+        // only"), which contradicted eight tiles that really start a program.
+        const QString action = dockTileAction(name);
+        QString description = action;
+        if (available && active)
+            description = action + QStringLiteral("; active window");
+        else if (available && running)
+            description = action + QStringLiteral("; window running");
         QQmlProperty accessibleDescription(
             tile, QStringLiteral("Accessible.description"),
             QQmlEngine::contextForObject(tile));

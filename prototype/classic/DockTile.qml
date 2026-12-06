@@ -26,10 +26,10 @@ Button {
     padding: 0
     hoverEnabled: true
     onClicked: tile.activated(tile.iconName)
-    Accessible.name: iconName + " preview"
-    Accessible.description: "Original demonstration artwork, not a working app launcher"
+    Accessible.name: iconName
+    Accessible.description: iconName === "Browser" ? "opens the web browser" : iconName === "Mail" ? "opens the mail application" : iconName === "Files" ? "opens the Files preview" : iconName === "Calendar" ? "opens the calendar application" : iconName === "Photos" ? "opens the photo viewer" : iconName === "Music" ? "opens the music player" : iconName === "Terminal" ? "opens a terminal" : iconName === "Settings" ? "opens the Settings panel in this window" : "opens this application"
     ToolTip.visible: hovered
-    ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName + " — preview only"
+    ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName === "Settings" ? "Open Settings panel" : "Open " + iconName
     background: Item {
         Rectangle {
             // Align the hover/focus halo with the icon, not the top of

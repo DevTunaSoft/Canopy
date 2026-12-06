@@ -418,6 +418,11 @@ class CompiledFixtureTests(unittest.TestCase):
             completed = run_required(
                 [binary] + arguments, 180, env=environment,
                 label="canopy-classic-spike " + " ".join(arguments),
+                # Qt writes qInfo()/qWarning() through the host's 8-bit code
+                # page on Windows; decoding as UTF-8 with replacement keeps a
+                # non-ASCII dash from crashing the harness before any assertion
+                # runs (the markers asserted below are ASCII).
+                encoding="utf-8", errors="replace",
                 )
             return ("rc=%d\n" % completed.returncode
                     + completed.stdout + completed.stderr

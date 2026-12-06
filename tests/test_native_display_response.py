@@ -58,6 +58,9 @@ MERGED_SHA256 = {
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
     # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk ce214502 into #1110: #1110's published target plus #1164's lazy
+    # host panels and #1165's self-test row verifiers all edit main.cpp
     # #1110: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
@@ -65,6 +68,28 @@ MERGED_SHA256 = {
     # main.cpp carries the settings-target producer, the dock intent rewrite
     # and trunk's probe child; neither side's digest describes the merged
     # bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4993b453 into the lazy-panel branch: digest recomputed from the
+    # merged main.cpp
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1164: digest recomputed from the merged bytes of
+    # #1162: digest recomputed from the merged bytes of
+    # trunk c62f3b49 into the self-test row branch: digest recomputed from the
+    # #1165: digest recomputed from the merged bytes of
+    # Pin refreshed by tools/qa/pin_refresh.py: fix(classic): the host row
+    # self-tests derive their verdict from the row's own fact, so main.cpp
+    # gains the two verifiers and the self-test-only fault hook
+    # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
+    # 3c6317e5 into #1162: LauncherOverlay.qml and main.cpp carry both this
+    # PR's startup clock and trunk's edits, so both pins are the bytes of the
+    # merged files (the QML change is a function plus a call-site move — no
+    # colour, font, geometry or text moved)
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp builds the two hidden
+    # host panels on first open instead of before app.exec(); the file hash
+    # pin moves with that approved startup change
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp comment states the
+    # measured 25 ms median instead of the loaded-host 19+21 ms figures;
+    # behaviour and bytes of the lazy build path are unchanged
     # Pin refreshed by tools/qa/pin_refresh.py: The Files preview relay now
     # reports the observed opened/closed state, so the merged main.cpp bytes
     # moved; no display-response, QML or dock byte changed.
@@ -76,9 +101,41 @@ MERGED_SHA256 = {
     # land #1161: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk ce214502 into #1110: #1110's published target plus #1164's lazy
+    # host panels and #1165's self-test row verifiers all edit main.cpp
     # land #1110: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4993b453 into the lazy-panel branch: digest recomputed from the
+    # merged main.cpp
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1164: digest recomputed from the merged bytes of
+    # land #1164: digest recomputed from the merged bytes of
+    # land #1162: digest recomputed from the merged bytes of
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # Pin refreshed by tools/qa/pin_refresh.py: host panels built before the
+    # approved-art self-test verifies them
+    # trunk c62f3b49 into the self-test row branch: digest recomputed from the
+    # land #1165: digest recomputed from the merged bytes of
+    # merge of trunk c62f3b49 into the self-test row branch: digest recomputed
+    # from the merged main.cpp
+    # merge of trunk 4993b453 into the lazy-panel branch: digest recomputed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 4993b453 into
+    # the lazy-panel branch
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk ce214502 into #1110: #1110's published target plus
+    # #1164's lazy host panels and #1165's self-test row verifiers all edit
+    # main.cpp
     "prototype/classic/main.cpp":
+        # Pin refreshed for the host row self-test fix: both fixtures now derive
+        # their verdict from the fact a row reports (a shared fact-derived
+        # verifier per panel, a self-test-only fault hook, and a negative
+        # control) instead of comparing against a sentence or a census one
+        # revision happened to have. No display-response path, resource or
+        # approved-visual byte is touched; the edit is confined to the
+        # --self-test-* handlers and the helpers they call.
+        # Old pin: 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
         # geometry behavior changed.
@@ -196,7 +253,17 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
         # Old pin (HEAD): 1c57c893a1614e808edc200939f87cd748c869ad81d2afffb46e861e93fd4559
         # Old pin (d0decb8f): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
-        "ae89b2c355d3895019ccb84eb91cae05a00d463d8ebf286cc50464b85e37daea",
+        # Old pin (HEAD): 87eff38e53b92394cdbc1ed6649408971751d885f2042dc3ef6700b1e5595051
+        # Old pin (origin/integration/canopy-plasma6-20261127): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
+        # Old pin (HEAD): df4429ae868d80ddb0c10d2de59eaaf5b82b81761656fe3c8456c9ccb7f468d2
+        # Old pin (origin/integration/canopy-plasma6-20261127): a3299a247d31b32bc7c1a168cf1eaf7928c42a14a9f0539a7488e7ecf21191aa
+        # Old pin (HEAD): cc2636a2c63004d6f2e3eb2674cd2aa975edf3ad6ac59b86b020b60bedd72623
+        # Old pin (HEAD): c13b63ad09bf1c138a3356570130df508472003846a1a6f351ac8100021ebd80
+        # Old pin (HEAD): 916eb0da52bfcadcb691191f77028d324b8e342456d69b8bb25bb069a49d0752
+        # Old pin (origin/integration/canopy-plasma6-20261127): 768b06611c85bcfa4aa8829c62ec3354f93a1cdbf59e9e4e86c8d458c0d16f76
+        # Old pin (HEAD): ae89b2c355d3895019ccb84eb91cae05a00d463d8ebf286cc50464b85e37daea
+        # Old pin (origin/integration/canopy-plasma6-20261127): 9036dda9150e9df2bb9f1746b5abdcdce69e55dd0fde39f05348706a427f2214
+        "57b24ca0fecfa2edd70afe620a42282a0c23140ee26a309dcb31bf6c7a39133c",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

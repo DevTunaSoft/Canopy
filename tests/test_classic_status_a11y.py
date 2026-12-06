@@ -48,9 +48,6 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # colour, geometry, font, elision or visible string changed.
     "PreviewWindow.qml":
         "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
-    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
-    # #1110: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
@@ -60,12 +57,19 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
     # write-only priority field deleted. No colour, geometry, font, elision,
     # asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: unstick merge of trunk
+    # 3c6317e5 into #1162: LauncherOverlay.qml and main.cpp carry both this
+    # PR's startup clock and trunk's edits, so both pins are the bytes of the
+    # merged files (the QML change is a function plus a call-site move — no
+    # colour, font, geometry or text moved)
     # Pin refreshed by tools/qa/pin_refresh.py: A11Y dock/panel audit:
     # NotificationCenter gains a tab stop and focus ring for Dismiss all,
     # LauncherOverlay only a comment; no other rendered input changed
-    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
-    # land #1110: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
+    # Pin resolved by hand for the trunk ce214502 merge (#1110's published
+    # target plus #1164's lazy host panels and #1165's self-test row
+    # verifiers): LauncherOverlay.qml is trunk's bytes -- this branch never
+    # edited it -- so this is the projection of the merged file, which is
+    # trunk's a8cd2703 value, not the branch's pre-merge fe1313a9.
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -74,16 +78,14 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-    # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
-    # at trunk d329855d: the merged panels carry ADR-0007's retired
-    # emitter-less signals and the carriers' meta[overlayId] = { open: true };
-    # no colour, geometry, font, elision, asset or visible string changed
+        # Old pin (HEAD): 55bb016a432e45ae381e10d4cf8013e7a4c2b6eb3ff3102021fd5d250cce883a
+        # Old pin (origin/integration/canopy-plasma6-20261127): fe1313a9fc556fd91f38c5b7be89710ab14407db63eaf361f4daf563faf906b3
+        # Old pin (#1110 before this merge): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
+        "a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
     # elision, asset or visible string changed
-        # Old pin (HEAD): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
-        "fe1313a9fc556fd91f38c5b7be89710ab14407db63eaf361f4daf563faf906b3",
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -97,6 +99,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # emission calls are removed. No label, colour, geometry or font moved.
         # Old pin: 1034d8f077fe3c0e30529d7ab429227601f7dd3def07f024a1c0527818276876
         # Old pin (trunk): 65cdc36a8ee5d26213ef32daa9dbc083e12b56f603cc8a69cb5eaf5753430f9d
+        # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
+        # Old pin (trunk, #1165 row-shape fix): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
+        # Old pin (trunk, #1165 row-shape fix, other side): 7edf8d1b447bcfdb5da19a18b86e53eb37d59a4becb6a95b8ab609eb2dd1ce26
         "090db54dba38e04f72d66b9459e0382d5d6c09755fc8946987e9c537b9e0da37",
     # Pin refreshed by tools/qa/pin_refresh.py: #1145 on the #1080+#1067 chain
     # at trunk d329855d: the merged panels carry ADR-0007's retired
@@ -108,6 +113,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # resolver-target route with ADR-0007's retired signal removed; no
     # geometry, colour, font, elision, display-response or approved-art bytes
     # changed
+    # Refreshed by tools/qa/pin_refresh.py: fix(classic): the Appearance
+    # row draws its placeholder badge instead of three unsettable choices, and
+    # a choice announces its own row's title
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -126,12 +134,22 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # this trunk's five-state power vocabulary and host sentence are kept
         # unchanged. The only new rendered strings are the route's own status
         # lines; geometry, colour, font and elision do not change.
-        # Old pin: b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a
-        # Old pin: dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9
-        "f2a52be5ec1a47059ad7529e06de5a67fad2295d3ef3df36386dc5b856952c4b",
-        # #1145/ADR-0007 also deletes the unused settingsLaunchFailed
-        # declaration and its calls here, so neither branch's recorded
-        # digest describes the merged bytes.
+        # Refreshed for the row-shape fix (#1165): the Appearance row declares a
+        # value vocabulary (system/light/dark) the injected bridge cannot set,
+        # so the row now draws the placeholder badge it already had instead of
+        # three permanently-disabled choices; a choice also announces its own
+        # row's title rather than a fixed "reduced motion". No row, column,
+        # colour, font, elision or component moved; the one rendered delta is a
+        # control group replaced by the badge, and one disclosure sentence that
+        # now comes from the bridge instead of the no-store fallback.
+        # Old pin (branch): f2a52be5ec1a47059ad7529e06de5a67fad2295d3ef3df36386dc5b856952c4b
+        # Old pin (branch, before #1145/ADR-0007): b444dfd63e59c6dc9ddc90c3bad9ad6812e541c625070969a20e9fb500d6130a
+        # Old pin (branch, before #1114): dd5d60fa7eed579b1d13b5a61f5b8e66384485f6d1cf071b827c894c9a19fcb9
+        # Old pin (trunk): 115235d9729ffa5375060482d6760fe36684a2e390856a0aa4c46b559620b517
+        # Old pin (trunk, before the row-shape fix): 6497ebad9a51fe357ee0ae8511bbefc2147a121e1e3ee16a472599c79b28c497
+        # Recomputed for this merge: neither side's digest describes the merged
+        # bytes (#1110's route plus #1165's badge replace one control group).
+        "d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

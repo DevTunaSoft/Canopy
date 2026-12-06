@@ -240,11 +240,13 @@ class OneDockPathTests(unittest.TestCase):
     def test_the_one_connection_is_the_host_bridge(self):
         match = CONNECT_SETTINGS.search(self.cpp)
         self.assertIsNotNone(match)
-        # The bridge is constructed with the panel and the published target
-        # before the connect, so the connection cannot precede the value.
+        # The bridge is constructed with the panel's lazy provider and the
+        # published target before the connect, so the connection cannot precede
+        # the value: the provider builds the panel on first open (#1164) and the
+        # bridge writes this map to it as it builds it (#1110).
         construction = self.cpp[:match.start()]
         self.assertIn("SettingsDockLaunchBridge(\n"
-                      "                        settingsOverlay, "
+                      "                        settingsPanelProvider, "
                       "resolvedSettingsTarget,", construction)
 
     def test_bridge_assigns_the_target_before_opening(self):

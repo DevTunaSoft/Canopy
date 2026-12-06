@@ -235,6 +235,22 @@ FocusScope {
         return []
     }
 
+    // The choices a row may actually draw. The vocabulary above is the
+    // contract's value domain; whether a button can be set is the adapter's
+    // answer, and a row must not draw a control it can never enable. When no
+    // value is settable the row is a disclosed placeholder and renders its
+    // badge instead (the delegate already hides the badge only when it draws
+    // choices, so this is the one predicate that decides the row's shape).
+    function settableValues(key) {
+        var allowed = allowedValues(key)
+        var settable = []
+        for (var i = 0; i < allowed.length; ++i) {
+            if (canSet(key, allowed[i]))
+                settable.push(allowed[i])
+        }
+        return settable
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state or writing any durable value.
     function fallbackView(key) {
@@ -293,12 +309,18 @@ FocusScope {
                     && supplied.source.length <= 64
                     && /^[\x20-\x7e]*$/.test(supplied.source)) {
                 const allowed = allowedValues(key)
-                // Unavailable rows must carry no value at all; a stored value
-                // is accepted only for the one contract-backed key.
-                const valueFits = allowed.length === 0
-                        ? supplied.value === ""
-                        : (supplied.available
-                           && allowed.indexOf(supplied.value) >= 0)
+                // An unavailable row must carry no value at all; a stored
+                // value is accepted only for a key the adapter reports
+                // available and whose vocabulary owns the value. Absence is
+                // the same shape for every key: a row with a value vocabulary
+                // that the adapter reports unavailable is still absent, so its
+                // own bounded sentence is accepted instead of being replaced
+                // by the no-store fallback below (which would claim a store
+                // the panel is in fact reading).
+                const valueFits = supplied.available
+                        ? (allowed.length === 0
+                           || allowed.indexOf(supplied.value) >= 0)
+                        : supplied.value === ""
                 if (valueFits)
                     return supplied
             }
@@ -1000,7 +1022,7 @@ FocusScope {
 
                             Repeater {
                                 id: optionButtons
-                                model: settingsPanel.allowedValues(modelData)
+                                model: settingsPanel.settableValues(modelData)
                                 delegate: Button {
                                     id: optionButton
                                     required property string modelData
@@ -1021,7 +1043,15 @@ FocusScope {
                                                    settingRow.modelData).value === modelData
                                     hoverEnabled: true
                                     activeFocusOnTab: true
-                                    Accessible.name: text + " reduced motion"
+                                    // The choice names itself and the row it
+                                    // belongs to. Deriving the row's title
+                                    // here keeps the announcement true for any
+                                    // row that gains a vocabulary; a fixed
+                                    // setting name would describe reduced
+                                    // motion on the Appearance row too.
+                                    Accessible.name: text + " "
+                                            + settingsPanel.titleFor(
+                                                  settingRow.modelData)
                                     Accessible.description: disclosureLabel.text
                                     onClicked: settingsPanel.setValue(
                                                    settingRow.modelData, modelData)

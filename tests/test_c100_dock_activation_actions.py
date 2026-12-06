@@ -179,6 +179,10 @@ def run_dock_fixture(*extra: str) -> str:
     completed = run_required(
         [BINARY, *extra, "--self-test-dock-activation"],
         timeout=240, env=environment,
+        # Qt writes through the host's 8-bit code page on Windows; decode as
+        # UTF-8 with replacement so a non-ASCII dash cannot crash the harness
+        # before the ASCII activation lines are read.
+        encoding="utf-8", errors="replace",
         label="canopy-classic-spike --self-test-dock-activation")
     return ("rc=%d\n" % completed.returncode
             + completed.stdout + completed.stderr)

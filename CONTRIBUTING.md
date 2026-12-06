@@ -25,6 +25,9 @@ gh api repos/DevTunaSoft/Canopy/branches/integration%2Fcanopy-plasma6-20261127/p
 
 - Green checks are not merge authorization. A protected visual change and a
   high-risk security change still need owner approval.
+- The current trunk SHA, the day's merge count and the traps that cost cycles
+  are in [docs/MERGE_LEDGER.md](docs/MERGE_LEDGER.md); read it before planning
+  a landing.
 
 ## Independent review
 

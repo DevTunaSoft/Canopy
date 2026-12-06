@@ -318,8 +318,8 @@ class DockTileAccessibilityTests(unittest.TestCase):
         check_dock_keyboard(gate.STEPS, names, dock_block(self.main))
 
     def test_negative_control_constant_name_fails(self):
-        hostile = self.tile.replace('Accessible.name: iconName + " preview"',
-                                    'Accessible.name: "Files preview"', 1)
+        hostile = self.tile.replace("Accessible.name: iconName\n",
+                                    'Accessible.name: "Files"\n', 1)
         self.assertNotEqual(hostile, self.tile)
         with self.assertRaises(AssertionError):
             check_tiles(self.main, hostile)
@@ -348,7 +348,7 @@ class DockTileAccessibilityTests(unittest.TestCase):
     def test_negative_control_gate_name_drift_fails(self):
         names = {tile["title"]: tile["name"] for tile in self.tiles}
         hostile = tuple(
-            (step_id, key, dict(detail, accessible_name="Files"))
+            (step_id, key, dict(detail, accessible_name="Files preview"))
             if step_id == "dock_tab_focus" else (step_id, key, detail)
             for step_id, key, detail in gate.STEPS)
         with self.assertRaises(AssertionError):

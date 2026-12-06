@@ -203,8 +203,11 @@ UNGATED_BRIDGES = {
 # merge as its proof.
 # Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
 # Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
-MAIN_CPP_SHA256 = "e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2"
-MAIN_CPP_GIT_BLOB = "6c13ed3924fb6a0b489170b07a0f680d04b525d2"
+# Old sha256: e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+# Old blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
+# Dock accessible-name pass: the host description sentences moved only.
+MAIN_CPP_SHA256 = "4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9"
+MAIN_CPP_GIT_BLOB = "a09f7de17e2c6b8879c1c8614dda58dcbcc35da9"
 
 
 @dataclass(frozen=True)

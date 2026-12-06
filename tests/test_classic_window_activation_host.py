@@ -179,7 +179,7 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         tile_blob = DOCK.read_text(encoding="utf-8").encode("utf-8")
         blob_sha = hashlib.sha1(b"blob " + str(len(tile_blob)).encode() +
                                 b"\0" + tile_blob).hexdigest()
-        self.assertEqual(blob_sha, "07dbf4f447eb0a67f8df5e15948d40559539cc6e")
+        self.assertEqual(blob_sha, "791c6f43138a5860facb2a9426b6ff4ba620a222")
         cpp = self.cpp
         for marker in (
                 "static void updateDockActivationProperties(",
@@ -200,7 +200,8 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         self.assertNotIn("windowRunning", self.dock)
         self.assertIn(
             'ToolTip.text: iconName === "Files" ? "Toggle Files preview" '
-            ': iconName + " — preview only"', self.dock)
+            ': iconName === "Settings" ? "Open Settings panel" '
+            ': "Open " + iconName', self.dock)
 
 
 if __name__ == "__main__":

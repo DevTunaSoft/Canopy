@@ -84,12 +84,12 @@ class ClassicDockInteractionAuditTests(unittest.TestCase):
         gate_details = {step_id: detail for step_id, _key, detail in gate.STEPS}
         self.assertEqual(gate_details["dock_tab_focus"], {
             "focus": "canopyDockTile",
-            "accessible_name": "Files preview",
+            "accessible_name": "Files",
             "border_width": "2",
         })
         self.assertEqual(gate_details["dock_arrow_next"], {
             "focus": "canopyDockTile",
-            "accessible_name": "Browser preview",
+            "accessible_name": "Browser",
             "border_width": "2",
         })
 
@@ -99,7 +99,8 @@ class ClassicDockInteractionAuditTests(unittest.TestCase):
         # is outside this verification-only change.
         for needle in ("ToolTip.visible: hovered",
                        'ToolTip.text: iconName === "Files" ? '
-                       '"Toggle Files preview" : iconName + " — preview only"'):
+                       '"Toggle Files preview" : iconName === "Settings" ? '
+                       '"Open Settings panel" : "Open " + iconName'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.tile)
 
@@ -118,7 +119,7 @@ class ClassicDockInteractionAuditTests(unittest.TestCase):
                 'setTileProperty(tile, QStringLiteral("windowActive"), active)',
                 'setTileProperty(tile, QStringLiteral("activationIntent"), intent)',
                 'QQmlProperty accessibleDescription(',
-                'QStringLiteral(" active window")'):
+                'QStringLiteral("; active window")'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.cpp)
         self.assertIn('canopyWindowActivationState', _text(
@@ -126,9 +127,9 @@ class ClassicDockInteractionAuditTests(unittest.TestCase):
 
     def test_accessible_names_are_bound_to_icon_name(self):
         for needle in (
-                'Accessible.name: iconName + " preview"',
-                'Accessible.description: "Original demonstration artwork, '
-                'not a working app launcher"',
+                'Accessible.name: iconName\n',
+                'Accessible.description: iconName === "Browser" ? '
+                '"opens the web browser"',
                 'Accessible.name: tile.iconName + " original dock artwork"'):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.tile)

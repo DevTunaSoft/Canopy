@@ -34,6 +34,7 @@ VALUE_OPTIONS = frozenset({
     "--self-test-size",
     "--self-test-screenshot",
     "--self-test-launcher-screenshot",
+    "--self-test-settings-entrypoint",
 })
 
 HARNESS = r"""

@@ -16,6 +16,7 @@
 #include "cli_argument_validation.h"
 #include "NativeHostEventSource.h"
 #include "SingleInstanceGuard.h"
+#include "DockRefusalText.h"
 
 #include <iostream>
 #include <string>
@@ -82,6 +83,7 @@
 #endif
 
 static QString activationRefusal(const WindowActivationState &state,
+                                 const SystemAppLauncher &launcher,
                                  const QString &name,
                                  const QString &intent);
 // The one sentence a tile shows when the launcher could not start it. Defined
@@ -594,6 +596,7 @@ private:
 // claim the window is now active: nothing in this tree reads
 // _NET_ACTIVE_WINDOW back (see ForeignWindowRaiser above).
 static bool reportDockFocus(WindowActivationState &state,
+                            const SystemAppLauncher &launcher,
                             ForeignWindowRaiser *raiser,
                             DockDisclosure *disclosure,
                             const QString &name, const QString &intent)
@@ -609,7 +612,7 @@ static bool reportDockFocus(WindowActivationState &state,
             "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
             .arg(name, QStringLiteral("unsupported-backend"));
         if (disclosure)
-            disclosure->show(activationRefusal(state, name, intent));
+            disclosure->show(activationRefusal(state, launcher, name, intent));
         return true;
     }
 
@@ -622,7 +625,7 @@ static bool reportDockFocus(WindowActivationState &state,
             "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
             .arg(name, QStringLiteral("no-live-window"));
         if (disclosure)
-            disclosure->show(activationRefusal(state, name, intent));
+            disclosure->show(activationRefusal(state, launcher, name, intent));
         return true;
     }
 
@@ -632,7 +635,7 @@ static bool reportDockFocus(WindowActivationState &state,
             "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
             .arg(name, QStringLiteral("request-refused"));
         if (disclosure)
-            disclosure->show(activationRefusal(state, name, intent));
+            disclosure->show(activationRefusal(state, launcher, name, intent));
         return true;
     }
 
@@ -650,6 +653,7 @@ static bool reportDockFocus(WindowActivationState &state,
 // named on the same card and one activation line is written. Used by the tiles
 // whose adapter has no other refusal branch of its own.
 static void reportRunningDockRefusal(WindowActivationState &state,
+                                     const SystemAppLauncher &launcher,
                                      DockDisclosure *disclosure,
                                      const QString &name, const QString &intent)
 {
@@ -659,7 +663,7 @@ static void reportRunningDockRefusal(WindowActivationState &state,
             : QStringLiteral("no_grant");
     logDockActivated(name, QStringLiteral("refused:") + reason);
     if (disclosure)
-        disclosure->show(activationRefusal(state, name, intent));
+        disclosure->show(activationRefusal(state, launcher, name, intent));
 }
 
 // Host-side adapter for the single frozen Files dock interaction. It owns
@@ -731,7 +735,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
             // A running tile the gate refused never launched anywhere: the
@@ -744,7 +748,7 @@ public slots:
                                            + intent.toLower());
             }
             if (m_disclosure)
-                m_disclosure->show(activationRefusal(m_state, name, intent));
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -763,7 +767,11 @@ public slots:
             qWarning() << "CANOPY_FILES_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        m_disclosure->show(QStringLiteral("Files could not be launched"));
+        // Files is not special: a refused launch answers with the same
+        // launcher-derived sentence every other tile uses. The old constant
+        // said "could not be launched" even when nothing was ever handed to
+        // GIO (launcher off) or no entry existed at all - the Mail-class lie.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
     }
 
 private:
@@ -812,7 +820,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             // The gate did refuse, so its own token stays in the audit trail.
             // What it refused is still to be established: name the cause next
@@ -843,7 +851,7 @@ public slots:
                                            + intent.toLower());
             }
             if (m_disclosure)
-                m_disclosure->show(activationRefusal(m_state, name, intent));
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -901,7 +909,7 @@ public slots:
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent != QStringLiteral("LAUNCH")) {
-            if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
                 return;
             qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
             // No allowlisted mail entry exists at all: that is a machine
@@ -930,7 +938,7 @@ public slots:
                                            + intent.toLower());
             }
             if (m_disclosure)
-                m_disclosure->show(activationRefusal(m_state, name, intent));
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
             return;
         }
         // Intent is authoritative: only LAUNCH may reach the GIO service.
@@ -1568,36 +1576,29 @@ class SettingsDockLaunchBridge final : public QObject {
 public:
     using PanelProvider = std::function<QObject *()>;
 
-    // Both sides' work in one constructor: the panel arrives as #1164's lazy
-    // provider (built on first open, never before app.exec()), and the exact
-    // QVariantMap #1110's producer published before engine.load() arrives with
-    // it. Neither replaces the other.
-    explicit SettingsDockLaunchBridge(PanelProvider panel, const QVariantMap &target,
+    // The panel arrives as #1164's lazy provider (built on first open, never
+    // before app.exec()). It already carries #1110's published target: the
+    // target is an initial property of the panel document, so every opener
+    // gets the same value without an open-time write.
+    explicit SettingsDockLaunchBridge(PanelProvider panel,
                                       SettingsAppLaunchFallback *fallback = nullptr,
                                       DockDisclosure *disclosure = nullptr,
                                       QObject *parent = nullptr)
-        : QObject(parent), m_panelProvider(std::move(panel)), m_target(target),
+        : QObject(parent), m_panelProvider(std::move(panel)),
           m_fallback(fallback), m_disclosure(disclosure) {}
 
-    // Resolves the panel and hands it the published target, in that order.
+    // Resolves the panel through the one lazy provider.
     //
     // The build is #1164's: the provider runs on the first ask, not before
-    // app.exec(). The assignment is #1110's: the map the host registered as
-    // `canopySettingsTarget` before engine.load() is written to the panel that
-    // was just built, so the page the panel routes and the page the host
-    // published are one value. Doing it here rather than at the open call site
-    // is what makes the two facts inseparable: every caller that gets a panel
-    // from this bridge gets the panel that already carries the published
-    // target, and no later caller can open a target-less one. `indexOfProperty`
-    // guards the write, so a panel that never declared the property is left
-    // alone instead of growing a stray dynamic one.
+    // app.exec(). The target is #1110's and is not this bridge's to write: the
+    // document is constructed with the map the host published before
+    // engine.load(), so the page the panel's one action routes and the page the
+    // host published are one value for every entry point. A dock-only
+    // assignment is what made Ctrl+Alt+S target-blind; this class opens the
+    // panel and logs the activation, nothing else.
     QObject *ensurePanel() {
-        if (!m_panel && m_panelProvider) {
+        if (!m_panel && m_panelProvider)
             m_panel = m_panelProvider();
-            if (m_panel
-                && m_panel->metaObject()->indexOfProperty("settingsTarget") >= 0)
-                m_panel->setProperty("settingsTarget", m_target);
-        }
         return m_panel;
     }
 
@@ -1607,13 +1608,14 @@ public slots:
             qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
             return;
         }
-        // One target first: the in-process panel, through its openPanel slot
+        // One panel first: the in-process panel, through its openPanel slot
         // (never toggle) so a click always ends with the panel visible. The
         // panel is built on first open, so the provider runs here; a build
         // failure has already reported the reason and asked the process to
-        // stop. The published target is already on the panel by the time this
-        // returns (see ensurePanel()), so the open shows the page the host
-        // decided.
+        // stop. The panel was constructed with the published target, so the
+        // action it shows is the page the host decided; opening the panel does
+        // not display that page — the action starts system Settings, which
+        // draws it in its own window.
         if (ensurePanel() && QMetaObject::invokeMethod(m_panel, "openPanel",
                                                        Qt::DirectConnection)) {
             qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
@@ -1635,7 +1637,6 @@ public slots:
 private:
     PanelProvider m_panelProvider;
     QPointer<QObject> m_panel;
-    QVariantMap m_target;
     SettingsAppLaunchFallback *m_fallback;
     DockDisclosure *m_disclosure;
 };
@@ -1792,8 +1793,8 @@ public slots:
         if (m_state.isRunning(name)) {
             const QString intent = m_state.resolveActivation(
                 name, QStringLiteral("Canopy"));
-            if (!reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
-                reportRunningDockRefusal(m_state, m_disclosure, name, intent);
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
         // 1. A desktop entry that can start is preferred: it carries the
@@ -1866,8 +1867,8 @@ public slots:
         if (m_state.isRunning(name)) {
             const QString intent = m_state.resolveActivation(
                 name, QStringLiteral("Canopy"));
-            if (!reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
-                reportRunningDockRefusal(m_state, m_disclosure, name, intent);
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
             return;
         }
         // Only the host-owned launcher may actuate. It accepts fixed desktop
@@ -1946,6 +1947,13 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
         QStringLiteral("Terminal"), QStringLiteral("Settings")
     };
     for (const QString &name : approved) {
+        // This list is "launchable in this session", not "present on the
+        // machine": `canLaunch()` is false when launching is off or when the
+        // build cannot see the desktop database. It is an internal snapshot
+        // field, so the user-facing sentences never read it - each refusal is
+        // derived from the launcher's own Refusal instead (see
+        // activationRefusal), because a sentence that says "not installed" for
+        // a disabled launcher is exactly the Mail-class lie.
         if (launcher.canLaunch(name))
             installed.append(name);
     }
@@ -3004,17 +3012,19 @@ static bool loadActivationSnapshotFile(WindowActivationState &state,
     return applyActivationJson(state, file.readAll());
 }
 
+// One refusal, one sentence. The composition lives in DockRefusalText, a pure
+// function of facts the shell already holds, so the compiled shell and the
+// offline truth-table test (tests/DockRefusalTextTest.cpp) exercise the very
+// same arms. See that header for why a sentence may not be chosen from an
+// intent name or a boolean.
 static QString activationRefusal(const WindowActivationState &state,
+                                 const SystemAppLauncher &launcher,
                                  const QString &name,
                                  const QString &intent)
 {
-    if (state.status() != QStringLiteral("READY"))
-        return name + QStringLiteral(" window activation state unavailable");
-    if (intent == QStringLiteral("FOCUS"))
-        return name + QStringLiteral(" is running; focus is unavailable");
-    if (intent == QStringLiteral("IGNORE"))
-        return name + QStringLiteral(" activation ignored: launcher disabled");
-    return name + QStringLiteral(" could not be launched");
+    return DockRefusalText::activationRefusal(
+        name, launcher.refusalFor(name), state.isRunning(name),
+        state.status() == QStringLiteral("READY"), intent);
 }
 
 // One refusal, one sentence. A tile that cannot start says the condition that
@@ -3022,23 +3032,11 @@ static QString activationRefusal(const WindowActivationState &state,
 // when the launcher's own allowlist found no entry at all. Before this, a
 // launcher that was merely not opted in - or had no snap id for an installed
 // program - answered "is not installed", which was false in both cases.
+// The arms live in DockRefusalText so the offline test proves the same strings.
 static QString launchRefusalSentence(const SystemAppLauncher &launcher,
                                      const QString &name)
 {
-    switch (launcher.refusalFor(name)) {
-    case SystemAppLauncher::Refusal::NotInstalled:
-        return name + QStringLiteral(" is not installed on this system");
-    case SystemAppLauncher::Refusal::Disabled:
-        return name + QStringLiteral(
-            " cannot be launched: system app launching is off in this session");
-    case SystemAppLauncher::Refusal::Unsupported:
-        return name + QStringLiteral(
-            " cannot be launched: this build has no desktop entry support");
-    case SystemAppLauncher::Refusal::None:
-        break;
-    }
-    // A candidate exists and starting it is what failed.
-    return name + QStringLiteral(" could not be launched");
+    return DockRefusalText::launchRefusal(name, launcher.refusalFor(name));
 }
 
 // The remaining approved dock tiles use the same fail-closed intent gate.
@@ -3067,13 +3065,14 @@ public slots:
                 finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             } else {
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
+                // The intent was LAUNCH and the launcher itself said no: its
+                // own answer names the cause, never a generic "rejected".
                 if (m_disclosure)
-                    m_disclosure->show(activationRefusal(
-                        m_state, name, QStringLiteral("REJECT")));
+                    m_disclosure->show(launchRefusalSentence(m_launcher, name));
             }
             return;
         }
-        if (reportDockFocus(m_state, m_raiser, m_disclosure, name, intent))
+        if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
             return;
         qWarning() << "CANOPY_INTENT_DOCK_REFUSED" << name << intent;
         // A running tile the gate refused never launched anywhere: the missing
@@ -3086,7 +3085,7 @@ public slots:
                                        + intent.toLower());
         }
         if (m_disclosure)
-            m_disclosure->show(activationRefusal(m_state, name, intent));
+            m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
     }
 
 private:
@@ -7477,14 +7476,13 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsTargetLauncher"), &settingsTargetLaunch);
     // The producer for that entry: the resolved SettingsTarget as plain data,
-    // registered beside the launcher and before engine.load(), so Main.qml's
-    // `settingsTarget` binding has a value when the window is built and the
-    // panel created later at the SettingsPanel.qml component reads the same
-    // bytes (#1098 measured load-before-create; this must precede both). No
-    // launch, spawn or open happens here: registration is data only, so the
-    // existing SettingsDockLaunchBridge stays the single opener. An unknown or
-    // unreadable row is a `refused` map with an empty argv, which the panel
-    // refuses visibly; it is never null or an empty string.
+    // registered beside the launcher and before engine.load(). No launch,
+    // spawn or open happens here: registration is data only. The panel document
+    // is constructed later with this map as its `settingsTarget` initial
+    // property, so every opener receives the same value and none of them
+    // assigns it. An unknown or unreadable row is a `refused` map with an empty
+    // argv, which the panel refuses visibly; it is never null or an empty
+    // string.
     const QVariantMap resolvedSettingsTarget =
         canopy_settings_target::publishedTarget();
     engine.rootContext()->setContextProperty(
@@ -7856,6 +7854,13 @@ int main(int argc, char *argv[]) {
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
                        QVariant::fromValue<QObject *>(&settingsPreferences));
+        // The published target is a construction input, never an open-time
+        // mutation: the panel document is created with this map applied, so
+        // every opener (dock tile, Ctrl+Alt+S, a QML caller of openPanel())
+        // gets a panel that already carries the page the host resolved. #1110
+        // wrote the map from the dock bridge only, which made the keyboard
+        // path depend on the dock having run first in the same process.
+        initial.insert(QStringLiteral("settingsTarget"), resolvedSettingsTarget);
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("settings")));
         settingsPanel.setFactory("SETTINGS_PANEL_FAIL:",
@@ -7924,6 +7929,9 @@ int main(int argc, char *argv[]) {
             // not been asked for yet, so the build happens here; a failed
             // build has already reported the reason and asked the process to
             // stop, so there is no panel to fall back to and nothing to open.
+            // No target is assigned here: the panel document is constructed
+            // with the published map, which is what the dock path, this key and
+            // a QML caller of openPanel() all receive.
             QQuickItem *settingsOverlay = settingsPanel.get();
             if (!settingsOverlay)
                 return;
@@ -8142,8 +8150,8 @@ int main(int argc, char *argv[]) {
                         return static_cast<QObject *>(settingsPanel.get());
                     };
                     auto *settingsBridge = new SettingsDockLaunchBridge(
-                        settingsPanelProvider, resolvedSettingsTarget,
-                        settingsFallback, &dockDisclosure, &app);
+                        settingsPanelProvider, settingsFallback,
+                        &dockDisclosure, &app);
                     QObject::connect(tile, SIGNAL(activated(QString)),
                                      settingsBridge, SLOT(activate(QString)));
                     qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
@@ -8154,6 +8162,108 @@ int main(int argc, char *argv[]) {
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
             }
         }
+    // The published target must reach the panel's one action from every entry
+    // point, and each mode below runs in its own process. That is the shape the
+    // defect required: the dock tile wrote the target and Ctrl+Alt+S did not, so
+    // a process that used only the keyboard opened an untargeted panel. One
+    // process per entry point makes the old order-dependence impossible to
+    // observe, and comparing the panel's settingsTarget with the map published
+    // before engine.load() makes a re-introduced assignment fail here.
+    if (args.contains(QStringLiteral("--self-test-settings-entrypoint"))) {
+        const int entryPointIndex = args.indexOf(
+            QStringLiteral("--self-test-settings-entrypoint"));
+        if (entryPointIndex + 1 >= args.size()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: mode missing";
+            return 2;
+        }
+        const QString mode = args.at(entryPointIndex + 1);
+        const bool qmlEntry = mode == QStringLiteral("qml");
+        if (mode == QStringLiteral("dock")) {
+            // The QML pointer: the frozen tile's own activated signal, the
+            // same one a mouse press emits.
+            auto *tile = findDockTile(window->contentItem(),
+                                      QStringLiteral("Settings"));
+            if (!tile) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: dock tile missing";
+                return 1;
+            }
+            if (!QMetaObject::invokeMethod(
+                    tile, "activated", Qt::DirectConnection,
+                    Q_ARG(QString, QStringLiteral("Settings")))) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: dock signal not invokable";
+                return 1;
+            }
+        } else if (mode == QStringLiteral("keyboard")) {
+            // The real Ctrl+Alt+S dispatcher: the window-scoped QShortcut
+            // calls the QAction, exactly as a key press does.
+            if (!settingsShortcut
+                || !QMetaObject::invokeMethod(
+                    settingsShortcut, "activated", Qt::DirectConnection)) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: Ctrl+Alt+S not invokable";
+                return 1;
+            }
+        } else if (!qmlEntry) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: unknown mode" << mode;
+            return 2;
+        }
+        // One accessor read for all three modes. The dock and keyboard routes
+        // built the panel on the way here; the QML mode builds it now and opens
+        // it through its own slot, with no host opener in front. A panel built
+        // without the published target fails that mode even when both host
+        // openers are correct.
+        QQuickItem *settingsOverlay = settingsPanel.get();
+        if (qmlEntry
+            && (!settingsOverlay
+                || !QMetaObject::invokeMethod(settingsOverlay, "openPanel",
+                                              Qt::DirectConnection))) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: QML open not invokable";
+            return 1;
+        }
+        if (!settingsOverlay || !settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "panel did not open";
+            return 1;
+        }
+        const QVariantMap received =
+            settingsOverlay->property("settingsTarget").toMap();
+        // Every field the panel's action can read, not just the module: a
+        // second assignment with the same module but a different title or
+        // argv would still be a different target than the host published.
+        for (const QString &key : {QStringLiteral("status"),
+                                   QStringLiteral("module"),
+                                   QStringLiteral("title"),
+                                   QStringLiteral("reason"),
+                                   QStringLiteral("requested")}) {
+            if (received.value(key) != resolvedSettingsTarget.value(key)) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                            << "panel target field differs:" << key;
+                return 1;
+            }
+        }
+        if (received.value(QStringLiteral("argv")).toStringList()
+            != resolvedSettingsTarget.value(QStringLiteral("argv")).toStringList()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "panel target argv differs";
+            return 1;
+        }
+        // This fixture is run with a page requested; a home or refused map
+        // means the producer, not the panel, is being tested.
+        if (resolvedSettingsTarget.value(QStringLiteral("status")).toString()
+                != QStringLiteral("module")
+            || resolvedSettingsTarget.value(QStringLiteral("argv"))
+                   .toStringList().size() != 2) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "no page was published for this run";
+            return 1;
+        }
+        qInfo().noquote()
+            << QStringLiteral("SETTINGS_ENTRYPOINT_FIXTURE_PASS: %1 target=%2 %3")
+                   .arg(mode,
+                        received.value(QStringLiteral("status")).toString(),
+                        received.value(QStringLiteral("module")).toString());
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
     // Compiled evidence for the owner's directive: every dock tile must lead
     // where it says it leads and must say so in one log line. This drives the
     // real click path for each rendered tile and fails on a silent or

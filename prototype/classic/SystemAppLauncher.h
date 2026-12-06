@@ -30,6 +30,14 @@ public:
     Refusal refusalFor(const QString &dockName) const;
     static QString refusalToken(Refusal refusal);
 
+    // The same answer, for QML. Every surface that explains why a tile did
+    // not start reads this instead of guessing from a boolean: `canLaunch()`
+    // is false for "not installed", "launching is off" and "no entry support",
+    // and a sentence composed from that boolean cannot tell them apart.
+    Q_INVOKABLE QString refusal(const QString &dockName) const {
+        return refusalToken(refusalFor(dockName));
+    }
+
 public slots:
     // Slot form lets the frozen dock's existing `activated` signal connect
     // from C++ without changing any visual QML bytes.

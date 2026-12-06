@@ -429,10 +429,11 @@ def lazy_contract_violations(source_text: str) -> list[str]:
         if 'classicOverlayZ(QStringLiteral("%s"))' % overlay not in code:
             problems.append(
                 "%r does not take its z from classicOverlayZ()" % overlay)
-    if code.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"') != 2:
+    if code.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"') != 3:
         problems.append(
-            "the two settings open entries (Ctrl+Alt+S action and the capture "
-            "fixture) no longer both go through settingsOverlay")
+            "the settings open entries (Ctrl+Alt+S action, the capture fixture "
+            "and the per-entry-point fixture) no longer all go through "
+            "settingsOverlay")
     return problems
 
 

@@ -52,9 +52,11 @@ test failed.
 
 `tests/test_c100_suite_duration_budget.py` measures the suite structurally —
 AST test methods and code lines, never a run — against a baseline that is a
-dated measurement, not a target: 83,291 code lines and 9,307 test methods
-measured on `integration/canopy-plasma6-20261127` at `1c65d3db` on 2026-12-05,
-with a 1.10 growth allowance (ceilings 91,620 lines / 10,237 methods).
+dated measurement, not a target: 91,319 code lines and 10,124 test methods
+measured on `integration/canopy-plasma6-20261127` at `18a13053` on 2026-12-05,
+with a 1.05 growth allowance (ceilings 95,884 lines / 10,630 methods). At
+`f5173a1a` on 2026-12-06 the tree measured 93,145 code lines and 10,234 test
+methods against those ceilings — 2,739 lines and 396 methods of slack.
 
 To revisit it:
 
@@ -64,7 +66,7 @@ To revisit it:
 2. Raise `BASELINE_CODE_LINES` / `BASELINE_TEST_METHODS` only to the measured
    value, and record the trunk commit it was measured at in the comment above
    them.
-3. Leave `GROWTH_ALLOWANCE` at 1.10 or lower.
+3. Leave `GROWTH_ALLOWANCE` at 1.05 or lower.
 
 Never raise the allowance to cover a single PR. The 2026-12-03 baseline carried
 50% headroom and was consumed in two days (83,291 measured against an 83,335

@@ -130,8 +130,17 @@ MERGED_SHA256 = {
     # merge of trunk 4993b453 into the lazy-panel branch: digest recomputed
     # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 4993b453 into
     # the lazy-panel branch
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1168: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp comment now names
+    # host_status_provider.py as the operstate reader; no code, geometry or
+    # text changed
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1168: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
@@ -233,7 +242,9 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 768b06611c85bcfa4aa8829c62ec3354f93a1cdbf59e9e4e86c8d458c0d16f76
         # Old pin (HEAD): 60687e8333a4183d0c4baa1efad98d67b2fd94cdd3f2eb009876d9eda90a51a7
         # Old pin (origin/integration/canopy-plasma6-20261127): 9036dda9150e9df2bb9f1746b5abdcdce69e55dd0fde39f05348706a427f2214
-        "fd2889b976624478665a13b02b1753e1ac13c7273582b2d723ac7afed738fd0b",
+        # Old pin (HEAD): b049f107cfa84bd06569cd663cfac40ecf8593dfce2cdb71573d80c55a882300
+        # Old pin (origin/integration/canopy-plasma6-20261127): fd2889b976624478665a13b02b1753e1ac13c7273582b2d723ac7afed738fd0b
+        "bd212323bf35287465082a56f0b75efa18ec609c73f5e371d105b8a1b30d30b6",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

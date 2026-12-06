@@ -184,8 +184,12 @@ UNGATED_BRIDGES = {
 # Old sha256: ae89b2c355d3895019ccb84eb91cae05a00d463d8ebf286cc50464b85e37daea.
 # Refreshed for the trunk-1187b995 merge: main.cpp gains the status-schema gate
 # plus this branch's published target (both sides in the merged bytes).
-MAIN_CPP_SHA256 = "d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74"
-MAIN_CPP_GIT_BLOB = "46f9e2afd37f084cf5484ada390ab6c3861412cb"
+# Refreshed for the settings-target construction input: the published map is an
+# initial property of the panel document, so no opener writes it and Ctrl+Alt+S
+# can no longer open a target-less panel. No geometry, colour, font, elision,
+# display-response or approved-art bytes changed.
+MAIN_CPP_SHA256 = "090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426"
+MAIN_CPP_GIT_BLOB = "eca6e972c2cd5e0b7d4acdfbf4bed7ad971192fe"
 
 
 @dataclass(frozen=True)

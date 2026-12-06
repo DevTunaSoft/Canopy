@@ -108,6 +108,13 @@ the tree no longer (or never) calls.
 Deleting any of these would leave its pin asserting a line that no longer
 exists, which is a pin decision for the owner, not a dead-code sweep.
 
+> Follow-up (2026-12-06): `docs/evidence/qml-ghost-pins-removal-20261206.md`
+> decided these. Item 1 and the `preferenceSaveFailed` half of item 3 are
+> removed with their pins. `applicationSelected` in item 3 does have a handler
+> (`Main.qml:314`, `onApplicationSelected`), so this list mis-reported it, and
+> the item 2 Theme constants are an owner-approved protected byte lock; both
+> stay.
+
 ## Out of scope, reported
 
 `tools/shell_packs/{cloud,flow,heritage,lite,modern,studio,touch}/ui/Main.qml`

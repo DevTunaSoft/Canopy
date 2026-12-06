@@ -162,7 +162,11 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         self.assertIn("QtObject {", adapter)
         self.assertIn("canopyWindowActivationState", adapter)
         self.assertIn("readonly property int sequence", adapter)
-        self.assertIn('return "REJECT"', adapter)
+        # Fail-closed now lives in the host: main.cpp sets "REJECT" itself when
+        # indicatorsAvailable is false (updateDockActivationProperties). The
+        # adapter is pure data, so it declares no callable and returns nothing.
+        self.assertNotIn("return ", adapter)
+        self.assertNotIn("function ", adapter)
         self.assertIn("indicatorsAvailable", adapter)
         for forbidden in ("Rectangle", "Image", "Timer", "Animation", ".png",
                           ".svg", "QProcess", "QQmlComponent"):

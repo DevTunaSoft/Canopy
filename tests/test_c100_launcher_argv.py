@@ -33,8 +33,9 @@ What this file proves and what it does not
 Two layers, deliberately:
 
 * source contracts (always run): the allowlist is one program, the guard is
-  reached before the spawn, no other exec surface exists in ``main.cpp`` and the
-  dock-label path is byte-for-byte the same shape as before;
+  reached before the spawn, ``main.cpp`` starts no process of its own beyond
+  the one bounded probe reader, and the dock-label path is byte-for-byte the
+  same shape as before;
 * behaviour (runs when a C++17 compiler is present): the guard block between
   ``BEGIN/END CANOPY_SETTINGS_LAUNCH_ARGV_GUARD`` is extracted from the real
   ``main.cpp``, compiled on its own and executed. Those tests exercise the real
@@ -134,6 +135,22 @@ def _entry_class():
     start = text.index(CLASS_START)
     end = text.index("\n};", start)
     return text[start:end]
+
+
+def _function_body(code, signature):
+    """The brace-matched body of one function, from its ``{`` to its ``}``."""
+    start = code.index(signature)
+    open_at = code.index("{", start)
+    depth = 0
+    for index in range(open_at, len(code)):
+        char = code[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return code[open_at:index + 1]
+    raise AssertionError("unbalanced block: " + signature)
 
 
 def _compiler():
@@ -264,14 +281,51 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
         self.assertIn('SLOT(launch(QString))', main)
 
     def test_no_other_exec_surface_in_main(self):
+        """The file holds one supervised child, and it may not grow another.
+
+        Before #1104 this test said one word: no ``QProcess`` anywhere in
+        ``main.cpp``, because the file started no process. #1104's subject is
+        the opposite -- exactly one bounded ``canopy-status probe`` child,
+        created, read under a byte cap and a hard deadline, and reaped inside
+        ``readCanopyStatusDocument()``. The claim is restated at the same
+        strength over the new shape rather than deleted or relaxed:
+
+        * no detach, no shell-out and no external window tool anywhere;
+        * exactly one ``QProcess`` object, the canonical stack child
+          ``QProcess probe;`` (so a second child cannot be smuggled in as
+          ``QProcess x;`` or ``new QProcess``);
+        * every ``QProcess`` token outside that one reader is its ``#include``,
+          which cannot start anything -- a second child anywhere still fails;
+        * the one spawn is still the argv-vector ``g_spawn_async``; its full
+          shape is pinned by ``test_the_only_spawn_is_an_argv_vector`` and by
+          ``tests/test_c100_probe_consumption.py``.
+        """
         code = _code()
-        for forbidden in ("std::system(", "system(", "popen(", "QProcess",
-                          "execl(", "execv(", "execve(", "execlp(", "execvp(",
-                          "fork(", "posix_spawn(", "g_spawn_command_line",
+        for forbidden in ("startDetached", "QProcess::execute", "std::system(",
+                          "system(", "popen(", "_popen(", "execl(", "execv",
+                          "fork(", "posix_spawn(", "xdotool ", "wmctrl ",
+                          "g_spawn_command_line",
                           "g_desktop_app_info_new_from_keyfile",
-                          "g_desktop_app_info_new_from_filename", "ShellExecute"):
+                          "g_desktop_app_info_new_from_filename",
+                          "ShellExecute"):
             self.assertNotIn(forbidden, code,
                              "unexpected exec surface in main.cpp: " + forbidden)
+        self.assertNotIn("new QProcess", code)
+        self.assertEqual(
+            len(re.findall(r"\bQProcess\s+\w+\s*;", code)), 1,
+            "main.cpp must declare exactly one QProcess object")
+        self.assertIn("QProcess probe;", code)
+        reader = _function_body(
+            code, "static CanopyProbeOutcome readCanopyStatusDocument")
+        self.assertIn("QProcess probe;", reader)
+        outside = code.replace(reader, "")
+        self.assertEqual(
+            [line.strip() for line in outside.splitlines() if "QProcess" in line],
+            ["#include <QProcess>"],
+            "a QProcess token outside readCanopyStatusDocument(): the probe "
+            "reader is the only child main.cpp may start")
+        self.assertEqual(code.count("g_spawn_async("), 1,
+                         "exactly one spawn call in main.cpp")
         # A shell interpreter appears only in the fixed QML script write that
         # predates this change; the new entry names none.
         entry = _entry_class() + _guard_block()

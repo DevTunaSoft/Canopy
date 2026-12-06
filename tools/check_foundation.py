@@ -27,6 +27,16 @@ The suite step is sharded so the gate is affordable, not so it is weaker: the
 step prints its wall time and the shard count it used, and nothing below is
 relaxed.
 
+Before any step runs, the gate checks the pull request body itself with
+``tools/qa/pr_claim_check.py``: a body that claims a commit other than the
+head, or a merge that has not happened, fails the gate.  The check is read-only
+and offline (the body comes from the ``pull_request`` event), and it prints one
+of ``PASS: pr-claim-check``, ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
+On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
+``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
+checker that never saw its input has not checked anything.  A push build has no
+pull request, so there the SKIP is the honest answer.
+
 What keeps the verdict honest (the property #1106 exists for):
 
 * ``PASS`` is printed only after the suite step produced a report *and* that
@@ -57,8 +67,8 @@ the gate lie:
   failure, and the gate calls it neither.
 
 Exit status: 0 only for a full ``PASS`` (or ``SHAPE PASS`` under
-``--shape-only``); 1 for any shape error, failed step, uncovered test id, or a
-refused gate lock.
+``--shape-only``); 1 for any shape error, a contradicted pull request claim, a
+failed step, an uncovered test id, or a refused gate lock.
 """
 from __future__ import annotations
 
@@ -167,6 +177,303 @@ def validate_state_matrix(root=ROOT):
         return ["State matrix verifier cannot be imported: {}".format(error)], ""
     state_errors, summary = state_matrix_verify.foundation_report(root=root_resolved)
     return list(state_errors), summary
+
+
+# --------------------------------------------------------------------------
+# The PR claim check: one check, on the body of the pull request being gated.
+# --------------------------------------------------------------------------
+#
+# ``tools/qa/pr_claim_check.py`` was on the trunk with no caller: a body could
+# claim a commit, a merge or a test count and no gate objected.  This runs it
+# against the pull request body GitHub Actions puts in ``GITHUB_EVENT_PATH``
+# (or ``PR_CLAIM_CHECK_BODY`` / ``PR_CLAIM_CHECK_BODY_FILE`` when a job supplies
+# the body directly).  The checker's semantics are untouched: only a claim the
+# observed head contradicts makes this fail.
+#
+# The three lines are fixed and distinguishable:
+#
+#   ``PASS: pr-claim-check: claims=<N> contradicted=0 unverifiable=<U>``
+#   ``SKIP: pr-claim-check: reason=<reason>``
+#   ``FAIL: pr-claim-check: claims=<N> contradicted=<C>; claim <id> ...``
+#
+# A missing claim input is a SKIP on a developer host and a FAIL on a
+# pull-request gate run (``GITHUB_ACTIONS`` with a ``pull_request`` event, or
+# ``CANOPY_REQUIRE_PR_CLAIM=1``), the same shape ``tools/ci/status_probe.py``
+# uses for a missing toolchain: a checker that cannot read its input has not
+# checked anything, and on the machine whose verdict the PR earns, that is a
+# defect, not a host fact.  A push build has no pull request to check, so it
+# keeps the SKIP.
+
+CLAIM_BODY_ENV = "PR_CLAIM_CHECK_BODY"
+CLAIM_BODY_FILE_ENV = "PR_CLAIM_CHECK_BODY_FILE"
+CLAIM_PR_ENV = "PR_CLAIM_CHECK_PR"
+CLAIM_REPO_ENV = "PR_CLAIM_CHECK_REPO"
+CLAIM_HEAD_ENV = "PR_CLAIM_CHECK_HEAD_SHA"
+CLAIM_STATE_ENV = "PR_CLAIM_CHECK_STATE"
+CLAIM_MERGED_AT_ENV = "PR_CLAIM_CHECK_MERGED_AT"
+CLAIM_URL_ENV = "PR_CLAIM_CHECK_URL"
+CLAIM_REQUIRE_ENV = "CANOPY_REQUIRE_PR_CLAIM"
+CLAIM_CI_ENV = "GITHUB_ACTIONS"
+CLAIM_EVENT_ENV = "GITHUB_EVENT_NAME"
+CLAIM_DEFAULT_REPO = "DevTunaSoft/Canopy"
+CLAIM_MAX_REASON = 300
+CLAIM_FIX = ("set GITHUB_EVENT_PATH (the pull_request event) or pass "
+             "PR_CLAIM_CHECK_BODY / PR_CLAIM_CHECK_BODY_FILE with "
+             "PR_CLAIM_CHECK_PR and PR_CLAIM_CHECK_HEAD_SHA")
+
+CLAIM_PASS_FORMAT = (
+    "PASS: pr-claim-check: claims=%d contradicted=0 unverifiable=%d")
+CLAIM_SKIP_FORMAT = "SKIP: pr-claim-check: reason=%s"
+CLAIM_FAIL_FORMAT = (
+    "FAIL: pr-claim-check: claims=%d contradicted=%d; %s")
+CLAIM_INPUT_FAIL_FORMAT = "FAIL: pr-claim-check: the checker did not run: %s"
+
+SHA40 = re.compile(r"[0-9a-f]{40}\Z")
+UINT = re.compile(r"[0-9]{1,7}\Z")
+
+
+class _ClaimInputError(ValueError):
+    """The PR body is absent or the supplied metadata cannot be trusted."""
+
+
+def claim_required(environ=None) -> bool:
+    """True when a missing claim input must fail instead of skip.
+
+    That is a pull-request gate run: ``GITHUB_ACTIONS`` is set *and* the event
+    is a pull request (``GITHUB_EVENT_NAME``), or a job says so explicitly
+    with ``CANOPY_REQUIRE_PR_CLAIM=1``.  A push or dispatch build has no pull
+    request to check, so "no body" there is a host fact and stays a SKIP; if
+    that were a failure, every push to an integration branch would be red for
+    a check that has nothing to check.
+    """
+    env = os.environ if environ is None else environ
+    if str(env.get(CLAIM_REQUIRE_ENV, "")).strip() == "1":
+        return True
+    on_actions = str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1")
+    event = str(env.get(CLAIM_EVENT_ENV, "")).strip().lower()
+    return on_actions and event in ("pull_request", "pull_request_target")
+
+
+def _one_line(value):
+    return " ".join(str(value).split())[:CLAIM_MAX_REASON]
+
+
+def _skip(reason):
+    return {"outcome": "SKIP",
+            "line": CLAIM_SKIP_FORMAT % _one_line(reason),
+            "report": None}
+
+
+def _pass(report):
+    counts = report["counts"]
+    return {
+        "outcome": "PASS",
+        "line": CLAIM_PASS_FORMAT % (counts["total"], counts["unverifiable"]),
+        "report": report,
+    }
+
+
+def _fail(report):
+    parts = []
+    for claim in report["claims"]:
+        if claim["verdict"] != "CONTRADICTED":
+            continue
+        parts.append("claim %d %s claimed=%r observed=%r"
+                     % (claim["id"], claim["kind"], claim["claimed"],
+                        claim["observed"]))
+    line = CLAIM_FAIL_FORMAT % (report["counts"]["total"],
+                                len(report["contradicted_ids"]),
+                                "; ".join(parts))
+    return {"outcome": "FAIL", "line": line, "report": report}
+
+
+def _input_fail(reason):
+    return {"outcome": "FAIL",
+            "line": CLAIM_INPUT_FAIL_FORMAT
+            % (_one_line(reason) + "; " + CLAIM_FIX),
+            "report": None}
+
+
+def _read_text(path, label):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise _ClaimInputError("%s is unreadable (%s)"
+                               % (label, exc.__class__.__name__)) from exc
+    if not text.strip():
+        raise _ClaimInputError("%s is empty" % label)
+    return text
+
+
+def _valid_head(value):
+    if not isinstance(value, str) or not SHA40.fullmatch(value.lower()):
+        raise _ClaimInputError("the pull request head SHA is missing or malformed")
+    return value.lower()
+
+
+def _from_event(env):
+    path = env.get("GITHUB_EVENT_PATH")
+    if not path:
+        raise _ClaimInputError(
+            "no PR body: GITHUB_EVENT_PATH is unset and no "
+            "PR_CLAIM_CHECK_BODY[_FILE] was supplied")
+    try:
+        raw = Path(path).read_text(encoding="utf-8")
+        event = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise _ClaimInputError("GITHUB_EVENT_PATH is unreadable or not JSON") from exc
+    if not isinstance(event, dict):
+        raise _ClaimInputError("GITHUB_EVENT_PATH is not a JSON object")
+    pull = event.get("pull_request")
+    if not isinstance(pull, dict):
+        raise _ClaimInputError("GITHUB_EVENT_PATH is not a pull_request event")
+    body = pull.get("body")
+    if not isinstance(body, str) or not body.strip():
+        raise _ClaimInputError("the pull_request payload has an empty body")
+    raw_number = pull.get("number")
+    if type(raw_number) is not int or not 1 <= raw_number <= 10_000_000:
+        raise _ClaimInputError("the pull_request payload has no valid number")
+    merged_at = pull.get("merged_at")
+    raw_state = pull.get("state")
+    if raw_state == "open":
+        state = "OPEN"
+    elif merged_at:
+        state = "MERGED"
+    elif raw_state == "closed":
+        state = "CLOSED"
+    else:
+        raise _ClaimInputError(
+            "the pull_request payload has an unsupported state")
+    repository = event.get("repository")
+    repo = None
+    if isinstance(repository, dict):
+        candidate = repository.get("full_name")
+        if isinstance(candidate, str) and candidate:
+            repo = candidate
+    return {
+        "body": body,
+        "number": raw_number,
+        "repo": repo or env.get("GITHUB_REPOSITORY") or CLAIM_DEFAULT_REPO,
+        "head_sha": _valid_head((pull.get("head") or {}).get("sha")),
+        "state": state,
+        "merged_at": merged_at if isinstance(merged_at, str) else None,
+        "draft": pull.get("draft") if isinstance(pull.get("draft"), bool) else None,
+        "url": pull.get("html_url") if isinstance(pull.get("html_url"), str) else None,
+        "source": "GITHUB_EVENT_PATH",
+    }
+
+
+def _from_environment(env):
+    body = env.get(CLAIM_BODY_ENV)
+    if body is not None:
+        if not body.strip():
+            raise _ClaimInputError("%s is empty" % CLAIM_BODY_ENV)
+        source = CLAIM_BODY_ENV
+    else:
+        path = env.get(CLAIM_BODY_FILE_ENV)
+        if not path:
+            return None
+        body = _read_text(path, "%s (%s)" % (CLAIM_BODY_FILE_ENV, path))
+        source = CLAIM_BODY_FILE_ENV
+    raw_number = env.get(CLAIM_PR_ENV)
+    if raw_number is None or not UINT.fullmatch(str(raw_number)):
+        raise _ClaimInputError(
+            "%s is required with %s" % (CLAIM_PR_ENV, source))
+    number = int(raw_number)
+    if not 1 <= number <= 10_000_000:
+        raise _ClaimInputError("%s is not a pull request number"
+                               % CLAIM_PR_ENV)
+    head = env.get(CLAIM_HEAD_ENV)
+    if not head:
+        raise _ClaimInputError(
+            "%s is required with %s" % (CLAIM_HEAD_ENV, source))
+    state = env.get(CLAIM_STATE_ENV, "OPEN")
+    if state not in ("OPEN", "CLOSED", "MERGED"):
+        raise _ClaimInputError("%s must be OPEN, CLOSED or MERGED"
+                               % CLAIM_STATE_ENV)
+    merged_at = env.get(CLAIM_MERGED_AT_ENV)
+    return {
+        "body": body,
+        "number": number,
+        "repo": env.get(CLAIM_REPO_ENV) or env.get("GITHUB_REPOSITORY")
+        or CLAIM_DEFAULT_REPO,
+        "head_sha": _valid_head(head),
+        "state": state,
+        "merged_at": merged_at if isinstance(merged_at, str) else None,
+        "draft": None,
+        "url": env.get(CLAIM_URL_ENV),
+        "source": source,
+    }
+
+
+def _observations(pull, note):
+    return {
+        "repository": pull["repo"],
+        "number": pull["number"],
+        "url": pull["url"],
+        "state": pull["state"],
+        "merged_at": pull["merged_at"],
+        "draft": pull["draft"],
+        "head_sha": pull["head_sha"],
+        "body": pull["body"],
+        "checks": [],
+        "checks_total": 0,
+        "test_counts": [],
+        "test_count_note": note,
+        "timeout_seconds": 0.0,
+        "api_calls": 0,
+    }
+
+
+def check_pr_claims(environ=None):
+    """Run the read-only claim checker when a PR body is available.
+
+    Returns a dict with ``outcome`` in PASS/SKIP/FAIL and the exact ``line``
+    to print.  No PR body is not a pass: it is SKIP on a developer host and
+    FAIL on a gate host, and the reason names what is missing.
+    """
+    env = os.environ if environ is None else environ
+    required = claim_required(env)
+    try:
+        pull = _from_environment(env)
+        if pull is None:
+            pull = _from_event(env)
+    except _ClaimInputError as exc:
+        return _input_fail(str(exc)) if required else _skip(str(exc))
+
+    root_text = str(ROOT)
+    if root_text not in sys.path:
+        sys.path.insert(0, root_text)
+    try:
+        from tools.qa import pr_claim_check as pcc
+    except ImportError as exc:
+        reason = "the claim checker is unavailable (%s)" % exc.__class__.__name__
+        return _input_fail(reason) if required else _skip(reason)
+
+    if pull["source"] == "GITHUB_EVENT_PATH":
+        note = ("the pull_request event carries no check runs; check-green "
+                "and test-count claims are unverifiable here")
+    else:
+        note = ("no check runs were supplied to the foundation check; "
+                "check-green and test-count claims are unverifiable here")
+    try:
+        report = pcc.evaluate(pull["body"], _observations(pull, note),
+                              pull["number"])
+    except pcc.ClaimCheckError as exc:
+        reason = "the claim checker refused the input: %s" % exc
+        return _input_fail(reason) if required else _skip(reason)
+
+    if report["status"] == pcc.STATUS_NO_CLAIMS:
+        return _skip("NO_CLAIMS: the body makes no claim the checker "
+                     "recognises")
+    if report["contradicted_ids"]:
+        return _fail(report)
+    if report["counts"]["match"] == 0:
+        return _skip("claims=%d but none could be checked from the available "
+                     "observations (%d unverifiable)"
+                     % (report["counts"]["total"],
+                        report["counts"]["unverifiable"]))
+    return _pass(report)
 
 
 # --------------------------------------------------------------------------
@@ -889,6 +1196,8 @@ def run_gate(
     lock_path=None,
     lock_wait: float = 0.0,
     discover=discover_test_ids,
+    check_claims: bool | None = None,
+    environ=None,
 ) -> int:
     """Run the foundation gate and return the process exit code."""
     stream = out if out is not None else sys.stdout
@@ -914,6 +1223,20 @@ def run_gate(
     if shape_only:
         say(SHAPE_PASS_ONLY)
         return 0
+
+    # The claim check is about the pull request being gated, so it runs only
+    # for this checkout (the tree GitHub checked out): a throwaway ``--root``
+    # in a test has no pull request, and pretending it had one would make the
+    # verdict depend on the environment rather than the tree.  ``check_claims``
+    # forces it either way for a caller that knows what it is asking.
+    run_claims = (root.resolve() == ROOT.resolve()) if check_claims is None else check_claims
+    if run_claims:
+        claim = check_pr_claims(environ=environ)
+        say(claim["line"])
+        if claim["outcome"] == "FAIL":
+            say("FAIL: the pull request claim check did not pass, so no step was run")
+            say("FAIL: foundation gate is RED")
+            return 1
 
     if log_dir is None:
         log_dir = Path(tempfile.mkdtemp(prefix="canopy-foundation-"))

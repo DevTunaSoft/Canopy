@@ -1392,11 +1392,25 @@ class ApprovedDockActivationTests(unittest.TestCase):
         self.assertEqual(skipped & set(APPROVED_TILES), set())
         self.assertEqual(skipped, {"Trash"})
 
-    def test_each_approved_tile_produces_exactly_one_line(self):
-        lines = activation_lines(self.output)
+    def test_each_approved_tile_produces_exactly_one_line(self) -> None:
+        # One click on a tile is one activation line.  Trunk's Files preview
+        # relay (#1163) runs its open/close toggle after the tile loop and
+        # reports the observed state as its own activation lines
+        # (``CANOPY_DOCK_ACTIVATED "Files" preview opened|closed``, each paired
+        # with DOCK_FILES_PREVIEW_STATE_OK).  Those are the relay's events, not
+        # a second click on the tile, so the per-tile count stops at the last
+        # tile outcome the fixture prints.
+        last_tile = max(match.end() for match in re.finditer(
+            r"^DOCK_ACTIVATION_TILE_(?:OK|SKIPPED) .*$", self.output, re.M))
+        lines = activation_lines(self.output[:last_tile])
         names = [tile for tile, _ in lines]
         self.assertEqual(sorted(names), sorted(APPROVED_TILES))
         self.assertEqual(len(names), len(set(names)))
+        # The relay still reports one line per state change it observed.
+        for state in ("opened", "closed"):
+            self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview %s' % state,
+                          self.output)
+            self.assertIn("DOCK_FILES_PREVIEW_STATE_OK %s" % state, self.output)
 
     def test_every_approved_tile_has_a_non_empty_outcome(self):
         for tile in APPROVED_TILES:

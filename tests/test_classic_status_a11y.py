@@ -46,13 +46,21 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin refreshed for a non-visual Files change: the ordered file-manager
     # probe adds properties/functions and an Accessible.description only. No
     # colour, geometry, font, elision or visible string changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal sentences in the
+    # pinned QML panels and main.cpp now derive from the launcher's own
+    # Refusal answer; only user-visible failure text and its comments changed,
+    # no geometry, colour or layout.
     "PreviewWindow.qml":
-        "1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb",
+        "bfcfd7b5279222adca52d803c8b27774d40b33e79d4add3fa505e9d6d5fe991d",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
     # write-only priority field deleted. No colour, geometry, font, elision,
     # asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal sentences in the
+    # pinned QML panels and main.cpp now derive from the launcher's own
+    # Refusal answer; only user-visible failure text and its comments changed,
+    # no geometry, colour or layout.
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -61,11 +69,15 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # rendered delta is a catalogue entry that previously drew nothing now
         # drawing the existing approved settings.svg. Old pin:
         # 3b527ccdc97a3e1e3ca8e4746ae127f0ba015144bc44896908fb752e55702eef
-        "79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4",
+        "3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
     # elision, asset or visible string changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal sentences in the
+    # pinned QML panels and main.cpp now derive from the launcher's own
+    # Refusal answer; only user-visible failure text and its comments changed,
+    # no geometry, colour or layout.
     "QuickControlsOverlay.qml":
         # Pin refreshed on the post-#1107 trunk for the row-semantics split:
         # an observed host status now paints "Read-only" instead of
@@ -77,7 +89,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # visible strings are the row badge and its status line.
         # Old pin (branch): 00229078834fb1510df18c9ac6dc72bca29eff7daddaa63d5e9982c80d4c3ca1
         # Old pin (trunk): 573697da259877e44aa2e408834432822ad5b6eb457bfeae0b23e04eda168391
-        "7edf8d1b447bcfdb5da19a18b86e53eb37d59a4becb6a95b8ab609eb2dd1ce26",
+        "a6c8ecbf6efed8fde075c875f14abbaa95bce9a399beea411f1abd4156187d26",
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal sentences in the
+    # pinned QML panels and main.cpp now derive from the launcher's own
+    # Refusal answer; only user-visible failure text and its comments changed,
+    # no geometry, colour or layout.
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -90,7 +106,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # colour, font or elision changed.
         # Old pin: c9f98b14aeb3f1449155c35e3b8343aac85d0af68057ccf7b3d9125efb942c98
         # Old pin: 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127
-        "6497ebad9a51fe357ee0ae8511bbefc2147a121e1e3ee16a472599c79b28c497",
+        "fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

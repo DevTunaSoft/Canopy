@@ -66,7 +66,7 @@ SOURCES = {
 
 # Signals that are lifecycle, accessibility plumbing or error outcomes rather
 # than a user-triggerable intent. Anything outside this set must be inventoried.
-NON_INTENT_SIGNALS = frozenset({"closed", "overlayStackEvent", "preferenceSaveFailed"})
+NON_INTENT_SIGNALS = frozenset({"closed", "overlayStackEvent"})
 
 DOCK_TITLE_RE = re.compile(r'\{\s*title:\s*"([^"]+)"\s*\}')
 SIGNAL_RE = re.compile(r"^\s*signal\s+([A-Za-z_]\w*)\s*\(", re.MULTILINE)
@@ -890,7 +890,10 @@ class VerdictTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 # Deleted signals: their name, the file that declared them and the inventory
-# row that used to account for them.
+# row that used to account for them.  ``None`` means the signal never had an
+# inventory row: preferenceSaveFailed was classified as a non-intent error
+# outcome and emitted only, duplicating the selectionMessage the refusal branch
+# already writes.
 DELETED_SIGNALS = {
     "notificationSelected": (
         "prototype/classic/NotificationCenter.qml", "notification_select"),
@@ -898,6 +901,8 @@ DELETED_SIGNALS = {
         "prototype/classic/QuickControlsOverlay.qml", "control_request"),
     "settingsLaunchFailed": (
         "prototype/classic/SettingsPanel.qml", "settings_launch_failure"),
+    "preferenceSaveFailed": (
+        "prototype/classic/SettingsPanel.qml", None),
 }
 
 DELETED_TOKENS = ("signal:notificationSelected", "signal:controlRequested",

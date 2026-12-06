@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -110,10 +111,18 @@ class HostSelfTestRows(unittest.TestCase):
             # Self-test-only hook: poisons one rendered row before the fixture
             # verifies it, so the non-zero exit is observed rather than assumed.
             environment["CANOPY_SELFTEST_ROW_FAULT"] = str(fault)
-        completed = subprocess.run(
-            [str(self.binary), *arguments], env=environment, timeout=180,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
-        )
+        with tempfile.TemporaryDirectory() as lock:
+            # A private single-instance lock per invocation. The binary refuses
+            # to start while another instance holds the default lock -- on a
+            # developer host that is the running Canopy app, which would turn
+            # every run here into exit 3 and hide the rows behind a startup
+            # refusal. Each invocation gets its own lock file instead.
+            environment["CANOPY_SINGLE_INSTANCE_LOCK"] = str(
+                Path(lock) / "canopy-classic-spike.lock")
+            completed = subprocess.run(
+                [str(self.binary), *arguments], env=environment, timeout=180,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+            )
         return completed.returncode, _decode(completed.stdout).replace(
             "\r\n", "\n").replace("\r", "\n")
 

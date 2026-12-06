@@ -857,22 +857,95 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.script.write_text(GRANDCHILD, encoding="utf-8")
         self.beat = self.work / "heartbeat.txt"
         self.pid_file = self.work / "grandchild.pid"
-        self.command = "%s %s %s %s & wait" % (
-            shlex.quote(sys.executable), shlex.quote(str(self.script)),
-            shlex.quote(str(self.beat)), shlex.quote(str(self.pid_file)))
+        self._attempt_pid_files = []
+        self.command = self._leak_command(self.beat, self.pid_file)
         self.addCleanup(self._reap_leftovers)
+
+    def _leak_command(self, beat, pid_file):
+        """The fixture child: fork a grandchild that records itself, then wait."""
+        return "%s %s %s %s & wait" % (
+            shlex.quote(sys.executable), shlex.quote(str(self.script)),
+            shlex.quote(str(beat)), shlex.quote(str(pid_file)))
 
     def _reap_leftovers(self):
         """Never let a deliberate leak outlive the test that proved it."""
-        pid = self.pid_file.read_text(encoding="utf-8").strip() \
-            if self.pid_file.exists() else ""
-        if pid.isdigit() and process_exists(int(pid)):
-            reap_tree(int(pid))
+        for pid_file in [self.pid_file, *self._attempt_pid_files]:
+            pid = self._pid_from(pid_file)
+            if pid is not None and process_exists(pid):
+                reap_tree(pid)
+
+    @staticmethod
+    def _pid_from(pid_file):
+        try:
+            text = pid_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        return int(text) if text.isdigit() else None
 
     def grandchild_pid(self):
-        text = self.pid_file.read_text(encoding="utf-8").strip() \
-            if self.pid_file.exists() else ""
-        return int(text) if text.isdigit() else None
+        """The pid recorded on attempt 0's path; other tests use that path."""
+        return self._pid_from(self.pid_file)
+
+    def run_old_bound_until_a_leak_exists(self, attempts=3):
+        """Return the ``(pid, beat)`` the old bound leaked, or fail.
+
+        ``run_with_discarded_output`` is bounded from the moment it launches
+        bash, and bash must fork the grandchild inside that bound.  On a
+        saturated host a process creation can be held past it, so the bound
+        expires before the fork exists: there is no leak to observe, but the
+        experiment also never ran.  Re-run the same experiment with the same
+        bound and the same assertions -- never a longer bound, which would
+        change the claim.  A real change to the leak still fails: the pid
+        write precedes any kill, and every caller checks liveness on the pid
+        that survived.
+
+        Each attempt writes to its own files, so a grandchild from an
+        abandoned attempt (a late pid write) cannot be read as this attempt's;
+        every attempt's pid file is reaped at cleanup.
+        """
+        for attempt in range(attempts):
+            if attempt == 0:
+                beat, pid_file = self.beat, self.pid_file
+            else:
+                beat = self.work / ("heartbeat.attempt-%d.txt" % attempt)
+                pid_file = self.work / ("grandchild.attempt-%d.pid" % attempt)
+                self._attempt_pid_files.append(pid_file)
+            started = time.time()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_with_discarded_output(
+                    [BASH, "-c", self._leak_command(beat, pid_file)],
+                    TREE_BOUND_SECONDS)
+            self.assertLess(time.time() - started,
+                            TREE_BOUND_SECONDS + KILL_SLACK,
+                            "the discarded-output call did not return at its bound")
+            # The pid file is an event, not a postcondition of the call: the
+            # grandchild writes it after its interpreter has started, which on
+            # a loaded host is after the bound has already expired.  10s is a
+            # hang ceiling for a writer that is already running.
+            deadline = time.time() + 10.0
+            while time.time() < deadline:
+                pid = self._pid_from(pid_file)
+                if pid is not None:
+                    return pid, beat
+                time.sleep(0.05)
+        self.fail("the old bound left no grandchild in %d attempts: the %gs "
+                  "bound expired before bash forked in every one"
+                  % (attempts, TREE_BOUND_SECONDS))
+
+    def wait_for_beat_change(self, beat, before, deadline_seconds=60.0):
+        """Wait for the heartbeat to advance past *before*, or return ``None``.
+
+        The heartbeat is an event produced by the leaked grandchild; a fixed
+        window asserts that the host scheduled it inside that window, which is
+        false on a loaded runner.  Wait for the event, with a hang ceiling.
+        """
+        deadline = time.time() + deadline_seconds
+        while time.time() < deadline:
+            text = read_beat(beat)
+            if text != before:
+                return text
+            time.sleep(0.02)
+        return None
 
     def start_child(self):
         """Start the child under the old bound's process handling, no pipes."""
@@ -943,35 +1016,22 @@ class ProcessTreeControlTests(unittest.TestCase):
     # -- the old bound: a leak --------------------------------------------
 
     def test_old_bound_leaks_the_grandchild_when_output_is_discarded(self):
-        started = time.time()
-        with self.assertRaises(subprocess.TimeoutExpired):
-            run_with_discarded_output([BASH, "-c", self.command],
-                                      TREE_BOUND_SECONDS)
-        elapsed = time.time() - started
-        self.assertLess(elapsed, TREE_BOUND_SECONDS + KILL_SLACK,
-                        "the discarded-output call did not return at its bound")
-        pid = self.grandchild_pid()
-        self.assertIsNotNone(pid, "the grandchild never recorded its pid")
+        pid, beat = self.run_old_bound_until_a_leak_exists()
         self.assertTrue(process_exists(pid),
                         "the grandchild is gone; the leak this module names did "
                         "not reproduce")
-        before = read_beat(self.beat)
-        time.sleep(0.6)
-        self.assertNotEqual(before, read_beat(self.beat),
-                            "the leaked grandchild is not running")
+        before = read_beat(beat)
+        self.assertIsNotNone(self.wait_for_beat_change(beat, before),
+                             "the leaked grandchild is not running")
 
     def test_old_bound_leak_is_a_live_process_and_not_a_stale_pid(self):
-        with self.assertRaises(subprocess.TimeoutExpired):
-            run_with_discarded_output([BASH, "-c", self.command],
-                                      TREE_BOUND_SECONDS)
-        pid = self.grandchild_pid()
-        self.assertIsNotNone(pid)
+        pid, _beat = self.run_old_bound_until_a_leak_exists()
         self.assertTrue(process_exists(pid),
                         "a pid that no longer exists proves nothing about a leak")
         reap_tree(pid)
-        time.sleep(0.3)
-        self.assertFalse(process_exists(pid),
-                         "the control could not reclaim the tree it leaked")
+        self.assertTrue(
+            wait_for_exit(pid),
+            "the control could not reclaim the tree it leaked")
 
     # -- the new bound: the tree goes -------------------------------------
 

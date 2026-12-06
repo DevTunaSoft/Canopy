@@ -51,9 +51,21 @@ MERGED_SHA256 = {
     # every app bridge answers through one refusal sentence composed from the
     # launcher's own Refusal enum. No display-response, geometry, QML or
     # approved-art bytes changed.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1165: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: fix(classic): the host row
     # self-tests derive their verdict from the row's own fact, so main.cpp
     # gains the two verifiers and the self-test-only fault hook
+    # Pin refreshed by tools/qa/pin_refresh.py: The Files preview relay now
+    # reports the observed opened/closed state, so the merged main.cpp bytes
+    # moved; no display-response, QML or dock byte changed.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1161: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1165: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -134,7 +146,15 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "cc2636a2c63004d6f2e3eb2674cd2aa975edf3ad6ac59b86b020b60bedd72623",
+        # Dead-code removal: a stale static forward declaration, an unread
+        # network-fallback reader and three unreferenced accessors left the
+        # file. No display-response, geometry, QML or approved-art byte moved.
+        # Old pin: 593ffd72e4c6ecce4f872951042493dbd0137d0ed6b56ce105233d6b7a672ba7
+        # Old pin (HEAD): c935ab889fd2d997377bd2b05906eeada4c8268383603a28ddd356ea2d0faee2
+        # Old pin (origin/integration/canopy-plasma6-20261127): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
+        # Old pin (HEAD): cc2636a2c63004d6f2e3eb2674cd2aa975edf3ad6ac59b86b020b60bedd72623
+        # Old pin (origin/integration/canopy-plasma6-20261127): 9932a80ee29bacb994fe661e7ec4e7ec1d01b8bbdc3eed729879c11124e2cb7c
+        "c13b63ad09bf1c138a3356570130df508472003846a1a6f351ac8100021ebd80",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

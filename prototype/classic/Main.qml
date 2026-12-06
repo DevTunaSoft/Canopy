@@ -111,7 +111,6 @@ ApplicationWindow {
     }
 
     Rectangle {
-        id: topBar
         objectName: "canopyTopBar"
         anchors.top: parent.top
         width: parent.width

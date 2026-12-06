@@ -95,11 +95,27 @@ conflict markers. For each conflicted entry it:
   side's old digest as an `# Old pin (<side>)` line rather than dropping it;
 - prints a table of ours / theirs / merged for each entry.
 
+A conflict block whose two sides are only provenance comments records no value
+of its own, and those comments normally sit *above* the key of the next entry.
+The tool merges them in place and writes no digest for them; inventing one for
+the entry above would put a bare string literal in the dict, and the table would
+stop parsing. If the entry those comments describe also moved, the block that
+holds its value conflicts too, and that is the block the digest is written into.
+After a resolution that had comment-only blocks, `pin_audit.py check` is what
+proves the table is current.
+
+Every rewrite is proved before it is written -- no marker survives, the file
+parses, each written entry reads back as the value written, every preserved
+comment is still present -- and if any module fails, every file already written
+is restored byte for byte. A refusal therefore leaves the tree exactly as it
+was, with the conflict blocks intact.
+
 It refuses, writes nothing, and exits non-zero when the pinned file itself
 still carries conflict markers: a digest over a file with `<<<<<<<` in it is
 meaningless. Resolve the QML conflict first, then rerun it. It also refuses a
 conflict outside a table it may rewrite (git-blob and protected-asset pins are
-owner-gated) and a block that carries code rather than comments and a digest.
+owner-gated), a block that carries code rather than comments and a digest, and a
+value block that follows a value already recorded for the same key.
 It does not decide that the change was approved; the merge review still owns
 that, and the resolution belongs in the merge commit or the refresh commit
 that follows it (never folded into the change being reviewed).

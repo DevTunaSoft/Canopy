@@ -441,14 +441,13 @@ FocusScope {
     // the row resolved, which is the defect this routing exists to remove.
     function openSystemSettings() {
         // #1110's route wins this hunk. The entry guard is the precondition
-        // for dereferencing canopySettingsTargetLauncher below, and its
-        // sentence names exactly the fact it checked: settingsEntryAvailable()
-        // is false only when this build published no argv settings entry, so
-        // the string cannot appear while its stated cause is false. The branch's
-        // !bridgeReady() guard cannot sit here: it fell through to
-        // canopySystemLauncher.launch(), the dock-label path ADR-0007 and
-        // #1110 both removed, and its settingsLaunchFailed() signal no longer
-        // exists. This branch's derived refusal line still answers the one
+        // for dereferencing the published target below, and its sentence names
+        // exactly the fact it checked: settingsEntryAvailable() is false only
+        // when this build published no argv settings entry, so the string
+        // cannot appear while its stated cause is false. The branch's guard
+        // cannot sit here: it fell through to the dock-label launch path
+        // ADR-0007 removed and emitted a signal the merged panel no longer
+        // declares. This branch's derived refusal line still answers the one
         // surface left in this panel -- the Settings button's spoken
         // description -- and QuickControlsOverlay's disclosure reads its own.
         if (!settingsEntryAvailable()) {

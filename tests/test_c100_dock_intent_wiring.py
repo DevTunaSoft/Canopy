@@ -166,9 +166,15 @@ UNGATED_BRIDGES = {
 # 1aab0533b74de783e0b5aab008899d58e50621b6 (then cfb62a4343b02b5679443c61160c0046d6bba154).
 # Old sha256s: 56d09245ad3bdcd2d63614f590b0531a6d94aa7d001ef73cab8fcf49fc55dd11,
 # ccd1c3204eff973bf8db420d0c4d634dda44fb1be941a5cb19dae455bc6e1dd3,
-# ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490 (before the fold).
-MAIN_CPP_SHA256 = "eced0f4aeb9331b2a7a9144a995c81f9b15cd21e9592edaa31b746206993af6d"
-MAIN_CPP_GIT_BLOB = "2c74a2617e542c699ec1236ef6e6911c2482e375"
+# ff92187cf337666c756af6766cfa7b50801a92d60255ddab3f61509859c27490 (before the fold),
+# eced0f4aeb9331b2a7a9144a995c81f9b15cd21e9592edaa31b746206993af6d (fold over trunk 3c6317e5).
+# Refreshed again onto the sync of trunk 0277e1fa, which moved main.cpp after 3c6317e5
+# (#1163 dock click round and the Files preview relay state); the dock intent change
+# still edits no C++, so this is the merged bytes, not a new activation path.
+# Old git blobs: 1aab0533b74de783e0b5aab008899d58e50621b6, cfb62a4343b02b5679443c61160c0046d6bba154,
+# 2c74a2617e542c699ec1236ef6e6911c2482e375.
+MAIN_CPP_SHA256 = "1c57c893a1614e808edc200939f87cd748c869ad81d2afffb46e861e93fd4559"
+MAIN_CPP_GIT_BLOB = "b90a671e2424e2be8e4734f7bde6fc95cfe94458"
 
 
 @dataclass(frozen=True)

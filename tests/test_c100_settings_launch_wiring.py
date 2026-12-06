@@ -72,15 +72,20 @@ PANEL_FUNCTIONS = (
 
 #: The rendered half of the panel (everything from `visible: opened`) is art.
 #: The routing change adds no pixel above that boundary. The merged tree's
-#: rendered half is trunk's #1165 row-shape fix (the Appearance row draws its
-#: placeholder badge instead of three unsettable choices), so the digest is the
-#: same one tests/test_nd041_native_settings_controls_wiring.py pins for
-#: SettingsPanel.qml, not this branch's pre-merge values
-#: (5cbc1d1e07044a5a66132f40ae3fa1e147b31d04a4d0e6d84e8b0bf31eace162 was
-#: #1114's badge word alone, 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
-#: this branch's base).
+#: rendered half is neither side's bytes: trunk's #1165 row-shape fix (the
+#: Appearance row draws its placeholder badge instead of three unsettable
+#: choices) and this branch's derived refusal description on the Settings
+#: button are both below the boundary. Trunk pin was
+#: fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795 and the
+#: branch's pre-merge values were
+#: 5cbc1d1e07044a5a66132f40ae3fa1e147b31d04a4d0e6d84e8b0bf31eace162 (#1114's
+#: badge word alone) and
+#: 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b (base).
+#: Re-pinned by hand after the merge: tools/qa/pin_audit.py records
+#: rendered-half-sha256 as a kind it does not recompute, so no audit catches
+#: this value and the merge commit is the proof.
 RENDERED_VISUAL_SHA256 = (
-    "fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795"
+    "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010"
 )
 
 

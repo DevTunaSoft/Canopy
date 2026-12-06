@@ -63,6 +63,12 @@ target_sources(canopy-classic-spike PRIVATE
     SingleInstanceGuard.cpp
     SingleInstanceGuard.h
 )
+# The dock refusal sentence table: pure, so the compiled shell and its offline
+# truth-table test share the very same arms (tests/DockRefusalTextTest.cpp).
+target_sources(canopy-classic-spike PRIVATE
+    DockRefusalText.cpp
+    DockRefusalText.h
+)
 if(Qt6Test_FOUND)
     enable_testing()
     add_executable(canopy-single-instance-test
@@ -114,4 +120,21 @@ if(Qt6Test_FOUND)
     set_target_properties(canopy-file-manager-backend-test PROPERTIES WIN32_EXECUTABLE OFF)
     add_test(NAME canopy-file-manager-backend-test COMMAND canopy-file-manager-backend-test)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+# Offline truth table for every user-visible dock refusal sentence. These are
+# the honesty acceptance tests: each one builds the condition that would make a
+# sentence's stated cause false and asserts the sentence is not produced. It
+# links only the pure composer and Qt Core/Test: no GIO, no display, no session.
+if(Qt6Test_FOUND)
+    qt_add_executable(canopy-dock-refusal-text-test
+        tests/DockRefusalTextTest.cpp
+        DockRefusalText.cpp
+        DockRefusalText.h
+    )
+    target_include_directories(canopy-dock-refusal-text-test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(canopy-dock-refusal-text-test PRIVATE Qt6::Core Qt6::Test)
+    set_target_properties(canopy-dock-refusal-text-test PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-dock-refusal-text-test COMMAND canopy-dock-refusal-text-test)
+    set_tests_properties(canopy-dock-refusal-text-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

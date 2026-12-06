@@ -141,6 +141,32 @@ FocusScope {
                 && canopySystemLauncher.canLaunch(settingsApp)
     }
 
+    // Why the system Settings app cannot be opened, from the launcher's own
+    // answer. "host control bridge disabled" used to be printed whenever
+    // bridgeReady() was false - including when no Settings entry exists or the
+    // build has no entry support, where the bridge is not the cause at all.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
+    }
+
     function titleFor(key) {
         switch (key) {
         case "reduced_motion": return "Reduced motion"
@@ -252,9 +278,13 @@ FocusScope {
     }
 
     // Stable fallback used when no trusted model is registered. It describes
-    // absence instead of inventing state or writing any durable value.
-    function fallbackView(key) {
-        var closed = "Unavailable — no persisted preference store"
+    // absence instead of inventing state or writing any durable value. The
+    // caller passes the condition it actually observed: "no store" and "a
+    // store answered with a row this panel cannot read" are different facts
+    // and used to share one sentence.
+    function fallbackView(key, reason) {
+        var closed = typeof reason === "string" && reason.length > 0
+                ? reason : "Unavailable — no persisted preference store"
         return {
             key: key,
             title: titleFor(key),
@@ -324,6 +354,11 @@ FocusScope {
                 if (valueFits)
                     return supplied
             }
+            // The store exists and answered, but not with a row this panel can
+            // read. Saying "no persisted preference store" here would name a
+            // condition that is false.
+            return fallbackView(key,
+                "Unavailable — the preferences store returned an unreadable row")
         }
         return fallbackView(key)
     }
@@ -405,6 +440,16 @@ FocusScope {
     // retried on the home slot: that would open a different page than the one
     // the row resolved, which is the defect this routing exists to remove.
     function openSystemSettings() {
+        // #1110's route wins this hunk. The entry guard is the precondition
+        // for dereferencing the published target below, and its sentence names
+        // exactly the fact it checked: settingsEntryAvailable() is false only
+        // when this build published no argv settings entry, so the string
+        // cannot appear while its stated cause is false. The branch's guard
+        // cannot sit here: it fell through to the dock-label launch path
+        // ADR-0007 removed and emitted a signal the merged panel no longer
+        // declares. This branch's derived refusal line still answers the one
+        // surface left in this panel -- the Settings button's spoken
+        // description -- and QuickControlsOverlay's disclosure reads its own.
         if (!settingsEntryAvailable()) {
             selectionMessage = "System Settings — Unavailable — this build has "
                     + "no settings-page launch entry"
@@ -1179,7 +1224,7 @@ FocusScope {
             Accessible.name: text
             Accessible.description: enabled
                     ? "Opens the system Settings app through the host bridge"
-                    : "Unavailable — host control bridge disabled"
+                    : "Unavailable — " + settingsPanel.settingsUnavailableLine()
             onClicked: settingsPanel.openSystemSettings()
             Keys.onTabPressed: function(event) {
                 settingsPanel.focusCycleNext()

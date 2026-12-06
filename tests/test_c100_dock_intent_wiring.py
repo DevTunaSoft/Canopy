@@ -184,8 +184,16 @@ UNGATED_BRIDGES = {
 # Old sha256: ae89b2c355d3895019ccb84eb91cae05a00d463d8ebf286cc50464b85e37daea.
 # Refreshed for the trunk-1187b995 merge: main.cpp gains the status-schema gate
 # plus this branch's published target (both sides in the merged bytes).
-MAIN_CPP_SHA256 = "d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74"
-MAIN_CPP_GIT_BLOB = "46f9e2afd37f084cf5484ada390ab6c3861412cb"
+# Re-pinned by hand for the trunk-dbae33e4 merge: main.cpp gains #1110's
+# published settings target registration and this branch removes ADR-0007's
+# retired emitter-less signals (settingsLaunchFailed/controlRequested), so the
+# merged bytes are neither side's. No pin kind covers these two constants: this
+# module's own byte check is the only thing that reads them, which is why the
+# value is written by hand with the merge as its proof.
+# Old sha256: d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
+# Old git blob: 46f9e2afd37f084cf5484ada390ab6c3861412cb
+MAIN_CPP_SHA256 = "5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736"
+MAIN_CPP_GIT_BLOB = "0a7667702209a5a0cc95182350bfe65c0e3f4d39"
 
 
 @dataclass(frozen=True)

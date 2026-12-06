@@ -285,7 +285,11 @@ class UnavailableReportingTests(unittest.TestCase):
         self.assertIn("return false;", body[missing:started])
 
     def test_reason_names_every_probed_program_without_a_path(self):
-        body = function_body(TERMINAL_CPP, "QString TerminalBackend::reason() const")
+        # The probe's status sentence is its own function now: reason() answers
+        # with the cause of the last failed attempt when there is one, so the
+        # dock card can never say "Terminal unavailable - Terminal backend
+        # ready". The vocabulary assertions live on the status composer.
+        body = function_body(TERMINAL_CPP, "QString TerminalBackend::statusReason() const")
         self.assertIn('"No terminal program found; probed %1 on PATH"', body)
         self.assertIn("orderedProgramNames()", body)
         self.assertIn('"Terminal backend ready: %1"', body)
@@ -293,6 +297,10 @@ class UnavailableReportingTests(unittest.TestCase):
         # A name-level miss only: the resolved directory is never shown.
         self.assertNotIn(".arg(resolved", body)
         self.assertNotIn("canonicalFilePath", body)
+        # reason() prefers the failed attempt's own cause.
+        reason = function_body(TERMINAL_CPP, "QString TerminalBackend::reason() const")
+        self.assertIn("m_lastFailure", reason)
+        self.assertIn("return statusReason();", reason)
 
     def test_the_dock_bridge_never_uses_the_launcher_as_an_error_surface(self):
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")

@@ -476,6 +476,33 @@ FocusScope {
                 && canopySystemLauncher.canLaunch(settingsApp)
     }
 
+    // Why the Settings app cannot be opened, from the launcher's own answer.
+    // "host control bridge disabled" used to be printed whenever bridgeReady()
+    // was false - including for a machine with no Settings desktop entry and
+    // for a build with no entry support at all, where the bridge is not the
+    // reason anything failed.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state.
     function fallbackView(domain) {
@@ -496,7 +523,7 @@ FocusScope {
                 allowed: ready,
                 reason: ready ? "ok" : "bridge-disabled",
                 disclosure: ready ? "Available"
-                                  : "Unavailable — host control bridge disabled"
+                                  : "Unavailable — " + settingsUnavailableLine()
             }
         }
     }

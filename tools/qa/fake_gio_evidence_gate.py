@@ -38,8 +38,13 @@ SOURCE_SHA256 = {
     "SystemAppLauncher.cpp": (
         "34bf2238b7e0fd97280a0bd9618f096617c499d40550c2e8d69f2a31eefe873d"
     ),
+    # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
+    # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
+    # instead of guessing from canLaunch(). No existing entry point changed:
+    # SystemAppLauncher.cpp, which holds every launch decision, still matches
+    # the hash above, so the fixture's launch path is the source it proved.
     "SystemAppLauncher.h": (
-        "a2498626f286bcd5c08b334e887d4eaca7cdfe90c62cedec8dc793f653a150d0"
+        "1f83346b10f7e06695be6440421dbecf7ca8062d70b9e87a892138a4c23607fe"
     ),
 }
 

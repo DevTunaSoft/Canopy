@@ -46,6 +46,9 @@ MERGED_SHA256 = {
     # through one helper, QuickControlsOverlay.qml names the reader that
     # answered beside the trunk's row badge; no geometry, colour, font, QML
     # art or approved-art bytes change.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
+    # #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     # Pin refreshed by tools/qa/pin_refresh.py: merged both sides.  This branch
     # adds the reader's schema gate (main.cpp still parses the status document
     # but gates it on its schema version, and its refusal tokens repaint
@@ -58,6 +61,17 @@ MERGED_SHA256 = {
     # 3c6317e5 into #1154: the reader's schema gate and trunk's Mail/Photos
     # refusals both live in main.cpp, so the pin is the sha256 of the merged
     # bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Mail and Photos dock refusals:
+    # the launcher allowlist names the Thunderbird snap id and Gwenview, and
+    # every app bridge answers through one refusal sentence composed from the
+    # launcher's own Refusal enum. No display-response, geometry, QML or
+    # approved-art bytes changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: The Files preview relay now
+    # reports the observed opened/closed state, so the merged main.cpp bytes
+    # moved; no display-response, QML or dock byte changed.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # land #1154: digest recomputed from the merged bytes of
+    # origin/integration/canopy-plasma6-20261127
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -130,7 +144,9 @@ MERGED_SHA256 = {
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        "458390d55f228480afa1064848004a21f07c7578c38f24d9ca1d9360ec8a6ae1",
+        # Old pin (HEAD): 458390d55f228480afa1064848004a21f07c7578c38f24d9ca1d9360ec8a6ae1
+        # Old pin (0277e1fa): 3f226236977343f10c47bfe5a78969ea89b4b47c129506ea6ba5755e94139c75
+        "7c4befa684d15fbfbf7fd7bd1ea254a048113234800b57dd4aac0f5802641dd4",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

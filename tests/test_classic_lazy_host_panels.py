@@ -217,6 +217,49 @@ class Source:
         return bodies
 
 
+def enclosing_brace(shape: str, position: int) -> int:
+    """Offset of the innermost unmatched ``{`` before ``position``."""
+    depth = 0
+    index = position - 1
+    while index >= 0:
+        if shape[index] == "}":
+            depth += 1
+        elif shape[index] == "{":
+            if depth == 0:
+                return index
+            depth -= 1
+        index -= 1
+    return -1
+
+
+LAMBDA_BEFORE_BRACE = re.compile(
+    r"\]\s*(\([^()]*\))?\s*(->\s*[^{;]+)?\s*\{?\s*$")
+
+
+def startup_build_sites(source: "Source") -> list[str]:
+    """Every panel build in main() that can run before app.exec()."""
+    sites: list[str] = []
+    body_span = span_after(source.code, source.shape,
+                           "int main(int argc, char *argv[])", "main()")
+    body_start, body_end = body_span
+    for match in re.finditer(r"(quickControls|settings)Panel\.get\(\)",
+                             source.code[body_start:body_end]):
+        position = body_start + match.start()
+        line = source.code.count("\n", 0, position) + 1
+        where = "line %d (%s)" % (line, match.group(0))
+        guard = enclosing_brace(source.shape, position)
+        if guard <= body_start:
+            sites.append(where)
+            continue
+        prefix = source.shape[max(body_start, guard - 120):guard]
+        if LAMBDA_BEFORE_BRACE.search(prefix):
+            continue  # a deferred callback: the factory runs when it is called
+        if "args.contains(" in prefix:
+            continue  # a self-test or capture fixture, after the window is up
+        sites.append(where)
+    return sites
+
+
 def lazy_contract_violations(source_text: str) -> list[str]:
     """Every way main.cpp breaks the build-on-first-open contract."""
     source = Source(source_text)
@@ -300,6 +343,16 @@ def lazy_contract_violations(source_text: str) -> list[str]:
                    'QKeySequence(QStringLiteral("Ctrl+Alt+S"))'):
         if marker not in body:
             problems.append("shortcut registration lost: " + marker)
+
+    # 4b. Nothing builds a panel before the event loop: a get() is only
+    #     legitimate inside a deferred callback (a lambda) or inside a
+    #     fixture/capture block that runs after the window is up. An eager
+    #     get() in the startup path is the regression that would silently undo
+    #     this change while every other check still passed.
+    for where in startup_build_sites(source):
+        problems.append(
+            "main() builds a panel before the event loop at %s"
+            % where)
 
     # 5. Fixtures force creation before they read a pointer.
     quick_fixture = source.body(span_after(
@@ -423,6 +476,22 @@ class LazyPanelSourceContractTests(unittest.TestCase):
             any("outside its LazyHostPanel factory" in problem
                 for problem in problems),
             "the guard did not notice an eager instantiation in main(): %r"
+            % problems)
+
+    def test_a_build_before_the_event_loop_is_reported(self) -> None:
+        # Negative control for the whole point: a get() in the startup path is
+        # exactly how this change would be undone without breaking anything
+        # else, so the guard has to name it.
+        marker = ('    qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden '
+                  'until requested, "')
+        mutated = self.raw.replace(
+            marker, "    quickControlsPanel.get();\n" + marker, 1)
+        self.assertNotEqual(mutated, self.raw, "mutation did not apply")
+        problems = lazy_contract_violations(mutated)
+        self.assertTrue(
+            any("builds a panel before the event loop" in problem
+                for problem in problems),
+            "the guard did not notice an eager get() in the startup path: %r"
             % problems)
 
     def test_a_missing_fail_loud_exit_is_reported(self) -> None:

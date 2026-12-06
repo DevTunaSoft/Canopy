@@ -610,6 +610,11 @@ FocusScope {
                 border.width: grid.activeFocus ? 2 : 0
                 border.color: focusTheme.accent
             }
+            // A focus stop on a bare Item has no implicit role. This grid is
+            // the container the arrow keys move through, so it states that it
+            // groups the results instead of being announced as an untyped
+            // client. The name is the visible caption the panel shows.
+            Accessible.role: Accessible.Grouping
             Accessible.name: "Application results"
             Accessible.description: launcher.resultCountText
             readonly property var metrics: launcher.gridMetrics(

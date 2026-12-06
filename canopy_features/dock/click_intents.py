@@ -34,20 +34,23 @@ frozen payload a host may pass between the shell's decision and its consumers
 label set that mirrors the host GIO allowlist in
 ``prototype/classic/SystemAppLauncher.cpp``.
 
-Nothing here launches, focuses, polls, reads a file or imports Qt.
+Nothing here launches, focuses, polls, reads a file at call time or imports Qt.
+The approved label set is read once, at import, from the compiled allowlist
+(:mod:`canopy_features.system.launch_allowlist`): the labels are data, and a
+copy would be the next thing to go stale.
 """
 
 from dataclasses import dataclass
 from enum import Enum
 
-# Mirrors the host GIO allowlist in prototype/classic/SystemAppLauncher.cpp and
-# WindowActivationState::approvedDockNames(). Exact, case-sensitive dock labels
-# only; no desktop ids or free-form input. Trash is deliberately absent: it is
-# a direct SystemAppLauncher connection with no intent gate.
-APPROVED_DOCK_NAMES = frozenset((
-    "Browser", "Mail", "Files", "Calendar",
-    "Photos", "Music", "Terminal", "Settings",
-))
+from canopy_features.system.launch_allowlist import LABELS
+
+# The host GIO allowlist in prototype/classic/SystemAppLauncher.cpp and
+# WindowActivationState::approvedDockNames(), read from the compiled table
+# rather than restated. Exact, case-sensitive dock labels only; no desktop ids
+# or free-form input. Trash is deliberately absent: it is a direct
+# SystemAppLauncher connection with no intent gate.
+APPROVED_DOCK_NAMES = frozenset(LABELS)
 
 
 class IntentKind(Enum):

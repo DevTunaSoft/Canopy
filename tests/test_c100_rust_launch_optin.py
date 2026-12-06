@@ -1,14 +1,17 @@
 """The Rust launch boundary is opt-in, and the default build never sees it.
 
-``prototype/classic/CMakeLists.txt`` gained a ``CANOPY_RUST_LAUNCH`` option that
-builds ``rust/canopy-launch`` as a staticlib and links it into a probe binary.
-This module holds the three facts that make that safe to leave in the tree:
+``prototype/classic/CMakeLists.txt`` carries a ``CANOPY_RUST_LAUNCH`` option. With
+it ON the shipped launcher's allowlist IS ``rust/canopy-launch``: the option
+builds the staticlib, defines ``CANOPY_RUST_LAUNCH`` for the classic target and
+links the archive, and ``SystemAppLauncher::candidatesFor()`` reads it. This
+module holds the facts that make that safe to leave in the tree:
 
 1. the option defaults to ``OFF``, so the default configure is unchanged;
-2. every cargo/imported-target statement is inside its ``if(...)`` block, so an
-   OFF configure does not invoke cargo or add a link line;
-3. the classic target does not link the staticlib - the click path is untouched
-   and ``canopy-rust-launch-probe`` is the only consumer.
+2. every cargo/imported-target/link/define statement is inside its ``if(...)``
+   block, so an OFF configure does not invoke cargo, add a link line or change
+   a compile definition;
+3. the classic target links the staticlib only inside that block - with the
+   option OFF there is no link and the C++ literal is the only table.
 
 It reads the source; it never runs CMake. The byte-level proof that an OFF build
 is unchanged is a build artefact, not something a unit test can assert.
@@ -63,14 +66,25 @@ class RustLaunchOptionTests(unittest.TestCase):
             self.assertNotIn(token, outside,
                              f"{token} is reachable with {OPTION}=OFF")
 
-    def test_the_classic_target_does_not_link_the_staticlib(self):
+    def test_the_classic_target_links_the_staticlib_only_under_the_option(self):
         text = cmake_text()
-        for match in re.finditer(r"target_link_libraries\(\s*canopy-classic-spike\b", text):
-            statement = text[match.start():text.index(")", match.start())]
+        body = block_body(text)
+        self.assertIn(
+            "target_link_libraries(canopy-classic-spike PRIVATE canopy_rust_launch)",
+            body, "the ON build must have the launcher read the Rust table")
+        self.assertIn(
+            "target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_RUST_LAUNCH=1)",
+            body, "the ON build must select SystemAppLauncher.cpp's Rust branch")
+        # No second link line escaped the block.
+        outside = text.replace(body, "")
+        for match in re.finditer(r"target_link_libraries\(\s*canopy-classic-spike\b",
+                                 outside):
+            statement = outside[match.start():outside.index(")", match.start())]
             self.assertNotIn("canopy_rust_launch", statement,
-                             "canopy-classic-spike must not link the Rust staticlib")
+                             "canopy-classic-spike links Rust with the option OFF")
         # The probe is its own executable, not a source of the app.
         self.assertIn("add_executable(canopy-rust-launch-probe", text)
+        self.assertIn("add_executable(canopy-rust-launch-table-probe", text)
 
 
 if __name__ == "__main__":

@@ -47,6 +47,21 @@ int canopy_launch_decide(const char *label, int enabled, int supported,
                          const char *installed, canopy_launch_refusal *out,
                          char *id_out, size_t id_cap);
 
+/* The ids the table may start for one label, in launch order.
+ *
+ *   label       UTF-8 dock label, NUL-terminated.
+ *   out         receives each id followed by '\n', then one NUL; empty when the
+ *               label is not in the table.
+ *   out_cap     bytes writable at out.
+ *
+ * Returns the number of ids written (0 for an unlisted label), or -1 when no
+ * answer was produced: a null pointer, a non-UTF-8 label, or a table that does
+ * not fit in out_cap. -1 is never "no ids": on -1 the first byte of out is NUL,
+ * so a caller that ignores the return value sees no ids rather than half a
+ * table. This is the table SystemAppLauncher::candidatesFor() reads when the
+ * build defines CANOPY_RUST_LAUNCH. */
+int canopy_launch_candidates(const char *label, char *out, size_t out_cap);
+
 #ifdef __cplusplus
 }
 #endif

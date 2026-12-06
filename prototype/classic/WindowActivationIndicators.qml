@@ -28,21 +28,6 @@ QtObject {
     readonly property int liveWindowCount: indicatorsAvailable
         ? activationIndicators.state.liveWindowCount() : 0
 
-    function running(appId) {
-        return indicatorsAvailable && activationIndicators.state.isRunning(appId)
-    }
-
-    function active(appId) {
-        return indicatorsAvailable && activationIndicators.state.isActive(appId)
-    }
-
-    function activation(appId, originApp) {
-        if (!indicatorsAvailable) {
-            return "REJECT"
-        }
-        return activationIndicators.state.resolveActivation(appId, originApp)
-    }
-
     function referenceStatus(windowId, serial, owner) {
         if (!indicatorsAvailable) {
             return "UNVALIDATED"

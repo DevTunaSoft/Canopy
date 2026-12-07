@@ -173,7 +173,14 @@ class OptInWiringTests(unittest.TestCase):
     prove the Rust path was taken, and this class does not claim it does.
     """
 
-    def test_the_launcher_reads_the_c_face_only_under_the_option(self):
+    def test_the_launcher_reads_the_c_face_and_the_c_face_compiles_this_table(self):
+        """One boundary, two files: the launcher's call and the crate's include.
+
+        The ON branch must call the C face, and the C face must compile
+        ``allowlist.rs`` by path - if it compiled a copy, the option would
+        change which file declares the table, which is the thing it promises
+        not to do.
+        """
         text = LAUNCHER_SOURCE.read_text(encoding="utf-8")
         on_branch = text[text.index("#ifdef CANOPY_RUST_LAUNCH"):text.index("#else")]
         self.assertIn("canopy_launch_candidates(", on_branch)
@@ -181,13 +188,19 @@ class OptInWiringTests(unittest.TestCase):
         # call: a runtime fallback would hide a divergence instead of refusing.
         self.assertNotIn("canopy_launch_candidates(", text[text.index("#else"):])
 
-    def test_the_probe_observes_the_rust_counter_rather_than_its_own_dump(self):
+        lib = CAPI_LIB.read_text(encoding="utf-8")
+        self.assertIn('#[path = "../../canopy-launch/src/allowlist.rs"]', lib,
+                      "the C face stopped compiling allowlist.rs by path")
+
+    def test_the_probe_observes_the_rust_counter_and_its_buffer_fits_every_row(self):
         """An answer that matches is not evidence of who answered.
 
         The probe must read the read counter around every ``candidatesFor()``
         call and fail when it did not move. Without this, a matching dump is
         consistent with the C++ literal having answered, which is exactly the
-        claim the option makes that a dump cannot support.
+        claim the option makes that a dump cannot support. And the buffer that
+        carries each row has to fit the widest row, or the witness goes silent
+        on the row it was built to watch.
         """
         probe = (CLASSIC / "tests" / "RustLaunchTableProbe.cpp").read_text(
             encoding="utf-8")
@@ -203,17 +216,11 @@ class OptInWiringTests(unittest.TestCase):
             encoding="utf-8")
         self.assertIn("fn canopy_launch_candidates_reads()", capi)
 
-    def test_the_probe_budget_covers_the_whole_table(self):
-        text = LAUNCHER_SOURCE.read_text(encoding="utf-8")
-        budget = int(_CPP_TABLE_BUFFER.search(text).group(1))
+        budget = int(_CPP_TABLE_BUFFER.search(
+            LAUNCHER_SOURCE.read_text(encoding="utf-8")).group(1))
         widest = max(sum(len(i) + 1 for i in ids) + 1 for ids in RUST.values())
         self.assertLess(widest, budget,
                         "a row no longer fits the launcher's buffer (%d bytes)" % widest)
-
-    def test_the_c_rate_compiles_this_exact_table_file(self):
-        lib = CAPI_LIB.read_text(encoding="utf-8")
-        self.assertIn('#[path = "../../canopy-launch/src/allowlist.rs"]', lib,
-                      "the C face stopped compiling allowlist.rs by path")
 
 
 if __name__ == "__main__":

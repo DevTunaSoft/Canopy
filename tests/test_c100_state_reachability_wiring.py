@@ -39,12 +39,16 @@ import dataclasses
 import json
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from canopy_features.quick_controls import host_status_provider as provider
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -177,9 +181,9 @@ def render_quick_sentences(views):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "sentences.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run(
-            [node, str(script)], capture_output=True, text=True,
-            encoding="utf-8", timeout=60, check=False)
+        completed = run_required(
+            [node, str(script)], 60,
+            label="node QuickControlsOverlay sentence harness")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel function: "
                              + completed.stderr.strip()[:400])
@@ -301,14 +305,17 @@ class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
 
     def test_the_panel_declares_no_status_property_at_this_tip(self):
         self.assertFalse(panel_declares_host_status(),
-                         "SettingsPanel now declares hostStatus: main.cpp must "
-                         "inject it with the same lifecycle as overlayPriority "
-                         "(initial property + rebind on viewChanged) and this "
-                         "ledger must gain a driver for each of the four "
-                         "sentences")
-        self.assertFalse(panel_has_status_sentence(),
-                         "the panel now renders a host-state sentence; the four "
-                         "settings states can no longer be called unreachable")
+                         "SettingsPanel must not declare a status property "
+                         "that main.cpp never injects")
+        # The Power row is the one status sentence this panel renders, and it
+        # reads the probe the host already registers on the root context
+        # rather than a per-panel property. That guard is what makes the
+        # sentence reachable without new host wiring.
+        self.assertTrue(panel_has_status_sentence(),
+                        "the Power row names a host state through "
+                        "powerRowSentence(), so powerStatusLabel() must exist")
+        self.assertIn('typeof canopyHostStatus === "undefined"', PANEL,
+                      "the Power row must fail closed when the probe is absent")
 
     def test_the_host_injects_no_property_the_panel_does_not_declare(self):
         if panel_declares_host_status():

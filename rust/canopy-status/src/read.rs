@@ -126,6 +126,20 @@ pub fn read_bounded(path: &Path, limit: usize) -> Result<String, ReadError> {
     read_bounded_from(&mut file, limit)
 }
 
+/// True when `path`, with every symlink resolved, still lives under `root`.
+///
+/// `/sys/class/power_supply/BAT0` and `/sys/class/net/eth0` are symlinks on a
+/// real Linux host, so a device directory must be followed. A fixture root may
+/// also hold a symlink that escapes it; that target is refused. A dangling link
+/// resolves to nothing and is refused too.
+pub fn is_within(root: &Path, path: &Path) -> bool {
+    let (Ok(root), Ok(candidate)) = (std::fs::canonicalize(root), std::fs::canonicalize(path))
+    else {
+        return false;
+    };
+    candidate.starts_with(root)
+}
+
 /// Failure to list a directory under its entry bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListError {

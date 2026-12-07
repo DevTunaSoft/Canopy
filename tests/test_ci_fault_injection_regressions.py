@@ -361,10 +361,34 @@ class WorkflowTriggerRegressionTests(unittest.TestCase):
 
     def test_deterministic_gate_is_wired_into_the_foundation_job(self):
         text = self._workflow("foundation.yml")
-        self.assertIn("      - name: Run deterministic fault-injection regressions\n",
-                      text)
-        self.assertIn("python -m unittest discover -s tests "
-                      "-p 'test_ci_fault_injection_regressions.py' -v", text)
+        # The job runs one command; that command must run the deterministic
+        # fault-injection regressions and the full suite, from the repo root.
+        self.assertIn("python tools/check_foundation.py\n", text)
+        from tools import check_foundation as foundation
+
+        step_names = {step.name: step for step in foundation.foundation_steps(ROOT)}
+        self.assertIn(
+            "test_ci_fault_injection_regressions.py",
+            step_names["fault-injection"].argv,
+            "the deterministic gate must stay wired into the foundation verdict",
+        )
+        # The suite step is the sharded runner (#1125): same tests, one verdict.
+        # It consumes the runner's own discovery root and pattern, which are
+        # pinned here so a change to one without the other fails this test.
+        suite = step_names["suite"]
+        self.assertEqual(suite.kind, "sharded", "the suite step must be sharded")
+        self.assertEqual(suite.argv[-1], str(ROOT / "tools" / "run_tests.py"))
+        self.assertEqual(foundation.SUITE_DIR, "tests")
+        self.assertEqual(foundation.SUITE_PATTERN, "test*.py")
+        self.assertIn('DEFAULT_START_DIR = ROOT / "tests"', self._runner_source())
+        self.assertIn('DEFAULT_PATTERN = "test*.py"', self._runner_source())
+
+    @staticmethod
+    def _runner_source() -> str:
+        from tools import check_foundation as foundation
+
+        runner = Path(foundation.__file__).resolve().parent / "run_tests.py"
+        return runner.read_text(encoding="utf-8")
 
 
 if __name__ == "__main__":

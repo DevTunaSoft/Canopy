@@ -9,30 +9,23 @@ back. This module persists the decision in the user's XDG *state* tree
 Design rules
 ------------
 
-* **Stable identity.** :func:`notification_identity` derives one 64-character
-  SHA-256 hex digest from exactly the fields the panel already carries:
+* **One identity, not two.** :func:`notification_identity` is a thin adapter
+  over :func:`canopy_features.notifications.panel_model.panel_identity`, which
+  is the single canonical derivation: a domain-tagged, length-framed SHA-256
+  hex digest of the host row's ``id``. This module keeps the historical name
+  for callers but derives nothing itself.
 
-  ``app``, ``summary``, ``body``, ``timestamp`` (the caller's opaque string)
-  and ``sequence`` (the caller's stable ordinal for that notification).
+  The earlier scheme here hashed ``app``, ``summary``, ``body``, ``timestamp``
+  and ``sequence``. It was retired because it could not be reconciled with the
+  panel: the panel holds a snapshot row and no producer ordinal, so it can
+  only key on the row id; and a content digest changes on a re-delivery with
+  a fresh timestamp or on any sender text edit, which returns a row the user
+  had dismissed. The id names the event, so it survives both.
 
-  The encoding is a domain tag plus length-prefixed UTF-8 components in that
-  fixed order, so no field value can forge another field's boundary. Each
-  component earns its place:
-
-  - ``app`` and ``summary`` say what the notification is.
-  - ``body`` is included so two notifications that differ *only* in their body
-    never collide; a body edit is a different notification.
-  - ``timestamp`` is never parsed and never read from a clock. Two deliveries
-    of otherwise equal rows at different callers' timestamps are distinct.
-  - ``sequence`` is the caller's ordinal in the producing stream, stable
-    across retransmissions (not a delivery counter). It keeps two byte-equal
-    notifications distinct while a re-delivered notification, which repeats
-    its sequence, dedupes to one entry.
-
-  ``sequence`` is therefore an ``int`` in ``0 .. 2**63-1``; ``app``,
-  ``summary``, ``body`` and ``timestamp`` obey the same character bounds and
-  control-character ban as the notification centre model
-  (64/120/280/64 characters).
+  Because the digest is opaque, a caller that passes any other 64-hex value
+  records an entry no row will ever claim. :meth:`DismissalStore.unmatched`
+  reports exactly those entries against the live identities, so a foreign
+  identity surfaces as a count instead of silent resurrection.
 
 * **Bound.** At most :data:`MAX_ENTRIES` (500) decisions are kept, oldest
   first-in first-out. A re-delivery never inflates the file, and a hostile
@@ -83,7 +76,6 @@ host-owned step.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -91,6 +83,8 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from canopy_features.notifications.panel_model import panel_identity
 
 __all__ = [
     "APP_DIR",
@@ -119,16 +113,17 @@ __all__ = [
     "DismissalStoreError",
     "apply_dismiss",
     "apply_prune",
+    "apply_rekey",
     "decode_document",
     "default_store_path",
     "encode_document",
     "is_remembered",
     "notification_identity",
     "resolve_state_home",
+    "unmatched_entries",
 ]
 
 SCHEMA_VERSION = 1
-IDENTITY_DOMAIN = b"canopy.notification.dismissal.v1\x00"
 _IDENTITY_RE = re.compile(r"[0-9a-f]{64}\Z")
 
 APP_DIR = "canopy"
@@ -219,36 +214,22 @@ def _valid_stored_timestamp(value):
     return True
 
 
-def _frame(text):
-    """Length-prefix one UTF-8 component so field boundaries are injective."""
-    raw = text.encode("utf-8")
-    return str(len(raw)).encode("ascii") + b":" + raw
+def notification_identity(host_id):
+    """Return the one canonical identity for a notification host id.
 
+    This is an adapter, not a second scheme: it delegates straight to
+    :func:`canopy_features.notifications.panel_model.panel_identity` and adds
+    no hashing of its own. ``None`` is the canonical refusal for an id that
+    cannot identify a notification; it is never replaced by a fallback digest,
+    because a fallback would be an identity the panel cannot reproduce.
 
-def notification_identity(app, summary, body, timestamp, sequence):
-    """Return the deterministic 64-hex identity of one notification.
-
-    The rule is documented in the module docstring: SHA-256 over a fixed
-    domain tag plus length-prefixed ``app``, ``summary``, ``body``,
-    ``timestamp`` and decimal ``sequence``. The same field values always give
-    the same identity; any one changed field gives a different one.
+    The retired signature took ``(app, summary, body, timestamp, sequence)``
+    and hashed them. Those fields are presentation and ordering data: they
+    change on a sender edit or a re-delivery and they are not derivable by a
+    panel that only holds a snapshot row, so that digest could never be
+    honoured. Callers should pass the round's ``id``.
     """
-    app = _bounded_text(app, MAX_APP_CHARS, "app", nonempty=True)
-    summary = _bounded_text(
-        summary, MAX_SUMMARY_CHARS, "summary", nonempty=True)
-    body = _bounded_text(body, MAX_BODY_CHARS, "body", nonempty=False)
-    timestamp = _bounded_text(
-        timestamp, MAX_TIMESTAMP_CHARS, "timestamp", nonempty=False)
-    sequence = _validate_sequence(sequence)
-    payload = b"".join((
-        IDENTITY_DOMAIN,
-        _frame(app),
-        _frame(summary),
-        _frame(body),
-        _frame(timestamp),
-        _frame(str(sequence)),
-    ))
-    return hashlib.sha256(payload).hexdigest()
+    return panel_identity(host_id)
 
 
 def is_identity(value):
@@ -497,6 +478,71 @@ def apply_prune(entries, older_than):
         if _prune_keeps(entry, older_than))
 
 
+def _validate_live_identities(live_identities):
+    """Validate the set of identities the caller says are live right now.
+
+    Accepts any iterable of identities; each must be one 64-hex digest. A
+    string or bytes object is rejected as a container so one digest is not
+    read as sixty-four single-character identities.
+    """
+    if isinstance(live_identities, (str, bytes, bytearray)) \
+            or live_identities is None:
+        raise DismissalStoreError(
+            "live identities must be an iterable of identities")
+    try:
+        iterator = iter(live_identities)
+    except TypeError:
+        raise DismissalStoreError(
+            "live identities must be an iterable of identities") from None
+    checked = set()
+    for identity in iterator:
+        if not is_identity(identity):
+            raise DismissalStoreError(
+                "live identity must be 64 lowercase hex")
+        checked.add(identity)
+    return checked
+
+
+def unmatched_entries(entries, live_identities):
+    """Return decisions no live row claims, oldest first; no I/O.
+
+    "Live" is the set of canonical identities the caller can currently derive
+    from its rows. Anything else in the store was written under an identity
+    that no row will present again - a foreign or retired digest - so counting
+    it is how a mismatch surfaces instead of a row quietly reappearing.
+    """
+    checked = _validate_entries(entries)
+    live = _validate_live_identities(live_identities)
+    return tuple(entry for entry in checked if entry.identity not in live)
+
+
+def apply_rekey(entries, old_identity, new_identity):
+    """Return entries with ``old_identity`` re-keyed to ``new_identity``.
+
+    The decision, its eviction position and its prune watermarks are kept;
+    only the digest changes. This is the migration path for a store written
+    under the retired content digest: a caller that still holds the old and
+    the new identity rewrites the entry in place. Re-keying onto an identity
+    already present collapses the two to one entry (the first occurrence
+    wins), matching the loader's duplicate rule.
+    """
+    _validate_identity(old_identity)
+    _validate_identity(new_identity)
+    checked = _validate_entries(entries)
+    if old_identity == new_identity:
+        return tuple(checked)
+    updated = []
+    for entry in checked:
+        if entry.identity == old_identity:
+            if any(other.identity == new_identity for other in checked):
+                continue
+            updated.append(DismissalEntry(
+                new_identity, entry.sequence, entry.timestamp))
+        else:
+            updated.append(entry)
+    return tuple(updated)
+
+
 def resolve_state_home(env=None, home=None):
     """Return the XDG state home without creating or inspecting anything.
 
@@ -664,6 +710,22 @@ class DismissalStore:
         _validate_identity(identity)
         return identity in self._identities
 
+    def unmatched(self, live_identities):
+        """Return remembered decisions no live row claims; oldest first.
+
+        ``live_identities`` is the set of canonical identities the caller can
+        derive from the rows it is about to draw. Every returned entry was
+        recorded under a digest that no current row presents, so it can never
+        hide anything; a non-empty result is the signal that a dismissal was
+        written under a foreign identity. ``status`` is not consulted: a
+        damaged store already reports itself.
+        """
+        return unmatched_entries(self._entries, live_identities)
+
+    def unmatched_count(self, live_identities):
+        """Return how many remembered decisions no live row claims."""
+        return len(self.unmatched(live_identities))
+
     # -- write side ------------------------------------------------------
     def dismiss(self, identity, *, sequence=None, timestamp=None):
         """Remember one decision; return False (never raise) on I/O failure.
@@ -691,6 +753,44 @@ class DismissalStore:
             entries = entries[-MAX_ENTRIES:]
         self._entries = entries
         self._identities = {entry.identity for entry in entries}
+        try:
+            self._save()
+        except (OSError, DismissalStoreError):
+            self._entries = previous
+            self._identities = previous_identities
+            self._last_error = ERROR_WRITE
+            return False
+        self._status = STATUS_OK
+        self._last_error = ""
+        return True
+
+    def rekey(self, old_identity, new_identity):
+        """Migrate one remembered decision from an old digest to the new one.
+
+        Returns True when the document now remembers ``new_identity`` (whether
+        or not it had to change), and False only when ``old_identity`` is not
+        remembered or the save failed. An invalid identity raises
+        :class:`DismissalIdentityError`; a read-only store returns False and
+        sets :attr:`last_error`. The entry keeps its position and prune
+        watermarks, so migrating a store written under the retired content
+        digest does not reorder or refresh any decision.
+        """
+        _validate_identity(old_identity)
+        _validate_identity(new_identity)
+        if old_identity not in self._identities:
+            return new_identity in self._identities
+        updated = apply_rekey(self._entries, old_identity, new_identity)
+        if len(updated) == len(self._entries) \
+                and all(a.identity == b.identity
+                        for a, b in zip(updated, self._entries)):
+            return True
+        if not self._writable:
+            self._last_error = self._status_error()
+            return False
+        previous = self._entries
+        previous_identities = self._identities
+        self._entries = updated
+        self._identities = {entry.identity for entry in updated}
         try:
             self._save()
         except (OSError, DismissalStoreError):

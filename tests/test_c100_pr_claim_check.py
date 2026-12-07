@@ -172,22 +172,27 @@ class TestCountTests(unittest.TestCase):
         self.assertEqual(claim["claimed"], 46)
         self.assertEqual(claim["verdict"], pcc.MATCH)
 
-    def test_full_suite_count_not_in_the_ci_log_line(self):
+    def test_full_suite_count_not_in_the_ci_log_line_is_not_refuted(self):
         out, _ = report("The full suite: 42 tests, all green.",
                         good_checks(), logs={11: "Ran 6099 tests"})
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
-        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
+        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
         self.assertEqual(claim["claimed"], 42)
         self.assertEqual(claim["observed"], [6099])
         self.assertIn("42", claim["evidence"])
         self.assertIn("6099", claim["evidence"])
+        self.assertIn("no full-suite total", claim["evidence"])
 
-    def test_count_larger_than_anything_the_head_printed(self):
+    def test_count_larger_than_anything_the_head_printed_is_not_refuted(self):
+        # The suite runs sharded through run_tests.py --json, so CI prints the
+        # fixed-module unittest steps and never a full-suite total.  A count
+        # above every line printed is a run the tool cannot see, not a lie.
         out, _ = report("6099 tests pass.", good_checks(),
                         logs={11: "Ran 46 tests"})
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
-        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
+        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
         self.assertEqual(claim["observed"], [46])
+        self.assertEqual(out["contradicted_ids"], [])
 
     def test_narrower_count_the_head_never_printed_is_unverifiable(self):
         out, _ = report("42 tests, one new: a merge visible after three reads.",
@@ -195,7 +200,7 @@ class TestCountTests(unittest.TestCase):
         claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
         self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
         self.assertEqual(claim["observed"], [6099])
-        self.assertIn("narrower run", claim["evidence"])
+        self.assertIn("cannot see", claim["evidence"])
 
     def test_full_suite_count_equal_to_the_largest_printed_line(self):
         out, _ = report("Full suite: 6099 tests, OK.", good_checks(),
@@ -221,9 +226,192 @@ class TestCountTests(unittest.TestCase):
         out, _ = report("445 test modules across the tree.", good_checks())
         self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
 
+    def test_suite_measurement_is_not_a_test_count(self):
+        # The field failure: collect_suite_cost's own output ("10,455 test
+        # methods") became a phantom claim of "455 test".
+        body = ("`collect_suite_cost` measures 10,455 test methods across "
+                "the tree.")
+        out, client = report(body, good_checks())
+        found = claims_of(out, pcc.KIND_TEST_COUNT)
+        print("NEGATIVE %r -> %r, job logs read %d, status %s"
+              % (body, found,
+                 len([c for c in client.calls if c[0] == "job_log"]),
+                 out["status"]))
+        self.assertEqual(found, [])
+        self.assertEqual(out["status"], pcc.STATUS_NO_CLAIMS)
+
+    def test_module_count_with_a_thousands_separator_is_not_a_test_count(self):
+        body = "The tree carries 1,234 modules and 95,269 code lines."
+        out, _ = report(body, good_checks())
+        print("NEGATIVE %r -> %r"
+              % (body, claims_of(out, pcc.KIND_TEST_COUNT)))
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_number_ending_a_line_is_not_joined_to_the_next_line(self):
+        body = "Measured 10,455\ntest methods in 1,234\nmodules."
+        out, _ = report(body, good_checks())
+        print("NEGATIVE %r -> %r"
+              % (body, claims_of(out, pcc.KIND_TEST_COUNT)))
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_flag_ending_in_cases_is_not_a_test_count(self):
+        body = "Shard with `--max-cases=42` when the suite is slow."
+        out, _ = report(body, good_checks())
+        print("NEGATIVE %r -> %r"
+              % (body, claims_of(out, pcc.KIND_TEST_COUNT)))
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_real_claims_survive_the_stricter_parser(self):
+        cases = [
+            ("A stale commit is a claim", "Commit tested: `%s`" % OTHER,
+             None, pcc.KIND_COMMIT_SHA, pcc.CONTRADICTED),
+            ("A full-suite count CI never printed is not decidable here",
+             "The full suite: 42 tests, all green.", "Ran 6099 tests",
+             pcc.KIND_TEST_COUNT, pcc.UNVERIFIABLE),
+            ("A thousands-separated count is read whole",
+             "Ran 1,234 tests in 0.4s, OK", "Ran 1234 tests",
+             pcc.KIND_TEST_COUNT, pcc.MATCH),
+            ("cases=N is a count",
+             "cases=6099", "Ran 6099 tests",
+             pcc.KIND_TEST_COUNT, pcc.MATCH),
+            ("N test cases is a count",
+             "9 test cases cover the two dismissals.", "Ran 46 tests",
+             pcc.KIND_TEST_COUNT, pcc.UNVERIFIABLE),
+        ]
+        for label, body, log, kind, verdict in cases:
+            out, _ = report(body, good_checks(),
+                            logs={11: log} if log else None)
+            claim = claims_of(out, kind)[0]
+            print("POSITIVE %s: %r -> claimed=%r verdict=%s"
+                  % (label, claim["text"], claim["claimed"],
+                     claim["verdict"]))
+            self.assertEqual(claim["verdict"], verdict, label)
+
+
+class RefutationRuleTests(unittest.TestCase):
+    """The observed set is not a suite total, so size never refutes a count."""
+
+    # Verbatim rows from #1191's verification table (merged 2026-12-06).  Every
+    # one of these four numbers is a real per-module count, re-measured at the
+    # head with count_test_methods; the old rule refuted all four because the
+    # head's CI output printed 21/25/32/39 and never a module total.
+    PR_1191_TABLE = (
+        "## Verification (per module, `python -m unittest`)\n"
+        "\n"
+        "All edited modules were run individually:\n"
+        "\n"
+        "| module | result |\n"
+        "|---|---|\n"
+        "| audio_volume_probe | 40 tests OK |\n"
+        "| notification_center_containment | 33 tests OK |\n"
+        "| notification_center_keyboard | 40 tests OK |\n"
+        "| notification_closed_buffer | 43 tests OK |\n"
+        "| overlay_arbitration | 32 tests OK |\n"
+        "| probe_consumption | 69 tests, 1 setUpClass error |\n"
+        "| window_observer | 52 tests OK |\n")
+
+    # #1181: 51 = 26 + 9 + 16, three modules run together at the head.
+    PR_1181_LINE = ("- `tests.test_c100_no_conflict_markers`, "
+                    "`tests.test_c100_pin_kind_contract`,\n"
+                    "  `tests.test_c100_suite_duration_budget`: 51 tests, OK.\n")
+
+    CI_SET = {11: "Ran 21 tests\nRan 25 tests\nRan 32 tests\nRan 39 tests"}
+
+    def test_1191_true_per_module_counts_are_not_contradicted(self):
+        out, _ = report(self.PR_1191_TABLE, good_checks(), logs=self.CI_SET)
+        claims = claims_of(out, pcc.KIND_TEST_COUNT)
+        # Two modules share the count 40, so the identical claim collapses.
+        self.assertEqual([c["claimed"] for c in claims], [40, 33, 43, 32,
+                                                          69, 52])
+        verdicts = {c["claimed"]: c["verdict"] for c in claims}
+        # 32 was printed by a fixed-module step, so it is corroborated; the
+        # other per-module totals were never printed and are not decidable.
+        self.assertEqual(verdicts[32], pcc.MATCH)
+        for number in (40, 33, 43, 69, 52):
+            self.assertEqual(verdicts[number], pcc.UNVERIFIABLE, number)
+        self.assertEqual(out["contradicted_ids"], [])
+
+    def test_1181_single_module_total_is_not_contradicted(self):
+        out, _ = report(self.PR_1181_LINE, good_checks(), logs=self.CI_SET)
+        claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
+        self.assertEqual(claim["claimed"], 51)
+        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
+        self.assertEqual(out["contradicted_ids"], [])
+
+    def test_a_count_no_printed_line_reaches_is_unverifiable_not_refuted(self):
+        # 6099 is the sharded total: no line at any commit carries it, because
+        # the suite reports per-shard through run_tests.py --json.
+        out, _ = report("Full suite: 6099 tests, all green.",
+                        good_checks(), logs={11: "Ran 9 tests"})
+        claim = claims_of(out, pcc.KIND_TEST_COUNT)[0]
+        self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
+        self.assertNotEqual(claim["verdict"], pcc.CONTRADICTED)
+
+    def test_no_count_verdict_ever_depends_on_the_maximum_printed(self):
+        # Two bodies differing only in size must reach the same verdict class
+        # when neither number was printed.
+        small, _ = report("7 tests.", good_checks(),
+                          logs={11: "Ran 6099 tests"})
+        large, _ = report("7000 tests.", good_checks(),
+                          logs={11: "Ran 6099 tests"})
+        self.assertEqual(claims_of(small, pcc.KIND_TEST_COUNT)[0]["verdict"],
+                         pcc.UNVERIFIABLE)
+        self.assertEqual(claims_of(large, pcc.KIND_TEST_COUNT)[0]["verdict"],
+                         pcc.UNVERIFIABLE)
+
     def test_repeated_count_is_reported_once(self):
         out, _ = report("42 tests pass. Yes, 42 tests.", good_checks(), logs={})
         self.assertEqual(len(claims_of(out, pcc.KIND_TEST_COUNT)), 1)
+
+
+class ProseOnlyTests(unittest.TestCase):
+    """A pasted run's output is an echo, not a claim the author made."""
+
+    def test_indented_output_block_is_not_a_test_count(self):
+        # #1179's body, verbatim shape: the numbers are its own example output.
+        body = ("Positive cases, printed by the same run:\n"
+                "\n"
+                "    POSITIVE A wrong full-suite count is a claim: '42 tests'"
+                " -> claimed=42 verdict=CONTRADICTED\n"
+                "    POSITIVE A thousands-separated count is read whole:"
+                " '1,234 tests' -> claimed=1234 verdict=MATCH\n"
+                "    POSITIVE cases=N is a count: 'cases=6099' ->"
+                " claimed=6099 verdict=MATCH\n")
+        out, _ = report(body, good_checks(), logs={11: "Ran 58 tests"})
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+        self.assertEqual(out["status"], pcc.STATUS_NO_CLAIMS)
+
+    def test_fenced_output_block_is_not_a_test_count(self):
+        body = ("## Tests\n\n```\n"
+                "python -m unittest tests.test_worktree_reclaim -v"
+                " -> Ran 30 tests ... OK\n"
+                "```\n")
+        out, _ = report(body, good_checks())
+        self.assertEqual(claims_of(out, pcc.KIND_TEST_COUNT), [])
+
+    def test_prose_count_beside_a_pasted_block_is_still_a_claim(self):
+        body = ("Ran 58 tests, all passing.\n\n"
+                "```\nRan 9 tests\n```\n")
+        out, _ = report(body, good_checks())
+        claims = claims_of(out, pcc.KIND_TEST_COUNT)
+        self.assertEqual([c["claimed"] for c in claims], [58])
+
+    def test_green_phrase_in_a_pasted_block_is_not_a_claim(self):
+        body = ("## Checks\n\n```\nfoundation  PASS\nqt-evidence  PASS\n"
+                "all checks pass\n```\n")
+        out, _ = report(body, good_checks())
+        self.assertEqual(claims_of(out, pcc.KIND_CHECK_GREEN), [])
+        self.assertEqual(out["status"], pcc.STATUS_NO_CLAIMS)
+
+    def test_suite_measurement_never_yields_455(self):
+        # #1179: 10,455 test methods is a tree measurement, and reading its
+        # last three digits as a count is the defect that fix closed.
+        out, _ = report("`collect_suite_cost` measures 10,455 test methods "
+                        "across the tree. The module ran 58 tests.",
+                        good_checks(), logs={11: "Ran 58 tests"})
+        claimed = [c["claimed"] for c in claims_of(out, pcc.KIND_TEST_COUNT)]
+        self.assertEqual(claimed, [58])
+        self.assertNotIn(455, claimed)
 
 
 class CommitShaTests(unittest.TestCase):
@@ -244,6 +432,46 @@ class CommitShaTests(unittest.TestCase):
         out, _ = report("verified at commit %s" % HEAD, good_checks())
         self.assertEqual(claims_of(out, pcc.KIND_COMMIT_SHA)[0]["verdict"],
                          pcc.MATCH)
+
+    def test_stale_final_head_is_contradicted(self):
+        # #1178's shape: the body records the head it tested, then the branch
+        # gains 43 commits before the merge.  Nothing else in the body moves,
+        # which is why the line has to be read.
+        body = ("Wallpaper art untouched.\n\n"
+                "Final head: `%s`\n\nNo VM run.\n" % OTHER)
+        out, _ = report(body, good_checks())
+        claim = claims_of(out, pcc.KIND_COMMIT_SHA)[0]
+        self.assertEqual(claim["claimed"], OTHER)
+        self.assertEqual(claim["observed"], HEAD)
+        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
+        self.assertEqual(out["contradicted_ids"], [claim["id"]])
+
+    def test_every_head_cue_form_is_read(self):
+        for cue in ("Final head:", "Current head:", "Full head:", "Head:",
+                    "Commit tested:"):
+            for template in ("%s `%s`", "%s %s", "**%s** `%s`",
+                             "**%s** %s"):
+                body = template % (cue, OTHER)
+                out, _ = report(body, good_checks())
+                claims = claims_of(out, pcc.KIND_COMMIT_SHA)
+                self.assertEqual(len(claims), 1, body)
+                self.assertEqual(claims[0]["claimed"], OTHER, body)
+                self.assertEqual(claims[0]["verdict"], pcc.CONTRADICTED, body)
+
+    def test_head_cue_naming_the_real_head_matches(self):
+        out, _ = report("**Head:** `%s`" % HEAD, good_checks())
+        claim = claims_of(out, pcc.KIND_COMMIT_SHA)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+
+    def test_head_cue_about_another_pull_request_is_ignored(self):
+        body = "`#1173`'s Current head: `%s` is 17 commits behind.\n" % OTHER
+        out, _ = report(body, good_checks())
+        self.assertEqual(claims_of(out, pcc.KIND_COMMIT_SHA), [])
+        self.assertEqual(out["status"], pcc.STATUS_NO_CLAIMS)
+
+    def test_all_digit_run_after_a_head_cue_is_not_a_commit(self):
+        out, _ = report("Head: 20261206\n", good_checks())
+        self.assertEqual(claims_of(out, pcc.KIND_COMMIT_SHA), [])
 
     def test_sha_without_a_claim_cue_is_not_extracted(self):
         out, _ = report("The pin table was audited at %s earlier." % OTHER,
@@ -301,6 +529,54 @@ class MergeClaimTests(unittest.TestCase):
         out, _ = report("This PR is merged.", good_checks(), state="MERGED")
         claim = claims_of(out, pcc.KIND_MERGE)[0]
         self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
+
+    # #1205: "merged" is a claim only when the PR is the subject of the merge.
+    # The heading below is accurate prose -- there ``merged`` modifies
+    # "vocabulary", so there is no predicate -- and it failed foundation twice,
+    # two ~8 minute runs, before the grammar required a subject.  Both
+    # directions in one table, each row a (text, [(claim text, verdict)]):
+    # no claim for the adjective or for another verb's object, and a
+    # contradiction on an open PR for every copula or merge verb these bodies
+    # use.  The text is pinned so the claim keeps its predicate, not the
+    # neighbourhood the words happen to share.
+    def test_merge_claim_needs_the_pr_as_the_subject_of_the_merge(self):
+        for body, expected in (
+                ("## Every sentence this PR introduces, re-derived against "
+                 "the merged vocabulary", []),
+                ("This PR adds a check for merged symbols in the table.", []),
+                ("This PR's merged vocabulary is re-derived at the head.", []),
+                ("This PR describes the merged-at column.", []),
+                ("This PR merges the two tables into one file.", []),
+                ("This PR merged the two tables into one file.", []),
+                ("The merged vocabulary this PR introduces is derived again.",
+                 []),
+                ("This PR is merged.",
+                 [("This PR is merged", pcc.CONTRADICTED)]),
+                ("This PR has been merged.",
+                 [("This PR has been merged", pcc.CONTRADICTED)]),
+                ("This PR was merged into "
+                 "`integration/canopy-plasma6-20261127`.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("This PR has now been merged.",
+                 [("This PR has now been merged", pcc.CONTRADICTED)]),
+                ("This PR had been merged before the cut.",
+                 [("This PR had been merged", pcc.CONTRADICTED)]),
+                ("This pull request is now merged.",
+                 [("This pull request is now merged", pcc.CONTRADICTED)]),
+                ("This PR merged into main at 21:54Z.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR merged with 3/3 checks and zero reviews.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR was merged at 2026-12-07.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("The dependency bump has now been merged.",
+                 [("has now been merged", pcc.CONTRADICTED)]),
+                ("Merged at 2026-12-07.",
+                 [("Merged at 2026-12-07", pcc.CONTRADICTED)])):
+            out, _ = report(body, good_checks(), state="OPEN")
+            self.assertEqual(
+                [(c["text"], c["verdict"])
+                 for c in claims_of(out, pcc.KIND_MERGE)], expected, body)
 
 
 class BoundsAndReadOnlyTests(unittest.TestCase):
@@ -429,6 +705,12 @@ class CommandLineTests(unittest.TestCase):
         code, out, _ = self._main("Renames a constant.")
         self.assertEqual(code, 0)
         self.assertIn("NO_CLAIMS", out)
+
+    def test_cli_reports_a_stale_head_and_exits_one(self):
+        code, out, _ = self._main("Final head: `%s`\n\nNo VM run.\n" % OTHER)
+        self.assertEqual(code, 1)
+        self.assertIn("COMMIT_SHA CONTRADICTED", out)
+        self.assertIn(OTHER, out)
 
     def test_json_flag_prints_the_report(self):
         client = FakeClient(body="All checks pass.", runs=good_checks())

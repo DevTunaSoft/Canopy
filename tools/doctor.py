@@ -8,11 +8,15 @@ shell - and exits 1 only when a FAIL row makes work impossible.
 
 Read-only: no installs, no network, no VM start, no file writes. Every
 subprocess is bounded by a timeout and its output is trimmed to one line per
-check. ``--json`` prints the same result to stdout.
+check. ``--json`` prints the same result to stdout, including the full gate
+inventory: every gate under ``tools/`` and the file that calls it. A gate no
+check, workflow, tool or test runs is a FAIL, because a gate nobody calls is a
+comment.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -37,6 +41,33 @@ DEFAULT_VM_NAME = "Canopy-Test-Plasma6"
 DEFAULT_UCRT64 = "C:/msys64/ucrt64/bin"
 DEFAULT_VBOXMANAGE = "C:/Program Files/Oracle/VirtualBox/VBoxManage.exe"
 MAX_DETAIL = 140
+
+# A file under tools/ is treated as a gate when its name says so, or when its
+# own text declares a failing exit code (``Exit codes:`` or ``--fail-on``).
+# Measurement and reporting helpers are deliberately not gates: nothing in the
+# repository presents them as something that can fail a change.
+GATE_NAME = re.compile(r"(gate|check|verify|validate|guard|audit)", re.IGNORECASE)
+GATE_EXIT_CODES = re.compile(r"(?im)^\s*exit codes?\s*:")
+GATE_FAIL_FLAG = "--fail-on"
+GATE_SUFFIXES = (".py", ".sh")
+GATE_SKIP_DIRS = frozenset({".git", "__pycache__", ".mypy_cache", "node_modules"})
+GATE_SKIP_TOOL_DIRS = frozenset({"tests"})
+
+# Three gates that are enforced on paper but reached by nothing that gates a
+# change. The detail is the exact edge a CI job would have to add; it is only
+# used while the gate has no check_foundation or workflow caller, so wiring one
+# clears the row.
+AUDITED_GATES = {
+    "tools/qa/pr_claim_check.py":
+        "no workflow step runs `python tools/qa/pr_claim_check.py <PR>`; "
+        "only a unit test does",
+    "tools/qa/state_matrix.py":
+        "no job runs `python tools/qa/state_matrix.py --fail-on missing`; "
+        "only a unit test does",
+    "tools/qa/acceptance_bundle.py":
+        "tools/qa/acceptance_run.sh calls it, but no workflow runs "
+        "acceptance_run.sh",
+}
 
 
 @dataclass(frozen=True)
@@ -108,6 +139,19 @@ class HostFilesystem:
 
     def which(self, name: str) -> Optional[str]:
         return shutil.which(name)
+
+    def walk(self, root: object, suffixes: Sequence[str]) -> List[Path]:
+        """Every regular file under *root* with one of *suffixes*, sorted."""
+        base = Path(root)
+        if not base.is_dir():
+            return []
+        found: List[Path] = []
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = sorted(d for d in dirnames if d not in GATE_SKIP_DIRS)
+            for name in sorted(filenames):
+                if name.endswith(tuple(suffixes)):
+                    found.append(Path(dirpath) / name)
+        return found
 
 
 Runner = Callable[[Sequence[str], float], CommandResult]
@@ -313,6 +357,318 @@ def check_tree(context: Context) -> CheckResult:
         "%d uncommitted path(s), %d untracked - commit or stash before a build"
         % (len(lines), untracked),
     )
+
+
+def _is_gate(path: object, text: str) -> bool:
+    """A gate names itself or declares a failing exit code in its own text."""
+    return bool(
+        GATE_NAME.search(Path(path).stem)
+        or GATE_EXIT_CODES.search(text)
+        or GATE_FAIL_FLAG in text
+    )
+
+
+CALL_TOKEN = re.compile(r"[A-Za-z0-9_./\\-]+\.(?:py|sh)")
+
+
+def _called_names_from_text(text: str) -> "set[str]":
+    """Script names a non-Python file runs, ignoring comments."""
+    names: "set[str]" = set()
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        for token in CALL_TOKEN.findall(line):
+            if "/" in token or "\\" in token:
+                names.add(Path(token).name)
+    return names
+
+
+class _CallCollector(ast.NodeVisitor):
+    """One-pass import and command-string collector for a Python file."""
+
+    def __init__(self) -> None:
+        self.docstrings: "set[int]" = set()
+        self.names: "set[str]" = set()
+
+    def _scoped(self, node: ast.AST) -> None:
+        body = getattr(node, "body", None)
+        if body:
+            first = body[0]
+            if (isinstance(first, ast.Expr)
+                    and isinstance(first.value, ast.Constant)
+                    and isinstance(first.value.value, str)):
+                self.docstrings.add(id(first.value))
+        self.generic_visit(node)
+
+    visit_Module = _scoped
+    visit_FunctionDef = _scoped
+    visit_AsyncFunctionDef = _scoped
+    visit_ClassDef = _scoped
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            self.names.add(alias.name.split(".")[-1])
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.module:
+            self.names.add(node.module.split(".")[-1])
+        for alias in node.names:
+            self.names.add(alias.name.split(".")[-1])
+
+    def visit_Constant(self, node: ast.Constant) -> None:
+        if not isinstance(node.value, str) or id(node) in self.docstrings:
+            return
+        value = node.value.strip()
+        for token in CALL_TOKEN.findall(node.value):
+            if "/" in token or "\\" in token or token == value:
+                self.names.add(Path(token).name)
+
+
+def _called_names(path: object, text: str) -> "set[str]":
+    """Names this file imports or runs: basenames and imported module stems.
+
+    Python docstrings are skipped: a docstring that mentions another gate is
+    documentation, not a call. String constants count only when they look like
+    a path (``tools/qa/x.py``) or are exactly a script name (``x.sh``), so an
+    error message that happens to name a tool does not look like a caller.
+    """
+    if Path(path).suffix != ".py":
+        return _called_names_from_text(text)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return _called_names_from_text(text)
+    collector = _CallCollector()
+    collector.visit(tree)
+    return collector.names
+
+
+def _names(path: object) -> "set[str]":
+    return {Path(path).name, Path(path).stem}
+
+
+def _hits(target: object, calls: Dict[Path, "set[str]"]) -> List[Path]:
+    wanted = _names(target)
+    return [caller for caller, called in calls.items()
+            if caller != target and wanted & called]
+
+
+def _walk(context: Context, root: Path, suffixes: Sequence[str]) -> List[Path]:
+    walk = getattr(context.fs, "walk", None)
+    if walk is None:  # injected filesystems predating the gate check
+        return []
+    return list(walk(root, suffixes))
+
+
+def _texts(context: Context, paths: Sequence[Path]) -> Dict[Path, str]:
+    texts: Dict[Path, str] = {}
+    for path in paths:
+        text = context.fs.read_text(path)
+        if text is not None:
+            texts[Path(path)] = text
+    return texts
+
+
+def _relative(context: Context, path: object) -> str:
+    try:
+        return Path(path).relative_to(context.repo_root).as_posix()
+    except ValueError:
+        return Path(path).as_posix()
+
+
+@dataclass(frozen=True)
+class GateEntry:
+    """One gate and the four places that can call it."""
+
+    path: str
+    foundation: Tuple[str, ...] = ()
+    workflow: Tuple[str, ...] = ()
+    tools: Tuple[str, ...] = ()
+    tests: Tuple[str, ...] = ()
+    status: str = PASS
+    detail: str = ""
+
+    @property
+    def called(self) -> bool:
+        return bool(self.foundation or self.workflow or self.tools or self.tests)
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "gate": self.path,
+            "status": self.status,
+            "foundation": list(self.foundation),
+            "workflow": list(self.workflow),
+            "tools": list(self.tools),
+            "tests": list(self.tests),
+            "detail": self.detail,
+        }
+
+
+def gate_inventory(context: Context) -> List[GateEntry]:
+    """Every gate under tools/ and who calls it.
+
+    Callers are read from four places: ``tools/check_foundation.py``, every
+    workflow, every other file under ``tools/``, and every file under
+    ``tests/``. A reference from a test counts as called: a test that invokes
+    a gate enforces it. A doc mention does not count - docs cannot run it.
+    """
+    root = Path(context.repo_root)
+    tools_dir = root / "tools"
+    tool_paths = [
+        path for path in _walk(context, tools_dir, GATE_SUFFIXES)
+        if not GATE_SKIP_TOOL_DIRS.intersection(
+            Path(path).relative_to(tools_dir).parts)
+    ]
+    tool_text = _texts(context, tool_paths)
+    # The doctor names gates in this audit; naming one is not running it, so
+    # the doctor never counts as its own gate's caller.
+    caller_text = {
+        path: text for path, text in tool_text.items()
+        if Path(path).name != "doctor.py"
+    }
+    gate_paths = [
+        path for path, text in caller_text.items()
+        if _is_gate(path, text)
+    ]
+    if not gate_paths:
+        return []
+
+    foundation_path = tools_dir / "check_foundation.py"
+    foundation = (
+        _texts(context, [foundation_path])
+        if context.fs.is_file(foundation_path) else {}
+    )
+    workflows = _texts(
+        context, _walk(context, root / ".github" / "workflows", (".yml", ".yaml"))
+    )
+    tests = _texts(context, _walk(context, root / "tests", (".py", ".sh")))
+
+    gate_names: "set[str]" = set()
+    for path in gate_paths:
+        gate_names |= _names(path)
+
+    def calls_for(texts: Dict[Path, str]) -> Dict[Path, "set[str]"]:
+        # A file that never names a gate cannot call one; skip AST parsing it.
+        return {
+            path: (_called_names(path, text)
+                   if any(name in text for name in gate_names) else set())
+            for path, text in texts.items()
+        }
+
+    tool_calls = calls_for(caller_text)
+    test_calls = calls_for(tests)
+    workflow_calls = calls_for(workflows)
+    foundation_calls = calls_for(foundation)
+
+    # Tool files a workflow or check_foundation.py itself runs, then the tools
+    # those tools run, and so on: a gate reached through that chain is as
+    # reachable as the tool at its root.
+    ci_called: "set[str]" = set()
+    for calls in list(workflow_calls.values()) + list(foundation_calls.values()):
+        ci_called |= calls
+    reachable = {path for path in caller_text if _names(path) & ci_called}
+    changed = True
+    while changed:
+        changed = False
+        for path in caller_text:
+            if path in reachable:
+                continue
+            if any(_names(path) & tool_calls[caller] for caller in reachable):
+                reachable.add(path)
+                changed = True
+
+    entries: List[GateEntry] = []
+    for path in gate_paths:
+        relative = _relative(context, path)
+        foundation_hits = sorted(
+            _relative(context, q) for q in _hits(path, foundation_calls))
+        workflow_hits = sorted(
+            _relative(context, q) for q in _hits(path, workflow_calls))
+        tool_hits = sorted(_hits(path, tool_calls), key=str)
+        test_hits = sorted(
+            _relative(context, q) for q in _hits(path, test_calls))
+
+        ci_caller = next((q for q in tool_hits if q in reachable), None)
+        status = PASS
+        detail = ""
+        if foundation_hits:
+            detail = "called by %s" % foundation_hits[0]
+        elif workflow_hits:
+            detail = "called by %s" % workflow_hits[0]
+        elif ci_caller is not None:
+            detail = "called by %s, which CI runs" % _relative(context, ci_caller)
+        elif test_hits:
+            status = WARN
+            detail = AUDITED_GATES.get(relative) or (
+                "called only from %s - tests enforce it, no workflow does"
+                % test_hits[0])
+        elif tool_hits:
+            status = WARN
+            test_chain = next(
+                (q for q in tool_hits
+                 if any(_names(q) & test_calls[test] for test in test_calls)),
+                None,
+            )
+            if relative in AUDITED_GATES:
+                detail = AUDITED_GATES[relative]
+            elif test_chain is not None:
+                detail = "called by %s, which only a test runs" % (
+                    _relative(context, test_chain))
+            else:
+                detail = "called by %s, which nothing runs" % (
+                    _relative(context, tool_hits[0]))
+        else:
+            status = FAIL
+            detail = (
+                "no caller in tools/check_foundation.py, .github/workflows/, "
+                "tools/** or tests/** - a gate nothing runs is a comment"
+            )
+
+        entries.append(GateEntry(
+            path=relative,
+            foundation=tuple(foundation_hits),
+            workflow=tuple(workflow_hits),
+            tools=tuple(_relative(context, q) for q in tool_hits),
+            tests=tuple(test_hits),
+            status=status,
+            detail=detail,
+        ))
+    return entries
+
+
+def check_gates(context: Context) -> List[CheckResult]:
+    """One summary row plus one row per orphan and per audited dormant gate."""
+    entries = gate_inventory(context)
+    if not entries:
+        return [CheckResult("gates", PASS, "no gate files under tools/ - nothing to run")]
+
+    failures = [entry for entry in entries if entry.status == FAIL]
+    audited = [
+        entry for entry in entries
+        if entry.status == WARN and entry.path in AUDITED_GATES
+    ]
+    if failures:
+        status = FAIL
+        detail = "%d of %d gates have no caller - see gate:* rows" % (
+            len(failures), len(entries))
+    elif audited:
+        status = WARN
+        detail = "%d gates; %d audited gates reach only tests or a dead tool" % (
+            len(entries), len(audited))
+    elif any(entry.status == WARN for entry in entries):
+        status = WARN
+        detail = "%d gates; %d only reachable from tests or a tool no CI runs" % (
+            len(entries), sum(1 for entry in entries if entry.status == WARN))
+    else:
+        status = PASS
+        detail = "%d gates, each reachable from check_foundation or a workflow" % len(entries)
+
+    rows = [CheckResult("gates", status, detail)]
+    for entry in failures:
+        rows.append(CheckResult("gate:" + entry.path[len("tools/"):], FAIL, entry.detail))
+    for entry in audited:
+        rows.append(CheckResult("gate:" + entry.path[len("tools/"):], WARN, entry.detail))
+    return rows
 
 
 def _check_build_tool(context: Context, label: str, names: Sequence[str],
@@ -527,6 +883,7 @@ CHECKS = (
     check_python,
     check_git,
     check_tree,
+    check_gates,
     check_cmake,
     check_ninja,
     check_compiler,
@@ -541,14 +898,24 @@ CHECKS = (
 
 
 def run_checks(context: Context) -> List[CheckResult]:
-    """Run every check; a crashing check becomes a visible WARN, never a traceback."""
+    """Run every check; a crashing check becomes a visible WARN, never a traceback.
+
+    A check may return one row or a list of rows (the gate checks emit one row
+    per orphan), so the table stays readable instead of truncating a list of
+    names into one line.
+    """
     results: List[CheckResult] = []
     for check in CHECKS:
         name = check.__name__.replace("check_", "").replace("_", "-")
         try:
-            results.append(check(context))
+            outcome = check(context)
         except Exception as exc:  # pragma: no cover - defensive
             results.append(CheckResult(name, WARN, "check error: %s" % exc))
+            continue
+        if isinstance(outcome, (list, tuple)):
+            results.extend(outcome)
+        else:
+            results.append(outcome)
     return results
 
 
@@ -604,6 +971,7 @@ def to_json(context: Context, checks: Sequence[CheckResult]) -> Dict[str, Any]:
             {"check": check.name, "status": check.status, "detail": check.detail}
             for check in checks
         ],
+        "gates": [entry.as_dict() for entry in gate_inventory(context)],
     }
 
 

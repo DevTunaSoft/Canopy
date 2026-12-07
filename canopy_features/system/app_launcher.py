@@ -28,32 +28,51 @@ Faking a desktop file would not close that gap and would be a lie: GIO would
 read ``Exec=systemsettings`` and start the control centre **at its home page**,
 discarding the module the row resolved. That is why the candidate list here is
 byte-identical to the compiled one and why ``systemsettings.desktop`` is
-deliberately absent from it. Equal treatment: :data:`LAUNCHER_ACCEPTS`,
-:data:`LAUNCHER_ARGV_CAPABLE` and :func:`launcher_capability` publish the real
-capability instead of pretending.
+deliberately absent from it.
 
-What this module therefore is: the argv-shaped launch **request** the product
-does not yet have a consumer for. It starts nothing. :data:`GIO_BRIDGE` names
-the bridge the compiled launcher already uses, :data:`ALLOWED_EXECUTABLES` is
-the resolver's single program, and :data:`SETTINGS_CANDIDATES` is the compiled
-table's Settings row -- no new program, no new desktop id, no new spawn, no
-shell.
+The argv entry
+--------------
+
+``prototype/classic/main.cpp`` now carries the one executor that can take this
+argv, ``SettingsTargetLaunch``, published to QML as
+``canopySettingsTargetLauncher``: ``launchProgram(program, arguments)`` for a
+page and ``launchControlCentre()`` for the home, both over the resolver's single
+program. So the capability is no longer one boolean about "the launcher".
+:func:`launcher_capability` reports it **per entry**
+(:mod:`canopy_features.quick_controls.launcher_capability`): the dock-label
+entry still refuses an argv, and the two settings entries accept one. A caller
+that reads only the aggregate fields gets the union; a caller deciding whether a
+module can be delivered should read the entry it actually calls.
+
+What remains true and unchanged: no new program, no new desktop id for the
+dock-label path, no shell, and this module still composes a request rather than
+starting anything.
+
 
 Bounds
 ------
 
-No subprocess, no shell, no ``exec``/``eval``, no filesystem read, no Qt, no
-network, no clock. The only inputs are a resolver decision (or a domain token
-and the already-collected module ids) and this module's fixed tables. The
-desktop-id table is a mirror for comparison only: nothing here opens one.
+No subprocess, no shell, no ``exec``/``eval``, no filesystem read at call time,
+no Qt, no network, no clock. The only inputs are a resolver decision (or a
+domain token and the already-collected module ids) and this module's fixed
+tables. The desktop-id table is a mirror for comparison only: nothing here
+opens one. It is parsed once at import from the compiled table
+(:mod:`canopy_features.system.launch_allowlist`), so it cannot drift from
+``SystemAppLauncher.cpp``; that read is the module's only filesystem access.
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Mapping, Optional, Tuple
 
 from canopy_features.apps.launch_argv import LaunchArgvError, build_launch_argv
+from canopy_features.quick_controls.launcher_capability import (
+    ENTRY_CAPABILITIES,
+    EntryCapability,
+    entry_capability,
+)
+from canopy_features.system.launch_allowlist import ids_for
 from canopy_features.system.settings_targets import (
     MODULE_ID_PATTERN,
     SETTINGS_PROGRAM,
@@ -88,17 +107,19 @@ __all__ = [
     "validate_settings_argv",
 ]
 
-#: The compiled launcher's only accepted input for this path: an exact dock
-#: label. Not a desktop id, not a path, not an argv.
-LAUNCHER_ACCEPTS = "dock-label"
+#: Every input the shell's launch entries take, as one string: the dock-label
+#: entry takes one exact label, the settings entries take an argv.
+LAUNCHER_ACCEPTS = "argv+dock-label"
 
-#: ``SystemAppLauncher::launch`` takes ``const QString &dockName``. There is no
-#: argv overload, and adding one is not this module's call.
-LAUNCHER_ARGV_CAPABLE = False
+#: True: ``SettingsTargetLaunch::launchProgram`` takes ``(program, arguments)``
+#: and spawns an explicit argv vector. The dock-label entry is still incapable
+#: -- see :data:`canopy_features.quick_controls.launcher_capability.ENTRY_CAPABILITIES`,
+#: where ``dock-label`` keeps ``accepts_argv=False`` because that is still true.
+LAUNCHER_ARGV_CAPABLE = True
 
-#: ``g_app_info_launch`` is called with a ``nullptr`` file list, so a module
-#: argument cannot ride along even if a desktop entry were added.
-LAUNCHER_ARGUMENTS_DELIVERED = False
+#: True for the same reason: the module token is the argv element. It is still
+#: False for the dock-label entry (``g_app_info_launch`` with a null file list).
+LAUNCHER_ARGUMENTS_DELIVERED = True
 
 #: The bridge the compiled launcher already uses. This module adds no other.
 GIO_BRIDGE = "gio"
@@ -106,15 +127,12 @@ GIO_BRIDGE = "gio"
 #: The dock label whose row this module serves.
 SETTINGS_DOCK_LABEL = "Settings"
 
-#: :func:`SystemAppLauncher::candidatesFor` for ``"Settings"``, in source order.
-#: A mirror for comparison, never a launch input. ``systemsettings.desktop`` is
-#: deliberately absent: adding it would start the control centre home and
-#: silently drop the resolved module.
-SETTINGS_CANDIDATES: Tuple[str, ...] = (
-    "cinnamon-settings.desktop",
-    "org.gnome.Settings.desktop",
-    "xfce4-settings-manager.desktop",
-)
+#: :func:`SystemAppLauncher::candidatesFor` for ``"Settings"``, in source order,
+#: read from the compiled table instead of restated. A mirror for comparison,
+#: never a launch input. ``systemsettings.desktop`` is deliberately absent:
+#: adding it would start the control centre home and silently drop the resolved
+#: module.
+SETTINGS_CANDIDATES: Tuple[str, ...] = ids_for(SETTINGS_DOCK_LABEL)
 
 #: The resolver's one program, and the only executable this boundary accepts.
 ALLOWED_EXECUTABLES = frozenset({SETTINGS_PROGRAM})
@@ -145,7 +163,14 @@ _STATUSES = frozenset((STATUS_MODULE, STATUS_CONTROL_CENTRE, STATUS_REFUSED))
 
 @dataclass(frozen=True)
 class LauncherCapability:
-    """What the compiled launcher can actually take. Constant, not a probe."""
+    """What each launch entry can actually take. Constant, not a probe.
+
+    The top-level fields are the union over :attr:`entries`; a caller that
+    routes a real request should read the entry it calls instead, because the
+    dock-label entry still refuses an argv while the settings entries accept
+    one. ``can_carry_module`` is a property (it follows ``accepts_argv`` and
+    ``arguments_delivered``), not a stored claim.
+    """
 
     accepts: str
     accepts_argv: bool
@@ -153,11 +178,21 @@ class LauncherCapability:
     bridge: str
     settings_label: str
     settings_candidates: Tuple[str, ...]
+    entries: Mapping[str, EntryCapability]
 
     @property
     def can_carry_module(self) -> bool:
-        """False: a module argument cannot reach the control centre this way."""
+        """True when any entry can deliver a module argument."""
         return self.accepts_argv and self.arguments_delivered
+
+    def entry(self, name: str) -> EntryCapability:
+        """The named entry's capability. KeyError, never a fallback."""
+        return entry_capability(name)
+
+    @property
+    def argv_capable_entries(self) -> Tuple[str, ...]:
+        return tuple(name for name, entry in self.entries.items()
+                     if entry.accepts_argv)
 
     def to_dict(self):
         return {
@@ -168,6 +203,8 @@ class LauncherCapability:
             "settings_label": self.settings_label,
             "settings_candidates": list(self.settings_candidates),
             "can_carry_module": self.can_carry_module,
+            "entries": {name: entry.to_dict()
+                        for name, entry in self.entries.items()},
         }
 
 
@@ -228,7 +265,14 @@ class SettingsLaunch:
 
 
 def launcher_capability() -> LauncherCapability:
-    """The compiled launcher's real boundary, as data."""
+    """Every launch entry's real boundary, as data.
+
+    Per entry rather than per launcher: the dock-label entry still cannot carry
+    an argument, and the two settings entries can. The top-level fields are the
+    union, kept because :func:`settings_launch_for_domain` callers already read
+    them; the entry table is what a router should use.
+    """
+    entries = ENTRY_CAPABILITIES
     return LauncherCapability(
         accepts=LAUNCHER_ACCEPTS,
         accepts_argv=LAUNCHER_ARGV_CAPABLE,
@@ -236,6 +280,7 @@ def launcher_capability() -> LauncherCapability:
         bridge=GIO_BRIDGE,
         settings_label=SETTINGS_DOCK_LABEL,
         settings_candidates=SETTINGS_CANDIDATES,
+        entries=entries,
     )
 
 

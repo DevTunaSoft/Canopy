@@ -395,24 +395,29 @@ class NoNewExecSurfaceTests(unittest.TestCase):
         self.assertNotIn("systemsettings.desktop", launcher.SETTINGS_CANDIDATES)
         self.assertNotIn(".desktop", launcher.SETTINGS_DOCK_LABEL)
 
-    def test_compiled_launcher_is_declared_argv_incapable(self):
+    def test_dock_label_entry_is_still_declared_argv_incapable(self):
         capability = launcher.launcher_capability()
-        self.assertFalse(capability.accepts_argv)
-        self.assertFalse(capability.arguments_delivered)
-        self.assertFalse(capability.can_carry_module)
-        self.assertEqual(capability.accepts, "dock-label")
+        dock_label = capability.entry("dock-label")
+        self.assertFalse(dock_label.accepts_argv)
+        self.assertFalse(dock_label.arguments_delivered)
+        self.assertFalse(dock_label.can_carry_module)
+        self.assertEqual(dock_label.accepts, "dock-label")
+        self.assertEqual(capability.entry("settings-argv").accepts_argv, True)
         self.assertEqual(capability.settings_label, "Settings")
         self.assertEqual(capability.bridge, "gio")
         self.assertEqual(capability.settings_candidates,
                          launcher.SETTINGS_CANDIDATES)
 
     def test_capability_bridge_is_plain_data(self):
-        self.assertEqual(
-            launcher.launcher_capability().to_dict()["can_carry_module"], False
-        )
-        self.assertFalse(launcher.LAUNCHER_ARGV_CAPABLE)
-        self.assertFalse(launcher.LAUNCHER_ARGUMENTS_DELIVERED)
-        self.assertEqual(launcher.LAUNCHER_ACCEPTS, "dock-label")
+        capability = launcher.launcher_capability().to_dict()
+        self.assertIs(capability["can_carry_module"], True)
+        self.assertIs(capability["entries"]["dock-label"]["can_carry_module"],
+                      False)
+        self.assertIs(capability["entries"]["settings-argv"]
+                      ["can_carry_module"], True)
+        self.assertTrue(launcher.LAUNCHER_ARGV_CAPABLE)
+        self.assertTrue(launcher.LAUNCHER_ARGUMENTS_DELIVERED)
+        self.assertEqual(launcher.LAUNCHER_ACCEPTS, "argv+dock-label")
 
     def test_launch_record_holds_no_privileged_action(self):
         launch = launcher.settings_launch_for_domain("power", REPORTED)

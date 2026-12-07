@@ -12,7 +12,7 @@ ApplicationWindow {
     title: "Canopy Classic — Technology Spike"
     color: "#eef2f8"
 
-    Theme { id: canopyTheme }
+    Theme { id: canopyTheme; Component.onCompleted: root.startupMark("theme") }
     readonly property bool compactLayout: width < 900
     // One gutter value for every top-bar menu button. Width and height are
     // derived from the rendered label plus this gutter on both sides, so the
@@ -22,6 +22,17 @@ ApplicationWindow {
     // Trusted host flag for the explicit owner-icons preview. It is false at
     // every default startup; approved QML geometry and colours stay frozen.
     readonly property bool ownerIconsPreviewActive: typeof canopyOwnerIconsPreview !== "undefined" && canopyOwnerIconsPreview
+    // Opt-in startup attribution. The compiled host publishes
+    // canopyStartupClock only when CANOPY_STARTUP_TIMING is in the
+    // environment; every mark below is then stamped on that one monotonic
+    // clock. Absent, startupTiming is false and each mark is one boolean test,
+    // so the resting composition is byte-for-byte the one that shipped.
+    readonly property bool startupTiming: typeof canopyStartupClock !== "undefined"
+        && canopyStartupClock.enabled
+    function startupMark(name) {
+        if (startupTiming)
+            canopyStartupClock.mark(name)
+    }
     // Keep the resting desktop composition unchanged until explicitly opened.
     Shortcut {
         sequence: "Ctrl+Space"
@@ -29,7 +40,7 @@ ApplicationWindow {
     }
 
     // Original static artwork; no rotating placeholder rectangles.
-    Wallpaper { anchors.fill: parent }
+    Wallpaper { anchors.fill: parent; Component.onCompleted: root.startupMark("wallpaper") }
 
     // Default desktop image is the SHA-locked approved alpine master.
     // The host may still override it with a separately validated
@@ -49,6 +60,7 @@ ApplicationWindow {
         return "file:prototype/classic/assets/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png"
     }
     Component.onCompleted: {
+        root.startupMark("qml_root")
         let wallpaperItem = null
         for (let i = 0; i < contentItem.children.length; ++i) {
             if (contentItem.children[i].objectName === "canopyWallpaper") {
@@ -78,6 +90,7 @@ ApplicationWindow {
     // menu requests through its explicit interface. Geometry stays unchanged.
     PreviewWindow {
         id: filesPreview
+        Component.onCompleted: root.startupMark("preview")
         width: Math.min(root.width - 72, Math.max(780, root.width * 0.56))
         height: Math.min(root.height - canopyTheme.barHeight - 166, Math.max(420, root.height * 0.56))
         x: Math.max(24, (root.width - width) / 2)
@@ -87,6 +100,7 @@ ApplicationWindow {
 
     ShellMenuBar {
         id: shellMenus
+        Component.onCompleted: root.startupMark("menuBar")
         filesWindow: filesPreview
         onShowLauncherRequested: appLauncher.openLauncher()
         onAboutRequested: aboutPopup.open()
@@ -111,8 +125,8 @@ ApplicationWindow {
     }
 
     Rectangle {
-        id: topBar
         objectName: "canopyTopBar"
+        Component.onCompleted: root.startupMark("topBar")
         anchors.top: parent.top
         width: parent.width
         height: canopyTheme.barHeight
@@ -255,6 +269,7 @@ ApplicationWindow {
 
     Dialog {
         id: aboutPopup
+        Component.onCompleted: root.startupMark("aboutDialog")
         title: "Canopy Classic Preview"
         modal: false
         anchors.centerIn: parent
@@ -308,10 +323,17 @@ ApplicationWindow {
     // itself disconnected, so every opening shows a disclosure and no rows.
     NotificationCenter {
         id: notificationCenter
+        Component.onCompleted: root.startupMark("notificationCenter")
         anchors.fill: parent
         z: 101
         controller: typeof canopyNotificationSource !== "undefined"
                     ? canopyNotificationSource : null
+        // The model is the row authority. It is registered on the engine root
+        // context before this component is created (main.cpp), so the panel
+        // always has a render()/dismiss() object rather than failing with
+        // "no-notification-panel-model" once a source is connected.
+        panelModel: typeof canopyNotificationPanelModel !== "undefined"
+                    ? canopyNotificationPanelModel : null
     }
 
     // Local preview-window shortcut only: no global binding, no daemon.
@@ -414,7 +436,10 @@ ApplicationWindow {
         // Above the dock surface, below the launcher (20) and the notification
         // centre (101). No input handler here, so clicks reach the tiles.
         z: 10
-        Component.onCompleted: root.refreshDockBadges()
+        Component.onCompleted: {
+            root.refreshDockBadges()
+            root.startupMark("badgeLayer")
+        }
 
         // The tile the dock already draws for an application. The dock's own
         // delegate list is the only authority for position and label: no
@@ -479,6 +504,72 @@ ApplicationWindow {
                     Accessible.ignored: true
                 }
             }
+        }
+    }
+
+    // ---- Quick controls: the pointer entry point ---------------------------
+    // The panel that reports network, sound, power and session is created by
+    // the host (main.cpp) and parented to the window's content item, which is a
+    // sibling of the item this window reaches as contentItem. A tree walk from
+    // QML therefore cannot find it; the host publishes one narrow bridge and
+    // that bridge is the only opening path from this control. It calls
+    // openControls(), which is the same entry point Ctrl+Alt+Q ends in.
+    function openQuickControls() {
+        if (typeof canopyQuickControls !== "undefined" && canopyQuickControls
+                && typeof canopyQuickControls.open === "function"
+                && canopyQuickControls.open())
+            return true
+        console.warn("CANOPY_QUICK_CONTROLS_UNAVAILABLE: host bridge not registered")
+        return false
+    }
+
+    // Declared beside the dock, before the pinned dock block: it anchors to the
+    // dock but is not a child of it, so dockRow.implicitWidth and every tile's
+    // implicit size are untouched and the frozen dock fingerprint does not move.
+    // Colour, radius, border and type are the dock's own approved theme values;
+    // no new palette entry and no new art is introduced here.
+    Button {
+        id: quickControlsAffordance
+        objectName: "canopyQuickControlsAffordance"
+        anchors.left: dock.right
+        anchors.leftMargin: 8
+        anchors.verticalCenter: dock.verticalCenter
+        height: canopyTheme.barHeight
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        activeFocusOnTab: true
+        Accessible.name: "Quick controls"
+        Accessible.description: "Open network, sound, power and session controls"
+        Accessible.onPressAction: root.openQuickControls()
+        ToolTip.text: "Quick controls"
+        ToolTip.visible: hovered || activeFocus
+        onClicked: root.openQuickControls()
+        background: Rectangle {
+            radius: canopyTheme.cornerRadius
+            // The capsule sits beside the dock, so it must take the same
+            // surface the dock takes in the same mode. It previously used
+            // canopyTheme.dockSurface unconditionally, which is the dark
+            // non-approved token: in approved mode that put a near-black
+            // pill (26,40,49) next to the approved light dock (116,131,144),
+            // a 3.87:1 composite contrast that reads as a foreign element.
+            // These are the dock's own approved values, not new ones.
+            color: canopyApprovedMode ? "#b0d6e8f6" : canopyTheme.dockSurface
+            border.width: quickControlsAffordance.activeFocus ? 2 : 1
+            border.color: canopyApprovedMode ? "#e1faffff" : canopyTheme.dockBorder
+        }
+        contentItem: Label {
+            text: "Controls"
+            // DockTile paints #2f4f69 on the approved light surface and the
+            // near-white tone on the dark one; the capsule follows it so the
+            // label is legible in both modes rather than only one.
+            color: canopyApprovedMode ? "#2f4f69" : "#f7f5eb"
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
         }
     }
 

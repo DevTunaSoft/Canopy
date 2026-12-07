@@ -38,6 +38,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest tool child took 7.10 s and the C++ compile 109.0 s
+# (median 34.1 s, so 6x the median is 205 s and 2x the slowest is 218 s).
+# Rounded up to a 30 s multiple.  Both go through the tree-killing harness:
+# rcc and the compiler spawn cc1plus and ld, which outlive
+# `subprocess.run(timeout=)` on Windows, so the stdlib bound is not a bound.
+TOOL_TIMEOUT_SECONDS = 30
+COMPILE_TIMEOUT_SECONDS = 240
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 PROVIDER = CLASSIC / "RoundedDockIconProvider.cpp"
@@ -218,6 +232,24 @@ def _which(name: str, extra: list[Path]) -> str | None:
     return None
 
 
+def _which_beside(name: str, directories: list[Path]) -> str | None:
+    """*name* from *directories* first, ``PATH`` only after.
+
+    The compiler has to be the one installed with the Qt that provides these
+    libraries.  ``_which`` searches ``PATH`` first, and on a host with a second
+    mingw-w64 in front of the Qt prefix that picks a driver whose CRT support
+    archive does not match this Qt -- ld then resolves ``-lmingw32`` to the Qt
+    prefix's ``libmingw32.a`` and reports ``_gnu_exception_handler`` as
+    undefined.  The Qt prefix wins here for that reason.
+    """
+    for directory in directories:
+        for suffix in ("", ".exe"):
+            candidate = directory / (name + suffix)
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which(name)
+
+
 class Toolchain:
     """Local Qt C++ toolchain used to build the behavioural harness."""
 
@@ -237,8 +269,8 @@ class Toolchain:
         self.env["PATH"] = self.path + os.pathsep + self.env.get("PATH", "")
         rcc = _which("rcc", dirs)
         pkgconfig = _which("pkg-config", dirs)
-        cxx = (_which("g++", dirs) or _which("c++", dirs)
-               or _which("clang++", dirs))
+        cxx = (_which_beside("g++", dirs) or _which_beside("c++", dirs)
+               or _which_beside("clang++", dirs))
         missing = [name for name, value in
                    (("rcc", rcc), ("pkg-config", pkgconfig),
                     ("C++ compiler", cxx)) if value is None]
@@ -257,13 +289,16 @@ class Toolchain:
             self._pc("--libs", "Qt6Quick", "Qt6Gui", "Qt6Core").stdout)
 
     def _query(self, key: str) -> str:
-        return subprocess.run([self.qmake, "-query", key], capture_output=True,
-                              text=True, env=self.env,
-                              check=True).stdout.strip()
+        result = run_required([self.qmake, "-query", key], TOOL_TIMEOUT_SECONDS,
+                              label="qmake -query " + key, env=self.env)
+        if result.returncode != 0:
+            raise AssertionError("qmake -query %s failed rc=%d:\n%s"
+                                 % (key, result.returncode, result.stderr))
+        return result.stdout.strip()
 
     def _pc(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([self.pkgconfig, *args], capture_output=True,
-                              text=True, env=self.env)
+        return run_required([self.pkgconfig, *args], TOOL_TIMEOUT_SECONDS,
+                            label="pkg-config " + " ".join(args), env=self.env)
 
 
 class DockIconSizeGateSourceContracts(unittest.TestCase):
@@ -399,23 +434,29 @@ class DockIconSizeGateBehavior(unittest.TestCase):
         (cls.work / "harness.cpp").write_text(HARNESS, encoding="utf-8")
         shutil.copyfile(APPROVED_MANIFEST, cls.work / "manifest.json")
         (cls.work / "manifest.qrc").write_text(QRC, encoding="utf-8")
-        subprocess.run([cls.tc.rcc, str(cls.work / "manifest.qrc"), "-o",
-                        str(cls.work / "qrc_manifest.cpp")],
-                       check=True, capture_output=True, env=cls.tc.env)
+        rcc_run = run_required(
+            [cls.tc.rcc, str(cls.work / "manifest.qrc"), "-o",
+             str(cls.work / "qrc_manifest.cpp")],
+            TOOL_TIMEOUT_SECONDS, label="rcc manifest.qrc", env=cls.tc.env)
+        if rcc_run.returncode != 0:
+            raise AssertionError("rcc failed rc=%d:\n%s"
+                                 % (rcc_run.returncode, rcc_run.stderr))
         cls.binary = cls.work / "dock_gate_harness"
         command = ([cls.tc.cxx, "-std=c++17", "-O1", "-DHAS_FALLBACK_REPORT",
                     "-I", str(CLASSIC), *cls.tc.cflags, str(cls.work / "harness.cpp"),
                     str(cls.work / "qrc_manifest.cpp"), str(PROVIDER),
                     "-o", str(cls.binary), *cls.tc.libs])
-        built = subprocess.run(command, capture_output=True, text=True,
-                               env=cls.tc.env)
+        # The compiler spawns cc1plus and ld; run_required is run_bounded plus
+        # a named timeout, so a killed tree fails here by command and bound.
+        built = run_required(command, COMPILE_TIMEOUT_SECONDS,
+                             label="dock gate harness compile", env=cls.tc.env)
         if built.returncode != 0:
             raise AssertionError("harness build failed:\n" + built.stderr[-4000:])
         cls.pack_good = cls.work / "pack_good"
-        exported = subprocess.run(
+        exported = run_required(
             [str(cls.binary), "export", str(APPROVED).replace("\\", "/"),
              str(cls.pack_good).replace("\\", "/")],
-            capture_output=True, text=True, env=cls.tc.env)
+            TOOL_TIMEOUT_SECONDS, label="dock gate pack export", env=cls.tc.env)
         if exported.returncode != 0:
             raise AssertionError("pack export failed:\n" + exported.stderr)
         cls.good = cls._probe(cls.pack_good)
@@ -426,10 +467,10 @@ class DockIconSizeGateBehavior(unittest.TestCase):
 
     @classmethod
     def _probe(cls, pack: Path) -> dict:
-        result = subprocess.run(
+        result = run_required(
             [str(cls.binary), "probe", str(APPROVED).replace("\\", "/"),
              str(pack).replace("\\", "/")],
-            capture_output=True, text=True, env=cls.tc.env)
+            TOOL_TIMEOUT_SECONDS, label="dock gate pack probe", env=cls.tc.env)
         if result.returncode != 0:
             raise AssertionError("probe failed rc=%d:\n%s"
                                  % (result.returncode, result.stderr[-2000:]))

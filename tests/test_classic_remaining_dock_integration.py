@@ -51,11 +51,16 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
                 self.assertIn(f'QStringLiteral("{name}")', self.launcher_cpp)
                 self.assertIn(f'QStringLiteral("{DESKTOP_IDS[name]}")',
                               self.launcher_cpp)
-        # No second launch path and no user-controlled process input.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # No second launch path and no user-controlled process input. One child
+        # exists in the shell and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py); its argv is a literal.
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch", "QUrl(name)"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_each_remaining_tile_has_one_exact_connection(self):
         cpp = self.cpp
@@ -76,10 +81,14 @@ class ClassicRemainingDockIntegrationTests(unittest.TestCase):
 
     def test_refusal_is_visible_and_never_claims_success(self):
         cpp = self.cpp
-        self.assertIn('"openLauncher"', cpp)
-        self.assertIn("setProperty(\"selectionMessage\"", cpp)
         self.assertIn("could not be launched", cpp)
         self.assertIn("CANOPY_REMAINING_DOCK_STATUS_UNAVAILABLE", cpp)
+        # Calendar and Photos answer on the dock card, naming the tile; the
+        # launcher footer is not an error surface.
+        body = cpp[cpp.index("class RemainingDockLaunchBridge final : public QObject"):]
+        body = body[:body.index("\n};")]
+        self.assertIn("m_disclosure->show(", body)
+        self.assertNotIn('setProperty("selectionMessage"', body)
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
         self.assertIn('objectName: "canopyLauncherStatus"', overlay)
         self.assertIn("launcher.selectionMessage", overlay)

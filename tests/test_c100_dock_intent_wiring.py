@@ -212,8 +212,14 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the launch-observation line: the launch detail reports
 # launch_window=pending (with its bound) or launch_window=unattributable
 # instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888"
-MAIN_CPP_GIT_BLOB = "b11e694a4cfcb31875298174d70a1659aeaa3f71"
+# Re-pinned by hand for the trunk merge: main.cpp now carries trunk's
+# finishDockLaunch() window layer at every launch call site, and this branch's
+# launchOutcome gate in front of it. No other byte of the five-tile wiring
+# moved.
+# Old sha256: 22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888
+# Old git blob: b11e694a4cfcb31875298174d70a1659aeaa3f71
+MAIN_CPP_SHA256 = "2e55d52ebef78a8428d10571c4002261c166de5c09f5d8dee2849fffb0af30af"
+MAIN_CPP_GIT_BLOB = "a8e63da0938f5a8e4599632b9d81e7a351d05780"
 
 
 @dataclass(frozen=True)

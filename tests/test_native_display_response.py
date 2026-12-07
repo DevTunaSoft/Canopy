@@ -160,6 +160,9 @@ MERGED_SHA256 = {
     # location context property and its compiled click fixture;
     # PreviewWindow.qml gained the row's status line and heading binding. No
     # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged trunk's
+    # finishDockLaunch window layer with this branch's launchOutcome gate;
+    # digest recomputed from the merged bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -331,7 +334,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888",
+        "2e55d52ebef78a8428d10571c4002261c166de5c09f5d8dee2849fffb0af30af",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

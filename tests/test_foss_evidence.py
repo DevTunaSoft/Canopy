@@ -102,6 +102,15 @@ class FossEvidenceTests(unittest.TestCase):
                 self.assertNotEqual(
                     fos.validate(root, head_commit=tree, today=day), [])
 
+    def test_the_foundation_step_binds_the_check_to_the_tree(self):
+        # Without the flag the checker cannot see the tree, so the step's argv
+        # is part of the fix: deleting it would restore the hollow pass.
+        from tools import check_foundation as cf
+        step = next(s for s in cf.foundation_steps(ROOT)
+                    if s.name == "foss-evidence")
+        self.assertIn("--head-commit", step.argv)
+        self.assertRegex(step.argv[-1], r"^[0-9a-f]{40}$")
+
     def test_cli_is_dependency_free(self):
         source = (ROOT / "tools" / "check_foss_evidence.py").read_text(encoding="utf-8")
         self.assertIn("import hashlib", source)

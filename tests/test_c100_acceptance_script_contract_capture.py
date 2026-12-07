@@ -123,6 +123,46 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
         self.assertIn("reason=screenshot_sha256_mismatch", result.stderr)
         self.assertIn("state=03-menu-second", result.stderr)
 
+    def test_verify_rejects_a_forged_capture_script_digest(self):
+        """The recorded harness digest is compared, not echoed.
+
+        A manifest that claimed ``deadbeef`` used to verify OK because nothing
+        read the field, so runbook step 45's "repeat after any change" had no
+        gate behind it. Removing the comparison turns this test red.
+        """
+        def mutate(data, _out):
+            data["capture_script_sha256"] = "deadbeef"
+        out = self._mutated(mutate)
+        result = _run_verify(out, self.env)
+        self.assert_refused(result)
+        self.assertNotIn("verify: OK", result.stdout)
+        self.assertIn("reason=capture_script_digest_mismatch", result.stderr)
+        self.assertIn("expected_sha256=deadbeef", result.stderr)
+        self.assertIn("actual_sha256=" + hashlib.sha256(SCRIPT.read_bytes())
+                      .hexdigest(), result.stderr)
+        self.assertIn("script=", result.stderr)
+        self.assertIn(SCRIPT.name, result.stderr)
+
+    def test_verify_rejects_a_capture_script_digest_from_another_harness(self):
+        def mutate(data, _out):
+            data["capture_script_sha256"] = "0" * 64
+        out = self._mutated(mutate)
+        result = _run_verify(out, self.env)
+        self.assert_refused(result)
+        self.assertIn("reason=capture_script_digest_stale", result.stderr)
+        self.assertIn("expected_sha256=" + "0" * 64, result.stderr)
+        self.assertIn("actual_sha256=" + hashlib.sha256(SCRIPT.read_bytes())
+                      .hexdigest(), result.stderr)
+        self.assertIn("action=repeat_the_capture", result.stderr)
+
+    def test_verify_rejects_a_manifest_with_no_capture_script_digest(self):
+        def mutate(data, _out):
+            del data["capture_script_sha256"]
+        out = self._mutated(mutate)
+        result = _run_verify(out, self.env)
+        self.assert_refused(result)
+        self.assertIn("reason=capture_script_digest_missing", result.stderr)
+
     def test_verify_rejects_a_wrong_size(self):
         def mutate(data, _out):
             data["states"][0]["screenshot_bytes"] += 1

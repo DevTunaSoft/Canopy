@@ -212,15 +212,8 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the launch-observation line: the launch detail reports
 # launch_window=pending (with its bound) or launch_window=unattributable
 # instead of claiming not_found; no other byte of the launch path moved.
-# Re-pinned by hand for the keyboard step markers: the offscreen self-test
-# emits one marker per pinned step (launcher open, grid first tile, dismissal,
-# reopen, dock focus) instead of four steps sharing one launcher line.  The
-# dock-intent behaviour this module guards is unchanged; only self-test
-# observations were added.
-# Old sha256: c390ed87c978cfa00dc25583d2bf1f4657d047550509cc2cc6778ed187922bac
-# Old git blob: ef0471f1fd4b147557962f371bfb5f41a341d3dd
-MAIN_CPP_SHA256 = "b77de09c5b5f5ff9b645f9d7d12fa8c2b70f00e453e736df6464ba9a12e2d28c"
-MAIN_CPP_GIT_BLOB = "9daa06f986c8d18978819d607fc90a14155e51ae"
+MAIN_CPP_SHA256 = "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888"
+MAIN_CPP_GIT_BLOB = "b11e694a4cfcb31875298174d70a1659aeaa3f71"
 
 
 @dataclass(frozen=True)

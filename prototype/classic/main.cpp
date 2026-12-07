@@ -3521,6 +3521,92 @@ static bool runDockActivationFixture(QQuickWindow *window,
     return true;
 }
 
+// Compiled fixture for the Files sidebar's Trash row. It drives the row's own
+// `clicked` handler, so the delegate branch, the model gate and the status
+// line all run as they do for a pointer click. Before the real click it
+// manufactures the outcome this replaced - the row highlighted and the heading
+// naming Trash while the listing is still the home folder - and proves this
+// fixture's own check rejects it. A check that cannot fail proves nothing.
+static bool runFilesTrashRowFixture(QQuickWindow *window)
+{
+    if (!window)
+        return false;
+    QQuickItem *preview = findVisualItem(window->contentItem(),
+                                         QStringLiteral("canopyPreviewWindow"));
+    QQuickItem *row = findVisualItem(window->contentItem(),
+                                     QStringLiteral("canopySidebarRow_Trash"));
+    QQuickItem *heading = findVisualItem(window->contentItem(),
+                                         QStringLiteral("canopyPreviewHeading"));
+    QQuickItem *status = findVisualItem(window->contentItem(),
+                                        QStringLiteral("canopyPreviewStatus"));
+    if (!preview || !row || !heading || !status) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: row, heading or status missing";
+        return false;
+    }
+    preview->setProperty("visible", true);
+    if (!QMetaObject::invokeMethod(preview, "navigateSection",
+                                   Qt::DirectConnection,
+                                   Q_ARG(QVariant, QStringLiteral("Home")))) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: section entry point missing";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    const QString homePath = preview->property("homePath").toString();
+    if (preview->property("currentPath").toString() != homePath) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: could not start at home";
+        return false;
+    }
+    const QString trashPath = preview->property("trashPath").toString();
+
+    // One predicate for the control and the real click: after a Trash click
+    // the user is either inside the trash folder under a heading that says so,
+    // or still where they were with a sentence that names Trash. A row that
+    // says Trash over a different folder is the defect being closed.
+    auto honestOutcome = [&]() {
+        const QString path = preview->property("currentPath").toString();
+        const QString title = heading->property("text").toString();
+        const QString line = status->property("text").toString();
+        if (!trashPath.isEmpty() && path.startsWith(trashPath))
+            return title == QStringLiteral("Trash");
+        return path == homePath
+            && title != QStringLiteral("Trash")
+            && line.startsWith(QStringLiteral("Trash — "));
+    };
+
+    preview->setProperty("currentSection", QStringLiteral("Trash"));
+    QCoreApplication::processEvents();
+    const bool controlRejected = !honestOutcome();
+    preview->setProperty("currentSection", QStringLiteral("Home"));
+    preview->setProperty("sectionStatus", QString());
+    QCoreApplication::processEvents();
+    if (!controlRejected) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: check accepts the old lie";
+        return false;
+    }
+
+    if (!QMetaObject::invokeMethod(row, "clicked", Qt::DirectConnection)) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: sidebar row not clickable";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (!honestOutcome()) {
+        qCritical().noquote()
+            << "TRASH_ROW_FIXTURE_FAIL: heading"
+            << heading->property("text").toString()
+            << "over" << preview->property("currentPath").toString()
+            << "saying" << status->property("text").toString();
+        return false;
+    }
+    qInfo().noquote()
+        << "SELF_TEST_PASS: Trash row leads to"
+        << ((!trashPath.isEmpty()
+             && preview->property("currentPath").toString().startsWith(trashPath))
+                ? QStringLiteral("the trash folder")
+                : QStringLiteral("a refusal that names the missing trash folder"));
+    qInfo() << "TRASH_ROW_FIXTURE_PASS: one click, one honest outcome";
+    return true;
+}
+
 // Compiled fixture for the dock card's queue. Two refusals inside one dwell
 // window are the case that used to erase a message: before the queue, a second
 // show() painted over the first and the leftover 9s timer then hid whatever
@@ -7667,6 +7753,13 @@ int main(int argc, char *argv[]) {
             << resolvedSettingsTarget.value(QStringLiteral("reason")).toString();
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
+    // The Files sidebar's Trash row and the (legacy) Trash dock tile resolve
+    // one location, so the two surfaces cannot name different folders. QML
+    // derives no path of its own; an empty value is a fact the row refuses on
+    // rather than a reason to show some other folder.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyTrashLocation"),
+        TrashDockLaunchBridge::trashLocation());
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsPreferences"), &settingsPreferences);
     // Non-visual policy for QML animation durations; no visual input changes.
@@ -8563,6 +8656,15 @@ int main(int argc, char *argv[]) {
     if (args.contains(QStringLiteral("--self-test-dock-activation"))) {
         if (!runDockActivationFixture(window, &dockDisclosure)) {
             qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL";
+            return 1;
+        }
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    // The sidebar's Trash row is the only Trash affordance the approved dock
+    // renders, so its click is driven here as well as the tiles'.
+    if (args.contains(QStringLiteral("--self-test-files-trash-row"))) {
+        if (!runFilesTrashRowFixture(window)) {
+            qCritical() << "TRASH_ROW_FIXTURE_FAIL";
             return 1;
         }
         QTimer::singleShot(0, &app, &QCoreApplication::quit);

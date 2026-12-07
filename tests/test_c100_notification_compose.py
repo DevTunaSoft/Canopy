@@ -78,13 +78,11 @@ from tests.notification_support import FakeClock, FakeStore
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import function_body
+    from tests.qml_source_support import CLASSIC, ROOT, function_body
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import function_body
+    from qml_source_support import CLASSIC, ROOT, function_body
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 CENTRE_QML = CLASSIC / "NotificationCenter.qml"
 QML_TEXT = CENTRE_QML.read_text(encoding="utf-8")
 
@@ -122,7 +120,6 @@ def clock_label(epoch):
     hour = moment.hour % 12 or 12
     return "%d:%02d %s" % (hour, moment.minute,
                            "AM" if moment.hour < 12 else "PM")
-
 
 
 # ---------------------------------------------------------------------------

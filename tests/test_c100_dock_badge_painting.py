@@ -32,6 +32,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.qt_toolchain_support import node_engine
+except ImportError:
+    from qt_toolchain_support import node_engine
+
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
@@ -133,17 +139,9 @@ process.stdin.on("end", () => {
 """
 
 
-def engine_path():
-    for name in ("node", "nodejs"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
 def run_engine(sequences, counts=()):
     """Fold each document sequence through the shipped functions."""
-    engine = engine_path()
+    engine = node_engine()
     if engine is None:
         raise unittest.SkipTest("no JavaScript engine (node) available")
     payload = {

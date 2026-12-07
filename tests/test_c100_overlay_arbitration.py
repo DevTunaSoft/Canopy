@@ -352,6 +352,23 @@ class ArbitrationSource(unittest.TestCase):
     def model(self) -> ArbitrationModel:
         return ArbitrationModel(self.contracts, self.order)
 
+    def opened(self, *names: str) -> ArbitrationModel:
+        """A fresh model with each overlay opened in turn; peer-close applies."""
+        model = self.model()
+        for name in names:
+            model.open(name)
+        return model
+
+    def contracts_named(self, *names: str):
+        """The parsed contracts for the named overlays, in the given order."""
+        return [(name, self.contracts[name]) for name in names]
+
+    def assert_text_contains(self, text: str, *needles: str) -> None:
+        """Every needle must appear in ``text``; each row reported by name."""
+        for needle in needles:
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
 
 class CoverageTests(ArbitrationSource):
     def test_the_gate_covers_the_four_shared_overlays_in_the_one_order(self):
@@ -392,9 +409,7 @@ class Rule1PeerCloseTests(ArbitrationSource):
         """
         for first, second in permutations(self.ids, 2):
             with self.subTest(first=first, second=second):
-                model = self.model()
-                model.open(first)
-                model.open(second)
+                model = self.opened(first, second)
                 self.assertEqual(set(model.meta), {second})
                 self.assertNotIn(first, model.opened)
                 self.assertEqual(model.owner, second)
@@ -436,8 +451,7 @@ class Rule1PeerCloseTests(ArbitrationSource):
         QuickControlsOverlay.qml:584-592 and SettingsPanel.qml:243-252:
         the default reason is "peer"; Escape passes "topmost".
         """
-        for name in ("quick_controls", "settings"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts_named("quick_controls", "settings"):
             with self.subTest(overlay=name):
                 self.assertIn('overlayStackEvent("close", overlayId, reason)',
                               contract.dismiss,
@@ -494,9 +508,7 @@ class Rule1PeerCloseTests(ArbitrationSource):
         """
         for sequence in permutations(self.ids, 3):
             with self.subTest(sequence=sequence):
-                model = self.model()
-                for name in sequence:
-                    model.open(name)
+                model = self.opened(*sequence)
                 self.assertEqual(len(model.meta), 1)
                 self.assertEqual(set(model.meta), {sequence[-1]})
                 self.assertEqual(model.opened, {sequence[-1]})
@@ -515,9 +527,7 @@ class Rule1PeerCloseTests(ArbitrationSource):
         """
         for first, second in permutations(self.ids, 2):
             with self.subTest(first=first, second=second):
-                model = self.model()
-                model.open(first)
-                model.open(second)
+                model = self.opened(first, second)
                 self.assertEqual(model.focus, second)
                 if self.contracts[second].emits:
                     self.assertEqual(model.events[-1], ("open", second, ""))
@@ -560,9 +570,7 @@ class Rule2OwnerTests(ArbitrationSource):
                 self.assertIn("stack.meta[stack.owner]", contract.topmost)
                 self.assertNotIn("bestPriority", contract.topmost)
                 self.assertNotIn("priority", contract.topmost)
-        model = self.model()
-        model.open("launcher")
-        model.open("notifications")
+        model = self.opened("launcher", "notifications")
         self.assertEqual(model.owner, "notifications")
         self.assertEqual(model.topmost(), "notifications")
 
@@ -577,9 +585,7 @@ class Rule2OwnerTests(ArbitrationSource):
                 self.assertIn("if (stack.owner === overlayId)",
                               contract.release)
                 self.assertIn('stack.owner = ""', contract.release)
-        model = self.model()
-        model.open("quick_controls")
-        model.open("settings")
+        model = self.opened("quick_controls", "settings")
         model.owner = "settings"
         model.dismiss("quick_controls")
         self.assertEqual(model.owner, "settings")
@@ -630,9 +636,11 @@ class Rule2OwnerTests(ArbitrationSource):
         # order is launcher above notification.
         self.assertGreater(notifications_z, launcher_z)
         self.assertGreater(derived["launcher"], derived["notifications"])
-        self.assertIn('item->setZ(z)', self.main)
-        self.assertIn('item->setProperty("overlayPriority", rank)', self.main)
-        self.assertIn("CLASSIC_OVERLAY_ORDER_FAIL", self.main)
+        self.assert_text_contains(
+            self.main,
+            "item->setZ(z)",
+            'item->setProperty("overlayPriority", rank)',
+            "CLASSIC_OVERLAY_ORDER_FAIL")
 
     def test_rule2_legacy_pair_ignores_the_injected_priority(self):
         """The host injects a rank into all four; two files ignore it.
@@ -645,15 +653,13 @@ class Rule2OwnerTests(ArbitrationSource):
         the current order.
         """
         self.assertIn('item->setProperty("overlayPriority", rank)', self.main)
-        for name in ("quick_controls", "settings"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts_named("quick_controls", "settings"):
             with self.subTest(overlay=name):
                 self.assertIn("escapePrecedence: overlayPriority",
                               contract.code)
                 self.assertIn("property int overlayPriority: 1000",
                               contract.code)
-        for name in ("launcher", "notifications"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts_named("launcher", "notifications"):
             with self.subTest(overlay=name):
                 self.assertEqual(contract.code.count("overlayPriority"), 0)
                 match = re.search(
@@ -703,8 +709,8 @@ class Rule3FocusDownTests(ArbitrationSource):
         step and emit the focus target. LauncherOverlay.qml has no beneath
         step, and its handback is the opener it captured.
         """
-        for name in ("quick_controls", "settings", "notifications"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts_named(
+                "quick_controls", "settings", "notifications"):
             with self.subTest(overlay=name):
                 self.assertIn("var beneath = topmostOverlay()", contract.release)
                 self.assertIn("overlayStackEvent(\"focus\", overlayId, beneath)",
@@ -716,8 +722,7 @@ class Rule3FocusDownTests(ArbitrationSource):
             contract = self.contracts[name]
             with self.subTest(overlay=name):
                 self.assertNotIn("topmostOverlay()", contract.release)
-        model = self.model()
-        model.open("quick_controls")
+        model = self.opened("quick_controls")
         model.dismiss("quick_controls", "topmost")
         # With the owner as the top authority there is no second open entry to
         # hand down to, so the self-close leaves nothing and never names one.
@@ -731,8 +736,8 @@ class Rule3FocusDownTests(ArbitrationSource):
         notification centre's keyboard contract. DockTile.qml:7-9 is a
         Button, so the handoff is a visible focus ring.
         """
-        for name in ("quick_controls", "settings", "notifications"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts_named(
+                "quick_controls", "settings", "notifications"):
             with self.subTest(overlay=name):
                 release = contract.release
                 self.assertIn("dockContains(previousFocusItem)", release)
@@ -742,8 +747,8 @@ class Rule3FocusDownTests(ArbitrationSource):
                               release)
         dock_tile = code_without_comment_lines(read("DockTile.qml"))
         self.assertTrue(dock_tile.lstrip().startswith("import"))
-        self.assertIn("Button {", dock_tile)
-        self.assertIn('objectName: "canopyDockTile"', dock_tile)
+        self.assert_text_contains(
+            dock_tile, "Button {", 'objectName: "canopyDockTile"')
 
     def test_rule3_the_root_fallback_is_reachable_and_is_a_contradiction(self):
         """R3 says never the window root; the base has two root fallbacks.
@@ -787,8 +792,7 @@ class Rule3FocusDownTests(ArbitrationSource):
                 self.assertNotIn('best = "quick_controls"', contract.topmost)
                 self.assertNotRegex(contract.topmost,
                                     r"\d+\s*<\s*bestPriority")
-        model = self.model()
-        model.open("quick_controls")
+        model = self.opened("quick_controls")
         self.assertEqual(model.topmost(), "quick_controls")
 
     def test_rule3_close_topmost_falls_back_to_self_rather_than_stranding(self):
@@ -813,8 +817,8 @@ class Rule4IdempotenceTests(ArbitrationSource):
              for name, contract in self.contracts.items()},
             {"launcher": False, "quick_controls": True,
              "settings": True, "notifications": True})
-        for name in ("quick_controls", "settings", "notifications"):
-            contract = self.contracts[name]
+        for name, contract in self.contracts_named(
+                "quick_controls", "settings", "notifications"):
             with self.subTest(overlay=name):
                 self.assertTrue(contract.open.lstrip().startswith("if (opened)"))
 
@@ -832,8 +836,7 @@ class Rule4IdempotenceTests(ArbitrationSource):
                 self.assertLess(
                     contract.claim.index("previousFocusItem = Window.window"),
                     contract.claim.index("focusFirst()"))
-        model = self.model()
-        model.open("quick_controls")
+        model = self.opened("quick_controls")
         model.claim("quick_controls")
         self.assertEqual(len(model.meta), 1)
         self.assertEqual(model.owner, "quick_controls")
@@ -896,8 +899,7 @@ class Rule4IdempotenceTests(ArbitrationSource):
         contract = self.contracts["quick_controls"]
         self.assertEqual(contract.open.count("opened = true"), 1)
         self.assertEqual(contract.claim.count("opened = true"), 1)
-        model = self.model()
-        model.open("quick_controls")
+        model = self.opened("quick_controls")
         self.assertEqual(len(model.meta), 1)
         self.assertEqual(model.owner, "quick_controls")
 

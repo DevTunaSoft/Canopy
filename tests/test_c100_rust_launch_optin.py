@@ -91,6 +91,13 @@ class RustLaunchOptionTests(unittest.TestCase):
         self.assertIn("add_executable(canopy-rust-launch-probe", text)
         self.assertIn("add_executable(canopy-rust-launch-table-probe", text)
 
+        # And registered with CTest, not merely built: a witness nobody runs
+        # proves nothing. This is the target whose output carries the
+        # `rust table reads: 9 (wanted 9)` line.
+        for name in ("canopy-rust-launch-probe", "canopy-rust-launch-table-probe"):
+            self.assertIn(f"add_test(NAME {name} COMMAND {name})", text,
+                          f"{name} builds but no test runs it")
+
 
 if __name__ == "__main__":
     unittest.main()

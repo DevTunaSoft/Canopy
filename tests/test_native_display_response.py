@@ -153,6 +153,21 @@ MERGED_SHA256 = {
     # launch_window=pending with its 2000 ms bound (or unattributable for a
     # token-less app) instead of claiming launch_window=not_found; no QML,
     # geometry, colour, artwork or launcher bytes change
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: #1193 renamed
+    # the launch-window outcomes while this branch added the host-panel
+    # warmer; digests recomputed against the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the Trash
+    # location context property and its compiled click fixture;
+    # PreviewWindow.qml gained the row's status line and heading binding. No
+    # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch window now
+    # resolves: main.cpp gains the derived observation bound, the
+    # found/late/not_found vocabulary and the observer-cadence watcher instead
+    # of a permanent pending
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -308,7 +323,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa",
+        "d18ffc3a1b7f3625a67144c0bf65b1bd3fae66a7f920c6e97bbc6a8a00726123",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

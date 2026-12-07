@@ -1,0 +1,898 @@
+{
+  "tool": "canopy.classic-idle-warmup-summary/1",
+  "host_load_note": "Windows host at 91-100% CPU throughout (3 VBoxHeadless VMs resident, sibling agents compiling); absolutes inflated, conclusions are paired deltas.",
+  "records": [
+    {
+      "record": "control-labels.json",
+      "mode": "open",
+      "panel": "settings_dock",
+      "open_delay_ms": 200,
+      "label_order": [
+        "controlA",
+        "controlB"
+      ],
+      "runs_per_label": 6,
+      "host_load_percent": [
+        "100",
+        "100"
+      ],
+      "metrics": {
+        "first_open": {
+          "medians": {
+            "controlA": 4.0,
+            "controlB": 4.0
+          },
+          "ranges": {
+            "controlA": [
+              3,
+              6
+            ],
+            "controlB": [
+              3,
+              9
+            ]
+          },
+          "paired": {
+            "b_minus_a": "controlB-controlA",
+            "median": -0.5,
+            "plus": 2,
+            "minus": 3,
+            "vals": [
+              6,
+              6,
+              -2,
+              -1,
+              0,
+              -1
+            ]
+          }
+        },
+        "visible": {
+          "medians": {
+            "controlA": 18.0,
+            "controlB": 20.5
+          },
+          "ranges": {
+            "controlA": [
+              15,
+              25
+            ],
+            "controlB": [
+              20,
+              28
+            ]
+          },
+          "paired": {
+            "b_minus_a": "controlB-controlA",
+            "median": 2.5,
+            "plus": 4,
+            "minus": 1,
+            "vals": [
+              11,
+              13,
+              0,
+              2,
+              3,
+              -5
+            ]
+          }
+        },
+        "settings_warm": {
+          "medians": {
+            "controlA": 26.5,
+            "controlB": 25.0
+          },
+          "ranges": {
+            "controlA": [
+              20,
+              37
+            ],
+            "controlB": [
+              21,
+              62
+            ]
+          },
+          "paired": {
+            "b_minus_a": "controlB-controlA",
+            "median": -2.5,
+            "plus": 2,
+            "minus": 4,
+            "vals": [
+              20,
+              38,
+              -2,
+              -15,
+              -7,
+              -3
+            ]
+          }
+        },
+        "qc_warm": {
+          "medians": {
+            "controlA": 23.0,
+            "controlB": 24.0
+          },
+          "ranges": {
+            "controlA": [
+              19,
+              25
+            ],
+            "controlB": [
+              19,
+              234
+            ]
+          },
+          "paired": {
+            "b_minus_a": "controlB-controlA",
+            "median": 0.0,
+            "plus": 3,
+            "minus": 3,
+            "vals": [
+              4,
+              215,
+              -2,
+              -6,
+              1,
+              -1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "record": "open-qc-200.json",
+      "mode": "open",
+      "panel": "quick_controls",
+      "open_delay_ms": 200,
+      "label_order": [
+        "warm",
+        "lazy"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "100",
+        "96"
+      ],
+      "metrics": {
+        "first_open": {
+          "medians": {
+            "warm": 65.0,
+            "lazy": 77.5
+          },
+          "ranges": {
+            "warm": [
+              49,
+              96
+            ],
+            "lazy": [
+              47,
+              190
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 14.0,
+            "plus": 5,
+            "minus": 3,
+            "vals": [
+              20,
+              33,
+              -2,
+              -20,
+              -28,
+              8,
+              94,
+              38
+            ]
+          }
+        },
+        "visible": {
+          "medians": {
+            "warm": 128.0,
+            "lazy": 140.0
+          },
+          "ranges": {
+            "warm": [
+              103,
+              178
+            ],
+            "lazy": [
+              114,
+              418
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 23.0,
+            "plus": 5,
+            "minus": 3,
+            "vals": [
+              6,
+              307,
+              -12,
+              -21,
+              -40,
+              41,
+              117,
+              40
+            ]
+          }
+        },
+        "settings_warm": {
+          "medians": {
+            "warm": 32.0,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              27,
+              49
+            ],
+            "lazy": null
+          }
+        },
+        "qc_warm": {
+          "medians": {
+            "warm": null,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": null,
+            "lazy": null
+          }
+        }
+      }
+    },
+    {
+      "record": "open-qc-800.json",
+      "mode": "open",
+      "panel": "quick_controls",
+      "open_delay_ms": 800,
+      "label_order": [
+        "warm",
+        "lazy"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "100",
+        "91"
+      ],
+      "metrics": {
+        "first_open": {
+          "medians": {
+            "warm": 44.5,
+            "lazy": 76.5
+          },
+          "ranges": {
+            "warm": [
+              27,
+              76
+            ],
+            "lazy": [
+              55,
+              486
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 38.0,
+            "plus": 6,
+            "minus": 2,
+            "vals": [
+              -21,
+              37,
+              55,
+              432,
+              55,
+              29,
+              -3,
+              39
+            ]
+          }
+        },
+        "visible": {
+          "medians": {
+            "warm": 113.5,
+            "lazy": 157.5
+          },
+          "ranges": {
+            "warm": [
+              65,
+              220
+            ],
+            "lazy": [
+              108,
+              812
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 82.5,
+            "plus": 6,
+            "minus": 2,
+            "vals": [
+              -84,
+              99,
+              132,
+              672,
+              67,
+              -47,
+              9,
+              98
+            ]
+          }
+        },
+        "settings_warm": {
+          "medians": {
+            "warm": 28.5,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              25,
+              60
+            ],
+            "lazy": null
+          }
+        },
+        "qc_warm": {
+          "medians": {
+            "warm": 24.5,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              19,
+              41
+            ],
+            "lazy": null
+          }
+        }
+      }
+    },
+    {
+      "record": "open-settings-0.json",
+      "mode": "open",
+      "panel": "settings",
+      "open_delay_ms": 0,
+      "label_order": [
+        "warm",
+        "lazy"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "82",
+        "100"
+      ],
+      "metrics": {
+        "first_open": {
+          "medians": {
+            "warm": 50.0,
+            "lazy": 49.0
+          },
+          "ranges": {
+            "warm": [
+              34,
+              96
+            ],
+            "lazy": [
+              38,
+              111
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 6.5,
+            "plus": 6,
+            "minus": 2,
+            "vals": [
+              7,
+              31,
+              -58,
+              12,
+              11,
+              -4,
+              6,
+              2
+            ]
+          }
+        },
+        "visible": {
+          "medians": {
+            "warm": 90.5,
+            "lazy": 81.5
+          },
+          "ranges": {
+            "warm": [
+              50,
+              168
+            ],
+            "lazy": [
+              58,
+              202
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 22.0,
+            "plus": 5,
+            "minus": 3,
+            "vals": [
+              19,
+              59,
+              -110,
+              25,
+              -11,
+              -16,
+              34,
+              27
+            ]
+          }
+        },
+        "settings_warm": {
+          "medians": {
+            "warm": null,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": null,
+            "lazy": null
+          }
+        },
+        "qc_warm": {
+          "medians": {
+            "warm": 28.5,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              21,
+              41
+            ],
+            "lazy": null
+          }
+        }
+      }
+    },
+    {
+      "record": "open-settings-dock-200.json",
+      "mode": "open",
+      "panel": "settings_dock",
+      "open_delay_ms": 200,
+      "label_order": [
+        "warm",
+        "lazy"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "94",
+        "94"
+      ],
+      "metrics": {
+        "first_open": {
+          "medians": {
+            "warm": 4.5,
+            "lazy": 30.5
+          },
+          "ranges": {
+            "warm": [
+              4,
+              5
+            ],
+            "lazy": [
+              28,
+              44
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 25.5,
+            "plus": 8,
+            "minus": 0,
+            "vals": [
+              25,
+              40,
+              37,
+              24,
+              27,
+              26,
+              24,
+              25
+            ]
+          }
+        },
+        "visible": {
+          "medians": {
+            "warm": 19.5,
+            "lazy": 46.5
+          },
+          "ranges": {
+            "warm": [
+              16,
+              50
+            ],
+            "lazy": [
+              40,
+              71
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 25.0,
+            "plus": 7,
+            "minus": 1,
+            "vals": [
+              29,
+              54,
+              53,
+              20,
+              21,
+              25,
+              25,
+              -1
+            ]
+          }
+        },
+        "settings_warm": {
+          "medians": {
+            "warm": 29.5,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              23,
+              77
+            ],
+            "lazy": null
+          }
+        },
+        "qc_warm": {
+          "medians": {
+            "warm": 25.0,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              21,
+              37
+            ],
+            "lazy": null
+          }
+        }
+      }
+    },
+    {
+      "record": "open-settings-dock-800.json",
+      "mode": "open",
+      "panel": "settings_dock",
+      "open_delay_ms": 800,
+      "label_order": [
+        "warm",
+        "lazy"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "100",
+        "99"
+      ],
+      "metrics": {
+        "first_open": {
+          "medians": {
+            "warm": 6.5,
+            "lazy": 34.5
+          },
+          "ranges": {
+            "warm": [
+              4,
+              11
+            ],
+            "lazy": [
+              25,
+              97
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 27.0,
+            "plus": 8,
+            "minus": 0,
+            "vals": [
+              39,
+              92,
+              17,
+              20,
+              21,
+              18,
+              33,
+              45
+            ]
+          }
+        },
+        "visible": {
+          "medians": {
+            "warm": 20.5,
+            "lazy": 65.5
+          },
+          "ranges": {
+            "warm": [
+              18,
+              47
+            ],
+            "lazy": [
+              36,
+              223
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 39.5,
+            "plus": 7,
+            "minus": 1,
+            "vals": [
+              50,
+              202,
+              29,
+              -4,
+              17,
+              18,
+              51,
+              54
+            ]
+          }
+        },
+        "settings_warm": {
+          "medians": {
+            "warm": 31.0,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              23,
+              55
+            ],
+            "lazy": null
+          }
+        },
+        "qc_warm": {
+          "medians": {
+            "warm": 26.0,
+            "lazy": null
+          },
+          "ranges": {
+            "warm": [
+              20,
+              32
+            ],
+            "lazy": null
+          }
+        }
+      }
+    },
+    {
+      "record": "startup-lazy-warm.json",
+      "mode": "startup",
+      "panel": "settings",
+      "open_delay_ms": 0,
+      "label_order": [
+        "lazy",
+        "warm"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "99",
+        "60"
+      ],
+      "metrics": {
+        "engine.load": {
+          "medians": {
+            "lazy": 588.5,
+            "warm": 557.5
+          },
+          "ranges": {
+            "lazy": [
+              502,
+              876
+            ],
+            "warm": [
+              377,
+              925
+            ]
+          },
+          "paired": {
+            "b_minus_a": "warm-lazy",
+            "median": -30.0,
+            "plus": 3,
+            "minus": 5,
+            "vals": [
+              -71,
+              371,
+              -30,
+              20,
+              -30,
+              82,
+              -115,
+              -125
+            ]
+          }
+        },
+        "load->loop": {
+          "medians": {
+            "lazy": 2.0,
+            "warm": 2.5
+          },
+          "ranges": {
+            "lazy": [
+              1,
+              9
+            ],
+            "warm": [
+              1,
+              7
+            ]
+          },
+          "paired": {
+            "b_minus_a": "warm-lazy",
+            "median": 0.0,
+            "plus": 2,
+            "minus": 2,
+            "vals": [
+              -5,
+              5,
+              0,
+              -3,
+              0,
+              2,
+              0,
+              0
+            ]
+          }
+        },
+        "frame.first": {
+          "medians": {
+            "lazy": 668.0,
+            "warm": 633.5
+          },
+          "ranges": {
+            "lazy": [
+              570,
+              1016
+            ],
+            "warm": [
+              442,
+              1080
+            ]
+          },
+          "paired": {
+            "b_minus_a": "warm-lazy",
+            "median": -50.5,
+            "plus": 3,
+            "minus": 5,
+            "vals": [
+              -69,
+              452,
+              -93,
+              11,
+              -32,
+              93,
+              -105,
+              -128
+            ]
+          }
+        }
+      }
+    },
+    {
+      "record": "startup-warm-lazy.json",
+      "mode": "startup",
+      "panel": "settings",
+      "open_delay_ms": 0,
+      "label_order": [
+        "warm",
+        "lazy"
+      ],
+      "runs_per_label": 8,
+      "host_load_percent": [
+        "96",
+        "100"
+      ],
+      "metrics": {
+        "engine.load": {
+          "medians": {
+            "warm": 749.0,
+            "lazy": 663.5
+          },
+          "ranges": {
+            "warm": [
+              618,
+              1319
+            ],
+            "lazy": [
+              576,
+              1035
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": -52.5,
+            "plus": 3,
+            "minus": 5,
+            "vals": [
+              -204,
+              -31,
+              202,
+              -140,
+              404,
+              -642,
+              18,
+              -74
+            ]
+          }
+        },
+        "load->loop": {
+          "medians": {
+            "warm": 3.5,
+            "lazy": 3.5
+          },
+          "ranges": {
+            "warm": [
+              1,
+              20
+            ],
+            "lazy": [
+              2,
+              30
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": 0.0,
+            "plus": 4,
+            "minus": 4,
+            "vals": [
+              1,
+              28,
+              20,
+              -17,
+              -1,
+              -7,
+              -1,
+              1
+            ]
+          }
+        },
+        "frame.first": {
+          "medians": {
+            "warm": 848.5,
+            "lazy": 780.5
+          },
+          "ranges": {
+            "warm": [
+              707,
+              1470
+            ],
+            "lazy": [
+              654,
+              1216
+            ]
+          },
+          "paired": {
+            "b_minus_a": "lazy-warm",
+            "median": -56.0,
+            "plus": 4,
+            "minus": 4,
+            "vals": [
+              -209,
+              6,
+              271,
+              -178,
+              462,
+              -669,
+              16,
+              -118
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -167,6 +167,10 @@ def build_repo(root: Path) -> Path:
     _write(root, WALLPAPER, b"synthetic approved wallpaper\n")
     _write(root, PROTECTED_ICON, b"synthetic owner icon\n")
     _write(root, "prototype/classic/Theme.qml", b"import QtQuick\nItem {}\n")
+    # The dock-intent module pins main.cpp's bytes; the fixture needs its own
+    # copy of both so the whole-file and committed-blob kinds have something to
+    # recompute instead of failing closed on a missing table.
+    _write(root, "prototype/classic/main.cpp", b"// synthetic main.cpp\n")
     _write(root, "prototype/classic/assets/approved/manifest.json",
            json.dumps({
                "schema_version": 1,
@@ -222,6 +226,14 @@ def build_repo(root: Path) -> Path:
         {relative: _blob_sha1((root / relative).read_bytes())
          for relative in BLOB_FILES},
         pin_audit.KINDS[3].scope)
+
+    wiring_path = root / "tests/test_c100_dock_intent_wiring.py"
+    shutil.copyfile(REPO / "tests/test_c100_dock_intent_wiring.py", wiring_path)
+    payload = (root / "prototype/classic/main.cpp").read_bytes()
+    _replace_table(wiring_path, "MAIN_CPP_SHA256",
+                   {"prototype/classic/main.cpp": _sha256(payload)})
+    _replace_table(wiring_path, "MAIN_CPP_GIT_BLOB_SHA1",
+                   {"prototype/classic/main.cpp": _blob_sha1(payload)})
 
     guard_path = root / "tools/protected_asset_guard.py"
     guard_path.parent.mkdir(parents=True, exist_ok=True)
@@ -331,8 +343,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(counts, {
             "visual_projection": 5,
             "rendered_visual": 2,
-            "file_sha256": 8,
-            "git_blob_sha1": 12,
+            "file_sha256": 9,
+            "git_blob_sha1": 13,
             "protected_asset": 12,
             "manifest_asset": 9,
         })
@@ -361,7 +373,7 @@ class FixtureTests(TempRepoFixture):
         self.assertEqual(report.errors, [])
         self.assertEqual(report.stale, [])
         self.assertEqual(report.missing, [])
-        self.assertEqual(len(report.pins), 17)
+        self.assertEqual(len(report.pins), 19)
 
 
 @unittest.skipUnless(GIT, "git is required for committed-blob semantics")

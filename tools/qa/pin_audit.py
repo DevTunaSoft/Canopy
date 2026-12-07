@@ -193,6 +193,33 @@ KINDS: tuple[PinKind, ...] = (
             "tools/prepare_approved_art.check_exact"
         ),
     ),
+    # A kind is a computation, not a table: the two entries below reuse the
+    # whole-file and committed-blob computations on a second module.  Their
+    # tables key on the source path, so the constant name never has to carry
+    # one -- which is why ``MAIN_CPP_SHA256`` sat in the gap roster, unseen by
+    # ``check``, until a trunk day went red five times over one assertion.
+    PinKind(
+        key="file_sha256",
+        table="MAIN_CPP_SHA256",
+        module="tests/test_c100_dock_intent_wiring.py",
+        mode="import-or-literal",
+        function=(
+            "sha256(path.read_bytes()) over the whole file "
+            "(tests/test_c100_dock_intent_wiring.py:MAIN_CPP_SHA256)"
+        ),
+    ),
+    PinKind(
+        key="git_blob_sha1",
+        table="MAIN_CPP_GIT_BLOB_SHA1",
+        module="tests/test_c100_dock_intent_wiring.py",
+        mode="literal-scope",
+        scope="",
+        function=(
+            "sha1(b'blob %d\\0' % len(bytes) + bytes) over committed bytes "
+            "from git show HEAD:<path> "
+            "(tests/test_c100_dock_intent_wiring.py:MAIN_CPP_GIT_BLOB_SHA1)"
+        ),
+    ),
 )
 
 
@@ -676,8 +703,7 @@ def _reconcile_gaps(gaps: Sequence[Gap], gap_errors: Sequence[str],
 # Per-kind discovery
 # --------------------------------------------------------------------------
 
-def _audit_visual_projection(root: Path) -> list[Pin]:
-    kind = KINDS[0]
+def _audit_visual_projection(kind: PinKind, root: Path) -> list[Pin]:
     module_path = root / kind.module
     module = _import_module(module_path)
     projection = getattr(module, "visual_projection", None)
@@ -700,8 +726,7 @@ def _audit_visual_projection(root: Path) -> list[Pin]:
     return pins
 
 
-def _audit_rendered_visual(root: Path) -> list[Pin]:
-    kind = KINDS[1]
+def _audit_rendered_visual(kind: PinKind, root: Path) -> list[Pin]:
     module = _import_module(root / kind.module)
     projection = getattr(module, "rendered_visual_half", None)
     if not callable(projection):
@@ -723,8 +748,7 @@ def _audit_rendered_visual(root: Path) -> list[Pin]:
     return pins
 
 
-def _audit_file_sha256(root: Path) -> list[Pin]:
-    kind = KINDS[2]
+def _audit_file_sha256(kind: PinKind, root: Path) -> list[Pin]:
     module_path = root / kind.module
     table: object = None
     try:
@@ -748,10 +772,9 @@ def _audit_file_sha256(root: Path) -> list[Pin]:
     return pins
 
 
-def _audit_git_blob(root: Path,
+def _audit_git_blob(kind: PinKind, root: Path,
                     blob_reader: Callable[[str], bytes | None] | None,
                     dirty: frozenset[str]) -> list[Pin]:
-    kind = KINDS[3]
     module_path = root / kind.module
     table = _mapping(
         _literal_table(module_path, kind.table, kind.scope), kind.table,
@@ -778,8 +801,7 @@ def _audit_git_blob(root: Path,
     return pins
 
 
-def _audit_protected_asset(root: Path) -> list[Pin]:
-    kind = KINDS[4]
+def _audit_protected_asset(kind: PinKind, root: Path) -> list[Pin]:
     module = _import_module(root / kind.module)
     table = _mapping(getattr(module, kind.table, None), kind.table,
                      kind.module)
@@ -813,8 +835,7 @@ def _audit_protected_asset(root: Path) -> list[Pin]:
     return pins
 
 
-def _audit_manifest_asset(root: Path) -> list[Pin]:
-    kind = KINDS[5]
+def _audit_manifest_asset(kind: PinKind, root: Path) -> list[Pin]:
     manifest_path = root / kind.module
     _require_file(manifest_path, kind.module)
     try:
@@ -1212,17 +1233,25 @@ def audit(root: Path = ROOT,
         discovered = True
     except PinAuditError as error:
         errors.append(str(error))
-    audits: tuple[tuple[PinKind, Callable[[], list[Pin]]], ...] = (
-        (KINDS[0], lambda: _audit_visual_projection(root)),
-        (KINDS[1], lambda: _audit_rendered_visual(root)),
-        (KINDS[2], lambda: _audit_file_sha256(root)),
-        (KINDS[3], lambda: _audit_git_blob(root, blob_reader, dirty)),
-        (KINDS[4], lambda: _audit_protected_asset(root)),
-        (KINDS[5], lambda: _audit_manifest_asset(root)),
-    )
-    for kind, run in audits:
+    # Keyed by kind, not by position: one kind may cover more than one table,
+    # so ``KINDS[i]`` and ``KINDS[i+1]`` can share a computation.  A kind with
+    # no auditor fails closed here instead of being silently skipped.
+    auditors: dict[str, Callable[[PinKind], list[Pin]]] = {
+        "visual_projection": lambda kind: _audit_visual_projection(kind, root),
+        "rendered_visual": lambda kind: _audit_rendered_visual(kind, root),
+        "file_sha256": lambda kind: _audit_file_sha256(kind, root),
+        "git_blob_sha1": lambda kind: _audit_git_blob(
+            kind, root, blob_reader, dirty),
+        "protected_asset": lambda kind: _audit_protected_asset(kind, root),
+        "manifest_asset": lambda kind: _audit_manifest_asset(kind, root),
+    }
+    for kind in KINDS:
+        run = auditors.get(kind.key)
+        if run is None:
+            errors.append("no auditor for pin kind " + kind.key)
+            continue
         try:
-            pins.extend(run())
+            pins.extend(run(kind))
         except PinAuditError as error:
             errors.append("%s: %s" % (kind.table, error))
         except OSError as error:
@@ -1244,6 +1273,14 @@ def audit(root: Path = ROOT,
                        gap_source=gap_source)
 
 
+def _pin_kind(pin: Pin) -> PinKind | None:
+    """The ``PinKind`` a reported pin came from, by module and table."""
+
+    return next((kind for kind in KINDS
+                 if (kind.key, kind.table, kind.module)
+                 == (pin.kind, pin.table, pin.module)), None)
+
+
 def _refresh_line(pin: Pin) -> str:
     if pin.kind == "protected_asset":
         extra = pin.extra or {}
@@ -1254,9 +1291,11 @@ def _refresh_line(pin: Pin) -> str:
             return '%s wallpaper.sha256 -> %r' % (pin.module, pin.candidate)
         return '%s %s.sha256 -> %r' % (pin.module, pin.entry, pin.candidate)
     if pin.kind == "git_blob_sha1":
-        return '%s %s[%r] = %r (inside %s)' % (
+        kind = _pin_kind(pin)
+        scope = kind.scope if kind is not None else ""
+        return '%s %s[%r] = %r%s' % (
             pin.module, pin.table, pin.entry, pin.candidate,
-            KINDS[3].scope)
+            " (inside %s)" % scope if scope else "")
     return '%s %s[%r] = %r' % (pin.module, pin.table, pin.entry,
                                pin.candidate)
 
@@ -1317,7 +1356,9 @@ def render(report: AuditReport) -> str:
         lines.append("FAIL CLOSED - the audit could not evaluate every pin:")
         lines.extend("  ERROR " + error for error in report.errors)
     for index, kind in enumerate(KINDS, start=1):
-        group = [pin for pin in report.pins if pin.kind == kind.key]
+        group = [pin for pin in report.pins
+                 if (pin.kind, pin.table, pin.module)
+                 == (kind.key, kind.table, kind.module)]
         lines.append("")
         lines.append("[%d/%d] %s  kind=%s  module=%s"
                      % (index, len(KINDS), kind.table, kind.key,

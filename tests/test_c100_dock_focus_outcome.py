@@ -124,6 +124,9 @@ STATE_TABLE = (
     ("not installed",
      lambda: facts("Photos", installed=False, launch_accepted=False),
      "REJECT", "refused:unavailable"),
+    ("present but hidden",
+     lambda: facts("Photos", installed=True, hidden=True),
+     "REJECT", "refused:hidden"),
     ("installed, stopped",
      lambda: facts("Mail", launch_accepted=True),
      "LAUNCH", "launched"),
@@ -219,6 +222,29 @@ class StateTests(unittest.TestCase):
         self.assertEqual(outcome.token, "refused:unavailable")
         self.assertIn("Photos", outcome.message)
         self.assertIn("not installed", outcome.message)
+
+    def test_a_hidden_entry_is_present_and_never_called_absent(self):
+        # The conflation: one boolean answered two questions. An entry that
+        # exists and this session does not show is presence; the sentence must
+        # name the exclusion and may not deny the program.
+        hidden = table.decide(facts("Photos", installed=True, hidden=True))
+        self.assertEqual(hidden.intent, "REJECT")
+        self.assertEqual(hidden.token, "refused:hidden")
+        self.assertEqual(hidden.reason, "hidden")
+        self.assertIn("hidden from this session", hidden.message)
+        # Negative control: the same tile with no entry at all still says so,
+        # and the two answers are different tokens, not one word for both.
+        absent = table.decide(facts("Photos", installed=False))
+        self.assertEqual(absent.token, "refused:unavailable")
+        self.assertIn("not installed", absent.message)
+        self.assertNotIn("not installed", hidden.message)
+        self.assertNotEqual(hidden.token, absent.token)
+
+    def test_a_hidden_entry_may_not_also_be_absent(self):
+        # "present but hidden" and "installed=false" contradict each other;
+        # accepting both would let the conflation back in as a valid state.
+        with self.assertRaises(table.OutcomeError):
+            facts("Photos", installed=False, hidden=True)
 
     def test_installed_and_stopped_launches(self):
         outcome = table.decide(facts("Mail", launch_accepted=True))

@@ -752,6 +752,12 @@ def power_sentence(reading):
     return "%s · %d%%" % (label, value.percent)
 
 
+# A table row keeps only the assertions its method made before it was folded.
+# ``_NOT_ASSERTED`` means "this row never claimed that field", so folding can
+# never silently add a claim to a row that did not make one.
+_NOT_ASSERTED = object()
+
+
 class PowerStatusMatrixTests(_ProviderFixture):
     """One sysfs fixture per kernel status plus every hostile shape the probe
     must survive. Assertions are on the user-visible row sentence, not only on
@@ -777,34 +783,48 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assertEqual(power_sentence(row), sentence)
         return row
 
-    def test_charging_maps_to_the_published_charging_token(self):
-        row = self.assert_power_sentence("58\n", "Charging\n", "charging",
-                                         "Charging", 58, "Charging · 58%")
-        self.assertEqual(row.notes, ())
-
-    def test_discharging_maps_to_the_published_discharging_token(self):
-        row = self.assert_power_sentence("87\n", "Discharging\n", "discharging",
-                                         "Discharging", 87, "On battery · 87%")
-        self.assertEqual(row.notes, ())
-
-    def test_full_battery_is_fully_charged_not_unknown(self):
-        # Neither "Charging" nor "On battery" is true for a topped-off pack;
-        # the third fact gets its own word instead of "no information".
-        self.assert_power_sentence("100\n", "Full\n", "full", "Full", 100,
-                                   "Fully charged · 100%")
-
-    def test_not_charging_battery_is_plugged_in_not_charging(self):
-        self.assert_power_sentence("60\n", "Not charging\n", "not_charging",
-                                   "Not charging", 60,
-                                   "Plugged in, not charging · 60%")
-
-    def test_kernel_unknown_is_reported_as_the_published_unknown_token(self):
-        self.assert_power_sentence("50\n", "Unknown\n", "unknown", "Unknown",
-                                   50, "Battery present · 50%")
-
-    def test_empty_status_file_is_unknown_without_invented_detail(self):
-        self.assert_power_sentence("42\n", "", "unknown", None, 42,
-                                   "Battery present · 42%")
+    # One row per kernel status value. The label is the method name this row
+    # used to be, so a row that fails names itself and leaves its siblings
+    # green; the assertions are the ones that method made, no more, no fewer.
+    def test_every_kernel_status_value_maps_to_its_published_row(self):
+        rows = (
+            ("test_charging_maps_to_the_published_charging_token",
+             "58\n", "Charging\n", "charging", "Charging", 58,
+             "Charging · 58%", ()),
+            ("test_discharging_maps_to_the_published_discharging_token",
+             "87\n", "Discharging\n", "discharging", "Discharging", 87,
+             "On battery · 87%", ()),
+            ("test_full_battery_is_fully_charged_not_unknown",
+             "100\n", "Full\n", "full", "Full", 100,
+             "Fully charged · 100%", _NOT_ASSERTED),
+            ("test_not_charging_battery_is_plugged_in_not_charging",
+             "60\n", "Not charging\n", "not_charging", "Not charging", 60,
+             "Plugged in, not charging · 60%", _NOT_ASSERTED),
+            ("test_kernel_unknown_is_reported_as_the_published_unknown_token",
+             "50\n", "Unknown\n", "unknown", "Unknown", 50,
+             "Battery present · 50%", _NOT_ASSERTED),
+            ("test_empty_status_file_is_unknown_without_invented_detail",
+             "42\n", "", "unknown", None, 42,
+             "Battery present · 42%", _NOT_ASSERTED),
+            ("test_unrecognised_ascii_status_keeps_the_raw_value_in_detail",
+             "42\n", "Melting\n", "unknown", "Melting", 42,
+             "Battery present · 42%", _NOT_ASSERTED),
+            ("test_status_whitespace_and_case_are_normalised_for_the_token",
+             "31\n", "  DISCHARGING \n", "discharging", "DISCHARGING", 31,
+             "On battery · 31%", _NOT_ASSERTED),
+            ("test_lowercase_full_is_the_same_state_as_capitalised_full",
+             "100\n", "full\n", "full", "full", 100,
+             _NOT_ASSERTED, _NOT_ASSERTED),
+        )
+        for (label, capacity, status, token, detail, percent, sentence,
+             notes) in rows:
+            with self.subTest(case=label):
+                row = self.assert_power_row(capacity, status, token, detail,
+                                            percent)
+                if sentence is not _NOT_ASSERTED:
+                    self.assertEqual(power_sentence(row), sentence)
+                if notes is not _NOT_ASSERTED:
+                    self.assertEqual(row.notes, notes)
 
     def test_non_ascii_status_is_not_guessed_or_echoed(self):
         self.battery(capacity="42\n")
@@ -813,27 +833,23 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assertEqual(power_sentence(power), "Battery present · 42%")
         self.assertIsNone(power.value.detail)
 
-    def test_unrecognised_ascii_status_keeps_the_raw_value_in_detail(self):
-        self.assert_power_sentence("42\n", "Melting\n", "unknown", "Melting",
-                                   42, "Battery present · 42%")
-
-    def test_missing_status_file_still_reports_the_battery(self):
-        self.assert_power_row("87\n", None, "unknown", None, 87)
-
-    def test_status_file_that_is_a_directory_is_not_a_status(self):
-        self.battery()
-        status_path = self.root / "sys" / "power_supply" / "BAT0" / "status"
-        status_path.unlink()
-        status_path.mkdir()
-        self.assert_status(self.probe_power(), "unknown", None, 87)
-
-    def test_status_whitespace_and_case_are_normalised_for_the_token(self):
-        power = self.assert_power_sentence("31\n", "  DISCHARGING \n",
-                                           "discharging", "DISCHARGING", 31,
-                                           "On battery · 31%")
-
-    def test_lowercase_full_is_the_same_state_as_capitalised_full(self):
-        self.assert_power_row("100\n", "full\n", "full", "full", 100)
+    def test_absent_status_value_still_reports_the_battery_as_unknown(self):
+        rows = (
+            ("test_missing_status_file_still_reports_the_battery", "absent"),
+            ("test_status_file_that_is_a_directory_is_not_a_status",
+             "directory"),
+        )
+        for label, kind in rows:
+            with self.subTest(case=label):
+                if kind == "absent":
+                    self.assert_power_row("87\n", None, "unknown", None, 87)
+                    continue
+                self.battery()
+                status_path = (self.root / "sys" / "power_supply" / "BAT0" /
+                               "status")
+                status_path.unlink()
+                status_path.mkdir()
+                self.assert_status(self.probe_power(), "unknown", None, 87)
 
     def test_ac_only_host_has_no_battery(self):
         self.write("sys/power_supply/AC/type", "Mains\n")
@@ -869,36 +885,45 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assertEqual(row.notes, ("file-absent",))
         self.assertEqual(power_sentence(row), "On battery")
 
-    def test_capacity_above_one_hundred_is_out_of_range_not_absent(self):
-        row = self.assert_power_row("150\n", "Full\n", "full", "Full", None)
-        self.assertEqual(row.notes, ("out-of-range",))
-        self.assertEqual(power_sentence(row), "Fully charged")
+    def test_every_capacity_value_keeps_its_presence_and_its_note(self):
+        rows = (
+            ("test_capacity_above_one_hundred_is_out_of_range_not_absent",
+             "150\n", "Full\n", "full", "Full", None, "out-of-range",
+             "Fully charged"),
+            ("test_negative_capacity_is_out_of_range_not_absent",
+             "-5\n", "Discharging\n", "discharging", "Discharging", None,
+             "out-of-range", _NOT_ASSERTED),
+            ("test_non_numeric_capacity_is_malformed_not_absent",
+             "eighty\n", "Discharging\n", "discharging", "Discharging", None,
+             "malformed-content", _NOT_ASSERTED),
+            ("test_zero_capacity_is_a_real_zero",
+             "0\n", "Discharging\n", "discharging", "Discharging", 0,
+             _NOT_ASSERTED, "On battery · 0%"),
+            ("test_one_hundred_capacity_is_a_real_hundred",
+             "100\n", "Charging\n", "charging", "Charging", 100,
+             _NOT_ASSERTED, "Charging · 100%"),
+        )
+        for (label, capacity, status, token, detail, percent, note,
+             sentence) in rows:
+            with self.subTest(case=label):
+                row = self.assert_power_row(capacity, status, token, detail,
+                                            percent)
+                if note is not _NOT_ASSERTED:
+                    self.assertEqual(row.notes, (note,))
+                if sentence is not _NOT_ASSERTED:
+                    self.assertEqual(power_sentence(row), sentence)
 
-    def test_negative_capacity_is_out_of_range_not_absent(self):
-        row = self.assert_power_row("-5\n", "Discharging\n", "discharging",
-                                   "Discharging", None)
-        self.assertEqual(row.notes, ("out-of-range",))
-
-    def test_non_numeric_capacity_is_malformed_not_absent(self):
-        row = self.assert_power_row("eighty\n", "Discharging\n",
-                                   "discharging", "Discharging", None)
-        self.assertEqual(row.notes, ("malformed-content",))
-
-    def test_zero_capacity_is_a_real_zero(self):
-        self.assert_power_sentence("0\n", "Discharging\n", "discharging",
-                                   "Discharging", 0, "On battery · 0%")
-
-    def test_one_hundred_capacity_is_a_real_hundred(self):
-        self.assert_power_sentence("100\n", "Charging\n", "charging",
-                                   "Charging", 100, "Charging · 100%")
-
-    def test_type_file_with_trailing_whitespace_is_a_battery(self):
-        self.assert_power_row("55\n", "Charging\n", "charging", "Charging",
-                              55, kind="Battery \t\n")
-
-    def test_type_file_case_does_not_hide_the_battery(self):
-        self.assert_power_row("55\n", "Full\n", "full", "Full", 55,
-                              kind="BATTERY\n")
+    def test_type_file_spelling_does_not_hide_the_battery(self):
+        rows = (
+            ("test_type_file_with_trailing_whitespace_is_a_battery",
+             "Battery \t\n", "55\n", "Charging\n", "charging", "Charging", 55),
+            ("test_type_file_case_does_not_hide_the_battery",
+             "BATTERY\n", "55\n", "Full\n", "full", "Full", 55),
+        )
+        for label, kind, capacity, status, token, detail, percent in rows:
+            with self.subTest(case=label):
+                self.assert_power_row(capacity, status, token, detail, percent,
+                                      kind=kind)
 
     def test_mains_device_with_capacity_is_still_not_a_battery(self):
         self.battery(kind="Mains\n", capacity="100\n", status="Unknown\n")
@@ -1076,31 +1101,31 @@ class ReadBoundAuditTests(_ProviderRowFixture):
         with self.stat_size(path, 4096):
             self.assertEqual(provider._read(str(path), 32), "up\n")
 
-    def test_power_capacity_with_page_sized_stat_still_reports_the_percent(self):
-        self.battery(capacity="87\n", status="Charging\n")
-        capacity = self.root / "sys" / "power_supply" / "BAT0" / "capacity"
-        with self.stat_size(capacity, 4096):
-            power = provider.probe(environ={}, paths=self.paths()).power
-        self.assertTrue(power.available)
-        self.assertEqual(power.value.percent, 87)
-        self.assertEqual(power.value.status, "charging")
-        self.assertEqual(power.notes, ())
-
-    def test_power_status_with_page_sized_stat_still_reports_charging(self):
-        self.battery(capacity="87\n", status="Charging\n")
-        status = self.root / "sys" / "power_supply" / "BAT0" / "status"
-        with self.stat_size(status, 4096):
-            power = provider.probe(environ={}, paths=self.paths()).power
-        self.assertEqual(power.value.status, "charging")
-        self.assertEqual(power.value.detail, "Charging")
-
-    def test_power_type_with_page_sized_stat_still_finds_the_battery(self):
-        self.battery(capacity="42\n", status="Discharging\n")
-        kind = self.root / "sys" / "power_supply" / "BAT0" / "type"
-        with self.stat_size(kind, 4096):
-            power = provider.probe(environ={}, paths=self.paths()).power
-        self.assertTrue(power.available)
-        self.assertEqual(power.value.device, "BAT0")
+    def test_page_sized_stat_does_not_hide_any_power_fact(self):
+        rows = (
+            ("test_power_capacity_with_page_sized_stat_still_reports_the_percent",
+             "capacity", "87\n", "Charging\n",
+             {"available": True, "percent": 87, "status": "charging",
+              "notes": ()}),
+            ("test_power_status_with_page_sized_stat_still_reports_charging",
+             "status", "87\n", "Charging\n",
+             {"available": True, "status": "charging", "detail": "Charging"}),
+            ("test_power_type_with_page_sized_stat_still_finds_the_battery",
+             "type", "42\n", "Discharging\n",
+             {"available": True, "device": "BAT0"}),
+        )
+        for label, name, capacity, status, expected in rows:
+            with self.subTest(case=label):
+                self.battery(capacity=capacity, status=status)
+                path = self.root / "sys" / "power_supply" / "BAT0" / name
+                with self.stat_size(path, 4096):
+                    power = provider.probe(environ={}, paths=self.paths()).power
+                self.assertEqual(power.available,
+                                 expected.get("available", True))
+                for field in ("percent", "status", "detail", "device", "notes"):
+                    if field in expected:
+                        owner = power if field == "notes" else power.value
+                        self.assertEqual(getattr(owner, field), expected[field])
 
     def test_network_operstate_with_page_sized_stat_still_reports_up(self):
         self.write("sys/class/net/wlan0/operstate", "up\n")
@@ -1128,10 +1153,28 @@ class NetworkRowTotalityTests(_ProviderRowFixture):
         self.assertEqual(status.network.value.interface, "wlan0")
         self.assertEqual(status.network.notes, ())
 
-    def test_absent_route_and_absent_net_directory_is_a_named_reason(self):
-        network = self.snapshot(proc_route=str(self.root / "missing-route"),
-                                sys_class_net=str(self.root / "missing-net")).network
-        self.assertUnavailable(network, "file-absent")
+    def test_operstate_reasons_name_what_went_wrong(self):
+        rows = (
+            ("test_absent_route_and_absent_net_directory_is_a_named_reason",
+             None, True, "file-absent"),
+            ("test_unrecognised_operstate_is_not_reported_as_disconnected",
+             "dormant\n", False, "malformed-content"),
+            ("test_truncated_operstate_reports_the_byte_bound",
+             "u" * 40, False, "file-too-large"),
+        )
+        for label, operstate, net_absent, reason in rows:
+            with self.subTest(case=label):
+                overrides = {"proc_route": str(self.root / "missing-route")}
+                if net_absent:
+                    overrides["sys_class_net"] = str(self.root / "missing-net")
+                if operstate is not None:
+                    # "dormant" never means "not connected"; the module did not
+                    # understand the bytes, so it must say so instead of
+                    # inventing a negative fact.
+                    self.write("sys/class/net/eth0/operstate", operstate)
+                network = provider.probe(environ={},
+                                         paths=self.paths(**overrides)).network
+                self.assertUnavailable(network, reason)
 
     def test_a_directory_where_the_route_belongs_falls_back_to_operstate(self):
         directory = self.root / "route-is-a-directory"
@@ -1152,20 +1195,6 @@ class NetworkRowTotalityTests(_ProviderRowFixture):
         self.assertTrue(network.available)
         self.assertEqual(network.value.signal, "operstate")
         self.assertIs(network.value.connected, False)
-
-    def test_unrecognised_operstate_is_not_reported_as_disconnected(self):
-        # "dormant" never means "not connected"; the module did not understand
-        # the bytes, so it must say so instead of inventing a negative fact.
-        self.write("sys/class/net/eth0/operstate", "dormant\n")
-        paths = self.paths(proc_route=str(self.root / "missing-route"))
-        network = provider.probe(environ={}, paths=paths).network
-        self.assertUnavailable(network, "malformed-content")
-
-    def test_truncated_operstate_reports_the_byte_bound(self):
-        self.write("sys/class/net/eth0/operstate", "u" * 40)
-        paths = self.paths(proc_route=str(self.root / "missing-route"))
-        network = provider.probe(environ={}, paths=paths).network
-        self.assertUnavailable(network, "file-too-large")
 
     def test_operstate_trailing_newline_and_case_are_understood(self):
         self.write("sys/class/net/eth0/operstate", " Up \n")
@@ -1191,30 +1220,36 @@ class AudioRowTotalityTests(_ProviderRowFixture):
         self.assertEqual(audio.value.card_index, 0)
         self.assertEqual(audio.value.card_name, "PCH")
 
-    def test_absent_card_list_is_no_audio_cards(self):
-        paths = self.paths(proc_asound_cards=str(self.root / "no-cards"))
-        self.assertUnavailable(
-            provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
-
-    def test_empty_card_list_is_no_audio_cards(self):
-        paths = self.paths(proc_asound_cards=self.write("proc/asound/empty",
-                                                        ""))
-        self.assertUnavailable(
-            provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
-
-    def test_kernel_no_soundcards_marker_is_no_audio_cards(self):
-        # The kernel prints this exact marker when a card list exists but no
-        # card does; it is an answer, not malformed content.
-        paths = self.paths(proc_asound_cards=self.write(
-            "proc/asound/none", "--- no soundcards ---\n"))
-        self.assertUnavailable(
-            provider.probe(environ={}, paths=paths).audio, "no-audio-cards")
-
-    def test_unrecognised_card_bytes_are_malformed_not_absent(self):
-        paths = self.paths(proc_asound_cards=self.write(
-            "proc/asound/junk", "nothing resembling a card\n"))
-        self.assertUnavailable(
-            provider.probe(environ={}, paths=paths).audio, "malformed-content")
+    def test_every_card_list_shape_gets_its_named_answer(self):
+        rows = (
+            ("test_absent_card_list_is_no_audio_cards",
+             "absent", None, "no-audio-cards"),
+            ("test_empty_card_list_is_no_audio_cards",
+             "file", "", "no-audio-cards"),
+            # The kernel prints this exact marker when a card list exists but
+            # no card does; it is an answer, not malformed content.
+            ("test_kernel_no_soundcards_marker_is_no_audio_cards",
+             "file", "--- no soundcards ---\n", "no-audio-cards"),
+            ("test_unrecognised_card_bytes_are_malformed_not_absent",
+             "file", "nothing resembling a card\n", "malformed-content"),
+            ("test_truncated_card_list_reports_the_byte_bound",
+             "file", "x" * (provider.MAX_CARDS_BYTES + 1), "file-too-large"),
+            ("test_a_directory_where_the_card_list_belongs_is_not_a_value",
+             "directory", None, "not-regular-file"),
+        )
+        for index, (label, kind, payload, reason) in enumerate(rows):
+            with self.subTest(case=label):
+                if kind == "absent":
+                    cards = str(self.root / "no-cards")
+                elif kind == "directory":
+                    directory = self.root / "cards-directory"
+                    directory.mkdir(exist_ok=True)
+                    cards = str(directory)
+                else:
+                    cards = self.write("proc/asound/row-%d" % index, payload)
+                audio = provider.probe(environ={},
+                                       paths=self.paths(proc_asound_cards=cards)).audio
+                self.assertUnavailable(audio, reason)
 
     def test_unreadable_card_list_is_a_named_reason(self):
         cards = self.write("proc/asound/cards", CARDS_PRESENT)
@@ -1222,19 +1257,6 @@ class AudioRowTotalityTests(_ProviderRowFixture):
         with self.deny_open(cards):
             audio = provider.probe(environ={}, paths=paths).audio
         self.assertUnavailable(audio, "file-unreadable")
-
-    def test_truncated_card_list_reports_the_byte_bound(self):
-        paths = self.paths(proc_asound_cards=self.write(
-            "proc/asound/huge", "x" * (provider.MAX_CARDS_BYTES + 1)))
-        self.assertUnavailable(
-            provider.probe(environ={}, paths=paths).audio, "file-too-large")
-
-    def test_a_directory_where_the_card_list_belongs_is_not_a_value(self):
-        directory = self.root / "cards-directory"
-        directory.mkdir()
-        paths = self.paths(proc_asound_cards=str(directory))
-        self.assertUnavailable(
-            provider.probe(environ={}, paths=paths).audio, "not-regular-file")
 
     def test_sink_value_with_trailing_newline_is_the_sink(self):
         sink = self.write("pulse/sink", SINK_NAME + "\n")
@@ -1254,11 +1276,21 @@ class AudioRowTotalityTests(_ProviderRowFixture):
 
 
 class PowerRowTotalityTests(_ProviderRowFixture):
-    def test_missing_capacity_is_present_without_a_percentage(self):
-        power = self.power_row(None, "Charging\n")
-        self.assertTrue(power.available)
-        self.assertIsNone(power.value.percent)
-        self.assertEqual(power.notes, ("file-absent",))
+    def test_unusable_capacity_keeps_its_named_note(self):
+        rows = (
+            ("test_missing_capacity_is_present_without_a_percentage",
+             None, "file-absent"),
+            ("test_truncated_capacity_reports_the_byte_bound",
+             "1" * (provider.MAX_CAPACITY_BYTES + 1), "file-too-large"),
+            ("test_unrecognised_capacity_is_malformed_not_absent",
+             "eighty\n", "malformed-content"),
+        )
+        for label, capacity, note in rows:
+            with self.subTest(case=label):
+                power = self.power_row(capacity, "Charging\n")
+                self.assertTrue(power.available)
+                self.assertIsNone(power.value.percent)
+                self.assertEqual(power.notes, (note,))
 
     def test_capacity_directory_is_present_without_a_percentage(self):
         self.battery(capacity=None, status="Charging\n")
@@ -1277,55 +1309,67 @@ class PowerRowTotalityTests(_ProviderRowFixture):
         self.assertIsNone(power.value.percent)
         self.assertEqual(power.notes, ("file-unreadable",))
 
-    def test_truncated_capacity_reports_the_byte_bound(self):
-        power = self.power_row("1" * (provider.MAX_CAPACITY_BYTES + 1),
-                               "Charging\n")
-        self.assertTrue(power.available)
-        self.assertIsNone(power.value.percent)
-        self.assertEqual(power.notes, ("file-too-large",))
+    def test_status_value_and_raw_detail_are_both_kept(self):
+        rows = (
+            ("test_status_value_with_trailing_newline_is_understood",
+             "Charging\n", "charging", "Charging"),
+            ("test_unrecognised_status_keeps_the_battery_and_the_raw_detail",
+             "Melting\n", "unknown", "Melting"),
+        )
+        for label, status, token, detail in rows:
+            with self.subTest(case=label):
+                power = self.power_row("60\n", status)
+                self.assertTrue(power.available)
+                self.assertEqual(power.value.status, token)
+                self.assertEqual(power.value.detail, detail)
 
-    def test_unrecognised_capacity_is_malformed_not_absent(self):
-        power = self.power_row("eighty\n", "Charging\n")
-        self.assertTrue(power.available)
-        self.assertIsNone(power.value.percent)
-        self.assertEqual(power.notes, ("malformed-content",))
-
-    def test_status_value_with_trailing_newline_is_understood(self):
-        power = self.power_row("60\n", "Charging\n")
-        self.assertEqual(power.value.status, "charging")
-        self.assertEqual(power.value.detail, "Charging")
-
-    def test_unrecognised_status_keeps_the_battery_and_the_raw_detail(self):
-        power = self.power_row("60\n", "Melting\n")
-        self.assertTrue(power.available)
-        self.assertEqual(power.value.status, "unknown")
-        self.assertEqual(power.value.detail, "Melting")
-
-    def test_unreadable_type_is_not_reported_as_no_battery(self):
-        self.battery()
-        kind = self.write("sys/power_supply/BAT0/type", "Battery\n")
-        paths = self.paths()
-        with self.deny_open(kind):
-            power = provider.probe(environ={}, paths=paths).power
-        self.assertUnavailable(power, "file-unreadable")
-
-    def test_type_directory_is_not_reported_as_no_battery(self):
-        self.battery()
-        kind = self.root / "sys" / "power_supply" / "BAT0" / "type"
-        kind.unlink()
-        kind.mkdir()
-        power = provider.probe(environ={}, paths=self.paths()).power
-        self.assertUnavailable(power, "not-regular-file")
+    def test_broken_type_is_not_called_no_battery(self):
+        rows = (
+            ("test_unreadable_type_is_not_reported_as_no_battery",
+             "unreadable", "file-unreadable"),
+            ("test_type_directory_is_not_reported_as_no_battery",
+             "directory", "not-regular-file"),
+        )
+        for label, kind, reason in rows:
+            with self.subTest(case=label):
+                self.battery()
+                path = self.root / "sys" / "power_supply" / "BAT0" / "type"
+                if kind == "unreadable":
+                    kind_path = self.write("sys/power_supply/BAT0/type",
+                                          "Battery\n")
+                    with self.deny_open(kind_path):
+                        power = provider.probe(environ={},
+                                               paths=self.paths()).power
+                else:
+                    path.unlink()
+                    path.mkdir()
+                    power = provider.probe(environ={},
+                                           paths=self.paths()).power
+                self.assertUnavailable(power, reason)
 
 
 class SessionRowTotalityTests(_ProviderRowFixture):
-    def test_x11_is_reported_as_x11_never_tty(self):
-        session = self.session_row(XDG_SESSION_TYPE="x11")
-        self.assertTrue(session.available)
-        self.assertEqual(session.value.session_type, "x11")
-        self.assertNotEqual(session.value.session_type, "tty")
-        self.assertEqual(session.value.seat, "")
-        self.assertIsNone(session.value.locked)
+    def test_each_declared_session_type_maps_to_its_own_token(self):
+        rows = (
+            ("test_x11_is_reported_as_x11_never_tty",
+             "x11", "x11", "", None),
+            ("test_wayland_is_reported_as_wayland",
+             "wayland", "wayland", _NOT_ASSERTED, _NOT_ASSERTED),
+            ("test_tty_is_reported_only_when_the_environment_says_tty",
+             "TTY", "tty", _NOT_ASSERTED, _NOT_ASSERTED),
+        )
+        for label, raw, expected, seat, locked in rows:
+            with self.subTest(case=label):
+                session = self.session_row(XDG_SESSION_TYPE=raw)
+                self.assertTrue(session.available)
+                self.assertEqual(session.value.session_type, expected)
+                if expected != "tty":
+                    # A desktop session is never mistaken for a text console.
+                    self.assertNotEqual(session.value.session_type, "tty")
+                if seat is not _NOT_ASSERTED:
+                    self.assertEqual(session.value.seat, seat)
+                if locked is not _NOT_ASSERTED:
+                    self.assertIsNone(session.value.locked)
 
     def test_type_seat_and_lock_are_three_separate_facts(self):
         session = self.session_of(
@@ -1336,32 +1380,37 @@ class SessionRowTotalityTests(_ProviderRowFixture):
         self.assertIs(session.value.locked, True)
         self.assertEqual(session.notes, ())
 
-    def test_wayland_is_reported_as_wayland(self):
-        session = self.session_row(XDG_SESSION_TYPE="wayland")
-        self.assertEqual(session.value.session_type, "wayland")
+    def test_unknown_or_absent_type_says_unspecified_with_a_note(self):
+        rows = (
+            ("test_missing_type_with_a_desktop_says_unspecified_not_tty",
+             {"XDG_CURRENT_DESKTOP": "GNOME"}, "session-unset", "GNOME"),
+            ("test_unrecognised_type_says_unspecified_with_a_note",
+             {"XDG_SESSION_TYPE": "plasma"}, "malformed-content",
+             _NOT_ASSERTED),
+        )
+        for label, environ, note, desktop in rows:
+            with self.subTest(case=label):
+                session = self.session_row(**environ)
+                self.assertTrue(session.available)
+                self.assertEqual(session.value.session_type, "unspecified")
+                self.assertNotEqual(session.value.session_type, "tty")
+                self.assertIn(note, session.notes)
+                if desktop is not _NOT_ASSERTED:
+                    self.assertEqual(session.value.desktop, desktop)
 
-    def test_tty_is_reported_only_when_the_environment_says_tty(self):
-        session = self.session_row(XDG_SESSION_TYPE="TTY")
-        self.assertEqual(session.value.session_type, "tty")
-
-    def test_missing_type_with_a_desktop_says_unspecified_not_tty(self):
-        session = self.session_row(XDG_CURRENT_DESKTOP="GNOME")
-        self.assertTrue(session.available)
-        self.assertEqual(session.value.session_type, "unspecified")
-        self.assertEqual(session.value.desktop, "GNOME")
-        self.assertNotEqual(session.value.session_type, "tty")
-        self.assertIn("session-unset", session.notes)
-
-    def test_unrecognised_type_says_unspecified_with_a_note(self):
-        session = self.session_row(XDG_SESSION_TYPE="plasma")
-        self.assertTrue(session.available)
-        self.assertEqual(session.value.session_type, "unspecified")
-        self.assertIn("malformed-content", session.notes)
-
-    def test_overlong_type_is_value_too_long_not_truncated(self):
-        session = self.session_row(XDG_SESSION_TYPE="x" * 65)
-        # A truncated value is never cut down and presented as a token.
-        self.assertUnavailable(session, "value-too-long")
+    def test_unusable_type_is_a_named_unavailable_row(self):
+        rows = (
+            ("test_overlong_type_is_value_too_long_not_truncated",
+             {"XDG_SESSION_TYPE": "x" * 65}, "value-too-long"),
+            ("test_no_session_inputs_at_all_is_a_named_unavailable_row",
+             {}, "session-unset"),
+            ("test_non_string_type_cannot_claim_a_session",
+             {"XDG_SESSION_TYPE": 7}, "malformed-content"),
+        )
+        for label, environ, reason in rows:
+            with self.subTest(case=label):
+                # A truncated value is never cut down and presented as a token.
+                self.assertUnavailable(self.session_row(**environ), reason)
 
     def test_seat_alone_still_produces_a_typed_row(self):
         session = self.session_row(XDG_SEAT="seat0")
@@ -1375,14 +1424,6 @@ class SessionRowTotalityTests(_ProviderRowFixture):
         self.assertEqual(session.value.session_type, "x11")
         self.assertEqual(session.value.seat, "")
         self.assertIn("malformed-content", session.notes)
-
-    def test_no_session_inputs_at_all_is_a_named_unavailable_row(self):
-        session = self.session_row()
-        self.assertUnavailable(session, "session-unset")
-
-    def test_non_string_type_cannot_claim_a_session(self):
-        session = self.session_row(XDG_SESSION_TYPE=7)
-        self.assertUnavailable(session, "malformed-content")
 
     def test_lock_file_trailing_newline_is_the_lock_fact(self):
         session = self.session_of({"XDG_SESSION_TYPE": "wayland"},

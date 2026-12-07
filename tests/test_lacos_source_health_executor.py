@@ -25,6 +25,11 @@ from canopy_features.backup_recovery.contract import canonical_bytes, digest_byt
 from canopy_features.software_sources import capability_manifest, source_probe
 from canopy_features.source_health import executor
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 
 ECOSYSTEMS = capability_manifest.ECOSYSTEM_IDS
 JOURNAL = "source_health.json"
@@ -277,6 +282,69 @@ class SourceHealthExecutorTests(unittest.TestCase):
     def _grant_map(self, result):
         return {name: tuple(grants) for name, grants in result.grants.items()}
 
+    def _fresh_root(self, tag, index=None, **options):
+        """A private root and an executor over a catalog built for it."""
+        name = "%s-%d" % (tag, index) if index is not None else tag
+        root = self.base / ("root-" + name)
+        root.mkdir()
+        catalog = self.base / ("catalog-" + name)
+        digest = build_catalog(catalog, **options)
+        return root, executor.SourceHealthExecutor(
+            root, catalog, expected_index_digest=digest)
+
+    def _second_executor(self, tag, **options):
+        """A second catalog on the same root, with its own executor."""
+        catalog = self.base / ("catalog-" + tag)
+        digest = build_catalog(catalog, **options)
+        return executor.SourceHealthExecutor(
+            self.root, catalog, expected_index_digest=digest)
+
+    def _blocked_evaluation(self, root, ex, reason):
+        """A prepared run whose evaluation must refuse, publishing nothing."""
+        first = ex.prepare()
+        self.assertTrue(first.ok, first.reasons)
+        result = ex.evaluate(first.token)
+        self.assertEqual("BLOCKED", result.status)
+        self.assertIn(reason, result.reasons)
+        self.assertFalse((root / POINTER).exists())
+
+    def _refused_recovery(self, reason="concurrent-source-health-owner",
+                          nonce="nonce-" + "ab" * 16):
+        """Recovery must refuse by name and leave every byte of the root alone."""
+        before = _tree_digest(self.root)
+        blocked = self._fresh().recover(nonce)
+        self.assertEqual("BLOCKED", blocked.status, blocked.reasons)
+        self.assertIn(reason, blocked.reasons)
+        self.assertEqual(before, _tree_digest(self.root))
+        return blocked
+
+    def _retire_and_reprepare(self, token):
+        """Roll the published run back, then open a fresh one; both must be ok."""
+        rolled = self._fresh().rollback(token)
+        self.assertTrue(rolled.ok, rolled.reasons)
+        follow_up = self._fresh().prepare()
+        self.assertTrue(follow_up.ok, follow_up.reasons)
+
+    def _interrupted(self, mode):
+        """Crash a real child at one pinned write; return journal and pointer."""
+        self._crash(mode)
+        interrupted = _read_doc(self.root / JOURNAL)
+        pointer = _pointer(self.root)
+        self.assertIsNotNone(pointer)
+        return interrupted, pointer
+
+    def _recovered(self, interrupted, pointer, retained_before):
+        """Recover the interrupted run; return the journal, snapshot and result."""
+        recovered = self._fresh().recover(interrupted["owner_nonce"])
+        self.assertTrue(recovered.ok, recovered.reasons)
+        final = _read_doc(self.root / JOURNAL)
+        self.assertGreaterEqual(final["generation"], pointer["generation"])
+        self.assertEqual(retained_before, _tree_digest(self.root / "health"))
+        self.assertFalse((self.root / LOCK).exists())
+        snapshot = self._fresh().inspect()
+        self.assertEqual("OK", snapshot.status, snapshot.reasons)
+        return recovered, final, snapshot
+
     # 1 (star) -- success
     def test_01_success_healthy_publication(self):
         first, result = self._published()
@@ -367,10 +435,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         def degrade(name, document):
             if name == "pacman":
                 document["facts"]["signature_verified"] = False
-        catalog2 = self.base / "catalog-degraded"
-        digest2 = build_catalog(catalog2, attestation_mutator=degrade)
-        ex2 = executor.SourceHealthExecutor(self.root, catalog2,
-                                            expected_index_digest=digest2)
+        ex2 = self._second_executor("degraded", attestation_mutator=degrade)
         # First transaction on this root publishes HEALTHY with the good catalog.
         first_good, healthy = self._published()
         healthy_pointer = _pointer(self.root)
@@ -446,10 +511,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
     def test_06_forged_guest_claim(self):
         def forge(name, document):
             document["guest_executed"] = True
-        catalog2 = self.base / "catalog-forged"
-        digest2 = build_catalog(catalog2, attestation_mutator=forge)
-        ex2 = executor.SourceHealthExecutor(self.root, catalog2,
-                                            expected_index_digest=digest2)
+        ex2 = self._second_executor("forged", attestation_mutator=forge)
         first = ex2.prepare()
         self.assertTrue(first.ok, first.reasons)
         result = ex2.evaluate(first.token)
@@ -467,10 +529,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         def mismatch(name, document):
             document["observer"] = "synthetic"
             document["evidence_class"] = "guest-readonly"
-        catalog3 = self.base / "catalog-mismatch"
-        digest3 = build_catalog(catalog3, attestation_mutator=mismatch)
-        ex3 = executor.SourceHealthExecutor(self.root, catalog3,
-                                            expected_index_digest=digest3)
+        ex3 = self._second_executor("mismatch", attestation_mutator=mismatch)
         first3 = ex3.prepare()
         self.assertTrue(first3.ok, first3.reasons)
         blocked = ex3.evaluate(first3.token)
@@ -499,18 +558,9 @@ class SourceHealthExecutorTests(unittest.TestCase):
         )
         for index, (mutator, reason) in enumerate(cases):
             with self.subTest(index=index):
-                root = self.base / ("root-manifest-%d" % index)
-                root.mkdir()
-                catalog = self.base / ("catalog-manifest-%d" % index)
-                digest = build_catalog(catalog, source_mutator=mutator)
-                ex = executor.SourceHealthExecutor(root, catalog,
-                                                   expected_index_digest=digest)
-                first = ex.prepare()
-                self.assertTrue(first.ok, first.reasons)
-                result = ex.evaluate(first.token)
-                self.assertEqual("BLOCKED", result.status)
-                self.assertIn(reason, result.reasons)
-                self.assertFalse((root / POINTER).exists())
+                root, ex = self._fresh_root(
+                    "manifest", index, source_mutator=mutator)
+                self._blocked_evaluation(root, ex, reason)
 
     # 8 -- unknown provenance and signature scheme
     def test_08_unknown_provenance_signature(self):
@@ -522,18 +572,9 @@ class SourceHealthExecutorTests(unittest.TestCase):
         )
         for index, (mutator, reason) in enumerate(cases):
             with self.subTest(reason=reason):
-                root = self.base / ("root-att-%d" % index)
-                root.mkdir()
-                catalog = self.base / ("catalog-att-%d" % index)
-                digest = build_catalog(catalog, attestation_mutator=mutator)
-                ex = executor.SourceHealthExecutor(root, catalog,
-                                                   expected_index_digest=digest)
-                first = ex.prepare()
-                self.assertTrue(first.ok, first.reasons)
-                result = ex.evaluate(first.token)
-                self.assertEqual("BLOCKED", result.status)
-                self.assertIn(reason, result.reasons)
-                self.assertFalse((root / POINTER).exists())
+                root, ex = self._fresh_root(
+                    "att", index, attestation_mutator=mutator)
+                self._blocked_evaluation(root, ex, reason)
 
     # 9 -- merged policy import identity
     def test_09_merged_policy_identity(self):
@@ -678,12 +719,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         )
         for index, (options, reason) in enumerate(cases):
             with self.subTest(index=index):
-                root = self.base / ("root-bound-%d" % index)
-                root.mkdir()
-                catalog = self.base / ("catalog-bound-%d" % index)
-                digest = build_catalog(catalog, **options)
-                ex = executor.SourceHealthExecutor(root, catalog,
-                                                   expected_index_digest=digest)
+                root, ex = self._fresh_root("bound", index, **options)
                 result = ex.prepare()
                 self.assertEqual("BLOCKED", result.status)
                 self.assertIn(reason, result.reasons)
@@ -757,11 +793,11 @@ class SourceHealthExecutorTests(unittest.TestCase):
         root_parent = str(Path(__file__).resolve().parents[1])
         environment["PYTHONPATH"] = root_parent + os.pathsep + environment.get(
             "PYTHONPATH", "")
-        completed = subprocess.run(
+        completed = run_required(
             [sys.executable, script, mode, str(self.root), str(self.catalog),
-             self.digest],
-            env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=120, check=False)
+            self.digest],
+            120, env=environment, text=False,
+            label="python source health crash child")
         self.assertEqual(
             CRASH_RC, completed.returncode,
             completed.stderr.decode("utf-8", "replace")[-2000:])
@@ -772,37 +808,22 @@ class SourceHealthExecutorTests(unittest.TestCase):
             self.root, self.catalog, expected_index_digest=self.digest)
 
     def test_19_evaluate_post_commit_crash_recovers(self):
-        self._crash("evaluate_final")
-        interrupted = _read_doc(self.root / JOURNAL)
-        pointer = _pointer(self.root)
-        self.assertIsNotNone(pointer)
+        interrupted, pointer = self._interrupted("evaluate_final")
         self.assertEqual("EVALUATING", interrupted["state"])
         self.assertGreater(pointer["generation"], interrupted["generation"])
         self.assertTrue((self.root / LOCK).exists())
         pointer_bytes = (self.root / POINTER).read_bytes()
         retained_before = _tree_digest(self.root / "health")
 
-        recovered = self._fresh().recover(interrupted["owner_nonce"])
-        self.assertTrue(recovered.ok, recovered.reasons)
+        recovered, final, snapshot = self._recovered(
+            interrupted, pointer, retained_before)
         self.assertIn(recovered.state, ("HEALTHY", "DEGRADED"))
-        final = _read_doc(self.root / JOURNAL)
-        self.assertGreaterEqual(final["generation"], pointer["generation"])
         self.assertEqual(pointer_bytes, (self.root / POINTER).read_bytes())
-        self.assertEqual(retained_before, _tree_digest(self.root / "health"))
-        self.assertFalse((self.root / LOCK).exists())
-        snapshot = self._fresh().inspect()
-        self.assertEqual("OK", snapshot.status, snapshot.reasons)
         self.assertEqual(final["state"], snapshot.state)
-        rolled = self._fresh().rollback(final["token"])
-        self.assertTrue(rolled.ok, rolled.reasons)
-        follow_up = self._fresh().prepare()
-        self.assertTrue(follow_up.ok, follow_up.reasons)
+        self._retire_and_reprepare(final["token"])
 
     def test_20_quarantine_post_commit_crash_recovers(self):
-        self._crash("quarantine_final")
-        interrupted = _read_doc(self.root / JOURNAL)
-        pointer = _pointer(self.root)
-        self.assertIsNotNone(pointer)
+        interrupted, pointer = self._interrupted("quarantine_final")
         self.assertEqual("QUARANTINING", interrupted["state"])
         self.assertGreater(pointer["generation"], interrupted["generation"])
         self.assertEqual(
@@ -811,20 +832,11 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self.assertTrue((self.root / LOCK).exists())
         retained_before = _tree_digest(self.root / "health")
 
-        recovered = self._fresh().recover(interrupted["owner_nonce"])
-        self.assertTrue(recovered.ok, recovered.reasons)
+        recovered, final, snapshot = self._recovered(
+            interrupted, pointer, retained_before)
         self.assertEqual("QUARANTINED", recovered.state)
-        final = _read_doc(self.root / JOURNAL)
-        self.assertGreaterEqual(final["generation"], pointer["generation"])
-        self.assertEqual(retained_before, _tree_digest(self.root / "health"))
-        self.assertFalse((self.root / LOCK).exists())
-        snapshot = self._fresh().inspect()
-        self.assertEqual("OK", snapshot.status, snapshot.reasons)
         self.assertEqual("QUARANTINED", snapshot.state)
-        rolled = self._fresh().rollback(final["token"])
-        self.assertTrue(rolled.ok, rolled.reasons)
-        follow_up = self._fresh().prepare()
-        self.assertTrue(follow_up.ok, follow_up.reasons)
+        self._retire_and_reprepare(final["token"])
 
     def test_21_lock_only_crash_is_rotatable_by_supervisor(self):
         self._crash("lock_only")
@@ -850,12 +862,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
 
     def test_25_live_owner_lock_is_never_rotated(self):
         (self.root / LOCK).write_bytes(str(os.getpid()).encode("ascii"))
-        nonce = "nonce-" + "cd" * 16
-        before = _tree_digest(self.root)
-        recovered = self._fresh().recover(nonce)
-        self.assertEqual("BLOCKED", recovered.status)
-        self.assertIn("concurrent-source-health-owner", recovered.reasons)
-        self.assertEqual(before, _tree_digest(self.root))
+        self._refused_recovery(nonce="nonce-" + "cd" * 16)
         prepared = self._fresh().prepare()
         self.assertEqual("BLOCKED", prepared.status)
         self.assertIn("concurrent-source-health-owner", prepared.reasons)
@@ -899,12 +906,8 @@ class SourceHealthExecutorTests(unittest.TestCase):
                                   side_effect=AssertionError("destructive probe")):
             live_bytes = str(live_pid).encode("ascii")
             (self.root / LOCK).write_bytes(live_bytes)
-            before = _tree_digest(self.root)
-            live = self._fresh().recover("nonce-" + "ef" * 16)
-            self.assertEqual("BLOCKED", live.status, live.reasons)
-            self.assertIn("concurrent-source-health-owner", live.reasons)
+            self._refused_recovery(nonce="nonce-" + "ef" * 16)
             self.assertEqual(live_bytes, (self.root / LOCK).read_bytes())
-            self.assertEqual(before, _tree_digest(self.root))
 
             (self.root / LOCK).write_bytes(str(dead_pid).encode("ascii"))
             stale = self._fresh().recover("nonce-" + "ab" * 16)
@@ -920,11 +923,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         for raw in (b"crashed", b"0", b"-1", b"9" * 32):
             (self.root / LOCK).write_bytes(raw)
             self.assertFalse(executor._lock_pid_is_dead(self.root))
-            before = _tree_digest(self.root)
-            blocked = self._fresh().recover("nonce-" + "12" * 16)
-            self.assertEqual("BLOCKED", blocked.status, blocked.reasons)
-            self.assertIn("concurrent-source-health-owner", blocked.reasons)
-            self.assertEqual(before, _tree_digest(self.root))
+            self._refused_recovery(nonce="nonce-" + "12" * 16)
             (self.root / LOCK).unlink()
 
     def test_29_failed_exit_code_query_is_live_and_never_rotates(self):
@@ -932,7 +931,6 @@ class SourceHealthExecutorTests(unittest.TestCase):
         kernel = _win_kernel_stub(exit_ok=False, exit_code=0)
         lock_bytes = b"424242"
         (self.root / LOCK).write_bytes(lock_bytes)
-        before = _tree_digest(self.root)
         host_os_name = os.name
         host_path_type = type(self.root)
         with mock.patch.object(executor, "_is_win32", return_value=True), \
@@ -947,11 +945,8 @@ class SourceHealthExecutorTests(unittest.TestCase):
                           "pathlib flavour must not be mutated")
             self.assertTrue(executor._pid_is_live(424242))
             self.assertFalse(executor._lock_pid_is_dead(self.root))
-            recovered = self._fresh().recover("nonce-" + "34" * 16)
-            self.assertEqual("BLOCKED", recovered.status, recovered.reasons)
-            self.assertIn("concurrent-source-health-owner", recovered.reasons)
+            self._refused_recovery(nonce="nonce-" + "34" * 16)
             self.assertEqual(lock_bytes, (self.root / LOCK).read_bytes())
-            self.assertEqual(before, _tree_digest(self.root))
             self.assertFalse(list(self.root.glob(LOCK + ".rotated-*")))
         self.assertGreaterEqual(kernel.OpenProcess.call_count, 1)
         kernel.OpenProcess.assert_any_call(
@@ -1015,10 +1010,7 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self.assertNotIn("previous_pointer_digest", pointer_before)
         retained_before = _tree_digest(self.root / "health")
 
-        catalog2 = self.base / "catalog-2"
-        digest2 = build_catalog(catalog2, observation_count=3)
-        ex2 = executor.SourceHealthExecutor(
-            self.root, catalog2, expected_index_digest=digest2)
+        ex2 = self._second_executor("2", observation_count=3)
         second = ex2.prepare()
         self.assertTrue(second.ok, second.reasons)
         second_publish = ex2.evaluate(second.token)
@@ -1048,11 +1040,8 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self.assertTrue(follow_up.ok, follow_up.reasons)
 
     def test_23_rollback_post_commit_crash_recovers_writable_root(self):
-        self._crash("rollback_final")
-        interrupted = _read_doc(self.root / JOURNAL)
-        pointer = _pointer(self.root)
+        interrupted, pointer = self._interrupted("rollback_final")
         self.assertEqual("ROLLING_BACK", interrupted["state"])
-        self.assertIsNotNone(pointer)
         self.assertGreater(pointer["generation"], interrupted["generation"])
         recovered = self._fresh().recover(interrupted["owner_nonce"])
         self.assertTrue(recovered.ok, recovered.reasons)

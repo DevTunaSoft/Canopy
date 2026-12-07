@@ -38,7 +38,8 @@ def write_fixture(root: Path, raw: bytes):
             path.write_bytes(raw)
         elif relative == MAIN_QML:
             path.write_text(
-                "Wallpaper { anchors.fill: parent }\n"
+                "Wallpaper { anchors.fill: parent; Component.onCompleted: "
+                "root.startupMark(\"wallpaper\") }\n"
                 f"{MASTER_NAME}\napprovedMasterWallpaperUrl\n"
                 "Qt.binding\ncanopyLandscapeWallpaperUrl.length > 0\n"
                 'child.objectName === "canopyWallpaperImage"\n',

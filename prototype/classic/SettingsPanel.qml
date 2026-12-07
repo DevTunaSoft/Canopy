@@ -20,6 +20,17 @@ FocusScope {
     property var controller: null
     property string settingsApp: "Settings"
     property string selectionMessage: ""
+    // The resolver's decision for the Open Settings action, if a caller has
+    // one: the shape settings_targets.resolve_settings_target() returns, i.e.
+    // { status: "module" | "control-centre" | "refused",
+    //   argv: ["systemsettings"] | ["systemsettings", "kcm_..."],
+    //   module: "kcm_...", title: "Network", reason: "module-targeted" }.
+    // Null means "no target": this panel's single button then means the
+    // control centre home, which is what its label has always said. A supplied
+    // but unreadable target is refused, never retargeted to the home.
+    property var settingsTarget: null
+    readonly property string settingsProgram: "systemsettings"
+    readonly property int settingsModuleMaxChars: 60
     // Bumped after every read or save attempt. Every row binds through
     // viewFor(), which reads this property, so a rejected write re-evaluates
     // the row against the durable value instead of leaving a stale check mark.
@@ -30,9 +41,13 @@ FocusScope {
     ]
     readonly property int rowCount: keys.length
 
+    // UNHANDLED-INTENT: preference_change — no consumer in this tree. The
+    // save itself is performed above by setValue(); which component owns
+    // propagating a QML-originated save to dependent policies is an open
+    // owner decision, recorded in
+    // docs/decisions/ADR-0007-unhandled-intents.md#preference_change.
+    // Do not add a handler here without that decision.
     signal preferenceChanged(string key, string value)
-    signal preferenceSaveFailed(string key, string value)
-    signal settingsLaunchFailed(string key)
 
     // ND-041 state binding only. The compiled shell registers the same
     // read-only preference bridge as `canopySettingsPreferences` and injects it
@@ -58,13 +73,99 @@ FocusScope {
         return null
     }
 
+    // The argv-shaped settings entry (`SettingsTargetLaunch` in main.cpp,
+    // published as `canopySettingsTargetLauncher`). Both slots are required:
+    // a build that publishes only one of them cannot route a page or the home
+    // without guessing, so it counts as no entry at all.
+    function settingsEntryAvailable() {
+        return typeof canopySettingsTargetLauncher !== "undefined"
+                && canopySettingsTargetLauncher !== null
+                && typeof canopySettingsTargetLauncher.launchProgram === "function"
+                && typeof canopySettingsTargetLauncher.launchControlCentre === "function"
+    }
+
+    // Four readings of settingsTarget, three of them visible states:
+    //   "page"    a resolver page target: <program> <module>, module well formed
+    //   "home"    the resolver's control centre target: <program> and no module
+    //   "absent"  no target supplied: the button means the control centre home
+    //   "invalid" a target was supplied and cannot be read: refuse, never
+    //             retarget to the home. A page request never degrades.
+    function settingsTargetState() {
+        var target = settingsTarget
+        if (target === null || target === undefined)
+            return "absent"
+        if (typeof target !== "object")
+            return "invalid"
+        var argv = target.argv
+        if (!argv || typeof argv.length !== "number")
+            return "invalid"
+        if (argv.length < 1 || argv.length > 2 || argv[0] !== settingsProgram)
+            return "invalid"
+        if (argv.length === 1)
+            return "home"
+        var module = argv[1]
+        if (typeof module !== "string"
+                || module.length < 5
+                || module.length > 4 + settingsModuleMaxChars)
+            return "invalid"
+        if (!/^kcm_[a-z0-9_]+$/.test(module))
+            return "invalid"
+        return "page"
+    }
+
+    // The page's name for the status line: the resolver's bounded title when it
+    // supplied one, otherwise the module id. Never a fabricated page name.
+    function settingsPageLabel() {
+        var target = settingsTarget
+        var module = settingsTargetState() === "page" ? target.argv[1] : ""
+        var title = (target && typeof target === "object"
+                && typeof target.title === "string") ? target.title : ""
+        if (title.length > 0 && title.length <= 64)
+            return title
+        return module
+    }
+
     function bridgeReady() {
-        return typeof canopySystemLaunchEnabled !== "undefined"
-                && canopySystemLaunchEnabled === true
-                && typeof canopySystemLauncher !== "undefined"
+        if (typeof canopySystemLaunchEnabled === "undefined"
+                || canopySystemLaunchEnabled !== true)
+            return false
+        if (settingsEntryAvailable())
+            return true
+        // A build without the argv entry can still offer the dock-label
+        // launcher. The button stays clickable so the refusal is shown and
+        // spoken instead of being a dead, disabled control.
+        return typeof canopySystemLauncher !== "undefined"
                 && canopySystemLauncher !== null
                 && typeof canopySystemLauncher.canLaunch === "function"
                 && canopySystemLauncher.canLaunch(settingsApp)
+    }
+
+    // Why the system Settings app cannot be opened, from the launcher's own
+    // answer. "host control bridge disabled" used to be printed whenever
+    // bridgeReady() was false - including when no Settings entry exists or the
+    // build has no entry support, where the bridge is not the cause at all.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "hidden":
+            return "the Settings program is hidden from this session"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
     }
 
     function titleFor(key) {
@@ -81,6 +182,78 @@ FocusScope {
         }
     }
 
+    // ---- The one power vocabulary both panels quote ----------------------
+    // Power is the only settings row whose state is an observation rather than
+    // a preference. Its words come from STATUS_LABELS in
+    // canopy_features/system/quick_controls_state.py, which QuickControlsOverlay
+    // mirrors in labelForStatus(); this panel maps the same five tokens through
+    // one function instead of inventing a battery word in the row code. A
+    // token the vocabulary does not name yields "" (no information), never a
+    // guessed label.
+    function powerStatusLabel(status) {
+        switch (status) {
+        case "charging": return "Charging"
+        case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
+        default: return ""
+        }
+    }
+
+    // The same read-only host-status probe Quick Controls reads. It is the
+    // compiled mirror of canopy_features/quick_controls/host_status_provider.py,
+    // registered on the engine root context before this panel is created (see
+    // main.cpp), so no second probe, timer or injected property is needed.
+    // Absent is absent: the row keeps its honest "no information" line.
+    function hostStatusAdapter() {
+        if (typeof canopyHostStatus === "undefined" || canopyHostStatus === null)
+            return null
+        return typeof canopyHostStatus.view === "function"
+                ? canopyHostStatus : null
+    }
+
+    // One bounded power sentence, or "" when the host reported nothing (or
+    // when the key is not the Power row). The token and the label it published
+    // must agree with the shared vocabulary, so a hostile probe cannot rename
+    // a state. The percentage is quoted only when it is an exact integer in
+    // 0..100; no zero is ever synthesised.
+    function hostStateSentence(key) {
+        if (key !== "power")
+            return ""
+        var adapter = hostStatusAdapter()
+        if (adapter === null)
+            return ""
+        var view = null
+        try {
+            view = adapter.view("power")
+        } catch (error) {
+            return ""
+        }
+        if (!view || typeof view !== "object" || view.domain !== "power")
+            return ""
+        var label = powerStatusLabel(view.status)
+        if (label === "" || view.status_label !== label)
+            return ""
+        var value = view.detail_value
+        if (view.detail_kind === "battery" && typeof value === "number"
+                && value >= 0 && value <= 100 && Math.floor(value) === value)
+            return label + " · " + value + "%"
+        return label
+    }
+
+    // The badge names what the row is, not what the panel failed to do. A row
+    // carrying a real host observation is read-only; every other word comes
+    // from rowBadgeText(), the one vocabulary the row's announcement also
+    // quotes, so the badge beside the row and the word a screen reader hears
+    // can never disagree. readonlyMarker is that vocabulary's spelling of the
+    // read-only word.
+    readonly property string readonlyMarker: "Read-only"
+    function rowBadgeFor(key) {
+        if (viewFor(key).readOnly === true)
+            return readonlyMarker
+        return rowBadgeText(key)
+    }
+
     function allowedValues(key) {
         if (key === "reduced_motion")
             return ["unset", "full", "reduce"]
@@ -89,10 +262,30 @@ FocusScope {
         return []
     }
 
+    // The choices a row may actually draw. The vocabulary above is the
+    // contract's value domain; whether a button can be set is the adapter's
+    // answer, and a row must not draw a control it can never enable. When no
+    // value is settable the row is a disclosed placeholder and renders its
+    // badge instead (the delegate already hides the badge only when it draws
+    // choices, so this is the one predicate that decides the row's shape).
+    function settableValues(key) {
+        var allowed = allowedValues(key)
+        var settable = []
+        for (var i = 0; i < allowed.length; ++i) {
+            if (canSet(key, allowed[i]))
+                settable.push(allowed[i])
+        }
+        return settable
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
-    // absence instead of inventing state or writing any durable value.
-    function fallbackView(key) {
-        var closed = "Unavailable — no persisted preference store"
+    // absence instead of inventing state or writing any durable value. The
+    // caller passes the condition it actually observed: "no store" and "a
+    // store answered with a row this panel cannot read" are different facts
+    // and used to share one sentence.
+    function fallbackView(key, reason) {
+        var closed = typeof reason === "string" && reason.length > 0
+                ? reason : "Unavailable — no persisted preference store"
         return {
             key: key,
             title: titleFor(key),
@@ -109,6 +302,23 @@ FocusScope {
         // durable value rather than the last click.
         if (storeRevision < 0)
             return fallbackView(key)
+        // Power is an observation, not a preference: the host-status probe has
+        // the battery fact, and the vocabulary names it. A row that shows a
+        // real state carries readOnly, so its badge says "Read-only" instead
+        // of "Unavailable" — the row has no control to be unavailable for.
+        if (key === "power") {
+            var power = hostStateSentence("power")
+            if (power !== "")
+                return {
+                    key: "power",
+                    title: titleFor("power"),
+                    value: "",
+                    available: false,
+                    readOnly: true,
+                    disclosure: power,
+                    source: "host-status"
+                }
+        }
         var adapter = preferencesController()
         if (adapter) {
             let supplied = null
@@ -130,15 +340,26 @@ FocusScope {
                     && supplied.source.length <= 64
                     && /^[\x20-\x7e]*$/.test(supplied.source)) {
                 const allowed = allowedValues(key)
-                // Unavailable rows must carry no value at all; a stored value
-                // is accepted only for the one contract-backed key.
-                const valueFits = allowed.length === 0
-                        ? supplied.value === ""
-                        : (supplied.available
-                           && allowed.indexOf(supplied.value) >= 0)
+                // An unavailable row must carry no value at all; a stored
+                // value is accepted only for a key the adapter reports
+                // available and whose vocabulary owns the value. Absence is
+                // the same shape for every key: a row with a value vocabulary
+                // that the adapter reports unavailable is still absent, so its
+                // own bounded sentence is accepted instead of being replaced
+                // by the no-store fallback below (which would claim a store
+                // the panel is in fact reading).
+                const valueFits = supplied.available
+                        ? (allowed.length === 0
+                           || allowed.indexOf(supplied.value) >= 0)
+                        : supplied.value === ""
                 if (valueFits)
                     return supplied
             }
+            // The store exists and answered, but not with a row this panel can
+            // read. Saying "no persisted preference store" here would name a
+            // condition that is false.
+            return fallbackView(key,
+                "Unavailable — the preferences store returned an unreadable row")
         }
         return fallbackView(key)
     }
@@ -208,38 +429,78 @@ FocusScope {
         }
         selectionMessage = titleFor(key) + " — "
                 + failureReason(preferencesController())
-        preferenceSaveFailed(key, value)
         return false
     }
 
+    // Open Settings. One action, one executor, exactly one call:
+    //   * a resolver page target -> launchProgram(program, [module])
+    //   * the control centre home (or no target) -> launchControlCentre()
+    //   * no host entry at all -> a visible refusal, and nothing is started
+    // A page that the entry refuses is reported as a failed page. It is never
+    // retried on the home slot: that would open a different page than the one
+    // the row resolved, which is the defect this routing exists to remove.
     function openSystemSettings() {
-        if (!bridgeReady()) {
-            selectionMessage = "System Settings — "
-                    + "Unavailable — host control bridge disabled"
-            settingsLaunchFailed("system_settings")
+        // #1110's route wins this hunk. The entry guard is the precondition
+        // for dereferencing the published target below, and its sentence names
+        // exactly the fact it checked: settingsEntryAvailable() is false only
+        // when this build published no argv settings entry, so the string
+        // cannot appear while its stated cause is false. The branch's guard
+        // cannot sit here: it fell through to the dock-label launch path
+        // ADR-0007 removed and emitted a signal the merged panel no longer
+        // declares. This branch's derived refusal line still answers the one
+        // surface left in this panel -- the Settings button's spoken
+        // description -- and QuickControlsOverlay's disclosure reads its own.
+        if (!settingsEntryAvailable()) {
+            selectionMessage = "System Settings — Unavailable — this build has "
+                    + "no settings-page launch entry"
             return
         }
-        // Existing opt-in host bridge only: no process API or shell command.
-        if (canopySystemLauncher.launch(settingsApp))
-            selectionMessage = "Opened system Settings through the host bridge"
-        else {
-            selectionMessage = "Settings bridge could not open system Settings"
-            settingsLaunchFailed("system_settings")
+        var state = settingsTargetState()
+        if (state === "invalid") {
+            selectionMessage = "System Settings — Unavailable — the resolved "
+                    + "settings target could not be read; nothing was opened"
+            return
         }
+        if (state === "page") {
+            var module = settingsTarget.argv[1]
+            var page = settingsPageLabel()
+            if (canopySettingsTargetLauncher.launchProgram(settingsProgram,
+                                                           [module])) {
+                selectionMessage = "Opened the " + page
+                        + " settings page through the host bridge"
+                return
+            }
+            selectionMessage = "System Settings — could not open the " + page
+                    + " page; nothing was opened"
+            return
+        }
+        if (canopySettingsTargetLauncher.launchControlCentre()) {
+            selectionMessage = "Opened system Settings through the host bridge"
+            return
+        }
+        selectionMessage = "Settings bridge could not open system Settings"
     }
 
     function openPanel() {
+        if (opened)
+            return
         selectionMessage = ""
         refreshStore()
-        settingsPanel.forceActiveFocus()
         settingsPanel.claimOverlayFocus()
     }
     function closePanel() {
         return settingsPanel.closeTopmostOverlay()
     }
-    function dismissPanel() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissPanel(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
         selectionMessage = ""
+        overlayStackEvent("close", overlayId, reason)
         settingsPanel.releaseOverlayFocus()
     }
     function togglePanel() {
@@ -247,14 +508,20 @@ FocusScope {
         else openPanel()
     }
 
-    // ---- Explicit overlay focus stack ------------------------------------
+    // ---- One overlay order, one focus owner ------------------------------
     // Escape precedence, topmost first: menu, launcher, quick controls,
-    // settings, notifications. One owner is held by one shared stack
-    // object, so focus is decided by this state, never by z-order.
+    // settings, notifications. The order is declared exactly once, in
+    // main.cpp (classicOverlayOrder()); this file derives its rank from the
+    // number the host injects as overlayPriority and never declares a z value
+    // or a second rank of its own. 1000 is the fail-closed sentinel: an
+    // overlay the host did not register in the order can never be topmost.
     readonly property string overlayId: "settings"
-    readonly property int escapePrecedence: 4
     property Item previousFocusItem: null
-    property bool siblingWatchConnected: false
+    property int overlayPriority: 1000
+    readonly property int escapePrecedence: overlayPriority
+
+    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
+    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -264,7 +531,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -331,23 +597,57 @@ FocusScope {
         return closed
     }
 
-    function closeUnownedOverlays() {
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick !== settingsPanel && quick.opened === true
-                && typeof quick.closeControls === "function")
-            quick.closeControls()
-        closeShellMenus()
+    function overlayItem(id) {
+        if (id === "launcher")
+            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
+        if (id === "quick_controls")
+            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (id === "settings")
+            return findOverlayItem(overlayHost(), "canopySettingsPanel")
+        if (id === "notifications")
+            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
+        return null
     }
 
-    function watchSiblingOverlays() {
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (!quick || siblingWatchConnected)
-            return
-        siblingWatchConnected = true
-        quick.openedChanged.connect(function() {
-            if (quick.opened && settingsPanel.opened)
-                settingsPanel.dismissPanel()
-        })
+    // True when item lives inside the dock, so the handoff can focus the tile
+    // the user came from instead of an arbitrary one.
+    function dockContains(item) {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        while (item && dock) {
+            if (item === dock)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+
+    // The dock tile that receives focus after an overlay closes. A tile is a
+    // Button, so the handoff is visible as its focus ring, not only as a log
+    // line. Returns null when the dock is absent (fail closed to the window).
+    function dockTile() {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        if (!dock)
+            return null
+        function firstTile(item) {
+            if (!item)
+                return null
+            if (item.objectName === "canopyDockTile")
+                return item
+            var children = item.children || []
+            for (var i = 0; i < children.length; ++i) {
+                var found = firstTile(children[i])
+                if (found)
+                    return found
+            }
+            return null
+        }
+        return firstTile(dock)
+    }
+
+    function closeUnownedOverlays() {
+        // Registered panels close through the shared handlers; only the shell
+        // menu popup does not register itself.
+        closeShellMenus()
     }
 
     function collectFocusTargets(item, out) {
@@ -366,15 +666,28 @@ FocusScope {
         return collectFocusTargets(settingsPanel, [])
     }
 
+    // Focus enters only through the first tab stop of an already-open panel.
+    // `opened` is true before this runs and the root is `focus: opened`, so a
+    // hidden panel can neither hold nor take focus: no closed surface grabs
+    // it, and there is no Component.onCompleted or timer that could.
     function focusFirst() {
+        if (!settingsPanel.opened)
+            return false
         var targets = focusTargets()
         if (targets.length > 0)
             targets[0].forceActiveFocus()
         else
             settingsPanel.forceActiveFocus()
+        return true
     }
 
+    // Tab walks this panel's own stops in reading order — each domain row, its
+    // disclosure, then that row's control — and wraps, like the other Classic
+    // overlays. Wrapping is not a trap: Escape is handled by this same focus
+    // scope, so the panel is always dismissable without a pointer.
     function focusCycle(step) {
+        if (!settingsPanel.opened)
+            return false
         var targets = focusTargets()
         if (targets.length === 0)
             return false
@@ -395,6 +708,38 @@ FocusScope {
         return focusCycle(-1)
     }
 
+    // ---- One announcement per row ----------------------------------------
+    // A row is one announced node, not three: the domain, the badge and the
+    // status sentence are composed here so a screen reader hears
+    // "Network, Read-only, Connected · eth0" from the row itself instead of
+    // having to visit the title, the badge and the disclosure separately.
+    // The badge and the sentence are read from the row's own bounded view, so
+    // this adds no second state source and no second preference store.
+    function rowBadgeText(key) {
+        var view = viewFor(key)
+        // A read-only host-status row says so; a row the adapter may write is
+        // reported as editable; everything else is the existing unavailable
+        // state, unchanged. No new vocabulary beyond these three words.
+        if (view.readOnly === true)
+            return "Read-only"
+        if (view.available === true)
+            return "Editable"
+        return "Unavailable"
+    }
+
+    function rowSentence(key) {
+        var view = viewFor(key)
+        return typeof view.disclosure === "string" ? view.disclosure : ""
+    }
+
+    function rowAccessibleName(key) {
+        var parts = [titleFor(key), rowBadgeText(key)]
+        var sentence = rowSentence(key)
+        if (sentence.length > 0)
+            parts.push(sentence)
+        return parts.join(", ")
+    }
+
     function claimOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -410,15 +755,58 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 settingsPanel.dismissPanel()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
+        // Capture the opener before this panel takes focus: after
+        // forceActiveFocus() the "previous" item would be this FocusScope.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
-        watchSiblingOverlays()
+        overlayStackEvent("open", overlayId, "")
+    }
+
+    // A handback target must be a live, enabled, visible item outside this
+    // panel. The opener may be a dock tile or the affordance that opened the
+    // panel; either way it is a real focusable element the user can see, never
+    // the window root and never the panel that is closing.
+    //
+    // Same shape as QuickControlsOverlay.qml, deliberately: the two overlays
+    // are separate QML focus scopes, so neither can call the other's JS
+    // helpers without a shared singleton this panel does not own. The logic is
+    // kept identical line for line so it can be lifted into one helper later
+    // without changing behaviour.
+    function validHandbackTarget(item) {
+        if (!item || item === settingsPanel || item.visible !== true
+                || item.enabled !== true)
+            return false
+        // The window's content item is the root, not an element a keyboard
+        // user can act from: handing focus to it looks like losing focus.
+        if (Window.window && item === Window.window.contentItem)
+            return false
+        var node = item
+        while (node) {
+            if (node === settingsPanel)
+                return false
+            node = node.parent
+        }
+        return true
+    }
+
+    // Last resort: the first shell tab stop outside this panel (a menu bar
+    // button, a dock tile, a window control). Returns null when the shell
+    // exposes none, and the caller then moves no focus at all.
+    function shellFocusFallback() {
+        var host = overlayHost()
+        if (!host)
+            return null
+        var targets = collectFocusTargets(host, [])
+        for (var i = 0; i < targets.length; ++i) {
+            if (validHandbackTarget(targets[i]))
+                return targets[i]
+        }
+        return null
     }
 
     function releaseOverlayFocus() {
@@ -426,60 +814,108 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 99
+        }
+        // Documented handback order, one observable event per step: the
+        // overlay beneath, then the element that opened this panel — the dock
+        // tile or the affordance, reported as "dock" or "opener" — then the
+        // dock's first tile, then the first shell tab stop. Focus is never
+        // handed to the window root and never left on this hidden overlay.
+        var beneath = topmostOverlay()
+        if (beneath !== "") {
+            var item = overlayItem(beneath)
+            if (item) {
+                item.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, beneath)
+                return
             }
         }
-        if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true)
+        // The opener the user came from: the dock tile when the dock opened
+        // the panel, otherwise the affordance that did.
+        if (validHandbackTarget(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId,
+                              dockContains(previousFocusItem) ? "dock"
+                                                             : "opener")
+            previousFocusItem = null
+            return
+        }
         previousFocusItem = null
+        var dock = dockTile()
+        if (dock) {
+            dock.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+            return
+        }
+        var shell = shellFocusFallback()
+        if (shell) {
+            shell.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "shell")
+            return
+        }
+        // Nothing outside this panel can take focus. Moving it to the window
+        // root would strand a keyboard user, so leave the last decision to the
+        // shell and report it honestly.
+        overlayStackEvent("focus", overlayId, "none")
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick.opened === true && 3 < bestPriority) {
-            best = "quick_controls"
-            bestPriority = 3
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
-        if (closeShellMenus())
-            return true
-        var top = topmostOverlay()
-        if (top === overlayId) {
-            settingsPanel.dismissPanel()
+        // A shell menu is the topmost popup: it consumes Escape first.
+        if (closeShellMenus()) {
+            overlayStackEvent("close", "menu", "")
             return true
         }
-        if (top === "quick_controls") {
-            var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-            if (quick && typeof quick.closeControls === "function") {
-                quick.closeControls()
+        var top = topmostOverlay()
+        if (top === "") {
+            // Nothing open: the first Escape returns focus to the dock, the
+            // next one clears it. Escape never closes the window.
+            var dock = dockTile()
+            if (dock && Window.window
+                    && Window.window.activeFocusItem !== dock) {
+                dock.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, "dock")
                 return true
             }
+            if (dock && Window.window) {
+                var shell = shellFocusFallback()
+                if (shell) {
+                    shell.forceActiveFocus()
+                    overlayStackEvent("focus", overlayId, "shell")
+                } else {
+                    overlayStackEvent("focus", overlayId, "none")
+                }
+                return true
+            }
+            return false
+        }
+        if (top === overlayId) {
+            settingsPanel.dismissPanel("topmost")
+            return true
         }
         var stack = overlayStack()
         if (stack && typeof stack.handlers[top] === "function") {
             stack.handlers[top]()
             return true
         }
+        // Last resort when the shared handler is missing: close this overlay
+        // rather than strand the focus stack.
         if (settingsPanel.opened) {
-            settingsPanel.dismissPanel()
+            settingsPanel.dismissPanel("topmost")
             return true
         }
         return false
@@ -574,8 +1010,13 @@ FocusScope {
                         color: "#ffffff"
                         border.width: 1
                         border.color: "#d5e1ec"
-                        Accessible.name: settingsPanel.titleFor(modelData)
-                                + " setting"
+                        // Keyboard: the row itself is a tab stop, first in the
+                        // reading order of its own contents, so Tab lands on the
+                        // row before its disclosure and its control.
+                        activeFocusOnTab: true
+                        // One announced node per row: the domain, the badge and
+                        // the status sentence, composed by the panel.
+                        Accessible.name: settingsPanel.rowAccessibleName(modelData)
 
                         RowLayout {
                             anchors.fill: parent
@@ -605,13 +1046,28 @@ FocusScope {
                                     color: "#69798b"
                                     font.pixelSize: 10
                                     elide: Text.ElideRight
+                                    // The disclosure is the row's second tab
+                                    // stop: the keyboard reaches the status
+                                    // sentence before the row's control, and
+                                    // its ring is bound to activeFocus.
+                                    activeFocusOnTab: true
+                                    Rectangle {
+                                        objectName: "canopySettingsDisclosureFocusRing"
+                                        anchors.fill: parent
+                                        anchors.margins: -3
+                                        radius: 4
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: focusTheme.accent
+                                        visible: disclosureLabel.activeFocus
+                                    }
                                     Accessible.name: text
                                 }
                             }
 
                             Repeater {
                                 id: optionButtons
-                                model: settingsPanel.allowedValues(modelData)
+                                model: settingsPanel.settableValues(modelData)
                                 delegate: Button {
                                     id: optionButton
                                     required property string modelData
@@ -632,7 +1088,15 @@ FocusScope {
                                                    settingRow.modelData).value === modelData
                                     hoverEnabled: true
                                     activeFocusOnTab: true
-                                    Accessible.name: text + " reduced motion"
+                                    // The choice names itself and the row it
+                                    // belongs to. Deriving the row's title
+                                    // here keeps the announcement true for any
+                                    // row that gains a vocabulary; a fixed
+                                    // setting name would describe reduced
+                                    // motion on the Appearance row too.
+                                    Accessible.name: text + " "
+                                            + settingsPanel.titleFor(
+                                                  settingRow.modelData)
                                     Accessible.description: disclosureLabel.text
                                     onClicked: settingsPanel.setValue(
                                                    settingRow.modelData, modelData)
@@ -671,10 +1135,12 @@ FocusScope {
                                 objectName: "canopySettingsUnavailableButton"
                                 visible: optionButtons.count === 0
                                 Layout.preferredHeight: 24
-                                text: "Unavailable"
+                                text: settingsPanel.rowBadgeFor(modelData)
                                 enabled: false
                                 Accessible.name: settingsPanel.titleFor(modelData)
-                                        + " unavailable"
+                                        + " "
+                                        + settingsPanel.rowBadgeFor(
+                                              modelData).toLowerCase()
                                 Accessible.description: disclosureLabel.text
                                 background: Rectangle {
                                     radius: 8
@@ -690,6 +1156,23 @@ FocusScope {
                                     horizontalAlignment: Text.AlignHCenter
                                 }
                             }
+                        }
+
+                        // Visible focus ring, bound to activeFocus. It is the
+                        // last child so it paints over the row's content, and
+                        // it is an outline (margins -2, transparent fill) so
+                        // the row's geometry, spacing and fill stay as they
+                        // are. It declares no accessible name or role: the row
+                        // itself is the one announced node.
+                        Rectangle {
+                            objectName: "canopySettingsRowFocusRing"
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: settingRow.radius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: focusTheme.accent
+                            visible: settingRow.activeFocus
                         }
                     }
                 }
@@ -741,7 +1224,7 @@ FocusScope {
             Accessible.name: text
             Accessible.description: enabled
                     ? "Opens the system Settings app through the host bridge"
-                    : "Unavailable — host control bridge disabled"
+                    : "Unavailable — " + settingsPanel.settingsUnavailableLine()
             onClicked: settingsPanel.openSystemSettings()
             Keys.onTabPressed: function(event) {
                 settingsPanel.focusCycleNext()

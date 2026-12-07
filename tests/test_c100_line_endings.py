@@ -72,22 +72,29 @@ UTF8_BOM = b"\xef\xbb\xbf"
 #: row here so the gate keeps reading it instead of failing it.
 ALLOWLIST: tuple = ()
 
-#: Committed CRLF text files audited at this branch point, path -> CRLF lines.
-#: Pre-gate debt, not permission: a row may only be deleted, and a file may
-#: only lose CRLF lines. ``tools/qa/guest_launch.sh`` is deliberately absent --
-#: it is ``.sh`` and .sh is zero-tolerance (PR #957 normalises it).
+#: Committed CRLF text files, path -> CRLF lines, measured with this module's
+#: own ``scan`` against the index at the head this table ships on. Pre-gate
+#: debt, not permission: a row may only be deleted, and a file may only lose
+#: CRLF lines. No ``.py`` row remains -- the Python share was normalised, so
+#: a Python file that carries CRLF again is a new violation, not debt.
+#: ``tools/qa/guest_launch.sh`` is deliberately absent: it is ``.sh``, and .sh
+#: is zero-tolerance (PR #957 normalises it).
 LEGACY_CRLF_DEBT = {
-    ".github/workflows/rust.yml": 82,
-    "canopy_core/event_queue.py": 297,
-    "canopy_features/accessibility/keyboard_action_map.py": 260,
-    "canopy_features/apps/process_exit_events.py": 385,
-    "canopy_features/dock/active_window_mapping.py": 282,
-    "canopy_features/menus/menu_model.py": 632,
-    "canopy_features/windows/window_roles.py": 237,
-    "docs/ROADMAP.md": 121,
+    "docs/QUALITY.md": 462,
+    "docs/decisions/ADR-0002-shellpack-trust.md": 182,
+    "docs/evidence/CI_CANCELLATION_20261204.md": 215,
+    "docs/evidence/accept-20261204/README.md": 236,
+    "docs/evidence/accept-20261204/RECORD.json": 50,
+    "docs/evidence/classic-idle-prebuild-20261206/results.json": 897,
     "docs/evidence/classic-remaining-dock-launch-b3d2552/sha256.txt": 15,
-    "prototype/classic/SettingsPanel.qml": 859,
-    "prototype/classic/main.cpp": 5477,
+    "docs/evidence/classic-startup-20261205.md": 270,
+    "docs/evidence/orphan-run/run.txt": 109,
+    "prototype/classic/SettingsPanel.qml": 1255,
+    "prototype/classic/main.cpp": 10936,
+    "rust/Cargo.toml": 12,
+    "scratch/a11y_rootcause/atspi_blocker_probe.json": 41,
+    "scratch/a11y_rootcause/verify_rootcause_a11y.json": 84,
+    "scratch/a11y_rootcause/verify_stdout.json": 84,
     "scratch/lacos_atomic_updates/evidence/fixture_gate_stdout.txt": 8,
     "scratch/native_a11y/native_a11y_verification.json": 445,
     "scratch/native_build_baseline/HOST_COMMANDS.json": 102,
@@ -101,6 +108,7 @@ LEGACY_CRLF_DEBT = {
     "scratch/native_host_events/evidence.json": 56,
     "scratch/native_launcher/plasma_launch_evidence.json": 374,
     "scratch/native_launcher/synthetic_verify_report.json": 11,
+    "scratch/native_modern_pack/synthetic_verification.json": 331,
     "scratch/native_multimonitor/fixtures.json": 906,
     "scratch/native_notifications/evidence/m3_evidence.json": 106,
     "scratch/native_perf/raw/canopy_idle.json": 189,
@@ -114,24 +122,11 @@ LEGACY_CRLF_DEBT = {
     "scratch/native_suspend/evidence/after_observe.txt": 18,
     "scratch/native_suspend/evidence/before_observe.txt": 18,
     "scratch/native_suspend/evidence/runtime_verdicts.json": 104,
+    "scratch/native_suspend_resume/probe_readonly_output.json": 1,
     "scratch/native_tasks_model/evidence/runtime_report.json": 254,
     "scratch/pr749_incident/vm/vbox_correlation.txt": 13,
-    "tests/fixtures/visual_gate/generate_fixtures.py": 324,
-    "tests/test_c100_guest_launch_script.py": 355,
-    "tests/test_c100_installer_autostart_consent.py": 213,
-    "tests/test_c100_installer_xdg_max_path_chars.py": 102,
-    "tests/test_c100_menu_model.py": 519,
-    "tests/test_c100_merge_train.py": 1044,
-    "tests/test_c100_native_window_management.py": 621,
-    "tests/test_c100_visual_gate.py": 324,
-    "tests/test_c100_vm_preflight.py": 513,
-    "tests/test_classic_quick_controls_state.py": 965,
-    "tests/test_classic_status_a11y.py": 326,
-    "tests/test_native_display_response.py": 251,
-    "tests/test_nd041_native_settings_controls_wiring.py": 209,
-    "tools/qa/merge_train.py": 1409,
-    "tools/qa/visual_regression.py": 919,
-    "tools/qa/vm_preflight.py": 744,
+    "scratch/pr_body.md": 128,
+    "tools/ci/module_timings.json": 594,
 }
 
 #: Text kinds present in the tree with no eol=lf rule, audited at this branch

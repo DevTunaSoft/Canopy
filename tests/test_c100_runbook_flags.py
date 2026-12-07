@@ -580,18 +580,24 @@ echo hello
 """
 
 
-class ForwardContractTests(unittest.TestCase):
-    """The runbook must not name a flag the tool it names does not accept."""
+class AuditCase(unittest.TestCase):
+    """A fixture tree of tools, audited one runbook at a time."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
 
-    def _audit(self, runbook: str, tools: dict[str, str], specs: tuple[ToolSpec, ...] | None = None):
+    def _audit(self, runbook: str, tools: dict[str, str],
+               specs: tuple[ToolSpec, ...] | None = None, allowlist=ALLOWLIST):
+        """Audit ``runbook`` against ``tools`` in a fresh fixture tree."""
         _write_tree(self.root, runbook, tools)
         specs = specs or tuple(ToolSpec(path, None) for path in sorted(tools))
-        return audit(root=self.root, tools=specs)
+        return audit(root=self.root, tools=specs, allowlist=allowlist)
+
+
+class ForwardContractTests(AuditCase):
+    """The runbook must not name a flag the tool it names does not accept."""
 
     def test_documented_flag_absent_from_tool_fails_with_line_and_file(self):
         runbook = (
@@ -782,22 +788,8 @@ class ForwardContractTests(unittest.TestCase):
         self.assertIn("no parser for a .md file", result.skips[0].reason)
 
 
-class InverseContractTests(unittest.TestCase):
+class InverseContractTests(AuditCase):
     """A documented tool's own flags must be in the runbook or allowlisted."""
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-
-    def _audit(self, runbook: str, tools: dict[str, str], allowlist=None):
-        _write_tree(self.root, runbook, tools)
-        specs = tuple(ToolSpec(path, None) for path in sorted(tools))
-        return audit(
-            root=self.root,
-            tools=specs,
-            allowlist=ALLOWLIST if allowlist is None else allowlist,
-        )
 
     def test_tool_flag_absent_from_runbook_fails(self):
         runbook = (

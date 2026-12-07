@@ -5,11 +5,22 @@ They guard the build target, self-test contract and frozen visual constants.
 """
 import hashlib
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 
 from tools import check_screenshot
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.91 s, the median child
+# 0.32 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
@@ -90,8 +101,10 @@ class ClassicQtSourceTests(unittest.TestCase):
 
         def committed_blob_sha1(relative):
             # Read committed bytes, not CRLF-converted working-tree bytes.
-            content = subprocess.check_output(
-                ["git", "-C", str(ROOT), "show", "HEAD:" + relative])
+            content = run_required(
+                ["git", "-C", str(ROOT), "show", "HEAD:" + relative],
+                CHILD_TIMEOUT_SECONDS, label="git show " + relative,
+                text=False).stdout
             return hashlib.sha1(
                 b"blob " + str(len(content)).encode() + b"\0" + content
             ).hexdigest()

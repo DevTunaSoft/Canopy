@@ -78,6 +78,30 @@ class FossEvidenceTests(unittest.TestCase):
             issues = fos.validate(root)
         self.assertTrue(any("pinned to the reviewed base commit" in i for i in issues), issues)
 
+    def test_stale_base_against_the_tree_fails_and_an_accepted_base_passes(self):
+        # The committed SBOM names a commit 1,871 behind this tree.  Comparing
+        # it with the tree (not with a constant in the tool) is what makes the
+        # step able to fail; a dated acceptance is the only way it stays green.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for relative in fos.REQUIRED_FILES:
+                shutil.copyfile(ROOT / relative, root / relative)
+            head = "1" * 40
+            issues = fos.validate(root, head_commit=head, today="2026-12-06")
+            self.assertTrue(
+                any(fos.EXPECTED_BASE_COMMIT in issue and head in issue
+                    for issue in issues), issues)
+            (root / fos.ACCEPTED_BASES_FILE).write_text(json.dumps({
+                "accepted_bases": [{
+                    "base_commit": fos.EXPECTED_BASE_COMMIT,
+                    "accepted_by": "owner", "reason": "no generator exists",
+                    "expires_on": "2027-03-06"}]}), encoding="utf-8")
+            self.assertEqual(
+                fos.validate(root, head_commit=head, today="2026-12-06"), [])
+            for day, tree in (("2027-03-07", head), ("2026-12-06", "unavailable")):
+                self.assertNotEqual(
+                    fos.validate(root, head_commit=tree, today=day), [])
+
     def test_cli_is_dependency_free(self):
         source = (ROOT / "tools" / "check_foss_evidence.py").read_text(encoding="utf-8")
         self.assertIn("import hashlib", source)

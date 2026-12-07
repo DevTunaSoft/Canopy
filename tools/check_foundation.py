@@ -728,12 +728,36 @@ class StepResult:
     log_path: Path | None = None
 
 
+def git_head(root: Path) -> str:
+    """The commit this tree is, or ``unavailable`` (the step then fails closed).
+
+    ``tools/check_foss_evidence.py`` is dependency-free and may not shell out
+    (its test forbids ``subprocess``), so the foundation step resolves HEAD
+    here and hands it to the checker.  A tree without a usable history cannot
+    prove what its SBOM describes, and says so instead of passing.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    text = completed.stdout.decode("ascii", "replace").strip()
+    return text if completed.returncode == 0 and SHA40.match(text) else "unavailable"
+
+
 def foundation_steps(root: Path, python: str | None = None, timings: Path | None = None) -> tuple[Step, ...]:
     """The foundation job after the shape step, in the order the workflow runs them."""
     py = python or sys.executable
     tools = root / "tools"
     return (
-        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".")),
+        # The SBOM must describe *this* tree, not a constant in another file:
+        # the checker compares generated_for.base_commit with the commit the
+        # step is running on (or with a dated, reasoned accepted base).
+        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".",
+                                "--head-commit", git_head(root))),
         Step(
             "foss-evidence-tests",
             (py, "-m", "unittest", "discover", "-s", SUITE_DIR, "-p", "test_foss_evidence.py", "-v"),

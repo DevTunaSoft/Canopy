@@ -44,9 +44,9 @@ import unittest
 from tools.qa import classic_startup_measure as measure
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.qt_toolchain_support import qt_toolchain
+    from tests.qt_toolchain_support import find_classic_binary, qt_toolchain
 except ImportError:  # pragma: no cover - only the direct-script path
-    from qt_toolchain_support import qt_toolchain
+    from qt_toolchain_support import find_classic_binary, qt_toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY_CANDIDATES = (
@@ -59,18 +59,6 @@ BINARY_CANDIDATES = (
 TIMEOUT_S = 60.0
 
 
-def find_binary() -> Path | None:
-    override = os.environ.get("CANOPY_CLASSIC_BINARY")
-    if override:
-        candidate = Path(override)
-        return candidate if candidate.is_file() else None
-    for relative in BINARY_CANDIDATES:
-        candidate = ROOT / relative
-        if candidate.is_file():
-            return candidate
-    return None
-
-
 class ClassicStartupTimingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -80,7 +68,7 @@ class ClassicStartupTimingTest(unittest.TestCase):
                 "Qt 6 toolchain absent (g++ and qmake6 not found): Classic "
                 "startup timing cannot be measured and is not claimed")
         cls.qt_bin = Path(toolchain[0]).resolve().parent
-        cls.binary = find_binary()
+        cls.binary = find_classic_binary(ROOT, BINARY_CANDIDATES)
         if cls.binary is None:
             raise AssertionError(
                 "measured artifact missing: built "

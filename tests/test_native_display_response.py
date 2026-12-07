@@ -157,6 +157,9 @@ MERGED_SHA256 = {
     # launch_window=unattributable arm and canAttribute() are removed: every
     # dock tile has a token, so the only window detail left is the poll's
     # bound, and a launch no tile performed writes no line
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: this branch
+    # changes the unmanaged-launch record while the integration head moved it;
+    # digests recomputed from the merged bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -312,7 +315,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "8544643d5c4d0f8d22ca71a306aad113f8b04ae3080992b3b3ea95b3a968df17",
+        "d632cf77c2e569814cdb617f59f6e94a42bb559b767ec55682e33ff33e0298b0",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

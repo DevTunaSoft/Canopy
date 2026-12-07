@@ -212,8 +212,8 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the launch-observation line: the unreachable
 # launch_window=unattributable arm and canAttribute() are gone, so the detail
 # is always launch_window=pending with its bound; no other launch byte moved.
-MAIN_CPP_SHA256 = "8544643d5c4d0f8d22ca71a306aad113f8b04ae3080992b3b3ea95b3a968df17"
-MAIN_CPP_GIT_BLOB = "6eefc9d1565b9cc53c55ff243894b0c920fb02e7"
+MAIN_CPP_SHA256 = "d632cf77c2e569814cdb617f59f6e94a42bb559b767ec55682e33ff33e0298b0"
+MAIN_CPP_GIT_BLOB = "d759a5cfe0eb16d305afe9fd54a303f3c15cb218"
 
 
 @dataclass(frozen=True)

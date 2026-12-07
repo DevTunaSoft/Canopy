@@ -96,6 +96,15 @@ verdict at head, and the current attempt's own count.
   pins both.
 - `observations_for_pull` reads the sharded dialect (`N tests run`) as well as
   `Ran N tests`, so a count printed by `tools/run_tests.py` is readable where it exists.
+  The sharded counts are kept apart from module counts, because the former is the only
+  one that measures the whole suite.
+- Measured on PR #1209 itself: with a real token but read from inside the run, the
+  head's check summaries included the pins job's `Ran 9 tests`, and the body's suite
+  total was larger — which the old rule ("larger than anything printed cannot have come
+  from the head") turned into five **contradictions** on a truthful body. In a
+  provisional read, a total larger than the module counts is now `UNVERIFIABLE` unless
+  the sharded suite line itself is present; once the suite's log exists the comparison
+  is real again, and a test pins both sides.
 - `--claims-only` runs the claim check and nothing else, printing `CLAIMS-ONLY: no step
   was run; this is not the foundation verdict`, for the post-suite job in §5.
 

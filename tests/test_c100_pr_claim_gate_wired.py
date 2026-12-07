@@ -553,10 +553,10 @@ class CliClient(ObservedClient):
 
 
 def check_run(name="foundation", status="completed", conclusion="success",
-              job_id=146303033633, sha=None):
+              job_id=146303033633, sha=None, summary=""):
     """One entry in the shape ``GitHubClient.check_runs`` returns."""
     return {"name": name, "status": status, "conclusion": conclusion,
-            "head_sha": sha, "job_id": job_id, "summary": "", "text": ""}
+            "head_sha": sha, "job_id": job_id, "summary": summary, "text": ""}
 
 
 SUITE_LOG = ("STEP suite: ok (169.1s) — 4 shard(s), 10549 tests run, "
@@ -627,6 +627,26 @@ class ObservedInCiTests(unittest.TestCase):
         self.assertNotIn("CONTRADICTED", result["line"])
         self.assertIn("GH_TOKEN read 2 check run(s)", result["hint"])
         self.assertIn("unfinished check is not a failed one", result["hint"])
+
+    def test_a_suite_total_is_not_refuted_by_another_jobs_module_count(self):
+        # Measured on this pull request: the pins job's check summary carries
+        # "Ran 9 tests", so an in-run read sees a count of 9.  A body claiming
+        # the suite total is not refuted by that -- the suite's own line is
+        # written when the job that prints it ends.
+        self.use([check_run("foundation"),
+                  check_run("pins", summary="Ran 9 tests")])
+        result = cf.check_pr_claims(environ=self.ci_env("10549 tests."))
+        self.assertEqual(result["outcome"], "UNVERIFIABLE", result["line"])
+        self.assertIn("the sharded suite count line is not readable",
+                      result["line"])
+
+    def test_a_suite_total_below_the_read_sharded_line_is_contradicted(self):
+        # Once the suite's log exists, the comparison is real again: a larger
+        # claim cannot have come from the head.
+        self.use([check_run("foundation")], logs={146303033633: SUITE_LOG})
+        result = cf.check_pr_claims(environ=self.ci_env("20000 tests."))
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertIn("contradicted=1", result["line"])
 
     # ---- observations absent: the chosen verdict, with the reason ------
 

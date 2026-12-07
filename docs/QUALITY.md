@@ -73,7 +73,9 @@ its own run can observe is bounded, and the gate now says which case it is in:
 
 * a **named** check's verdict, once that check has finished (`checks: read`);
 * the suite count, which CI prints only as the sharded runner's `N tests run`
-  line in a finished job's log (`actions: read`) — never as `Ran N tests`;
+  line in a finished job's log (`actions: read`) — never as `Ran N tests`; a
+  module's `Ran 9 tests` from another job is not the suite's total and cannot
+  refute it;
 * **not** the aggregate `all checks pass`: the gate's own check run is still in
   flight and the other workflows' checks do not exist yet, so that claim is
   `UNVERIFIABLE` with the number of unsettled checks, never `CONTRADICTED`.

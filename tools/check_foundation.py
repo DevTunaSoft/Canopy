@@ -518,6 +518,8 @@ def write_claim_record(claim, environ=None):
             "checks_read": report["observable"]["checks_read"],
             "test_counts": report["observable"]["test_counts"],
             "test_count_note": report["observable"]["test_count_note"],
+            "suite_counts": list(report["observable"].get("suite_counts")
+                                 or []),
             "provisional": bool(report["observable"].get("provisional")),
             "checks_note": report["observable"].get("checks_note") or "",
         },

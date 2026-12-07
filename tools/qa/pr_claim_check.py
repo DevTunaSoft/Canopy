@@ -418,7 +418,7 @@ MAX_LOG_CHARS = 2_000_000
 
 
 def _log_test_counts(checks, head_sha, logs):
-    """Return (sorted counts, note) from the count lines at the head.
+    """Return (sorted counts, note, sorted suite counts) for the head.
 
     A job log usually carries several lines -- targeted module runs early and
     the full suite last -- so the observation is the set of counts that were
@@ -428,9 +428,13 @@ def _log_test_counts(checks, head_sha, logs):
 
     Two dialects are read: unittest's ``Ran N tests`` and the sharded runner's
     ``... N tests run``.  The foundation job prints only the second one, so a
-    reader that knows only the first reports "no count" for every CI log.
+    reader that knows only the first reports "no count" for every CI log.  The
+    sharded counts are also returned apart, because they are the only ones that
+    measure the whole suite: a module's ``Ran 9 tests`` from another job cannot
+    refute a claim about the suite total.
     """
     counts = set()
+    suite = set()
     for check in checks:
         if check.get("head_sha") not in (None, head_sha):
             continue
@@ -439,23 +443,27 @@ def _log_test_counts(checks, head_sha, logs):
         for pattern in CI_COUNT_PATTERNS:
             for match in pattern.finditer(blob[:MAX_BODY_CHARS]):
                 counts.add(int(match.group("n")))
+        for match in CI_SHARDED_LINE.finditer(blob[:MAX_BODY_CHARS]):
+            suite.add(int(match.group("n")))
     for text in logs:
         if not isinstance(text, str):
             continue
         for pattern in CI_COUNT_PATTERNS:
             for match in pattern.finditer(text[:MAX_LOG_CHARS]):
                 counts.add(int(match.group("n")))
+        for match in CI_SHARDED_LINE.finditer(text[:MAX_LOG_CHARS]):
+            suite.add(int(match.group("n")))
     ordered = sorted(counts)
     readable = [text for text in logs if isinstance(text, str) and text.strip()]
     if not ordered:
         if readable:
             return [], ("no test count line ('Ran N tests' or 'N tests run') "
-                        "in the head job log")
+                        "in the head job log"), []
         return [], ("no test count line in the head check output and no "
-                    "job log was readable")
+                    "job log was readable"), []
     shown = ", ".join(str(n) for n in ordered[:6])
     return ordered, ("head output printed Ran %s tests (%d job log(s) read)"
-                     % (shown, len(logs)))
+                     % (shown, len(logs))), sorted(suite)
 
 
 def _evaluate_claim(claim, observations):
@@ -469,6 +477,8 @@ def _evaluate_claim(claim, observations):
     if kind == KIND_TEST_COUNT:
         result["claimed"] = claim["claimed"]
         observed = observations["test_counts"]
+        suite = observations.get("suite_counts") or []
+        provisional = bool(observations.get("provisional"))
         printed = ", ".join(str(n) for n in observed[:6]) if observed else ""
         if not observed:
             result["evidence"] = observations["test_count_note"]
@@ -478,6 +488,17 @@ def _evaluate_claim(claim, observations):
             result["verdict"] = MATCH
             result["evidence"] = ("body claims the whole suite; the head "
                                   "printed Ran %d tests" % claim["claimed"])
+        elif claim.get("breadth") and provisional and not suite:
+            # The suite's own count line is written when the job that runs it
+            # ends, so a gate inside that job cannot see it.  The module counts
+            # it can see do not refute a claim about the whole suite.
+            result["observed"] = list(observed)
+            result["verdict"] = UNVERIFIABLE
+            result["evidence"] = (
+                "body claims the whole suite; no sharded suite count line is "
+                "readable from inside this run (the largest count it can see "
+                "is %d), so the breadth claim cannot be settled here"
+                % max(observed))
         elif claim.get("breadth"):
             # "the full suite" is a breadth claim: it is measurable, so the
             # largest count the head actually printed is the comparison.
@@ -492,6 +513,17 @@ def _evaluate_claim(claim, observations):
             result["verdict"] = MATCH
             result["evidence"] = ("the head printed Ran %d tests"
                                   % claim["claimed"])
+        elif claim["claimed"] > max(observed) and provisional and not suite:
+            # Same rule for a bare total: without the sharded count line, the
+            # largest number in hand is another job's module run, which cannot
+            # show that a suite total was never printed.
+            result["observed"] = list(observed)
+            result["verdict"] = UNVERIFIABLE
+            result["evidence"] = (
+                "body claims %d tests; the largest count this run can read is "
+                "%d and the sharded suite count line is not readable from "
+                "inside it, so the claim cannot be refuted here"
+                % (claim["claimed"], max(observed)))
         elif claim["claimed"] > max(observed):
             # A count larger than anything the head printed cannot have come
             # from the head run.
@@ -664,6 +696,7 @@ def evaluate(body, observations, own_number=0):
             ],
             "test_counts": list(observations["test_counts"]),
             "test_count_note": observations["test_count_note"],
+            "suite_counts": list(observations.get("suite_counts") or []),
             "provisional": bool(observations.get("provisional")),
             "checks_note": observations.get("checks_note") or "",
         },
@@ -748,7 +781,7 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
             "summary": summary[:MAX_BODY_CHARS],
             "text": text[:MAX_BODY_CHARS],
         })
-    count, note = _log_test_counts(checks, head_sha, list(logs))
+    count, note, suite_counts = _log_test_counts(checks, head_sha, list(logs))
     return {
         "repository": repo,
         "number": number,
@@ -764,6 +797,7 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
         if isinstance(pull.get("checksTotal"), int) else len(checks),
         "test_counts": count,
         "test_count_note": note,
+        "suite_counts": suite_counts,
         "timeout_seconds": timeout,
         "api_calls": api_calls,
     }

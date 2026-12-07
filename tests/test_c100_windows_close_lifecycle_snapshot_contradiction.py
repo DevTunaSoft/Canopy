@@ -11,23 +11,11 @@ import unittest
 
 from canopy_features.windows import focus_intents as focus
 from canopy_features.windows import window_close_intents as close
-from tests.snapshot_support import switcher_snapshot
-
-
-def _m():
-    from canopy_features.windows import close_lifecycle_snapshot as module
-    return module
-
-
-def _close_model():
-    model = close.CloseIntentModel()
-    model.register("files.win", "shell.owner", state={"page": "home"})
-    return model
-
-
-
-def _quiet_focus():
-    return focus.FocusBroker(lambda *_: True)
+from tests.snapshot_support import (
+    close_intent_model as _close_model,
+    close_lifecycle_module as _m,
+    quiet_focus_broker as _quiet_focus,
+    switcher_snapshot)
 
 
 def _decision(status, visible, note=""):

@@ -3619,7 +3619,10 @@ static bool invokeNoArg(QObject *object, const char *method) {
         && QMetaObject::invokeMethod(object, method, Qt::DirectConnection);
 }
 
-static int runOverlayContractSelfTest(QQuickWindow *window) {
+static int runOverlayContractSelfTest(
+    QQuickWindow *window,
+    const std::function<QQuickItem *()> &buildQuickControls,
+    const std::function<QQuickItem *()> &buildSettings) {
     InteractionContractReport report{QStringLiteral("SELFTEST_OVERLAYS")};
     if (!window) {
         report.check(QStringLiteral("compiled window exists"), false);
@@ -3634,6 +3637,14 @@ static int runOverlayContractSelfTest(QQuickWindow *window) {
                                     QStringLiteral("canopySettingsPanel"));
     auto *notifications = findVisualItem(
         content, QStringLiteral("canopyNotificationCenterOverlay"));
+    // Quick controls and Settings are host panels built on first open, so the
+    // shipped scene at startup contains neither. Their absence here is the
+    // shipped state, not a missing overlay: build them through the same single
+    // build site the host open paths use, and assert on the real items.
+    if (!quick && buildQuickControls)
+        quick = buildQuickControls();
+    if (!settings && buildSettings)
+        settings = buildSettings();
     auto *dockTile = findDockTile(content, QStringLiteral("Files"));
 
     const QVector<QQuickItem *> overlays = {quick, launcher, settings,
@@ -3749,17 +3760,34 @@ static int runOverlayContractSelfTest(QQuickWindow *window) {
     // The menu is topmost; the first Escape must close it and leave Settings
     // open. The second Escape then closes Settings.
     auto *bar = findVisualItem(content, QStringLiteral("canopyShellMenuBar"));
-    QVariant menuResult;
-    const bool menuInvoked = bar
-        && QMetaObject::invokeMethod(
-            bar, "openOwnedMenu", Qt::DirectConnection,
-            Q_RETURN_ARG(QVariant, menuResult),
-            Q_ARG(QVariant, QStringLiteral("File")),
-            Q_ARG(QVariant, QVariant()));
-    QCoreApplication::processEvents();
-    auto *fileMenu = window->findChild<QObject *>(QStringLiteral("canopyMenuFile"));
-    const bool menuOpen = menuInvoked && menuResult.toBool() && fileMenu
-            && fileMenu->property("visible").toBool();
+    const auto requestFileMenu = [bar]() {
+        QVariant result;
+        const bool invoked = bar
+            && QMetaObject::invokeMethod(
+                bar, "openOwnedMenu", Qt::DirectConnection,
+                Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, QStringLiteral("File")),
+                Q_ARG(QVariant, QVariant()));
+        return invoked && result.toBool();
+    };
+    requestFileMenu();
+    // The popup set is a deferred payload: the first request activates the
+    // loader and the bar replays it from onLoaded, so that call returns false
+    // with the request queued. Pump a bounded number of event turns, asking
+    // again once the set exists, and judge the contract on the menu's own
+    // visibility rather than that loader-timing return value.
+    QElapsedTimer menuWait;
+    menuWait.start();
+    QObject *fileMenu = nullptr;
+    while (menuWait.elapsed() < 1000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        fileMenu = window->findChild<QObject *>(QStringLiteral("canopyMenuFile"));
+        if (fileMenu && fileMenu->property("visible").toBool())
+            break;
+        if (fileMenu)
+            requestFileMenu();
+    }
+    const bool menuOpen = fileMenu && fileMenu->property("visible").toBool();
     if (!report.check(QStringLiteral("File menu opens above settings"),
                       menuOpen)) {
         return report.finish();
@@ -10025,7 +10053,10 @@ int main(int argc, char *argv[]) {
         // precedence and focus restoration on the compiled QML scene. The
         // helper prints one PASS/FAIL line per assertion and exits non-zero
         // on the first violation.
-        return runOverlayContractSelfTest(window);
+        return runOverlayContractSelfTest(
+            window,
+            [&quickControlsPanel]() { return quickControlsPanel.get(); },
+            [&settingsPanel]() { return settingsPanel.get(); });
     }
     if (args.contains(QStringLiteral("--self-test-notification-center"))) {
         auto *center = findVisualItem(

@@ -57,6 +57,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
+    # arm and one sentence: the four surfaces that render the token
+    # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
+    # and main.cpp's machine-fact guards changed, so their pinned digests move
+    # with them.
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -66,7 +71,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
-        "2ba2f65e566b4eeb8bb4d5e52fbfe3d2e320132da9d917dc4d667e22f6736583",
+        "c4b112833ca0a84e4b83d1f16721fa714f3e5ccfaf510642127bac1d9573974b",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
@@ -102,6 +107,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
+    # arm and one sentence: the four surfaces that render the token
+    # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
+    # and main.cpp's machine-fact guards changed, so their pinned digests move
+    # with them.
     "LauncherOverlay.qml":
         # Pin refreshed by QA-c100-qrc for the resolvable-icon change: the
         # launcher tile URL now goes through bundledIconUrl(), which can only
@@ -115,7 +125,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (#1110 before this merge): 79c6aef27ec7114d086eb61b79c399265065fbee4e3c2015903f42667deb1ab4
         # Old pin (HEAD): 3f1e017698a8e4dbb3f3028d3c9912feb0d46a5ee1562b6d2122d22c39ca89eb
         # Old pin (origin/integration/canopy-plasma6-20261127): a8cd27030dfcad4b2e4b1286c6ed04e26e6ab1488356d8d57f777a85b413600b
-        "653f9bf4b376c7b71650d99587ab22e971e7edf6a9ac100cf699759d12c6cf15",
+        "ded6f9477e94e71cdbe844db474e6db907049d0d47de7d74804fb0e10ec4552e",
     # Pin refreshed by tools/qa/pin_refresh.py: #1067 rebased onto #1080 on
     # trunk d329855d: topmostOverlay() reads stack.owner and the carriers
     # write meta[overlayId] = { open: true }; no colour, geometry, font,
@@ -143,6 +153,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
+    # arm and one sentence: the four surfaces that render the token
+    # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
+    # and main.cpp's machine-fact guards changed, so their pinned digests move
+    # with them.
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -186,7 +201,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # a choice announces its own row's title
         # Old pin (HEAD): a6c8ecbf6efed8fde075c875f14abbaa95bce9a399beea411f1abd4156187d26
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
-        "38ce9e7e8fce1234cd812299524ad7ce6c52b3db5c9922233069ba72d7ff4617",
+        "8b1497e1396f5e33f5a5883ac3f1894ed4013ccb4ecaa8049b30240da2a2229a",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -202,6 +217,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # SettingsPanel.qml drops the emitted-only preferenceSaveFailed signal and
     # its one emission; no colour, geometry, font, elision or visible string
     # and no other pinned byte moved
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
+    # arm and one sentence: the four surfaces that render the token
+    # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
+    # and main.cpp's machine-fact guards changed, so their pinned digests move
+    # with them.
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -237,7 +257,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # bytes (#1110's route plus #1165's badge replace one control group).
         # Old pin (HEAD): fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b
         # Old pin (origin/integration/canopy-plasma6-20261127): d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c
-        "9b327a71c1bc4e76e0a8d484d48c1cbaba889a5dfec5d16c744afad9609bf243",
+        "f90478125276b8341057d4f4851f933773d6e8b1c6a51a5eda10e0b640dc712e",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

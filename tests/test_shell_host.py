@@ -87,6 +87,18 @@ class ShellHostTests(unittest.TestCase):
     def ident(name):
         return "com.example." + name
 
+    def launched(self, failures=None):
+        """Host with the seeded faults, already started on classic."""
+        self.failures.update(failures or {})
+        host = self.host()
+        host.switch(self.ident("classic"))
+        return host
+
+    def switched(self, failures=None):
+        """`launched`, plus one switch to modern; returns host and result."""
+        host = self.launched(failures)
+        return host, host.switch(self.ident("modern"))
+
     def test_start_then_stop_with_full_cleanup(self):
         host = self.host()
         result = host.switch(self.ident("classic"))
@@ -157,10 +169,7 @@ class ShellHostTests(unittest.TestCase):
             self.host(caps=["dock"])
 
     def test_prepare_failure_leaves_old_active(self):
-        self.failures["modern"] = {"prepare": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"modern": {"prepare": True}})
         self.assertEqual(result.status, "PREPARE_FAILED")
         self.assertEqual(host.active_id, self.ident("classic"))
         self.assertTrue(self.views[0].active)
@@ -195,10 +204,7 @@ class ShellHostTests(unittest.TestCase):
         self.assertEqual(self.events, before_events)
 
     def test_activation_failure_rolls_back_old_view(self):
-        self.failures["modern"] = {"activate": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"modern": {"activate": True}})
         self.assertEqual(result.status, "ACTIVATE_FAILED")
         self.assertTrue(result.recovered)
         self.assertEqual(host.active_id, self.ident("classic"))
@@ -207,10 +213,7 @@ class ShellHostTests(unittest.TestCase):
         self.assertIn(("classic", "activate"), self.events)
 
     def test_activation_and_candidate_deactivation_failure_halts_recovery(self):
-        self.failures["modern"] = {"activate": True, "deactivate": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"modern": {"activate": True, "deactivate": True}})
         self.assertEqual(result.status, "RECOVERY_REQUIRED")
         self.assertTrue(host.needs_recovery)
         self.assertEqual(self.events.count(("classic", "activate")), 1)
@@ -218,10 +221,7 @@ class ShellHostTests(unittest.TestCase):
                          "RECOVERY_REQUIRED")
 
     def test_old_deactivation_failure_restores_or_aborts(self):
-        self.failures["classic"] = {"deactivate": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"classic": {"deactivate": True}})
         self.assertEqual(result.status, "DEACTIVATE_FAILED")
         self.assertTrue(result.recovered)
         self.assertEqual(host.active_id, self.ident("classic"))
@@ -231,30 +231,22 @@ class ShellHostTests(unittest.TestCase):
         def fail_on_second_activate():
             if self.events.count(("classic", "activate")) > 1:
                 raise RuntimeError("restoration failed")
-        self.failures["modern"] = {"activate": True}
-        self.failures["classic"] = {"activate": fail_on_second_activate}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({
+            "modern": {"activate": True},
+            "classic": {"activate": fail_on_second_activate}})
         self.assertEqual(result.status, "RECOVERY_REQUIRED")
         self.assertTrue(host.needs_recovery)
         self.assertEqual(host.stop().status, "RECOVERY_REQUIRED")
 
     def test_cleanup_failure_is_visible_not_fake_success(self):
-        self.failures["classic"] = {"dispose": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"classic": {"dispose": True}})
         self.assertEqual(result.status, "CLEANUP_FAILED")
         self.assertFalse(result.success)
         self.assertEqual(host.active_id, self.ident("modern"))
         self.assertEqual(sum(view.active for view in self.views), 1)
 
     def test_prepare_failure_with_failed_disposal_requires_recovery(self):
-        self.failures["modern"] = {"prepare": True, "dispose": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"modern": {"prepare": True, "dispose": True}})
         self.assertEqual(result.status, "RECOVERY_REQUIRED")
         self.assertTrue(host.needs_recovery)
         self.assertFalse(result.recovered)
@@ -263,31 +255,22 @@ class ShellHostTests(unittest.TestCase):
                          "RECOVERY_REQUIRED")
 
     def test_old_deactivation_and_candidate_cleanup_failure_freezes_host(self):
-        self.failures["classic"] = {"deactivate": True}
-        self.failures["modern"] = {"dispose": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({
+            "classic": {"deactivate": True}, "modern": {"dispose": True}})
         self.assertEqual(result.status, "RECOVERY_REQUIRED")
         self.assertTrue(host.needs_recovery)
         self.assertEqual(host.active_id, self.ident("classic"))
         self.assertNotIn(("modern", "activate"), self.events)
 
     def test_activation_failure_and_candidate_dispose_failure_not_recovered(self):
-        self.failures["modern"] = {"activate": True, "dispose": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"modern": {"activate": True, "dispose": True}})
         self.assertEqual(result.status, "RECOVERY_REQUIRED")
         self.assertFalse(result.recovered)
         self.assertTrue(host.needs_recovery)
         self.assertEqual(host.active_id, self.ident("classic"))
 
     def test_cleanup_failure_prevents_accumulating_more_presentations(self):
-        self.failures["classic"] = {"dispose": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
-        result = host.switch(self.ident("modern"))
+        host, result = self.switched({"classic": {"dispose": True}})
         self.assertEqual(result.status, "CLEANUP_FAILED")
         self.assertTrue(host.needs_recovery)
         self.assertEqual(host.active_id, self.ident("modern"))
@@ -297,9 +280,7 @@ class ShellHostTests(unittest.TestCase):
         self.assertEqual(len(self.views), before)
 
     def test_stop_disposal_failure_marks_recovery_without_false_pass(self):
-        self.failures["classic"] = {"dispose": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
+        host = self.launched({"classic": {"dispose": True}})
         result = host.stop()
         self.assertEqual(result.status, "CLEANUP_FAILED")
         self.assertFalse(result.success)
@@ -309,9 +290,7 @@ class ShellHostTests(unittest.TestCase):
                          "RECOVERY_REQUIRED")
 
     def test_stop_deactivation_failure_needs_recovery(self):
-        self.failures["classic"] = {"deactivate": True}
-        host = self.host()
-        host.switch(self.ident("classic"))
+        host = self.launched({"classic": {"deactivate": True}})
         result = host.stop()
         self.assertEqual(result.status, "RECOVERY_REQUIRED")
         self.assertTrue(host.needs_recovery)

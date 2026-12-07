@@ -1,0 +1,324 @@
+diff --git a/.github/workflows/classic-qt.yml b/.github/workflows/classic-qt.yml
+--- a/.github/workflows/classic-qt.yml
++++ b/.github/workflows/classic-qt.yml
+@@ -26,7 +26,83 @@
+         with:
+           persist-credentials: false
+ 
++      - name: Decide whether this change can reach the compiled Qt evidence
++        id: qt-scope
++        # qt-evidence is a required status check on the integration branches
++        # (branch protection: strict, contexts foundation/qt-evidence/
++        # fake-gio-launch-fixture). A trigger-level paths/paths-ignore rule that
++        # suppresses the run leaves that required check unreported, which blocks
++        # the pull request permanently: it is strictly worse than the 8 minutes.
++        # So the job always runs and always reports; only the expensive steps
++        # below are gated, and the check name is unchanged.
++        #
++        # The skip set is a small allowlist of paths that cannot reach
++        # prototype/classic, which is the whole of what this job compiles: the
++        # byte digest of `git ls-files prototype/classic` (79 files) is the cache
++        # key suffix, so those 79 files are the job's entire input surface.
++        # Everything else runs. An unknown path is a "run", an uncomputable
++        # diff is a "run", and an empty diff is a "run" - doubt resolves toward
++        # spending the 8 minutes, never toward skipping evidence.
++        run: |
++          set -euo pipefail
++          needs_qt=true
++          changed_count=-1
++          reason="no comparable base; the full Qt job runs"
++          changed=""
++          base="${{ github.event.pull_request.base.sha || github.event.before }}"
++
++          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
++            reason="workflow_dispatch always runs the full Qt job"
++          elif [ -n "${base}" ] && [ "${base}" != "0000000000000000000000000000000000000000" ]; then
++            git fetch --no-tags --quiet --deepen=50 origin "${base}" 2>/dev/null || true
++            span="${base}"
++            if merge_base=$(git merge-base "${base}" HEAD 2>/dev/null); then
++              span="${merge_base}"
++            fi
++            if changed=$(git diff --name-only "${span}" HEAD 2>/dev/null); then
++              changed_count=$(printf '%s\n' "${changed}" | grep -c . || true)
++            else
++              changed=""
++            fi
++          fi
++
++          if [ "${changed_count}" -gt 0 ]; then
++            relevant=0
++            while IFS= read -r path; do
++              [ -n "${path}" ] || continue
++              case "${path}" in
++                docs/*|*.md) ;;
++                LICENSE|LICENSE.*|NOTICE|SBOM.json) ;;
++                .gitignore|.gitattributes|CODEOWNERS) ;;
++                .github/ISSUE_TEMPLATE/*|.github/PULL_REQUEST_TEMPLATE.md) ;;
++                *) relevant=1 ;;
++              esac
++            done <<< "${changed}"
++            if [ "${relevant}" -eq 0 ]; then
++              needs_qt=false
++              reason="every changed path is documentation or repository metadata"
++            else
++              needs_qt=true
++              reason="${changed_count} changed path(s) include one outside docs/metadata"
++            fi
++          elif [ "${changed_count}" -eq 0 ]; then
++            reason="empty diff; the full Qt job runs"
++          fi
++
++          echo "needs_qt=${needs_qt}" >> "${GITHUB_OUTPUT}"
++          echo "changed_count=${changed_count}" >> "${GITHUB_OUTPUT}"
++          {
++            echo "### qt-evidence scope"
++            echo ""
++            echo "| field | value |"
++            echo "|---|---|"
++            echo "| changed paths | ${changed_count} |"
++            echo "| Qt job required | **${needs_qt}** |"
++            echo "| reason | ${reason} |"
++          } >> "${GITHUB_STEP_SUMMARY}"
++          echo "QT_SCOPE_NEEDS_QT=${needs_qt} (${reason})"
+       - name: Install Qt 6.4+ build and headless runtime dependencies
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         # qt6-base-dev carries the Qt6 Core and Qt6 Test development files that
+         # both compiled test targets link against (and Qt6Test is what makes
+         # CMake generate them at all); qt6-declarative-dev and the qml6-module
+@@ -47,6 +123,7 @@
+             qml6-module-qtqml-workerscript
+ 
+       - name: Resolve incremental build cache identity
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         id: qt-build-cache-key
+         # The key names the exact build this cache may stand in for:
+         #   * the workflow file's own bytes, so editing step order or flags
+@@ -85,6 +162,7 @@
+           echo "QT_CACHE_SOURCES_SHA256: $sources_hash"
+ 
+       - name: Restore incremental Qt build cache
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         # Restore and save are separate actions so that a hit is still followed
+         # by a save, and a miss can never skip the build below. Two paths, both
+         # inside build/: the CMake tree (CMakeCache.txt pins the Qt6 package
+@@ -102,6 +180,7 @@
+           fail-on-cache-miss: false
+ 
+       - name: Configure
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         env:
+           CCACHE_DIR: ${{ github.workspace }}/build/ccache
+           CCACHE_BASEDIR: ${{ github.workspace }}
+@@ -109,6 +188,7 @@
+         run: cmake -S prototype/classic -B build/classic -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+ 
+       - name: Compile
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         # The restore only makes recompilation cheap, it never replaces it: the
+         # build always runs, and a failure on a restored tree falls back to one
+         # clean configure+build. Ninja still re-verifies every output against
+@@ -163,7 +243,7 @@
+         # key) and a miss publishes what it just built. Only a successful build
+         # is published; a failed build must not be archived under a key that
+         # would restore it on later runs.
+-        if: success()
++        if: success() && steps.qt-scope.outputs.needs_qt == 'true'
+         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+         with:
+           key: ${{ steps.qt-build-cache-key.outputs.key }}
+@@ -172,6 +252,7 @@
+             build/ccache
+ 
+       - name: Execute the compiled Qt tests and the SafeUriOpen behaviour matrix
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         # Until now this job compiled canopy-safe-uri-open-test and
+         # canopy-single-instance-test and never ran either of them, and the
+         # SafeUriOpen matrix skipped its 24 compiled cases with "no Qt6 Core
+@@ -192,6 +273,7 @@
+             --require-toolchain
+ 
+       - name: Stage exact SHA-verified v3 five-icon production pack
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         # The compiled binary reads ./production-icons beside itself. Without
+         # a staged pack it reports FIVE_PRODUCTION_PACK_FALLBACK, which is not
+         # acceptance of the production pack. Export from the exact SHA-locked
+@@ -233,6 +315,7 @@
+           echo "CANOPY_V3_PRODUCTION_PACK_STAGED: 15 SHA-checked v3 PNGs, bounded normalized identity"
+ 
+       - name: Verify real GIO launcher path and opt-in safety
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -249,6 +332,7 @@
+           test -f "$marker"
+ 
+       - name: Verify the Files dock leads to the preview, not a process
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -276,6 +360,7 @@
+           test ! -f "$dock_marker"
+ 
+       - name: Verify Browser dock reaches the real GIO launcher
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -298,6 +383,7 @@
+           test -f "$browser_marker"
+ 
+       - name: Verify Browser dock refusal is visible without a browser
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -306,6 +392,7 @@
+             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --self-test-browser-dock-status
+ 
+       - name: Verify Mail dock reaches the real GIO launcher
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -318,6 +405,7 @@
+           test -f "$mail_marker"
+ 
+       - name: Verify Mail dock refusal is visible without a mail app
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -326,6 +414,7 @@
+             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-mail-dock-status
+ 
+       - name: Verify Calendar dock reaches the real GIO launcher
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -338,6 +427,7 @@
+           test -f "$marker"
+ 
+       - name: Verify Calendar dock refusal is visible without the app
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -346,6 +436,7 @@
+             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-calendar-dock-status
+ 
+       - name: Verify Photos dock reaches the real GIO launcher
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -358,6 +449,7 @@
+           test -f "$marker"
+ 
+       - name: Verify Photos dock refusal is visible without the app
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -366,6 +458,7 @@
+             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-photos-dock-status
+ 
+       - name: Verify Terminal dock reaches the real GIO launcher
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -378,6 +471,7 @@
+           test -f "$marker"
+ 
+       - name: Verify Terminal dock refusal is visible without the app
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -386,6 +480,7 @@
+             xvfb-run -a ./build/classic/canopy-classic-spike --enable-system-apps --approved-art-dir prototype/classic/assets/approved --self-test-terminal-dock-status
+ 
+       - name: Verify the dock card keeps every message it owes
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 3
+         run: |
+           set -e
+@@ -396,12 +491,15 @@
+             --self-test-dock-disclosure-queue
+ 
+       - name: Verify Classic dock launch source contracts
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         run: python3 -m unittest tests.test_classic_browser_dock_integration tests.test_classic_mail_dock_integration tests.test_classic_remaining_dock_integration tests.test_classic_desktop_integration -v
+ 
+       - name: Verify approved eight-icon artwork
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         run: python3 -m unittest tests.test_approved_art tests.test_approved_manifest_contract tests.test_approved_art_zip -v
+ 
+       - name: Require verified v3 production pack in the compiled runtime
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         # tools.check_five_dock_centering.verify_pack_activation fails closed
+         # on a fallback, a FAIL marker, a duplicate or a missing VERIFIED marker.
+         # A fallback renderer is deliberately NOT accepted as pack evidence.
+@@ -433,9 +531,11 @@
+             test-artifacts/five-pack-runtime-1200x750.png 1200 750
+ 
+       - name: Verify five-dock gates and CI pack contracts
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         run: python3 -m unittest tests.test_five_dock_centering tests.test_five_dock_centering_pixels tests.test_five_dock_centering_pack tests.test_five_production_pack_version_gate tests.test_classic_five_icon_runtime_mode -v
+ 
+       - name: Headless startup smoke test
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 2
+         env:
+           QT_QUICK_BACKEND: software
+@@ -443,6 +543,7 @@
+         run: xvfb-run -a python3 tools/qt_smoke.py build/classic/canopy-classic-spike
+ 
+       - name: Capture three real screenshots from the compiled binary
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 4
+         env:
+           QT_QUICK_BACKEND: software
+@@ -458,6 +559,7 @@
+           sha256sum test-artifacts/*.png > test-artifacts/screenshot-sha256.txt
+ 
+       - name: Verify bounded frozen-icon identity with the staged v3 pack
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 4
+         env:
+           QT_QUICK_BACKEND: software
+@@ -487,6 +589,7 @@
+             --output "test-artifacts/dock-five-center-identity-$size.json"
+ 
+       - name: Sample SYNTHETIC CI-SCOPED idle CPU/PSS proxy under Xvfb (real 5-min PSS/GPU/wakeups NOT_RUN)
++        if: steps.qt-scope.outputs.needs_qt == 'true'
+         timeout-minutes: 9
+         env:
+           QT_QUICK_BACKEND: software
+@@ -494,10 +597,22 @@
+         run: xvfb-run -a python3 tools/measure_qt.py build/classic/canopy-classic-spike test-artifacts/qt-idle-300s.json --seconds 300
+ 
+       - name: Upload compile and runtime evidence
+-        if: always()
++        if: always() && steps.qt-scope.outputs.needs_qt == 'true'
+         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+         with:
+           name: canopy-classic-qt-evidence
+           path: test-artifacts/
+           if-no-files-found: warn
+           retention-days: 14
++
++      - name: Record the qt-evidence scope verdict
++        if: always()
++        run: |
++          set -euo pipefail
++          needs_qt="${{ steps.qt-scope.outputs.needs_qt }}"
++          changed="${{ steps.qt-scope.outputs.changed_count }}"
++          if [ "${needs_qt}" = "false" ]; then
++            echo "QT_EVIDENCE_SKIPPED: ${changed} changed path(s), none of which can reach prototype/classic; the compiled Qt job did not run"
++          else
++            echo "QT_EVIDENCE_RAN: the compiled Qt job is required for this change"
++          fi

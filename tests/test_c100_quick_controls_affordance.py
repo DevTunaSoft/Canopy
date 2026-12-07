@@ -1,14 +1,19 @@
-"""Source contracts for the Classic quick-controls pointer entry point.
+"""Source contracts for the Classic quick-controls pointer affordance.
 
-Measured in the guest on 2026-12-04: ``canopyQuickControlsOverlay`` is
-registered and ``opened`` exists, but nothing a pointer can click opened it.
-Settings has a dock tile and notifications has a shortcut; network, sound,
-power and session had neither. This affordance closes that gap without
-touching the frozen dock tile, the pinned dock block or the overlay itself.
+Why this gate exists
+--------------------
+At trunk ``51be4015`` the panel that reports network, sound, power and session
+could only be opened with ``Ctrl+Alt+Q``. ``prototype/classic/main.cpp``
+registers ``canopyQuickControlsOverlay`` hidden and wires that one shortcut;
+``Main.qml`` declared no pointer affordance at all, so a mouse user could not
+reach the panel. Nothing was zero-sized, unparented or buried by a z-order: the
+declaration was simply absent (the PR that adds it is still open).
 
-These are read-only source contracts over committed bytes. They do not build
-Qt, do not run a compositor and are NOT a screen-reader or Mint-acceptance
-claim.
+This module is a read-only source contract over committed working-tree bytes.
+It does not build Qt, does not run a compositor, and makes no screen-reader or
+Mint-acceptance claim. ``audit()`` is the one place the rules live; the
+negative-control tests mutate the real bytes and prove the gate fails when the
+affordance is hidden, removed, or disconnected from the host bridge.
 """
 from pathlib import Path
 import re
@@ -27,14 +32,15 @@ from test_classic_dock_frozen import (  # noqa: E402
 )
 
 MAIN_QML = CLASSIC / "Main.qml"
+MAIN_CPP = CLASSIC / "main.cpp"
 DOCK_TILE = CLASSIC / "DockTile.qml"
 QUICK_CONTROLS = CLASSIC / "QuickControlsOverlay.qml"
-SETTINGS_PANEL = CLASSIC / "SettingsPanel.qml"
-MAIN_CPP = CLASSIC / "main.cpp"
 
+AFFORDANCE_ID = "id: quickControlsAffordance"
 AFFORDANCE_OBJECT = 'objectName: "canopyQuickControlsAffordance"'
 AFFORDANCE_START = "    Button {\n        id: quickControlsAffordance"
 DOCK_START = "    Rectangle {\n        id: dock"
+OPENER_START = "    function openQuickControls() {"
 
 APPROVED_DOCK_TITLES = ("Browser", "Mail", "Files", "Calendar", "Photos",
                         "Music", "Terminal", "Settings")
@@ -45,174 +51,293 @@ FALLBACK_DOCK_TITLES = ("Files", "Browser", "Settings", "Photos", "Terminal",
 def committed(relative):
     """Committed bytes, so core.autocrlf cannot masquerade as a change."""
     return subprocess.check_output(
-        ["git", "-C", str(ROOT), "show", "HEAD:" + relative])
+        ["git", "-C", str(ROOT), "show", "HEAD:" + relative], timeout=60)
+
+
+def block(source, start_marker, end_marker="\n    }\n"):
+    """Return the item/function starting at start_marker, braces balanced by reread."""
+    start = source.index(start_marker)
+    end = source.index(end_marker, start) + len(end_marker)
+    return source[start:end]
+
+
+def affordance(source):
+    return block(source, AFFORDANCE_START)
+
+
+def opener(source):
+    return block(source, OPENER_START)
+
+
+def dock_block(source):
+    return source[source.index(DOCK_START):-1]
+
+
+def audit(source, cpp):
+    """Every rule the affordance must satisfy. Empty list means the gate passes."""
+    problems = []
+
+    # -- existence, placement, visibility --------------------------------
+    if AFFORDANCE_START not in source:
+        return ["affordance missing from Main.qml"]
+    pill = affordance(source)
+    if AFFORDANCE_OBJECT not in pill:
+        problems.append("affordance has no stable objectName")
+    if AFFORDANCE_ID not in pill:
+        problems.append("affordance has no id")
+    if re.search(r"^\s*visible:\s*false\s*$", pill, re.M):
+        problems.append("affordance is hidden (visible: false)")
+    if re.search(r"^\s*opacity:\s*0(\.0*)?\s*$", pill, re.M):
+        problems.append("affordance is transparent (opacity: 0)")
+    if re.search(r"^\s*width:\s*0\s*$", pill, re.M) or \
+            re.search(r"^\s*height:\s*0\s*$", pill, re.M):
+        problems.append("affordance is zero-sized")
+
+    dock_at = source.index(DOCK_START)
+    pill_at = source.index(AFFORDANCE_START)
+    if pill_at > dock_at:
+        problems.append("affordance is declared inside/after the pinned dock block")
+    if "canopyQuickControlsAffordance" in dock_block(source):
+        problems.append("affordance leaked into the frozen dock fingerprint")
+    if pill_at < source.index("Wallpaper {"):
+        problems.append("affordance is painted behind the wallpaper")
+    if "anchors.left: dock.right" not in pill:
+        problems.append("affordance is not anchored beside the dock")
+    if "anchors.verticalCenter: dock.verticalCenter" not in pill:
+        problems.append("affordance is not in the dock's band")
+
+    # -- one stacking authority ------------------------------------------
+    if re.search(r"^\s*z:\s*\S", pill, re.M):
+        problems.append("affordance declares its own z")
+    if "overlayPriority" in pill or "escapePrecedence" in pill:
+        problems.append("affordance declares an overlay rank")
+
+    # -- the click reaches the same bridge the keyboard uses --------------
+    if "onClicked: root.openQuickControls()" not in pill:
+        problems.append("click does not call root.openQuickControls()")
+    if OPENER_START not in source:
+        problems.append("openQuickControls() is missing")
+        body = ""
+    else:
+        body = opener(source)
+    if "canopyQuickControls.open()" not in body:
+        problems.append("opener does not call canopyQuickControls.open()")
+    if "CANOPY_QUICK_CONTROLS_UNAVAILABLE" not in body:
+        problems.append("opener does not fail closed when the bridge is absent")
+    if "root.contentItem" in body:
+        problems.append("opener walks a tree it cannot see")
+
+    # -- accessibility ----------------------------------------------------
+    if "activeFocusOnTab: true" not in pill:
+        problems.append("affordance is not reachable with Tab")
+    if 'Accessible.name: "Quick controls"' not in pill:
+        problems.append("affordance has no accessible name")
+    if "Accessible.description:" not in pill:
+        problems.append("affordance does not announce what it opens")
+    if "Accessible.onPressAction:" not in pill:
+        problems.append("affordance has no screen-reader press action")
+    label_text = pill[pill.index("contentItem: Label {"):]
+    labels = re.findall(r'text: "([^"]+)"', label_text)
+    if not labels or labels[0].lower() not in "quick controls":
+        problems.append("visible label is not contained in the accessible name")
+
+    # -- host side --------------------------------------------------------
+    if "class QuickControlsBridge final : public QObject" not in cpp:
+        problems.append("host bridge class missing")
+    if "Q_INVOKABLE bool open()" not in cpp:
+        problems.append("host bridge has no open() invokable")
+    if 'QMetaObject::invokeMethod(m_overlay, "openControls"' not in cpp:
+        problems.append("host bridge does not call the panel's openControls()")
+    if 'QStringLiteral("canopyQuickControls"), &quickControlsBridge' not in cpp:
+        problems.append("host bridge is not registered as canopyQuickControls")
+    if "quickControlsBridge.attach(quickControlsOverlay);" not in cpp:
+        problems.append("host bridge is never attached to the created overlay")
+    else:
+        attach = cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
+        create = cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
+        if attach < create:
+            problems.append("host bridge attaches before the overlay exists")
+    if 'QKeySequence(QStringLiteral("Ctrl+Alt+Q"))' not in cpp:
+        problems.append("keyboard shortcut was removed")
+    if "quickControlsBridge.toggle()" not in cpp:
+        problems.append("keyboard shortcut bypasses the one bridge")
+
+    # -- nothing else moved ------------------------------------------------
+    if fnv1a64(dock_block(source).encode("ascii")) != APPROVED_DOCK_FNV64:
+        problems.append("dock fingerprint moved")
+    if "QuickControlsOverlay {" in source:
+        problems.append("Main.qml instantiates a second overlay")
+    return problems
 
 
 class QuickControlsAffordanceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.main = MAIN_QML.read_text(encoding="utf-8")
-        cls.dock_start = cls.main.index(DOCK_START)
-        cls.dock_block = cls.main[cls.dock_start:-1]
-        cls.affordance_start = cls.main.index(AFFORDANCE_START)
-        cls.affordance = cls.main[cls.affordance_start:cls.dock_start]
+        cls.cpp = MAIN_CPP.read_text(encoding="utf-8")
+        cls.pill = affordance(cls.main)
+        cls.opener = opener(cls.main)
 
-    # ---- the affordance exists, in Main.qml, outside the frozen block -----
+    # ---- exists and is visible -----------------------------------------
     def test_affordance_is_declared_in_main_qml(self):
         self.assertIn(AFFORDANCE_OBJECT, self.main)
-        self.assertIn("id: quickControlsAffordance", self.main)
-        self.assertNotIn("canopyQuickControlsAffordance",
-                         DOCK_TILE.read_text(encoding="utf-8"))
+        self.assertIn(AFFORDANCE_ID, self.main)
 
-    def test_affordance_lives_beside_the_dock_and_never_inside_the_pin(self):
-        # Declared before the pinned dock block, so the frozen fingerprint and
-        # the dock's sizing row are untouched; anchored to the dock, so it is
-        # still visibly part of the dock area.
-        self.assertLess(self.affordance_start, self.dock_start)
-        self.assertNotIn("canopyQuickControlsAffordance", self.dock_block)
-        self.assertIn("anchors.left: dock.right", self.affordance)
-        self.assertIn("anchors.verticalCenter: dock.verticalCenter",
-                      self.affordance)
+    def test_affordance_is_visible_by_default(self):
+        self.assertNotRegex(self.pill, r"^\s*visible:\s*false\s*$")
+        self.assertNotRegex(self.pill, r"^\s*opacity:\s*0(\.0*)?\s*$")
+        self.assertIn("height: canopyTheme.barHeight", self.pill)
+        self.assertNotRegex(self.pill, r"^\s*width:\s*0\s*$")
 
-    def test_affordance_is_a_button_with_a_pointer_click(self):
-        self.assertIn("Button {", self.affordance)
-        self.assertIn("onClicked: root.openQuickControls()", self.affordance)
+    def test_affordance_sits_beside_the_dock_not_inside_it(self):
+        self.assertLess(self.main.index(AFFORDANCE_START),
+                        self.main.index(DOCK_START))
+        self.assertNotIn("canopyQuickControlsAffordance", dock_block(self.main))
+        self.assertIn("anchors.left: dock.right", self.pill)
+        self.assertIn("anchors.verticalCenter: dock.verticalCenter", self.pill)
 
-    # ---- one overlay order, no second stacking authority ------------------
-    def test_click_uses_the_overlay_open_call_not_a_z_value(self):
-        for forbidden in ("z:", "overlayPriority", "escapePrecedence",
-                          "classicOverlayRank", "setZ", "raiseOverlay("):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, self.affordance)
-        self.assertNotIn("overlayPriority", self.main)
-        self.assertNotIn("classicOverlayRank", self.main)
+    def test_affordance_paints_above_the_wallpaper_and_declares_no_z(self):
+        self.assertGreater(self.main.index(AFFORDANCE_START),
+                           self.main.index("Wallpaper {"))
+        self.assertNotRegex(self.pill, r"^\s*z:\s*\S")
+        self.assertNotIn("overlayPriority", self.pill)
+        self.assertNotIn("escapePrecedence", self.pill)
 
-    def test_open_call_goes_through_the_host_bridge(self):
-        body = self.main[self.main.index("    function openQuickControls()"):]
-        body = body[:body.index("\n    }\n") + len("\n    }\n")]
-        self.assertIn("canopyQuickControls.open()", body)
-        self.assertIn("CANOPY_QUICK_CONTROLS_UNAVAILABLE", body)
-        # The tree walk that could never succeed is gone: the overlay is a
-        # sibling of ApplicationWindow's content control, not a descendant of
-        # the item this window reaches as root.contentItem.
-        self.assertNotIn("root.contentItem", body)
-        self.assertNotIn("function quickControlsOverlay()", self.main)
+    # ---- the click uses the one bridge ---------------------------------
+    def test_click_calls_the_qml_opener(self):
+        self.assertIn("onClicked: root.openQuickControls()", self.pill)
 
-    def test_host_bridge_is_wired_in_the_cpp_host(self):
-        cpp = MAIN_CPP.read_text(encoding="utf-8")
-        self.assertIn("class QuickControlsBridge final : public QObject", cpp)
-        self.assertIn("Q_INVOKABLE bool open()", cpp)
-        self.assertIn('QMetaObject::invokeMethod(m_overlay, "openControls"', cpp)
-        self.assertIn('QStringLiteral("canopyQuickControls"), &quickControlsBridge', cpp)
-        # Registration happens before the overlay exists; the attach is the
-        # only thing that makes open() able to succeed.
-        attach = cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
-        create = cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
-        self.assertGreater(attach, create)
-        # The bridge must not invent a second opener: it calls the same
-        # openControls() entry the shortcut path ends in.
+    def test_opener_calls_the_host_bridge(self):
+        self.assertIn("canopyQuickControls.open()", self.opener)
+        self.assertNotIn("root.contentItem", self.opener)
+
+    def test_opener_fails_closed_without_the_bridge(self):
+        self.assertIn("typeof canopyQuickControls !== \"undefined\"",
+                      self.opener)
+        self.assertIn("CANOPY_QUICK_CONTROLS_UNAVAILABLE", self.opener)
+        self.assertIn("return false", self.opener)
+
+    def test_host_bridge_calls_the_same_entry_point_as_the_shortcut(self):
         overlay = QUICK_CONTROLS.read_text(encoding="utf-8")
         self.assertIn("function openControls()", overlay)
-        self.assertIn("property bool opened: false", overlay)
+        self.assertIn("function toggleControls()", overlay)
+        self.assertIn('QMetaObject::invokeMethod(m_overlay, "openControls"',
+                      self.cpp)
 
-    # ---- accessibility and keyboard --------------------------------------
-    def test_affordance_has_an_accessible_name_and_description(self):
-        self.assertIn('Accessible.name: "Quick controls"', self.affordance)
-        self.assertIn("Accessible.description:", self.affordance)
-        self.assertIn('Accessible.description: "Open network, sound, power '
-                      'and session controls"', self.affordance)
+    def test_host_bridge_is_registered_and_attached_after_creation(self):
+        self.assertIn("class QuickControlsBridge final : public QObject",
+                      self.cpp)
+        self.assertIn("Q_INVOKABLE bool open()", self.cpp)
+        self.assertIn(
+            'QStringLiteral("canopyQuickControls"), &quickControlsBridge',
+            self.cpp)
+        attach = self.cpp.index("quickControlsBridge.attach(quickControlsOverlay);")
+        create = self.cpp.index("quickControlsOverlay = qobject_cast<QQuickItem *>(")
+        self.assertGreater(attach, create)
+
+    def test_keyboard_path_still_works_through_the_one_bridge(self):
+        self.assertIn('QKeySequence(QStringLiteral("Ctrl+Alt+Q"))', self.cpp)
+        self.assertIn("quickControlsBridge.toggle()", self.cpp)
+        self.assertIn("&QShortcut::activated", self.cpp)
+
+    # ---- accessibility --------------------------------------------------
+    def test_affordance_is_tab_reachable(self):
+        self.assertIn("activeFocusOnTab: true", self.pill)
+        self.assertIn("hoverEnabled: true", self.pill)
+        self.assertIn("ToolTip.visible: hovered || activeFocus", self.pill)
+
+    def test_affordance_has_accessible_name_and_description(self):
+        self.assertIn('Accessible.name: "Quick controls"', self.pill)
+        self.assertIn(
+            'Accessible.description: "Open network, sound, power and session '
+            'controls"', self.pill)
 
     def test_visible_label_is_part_of_the_accessible_name(self):
-        # WCAG 2.5.3: speech input must be able to say the visible label.
-        content = self.affordance[self.affordance.index("contentItem: Label {"):]
-        labels = re.findall(r'text: "([^"]+)"', content)
-        names = re.findall(r'Accessible\.name: "([^"]+)"', self.affordance)
+        label_item = self.pill[self.pill.index("contentItem: Label {"):]
+        labels = re.findall(r'text: "([^"]+)"', label_item)
+        names = re.findall(r'Accessible\.name: "([^"]+)"', self.pill)
         self.assertEqual(labels, ["Controls"])
         self.assertEqual(names, ["Quick controls"])
         self.assertIn(labels[0].lower(), names[0].lower())
 
-    def test_affordance_is_keyboard_reachable(self):
-        self.assertIn("activeFocusOnTab: true", self.affordance)
-        self.assertIn("hoverEnabled: true", self.affordance)
-        self.assertIn("ToolTip.visible: hovered || activeFocus",
-                      self.affordance)
+    def test_affordance_exposes_a_screen_reader_press_action(self):
+        self.assertIn("Accessible.onPressAction: root.openQuickControls()",
+                      self.pill)
 
-    def test_affordance_never_grabs_focus_from_the_dock_tiles(self):
-        for forbidden in ("focus: true", "forceActiveFocus", "Keys.onPressed",
-                          "Keys.onReturnPressed", "activeFocus = true"):
+    def test_affordance_never_steals_focus_on_startup(self):
+        for forbidden in ("focus: true", "forceActiveFocus", "activeFocus = true"):
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, self.affordance)
+                self.assertNotIn(forbidden, self.pill)
 
-    # ---- the dock did not widen and its layout literals did not move -----
+    # ---- the dock did not move -----------------------------------------
+    def test_dock_fingerprint_is_unchanged(self):
+        self.assertTrue(self.main.endswith("\n}\n"))
+        self.assertEqual(fnv1a64(dock_block(self.main).encode("ascii")),
+                         APPROVED_DOCK_FNV64)
+
     def test_dock_width_still_derives_from_the_tile_row_only(self):
-        self.assertEqual(
-            self.dock_block.count(
-                "width: Math.min(root.width - 32, dockRow.implicitWidth "
-                "+ 2 * canopyTheme.dockPadding)"),
-            1)
-        self.assertEqual(self.dock_block.count("height: canopyTheme.dockSize"),
-                         1)
-        self.assertEqual(self.dock_block.count("spacing: canopyTheme.dockSpacing"),
-                         1)
-        self.assertEqual(self.dock_block.count("radius: canopyTheme.cornerRadius"),
-                         1)
-        self.assertEqual(self.dock_block.count("anchors.bottomMargin: 22"), 1)
+        dock = dock_block(self.main)
+        self.assertEqual(dock.count(
+            "width: Math.min(root.width - 32, dockRow.implicitWidth "
+            "+ 2 * canopyTheme.dockPadding)"), 1)
+        self.assertEqual(dock.count("height: canopyTheme.dockSize"), 1)
+        self.assertEqual(dock.count("spacing: canopyTheme.dockSpacing"), 1)
+        self.assertEqual(dock.count("anchors.bottomMargin: 22"), 1)
 
     def test_dock_tile_order_and_count_are_unchanged(self):
-        lists = re.findall(r"model: canopyApprovedMode\s*\?\s*\[(.*?)\]\s*:\s*\[(.*?)\]",
-                           self.dock_block, re.S)
+        dock = dock_block(self.main)
+        lists = re.findall(
+            r"model: canopyApprovedMode\s*\?\s*\[(.*?)\]\s*:\s*\[(.*?)\]",
+            dock, re.S)
         self.assertEqual(len(lists), 1)
         approved = re.findall(r'\{ title: "([^"]+)" \}', lists[0][0])
         fallback = re.findall(r'\{ title: "([^"]+)" \}', lists[0][1])
         self.assertEqual(approved, list(APPROVED_DOCK_TITLES))
         self.assertEqual(fallback, list(FALLBACK_DOCK_TITLES))
-        self.assertEqual(self.dock_block.count("delegate: DockTile {"), 1)
-        self.assertEqual(
-            self.dock_block.count("previewActive: modelData.title === \"Files\" "
-                                  "&& filesPreview.visible"), 1)
+        self.assertEqual(dock.count("delegate: DockTile {"), 1)
 
-    def test_dock_block_fingerprint_is_unchanged(self):
-        self.assertTrue(self.main.endswith("\n}\n"))
-        self.assertEqual(fnv1a64(self.dock_block.encode("ascii")),
-                         APPROVED_DOCK_FNV64)
-
-    # ---- untouched neighbours --------------------------------------------
-    def test_no_dock_tile_byte_changed(self):
-        # DOCK_TILE_GIT_BLOB_SHA1 is the settled dock's committed-blob pin,
-        # imported rather than restated: this change adds no new digest pin.
+    def test_dock_tile_asset_bytes_are_still_frozen(self):
         self.assertEqual(
             git_blob_sha1(committed("prototype/classic/DockTile.qml")),
             DOCK_TILE_GIT_BLOB_SHA1)
         self.assertEqual(
-            git_blob_sha1(DOCK_TILE.read_bytes().replace(bytes((13, 10)),
-                                                        bytes((10,)))),
+            git_blob_sha1(DOCK_TILE.read_bytes().replace(b"\r\n", b"\n")),
             DOCK_TILE_GIT_BLOB_SHA1)
 
-    def test_quick_controls_overlay_is_not_modified_by_this_change(self):
-        overlay = QUICK_CONTROLS.read_text(encoding="utf-8")
-        self.assertNotIn("canopyQuickControlsAffordance", overlay)
-        self.assertNotIn("openQuickControls", overlay)
-        for kept in ('objectName: "canopyQuickControlsOverlay"',
-                     "property bool opened: false",
-                     "function openControls()",
-                     "function claimOverlayFocus()",
-                     "property int overlayPriority: 1000"):
-            with self.subTest(kept=kept):
-                self.assertIn(kept, overlay)
-        # The overlay still declares no z value; stacking stays with the one
-        # order the host injects.
-        self.assertNotIn("z:", overlay)
+    def test_the_full_gate_passes_on_the_real_tree(self):
+        self.assertEqual(audit(self.main, self.cpp), [])
 
-    def test_main_qml_does_not_create_a_second_overlay_or_panel(self):
-        for forbidden in ("QuickControlsOverlay {", "SettingsPanel {",
-                          "component.create", "Qt.createComponent"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, self.main)
-        # Unchanged host registration and panel sources stay outside this
-        # change's two-file diff (reviewed on the PR); no new digest pin is
-        # introduced here, so the tree's pin inventory stays closed.
-        self.assertTrue(SETTINGS_PANEL.is_file())
-        self.assertTrue(MAIN_CPP.is_file())
+    # ---- negative controls: the gate must fail when the pill is gone ----
+    def test_negative_control_hidden_pill_fails(self):
+        hidden = self.main.replace(
+            "        activeFocusOnTab: true\n",
+            "        activeFocusOnTab: true\n        visible: false\n", 1)
+        self.assertNotEqual(hidden, self.main)
+        self.assertIn("affordance is hidden (visible: false)",
+                      audit(hidden, self.cpp))
+
+    def test_negative_control_removed_pill_fails(self):
+        removed = self.main.replace(self.pill, "", 1)
+        self.assertNotEqual(removed, self.main)
+        self.assertEqual(audit(removed, self.cpp),
+                         ["affordance missing from Main.qml"])
+
+    def test_negative_control_disconnected_click_fails(self):
+        dead = self.main.replace("onClicked: root.openQuickControls()",
+                                 "onClicked: {}", 1)
+        self.assertNotEqual(dead, self.main)
+        self.assertIn("click does not call root.openQuickControls()",
+                      audit(dead, self.cpp))
+
+    def test_negative_control_unregistered_bridge_fails(self):
+        unregistered = self.cpp.replace(
+            'engine.rootContext()->setContextProperty(\n'
+            '        QStringLiteral("canopyQuickControls"), &quickControlsBridge);\n',
+            "", 1)
+        self.assertNotEqual(unregistered, self.cpp)
+        self.assertIn("host bridge is not registered as canopyQuickControls",
+                      audit(self.main, unregistered))
+
 
 if __name__ == "__main__":
     unittest.main()

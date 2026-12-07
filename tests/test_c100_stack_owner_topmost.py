@@ -31,10 +31,8 @@ from itertools import permutations
 from pathlib import Path
 import re
 import unittest
-from tests.qml_source_support import function_body_named
+from tests.qml_source_support import CLASSIC, ROOT, function_body_named, normalized
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 MAIN_CPP = CLASSIC / "main.cpp"
 
 OVERLAY_FILES = {
@@ -54,15 +52,10 @@ FORBIDDEN_TOKENS = (
 )
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
 def code_only(source: str) -> str:
     """Drop full-line comments so a comment cannot satisfy an assertion."""
     return "\n".join(line for line in normalized(source).split("\n")
                      if not line.lstrip().startswith("//"))
-
 
 
 def block_at(source: str, start: int) -> str:

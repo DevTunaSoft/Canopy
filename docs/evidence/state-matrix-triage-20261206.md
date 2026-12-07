@@ -31,6 +31,11 @@ The five that remain `FAC` are the states with a real text field: three launcher
 `GAP` 21 and the matrix's 523 `MISSING` cells are unchanged, because this
 changes how a state is classified, not what it asserts.
 
+The census was re-measured once more after merging the 2026-12-07 trunk
+(`58f3786a`) into this branch: `OVER` 497 / `GAP` 21 / `FAC` 5 of 523 `MISSING`
+is unchanged, and `state_matrix.py --claims tools/qa/state_claims.json` still
+reports 1280 total / 524 reachable / 756 impossible / 1 covered / 523 missing.
+
 The classifier is committed at `tools/qa/state_triage.py`; its census, rule
 order and QML text-target declarations are pinned by
 `tests/test_c100_state_triage.py`. The matrix count is still 523 after the

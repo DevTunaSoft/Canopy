@@ -48,11 +48,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+try:  # direct execution: tests/ is sys.path[0], the package is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 
 INTEGRATION_BRANCH = "integration/canopy-plasma6-20261127"
 REPO_SLUG = "DevTunaSoft/Canopy"
+LIVE_READ_TIMEOUT = 30
 
 # Mirror of branch protection on integration/canopy-plasma6-20261127
 # (required_status_checks.contexts, app_id 15368). This is a committed copy and
@@ -544,7 +550,10 @@ def live_required_contexts() -> tuple[str, ...] | None:
         return None
     for _ in range(2):
         try:
-            completed = subprocess.run(
+            # run_bounded, not subprocess.run(timeout=): gh execs helpers of its
+            # own, and a bound that kills only the direct child either hangs on
+            # the inherited pipe or leaks the tree (test_c100_subprocess_tree_bound).
+            completed = run_bounded(
                 [
                     "gh",
                     "api",
@@ -552,10 +561,8 @@ def live_required_contexts() -> tuple[str, ...] | None:
                     "--jq",
                     ".required_status_checks.contexts",
                 ],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
+                LIVE_READ_TIMEOUT,
+                label="gh api branch protection",
             )
         except (OSError, subprocess.SubprocessError):
             continue

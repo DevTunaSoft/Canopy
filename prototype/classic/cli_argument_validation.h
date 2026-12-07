@@ -33,7 +33,7 @@ inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--self-test-settings-entrypoint",
 };
 
-inline constexpr std::array<std::string_view, 42> kFlagOptions = {
+inline constexpr std::array<std::string_view, 43> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",
@@ -64,6 +64,7 @@ inline constexpr std::array<std::string_view, 42> kFlagOptions = {
     "--self-test-settings-open",
     "--self-test-files-dock-status",
     "--self-test-files-dock-fixture",
+    "--self-test-files-escape-at-home",
     "--self-test-browser-dock-status",
     "--self-test-browser-dock-fixture",
     "--self-test-mail-dock-status",

@@ -130,6 +130,41 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
         self.assertEqual(result["status"], "FAIL")
         self.assertTrue(any("LauncherOverlay" in item for item in result["missing"]))
 
+    def test_source_contract_rejects_unreachable_files_escape(self):
+        """Re-nesting the close key under the hidden list must fail the gate.
+
+        The old handler lived on `fileList`, which is hidden at home, so the
+        `files_escape` step asserted a state no handler could answer. The
+        contract is the root block, indentation included: moving the handler
+        back inside the list has to turn the gate red.
+        """
+        root_handler = ("    focus: visible\n"
+                        "    Keys.onEscapePressed: preview.requestClose()")
+        mutations = {
+            "removed": ("", ""),
+            "nested under the list": (
+                root_handler,
+                "        Keys.onEscapePressed: preview.requestClose()"),
+        }
+        for label, (before, after) in mutations.items():
+            with self.subTest(mutation=label):
+                scratch = self.root / ("scratch-escape-" + label.replace(" ", "-"))
+                for relative, _ in gate.SOURCE_CONTRACTS:
+                    target = scratch / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+                    if relative.endswith("PreviewWindow.qml"):
+                        if label == "removed":
+                            text = text.replace(root_handler + "\n", "")
+                        else:
+                            text = text.replace(before, after)
+                    target.write_text(text, encoding="utf-8")
+                result = gate.inspect_source(scratch)
+                self.assertEqual(result["status"], "FAIL")
+                self.assertTrue(
+                    any("PreviewWindow" in item for item in result["missing"]),
+                    result["missing"])
+
     def test_valid_offscreen_report_passes_without_forbidden_claims(self):
         verdict = gate.assess(self.report, expected_source_sha=SHA,
                               expected_binary_sha256=self.report["binary_sha256"])
@@ -347,6 +382,14 @@ REAL_ACTIVATION_MARKERS = (
 )
 
 
+REAL_ESCAPE_MARKERS = (
+    # `--self-test-files-escape-at-home`: a real QKeyEvent to a window that
+    # never entered a folder. This is the only marker that can back
+    # `files_escape`; the launcher markers prove Ctrl+W, not Escape.
+    "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home",
+)
+
+
 def _marker_bytes(lines):
     return ("\n".join(lines) + "\n").encode("utf-8")
 
@@ -367,6 +410,7 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
         self.markers = {
             "launcher": REAL_LAUNCHER_MARKERS,
             "activation": REAL_ACTIVATION_MARKERS,
+            "escape": REAL_ESCAPE_MARKERS,
         }
 
     def _fake_run(self, calls):
@@ -374,9 +418,12 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
 
         def runner(command, **kwargs):
             calls.append((command, kwargs))
-            payload = (REAL_ACTIVATION_MARKERS
-                       if "--self-test-window-activation-fixture" in command
-                       else REAL_LAUNCHER_MARKERS)
+            if "--self-test-files-escape-at-home" in command:
+                payload = REAL_ESCAPE_MARKERS
+            elif "--self-test-window-activation-fixture" in command:
+                payload = REAL_ACTIVATION_MARKERS
+            else:
+                payload = REAL_LAUNCHER_MARKERS
             for index, argument in enumerate(command):
                 if argument in ("--self-test-screenshot",
                                 "--self-test-launcher-screenshot"):
@@ -397,7 +444,7 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
             self.assertEqual(set(step["detail"]), set(detail))
             for field, expected in detail.items():
                 self.assertEqual(step["detail"][field], expected)
-        evidence = {"execution": "compiled-binary-self-test", "invocations": 2}
+        evidence = {"execution": "compiled-binary-self-test", "invocations": 3}
         verdict = gate.assess(
             {"schema": gate.SCHEMA, "kind": gate.KIND,
              "platform": "offscreen", "source_sha": SHA,
@@ -418,12 +465,24 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
                         if line != key_marker)
         with self.assertRaisesRegex(gate.GateError, "missing compiled marker"):
             gate._compiled_step_lines(
-                {"launcher": without, "activation": REAL_ACTIVATION_MARKERS},
+                {"launcher": without, "activation": REAL_ACTIVATION_MARKERS,
+                 "escape": REAL_ESCAPE_MARKERS},
                 {"status": "PASS"})
         with self.assertRaisesRegex(gate.GateError, "duplicate compiled marker"):
             gate._compiled_step_lines(
                 {"launcher": REAL_LAUNCHER_MARKERS + (key_marker,),
-                 "activation": REAL_ACTIVATION_MARKERS},
+                 "activation": REAL_ACTIVATION_MARKERS,
+                 "escape": REAL_ESCAPE_MARKERS},
+                {"status": "PASS"})
+        # The escape marker is not interchangeable with the launcher's
+        # "Files keyboard close and reopen bindings": that one proves Ctrl+W,
+        # not Escape reaching a file list that is hidden at home.
+        with self.assertRaisesRegex(gate.GateError,
+                                    "missing compiled marker for files_escape"):
+            gate._compiled_step_lines(
+                {"launcher": REAL_LAUNCHER_MARKERS,
+                 "activation": REAL_ACTIVATION_MARKERS,
+                 "escape": ()},
                 {"status": "PASS"})
         with self.assertRaisesRegex(gate.GateError, "source contract must pass"):
             gate._compiled_step_lines(self.markers, {"status": "FAIL"})
@@ -434,17 +493,17 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
             with self.assertRaisesRegex(gate.GateError, "drifted"):
                 gate._compiled_step_lines(self.markers, {"status": "PASS"})
 
-    def test_harness_executes_two_bounded_offscreen_invocations(self):
+    def test_harness_executes_three_bounded_offscreen_invocations(self):
         calls = []
         with self._fake_run(calls):
             report, evidence = gate.run_compiled_self_test(
                 binary=self.binary, approved_art_dir=self.art,
                 source_root=REPO_ROOT, source_sha=SHA,
                 artifact_dir=self.artifacts, timeout_seconds=12)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
         self.assertEqual(report["driver"], gate.COMPILED_DRIVER)
         self.assertEqual(len(report["steps"]), len(gate.STEPS))
-        self.assertEqual(evidence["invocations"], 2)
+        self.assertEqual(evidence["invocations"], 3)
         self.assertEqual(evidence["execution"], "compiled-binary-self-test")
         self.assertEqual(len(evidence["screenshots_sha256"]), 2)
         self.assertTrue(evidence["observed_marker_lines"]["launcher"])
@@ -456,6 +515,8 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
             self.assertFalse(kwargs["shell"])
             self.assertEqual(kwargs["timeout"], 12)
         self.assertIn("--self-test-window-activation-fixture", calls[1][0])
+        self.assertIn("--self-test-files-escape-at-home", calls[2][0])
+        self.assertNotIn("--self-test-files-escape-at-home", calls[0][0])
         self.assertIn("--self-test-launcher-screenshot", calls[0][0])
         self.assertTrue((self.artifacts / "canopy-keyboard-desktop.png").is_file())
         self.assertTrue((self.artifacts / "canopy-keyboard-launcher.png").is_file())
@@ -493,7 +554,7 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
 
     def test_cli_compiled_mode_reports_execution_and_rejects_mixing(self):
         import unittest.mock as mock
-        evidence = {"execution": "compiled-binary-self-test", "invocations": 2}
+        evidence = {"execution": "compiled-binary-self-test", "invocations": 3}
         report = {"schema": gate.SCHEMA, "kind": gate.KIND,
                   "platform": "offscreen", "source_sha": SHA,
                   "binary_sha256": BINARY, "driver": gate.COMPILED_DRIVER,

@@ -86,7 +86,14 @@ class FailClosedBoundaryTests(unittest.TestCase):
         self.assertIn('readonly property string retryHint: "' + HINT + '"',
                       PREVIEW)
         self.assertIn("return preview.feedback(status)", PREVIEW)
-        self.assertIn('"File manager unavailable"', PREVIEW)
+        # The footer names the condition the host reported. The old constant
+        # "File manager unavailable" was printed for a missing file manager, a
+        # disabled launcher and an absent probe alike - a cause the footer had
+        # not checked - so it is gone and the derived line is pinned instead.
+        self.assertIn("preview.fileManagerUnavailableLine", PREVIEW)
+        self.assertNotIn('"File manager unavailable"', PREVIEW)
+        self.assertNotIn('"File manager not opened — bridge unavailable"',
+                         PREVIEW)
         self.assertIn("Accessible.name: fileManagerStatusLabel.text", PREVIEW)
         self.assertIn("Accessible.role: Accessible.AlertMessage", PREVIEW)
         self.assertIn("elide: Text.ElideRight", PREVIEW)

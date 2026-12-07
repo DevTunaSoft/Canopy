@@ -246,8 +246,13 @@ MAIN_CPP_SHA256 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 2 rebase of #1003 onto
+    # 85e51734: main.cpp now registers the dock badge through
+    # NotificationBadgePublisher and keeps trunk's
+    # NotificationPanelModelBridge, so the three main.cpp digest tables record
+    # the merged bytes.
     "prototype/classic/main.cpp":
-        "2f29d215d3b1e195dda1b884b91134e2c8d35442abd34d5e96a5a44e3c49ab80",
+        "d392cc77785b31b07a67a1f360d481fc47acab59a6381a679d1aa058aa8f77a9",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -273,7 +278,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    "prototype/classic/main.cpp": "db42330530b3e66847f25bf24eec8d8c19bdf52a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 2 rebase of #1003 onto
+    # 85e51734: main.cpp now registers the dock badge through
+    # NotificationBadgePublisher and keeps trunk's
+    # NotificationPanelModelBridge, so the three main.cpp digest tables record
+    # the merged bytes.
+    "prototype/classic/main.cpp": "0e66a3e8fe06a6882eb8ab09bd351ca9c8546a54",
 }
 
 

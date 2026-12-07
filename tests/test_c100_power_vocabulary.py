@@ -29,7 +29,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,7 +37,13 @@ from canopy_features.quick_controls import host_status_producer as producer
 from canopy_features.quick_controls import status_contracts as contracts
 from canopy_features.system import quick_controls_state as state
 
-ROOT = Path(__file__).resolve().parents[1]
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+    from tests.qml_source_support import ROOT, qml_function
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+    from qml_source_support import ROOT, qml_function
+
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
     encoding="utf-8")
 PANEL = (ROOT / "prototype" / "classic" / "SettingsPanel.qml").read_text(
@@ -52,25 +57,6 @@ NOT_CHARGING_LABEL = "Plugged in, not charging"
 UNKNOWN_LABEL = "Unknown — no host status"
 
 
-def qml_function(source: str, name: str) -> str:
-    """One top-level QML function, from its declaration to its 4-space close.
-
-    Line indentation is trusted instead of brace counting so the regex literals
-    inside ``observedSentence`` (``{1,64}``) cannot unbalance the slice.
-    """
-    lines = source.replace("\r\n", "\n").split("\n")
-    starts = [index for index, line in enumerate(lines)
-              if line.startswith("    function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    block = [lines[starts[0]]]
-    for line in lines[starts[0] + 1:]:
-        block.append(line)
-        if line == "    }":
-            return "\n".join(block)
-    raise AssertionError("unterminated function " + name)
-
-
 def run_js(program: str):
     """Execute a JS program under node; skip when node is not installed."""
     node = shutil.which("node")
@@ -79,9 +65,11 @@ def run_js(program: str):
     with tempfile.TemporaryDirectory() as root:
         script = Path(root) / "power_vocabulary.js"
         script.write_text(program, encoding="utf-8")
-        completed = subprocess.run(
-            [node, str(script)], capture_output=True, text=True,
-            encoding="utf-8", timeout=60, check=False)
+        # node can spawn; a direct timed call would kill only the interpreter and
+        # leave whatever it started holding the pipes.
+        completed = run_required(
+            [node, str(script)], 60,
+            label="node running the panel label function")
     if completed.returncode != 0:
         raise AssertionError("node refused the panel function: "
                              + completed.stderr.strip()[:400])

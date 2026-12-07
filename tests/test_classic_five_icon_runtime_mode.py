@@ -238,9 +238,16 @@ class ClassicFiveIconRuntimeModeTests(unittest.TestCase):
             # 4 from PR #590's quick-controls shortcut, plus the one reviewed
             # window-scoped Ctrl+Alt+S dispatcher (its declaration and its
             # construction): a Qt Quick window has no addAction, so a QAction
-            # alone can never be dispatched (measured defect D3). No other
-            # count above changed.
-            "QShortcut": 6,
+            # alone can never be dispatched (measured defect D3).
+            # 8 since the host-panel warmer: its prewarm closure grabs the two
+            # existing shortcut pointers by name (``QShortcut *entry = …``) so
+            # it can reuse them; no shortcut is registered. The registration
+            # count below is the one that must not grow.
+            "QShortcut": 8,
+            # The count that matters: square brackets make this
+            # ``new QShortcut(``, so a declaration or a reuse cannot satisfy
+            # it. One per shortcut actually constructed on the window.
+            "new QShortcut(": 2,
         }
         for marker, count in expected.items():
             with self.subTest(marker=marker):

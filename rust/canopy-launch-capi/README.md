@@ -1,0 +1,38 @@
+# canopy-launch-capi
+
+The `extern "C"` face of `../canopy-launch`, built as a `staticlib` for the
+opt-in `CANOPY_RUST_LAUNCH` CMake step in `prototype/classic/`.
+
+**This crate is not a second allowlist.** `src/lib.rs` pulls the table, the
+decision procedure and the refusal sentences out of `../canopy-launch/src/`
+with `#[path]`, so both crates read the same bytes. `canopy-launch` keeps
+`#![forbid(unsafe_code)]`; the `unsafe` lives here and only here, because every
+pointer at this boundary is one.
+
+It is its own workspace root, like `rust/canopy-status`, so the shared
+workspace's `cargo test --all-targets` does not build a staticlib for tests
+that do not use one. It has no dependencies and nothing links it unless the
+CMake option is ON; `canopy-classic-spike` does not link it.
+
+The header the C++ side compiles against is `include/canopy_launch.h`, kept
+beside the implementation so the two are reviewed together.
+
+## Panics stop here
+
+`decide()` is allocation-free today, but a future edit could panic, and a panic
+that leaves an `extern "C"` frame aborts the process - one bad `unwrap()` would
+take the whole shell down with no message a user could act on. So
+`canopy_launch_decide` runs its body under `catch_unwind`:
+
+* the call returns `-1` with `out = {-1, "invalid"}`, the same fail-closed
+  shape bad input already used - never `0` and never a refusal that claims a
+  fact about the machine;
+* both out-parameters are overwritten, so a panic *after* a partial success
+  cannot be read as `available` or as a launchable id;
+* the panic payload's own text is copied into `canopy_launch_last_error()`,
+  bounded to 512 bytes, so the C++ side can print why instead of just that it
+  failed.
+
+`cargo test` proves all of that, including the old behaviour: a panic that
+leaves an `extern "C"` frame still aborts, which is why that control test runs
+in a child process rather than in the runner.

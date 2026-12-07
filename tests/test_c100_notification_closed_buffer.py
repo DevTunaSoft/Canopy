@@ -53,8 +53,9 @@ from canopy_features.notifications.panel_model import (
     STATUS_OK,
     NotificationPanelModel,
 )
+from tests.notification_support import FakeClock, FakeStore
+from tests.qml_source_support import ROOT, function_body
 
-ROOT = Path(__file__).resolve().parents[1]
 BUFFER_SOURCE = (ROOT / "canopy_features" / "notifications"
                  / "notification_buffer.py").read_text(encoding="utf-8")
 QML = (ROOT / "prototype" / "classic"
@@ -62,40 +63,6 @@ QML = (ROOT / "prototype" / "classic"
 
 TOPIC = "app.catalog.changed"
 SOURCE = "host-events"
-
-
-class FakeStore:
-    """The narrow dismissal handle the panel model accepts."""
-
-    def __init__(self, dismissed=()):
-        self.dismissed = set(dismissed)
-        self.status = STATUS_OK
-        self.writable = True
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self.dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self.dismissed.add(identity)
-        return True
-
-
-class FakeClock:
-    """A clock the test moves; counts how often the buffer asks for the time."""
-
-    def __init__(self, now=1000.0):
-        self.now = now
-        self.calls = 0
-
-    def __call__(self):
-        self.calls += 1
-        return self.now
-
-    def advance(self, seconds):
-        self.now += seconds
 
 
 def record(identifier, **overrides):
@@ -109,25 +76,6 @@ def record(identifier, **overrides):
 def summaries(model, snapshot=None):
     """The summaries the centre would draw, newest first."""
     return [row.summary for row in model.render(snapshot).rows]
-
-
-def function_body(source, header):
-    """Balanced-brace body of one QML/JS function."""
-    if source.count(header) != 1:
-        raise AssertionError("header %r found %d times"
-                             % (header, source.count(header)))
-    start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
-    for index in range(brace, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function body for " + header)
 
 
 class ArrivalWhileClosedTests(unittest.TestCase):

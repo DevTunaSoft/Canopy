@@ -9,6 +9,25 @@ that a run passed. Owner visual acceptance remains a separate human step.
 Angle-bracket placeholders stand for ids and paths measured during the run.
 Nothing else in a command is substituted.
 
+## What changed today, and why
+
+Guest rounds on 2026-12-06 changed four things this procedure depends on. If you
+last read this document before them, re-read the four rows below and the part of
+step three each one names; the rest of the procedure stands.
+
+| Yesterday | Today's guest rounds | It now lives in |
+|---|---|---|
+| Tile centres were a table of fixed screen pixels, carried between rounds | 732 / 797 / 862 / 927 / 992 / 1057 / 1122 / 1187 at y=832, from the running app's own AT-SPI extents — one pixel right of the table still in the round script | step three, "Derive the centres, never copy them" |
+| `launch_window=not_found` meant the launch produced no window | Music cold-starts in 4.85-5.22 s and Mail in 23.6 s while the product polls 2 s; Mail printed it on every cold start and had always opened | step three, "Reading a `launch_window=` suffix" |
+| A pass was every tile leading somewhere, eight of eight | `tiles=8 pass=7 refused=1 fail=0` is the honest maximum here: Calendar has no application installed and says so | step three, "The honest maximum is seven of eight" |
+| `Ctrl+Alt+S` could be checked at any point in a run | It has to be a fresh process with no prior dock click, or #1178's defect is invisible | step three, "The keyboard path, in a fresh process" |
+
+One verdict line cost a morning. `launch_window=not_found` was read as "the
+Music click opened nothing" while the line the round prints beside it said
+`status=PASS ... window=<id>`. The rule that replaces it: a click line reports
+what the shell observed inside its own bound, and the round's window line — not
+the suffix — says whether a window appeared.
+
 ## 0. The tools this runbook calls
 
 | Gate | Tool | On the trunk at this head |
@@ -416,6 +435,235 @@ cannot state either has nothing to compare against.
        at line 77. Grep the marker the binary emits, and compare
        `grep -c .` before and after the click.
 
+### The dock click round
+
+35d. The eight-state capture proves the shell renders; it does not prove that a
+     click on a dock tile goes where the tile says. That is one guest-side
+     round. Copy the script to the guest and run it from the session shell — it
+     opens no SSH connection itself, and it aborts as `HARNESS_ENV_INVALID`
+     rather than score a product from a shell the desktop never gave a browser:
+
+     ```bash
+     bash guest_click_round.sh --approved-dock --out-dir <dir>
+     ```
+
+     The script is `tools/qa/guest_click_round.sh` in this tree; because it is
+     guest-side, the copy you run is the guest's, so its own digest belongs in
+     the round's evidence beside the frames.
+
+     `--approved-dock` clicks the eight-tile approved composition. Without it
+     the round clicks the six-tile preview, whose table would hit neighbours on
+     this dock. It activates Canopy and verifies it foreground before every
+     click, clicks once, waits for that tile's own activation line, and takes
+     exactly one screenshot per click. Exit codes: `0` every tile answered and
+     no refusal was contradicted, `1` a product failure, `2` a configuration
+     error before any click, `3` a harness abort that records no product
+     verdict.
+
+     It prints one row per tile, and the same rows in `table.tsv`:
+     `TILE <name> index=<n> at=<x>,<y> status=<STATUS> <detail>`, then one
+     `VERDICT: ... tiles=... pass=... harness=... product=... refused=...` line
+     into `VERDICT`. Read the rows: the verdict only counts them.
+
+     It is a separate evidence round, not a sixth gate: it says where the eight
+     tiles lead, which the eight-state capture cannot, and it has its own
+     output directory and its own `VERDICT` for that reason.
+
+#### Derive the centres, never copy them
+
+35e. Each tile is clicked at the centre of the rectangle the running app reports
+     for it in the accessibility tree, derived in the round that clicks it with
+     `tools/qa/guest_derive_tiles.py`. Measured that way on this guest:
+
+     ```text
+     Browser   732      Photos    992
+     Mail      797      Music    1057
+     Files     862      Terminal 1122
+     Calendar  927      Settings 1187      y=832 for all eight, pitch 65
+     ```
+
+     Why derived and not copied: the tiles are 65 px apart and their boxes are
+     59 px wide, so six pixels separate one tile's box from the next. A list
+     carried over from the previous round drifts one pixel per tile — the table
+     still in `guest_click_round.sh` at this head reads
+     731 / 796 / 861 / 926 / 991 / 1056 / 1121 / 1186, one pixel left of these —
+     and by the eighth tile that drift is seven pixels, more than the gap. A
+     list one entry out is worse, and it is not a near miss: Photos' box spans
+     963..1021, so a click aimed at Music at Photos' coordinate lands inside
+     Photos and opens the photo browser. Neither mistake looks like a mistake
+     afterwards — both tiles answer with a line, and only the tile named in that
+     line says which one was clicked.
+
+     The app also moves between rounds: the measured launches opened at 360,152
+     and each relaunch offset the next window by 40 px right and 21 px down
+     (step 47). A screen coordinate is absolute for the frame it was measured
+     on; an extent read from the running app in the round that clicks it is not.
+
+     `tools/qa/guest_derive_tiles.py` is not on the trunk at this head. Until it
+     lands, take the same reading by hand — the AT-SPI extent block the capture
+     already uses for the menu buttons (`DESKTOP_COORDS` under `pyatspi`,
+     `SCREEN` under `gi`), applied to each dock tile's own name — and put the
+     eight centres in the round's evidence beside the numbers above. A round
+     whose centres were not derived in that round says so, and its coordinates
+     are not evidence for the next one either.
+
+#### The honest maximum is seven of eight
+
+35f. Measured on this guest at this head:
+
+     ```text
+     VERDICT: REFUSED tiles=8 pass=7 harness=0 product=0 refused=1
+     ```
+
+     which is `tiles=8 pass=7 refused=1 fail=0` in the short form, and it exits
+     `0`. Seven tiles led where their names say. Calendar is the one that
+     cannot: no calendar application is installed, so the tile refuses, and it
+     says so on the dock's status card. The exact sentences, in the order the
+     click produces them:
+
+     ```text
+     CANOPY_REMAINING_DOCK_LAUNCH_REFUSED Calendar
+     CANOPY_DOCK_ACTIVATED "Calendar" refused:unavailable
+     Calendar is not installed on this system
+     ```
+
+     The third line is the card, and it is `DockRefusalText::launchRefusal`'s
+     `NotInstalled` arm — the only arm allowed to claim absence, taken because
+     the launcher's own allowlist found no desktop entry at all. A tile stopped
+     by something else says something else; reading "not installed" off a
+     disabled launcher, or off a snap with no id, is the false-absence class
+     that one arm exists to prevent.
+
+     The round checks the refusal instead of accepting it:
+
+     ```text
+     TILE Calendar index=4 at=927,832 status=REFUSED tile=Calendar outcome=refused:unavailable check=consistent reason=unavailable mime=text/calendar category=Calendar default=none no_handler_declares_intent
+     ```
+
+     `check=consistent` is the session agreeing with the tile: no installed
+     entry both registers `text/calendar` and declares the `Calendar` category.
+     A refusal the session contradicts is `PRODUCT_REFUSAL_CONTRADICTION` and
+     fails the run; `check=unverified` is not a pass either — it says the
+     harness could not check, never that the refusal was right.
+
+     So do not re-run for a `PASS`. There is no calendar application on this
+     guest to find, and a round reporting `pass=8` has either clicked a
+     neighbour or stopped checking the refusal. The two verdicts that end a run
+     are `VERDICT: FAIL` (a product failure) and `VERDICT: HARNESS_*` (no
+     product verdict at all).
+
+#### Reading a `launch_window=` suffix
+
+35g. A launch writes one line, outcome then observation:
+
+     ```text
+     CANOPY_DOCK_ACTIVATED "Music" launched launch_window=not_found
+     ```
+
+     `launched` is the outcome. The suffix reports what `finishDockLaunch`
+     could attribute inside its own bound — `awaitWindowForTile(name, before,
+     2000)`, two seconds. Measured on this guest: a warm open takes 250-350 ms,
+     Music cold-starts in 4.85-5.22 s and Mail in 23.6 s. Mail therefore printed
+     `launch_window=not_found` on every cold start, and Mail had opened every
+     one of those times. **The suffix is true about the poll and silent about
+     the window. It is not a failed launch and it is not an attribution
+     failure.**
+
+     The round keeps the two claims apart on purpose:
+
+     ```text
+     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=not_found
+     ```
+
+     `status=PASS` and `window=<id>` are the round's own proof that a new
+     managed window appeared inside a bound that covers a cold snap start;
+     `product_claim=not_found` keeps the product's word beside it so that
+     neither line is read as the other.
+
+     In review at this head, #1193 renames the suffix without changing what it
+     says: `launch_window=pending poll_ms=2000` for an app that can be
+     attributed but is slow, `launch_window=unattributable` for an app the
+     compiled token tables can never name. Both are still observations. The
+     bound is not extended: covering Mail means holding the GUI thread for 24 s,
+     the stall class the same round disproved at 250-350 ms.
+
+#### What an attribution failure does look like
+
+35h. Two shapes, and only these two:
+
+     - **no observation line at all.** After the click there is no
+       `CANOPY_WINDOW_OBSERVER_APPLIED` line, so the shell never looked. The
+       round's row is `HARNESS_TIMEOUT` in that case (`HARNESS_EMPTY_LOG` if the
+       log never grew at all) and not a product verdict: the harness could not
+       observe; step 35c decides whether the click ever reached the window.
+     - **a line that stays empty while a window exists.** The observer is alive
+       and reports `owners 0 refs 0` after a launch that put a window on screen
+       (`wmctrl -lG` lists it, `xdotool search --class <name>` finds it). That
+       is the shell unable to fold a window that is there — the #1182 shape,
+       where the Music tile's Elisa window carried `WM_CLASS elisa` and no token
+       table held `elisa`, so no observation could attribute it.
+
+     The line to read is the observer's own:
+
+     ```text
+     CANOPY_WINDOW_OBSERVER_APPLIED observed <n> attributed <n> owners <n> refs <n>
+     ```
+
+     After a launch that produced a window, a later line must show at least
+     `owners 1 refs 1`. Both token tables are now derived from the compiled
+     launch table, and `tests/test_c100_window_token_table_parity.py` holds
+     `main.cpp` to them, so an id that gains a desktop entry without a matching
+     window token fails before a guest can. A slow launch and a missing token
+     still need different words — `not_found` answers the poll, and #1193's
+     `unattributable` answers the tables — because a reader who cannot tell them
+     apart files the second as a slow start and waits for a resolution that will
+     never come.
+
+#### The keyboard path, in a fresh process
+
+35i. `Ctrl+Alt+S` opens the Settings panel, and the panel's one action starts
+     `systemsettings kcm_networkmanagement`. Before #1178 only the dock tile
+     wrote that target, so a fresh process that used the keyboard alone opened a
+     panel whose action ran plain `systemsettings` — the control-centre home —
+     while a process that had already clicked the Settings tile ran the page.
+     The page depended on entry-point order. #1178 makes the target an initial
+     property of the panel document, set at construction by the one lazy factory
+     every opener goes through, and removes the bridge's open-time write.
+
+     **So the check runs in a fresh process with no prior dock click:** start the
+     binary, press `Ctrl+Alt+S`, open the panel's action, and read the argv of
+     the process it started:
+
+     ```bash
+     pgrep -a systemsettings
+     ```
+
+     It must name `systemsettings kcm_networkmanagement`. Plain `systemsettings`
+     with no argument is the untargeted panel, and `launchControlCentre()` is
+     the allowlisted no-argument entry that panel ran. A run that clicks the
+     Settings tile first and then presses the shortcut has already written the
+     target on the old code and proves nothing about the keyboard.
+
+     The same distinction, offline and in one process per entry point:
+
+     ```bash
+     build/canopy-classic-spike --self-test-settings-entrypoint keyboard
+     ```
+
+     It prints `CANOPY_SETTINGS_TARGET_PUBLISHED: "module" "module-targeted"`
+     while loading, then
+     `SETTINGS_ENTRYPOINT_FIXTURE_PASS: keyboard target=module kcm_networkmanagement`,
+     and it carries no `CANOPY_DOCK_ACTIVATED` line: the keyboard open is not a
+     dock activation. The modes are `dock`, `keyboard` and `qml`, and `qml` is
+     the panel's own `openPanel()` with no host opener in front of it.
+
+     The capture's `05-settings` state is admissible for this reason and only
+     this one: states `01`-`05` press Escape, click the two menu buttons and
+     send keys, and never click a dock tile, so the panel it photographs was
+     built by the keyboard route in a process whose dock had not been used. The
+     capture does not read the started process's argv; the two commands above
+     do, and the frame alone is not evidence for the target.
+
 ### The rule that makes a frame evidence
 
 36. **A frame without a marker is not evidence.** The capture script does not
@@ -498,6 +746,11 @@ cannot state either has nothing to compare against.
     launch.
 46. Repeat after any change to the pinned package or the binary pin: the
     manifest `binary_sha256` and `git_sha` must match the package under test.
+46a. Repeat the dock click round after any change to the dock action table or
+    to either window token table: the round's expected outcomes and its
+    attribution both come from them, so an old round is evidence for neither.
+    Derive the centres again in that round (step 35e); do not reuse the last
+    round's list.
 
 ## 8. The traps that still exist
 
@@ -530,6 +783,67 @@ cannot state either has nothing to compare against.
     `exit_code: 2`, `state_count: 0`. Fix: run
     `bash tools/qa/capture_classic_acceptance.sh --self-check` and repair the
     dispatcher before capturing.
+
+52. **A screenshot coordinate reused for the next click opens the wrong menu.**
+    Symptom: `03-menu-second` opens the File menu or nothing, while the manifest
+    records the same `click_x`/`click_y` as `02-menu-first`. Screenshot pixels
+    are absolute for one frame; they do not survive the next one, and moving or
+    rescaling the window shifts every target. Fix (**guest only**): re-measure
+    in the state that clicks with
+    `xdotool getwindowgeometry --shell <window>` (expected `WIDTH=1200
+    HEIGHT=750`) and click the centre of the current AT-SPI rectangle, keeping
+    `"click_source": "measured"`. Equal coordinates across two states with any
+    other source are not evidence.
+53. **The pin names a file the commit does not contain.** Symptom: the manifest
+    or bundle carries `git_sha=<sha>` and
+    `git show <sha>:prototype/classic/main.cpp` answers `fatal: path ... does
+    not exist`. The pin was read in a feature worktree before it was rebased,
+    so it names a tree only that branch had. Fix (host, at the trunk):
+    `git merge-base --is-ancestor <pinned-sha>
+    origin/integration/canopy-plasma6-20261127 && echo PIN_ON_TRUNK`, then
+    `git cat-file -e <pinned-sha>:prototype/classic/main.cpp && echo
+    PIN_PATH_OK`. Either command printing nothing (exit `1`) means the pin is
+    unusable.
+54. **The Actions run is red before any job starts.** Symptom: the run opens
+    with no job and no step log within seconds; the annotation reads
+    `Invalid workflow file`, so there is no failing step to read. The YAML did
+    not parse — a conflict marker, a bad key or a tab — and GitHub never
+    created the job. Fix (host): `git grep -nE '^(<<<<<<<|=======|>>>>>>>)' --
+    .github/workflows` expected no output and exit `1` (exit `1` means no
+    marker, not failure); then `git diff --stat
+    origin/integration/canopy-plasma6-20261127 -- .github/workflows` expected
+    no output. Re-run only after the file at the named commit parses.
+55. **A document changes between two reads.** Symptom: the same path gives
+    different line counts or hashes, and a line number quoted from one read
+    points at different text. Another worktree, checkout or generator wrote the
+    path; a live working-tree file is not a stable object. Fix (host): read and
+    hash one blob — `git show <full-sha>:<path> | sha256sum` — quote line
+    numbers from `git show <full-sha>:<path> | nl -ba`, and record the digest
+    beside them. A different digest from `sha256sum <path>` means the working
+    file is not the blob you quoted.
+56. **The row stays after `dismiss` returns `false`.** Symptom: the panel shows
+    one notification, `dismiss(identity)` returns `false`, and the row remains;
+    or a report counts two where the frame shows one. `record.id` (1–64
+    characters, from the host event) and `row.identity` (64 hex, minted by the
+    panel model) are different keys. Compare and dismiss by the `identity` from
+    `panelRows`, never by `record.id`, and say which one a log line names. A row
+    with `dismiss_available: false` has no identity; that is the model refusing,
+    not a failed click.
+57. **The test is green after the feature is gone.** Symptom: the test stays
+    green when the feature is reverted, when the function returns `None`, or
+    when the fixture is empty. The assertion accepts both outcomes, asserts on
+    a mock instead of the real return, or loops over an empty fixture. Fix: add
+    the negative control — feed the violating input and assert the exact
+    refusal token — then run `python -m unittest <module> -v` on the reverted
+    tree (expected `FAILED (failures=1)`) and on the fixed tree (expected
+    `OK`). A test with no input that makes it fail is not a test.
+58. **The suite goes red when the bug is fixed.** Symptom: the fix cannot land
+    because a test now encodes the observed defect — the truncated name, the
+    duplicated row, the missing marker — as the contract. Fix: assert the
+    contract instead of the symptom (`pgrep -x "canopy-classic-"` returns the
+    pids, not zero; one notification yields one row), run it on the fixed tree
+    (expected `OK`) and on the commit before the fix (expected `FAILED`), and
+    name the guarded bug in the test docstring.
 
 See [the capture howto](evidence/ACCEPTANCE_HOWTO.md) for the original three
 failure modes and the environment-variable form of the capture settings.

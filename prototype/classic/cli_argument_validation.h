@@ -19,7 +19,7 @@
 
 namespace canopy_classic_cli {
 
-inline constexpr std::array<std::string_view, 10> kValueOptions = {
+inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--approved-art-dir",
     "--owner-icons-preview",
     "--landscape-wallpaper",
@@ -30,6 +30,7 @@ inline constexpr std::array<std::string_view, 10> kValueOptions = {
     "--self-test-size",
     "--self-test-screenshot",
     "--self-test-launcher-screenshot",
+    "--self-test-settings-entrypoint",
 };
 
 inline constexpr std::array<std::string_view, 43> kFlagOptions = {
@@ -55,6 +56,7 @@ inline constexpr std::array<std::string_view, 43> kFlagOptions = {
     "--self-test-approved",
     "--require-five-production-icons",
     "--self-test-window-activation-fixture",
+    "--self-test-window-observer-fixture",
     "--self-test-quick-controls",
     "--self-test-quick-controls-host",
     "--self-test-notification-center",
@@ -76,6 +78,7 @@ inline constexpr std::array<std::string_view, 43> kFlagOptions = {
     "--self-test-terminal-dock-survive",
     "--self-test-dock-activation",
     "--self-test-dock-disclosure-queue",
+    "--self-test-files-trash-row",
 };
 
 struct ValidationResult {
@@ -154,7 +157,7 @@ inline std::string usage() {
            "--landscape-wallpaper, --terminal-refinement, "
            "--export-five-production-icons, --window-activation-snapshot, "
            "--launcher-catalog, --self-test-size, --self-test-screenshot, "
-           "--self-test-launcher-screenshot.\n";
+           "--self-test-launcher-screenshot, --self-test-settings-entrypoint.\n";
 }
 
 }  // namespace canopy_classic_cli

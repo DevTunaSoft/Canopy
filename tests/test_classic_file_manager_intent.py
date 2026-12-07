@@ -18,10 +18,14 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
@@ -196,18 +200,23 @@ class AffordanceHonestyTests(unittest.TestCase):
     def test_reason_reaches_assistive_tech_without_widening_the_footer(self):
         self.assertIn("readonly property string fileManagerUnavailableReason:", WINDOW)
         self.assertIn("Accessible.description: preview.canOpenInFileManager()", WINDOW)
-        # The drawn footer text keeps the small-window elision budget unchanged.
-        self.assertIn('? "" : "File manager unavailable"', WINDOW)
+        # The drawn footer text keeps the small-window elision budget unchanged;
+        # only its words are now derived from the host's own refusal answer.
+        self.assertIn('? "" : preview.fileManagerUnavailableLine', WINDOW)
 
     def test_fail_closed_statuses_are_unchanged(self):
         for status in ("File manager not opened — invalid target",
-                       "File manager not opened — bridge unavailable",
                        "File manager could not be launched",
                        "Opened system file manager"):
             with self.subTest(status=status):
                 self.assertIn('"' + status + '"', WINDOW)
         self.assertEqual(WINDOW.count('fileManagerStatus = "Opened system file manager"'), 1)
-        self.assertIn('"File manager unavailable"', WINDOW)
+        # "File manager unavailable" named a cause the footer never checked
+        # (missing manager, disabled launcher, absent probe) and is replaced by
+        # the host-derived sentence.
+        self.assertIn("preview.fileManagerUnavailableLine", WINDOW)
+        self.assertNotIn('"File manager unavailable"', WINDOW)
+        self.assertNotIn('"File manager not opened — bridge unavailable"', WINDOW)
         self.assertIn("return preview.feedback(status)", WINDOW)
 
     def test_backend_success_text_is_composed_from_the_probe_label(self):
@@ -250,10 +259,11 @@ class CompiledProbeTests(unittest.TestCase):
             self.skipTest("set CANOPY_FILE_MANAGER_BACKEND_TEST to the built binary")
         with tempfile.TemporaryDirectory() as reports:
             report = Path(reports) / "qtest.txt"
-            completed = subprocess.run(
+            completed = run_required(
                 [binary, "-o", "%s,txt" % report],
-                capture_output=True, text=True, timeout=120,
-            )
+                120,
+                label="FileManagerBackendTest -o qtest.txt",
+                )
             output = report.read_text(encoding="utf-8", errors="replace") \
                 if report.exists() else completed.stdout + completed.stderr
         self.assertEqual(completed.returncode, 0, output)

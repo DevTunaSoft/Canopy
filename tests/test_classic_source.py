@@ -15,7 +15,9 @@ class ClassicSourceTests(unittest.TestCase):
         qml = (ROOT / "Main.qml").read_text()
         theme = (ROOT / "Theme.qml").read_text()
         self.assertIn("Main.qml Theme.qml", cmake)
-        self.assertIn("Theme { id: canopyTheme }", qml)
+        self.assertIn(
+            "Theme { id: canopyTheme; Component.onCompleted: "
+            "root.startupMark(\"theme\") }", qml)
         self.assertNotIn("palette.", qml)
         self.assertNotIn("Timer {", qml)
         self.assertNotIn("NumberAnimation", qml)
@@ -55,7 +57,13 @@ class ClassicSourceTests(unittest.TestCase):
         self.assertIn('if (applicationName === "Files")', desktop)
         self.assertIn("filesPreview.visible = !filesPreview.visible", desktop)
         self.assertIn('previewActive: modelData.title === "Files" && filesPreview.visible', desktop)
-        self.assertNotIn('QProcess', (ROOT / "main.cpp").read_text())
+        # Exactly one child exists in the shell: the argv-only
+        # `canopy-status probe` consumer pinned in
+        # tests/test_c100_probe_consumption.py. The Files dock still launches
+        # no application, and nothing is ever detached.
+        source = (ROOT / "main.cpp").read_text()
+        self.assertEqual(source.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", source)
 
     def test_runtime_dock_toggle_is_checked_in_screenshot_smoke(self):
         cpp = (ROOT / "main.cpp").read_text()
@@ -138,7 +146,9 @@ class ClassicSourceTests(unittest.TestCase):
         desktop = (ROOT / "Main.qml").read_text()
         wallpaper = (ROOT / "Wallpaper.qml").read_text()
         self.assertIn("Wallpaper.qml", cmake)
-        self.assertIn("Wallpaper { anchors.fill: parent }", desktop)
+        self.assertIn(
+            "Wallpaper { anchors.fill: parent; Component.onCompleted: "
+            "root.startupMark(\"wallpaper\") }", desktop)
         self.assertNotIn("root.width * 1.04", desktop)
         self.assertNotIn("root.width * 0.83", desktop)
         self.assertIn('objectName: "canopyWallpaper"', wallpaper)

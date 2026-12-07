@@ -7,13 +7,21 @@ row and ``StatusSnapshot`` for the document. The test fails when the probe
 emits a missing field, an unknown field, or a confident status for a read it
 could not complete.
 
+The document also declares its contract version, once, as the top-level
+integer ``schema``. A document without that member is refused as
+``schema-absent``, and one that declares a version this reader does not
+implement is refused by its own name — never half-read.
+
 Nothing here reads the host's ``/proc``, ``/sys`` or ``/run``: every input is a
-fixture file under a temporary root. A machine without a built binary and
-without ``cargo`` skips the class instead of inventing output.
+fixture file under a temporary root.  The binary is resolved once by
+``tools/ci/status_probe.py``, which allows a skip only when this host has no
+cargo at all: with cargo installed, an absent or stale binary fails and names
+the build command, and on the Actions gate a missing toolchain is a defect
+rather than a host fact.  The foundation job builds it through
+``tools/ci/build_status_probe.py`` before this module runs.
 """
 import json
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,13 +35,36 @@ from canopy_features.quick_controls.status_contracts import (
     TRUSTED_SOURCES,
 )
 from canopy_features.system.quick_controls_state import STATUS_LABELS
+from tools.ci import status_probe
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
-CRATE = ROOT / "rust" / "canopy-status"
 ROW_FIELDS = frozenset({
     "domain", "status", "status_label", "observed", "detail_kind",
     "detail_value",
 })
+
+#: The contract version this reader implements, from
+#: ``rust/canopy-status/src/snapshot.rs`` (``SCHEMA_VERSION``).
+SCHEMA_VERSION = 1
+DOCUMENT_FIELDS = frozenset({"schema", "domains", "source"})
+
+
+def schema_refusal(declared):
+    """Name the refusal for a declared version, or ``None`` when it is ours.
+
+    Mirrors ``snapshot::accept_schema`` in the Rust module: only the version
+    this reader implements is admitted, and an older and a newer document keep
+    different names instead of being collapsed into one.
+    """
+    if declared == SCHEMA_VERSION:
+        return None
+    return "schema-newer" if declared > SCHEMA_VERSION else "schema-older"
+
 
 ROUTE = (
     "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU"
@@ -45,19 +76,15 @@ MAX_ROUTE_BYTES = 8192
 
 
 def _binary():
-    override = os.environ.get("CANOPY_STATUS_BIN")
-    if override:
-        return Path(override)
-    name = "canopy-status.exe" if os.name == "nt" else "canopy-status"
-    return CRATE / "target" / "debug" / name
+    """The binary this module measures, resolved once with its provenance."""
+    return PROBE.path
 
 
-# The shipped binary is the subject of this test; it is never built here, and
-# nothing is fetched. Build it first (`cargo build` in rust/canopy-status) or
-# point CANOPY_STATUS_BIN at an existing one.
+# Resolved once at import: `ok` decides whether the contract runs, and the
+# reason is the skip message when -- and only when -- this host cannot build.
+PROBE = status_probe.resolve(ROOT)
 BINARY = _binary()
-BUILD_HINT = (f"canopy-status is not built ({BINARY}); "
-              "run cargo build in rust/canopy-status")
+BUILD_HINT = PROBE.reason
 
 
 def _no_duplicates(pairs):
@@ -87,9 +114,21 @@ def snapshot_from_probe(raw):
         raise StatusContractError("probe output is not JSON") from None
     if type(document) is not dict:
         raise StatusContractError("probe output is not an object")
-    if set(document) != {"source", "domains"}:
+    if "schema" not in document and set(document) == {"domains", "source"}:
+        # The document #1104 shipped: it predates versioning, so it is refused
+        # by the same gate, not admitted as "version 1 by default".
+        raise StatusContractError("probe document refused: schema-absent")
+    if set(document) != DOCUMENT_FIELDS:
         raise StatusContractError(
             f"probe document fields are not the contract: {sorted(document)}")
+    # The version is read before any row: a document this reader does not
+    # understand is refused whole, not half-read.
+    schema = document["schema"]
+    if type(schema) is not int or schema < 0:
+        raise StatusContractError("probe schema is not a non-negative integer")
+    refusal = schema_refusal(schema)
+    if refusal is not None:
+        raise StatusContractError(f"probe document refused: {refusal}")
     domains = document["domains"]
     if type(domains) is not dict or tuple(domains) != DOMAINS:
         raise StatusContractError(
@@ -133,13 +172,106 @@ class _Tree:
         self._directory.cleanup()
 
 
-@unittest.skipUnless(BINARY.is_file(), BUILD_HINT)
+class StatusBinaryProvenanceTests(unittest.TestCase):
+    """The skip is a state with a reason, not the default outcome.
+
+    On the merged trunk this module reported ``OK (skipped=20)`` while cargo
+    was installed and the binary was absent, so the Python half of the wire
+    contract contributed nothing to `#1092`'s green CI.  This class fails in
+    every state except "the binary is here" and the one honest "this host has
+    no cargo", and it names the command that fixes the others.
+    """
+
+    def test_the_binary_is_evidence_not_an_absentee(self):
+        problems = status_probe.contract_problems(PROBE)
+        self.assertEqual(
+            problems, [],
+            f"the status contract did not run ({PROBE.kind}): {PROBE.reason}")
+
+
+class ProvenanceVerdictTests(unittest.TestCase):
+    """The pure verdicts, so the policy itself is falsifiable on any host."""
+
+    @staticmethod
+    def probe(kind, reason="reason"):
+        return status_probe.ProbeBinary(Path("canopy-status"), kind, reason)
+
+    def test_no_cargo_is_the_only_honest_skip(self):
+        self.assertEqual(
+            status_probe.contract_problems(self.probe(status_probe.SKIP_KIND), {}), [])
+        for kind in ("absent", "stale", "override-missing", "crate-absent"):
+            with self.subTest(kind=kind):
+                problems = status_probe.contract_problems(self.probe(kind), {})
+                self.assertEqual(problems, ["reason"])
+
+    def test_a_gate_host_without_cargo_is_a_defect(self):
+        for environ in ({"GITHUB_ACTIONS": "true"},
+                        {status_probe.ENV_REQUIRE: "1"}):
+            with self.subTest(environ=environ):
+                problems = status_probe.contract_problems(
+                    self.probe(status_probe.SKIP_KIND, "no cargo on this host"), environ)
+                self.assertEqual(len(problems), 1)
+                self.assertIn("gate host", problems[0])
+                self.assertIn("no cargo on this host", problems[0])
+
+    def test_an_override_naming_nothing_is_a_defect(self):
+        with tempfile.TemporaryDirectory(prefix="canopy-probe-env-") as tmp:
+            missing = Path(tmp) / status_probe.binary_name()
+            resolved = status_probe.resolve(
+                ROOT, environ={status_probe.ENV_OVERRIDE: str(missing)})
+        self.assertEqual(resolved.kind, "override-missing")
+        self.assertFalse(resolved.ok)
+        self.assertEqual(len(status_probe.contract_problems(resolved, {})), 1)
+        self.assertIn(status_probe.ENV_OVERRIDE, resolved.reason)
+
+    def test_a_binary_older_than_its_sources_is_stale(self):
+        with tempfile.TemporaryDirectory(prefix="canopy-probe-stale-") as tmp:
+            root = Path(tmp)
+            crate = status_probe.crate_path(root)
+            (crate / "src").mkdir(parents=True)
+            (crate / "Cargo.toml").write_text(
+                "[package]\nname = 'canopy-status'\n", encoding="utf-8")
+            source = crate / "src" / "main.rs"
+            source.write_text("fn main() {}\n", encoding="utf-8")
+            binary = crate / "target" / "debug" / status_probe.binary_name()
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"built")
+            old = source.stat().st_mtime - 60
+            os.utime(binary, (old, old))
+            stale = status_probe.resolve(root, environ={})
+            self.assertEqual(stale.kind, "stale")
+            self.assertEqual(len(status_probe.contract_problems(stale, {})), 1)
+            self.assertIn("older than", stale.reason)
+            os.utime(binary)
+            fresh = status_probe.resolve(root, environ={})
+        self.assertEqual(fresh.kind, "debug")
+        self.assertTrue(fresh.ok)
+        self.assertEqual(status_probe.contract_problems(fresh, {}), [])
+
+
+class FoundationBuildsTheProbeTests(unittest.TestCase):
+    """The gate that reports green must contain the step that builds this."""
+
+    def test_the_foundation_gate_builds_the_binary_it_checks(self):
+        from tools import check_foundation
+
+        steps = {step.name: step for step in check_foundation.foundation_steps(ROOT)}
+        build = steps.get("status-probe-build")
+        self.assertIsNotNone(
+            build, "the foundation gate no longer builds the probe it runs")
+        self.assertIn("build_status_probe.py", " ".join(build.argv))
+        self.assertLess(
+            tuple(steps).index("status-probe-build"), tuple(steps).index("suite"),
+            "the probe must be built before the shards import the contract")
+
+
+@unittest.skipUnless(PROBE.ok, BUILD_HINT)
 class StatusProbeContractTests(unittest.TestCase):
     binary = None
 
     @classmethod
     def setUpClass(cls):
-        if not BINARY.is_file():
+        if not PROBE.ok:
             raise unittest.SkipTest(BUILD_HINT)
         cls.binary = BINARY
 
@@ -159,10 +291,12 @@ class StatusProbeContractTests(unittest.TestCase):
         return tree
 
     def run_probe(self, tree, *extra):
-        result = subprocess.run(
+        # The shipped binary has a live mixer path that forks wpctl/pactl, so its
+        # child is not a proven leaf even when --mixer-fixture skips that path.
+        result = run_bounded(
             [str(self.binary), "probe", "--root", str(tree.root),
              "--mixer-fixture", str(tree.root / "mixer"), *extra],
-            capture_output=True, timeout=60, check=False)
+            60, text=False, label="canopy-status probe")
         return result
 
     def probe(self, tree):
@@ -183,9 +317,13 @@ class StatusProbeContractTests(unittest.TestCase):
         body, stderr = self.probe(self.healthy())
         snapshot = snapshot_from_probe(body)
         document = json.loads(body.decode("ascii"))
-        # The contract's own serializer must reproduce the binary byte for byte.
-        self.assertEqual(snapshot.to_json_bytes(), body)
-        self.assertEqual(snapshot.to_dict(), document)
+        # The contract's own serializer reproduces the binary byte for byte,
+        # once the leading `schema` member is accounted for: the version is the
+        # only difference between this document and StatusSnapshot.to_json_bytes.
+        prefix = f'{{"schema":{SCHEMA_VERSION},'.encode("ascii")
+        self.assertTrue(body.startswith(prefix), body[:32])
+        self.assertEqual(body, prefix + snapshot.to_json_bytes()[1:])
+        self.assertEqual(document, {**snapshot.to_dict(), "schema": SCHEMA_VERSION})
         self.assertEqual(
             tuple(record.domain for record in snapshot.records), DOMAINS)
         self.assertEqual(stderr.strip().splitlines(), [
@@ -221,6 +359,51 @@ class StatusProbeContractTests(unittest.TestCase):
                     ensure_ascii=True).encode("ascii")
                 with self.assertRaises(StatusContractError):
                     snapshot_from_probe(mutated)
+
+    def mutated(self, body, change):
+        document = json.loads(body.decode("ascii"))
+        change(document)
+        return json.dumps(document, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True).encode("ascii")
+
+    def test_the_document_declares_its_schema_version_once(self):
+        body, _ = self.probe(self.healthy())
+        document = json.loads(body.decode("ascii"))
+        self.assertIs(type(document["schema"]), int)
+        self.assertEqual(document["schema"], SCHEMA_VERSION)
+        self.assertEqual(body.count(b'"schema"'), 1,
+                         "the version is a document fact, not a per-row field")
+        for domain in DOMAINS:
+            self.assertNotIn("schema", self.row(document, domain))
+
+    def test_each_schema_refusal_keeps_its_own_name(self):
+        self.assertIsNone(schema_refusal(SCHEMA_VERSION))
+        self.assertEqual(schema_refusal(SCHEMA_VERSION - 1), "schema-older")
+        self.assertEqual(schema_refusal(SCHEMA_VERSION + 1), "schema-newer")
+
+    def test_a_document_without_a_schema_member_is_refused(self):
+        # The document #1104 shipped: an unknown row cannot be told from a
+        # missing one, so it is refused whole rather than half-read.
+        body, _ = self.probe(self.healthy())
+        with self.assertRaises(StatusContractError) as caught:
+            snapshot_from_probe(self.mutated(body, lambda doc: doc.pop("schema")))
+        self.assertIn("schema-absent", str(caught.exception))
+
+    def test_a_newer_schema_is_refused_under_a_different_name(self):
+        body, _ = self.probe(self.healthy())
+        with self.assertRaises(StatusContractError) as caught:
+            snapshot_from_probe(
+                self.mutated(body, lambda doc: doc.update(schema=SCHEMA_VERSION + 1)))
+        self.assertIn("schema-newer", str(caught.exception))
+        self.assertNotIn("schema-absent", str(caught.exception))
+
+    def test_a_schema_that_is_not_an_integer_is_not_a_version(self):
+        body, _ = self.probe(self.healthy())
+        for bad in ("1", 1.5, True, -1):
+            with self.subTest(schema=bad):
+                with self.assertRaises(StatusContractError):
+                    snapshot_from_probe(
+                        self.mutated(body, lambda doc, bad=bad: doc.update(schema=bad)))
 
     def test_an_out_of_vocabulary_status_is_refused_by_the_record(self):
         # "full" is now a published token; the hyphenated spelling is not, and
@@ -288,10 +471,12 @@ class StatusProbeContractTests(unittest.TestCase):
                 self.assertIn(f"probe {domain} {names[domain]}", stderr)
 
     def test_a_refused_document_is_not_a_process_failure(self):
-        # A desktop with no battery is a valid document, not an error.
+        # A desktop with no battery is a valid document, not an error. It still
+        # declares the contract version it was written under.
         result = self.run_probe(self.tree())
         self.assertEqual(result.returncode, 0)
-        self.assertTrue(result.stdout.startswith(b"{\"domains\":{"))
+        self.assertTrue(result.stdout.startswith(
+            f'{{"schema":{SCHEMA_VERSION},"domains":{{'.encode("ascii")))
 
     def test_audio_without_a_mixer_never_claims_a_mute_state(self):
         # `#1078`: card presence cannot produce muted/unmuted. With no client

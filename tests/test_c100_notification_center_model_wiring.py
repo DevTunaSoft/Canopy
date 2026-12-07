@@ -30,32 +30,14 @@ from canopy_features.notifications.panel_model import (
     PanelRow,
     PanelView,
 )
+from tests.notification_support import FakeStore
+from tests.qml_source_support import ROOT, function_body
 
-ROOT = Path(__file__).resolve().parents[1]
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
 
 HOST_EVENT_SOURCE = "host-events"
 TOPIC = "app.catalog.changed"
-
-
-def function_body(source: str, header: str) -> str:
-    """Balanced-brace body of one QML/JS function, or fail closed."""
-    if source.count(header) != 1:
-        raise AssertionError("header %r found %d times"
-                             % (header, source.count(header)))
-    start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
-    for index in range(brace, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function body for " + header)
 
 
 def balanced_from(source: str, brace: int) -> int:
@@ -132,25 +114,6 @@ def state_for(rendered: int, delivered: int, reason: str = "ok") -> str:
     if delivered > 0:
         return "all-dismissed"
     return "empty"
-
-
-class FakeStore:
-    """The narrow dismissal handle the panel model accepts."""
-
-    def __init__(self, dismissed=(), *, status=STATUS_OK, writable=True):
-        self._dismissed = set(dismissed)
-        self.status = status
-        self.writable = writable
-
-    def prune(self, older_than):
-        return 0
-
-    def is_dismissed(self, identity):
-        return identity in self._dismissed
-
-    def dismiss(self, identity, *, sequence=None, timestamp=None):
-        self._dismissed.add(identity)
-        return True
 
 
 def row(identifier: str, title: str = "Catalogue changed") -> dict:

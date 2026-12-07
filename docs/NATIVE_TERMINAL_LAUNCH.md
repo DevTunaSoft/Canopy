@@ -125,11 +125,12 @@ Ran 21 tests ... OK; rc=0
 ## Pin refresh after the #825 single-instance and URI gate (2026-12-02)
 
 `SystemAppLauncher.cpp` and `SystemAppLauncher.h` changed in #825, so the
-digests quoted above are historical for this head. The current values, computed
-with sha256 over the committed file bytes at this head, are:
+digests quoted above are historical for this head. The values below were
+recomputed with sha256 over the committed file bytes, most recently after the
+Mail dock tile added the Ubuntu snap Thunderbird id (2026-12-05):
 
-- `SystemAppLauncher.cpp` `c290184d868ef11dd1032ddd1e31f2393f2b5b3ed6ed03ee9febc8b76b937bfe`
-- `SystemAppLauncher.h` `1fce0fcb0832f566dacb2a633815f407badebceeb6c2eb3eb2ea9f8ba5a7c034`
+- `SystemAppLauncher.cpp` `a358d253ed323a828016b815a57dcd4c575da576bd5546dfc9dd00fc6f283c5b`
+- `SystemAppLauncher.h` `9bf1140d48bded4c9d8d7f459a18a102466d07f4ad5d3f9561bf01377b3131fd`
 
 Both pin files, `tools/qa/fake_gio_launch_fixture/expected-source-sha256.txt`
 and `tools/qa/fake_gio_evidence_gate.py`, carry these values. The fixture case

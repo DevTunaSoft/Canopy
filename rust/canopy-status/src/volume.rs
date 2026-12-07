@@ -397,14 +397,19 @@ fn executable_name(name: &str) -> String {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProcessLauncher;
 
-impl Launcher for ProcessLauncher {
-    fn launch(
-        &mut self,
+impl ProcessLauncher {
+    /// The real launcher, with the reader-thread spawner `start_reader` uses.
+    fn launch_with<S>(
+        &self,
+        spawn: S,
         program: &Path,
         args: &[&str],
         timeout: Duration,
         max_bytes: usize,
-    ) -> Launch {
+    ) -> Launch
+    where
+        S: Fn(ReaderJob) -> std::io::Result<ReaderHandle> + Copy,
+    {
         let child = Command::new(program)
             .args(args)
             .stdin(Stdio::null())
@@ -416,14 +421,31 @@ impl Launcher for ProcessLauncher {
             Err(_) => return Launch::unlaunchable(),
         };
 
-        let stdout = child
-            .stdout
-            .take()
-            .map(|pipe| std::thread::spawn(move || read_capped(pipe, max_bytes)));
-        let stderr = child
-            .stderr
-            .take()
-            .map(|pipe| std::thread::spawn(move || read_capped(pipe, max_bytes)));
+        let stdout = match child.stdout.take() {
+            Some(pipe) => start_reader_with(spawn, pipe, max_bytes),
+            None => Err(std::io::Error::other("child stdout was not captured")),
+        };
+        let stderr = match child.stderr.take() {
+            Some(pipe) => start_reader_with(spawn, pipe, max_bytes),
+            None => Err(std::io::Error::other("child stderr was not captured")),
+        };
+        // A reader thread that could not start would make the child block on a
+        // full pipe and would panic through `thread::spawn`; kill the child and
+        // report a child that never answered instead.
+        let (stdout, stderr) = match (stdout, stderr) {
+            (Ok(stdout), Ok(stderr)) => (stdout, stderr),
+            (stdout, stderr) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Ok(handle) = stdout {
+                    let _ = handle.join();
+                }
+                if let Ok(handle) = stderr {
+                    let _ = handle.join();
+                }
+                return Launch::unlaunchable();
+            }
+        };
 
         let started = Instant::now();
         let mut timed_out = false;
@@ -444,12 +466,8 @@ impl Launcher for ProcessLauncher {
             ));
         };
 
-        let (stdout, stdout_total) = stdout
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_else(|| (Vec::new(), 0));
-        let (stderr, stderr_total) = stderr
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_else(|| (Vec::new(), 0));
+        let (stdout, stdout_total) = stdout.join().unwrap_or_else(|_| (Vec::new(), 0));
+        let (stderr, stderr_total) = stderr.join().unwrap_or_else(|_| (Vec::new(), 0));
 
         Launch {
             code: status.and_then(|status| status.code()).unwrap_or(-1),
@@ -459,6 +477,45 @@ impl Launcher for ProcessLauncher {
             timed_out,
         }
     }
+}
+
+impl Launcher for ProcessLauncher {
+    fn launch(
+        &mut self,
+        program: &Path,
+        args: &[&str],
+        timeout: Duration,
+        max_bytes: usize,
+    ) -> Launch {
+        self.launch_with(thread_spawn, program, args, timeout, max_bytes)
+    }
+}
+
+/// One reader thread's captured (prefix, total bytes) pair.
+type ReaderResult = (Vec<u8>, usize);
+
+/// The work a reader thread runs.
+type ReaderJob = Box<dyn FnOnce() -> ReaderResult + Send + 'static>;
+
+/// One joined reader thread.
+type ReaderHandle = std::thread::JoinHandle<ReaderResult>;
+
+/// Start the platform's reader thread, naming the thread so a stack trace is
+/// legible. `std::thread::spawn` panics when the OS refuses a thread; the
+/// builder variant returns the error and `launch` turns it into a named gap.
+fn thread_spawn(job: ReaderJob) -> std::io::Result<ReaderHandle> {
+    std::thread::Builder::new()
+        .name("canopy-status-mixer".to_string())
+        .spawn(job)
+}
+
+/// Run one reader with an injectable thread spawner (the failure seam).
+fn start_reader_with<R, S>(spawn: S, pipe: R, max_bytes: usize) -> std::io::Result<ReaderHandle>
+where
+    R: Read + Send + 'static,
+    S: FnOnce(ReaderJob) -> std::io::Result<ReaderHandle>,
+{
+    spawn(Box::new(move || read_capped(pipe, max_bytes)))
 }
 
 /// Read at most `cap` bytes, counting everything that arrived.
@@ -1720,5 +1777,23 @@ mod tests {
         let (head, total) = read_capped(std::io::Cursor::new(payload), 10);
         assert_eq!(head.len(), 10);
         assert_eq!(total, 100);
+    }
+
+    #[test]
+    fn a_reader_thread_that_cannot_start_is_a_named_gap_not_a_panic() {
+        #[cfg(windows)]
+        let args = ["/C", "exit 0"];
+        #[cfg(not(windows))]
+        let args = ["-c", "exit 0"];
+        let launch = ProcessLauncher.launch_with(
+            |_job| Err(std::io::Error::other("no reader thread")),
+            &shell(),
+            &args,
+            Duration::from_secs(5),
+            64,
+        );
+        assert_eq!(launch.code, UNLAUNCHABLE_EXIT);
+        assert!(!launch.timed_out);
+        assert!(launch.stdout.is_empty());
     }
 }

@@ -161,6 +161,16 @@ QStringList TerminalBackend::probedNames() const
 
 QString TerminalBackend::reason() const
 {
+    // A failed attempt explains itself, not the current state of the probe:
+    // "Terminal backend ready: konsole" under "Terminal unavailable" told the
+    // person two contradictory things at once.
+    if (!m_lastFailure.isEmpty())
+        return m_lastFailure;
+    return statusReason();
+}
+
+QString TerminalBackend::statusReason() const
+{
     if (!m_enabled) {
         return QStringLiteral(
             "Terminal launching is disabled; restart with --enable-system-apps");
@@ -181,13 +191,17 @@ QString TerminalBackend::reason() const
 
 LaunchOutcome TerminalBackend::open()
 {
+    m_lastFailure.clear();
     if (!m_enabled) {
         qWarning() << "CANOPY_TERMINAL_DISABLED";
+        m_lastFailure = QStringLiteral(
+            "Terminal launching is disabled; restart with --enable-system-apps");
         return LaunchOutcome::refusal(QStringLiteral("disabled"));
     }
     const Probe found = probeFirst();
     if (found.path.isEmpty()) {
         qWarning() << "CANOPY_TERMINAL_UNAVAILABLE";
+        m_lastFailure = statusReason();
         return LaunchOutcome::refusal(QStringLiteral("unavailable"));
     }
     // Absolute resolved program + empty argv list + no shell. Detached so the
@@ -198,6 +212,10 @@ LaunchOutcome TerminalBackend::open()
                                                  QString(), &pid);
     if (!started) {
         qWarning() << "CANOPY_TERMINAL_LAUNCH_FAILED";
+        // The probe *found* a real executable; what failed is the spawn. Say
+        // that, never "no terminal program found".
+        m_lastFailure = QStringLiteral(
+            "%1 is installed but could not be started").arg(found.program);
         return LaunchOutcome::refusal(QStringLiteral("failed"));
     }
     qInfo() << "CANOPY_TERMINAL_LAUNCH_REQUESTED" << found.program;

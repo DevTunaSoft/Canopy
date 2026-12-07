@@ -36,11 +36,29 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
         {QStringLiteral("Browser"), {
             QStringLiteral("firefox.desktop"),
             QStringLiteral("org.mozilla.firefox.desktop"),
+            // Ubuntu and Kubuntu ship the browser as a snap, and snapd names
+            // its desktop file <snap>_<app>.desktop. Without these two ids a
+            // stock Kubuntu guest has a browser and the allowlist cannot see
+            // it, which is a fact about the list, not about the machine.
+            QStringLiteral("firefox_firefox.desktop"),
             QStringLiteral("chromium.desktop"),
+            QStringLiteral("chromium_chromium.desktop"),
             QStringLiteral("google-chrome.desktop"),
             QStringLiteral("org.gnome.Epiphany.desktop")}},
         {QStringLiteral("Mail"), {
             QStringLiteral("thunderbird.desktop"),
+            // Thunderbird is a snap on Ubuntu/Kubuntu too, and snapd names the
+            // desktop file <snap>_<app>.desktop. Without this id a stock guest
+            // has Mail and the allowlist cannot see it -- the same fact about
+            // the list, not about the machine, that #1141 fixed for Browser.
+            //
+            // Kubuntu and Ubuntu ship Thunderbird as a snap, and snapd names
+            // its desktop file <snap>_<app>.desktop in /var/lib/snapd/desktop.
+            // The click round found exactly this: the tile refused with
+            // "Mail could not be launched" while `gio launch` of this id opened
+            // Thunderbird in the same session. That was a fact about the list,
+            // not about the machine.
+            QStringLiteral("thunderbird_thunderbird.desktop"),
             QStringLiteral("org.mozilla.Thunderbird.desktop"),
             QStringLiteral("org.gnome.Evolution.desktop")}},
         {QStringLiteral("Files"), {
@@ -53,11 +71,31 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
         {QStringLiteral("Photos"), {
             QStringLiteral("pix.desktop"),
             QStringLiteral("org.gnome.Loupe.desktop"),
-            QStringLiteral("gthumb.desktop")}},
+            QStringLiteral("gthumb.desktop"),
+            // KDE ships Gwenview on the Plasma 6 guest this dock runs on, and
+            // the click round found /usr/bin/gwenview while the tile said
+            // Photos "is not installed". KF6 names the entry org.kde.*; the
+            // bare id is the older KDE4-era name.
+            QStringLiteral("org.kde.gwenview.desktop"),
+            QStringLiteral("gwenview.desktop")}},
         {QStringLiteral("Music"), {
             QStringLiteral("rhythmbox.desktop"),
             QStringLiteral("org.gnome.Rhythmbox3.desktop"),
-            QStringLiteral("org.gnome.Lollypop.desktop")}},
+            QStringLiteral("org.gnome.Lollypop.desktop"),
+            // KDE ships Elisa on the Plasma 6 guest this dock runs on. The
+            // click round measured `org.kde.elisa.desktop` as the session's
+            // own default handler for audio/mpeg, with /usr/bin/elisa
+            // present and `gio launch` opening it - while the tile said
+            // "Music could not be launched" because this list named two
+            // players that guest does not have. KF6 names the entry
+            // org.kde.*; the bare id is the older KDE4-era name.
+            //
+            // The list stays a list on purpose: it is the closed vocabulary
+            // of programs the tile may start, so a hostile label can never
+            // reach GIO with an id of its choosing. Every addition here is a
+            // fact measured on a distro this shell ships to, not a guess.
+            QStringLiteral("org.kde.elisa.desktop"),
+            QStringLiteral("elisa.desktop")}},
         {QStringLiteral("Terminal"), {
             QStringLiteral("gnome-terminal.desktop"),
             QStringLiteral("org.gnome.Terminal.desktop"),
@@ -74,10 +112,25 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
 }
 
 bool SystemAppLauncher::canLaunch(const QString &dockName) const {
+    // One truth: the boolean IS the enum. A refusal card can therefore never
+    // say "not installed" for a tile this method reports as launchable, and
+    // the QML gate and the card cannot drift apart.
+    return refusalFor(dockName) == Refusal::None;
+}
+
+SystemAppLauncher::Refusal SystemAppLauncher::refusalFor(
+        const QString &dockName) const {
 #ifdef CANOPY_HAVE_GIO
-    if (!m_enabled)
-        return false;
     const QStringList choices = candidatesFor(dockName);
+    // A label the table does not name has no entry that could ever match.
+    if (choices.isEmpty())
+        return Refusal::NotInstalled;
+    // Opt-in first, before the database is consulted: a disabled launcher
+    // makes no GIO call at all, and its reason is "disabled" whatever happens
+    // to be installed. Probing here would also make the answer depend on the
+    // machine, which is exactly what this enum exists to avoid.
+    if (!m_enabled)
+        return Refusal::Disabled;
     for (const QString &id : choices) {
         const QByteArray utf8 = id.toUtf8();
         GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
@@ -86,13 +139,29 @@ bool SystemAppLauncher::canLaunch(const QString &dockName) const {
         const bool available = g_app_info_should_show(G_APP_INFO(info));
         g_object_unref(info);
         if (available)
-            return true;
+            return Refusal::None;
     }
-    return false;
+    return Refusal::NotInstalled;
 #else
     Q_UNUSED(dockName);
-    return false;
+    // Without GIO this build cannot see any desktop entry, so it must not
+    // claim the program is missing. It says what it is: unsupported.
+    return Refusal::Unsupported;
 #endif
+}
+
+QString SystemAppLauncher::refusalToken(Refusal refusal) {
+    switch (refusal) {
+    case Refusal::None:
+        return QStringLiteral("available");
+    case Refusal::NotInstalled:
+        return QStringLiteral("not-installed");
+    case Refusal::Disabled:
+        return QStringLiteral("disabled");
+    case Refusal::Unsupported:
+        return QStringLiteral("unsupported");
+    }
+    return QStringLiteral("unknown");
 }
 
 LaunchOutcome SystemAppLauncher::launchOutcome(const QString &dockName) const {

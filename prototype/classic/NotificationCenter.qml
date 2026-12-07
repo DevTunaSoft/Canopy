@@ -112,7 +112,6 @@ FocusScope {
     // Host rows handed to the model on the last read. This is not a render
     // decision: it exists only to tell the two empty states apart.
     property int deliveredCount: 0
-    property string panelStatus: "unavailable"
     property string panelStatusLine: ""
 
     // The badge count the centre displays is the model's rendered count, never
@@ -140,8 +139,6 @@ FocusScope {
     }
 
     property string reason: "no-host-notification-source"
-
-    signal notificationSelected(string identifier)
 
     function connectedFromController() {
         if (!controllerPresent)
@@ -262,6 +259,19 @@ FocusScope {
     }
     readonly property string stateText: composeStateLine()
 
+    // One announced node per notification row: the title and the body, each
+    // stated once. The visible app label stays ignored so a screen reader does
+    // not hear the same row as three separate stops, and the dismiss action
+    // names the title it removes.
+    function rowAccessibleName(row) {
+        if (!row || typeof row.summary !== "string"
+                || typeof row.body !== "string")
+            return ""
+        if (row.body === "")
+            return row.summary
+        return row.summary + " — " + row.body
+    }
+
     // The model's rendered view is accepted whole or rejected whole. A row the
     // model did not return is never added back, and a malformed row rejects
     // the view instead of being dropped here.
@@ -309,7 +319,6 @@ FocusScope {
     function clearPanel() {
         panelRows = []
         deliveredCount = 0
-        panelStatus = "unavailable"
         panelStatusLine = ""
         return false
     }
@@ -377,7 +386,6 @@ FocusScope {
         // The model's rows are bound as-is; the model's count is the count.
         panelRows = view.rows
         deliveredCount = accepted.length
-        panelStatus = typeof view.status === "string" ? view.status : ""
         panelStatusLine = typeof view.status_line === "string"
                          ? view.status_line : ""
         reason = "ok"
@@ -409,7 +417,19 @@ FocusScope {
         if (!dismissed)
             return false
         notificationCenter.reload()
+        notificationCenter.focusAfterDismiss(dismissFocusIndex)
         return true
+    }
+
+    // Keyboard dismissal enters here: the delegate records its row index
+    // immediately before asking for the model's decision, so focusAfterDismiss
+    // can put focus on that row's replacement instead of losing it with the
+    // removed delegate. The public dismissNotification(identity) signature and
+    // the model contract are unchanged.
+    function dismissRow(identity, rowIndex) {
+        dismissFocusIndex = (typeof rowIndex === "number" && rowIndex >= 0)
+                            ? Math.floor(rowIndex) : 0
+        return notificationCenter.dismissNotification(identity)
     }
 
     function dismissAllNotifications() {
@@ -445,14 +465,23 @@ FocusScope {
     }
 
     function openCenter() {
+        if (opened)
+            return
         notificationCenter.claimOverlayFocus()
         notificationCenter.reload()
     }
     function closeCenter() {
         return notificationCenter.closeTopmostOverlay()
     }
-    function dismissCenter() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissCenter(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
+        overlayStackEvent("close", overlayId, reason)
         notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
@@ -469,7 +498,17 @@ FocusScope {
     readonly property string overlayId: "notifications"
     readonly property int escapePrecedence: 5
     property Item previousFocusItem: null
+    // Row index for the keyboard dismissal currently re-rendering; set by
+    // dismissRow() immediately before the model decision.
+    property int dismissFocusIndex: 0
+    // Optional host handoff: the dock tile focus falls back to when the centre
+    // was not opened from a dock tile. The host knows the dock; when it injects
+    // this, the handback never looks inside the dock for a tile.
+    property Item dockFocusTarget: null
     property bool siblingWatchConnected: false
+
+    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
+    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -479,7 +518,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -513,6 +551,58 @@ FocusScope {
                 return found
         }
         return null
+    }
+
+    function overlayItem(id) {
+        if (id === "launcher")
+            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
+        if (id === "quick_controls")
+            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (id === "settings")
+            return findOverlayItem(overlayHost(), "canopySettingsPanel")
+        if (id === "notifications")
+            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
+        return null
+    }
+
+    // True when the item is somewhere inside the dock, so the handback can
+    // name that move "dock" rather than "opener". This asks the dock's own
+    // parent chain; it never names a tile.
+    function dockContains(item) {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        while (item && dock) {
+            if (item === dock)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+
+    // The first tile of the dock, decided by the dock's own content order.
+    // The dock repeats its tiles from one delegate, so its first entry is the
+    // first tile: this file names no tile type and compares no objectName to
+    // find it. A host that injects dockFocusTarget supplies the tile directly
+    // and the dock is never entered at all.
+    function dockTile() {
+        if (dockFocusTarget)
+            return dockFocusTarget
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        if (!dock)
+            return null
+        function firstRepeated(item) {
+            if (!item)
+                return null
+            if (typeof item.itemAt === "function" && item.count > 0)
+                return item.itemAt(0)
+            var children = item.children || []
+            for (var i = 0; i < children.length; ++i) {
+                var found = firstRepeated(children[i])
+                if (found)
+                    return found
+            }
+            return null
+        }
+        return firstRepeated(dock)
     }
 
     function menusOwner(item) {
@@ -581,15 +671,28 @@ FocusScope {
         return collectFocusTargets(notificationCenter, [])
     }
 
+    // Focus enters only through the first tab stop of an already-open panel.
+    // `opened` is true before this runs and the root is `focus: opened`, so a
+    // hidden panel can neither hold nor take focus: no closed surface grabs
+    // it, and there is no Component.onCompleted or timer that could.
     function focusFirst() {
+        if (!notificationCenter.opened)
+            return false
         var targets = focusTargets()
         if (targets.length > 0)
             targets[0].forceActiveFocus()
         else
             notificationCenter.forceActiveFocus()
+        return true
     }
 
+    // Tab walks this panel's own stops in reading order — each notification
+    // row, then its dismiss action — and wraps, like the other Classic
+    // overlays. Wrapping is not a trap: Escape is handled by this same focus
+    // scope, so the panel is always dismissable without a pointer.
     function focusCycle(step) {
+        if (!notificationCenter.opened)
+            return false
         var targets = focusTargets()
         if (targets.length === 0)
             return false
@@ -610,6 +713,30 @@ FocusScope {
         return focusCycle(-1)
     }
 
+    // Keyboard dismissal removes the delegate that had focus when the model
+    // re-renders. Move focus deliberately instead of letting it fall to
+    // nowhere: the row that took the dismissed row's place (its next
+    // neighbour), otherwise the new last row, otherwise the Close control.
+    // The panel stays open; dismissing a row is not a close.
+    function focusAfterDismiss(rowIndex) {
+        if (!notificationCenter.opened)
+            return false
+        if (panelRows.length === 0) {
+            closeButton.forceActiveFocus()
+            return true
+        }
+        var target = Math.max(0, Math.min(rowIndex, panelRows.length - 1))
+        // forceLayout creates the delegates the model reset just invalidated,
+        // so itemAtIndex below names a real, focusable row.
+        rows.forceLayout()
+        var item = rows.itemAtIndex(target)
+        if (item)
+            item.forceActiveFocus()
+        else
+            closeButton.forceActiveFocus()
+        return true
+    }
+
     function claimOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -625,15 +752,52 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 notificationCenter.dismissCenter()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
+        // Capture the opener before taking focus, so the handoff has a target.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
+        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
+    }
+
+    // A handback target must be a live, enabled, visible item outside this
+    // panel. The opener may be a dock tile or the affordance that opened the
+    // panel; either way it is a real focusable element the user can see, never
+    // the window root and never the panel that is closing.
+    function validHandbackTarget(item) {
+        if (!item || item === notificationCenter || item.visible !== true
+                || item.enabled !== true)
+            return false
+        // The window's content item is the root, not an element a keyboard
+        // user can act from: handing focus to it looks like losing focus.
+        if (Window.window && item === Window.window.contentItem)
+            return false
+        var node = item
+        while (node) {
+            if (node === notificationCenter)
+                return false
+            node = node.parent
+        }
+        return true
+    }
+
+    // Last resort: the first shell tab stop outside this panel (a menu bar
+    // button, a dock tile, a window control). Returns null when the shell
+    // exposes none, and the caller then moves no focus at all.
+    function shellFocusFallback() {
+        var host = overlayHost()
+        if (!host)
+            return null
+        var targets = collectFocusTargets(host, [])
+        for (var i = 0; i < targets.length; ++i) {
+            if (validHandbackTarget(targets[i]))
+                return targets[i]
+        }
+        return null
     }
 
     function releaseOverlayFocus() {
@@ -641,36 +805,64 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 99
+        }
+        // Documented handback order, one observable event per step: the
+        // overlay beneath, then the element that opened this panel — the dock
+        // tile or the affordance, reported as "dock" or "opener" — then the
+        // dock's first tile, then the first shell tab stop. Focus is never
+        // handed to the window root and never left on this hidden overlay.
+        var beneath = topmostOverlay()
+        if (beneath !== "") {
+            var item = overlayItem(beneath)
+            if (item) {
+                item.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, beneath)
+                return
             }
         }
-        if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true)
+        // The opener the user came from: the dock tile when the dock opened
+        // the panel, otherwise the affordance that did.
+        if (previousFocusItem && validHandbackTarget(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId,
+                              dockContains(previousFocusItem) ? "dock"
+                                                             : "opener")
+            previousFocusItem = null
+            return
+        }
         previousFocusItem = null
+        var dock = dockTile()
+        if (dock) {
+            dock.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+            return
+        }
+        var shell = shellFocusFallback()
+        if (shell) {
+            shell.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "shell")
+            return
+        }
+        // Nothing outside this panel can take focus. Moving it to the window
+        // root would strand a keyboard user, so leave the last decision to the
+        // shell and report it honestly.
+        overlayStackEvent("focus", overlayId, "none")
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick.opened === true && 3 < bestPriority) {
-            best = "quick_controls"
-            bestPriority = 3
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -678,7 +870,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         if (top === "quick_controls") {
@@ -694,7 +886,7 @@ FocusScope {
             return true
         }
         if (notificationCenter.opened) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         return false
@@ -871,6 +1063,11 @@ FocusScope {
             // filters, reorders or adds a row.
             model: notificationCenter.panelRows
             ScrollBar.vertical: ScrollBar { }
+            // The list is one announced grouping. Its name is the heading the
+            // user reads, so the spoken name and the visible title cannot
+            // drift into two different sentences.
+            Accessible.role: Accessible.List
+            Accessible.name: heading.text
 
             delegate: Rectangle {
                 id: notificationRow
@@ -882,6 +1079,18 @@ FocusScope {
                 color: "#ffffff"
                 border.width: 1
                 border.color: "#d6e4ee"
+                // Keyboard: the row itself is a tab stop, first in the
+                // reading order of its own contents, so Tab lands on the row
+                // before its dismiss action.
+                activeFocusOnTab: true
+                // One announced node per row: title and body, each stated
+                // once. The three visible labels below stay ignored so the
+                // same fields are not announced again as separate stops.
+                // A focusable Rectangle has no implicit role, so the row names
+                // its own: without this the one node a screen reader lands on
+                // is announced as an untyped client.
+                Accessible.role: Accessible.ListItem
+                Accessible.name: notificationCenter.rowAccessibleName(modelData)
 
                 Column {
                     anchors.left: parent.left
@@ -905,7 +1114,7 @@ FocusScope {
                         color: "#5687b3"
                         font.pixelSize: 10
                         elide: Text.ElideRight
-                        Accessible.name: text
+                        Accessible.ignored: true
                     }
                     Label {
                         width: parent.width
@@ -914,7 +1123,7 @@ FocusScope {
                         font.pixelSize: 12
                         font.weight: Font.Medium
                         elide: Text.ElideRight
-                        Accessible.name: text
+                        Accessible.ignored: true
                     }
                     Label {
                         width: parent.width
@@ -922,7 +1131,7 @@ FocusScope {
                         color: "#69798b"
                         font.pixelSize: 11
                         elide: Text.ElideRight
-                        Accessible.name: text
+                        Accessible.ignored: true
                     }
                 }
                 Button {
@@ -934,10 +1143,44 @@ FocusScope {
                     text: "Dismiss"
                     // The model decides whether a row can be dismissed at all.
                     visible: notificationRow.modelData.dismiss_available
+                    // Second stop in the row's reading order, and it says
+                    // which notification it removes rather than only
+                    // "Dismiss".
+                    activeFocusOnTab: true
+                    // The dismissal is a real button, and its role is stated
+                    // here instead of inferred from the QML base type, so the
+                    // role cannot disappear with a restyle of the delegate.
+                    Accessible.role: Accessible.Button
                     Accessible.name: "Dismiss "
                         + notificationRow.modelData.summary
-                    onClicked: notificationCenter.dismissNotification(
-                        notificationRow.modelData.identity)
+                    onClicked: notificationCenter.dismissRow(
+                        notificationRow.modelData.identity, index)
+                    // Visible ring bound to activeFocus; the fill and the
+                    // button's own geometry are unchanged.
+                    Rectangle {
+                        objectName: "canopyNotificationDismissFocusRing"
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        radius: 8
+                        color: "transparent"
+                        border.width: 2
+                        border.color: focusTheme.accent
+                        visible: dismissButton.activeFocus
+                    }
+                }
+
+                // Visible row ring, bound to activeFocus. It is the last child
+                // so it paints over the row's content, and it is an outline
+                // (transparent fill) so geometry, spacing and fill stay.
+                Rectangle {
+                    objectName: "canopyNotificationRowFocusRing"
+                    anchors.fill: parent
+                    anchors.margins: -2
+                    radius: notificationRow.radius + 2
+                    color: "transparent"
+                    border.width: 2
+                    border.color: focusTheme.accent
+                    visible: notificationRow.activeFocus
                 }
             }
         }
@@ -980,8 +1223,26 @@ FocusScope {
                 objectName: "canopyNotificationDismissAllButton"
                 text: "Dismiss all"
                 enabled: notificationCenter.notificationState === "has-items"
+                // A dismissal is a keyboard action, not a pointer-only one.
+                // Without this the button is filtered out of
+                // collectFocusTargets(), and because Tab wraps inside the
+                // panel's own cycle there is no other way to reach it.
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
                 Accessible.name: "Dismiss all notifications"
+                Accessible.description: enabled ? "Remove every notification in this list" : ""
                 onClicked: notificationCenter.dismissAllNotifications()
+                // The same visible focus ring the two neighbouring footer
+                // buttons use, from the same tokens: no new colour, no new
+                // geometry, no size change.
+                background: Rectangle {
+                    radius: 8
+                    color: dismissAllButton.activeFocus ? focusTheme.tileHover
+                                                        : focusTheme.tile
+                    border.width: dismissAllButton.activeFocus ? 2 : 1
+                    border.color: dismissAllButton.activeFocus ? focusTheme.accent
+                                                               : "#b7d0dce8"
+                }
             }
             Button {
                 id: closeButton

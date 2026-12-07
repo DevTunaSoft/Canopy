@@ -1,0 +1,756 @@
+# Merge ledger — `integration/canopy-plasma6-20261127`
+
+Measured 2026-12-06 (CST) at `05686fef`. Two waves of that day are recorded
+below: the first at `2793fc7f` (24 merges since `862ca6e5`), the second at
+`05686fef` (15 more, since `2793fc7f`). The fact table and Trap 3 are read at
+`05686fef`; where a number moved, the entry says what it was and what it is.
+
+| Fact | Value | Command |
+|---|---|---|
+| Trunk | `05686fef431154dc4bd92e66bd96156fc8c137e5` — moved here by the second wave, which took twelve merges, then three more while this file was being written; was `2793fc7f74c12736d27d19b10f45dc8fafa55699` when the first wave's table was written | `git rev-parse origin/integration/canopy-plasma6-20261127` |
+| Merged on 2026-12-06 | 15 pull requests since `2793fc7f` (39 since `862ca6e5`) | `git log --first-parent --oneline 2793fc7f..origin/integration/canopy-plasma6-20261127 \| wc -l` |
+| Merged on 2026-12-05 | 43 pull requests | `gh pr list --base integration/canopy-plasma6-20261127 --state merged --limit 400 --json number,mergedAt`, filtered to `2026-12-05T06:00Z`–`2026-12-06T06:00Z` |
+| Merged in total | 298 pull requests (259 recorded on 2026-12-05 + 24 in the first wave + the 15 below) | the same list, unfiltered; `--json number --jq 'length'` |
+
+`git log --grep='Merge pull request'` is not the count: #1106 landed with the
+hand-written subject `merge: stack on #1106 (check_foundation runs the suite)`,
+so the log shows 42 for the same day. Prefer the API count, and reconcile a
+difference before quoting either number.
+
+## Landed 2026-12-06 — the wave since `862ca6e5`
+
+`git log --first-parent --oneline 862ca6e5..2793fc7f` prints the 24 merges
+below, oldest first. They are what the trunk took after this ledger was
+written; the fact table above used to stop at `862ca6e5`, which is why it read
+as a day older than the tree.
+
+Every "measured here" cell is output produced on 2026-12-06 in a detached
+worktree at `2793fc7f`, with the Rust probe built by `cargo build --locked` so
+the modules that read it could run rather than fail as absent. A number that is
+the pull request's own, and that this host could not reproduce, says so instead
+of borrowing the PR's authority. The wave is 24 merges by that command; two
+other counts were in circulation — nineteen in the hand-off, seventeen in
+#1169's body — and neither is what the first-parent log prints over this
+interval. The table is the log, in order, so any line of it can be checked
+against `git show`.
+
+| PR | Landed as | What the diff does | Evidence measured here |
+|---|---|---|---|
+| #1153 | `70f90165` | Deletes `tests/test_c100_composition_seams.py` (its seams duplicated `ShellCompositionTests`) and the stale `module_timings.json` entry; no budget constant moves. | `git diff --numstat 70f90165^1 70f90165` → 2 files, +0/−979; the constants are still 91,319 / 10,124 at 1.05. |
+| #1151 | `40a6a6b6` | Stops refusing Mail and Photos for installed programs: `thunderbird_thunderbird.desktop` joins Mail's allowlist, `org.kde.gwenview.desktop`/`gwenview.desktop` join Photos', and the launchable boolean becomes a `Refusal` enum the QML gate and the refusal card both read. | `tests.test_c100_dock_activation_actions` → Ran 74 tests, OK (skipped=3). |
+| #1146 | `18a13053` | Test-only: the stub interpreter's path is converted at the env boundary, so a genuinely absent interpreter skips with a sentence naming it while a `CANOPY_STUB_BIN` naming a missing file fails naming the artifact. | `tests.test_c100_rust_status_refresh` → Ran 34 tests, OK; 1 file, +318/−9. |
+| #1159 | `95a32777` | Re-baselines the suite budget at `18a13053` — 91,319 code lines / 10,124 methods — and tightens the allowance 1.10 → 1.05, ceilings 95,884 / 10,630. | constants read at the head; `tests.test_c100_suite_duration_budget` → Ran 16 tests, OK. |
+| #1157 | `047fce18` | The four reachable panics on the status-contract path (argument bytes, `env::vars()`, a failed stdout write, a refused reader thread) become named exit-2 failures or the wire's existing refusal vocabulary. | `cd rust/canopy-status && cargo test --locked`: lib 60, main 3, cli_contract 14, probe_contract 46, status_contract 35, volume_contract 13 — all ok. (`cargo test --locked` at `rust/` does not build this crate: `canopy-status` is its own workspace root. Corrected from the wave-2 audit; the six counts were right, the command was wrong.) |
+| #1152 | `3c6317e5` | The guest click round can reach a verdict: the full launch detail line is parsed, Settings is clicked last behind a panel-last assertion, and the waits are 180 s for the activation line plus 120 s for the window. | `tests.test_c100_guest_click_round` → Ran 54 tests, OK; `tests/fixtures/dock_round_20261205_activation_lines.tsv` is new. |
+| #1150 | `61431a66` | Adds `tools/qa/pin_merge_resolve.py`: a conflicted pin digest is recomputed from the merged bytes and refused when the pinned file still carries markers. | `tests.test_c100_pin_merge_resolve` → Ran 21 tests, OK (16 at this merge, 5 added by #1166); 3 files, +1212/−0. |
+| #1155 | `34590540` | This file's first version: the rules in force, the four traps, and the budget revisit procedure in `TEST_RUNNER.md`/`QUALITY.md`, linked from `CONTRIBUTING.md`. | `docs/MERGE_LEDGER.md` added — 109 lines at this merge; 4 files, +145/−0. |
+| #1148 | `d82897d2` | Test-only: the notification-centre dismissal handback is executed — the shipped QML functions are cut out and run under node against a modelled scene, with four mutation controls — instead of described. | `tests.test_c100_notification_center_containment` → Ran 33 tests, OK; 1 file, +500/−1, no QML in the diff. |
+| #1163 | `0277e1fa` | Three dock defects from the Plasma 6 click round: `org.kde.elisa.desktop` joins Music's allowlist, Files reports `preview opened`/`preview closed` from the view's observed state, and the harness stops misattributing a real launch. | `tests.test_c100_guest_click_round` 54 OK; `tests.test_c100_dock_activation_actions` 74 OK; the Elisa ids are in `SystemAppLauncher.cpp`. |
+| #1149 | `02eb9e85` | Test-only: the leak test waits for the grandchild's pid write with a hang ceiling and re-runs the same bound when the fork never happened, instead of reading the file one line after a 2 s bound. | `tests.test_c100_subprocess_tree_bound` → Ran 32 tests, OK in 436 s; 1 file, +91/−31. |
+| #1156 | `fb5ba718` | Adds `tests/test_msys_cmd_path_boundary.py`: a generated .bat proves a Path-derived env value resolves through a batch builtin while the raw spelling does not, and every tracked module that builds a `cmd /c` string is swept; the one unconverted site is recorded owner-gated. | that module → Ran 15 tests, OK (skipped=1: the raw-spelling negative control). |
+| #1158 | `1a77fb96` | Accessible names and roles for the launcher grid and the notification list/rows, and Dismiss all made a tab stop; the dock tile's own name is left owner-gated in `docs/CLASSIC_DOCK_PANEL_A11Y_AUDIT.md`. | `tests.test_classic_dock_panel_a11y` → Ran 15 tests, OK. |
+| #1161 | `d0decb8f` | Deletes fifteen symbols nothing reads, across C++, QML and one test-ledger entry (`notification_select`). | `git diff --numstat d0decb8f^1 d0decb8f` → 15 files, +34/−101 = −67; over `prototype/` alone +1/−85 = −84. |
+| **#1166** | `1471b67e` | **Correction, see below.** A pin conflict block whose two sides are only provenance comments is merged in place instead of being attributed to the entry above it and given an invented digest. | `tests.test_c100_pin_merge_resolve` → Ran 21 tests, OK; the added refusal is `a block that records a value where its key already records one`. |
+| #1162 | `c62f3b49` | The XDG catalogue scan moves out of `engine.load` onto the first launcher open; `CANOPY_STARTUP_TIMING` plus `tools/qa/classic_startup_measure.py` are the instrumentation. | `LauncherOverlay.qml:497` scans inside `openLauncher()`, marks at `:94,96`; the 459 → 224 ms pair is this PR's own measurement, not reproduced here. |
+| #1165 | `4993b453` | The host self-tests derive each row's verdict from the fact the row reports: the session row stops demanding a control's disclosure, and the settings rows stop comparing five unlabelled counts against one revision's shape — a hidden badge was the defect underneath. | `tests/test_classic_host_self_test_rows.py`, 3 test methods; on this host it skips naming the absent configured build directory. |
+| #1164 | `f5173a1a` | `QuickControlsOverlay` and `SettingsPanel` are built through a `LazyHostPanel` factory on first open, and all four entry points go through it; zero QML, asset or `Main.qml` edits. | `class LazyHostPanel` in `main.cpp`; `tests.test_classic_lazy_host_panels` — 5 source tests pass, the compiled class errors naming the missing artifact. |
+| #1167 | `ce214502` | The landing audit: every claim of the PRs merged onto `18a13053` is decided against that tree, with the deciding command quoted. The title says nine; the document carries twelve sections. | `docs/evidence/landing-audit-20261206.md`, 352 lines, 12 `## #NNNN` sections; roll-up 52 held, 2 drifted, 3 false, 1 false-shape, 7 not re-run, 1 host-dependent skip. |
+| #1154 | `c6136123` | Gates the status document on a top-level `schema` integer read before any row, with absent/older/newer as three named refusals; carries #1147's emitter so trunk stays green. | `tests.test_c100_status_schema_version` → Ran 4 tests, OK (probe built); `tests.test_c100_probe_consumption` → Ran 77 tests, OK. |
+| **#1168** | `1187b995` | **Correction, see below.** Trap 3's numbers become #1159's, Trap 2 learns the pin tool landed, and `main.cpp`'s operstate sentence stops claiming the provider's fallback for `probeNetwork()`. | `git diff 1187b995^1 1187b995 -- docs/MERGE_LEDGER.md`; `main.cpp:4723-4734` now names `_network_from_operstate()` as the provider's reader. |
+| #1110 | `dbae33e4` | One published settings target: `main.cpp` publishes `canopySettingsTarget` before `engine.load`, and the single Settings-tile connection hands that exact map to `SettingsDockLaunchBridge::activate` before opening; the QML handler is gone. | `tests.test_c100_settings_target_binding` 17 OK, `tests.test_c100_launcher_argv` 29 OK, `tests.test_c100_settings_launch_targets` 52 OK, `tests.test_c100_dock_intent_wiring` 36 OK; pins 48/48. |
+| #1169 | `6b34b8d3` | Triage of the pre-session open PR queue against trunk `1187b995`: 4 contained, 5 superseded, 77 stale but unlanded, 0 landable. | `docs/evidence/old-pr-triage-20261206.md`, 346 lines; those four counts are its own table rows. |
+| #1170 | `2793fc7f` | Adds `tools/qa/worktree_reclaim.py` (dry-run by default, one line per decision, refusal rules in order) and its guard. Its own registry counts: 852 of 1,443 registered worktrees removed, 598 left, 0 pruned. | `tests.test_worktree_reclaim` → Ran 30 tests, **12 pass, 2 fail, 16 error here at that pin** (see below); **green since #1176** — 33 tests, OK at `6a1a957f`; `docs/evidence/worktree-registry-20261206.md`. |
+
+**One merge in this wave did not pass on this host at its pin, and it is not
+hidden here.** `tests.test_worktree_reclaim` collects 30 tests. On this host 12 pass, 2 fail
+and 16 error, all with `KeyError` on a fixture worktree path: `git worktree
+list --porcelain` prints `C:/Users/...` while the test looks the decision up by
+`str(Path(...))`, which is `C:\Users\...`. Confirmed with a scratch repository
+— `git worktree list --porcelain` emits forward slashes here, so the two
+spellings never meet. That is a Windows-spelling defect in the new guard, not a
+measurement in doubt; CI remains the authority for the merge itself.
+
+### Corrections in this wave
+
+Two of the twenty-four correct earlier claims rather than adding a feature.
+They are called out because a ledger that hides its corrections is not a ledger.
+
+**#1166 (`1471b67e`) corrects #1150 (`61431a66`).** #1150's tool treated every
+conflict block inside a pin table as a value block. When both branches appended
+provenance comments above the *next* entry's key, the block had no key and no
+digest, so the tool attributed it to the entry above, wrote a freshly computed
+digest at that position — a bare string literal inside the dict — and failed
+its own parse check with `does not parse after the rewrite`. It failed closed,
+so the lander was blocked rather than corrupted. Since this merge a
+comment-only block is merged in place and no digest is invented for it; a block
+that does carry two values is still refused. The two tests added here are the
+comment-only shape and the value-where-a-value-already-exists shape.
+
+**#1168 (`1187b995`) corrects #1155 (`34590540`) and this file.** #1155 was
+written from the morning's state, so its Trap 3 quoted 83,291 code lines /
+9,307 methods at allowance 1.10 although #1159 had already re-baselined to
+91,319 / 10,124 at 1.05 four merges earlier — a reader following the
+documented revisit procedure would have recorded a baseline the test rejects.
+#1168 replaced those numbers, added the tree measurement at `f5173a1a`
+(93,145 / 10,234), corrected Trap 2's parenthetical that said the pin tool was
+not on the trunk, and fixed `main.cpp`'s claim that `probeNetwork()` had an
+operstate fallback: the fallback is `host_status_provider._network_from_operstate()`,
+and `probeNetwork()` reads `/proc/net/route` alone.
+
+### What this host could not measure
+
+No Qt 6 toolchain here (`g++` present, `qmake6` absent), so no compiled Classic
+binary exists. Each compiled-half module says so by name rather than passing
+quietly: `tests.test_c100_classic_startup_timing` errors naming the missing
+artifact (its contract makes an absent artifact a failure, not a skip),
+`tests.test_classic_lazy_host_panels.CompiledLazyPanelTests` errors the same
+way, and `tests.test_classic_host_self_test_rows` skips naming the absent
+configured build directory. No Plasma guest and no VM were used, so the dock
+re-click, the 459 → 224 ms pair and the eager/lazy millisecond pairs are the
+pull requests' own measurements, marked as such above; #1167 counts them among
+the claims it did not re-run for the same reason.
+
+## Landed 2026-12-06, second wave — the 15 merges since `2793fc7f`
+
+`git log --first-parent --oneline 2793fc7f..05686fef` prints the 15 merges
+below, oldest first. Each "what the diff does" cell is read from
+`git show --stat` and the diff itself, never from the pull request's own
+summary. Each "measured here" cell is a command run on this host at
+`05686fef`, in a worktree of its own holding that sha and nothing else. Where a
+number belongs to the pull request and this host could not reproduce it — no Qt
+6 toolchain and no Plasma guest live here — the cell says so instead of
+borrowing the PR's authority.
+
+| PR | Landed as | What the diff does | Evidence measured here |
+|---|---|---|---|
+| #1174 | `27e37277` | Removes the eight declared QML names the reference graph plus a `git grep` over QML and C++ could not reach, from five `prototype/classic/*.qml` files — `panelStatus` (NotificationCenter), `running`/`active`/`activation` (WindowActivationIndicators) among them — and adds `tests/test_c100_qml_dead_sweep.py`, which re-derives the graph over every `property`/`signal`/`function`/`id` in 14 files and fails on a name with no other occurrence and no dynamic access. | `tests.test_c100_qml_dead_sweep` → Ran 7 tests, OK; `git diff --numstat 27e37277^1 27e37277` → 9 files, +280/−27, of which the QML side is 5 files, +0/−22. |
+| #1171 | `f9bb4085` | Documentation only: `docs/evidence/ci-gate-integrity-20261206.md` (417 lines) reviews 64 steps across the seven workflow files, finds 10 ways a gate can pass while proving nothing or fail while saying nothing, and judges 49 steps sound; `ci-gate-integrity.patch` (244 lines) is the proposal. Nothing under `.github/` changes — the report says so in its own first paragraph. | `git diff --name-only f9bb4085^1 f9bb4085` lists 2 paths, both under `docs/evidence/`; 2 files, +661/−0. |
+| #1172 | `f1bc61d7` | Documentation: this file, one path — the 24-row wave table, its corrections section, and the fact table that then read `2793fc7f`. | 1 file, +105/−7; `git show f1bc61d7:docs/MERGE_LEDGER.md \| wc -l` → 260 (162 at its parent). |
+| #1173 | `20c31dec` | Documentation: `docs/evidence/draft-pr-triage-20261206.md`, 482 lines — the 241 open **draft** PRs classified at `6b34b8d3` against a four-part supersession test (only added paths; all present at trunk; every class/def present; ≥90% of non-blank lines verbatim), then the 50 superseded ones closed after a read-back. Its merged head is `83f5a373cd3f` (second parent of the merge), not the `f808777b` its body names. | 1 file, +482/−0; its summary table: 0 contained / 50 superseded / 191 unique-but-stale = 241, and the wave-2 audit's spot checks of the closures (`state=closed, merged=false` via the API) held. |
+| **#1175** | `606dcc54` | **Cannot change guest attribution — see below.** Adds `canopy_features/system/launch_allowlist.py`, which parses the `candidatesFor()` literal table out of `SystemAppLauncher.cpp` once at import, and rewrites five Python mirrors to derive from it (`terminal_intent.TERMINAL_DESKTOP_IDS`, `active_window_mapping.DEFAULT_OWNER_TILES`/`TRUSTED_TILES`, `click_intents`' label set, `x11_client_list.APP_CLASSES`/`APP_EXECUTABLES`). A failed parse raises instead of falling back to a literal; an ambiguous id is excluded so ambiguity fails closed; packaging names no id can imply stay explicit aliases. Every module it touches has **no production importer** outside `canopy_features` — `grep -rn "active_window_mapping\|x11_client_list" --include=*.py` returns only the modules and their tests. | At `6a1a957f`: 8 labels, 34 distinct ids (35 table entries — `org.gnome.Evolution.desktop` twice), 33 unambiguous pairs; `APP_EXECUTABLES` 36 tokens over 8 rows, `APP_CLASSES` 51 over 8. `tests.test_c100_launch_allowlist_mirror_parity` → Ran 25 tests, OK; 8 files, +730/−125, `prototype/` untouched. |
+| **#1176** | `b182da01` | **Correction, see below.** Keys the reclaim suite on one path spelling (`os.path.normcase` plus forward slashes) so the dict that `git worktree list --porcelain` fills is the dict the decision is looked up in, adds three tests for the two spellings meeting, and gives `tools/qa/worktree_reclaim.py` a closing line that counts keeps by rule plus `reclaimable`. | `tests.test_worktree_reclaim` → Ran 33 tests, OK in 181 s on this Windows host, where #1170's merge collected 30 and reported 12 pass / 2 fail / 16 error; 4 files, +178/−28. |
+| #1177 | `abb33f3d` | Adds `docs/evidence/classic-startup-postmerge-20261206.md` (374 lines) and the instruments that produced it beside it — `instrument_cost.py`, `paired_medians.py`, `panel_open_probe.py`, `panel_open_probe_snippet.cpp`, `apply_panel_probe.py`, `stage_table.py`, eight raw JSON captures. No product file is touched. Its panel prices hold; its two `frame.first` claims do not (see the wave-2 audit corrections below). | 15 files, +13,554/−0, with `prototype/` absent from the diff. Its numbers are its own and are not reproduced here: panel leg −105.0 ms, 8/8 in both cycle orders; Quick Controls first open 49.0 → 118.0 ms, Settings 8.0 → 67.5 ms — the wave-2 audit recomputed every one of those from `raw/probeQC2.json`/`probeST2.json` and they hold. |
+| #1160 | `3755eb49` | Every user-visible dock refusal sentence is chosen from the cause that was actually checked: `SystemAppLauncher::Refusal { None, NotInstalled, Disabled, Unsupported }` travels into the new `DockRefusalText::{activation,launch}Refusal` (93 lines) and four QML files stop assembling sentences from a boolean or an intent name. Adds `prototype/classic/tests/DockRefusalTextTest.cpp` (259 lines) and `tests/test_refusal_truth_audit.py`. The **behaviour** is real and reproduces (audit: 22 module counts, `Files could not be launched` gone); the headline sentence about registered-but-never-run tests is **false** — see the wave-2 audit corrections below. | `tests.test_refusal_truth_audit` → Ran 21 tests, OK; `main.cpp:3037` and `:3051` are the only callers; 36 files, +2,111/−912. The compiled `DockRefusalTextTest` is not built here (no `qmake6`), so its 64-combination shim run is `NOT_RUN`, not passed. |
+| **#1178** | `ada10e57` | **Correction, see below.** The published Settings target becomes a construction input of the panel document — `settingsTarget` joins `width`/`height`/`controller`/`overlayPriority` in the `LazyHostPanel` initial map (`main.cpp:7875`) — and `SettingsDockLaunchBridge` loses `m_target`, its open-time `setProperty` and the `indexOfProperty` guard; `setProperty("settingsTarget"` no longer appears in `prototype/`. Adds `--self-test-settings-entrypoint <dock\|keyboard\|qml>`, one route per fresh process. Its proof head is `bcfce979e3189fdbe36daa84ba59781a153d8b64`, the merge's second parent — not the `936f13bc` the body names. | `tests.test_c100_settings_target_binding` → Ran 18, OK; `tests.test_classic_settings_target_entrypoints` → `Ran 2 tests … OK (skipped=1)`: 2 source tests, the compiled class skipped for the absent build (its body claimed "4 passed, 2 compiled" — false); `tests.test_c100_dock_intent_wiring` → Ran 36, OK; 12 files, +980/−695. |
+| **#1179** | `0f1827ca` | **Correction, see below.** `pr_claim_check` may now read a test-count claim only in a shape a body uses for a *run* — `N tests`, `N test cases`, `cases=N`, the number matched whole with its thousands separator and required to sit on one line — so a tree measurement such as `10,455 test methods` yields no claim instead of a manufactured `455 tests`. | `tests.test_c100_pr_claim_check` → Ran 58 tests, OK; its negative controls print `[]` for `` `collect_suite_cost` measures 10,455 test methods `` and for the same number wrapped across two lines; 2 files, +113/−15. |
+| **#1181** | `88ef6674` | **Correction, see below.** `pin_merge_resolve` attempts every module in the conflict set on its own: one it owns is rewritten and proved as before, anything else is left byte-for-byte as git left it and named, and the run exits 3 with `PIN-RESOLVE RESULT: partial resolved=N remaining=M` instead of aborting a merge it could mostly finish. Its shipped `lander-partial-resolve.patch` carries **4** hunks (3 in `resolve_pin_conflict`, 1 in the caller) although its preamble says two, and the dry-run it claims against `landN4.sh` is not reproducible here — that file is not in this repository. | `tests.test_c100_pin_merge_resolve` → Ran 28 tests, OK (21 at #1166); `EXIT_PARTIAL=3` at `tools/qa/pin_merge_resolve.py:105-110`; 4 files, +489/−54. |
+| #1182 | `0cea58ff` | Makes the two compiled `AppToken` tables the full derivation of `SystemAppLauncher.cpp`: 22 tokens added inside their own label's block at `main.cpp:2032` (`kExecutableTokens`, e.g. `elisa` → Music at `:2046`) and `:2055` (`kClassTokens`, e.g. `org.kde.elisa` → Music at `:2075`), and the compiled `--self-test-window-observer-fixture` folds a measured Elisa window (pid 8000, `/usr/bin/elisa`, `WM_CLASS` `elisa\0elisa\0`, id 12) and asserts Music by both pid and class. Adds `tests/test_c100_window_token_table_parity.py`, which derives the tokens from the C++ with its own parser and checks both directions. | `tests.test_c100_window_token_table_parity` → Ran 3, OK; `tests.test_c100_dock_intent_wiring` 36 OK; 5 files, +209/−22. The compiled fixture is not built here. |
+| #1183 | `6a1a957f` | The Qt probe's compiler is the `g++` installed beside the `qmake` that answered (`_driver_beside`), `CANOPY_QT_GPP` still the override; adds `toolchain_env()` (the driver's own `bin` first on `PATH`, so a loader failure is no longer silence on both streams) and `build_failure_report()` (the argv, the compiler and every undefined symbol, with a mingw CRT-archive diagnosis when `-L` carries a foreign `libmingw32.a`). | 5 files, +279/−29. On this host `qmake6` is absent, so `qt_toolchain()` still returns None and the seven modules sharing it skip naming the missing toolchain; the budget moved +31 code lines (§ below). |
+| **#1186** | `5b81429b` | **Correction, see below.** Re-derives the six pins #1174 reported and removes the four that are dead: `liveWindowCount`, `referenceStatus` and `activationForWindow` leave `WindowActivationIndicators.qml` (the compiled host reads only `indicatorsAvailable` and `sequence` off that adapter, `main.cpp:3799-3800`, and derives the rest from `WindowActivationState`), `preferenceSaveFailed` leaves `SettingsPanel.qml` with its emitter, and the pin lines that named them go with them. `preferenceChanged` stays (ADR-0007 records that decision) and `applicationSelected` stays — it is handled at `Main.qml:314`. Adds `docs/evidence/qml-ghost-pins-removal-20261206.md`. | `tests.test_c100_qml_dead_sweep` → Ran 7 tests, OK; `tests.test_c100_dock_intent_coverage` and `tests.test_c100_preferences_store` now record the deletion instead of the survivor; 10 files, +210/−41, of which QML is 2 files, +0/−22; pins 48/48 after the three pin-line edits. |
+| #1187 | `05686fef` | The wave-2 landing audit: `docs/evidence/landing-audit-wave2-20261206.md`, 313 lines, 47 claims of the ten merges up to `88ef6674` decided against that tree with the command or the raw record beside each. Documentation only — no product file, no test, no pin. It is the source of the *Corrections from the wave-2 audit* section below, and its verdict tally is the number to check a claim against before repeating it. | 1 file, +313/−0; `git diff 2bcdad96 05686fef -- docs/evidence/landing-audit-wave2-20261206.md` empty, so the merged bytes are the audited bytes. Its own table's rows: 17 false, 4 drifted, 25 held, 1 NOT_RUN. |
+
+Three merges of the first wave are worth re-reading here because their
+follow-ups landed in this one: #1176 is the fix for the red test #1170 merged,
+#1178 takes apart the dock-only write #1110 introduced, and #1186 decides the
+six pins #1174 only reported. All three are in the corrections below.
+
+### Corrections in this wave (the second wave's six)
+
+Six of the fifteen correct an earlier claim instead of adding a feature (a seventh, #1175, is bolded for a different reason — it cannot change what the guest sees — and is handled in *What #1175 cannot do* below). The
+first wave's rule holds: a ledger that hides its corrections is not a ledger.
+
+**#1176 (`b182da01`) corrects #1170 (`2793fc7f`) and this file's note about it.**
+The first wave recorded, rightly, that `tests.test_worktree_reclaim` was red on
+the machine that wrote it: 30 collected, 12 pass / 2 fail / 16 error, every one
+a `KeyError` on a fixture path, because `git worktree list --porcelain` prints
+`C:/Users/...` while the test looked its decision up by `str(Path(...))`, which
+renders `C:\Users\...`. What that note could not say is that the suite is now
+green: #1176 folds both sides through `os.path.normcase` and forward slashes,
+pins the two spellings to one key with three new tests, and the module runs 33
+tests, OK, in 181 s here. The tool itself still needed only its summary line —
+its `norm()` already normalised every path it compares — so "the tool was
+already correct" stands, and the 852-removal / −829-registry reconciliation
+recorded in *The Windows gate* below is unchanged.
+
+**#1178 (`ada10e57`) corrects #1110 (`dbae33e4`).** #1110 published
+`canopySettingsTarget` before `engine.load` and then had the dock bridge write
+that map onto the panel at open time; the first wave's row for #1110 described
+exactly that and it was true for the dock. It was not true for the keyboard:
+`Ctrl+Alt+S` opened the same panel in a process that had never clicked the
+tile, so the panel's one action ran plain `systemsettings` — the control-centre
+home — where the dock path ran a module page. The page depended on entry-point
+order within a process. #1110's claim is the thing that was wrong, not its
+implementation: the target is now an initial property of the document, applied
+once by the factory every opener goes through (`main.cpp:7875`, the
+`initial` map beside `width`/`height`/`controller`/`overlayPriority`; `SettingsPanel.qml:31` declares the property), and the
+bridge no longer holds one. `--self-test-settings-entrypoint` proves each of
+the three routes in a fresh process, and RED is the same binary with that one
+line removed.
+
+**#1179 (`0f1827ca`) corrects a defect in the gate that reads these bodies.**
+`tools/qa/pr_claim_check.py` extracted `N tests` wherever it saw a number
+beside the word, so a body measuring the tree — `collect_suite_cost measures
+10,455 test methods` — produced a claim of `455` (the last three digits, the
+thousands separator splitting the number) and the gate reported
+`CONTRADICTED` against a body that had claimed nothing. A gate that manufactures
+claims teaches reviewers to ignore it. The parser now requires the shape, takes
+the number whole, refuses to join a number at a line end to a noun at the start
+of the next line, and keeps `UNVERIFIABLE` for real claims GitHub cannot resolve
+rather than for numbers it invented.
+
+**#1181 (`88ef6674`) corrects #1150/#1166's scope.** #1166 fixed the *value*
+half of the pin resolver's all-or-nothing promise: a comment-only conflict block
+merges in place, and a rewritten table must parse or nothing is written. This is
+the same defect one level up — scope. One non-pin file in the conflict set
+(`tests/test_c100_dock_intent_wiring.py`) aborted a whole merge whose pin
+modules were resolvable, the lander skipped the PR and a human did by hand what
+the tool could have done. Since this merge each module is attempted on its own
+and the rest is named, so the honest outcome is "these two files need a human",
+not "the tool broke".
+
+**#1186 (`5b81429b`) corrects #1174's report.** #1174's sweep (`27e37277`) said it
+had "reported six pins that described things nothing reaches". Two of the six
+reach things: `preferenceChanged` is kept by an explicit ADR-0007 decision, and
+`applicationSelected` is handled at `Main.qml:314` — which a `Connections {`-only
+search cannot see, and the report's search was that. #1186 re-derived all six
+against four sources (QML graph, C++ string reads, evaluated QML, pin tables),
+removed the four that are dead, and deleted the pins that named them. The
+lesson is the sweep's own rule applied to itself: a report is a starting list,
+not a verdict, and a pin removed because a report called it a ghost is how a
+ghost becomes a fact.
+
+### The code budget at `05686fef`: 16 lines of room
+
+`collect_suite_cost()` at `05686fef` reads **95,868 code lines and 10,524 test
+methods over 596 modules**, against ceilings of **95,884 / 10,630** — that is
+**16 lines and 106 methods of slack**. Sixteen lines is not headroom; it is the
+margin between the tree and a gate that refuses the next test-adding PR of any
+size worth having. Nothing in this wave is free: #1183 moved the line
+count by +31 and #1186 by another +4, and a single 17-line test method is enough
+to fail it.
+
+**The ~125-line figure in the hand-off does not exist at any merge in this
+wave.** Measured with the same call: `88ef6674` reads 95,745 / 10,518 over 595
+modules, `0cea58ff` reads 95,833 / 10,521 over 596, `6a1a957f` reads 95,864 /
+10,524, `5b81429b` reads 95,868 / 10,524, and `05686fef` reads the same (it adds
+a document, not a test). 95,759 is reproducible only as a
+tree that carried #1182's edits to three existing test modules (+14 code
+lines) without #1182's new 88-line parity module — a rebase candidate, not a merged sha. The difference
+between 125 and 16 lines of slack is the difference between "watch it" and "the
+next PR needs an owner decision", so it is stated here as measured.
+
+**The two owner-gated PRs each move it if merged.** Both are open at this
+reading (`gh pr view <n> --json state,mergeCommit` → `OPEN`, `null`):
+
+- **#1180** (accessible names) adds **14 code lines and 1 test method** across
+  its nine test modules, measured as `module_cost(head) − module_cost(0f1827ca)`
+  over exactly the files it touches. Merged against this tip it would leave
+  **2 lines** of slack — the margin, with nothing behind it.
+- **#1184** (focus ring) adds **0 code lines and 0 methods**: its test edits
+  move a git-blob pin, a comment and an assertion's text, and the AST is
+  unchanged. It costs the budget nothing and is still owner-gated.
+
+Neither is in the 296. A ledger that counted them would be wrong by two, and one
+that ignored their cost would be wrong about the next refusal.
+
+**Every budget count quoted by a pull request in this wave is low, and the
+wave-2 audit measured by how much.** The audit ran `collect_suite_cost` over a
+`git archive <sha> tests` export of each commit: #1176 said 95,114 / 10,455 at
+its head and the tree is 95,302 / 10,480; #1178 said 95,102 / 10,450, the tree is
+95,642 / 10,506; #1179 said 95,298 / 10,482, the tree is 95,671 / 10,511; #1181
+said 95,710 / 10,512, the tree is 95,745 / 10,518. Low by **33 to 540 lines and
+1 to 56 methods**, every one in the same direction — and `0 violations` survived
+every one of them, because a claim 540 lines under the tree is still 200 under
+the ceiling. That is the failure mode this trap exists for: the number is a
+measurement of a tree, and a tree quoted loosely is not a measurement.
+
+The audit's table, which this ledger's own numbers agree with where they overlap
+(`2793fc7f` and `88ef6674` were re-measured independently here):
+
+| commit | role | modules | code lines | test methods |
+|---|---|---:|---:|---:|
+| `2793fc7f` | #1172's pin, and the first wave's tip | 591 | 95,026 | 10,445 |
+| `27e37277` | #1176 base | 592 | 95,081 | 10,452 |
+| `222554cf` | #1176 head | 593 | 95,302 | 10,480 |
+| `3755eb49` | #1178 base | 594 | 95,566 | 10,501 |
+| `bcfce979` | #1178 head | 595 | 95,642 | 10,506 |
+| `ada10e57` | #1179 base | 595 | 95,642 | 10,506 |
+| `ab775f2d` | #1179 head | 595 | 95,671 | 10,511 |
+| `0f1827ca` | #1181 base | 595 | 95,671 | 10,511 |
+| `e09b3482` | #1181 head (the tree of `88ef6674`) | 595 | 95,745 | 10,518 |
+| `0cea58ff` | #1182 | 596 | 95,833 | 10,521 |
+| `6a1a957f` | #1183 | 596 | 95,864 | 10,524 |
+| `5b81429b` | #1186 | 596 | 95,868 | 10,524 |
+| `05686fef` | #1187, and this ledger's tip (doc-only: no test file changed) | 596 | **95,868** | **10,524** |
+
+The last row is the only one that matters for "can the next PR land": 16 lines.
+Measure with the same call at the sha you name, and quote the sha beside it.
+
+### The guest verdicts that moved
+
+This host has no Plasma guest and this unit was granted no VM, so nothing in
+this subsection was run here. It is the guest's own measurement, reported by the
+units that re-clicked the guest after #1182 and #1178 merged, and it is recorded
+because it is exactly what the wave changed and what is easiest to lose:
+
+- **The dock round reports `tiles=8 pass=7 refused=1 fail=0`.** Eight tiles
+  clicked, seven answered, one refused, nothing failed. (This tip's harness
+  spells the same line `VERDICT: REFUSED tiles=8 pass=7 harness=0 product=0
+  refused=1` — `harness=0 product=0` is what the `fail=0` in that summary
+  counts.) The clicks are now aimed at **coordinates derived from the AT-SPI
+  rectangles** rather than the hard-coded dock x centres the script carries in
+  `tools/qa/guest_click_round.sh`, which is what `docs/ACCEPTANCE_RUNBOOK.md`
+  item 52 requires: a coordinate measured in one frame is not evidence for the
+  next.
+- **`Ctrl+Alt+S` reaches `systemsettings kcm_networkmanagement`.** A fresh guest
+  process, no dock click before it, opens the module page the host resolved —
+  not the control-centre home — which is the runtime half of #1178. The same
+  process's dock path reaches the same page, which is the point: one published
+  target, every entry point.
+
+The first wave's guest line was `VERDICT: REFUSED tiles=8 pass=7` with the
+refused tile being the Elisa window. The counts are the same shape; what changed
+is which tile is refused, and #1182 is the reason the Elisa row moved at all.
+
+### What #1175 cannot do — the shell never calls Python
+
+**Measured on the guest, not inferred: the activation lines are byte-identical
+with and without #1175.** #1175 derives every Python-side mirror from the
+compiled table; it cannot change guest attribution, and the tree says why at
+`prototype/classic/main.cpp:1137` — ``C++ cannot execute it (the tree has no
+Python runtime in the shell)``. The shell attributes a window with its own
+tables, `kExecutableTokens` at `main.cpp:2032` and `kClassTokens` at
+`main.cpp:2055` (`:2052` in the audit's tree, before #1182 inserted three lines
+above it), and #1175 did not touch either.
+
+The wave-2 audit's replacement sentence is the accurate one, and this ledger
+adopts it rather than paraphrasing:
+
+> The Python attribution mirror did not know 9 ids. It has no production
+> consumer: the shell does not execute Python (`main.cpp:1137`) and attributes
+> focus with its own tables (`main.cpp:2032`, `:2052`), which this PR did not
+> touch and which still contain no `elisa`/`gwenview` entry. Whatever produced
+> the guest's `refused:no_window` was not this module, and this change cannot
+> alter it; it aligns five offline mirrors with the compiled table for their
+> Python-side and test consumers.
+
+and for the "source of truth" claim:
+
+> The five Python mirrors are now derived instead of restated, so their drift
+> from the compiled table is structurally impossible. The compiled mirror in
+> `main.cpp` is **not** covered by that test and is already behind the
+> derivation it claims to mirror (`main.cpp:2029`: 28 executable tokens vs the
+> module's 36; class table 29 vs 49) — it is the one that runs on the guest and
+> it is untouched.
+
+So the honest reading of the wave is two merges, one runtime each:
+
+- #1175 aligns five Python mirrors (dock intent, X11 client list, terminal ids,
+  owner tiles) with the compiled table, in both directions, for their Python
+  and test consumers. That is testable, and
+  `tests.test_c100_launch_allowlist_mirror_parity` tests it: 25 cases, OK.
+- #1182 makes the compiled tables the full derivation of the same source — the
+  only place the guest reads. Its parity test is what would have caught the
+  Elisa refusal: `tests.test_c100_window_token_table_parity` derives each id's
+  class and executable tokens from `SystemAppLauncher.cpp` with its own parser
+  and requires them present in `main.cpp`, in its own label's block.
+
+Attributing the guest's changed verdict to #1175 would be wrong by one merge and
+one runtime. A reader who took #1175 for the Elisa fix would believe a symptom
+was cured while the table that produces it still had no `elisa` in it.
+
+### What this host could not measure
+
+`qmake6` is absent (the `g++` present is the WinGet mingw-w64 driver), so no
+compiled Classic binary exists and every compiled assertion in this wave is
+unbuilt here: #1160's `DockRefusalTextTest.cpp`, #1178's
+`--self-test-settings-entrypoint`, #1182's window-observer fixture, #1177's
+probe builds. The Python sides say so by name rather than passing quietly — the
+single skip in this wave's runs is
+`tests.test_classic_settings_target_entrypoints`, naming the absent configured
+build. Aggregate of the eight modules this ledger's rows rest on, at
+`05686fef`: **Ran 162 tests, OK (skipped=1)**, plus
+`tests.test_worktree_reclaim` separately at 33, OK. Pins: `tools/qa/pin_audit.py
+check` exits 0 with `6 pin kind(s), 48 pin(s)` — 48/48, unchanged, as a
+doc-only change must leave them.
+
+## Landed 2026-12-07 — the merges after `05686fef`, and the entry that never arrived
+
+`git log --first-parent --oneline 05686fef..539711ea` prints **19** merges.
+This file records none of them. The entry that would have started the wave was
+written and pushed but **not merged**: #1189's merged head is
+`cc69f36ab39edf9fbd77ee86943b6430693337ce`, the branch
+`docs/merge-ledger-tip-20261206` is five commits further at
+`890c20e8` ("record #1191 as the sixteenth merge"), and `890c20e8` is not an
+ancestor of this trunk. The merged bytes are the 57,560-byte version ending at
+#1187; the 58,921-byte version with #1191 and the corrections beside it never
+reached the trunk.
+
+The nine rows below are the merges at and after `4778368f` plus #1193, decided
+against the merge commits by `docs/evidence/merges-verification-20261207.md`.
+Each "claim as written" is the PR body's sentence (or, for #1203, the sentence
+of the review it adds), not this file's summary. The nine rows are **5 VERIFIED
+and 4 CONTRADICTED**; the three **UNVERIFIABLE** entries follow the table. The
+other ten merges of the nineteen
+(`#1185`, `#1188`, `#1189`, `#1190`, `#1194`, `#1196`, `#1199`–`#1202`) remain
+unrecorded here.
+
+| PR | Landed as | Claim as written | Measured at the merge | Verdict |
+|---|---|---|---|---|
+| #1203 | `4778368f` | One document, "no product code, no workflow, no pin, no gate touched"; reviews eight open PRs and prints #1193 at 95,706 / 178 slack, #1192 at 95,730 / 10,527, #1198 at 95,993 (over by 109) | 1 file, +447/−0; every quoted number reproduces at the sha it names (`45f17c87`, `db9c9c98`, `c5c8e469`) | VERIFIED |
+| #1206 | `8d44a973` | 58 claims over 30 PRs: 21 MATCH / 12 CONTRADICTED / 25 UNVERIFIABLE; 9 fabricated in 6 PRs; 6 true claims refuted; 10 missed; gate mode 16 PASS / 14 SKIP / 0 FAIL | 1 file, +394/−0; the 30-row table sums to 21/12/25 = 58; fabricated rows = 6 PRs / 9 claims; refuted-true = 6; missed = 10 | VERIFIED |
+| #1195 | `06b0880a` | "3 registered / 2 executed / 1 orphan"; "5 compiled test binaries / 4 executed / 1 orphan"; `add_test` at `:67,75,95,96,115` | Five `add_test` calls (`81, 102, 121, 188, 204`); four configured by default; **4 registered / 3 executed / 1 orphan** before its wiring, 4/4/0 after — its own *Resolution* section says 4/3/1 | CONTRADICTED (3/2/1 vs 4/3/1) |
+| #1197 | `5d2ffeba` | `cargo test --locked` 5 passed; `tests.test_c100_rust_launch_optin` 3/3; five files | `cargo test --locked` → 5 passed, 0 failed; opt-in 3/3 OK; 5 files, +448/−26 | VERIFIED |
+| #1192 | `0b1b0fc5` | "Suite budget at this head … 95,730 / 95,884 code lines, 10,527 / 10,630 methods, 597 modules; 103 methods and 154 lines of slack"; no QML or `Main.qml` byte changed | 95,730 / 10,527 at head `db9c9c98`; **95,802 / 10,544 at the merge** — 82 lines / 86 methods of slack. `main.cpp` +238, no QML | CONTRADICTED (95,730 vs 95,802; 10,527 vs 10,544) |
+| #1216 | `a165fa83` | Trunk `5d2ffeba` 95,769 / 10,544 (115 room); head `7baf991b` 95,609 / 10,544 (−160, 275 room); methods unchanged; support modules +77/+38/+23 | 95,769 and 95,609 / 10,544 both exact; the merged tree is **95,642 / 10,544** (242 room) because #1192's +33 landed in between; support modules exact | VERIFIED |
+| #1211 | `12d7bfc9` | 62 modules attempted, 55 measured, 7 estimated; `module_timings.json` 537 → 592; gate total 2374 s → 3951 s | Entries 537 → 592; `estimated_timings` 62 → 7 unmeasured, **2373.7 s → 3950.9 s** | VERIFIED |
+| #1214 | `539711ea` | "54 step-level checks across the seven workflows" (10 + 44); pins 48/48; `.github/` read only | 10 foundation rows ✓; the seven workflow headings enumerate 3+7+25+2+4+2 = **43**, so **53** total; pins 48/48 ✓; 1 file, +323/−0, nothing under `.github/` | CONTRADICTED (54 vs 53) |
+| #1193 | `45f17c87` | "Suite cost: **95,873 / 95,884** code lines, **10,526 / 10,630** methods … Slack is 11 lines" | **95,706 / 10,529**, 597 modules, slack **178** | CONTRADICTED (95,873 vs 95,706; 10,526 vs 10,529; 11 vs 178) |
+
+Three entries cannot be decided as merges because **they are not merges**:
+#1198 (`1da491c7`), #1205 (`5f7f4f59`) and #1220 (`1149a564`) are OPEN at
+2026-12-07T04:18Z and none of their heads is an ancestor of `539711ea`. Their
+claims are true at the heads they name — #1198's 95,877 / 10,548 / 600 is the
+*fixed* number after the old head `c5c8e469` read 95,993 (over by 109); #1220's
+95,783 / 10,545 is exact at `7768f863` and 95,656 at its later head — and each
+is **UNVERIFIABLE** as a merge. A ledger that calls them merged would invent
+one.
+
+### The three `main.cpp` byte pins: no test failed because of a pin
+
+#1192, #1205 and #1220 each moved `MAIN_CPP_SHA256` (and, for #1192 and #1220,
+`MERGED_SHA256`). None of the three produced a failure for any reason other than
+the digest:
+
+* **#1192.** Nothing was refreshed in the merge — `git diff 0b1b0fc5^2
+  0b1b0fc5` is empty and the merge tree is the PR head `bcfd9051`. The refresh
+  is two branch commits, `9a79006e` and `a4b66250`. At `0f5b465d`, before the
+  second, `tests.test_c100_dock_intent_wiring` collects 36 and fails exactly
+  `test_main_cpp_bytes_are_the_base_bytes` (`c390ed87… != 33863ca3…`); after it,
+  36/36 OK.
+* **#1205.** `fb5997e6` is an integration merge *inside the branch*, not a merge
+  to the trunk. It leaves the pin at `33863ca3…` against `main.cpp`
+  `289f78c3…`; `5f7f4f59` rewrites the literal. The PR is open.
+* **#1220.** `1149a564` rewrites both digests to `d632cf77…` after `dda28a3a`'s
+  integration merge. The PR is open.
+
+The pin asserts `sha256(main.cpp) == <literal>`, and the literal is recomputed
+from the same bytes that failed the assertion, so the refresh proves the file
+changed, never that the change is right: **the pin merely needed a new value.**
+Worse, `tests/test_c100_pin_audit_live.py:132` rosters `MAIN_CPP_SHA256` as a
+`GAP` that `pin_audit.py` "does not recompute", so the 48/48 the ledger quotes
+elsewhere is a count of consistent literals, not an independent check of this
+pin.
+
+### The budget at `539711ea`
+
+`collect_suite_cost` reads **95,642 code lines / 10,544 test methods / 597
+modules** against 95,884 / 10,630 — **242 lines and 86 methods of slack**. The
+last recorded point, `05686fef`, reads 95,868 / 10,524 / 596, so the unrecorded
+merges moved the tree −226 lines and +20 methods net: #1216 took out 127 lines
+at its merge (160 at its head) and #1192 put 33 back; #1200's own effect was not
+measured here. The constants are still the
+`#1159` baseline; nothing in this wave raises the allowance.
+
+### What this wave could not measure
+
+No Qt 6 (`qmake6` absent), so #1192's 9/9 lazy-panel run, #1195's 10-case
+file-manager binary and every Qt smoke assertion are `NOT_RUN`, not passed. No
+guest and no VM, so every frame-time and guest number is the PR's own. Rust was
+runnable here (`cargo test --locked`, 5/5), which is why #1197 is verified
+rather than borrowed.
+
+## Rules in force
+
+**One landing train per trunk.** `train_lock()`
+(`tools/qa/merge_train.py:1758`) takes a pid-bearing lock file named for the
+trunk before the first API call; a second train exits 3 and prints the holder's
+pid. The `foundation` gate holds the same slot through
+`tools/qa/integrator_lock.py` for its whole run.
+→ Two interleaved trains produced eleven `HEAD_CHANGED` refusals and one merge
+neither run could claim (ADR-0006).
+
+**Never `main`.** `integration/canopy-plasma6-20261127` is the only merge
+target.
+→ `main` is protected and release-gated; nothing integrates there.
+
+**No drafts.** Unfinished work stays on its branch; `_admit` refuses a draft
+before any CI state is read.
+→ A draft is a hidden queue position, not a holding pen.
+
+**`prototype/classic/DockTile.qml` is frozen.**
+`tests/test_classic_dock_frozen.py` pins its git blob
+`07dbf4f447eb0a67f8df5e15948d40559539cc6e` and the dock block's FNV-1a hash;
+`tools/protected_asset_guard.py` pins its SHA-256 and byte count.
+→ A dock change needs an owner decision and a new snapshot, not a green guard.
+
+**`.github/workflows/` is owner-gated.** A workflow edit changes the checks that
+authorize its own merge, so it needs an owner decision before merge. Nothing
+mechanical enforces this today — there is no `CODEOWNERS` file and protection
+has `require_code_owner_reviews: false` — so the lander is the gate.
+→ A self-edited gate proves nothing about the change it admits.
+
+**Green CI is not merge authorization.** The required checks (`foundation`,
+`qt-evidence`, `fake-gio-launch-fixture`, all enforced with `strict: true`) are
+necessary, not sufficient.
+→ They answer a question about the branch, never about the trunk, the pins or
+the product (ADR-0006, rule 7).
+
+**Trunk protection is checked, not assumed:** zero approving reviews required,
+`enforce_admins` on, force-pushes and deletions off
+(`gh api repos/DevTunaSoft/Canopy/branches/integration%2Fcanopy-plasma6-20261127/protection`).
+
+## Trap 1 — the claim gate reads the head, and a rerun replays the old payload
+
+**Rule.** A PR body that names a commit must name the head that will merge. A
+lander's own sync moves the head and contradicts the claim; repairing the body
+is not enough. Emit a fresh `pull_request` event — close and reopen the PR —
+and the repaired body is read without a code change.
+
+**Why.** `foundation` runs `pr-claim-check` from `tools/check_foundation.py`,
+which reads the body out of `GITHUB_EVENT_PATH` and compares `Commit tested:`
+with `headRefOid`. `gh run rerun` reuses that same event payload, and the
+default `pull_request` trigger does not include `edited`, so neither a rerun
+nor a body edit can change the answer. Two cycles were spent learning that a
+rerun is not a re-read.
+
+## Trap 2 — the pin tax
+
+**Rule.** Any PR that touches one of the five projection-pinned Classic QML
+files conflicts in `tests/test_classic_status_a11y.py`, and the only correct
+resolution is to recompute `BASE_VISUAL_PROJECTION_SHA256` from the merged
+bytes — never to pick a side. `tools/qa/pin_merge_resolve.py` (PR #1150) does
+the recompute from the file's current bytes and refuses when the pinned file
+still carries conflict markers. It landed one merge before this ledger, so the
+`862ca6e5` trunk in the table above predates it: absent there, present now.
+
+**Why.** The pin hashes the whole projection, so every content change moves it;
+a digest over a file that still contains `<<<<<<<` describes nothing, and a
+chosen side records bytes that never merged. A train resolves the pin-table
+conflict on `SYNC` and recomputes on `REFRESH` (`docs/MERGE_PLAN.md`); a hand
+merge has only the tool.
+
+Since #1166 (merged `1471b67e`) the tool also merges a comment-only conflict
+block in place. A block whose two sides are only notes above the next entry's
+key is no longer attributed to that key as if it carried a value, so the shape
+the #1154 merge produced resolves mechanically instead of failing with
+`does not parse after the rewrite`. A block that does carry two values is still
+refused.
+
+Since #1181 (merged `88ef6674`) the tool's *scope* is per module, not per
+merge: it attempts every path in the conflict set on its own, resolves the pin
+modules it owns, leaves the rest byte-for-byte as git left them, and exits 3
+with `PIN-RESOLVE RESULT: partial resolved=N remaining=M` and a
+`PIN-RESOLVE REMAINING:` list. Only those named paths need a human; the resolved
+half is written clean and left unstaged. Exit 1 still means nothing was written
+anywhere, and exit 2 still means the tool itself failed. A lander that treats 3
+as a tool failure throws away the half that worked.
+
+## Trap 3 — the code-line budget is a dated measurement
+
+**Rule.** `tests/test_c100_suite_duration_budget.py` holds 91,319 code lines and
+10,124 test methods measured at `18a13053` on 2026-12-05, with a 1.05 allowance
+(ceilings 95,884 lines / 10,630 methods, both computed from the baseline rather
+rather than typed in). At `f5173a1a` on 2026-12-06 the tree measures 93,145 code lines
+and 10,234 test methods, leaving 2,739 lines and 396 methods of slack. At
+`05686fef`, after both waves of 2026-12-06, `collect_suite_cost` reads **95,868
+code lines and 10,524 test methods over 596 modules — 16 lines and 106 methods
+of slack** — so the `f5173a1a` pair is +2,723 / +290 behind the tree and
+`2793fc7f`'s 95,026 / 10,445 over 591 modules (+842 / +79) is history too, not
+the current size. Re-measure before changing either constant, and never raise
+the allowance to absorb a single PR.
+
+**Why.** An allowance that admits one PR is not a policy: the 2026-12-03
+baseline carried 50% headroom and was consumed in two days (83,291 measured
+against an 83,335 ceiling), which turned the gate into a moratorium on every
+test-adding PR. The revisit procedure is in
+[docs/TEST_RUNNER.md](TEST_RUNNER.md#the-code-line-budget).
+
+**Corrected 2026-12-06 (landing audit).** This trap arrived quoting 83,291
+lines / 9,307 methods at allowance 1.10 as if current, but #1159 had
+re-baselined four merges earlier: the constants are 91,319 / 10,124 at 1.05.
+83,291 is the morning measurement at `1c65d3db`; it is history, not the gate.
+Measured with `python -m unittest tests.test_c100_suite_duration_budget -v`,
+which calls `collect_suite_cost` (`tests/test_c100_suite_duration_budget.py:282`).
+
+**Corrected again 2026-12-06 (second wave).** The ~125 lines of slack in the
+hand-off were not measured on a merged sha: a tree carrying #1182's edits to
+three test modules without its new 88-line parity module reads 95,759, and no
+merge in the wave does. At `05686fef` the same call leaves **16 lines and 106
+methods**. The gate is not close to comfortable, and the next test-adding PR
+needs an owner decision about the baseline, not a raised allowance. The three
+tip measurements and the reproduction are in *The code budget at `05686fef`*
+above.
+
+## Trap 4 — absence is stated, never silent
+
+**Rule.** An absent toolchain skips with a sentence naming what is missing; a
+missing artifact fails naming the artifact; a skip is never a pass, and no path
+may skip silently.
+
+**Why.** A bare skip and a pass look the same in a log, so the gate would
+certify a suite that never exercised the thing. The three shapes are enforced
+in `tools/ci/status_probe.py` (no cargo: skip naming every path searched),
+`tests/test_c100_status_probe_contract.py` (cargo present, binary absent: fail
+naming the build command), and `rust_status_adapter.refresh()` (a degraded read
+is named in the result, never swallowed); #1104 made the shell consume the
+probe and fall back in the open.
+
+## Corrections from the 2026-12-06 landing audit
+
+The post-landing audit of the PRs merged onto `18a13053`
+(`docs/evidence/landing-audit-20261206.md`, PR #1167) found sentences in this
+tree that disagreed with the tree. Each entry names the PR whose number moved,
+states the measured value, and quotes the command that produced it. No budget
+constant moved; the constants are measurements, the prose follows them.
+
+**#1161 — production is −84; the merge is −67 over 15 files.** The entry said
+"net −83 lines across 14 files, of which the production change is −84". The
+production figure was exact and the total was not.
+`git diff --numstat d0decb8f^1 d0decb8f -- prototype/` sums to +1/−85, so the
+production change is −84. `git diff --numstat d0decb8f^1 d0decb8f` sums to 15
+files, +34/−101 = **−67**. The gap is the pin conflict: it was resolved by
+keeping both sides' comments, so the test files net +17, not +1.
+
+**#1156 — the module collects 15 tests, not 14.** `python -m unittest
+tests.test_msys_cmd_path_boundary -v` → `Ran 15 tests ... OK`. The fifteenth is
+`test_the_posix_rendering_is_the_hazard_this_guard_exists_for`, the raw-spelling
+negative control; on an interpreter whose `str(Path)` already renders native
+separators it skips, so a run can report 14 run + 1 skip, but the collected
+count is 15.
+
+**#1162 — it landed, and the XDG scan is off the load path.** The audit recorded
+#1162 as open; it merged as `c62f3b49` on
+`perf/classic-startup-attribution-20261205` after the audit was written. This
+trunk has `CANOPY_STARTUP_TIMING` (read at `prototype/classic/main.cpp:6214`,
+mirrored by `prototype/classic/Main.qml:26`), the startup test
+`tests/test_c100_classic_startup_timing.py`, and the scan in `openLauncher()`
+(`prototype/classic/LauncherOverlay.qml:497`, bounded by the start/done marks at
+`:94,96`) rather than in `Component.onCompleted` inside `engine.load`. The
+459 → 224 ms pair is #1162's own measurement from the harness it introduces, so
+this ledger does not restate it as an independent fact.
+
+## Corrections from the wave-2 audit
+
+The second wave's PRs were audited the way the first wave's were:
+`docs/evidence/landing-audit-wave2-20261206.md` (313 lines, PR #1187, merged as
+`05686fef` after this file was first written; its head was `2bcdad96`, and the
+merged blob is byte-identical to it). It checks 47 claims of the ten merges up to
+`88ef6674` against that tree: **17 false, 4 drifted, 25 held, 1 NOT_RUN**. The entries below are the ones that touch this file; the replacement
+sentences are quoted rather than paraphrased, because a paraphrase of a
+correction is the next thing to drift.
+
+**#1175 — no production consumer, and the compiled table it is said to fix is
+untouched.** Recorded in full above (*What #1175 cannot do*): the Python mirror
+did not know 9 ids, the shell never runs it, and `main.cpp`'s compiled tables
+still had no `elisa`/`gwenview` entry when #1175 merged. A row that let #1175
+read as the fix for the guest's `refused:no_window` would be the exact falsehood
+the audit names.
+
+**#1160 — the registered-test sentence is false, twice.** The behaviour is real
+and every count reproduces, but the headline framing was wrong about the tree it
+was written in and is still wrong about this one:
+
+> `tools/ci/run_qt_tests.sh` now builds, staleness-checks and runs
+> `canopy-dock-refusal-text-test` in `qt-evidence`. It ran **2 of 3** registered
+> tests before (`canopy-file-manager-backend-test`, `CMakeLists.txt:115`, was
+> already registered and executed by nothing), and at the merge it runs **3 of
+> 4**: `canopy-file-manager-backend-test` (`CMakeLists.txt:121`) is still
+> registered and still never executed — so the sentence after the parenthesis is
+> still false of this tree.
+
+The audit's own principle turned against it: a test that is registered and never
+executed is still not evidence, and #1160 added a fourth one without retiring
+the third.
+
+**#1177 — the panel prices hold; both `frame.first` claims are false.** The
+`frame.first` conclusion rested on a sign flip its own data does not contain:
+
+> So `frame.first` differences below ~100 ms mean nothing here. The
+> merged-vs-pre-#1164 `frame.first` delta does **not** flip sign with order:
+> paired by cycle it is −96.0 ms (5/8) in campaign 1 and −96.5 ms (5/8) in
+> campaign 2, i.e. the same direction twice, with the second campaign running
+> merged in the disadvantaged first slot. It is still not quotable as a win at
+> this sample size, but the sign-flip argument for that is wrong.
+
+and the table cell that printed the wrong direction:
+
+> | merged − pre-#1164 | `frame.first` | −96.0 ms, 5/8 | −96.5 ms, 5/8 (the column
+> is computed merged−pre in both campaigns; `campA2` medians are merged 1056.0,
+> pre1164 1302.0) |
+
+Every other number in that document — the startup medians, the panel leg, first
+open and reopen — was recomputed from its committed raw JSON and held.
+
+**#1178 and #1173 each name a head that is not the merged head.** For #1178 the
+proof was produced at `bcfce979e3189fdbe36daa84ba59781a153d8b64` (the merge's
+second parent), not the `936f13bc` its body prints; for #1173 it is
+`83f5a373cd3f8eb27c3de520e998aec734feca79`, not `f808777b`. Both rows above
+carry the right sha. This is Trap 1 wearing the other hat: a proof names the
+commit it ran at, and a body that names a different one cannot be checked.
+
+**#1178's test evidence table claimed a build that does not exist on this
+host.** Three rows reported as passing, none of which can pass without a compiled
+artifact — and this ledger's own `#1178` evidence cell now states the shape it
+actually prints (`Ran 2 … OK (skipped=1)`, 2 source tests). The audit's
+replacements, for anyone reading the PR:
+
+> **`Ran 6 tests … FAILED (errors=1)` — `setUpClass`: built
+> `canopy-classic-spike(.exe)` not found; no compiled test runs** (for
+> `tests.test_classic_lazy_host_panels`) and **`Ran 0 tests … OK (skipped=1)` —
+> class skipped, no build directory** (for `tests.test_classic_host_self_test_rows`).
+
+**Budget counts, in four PRs.** #1176, #1178, #1179 and #1181 each quote a
+`collect_suite_cost` figure 33–540 lines and 1–56 methods under the tree they
+name, and `0 violations` survives every one. The corrected pairs are in *The
+code budget at `05686fef`* above, with the audit's per-commit table; the rule to
+carry is that the tool measures a tree, so the sha and the number travel
+together.
+
+**#1172's `cargo test --locked` does not run the tests it cites.** The six counts
+are exact and reproduce — but in `rust/canopy-status`, which is its own workspace
+root, so the command in that row ran zero of them. The `#1157` row above now
+carries `cd rust/canopy-status && cargo test --locked`. #1172's other two
+findings are drift, not error: the reclaim suite it recorded as red (`30
+collected, 12 pass / 2 fail / 16 error`) is green since #1176, and #1173's
+"trunk's copy is 10009 lines" was true at its pin and is 10,119 at the tip, so
+its 5,767–9,896 loss figures understate by 110 lines.
+
+**What the audit did not find.** #1171 is clean — 7 files, 49 of 64 steps sound,
+13 hunks in 5 files (+97/−28), the patch applies to `dbae33e4`, and `.github/` is
+byte-identical to that commit at the tip. #1172's own measurements are exact at
+its pin (24 merges, 591 modules / 95,026 lines / 10,445 methods). #1173's 50
+closures answer `state=closed, merged=false`. #1175's parity module and its 25
+listed module counts all reproduce. A row that says one of these is broken would
+be as wrong as one that repeats a falsehood.
+
+## The Windows gate, 2026-12-06 (after #1174)
+
+**#1170's test was red on the machine that wrote it.** On trunk `27e37277`,
+`python -m unittest tests.test_worktree_reclaim -v` reported `Ran 30 tests` and
+`FAILED (failures=2, errors=16)`: the 16 errors were
+`KeyError: 'C:\\Users\\...'` and the two failures were `assertIn` misses of the
+same paths. `git worktree list --porcelain` prints `C:/Users/...`, while the
+test keyed its dict on `str(Path(...))`, which renders `C:\Users\...`; on Linux
+both spellings are the same string, so CI was green exactly where the fault is
+invisible. The test now folds both sides (`os.path.normcase` plus forward
+slashes) and pins the two spellings to one key. `tools/qa/worktree_reclaim.py`
+was already correct — its `norm()` normalises every path it compares and its
+nesting test appends the separator — so nothing in the tool changed for this.
+
+**#1170's "reclaimed 852" is a removal count, not a registry delta.** Measured
+2026-12-06T15:53Z on the primary worktree: `git worktree list | wc -l` → 615
+and `git worktree list --porcelain | grep -c '^worktree '` → 615 (614 before
+the worktree this correction was written in). The pass planned 1448, removed
+852, kept 596 and left 598 registered; 16 registrations have arrived since, so
+the registry change from the owner's pre-tool 1443 is **−829**, not −852.
+The census is dated, not current: the wave-2 audit re-measured 641 at
+`88ef6674` and this unit reads **650 / 650** while writing this at `05686fef`, so
+the registry has grown ~35 since the pass (and by a handful more every hour) — which is why the arithmetic is quoted against 1443
+and 598 rather than against today's `git worktree list`.
+`docs/evidence/worktree-registry-20261206.md` §1 now states this beside both
+commands, and its apply excerpt no longer quotes the closing line as
+`(+850 during this run)`, which read as 850 arrivals.
+
+**The reclaim dry run now states what it leaves alone.** Its summary adds
+`kept-dirty`, `kept-locked`, `kept-local-branch`, `kept-busy`, `kept-unmerged`,
+`kept-nested`, `kept-primary`, `kept-unreadable` and `reclaimable` counts; a
+report that names only its deletions is silent about the trees it protects.
+
+**The gate is green at the tip.** #1176's fix is in this tree, so the red
+paragraphs above describe `27e37277`, not `05686fef`:
+`python -m unittest tests.test_worktree_reclaim` → `Ran 33 tests ... OK` in
+181 s on this host. The 596 kept / 598 registered reconciliation stands
+unchanged — the fix was to the test's path key, not to the tool's counts — and
+three tests now pin the two spellings to one key so a regression fails on the
+platform that produced it rather than only on the one where it is invisible.

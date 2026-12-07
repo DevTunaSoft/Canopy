@@ -40,7 +40,14 @@ public:
     Q_INVOKABLE QString backendLabel() const;
     // Stable, fixed-vocabulary explanation that names every probed program.
     // Never contains a filesystem path.
+    //
+    // After a failed open() this is the cause of *that* attempt, not a status
+    // summary: a card that says "Terminal unavailable - Terminal backend
+    // ready: konsole" contradicts itself, which is the same class of lie as
+    // a refusal that names a condition the code never checked.
     Q_INVOKABLE QString reason() const;
+    // The probe's current state, ignoring any earlier failed attempt.
+    QString statusReason() const;
     // The ordered program names that reason() reports, for contracts and tests.
     Q_INVOKABLE QStringList probedNames() const;
 
@@ -73,4 +80,8 @@ private:
     static Probe probeFirst();
 
     bool m_enabled;
+    // Cause of the most recent failed open(), cleared by a successful one.
+    // reason() reports it instead of a status summary so the dock card can
+    // never say "unavailable - backend ready".
+    QString m_lastFailure;
 };

@@ -48,6 +48,32 @@ test failed.
 * `Ran N tests` counts what actually executed. If a shard produced no verdict,
   the report says so explicitly instead of implying its tests passed.
 
+## The code-line budget
+
+`tests/test_c100_suite_duration_budget.py` measures the suite structurally —
+AST test methods and code lines, never a run — against a baseline that is a
+dated measurement, not a target: 91,319 code lines and 10,124 test methods
+measured on `integration/canopy-plasma6-20261127` at `18a13053` on 2026-12-05,
+with a 1.05 growth allowance (ceilings 95,884 lines / 10,630 methods). At
+`f5173a1a` on 2026-12-06 the tree measured 93,145 code lines and 10,234 test
+methods against those ceilings — 2,739 lines and 396 methods of slack.
+
+To revisit it:
+
+1. Run `python -m unittest tests.test_c100_suite_duration_budget -v` on a clean
+   checkout of the trunk; a violation names the measured total, the ceiling and
+   the largest modules.
+2. Raise `BASELINE_CODE_LINES` / `BASELINE_TEST_METHODS` only to the measured
+   value, and record the trunk commit it was measured at in the comment above
+   them.
+3. Leave `GROWTH_ALLOWANCE` at 1.05 or lower.
+
+Never raise the allowance to cover a single PR. The 2026-12-03 baseline carried
+50% headroom and was consumed in two days (83,291 measured against an 83,335
+ceiling): every test-adding PR then failed against a number nobody had chosen,
+and the gate became a moratorium instead of a ratchet. An allowance that admits
+one change is not a policy.
+
 ## Balancing
 
 Assignment is longest-processing-time-first over module costs. Costs come from
@@ -73,13 +99,23 @@ anything. Measured on the host below.
 | `test_c100_launcher_runtime_catalog` | compiles C++ with a fixed timeout; exceeded it under 8-way load |
 | `test_c100_acceptance_run_script` | runs bash steps with fixed timeouts; returned a killed-process status under 8-way load |
 | `test_c100_pin_kind_contract`, `test_c100_shell_pack_registry_split`, `test_c100_test_shards`, `test_core_capability_manifest` | assign into `sys.modules`; a later module in the same shard then sees class objects that do not match the ones its dependencies imported |
+| `test_core_capabilities` | evicts `canopy_features.dock.dock_pinned_items` from `sys.modules` to prove `describe()` does not import it; it restores the original object in a `finally`, and stays serial because the detector is textual |
+| `test_c100_test_module_identity_isolation` | the contract scanner; it quotes `sys.modules` eviction in the synthetic sources it asserts on, so the textual detector sees it too |
 
-The last row is the one that matters most: it was found by running the suite in
-parallel and diffing per-test outcomes against the serial run, not by reading
-source. In the first parallel run `test_pe063_missing_app_dock_launcher`
+The `sys.modules` row is the one that matters most: it was found by running the
+suite in parallel and diffing per-test outcomes against the serial run, not by
+reading source. In the first parallel run `test_pe063_missing_app_dock_launcher`
 raised `PreviewInputError: expected a PinnedItems source record` for all nine
 tests; the cause was another module in the same shard replacing an imported
 module. Isolating the `sys.modules` writers removed it.
+
+That defect returned in a form the detector did not see: `test_core_capabilities`
+**evicted** the module with `sys.modules.pop` instead of assigning over it, and
+the rule only matched `sys.modules[...] =`, so the module stayed in the parallel
+shards and PE-063 failed again on CI after the sharded gate landed. The detector
+now matches `sys.modules.pop(` and `del sys.modules[` too, and the evicting test
+puts the same object back, so the process-wide module identity survives whether
+or not the shard grouping isolates it.
 
 `os.chdir` is deliberately **not** a serial reason: the working directory is
 per-process and each shard is its own process.

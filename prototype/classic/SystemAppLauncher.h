@@ -12,10 +12,33 @@
 class SystemAppLauncher final : public QObject {
     Q_OBJECT
 public:
+    // Why a dock tile cannot be launched right now. The launcher, and nothing
+    // else, decides this: a refusal card that guessed "not installed" for a
+    // program that exists would be telling the person something false.
+    //   None          a candidate exists and this session may start it
+    //   NotInstalled  no allowlisted desktop entry exists on this machine
+    //   Disabled      this process was not opted in to launching anything
+    //   Unsupported   the build has no desktop-entry support at all
+    enum class Refusal { None, NotInstalled, Disabled, Unsupported };
+
     explicit SystemAppLauncher(bool enabled, QObject *parent = nullptr);
 
     Q_INVOKABLE bool canLaunch(const QString &dockName) const;
     bool isEnabled() const { return m_enabled; }
+
+    // The single truthful answer behind canLaunch(). canLaunch() is defined
+    // as `refusalFor(name) == Refusal::None`, so the boolean the QML gate uses
+    // and the sentence a refusal card shows cannot disagree.
+    Refusal refusalFor(const QString &dockName) const;
+    static QString refusalToken(Refusal refusal);
+
+    // The same answer, for QML. Every surface that explains why a tile did
+    // not start reads this instead of guessing from a boolean: `canLaunch()`
+    // is false for "not installed", "launching is off" and "no entry support",
+    // and a sentence composed from that boolean cannot tell them apart.
+    Q_INVOKABLE QString refusal(const QString &dockName) const {
+        return refusalToken(refusalFor(dockName));
+    }
 
     // What one launch attempt can actually prove. g_app_info_launch() returns
     // TRUE when the request was accepted (it hands off to D-Bus activation or

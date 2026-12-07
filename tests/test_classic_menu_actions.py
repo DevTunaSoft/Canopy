@@ -38,7 +38,8 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.qml_source_support import ROOT, block_body, strip_comments
+
 POPUP_SET = ROOT / "prototype" / "classic" / "ShellMenuPopupSet.qml"
 
 MENU_TITLES = ("File", "Edit", "View", "Go", "Window", "Help")
@@ -86,66 +87,6 @@ COMPONENT_CONTRACT = (
 TARGET_RE = re.compile(r"shellMenus(?:\.\w+)+")
 ITEM_DECL_RE = re.compile(r"(?m)^[ \t]*PremiumMenuItem\s*\{")
 MENU_DECL_RE = re.compile(r"(?m)^[ \t]*PremiumMenu\s*\{")
-
-
-def strip_comments(text):
-    """Drop // and /* */ comments without touching string contents."""
-    out = []
-    i = 0
-    quote = None
-    while i < len(text):
-        char = text[i]
-        if quote:
-            out.append(char)
-            if char == "\\" and i + 1 < len(text):
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if char == quote:
-                quote = None
-            i += 1
-            continue
-        if char in "\"'":
-            quote = char
-            out.append(char)
-            i += 1
-            continue
-        if text.startswith("//", i):
-            while i < len(text) and text[i] != "\n":
-                i += 1
-            continue
-        if text.startswith("/*", i):
-            close = text.find("*/", i + 2)
-            i = len(text) if close < 0 else close + 2
-            continue
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def block_body(text, open_brace):
-    """Return the text between a balanced pair of braces and its end index."""
-    depth = 0
-    i = open_brace
-    while i < len(text):
-        char = text[i]
-        if char == '"':
-            i += 1
-            while i < len(text):
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text[i] == '"':
-                    break
-                i += 1
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return text[open_brace + 1:i], i
-        i += 1
-    raise AssertionError("unbalanced braces at offset %d" % open_brace)
 
 
 def _string_property(body, name):

@@ -267,10 +267,17 @@ def refused_numbers(result) -> list[int]:
     return [row["pr"] for row in result.refused]
 
 
+def fake_github(*numbers: int) -> FakeGitHub:
+    """A fake with one pull per number, added in the order given."""
+    fake = FakeGitHub()
+    for number in numbers:
+        fake.add(number)
+    return fake
+
+
 class CleanMergeTests(unittest.TestCase):
     def test_clean_pr_merges(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         result, events = harness.run(101)
 
@@ -287,9 +294,7 @@ class CleanMergeTests(unittest.TestCase):
         self.assertEqual(merged["merges"], 1)
 
     def test_two_clean_prs_merge_in_order(self):
-        fake = FakeGitHub()
-        fake.add(101)
-        fake.add(102)
+        fake = fake_github(101, 102)
         harness = Harness(fake)
         result, events = harness.run(101, 102)
 
@@ -302,9 +307,7 @@ class CleanMergeTests(unittest.TestCase):
         )
 
     def test_second_pr_goes_behind_and_is_reevaluated_after_first_merge(self):
-        fake = FakeGitHub()
-        fake.add(101)
-        fake.add(102)
+        fake = fake_github(101, 102)
         harness = Harness(fake)
         result, events = harness.run(101, 102)
 
@@ -331,10 +334,7 @@ class CleanMergeTests(unittest.TestCase):
         self.assertEqual(merged_numbers(result), [101, 102])
 
     def test_max_concurrent_bounds_branches_in_flight(self):
-        fake = FakeGitHub()
-        fake.add(101)
-        fake.add(102)
-        fake.add(103)
+        fake = fake_github(101, 102, 103)
         harness = Harness(fake, TrainLimits(max_concurrent=1, max_merges=10))
         result, events = harness.run(101, 102, 103)
 
@@ -353,8 +353,7 @@ class CleanMergeTests(unittest.TestCase):
 
 class HeadIdentityTests(unittest.TestCase):
     def test_head_change_between_evaluation_and_merge_refuses(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
 
         def mutate(pull, count):
             # 1 = admission, 2 = poll, 3 = the pre-merge re-read.
@@ -376,8 +375,7 @@ class HeadIdentityTests(unittest.TestCase):
         self.assertEqual(result.stop_reason, "CLEARED")
 
     def test_head_change_during_evaluation_refuses_and_never_merges(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
 
         def mutate(pull, count):
             if count == 2:
@@ -392,8 +390,7 @@ class HeadIdentityTests(unittest.TestCase):
         self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "HEAD_CHANGED")
 
     def test_merge_api_head_mismatch_refuses(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.merge_head_mismatch = True
         harness = Harness(fake)
         result, events = harness.run(101)
@@ -404,8 +401,7 @@ class HeadIdentityTests(unittest.TestCase):
         self.assertEqual(result.refused[0]["reason"], "HEAD_CHANGED")
 
     def test_sync_race_reports_head_changed_without_writing(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.force_sync = lambda pull, expected, trunk: SyncResult("STALE", sha("head", 101, "race"))
         harness = Harness(fake)
         result, events = harness.run(101)
@@ -572,8 +568,7 @@ class BoundTests(unittest.TestCase):
         self.assertEqual(fake.merge_calls, [])
 
     def test_zero_merge_cap_refuses_to_merge_anything(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake, TrainLimits(max_concurrent=4, max_merges=0))
         result, events = harness.run(101)
 
@@ -583,8 +578,7 @@ class BoundTests(unittest.TestCase):
         self.assertEqual(fake.sync_calls, [])
 
     def test_cap_reached_exactly_with_nothing_pending_reports_cleared(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake, TrainLimits(max_concurrent=4, max_merges=1))
         result, events = harness.run(101)
 
@@ -606,8 +600,7 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(fake.merge_calls, [])
 
     def test_merge_unconfirmed_halts(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.ok_but_not_merged = True
         harness = Harness(fake)
         result, events = harness.run(101)
@@ -618,8 +611,7 @@ class AmbiguityTests(unittest.TestCase):
 
     def test_sync_merge_with_unchanged_head_is_up_to_date(self):
         """GitHub answers a no-op sync merge with the same head; that is not ambiguity."""
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.force_sync = lambda pull, expected, trunk: SyncResult("MERGED", pull.head)
         harness = Harness(fake)
         result, events = harness.run(101)
@@ -628,8 +620,7 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(merged_numbers(result), [101])
 
     def test_merge_visible_after_replication_lag_is_confirmed(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.merge_visibility_delay = 3
         harness = Harness(fake)
         result, events = harness.run(101)
@@ -639,8 +630,7 @@ class AmbiguityTests(unittest.TestCase):
         self.assertNotEqual(result.stop_reason, "MERGE_UNCONFIRMED")
 
     def test_client_error_halts_without_merging(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         from merge_train import GitHubError
 
         def boom(pull, count):
@@ -657,8 +647,7 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(harness.named(events, "run_halted")[0]["detail"], "HTTP_502")
 
     def test_client_error_during_admission_is_reported_as_skipped(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         from merge_train import GitHubError
 
         fake.changed_paths_error = GitHubError("HTTP_500")
@@ -671,8 +660,7 @@ class AmbiguityTests(unittest.TestCase):
         self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "CLIENT_ERROR")
 
     def test_malformed_trunk_sha_halts_before_admission(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.trunk_head = lambda: "not-a-sha"
         harness = Harness(fake)
         result, events = harness.run(101)
@@ -701,8 +689,7 @@ class AmbiguityTests(unittest.TestCase):
 
 class DryRunTests(unittest.TestCase):
     def test_dry_run_writes_nothing_and_reports_actions(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.add(102, synced_trunk=sha("trunk", "old"))
         harness = Harness(fake, dry_run=True)
         result, events = harness.run(101, 102)
@@ -715,8 +702,7 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(result.merged, [])
 
     def test_dry_run_still_refuses_protected_asset(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.paths[101] = ("prototype/classic/DockTile.qml",)
         harness = Harness(fake, dry_run=True)
         result, events = harness.run(101)
@@ -727,8 +713,7 @@ class DryRunTests(unittest.TestCase):
 
 class ReportingTests(unittest.TestCase):
     def test_jsonl_events_are_one_object_per_line_with_dense_seq(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.add(PROTECTED_PR)
         fake.paths[PROTECTED_PR] = ("prototype/classic/Theme.qml",)
         harness = Harness(fake)
@@ -749,8 +734,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("PROTECTED_ASSET", reasons)
 
     def test_summary_covers_merged_refused_timed_out_and_skipped(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         fake.add(102, checks="failure")
         fake.add(PROTECTED_PR)
         fake.paths[PROTECTED_PR] = ("prototype/classic/Theme.qml",)
@@ -782,8 +766,7 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("MERGE_CAP", text)
 
     def test_every_transition_has_its_own_event(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         _, events = harness.run(101)
 
@@ -986,8 +969,7 @@ class TrainLockTests(unittest.TestCase):
 
     def test_adopt_head_waits_for_two_agreeing_reads(self):
         """The sync response and the branch index disagree for a moment."""
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         sequence = ["aaaa", "aaaa", "bbbb", "bbbb"]
         reads = iter(sequence)
@@ -1003,8 +985,7 @@ class TrainLockTests(unittest.TestCase):
         self.assertIn(adopted, {"aaaa", "bbbb"})
 
     def test_adopt_head_prefers_the_repeated_value(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         sequence = iter(["old", "old", "old"])
         harness.train._read = lambda number: PullRequest(
@@ -1016,8 +997,7 @@ class TrainLockTests(unittest.TestCase):
 
     def test_adopt_head_never_takes_the_pre_sync_head(self):
         """A lagging read returns the head the sync replaced; that must not win."""
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         sequence = iter(["old", "old", "old", "new", "new", "new"])
         harness.train._read = lambda number: PullRequest(
@@ -1156,8 +1136,7 @@ class ReadmissionTests(unittest.TestCase):
         )
 
     def test_synced_head_at_merge_is_readmitted_and_merges_on_the_second_pass(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         synced = sha("head", 101, "second-sync")
         harness.train._sync_heads[101] = {synced}
@@ -1179,8 +1158,7 @@ class ReadmissionTests(unittest.TestCase):
         self.assertEqual(readmitted[0]["attempt"], 1)
 
     def test_synced_head_during_evaluation_is_readmitted_and_merges(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         synced = sha("head", 101, "behind-sync")
         harness.train._sync_heads[101] = {synced}
@@ -1200,8 +1178,7 @@ class ReadmissionTests(unittest.TestCase):
         )
 
     def test_readmission_event_carries_both_heads_and_its_attempt_number(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         first = sha("head", 101, "sync-one")
         second = sha("head", 101, "sync-two")
@@ -1231,8 +1208,7 @@ class ReadmissionTests(unittest.TestCase):
         self.assertTrue(all(i < merged_at for i in readmitted))
 
     def test_third_synced_head_is_refused_head_kept_moving(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         heads = [sha("head", 101, "sync-%d" % n) for n in (1, 2, 3)]
         harness.train._sync_heads[101] = set(heads)
@@ -1292,8 +1268,7 @@ class ReadmissionTests(unittest.TestCase):
         )
 
     def test_readmission_that_then_fails_ci_never_merges(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake, TrainLimits(
             max_concurrent=4, max_merges=10,
             per_pr_deadline_s=60, global_deadline_s=3600, poll_interval_s=15,
@@ -1316,8 +1291,7 @@ class ReadmissionTests(unittest.TestCase):
         self.assertEqual(result.timed_out[0]["reason"], "PER_PR_DEADLINE")
 
     def test_foreign_head_at_merge_is_still_refused_head_changed(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         foreign = sha("head", 101, "author-push")
 
@@ -1337,8 +1311,7 @@ class ReadmissionTests(unittest.TestCase):
         self.assertEqual(refusal["observed_head"], foreign)
 
     def test_foreign_head_during_evaluation_is_still_refused_head_changed(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         foreign = sha("head", 101, "author-push")
 
@@ -1397,9 +1370,7 @@ class StaleSyncedTrunkTests(unittest.TestCase):
     """
 
     def _scenario(self, *, guard_sync_conflicts: bool = False):
-        fake = FakeGitHub()
-        fake.add(101)
-        fake.add(102)
+        fake = fake_github(101, 102)
         order: list[tuple] = []
 
         def stale_clean(pull, count):
@@ -1456,8 +1427,7 @@ class StaleSyncedTrunkTests(unittest.TestCase):
         self.assertEqual(stale_events[0]["trunk_sha"], sha("trunk", 1))
 
     def test_current_synced_trunk_does_not_re_sync(self):
-        fake = FakeGitHub()
-        fake.add(101)
+        fake = fake_github(101)
         harness = Harness(fake)
         result, events = harness.run(101)
 

@@ -45,7 +45,7 @@ fn record_detail(
 /// A whole document with sorted keys and compact separators.
 fn document(network: (&str, &str), audio: (&str, &str), power: (&str, &str)) -> String {
     format!(
-        "{{\"domains\":{{\"audio\":{},\"network\":{},\"power\":{}}},\
+        "{{\"schema\":1,\"domains\":{{\"audio\":{},\"network\":{},\"power\":{}}},\
          \"source\":\"host-status-file\"}}",
         record("audio", audio.0, audio.1),
         record("network", network.0, network.1),
@@ -92,10 +92,24 @@ fn document_matches_the_contract_bytes_exactly() {
 }
 
 #[test]
+fn the_document_declares_its_schema_version_once() {
+    let document = healthy("shape-schema").snapshot().to_json();
+    // One small integer, at the top level, before any row.
+    assert!(
+        document.starts_with("{\"schema\":1,\"domains\":{"),
+        "the document leads with its contract version: {document}"
+    );
+    assert_eq!(document.matches("\"schema\"").count(), 1);
+    // A row cannot carry a copy: the version is a document fact, not a row one.
+    for row in document.split("\"domain\":").skip(1) {
+        assert!(!row.contains("\"schema\""), "a row carries a schema field");
+    }
+}
+
+#[test]
 fn no_field_outside_the_contract_appears() {
     let document = healthy("shape-fields").snapshot().to_json();
     for invented in [
-        "schema",
         "state",
         "reason",
         "notes",
@@ -112,6 +126,7 @@ fn no_field_outside_the_contract_appears() {
             "document carries an unread contract field: {invented}"
         );
     }
+    assert_eq!(document.matches("\"schema\"").count(), 1);
     assert_eq!(document.matches("\"detail_kind\":null").count(), 3);
     assert_eq!(document.matches("\"detail_value\":null").count(), 3);
 }
@@ -156,7 +171,7 @@ fn a_measured_volume_publishes_the_detail_pair() {
     assert_eq!(
         document,
         format!(
-            "{{\"domains\":{{\"audio\":{},\"network\":{},\"power\":{}}},\
+            "{{\"schema\":1,\"domains\":{{\"audio\":{},\"network\":{},\"power\":{}}},\
              \"source\":\"host-status-file\"}}",
             record_detail("audio", "unmuted", "Sound on", Some("volume"), Some(42)),
             record("network", "connected", "Connected"),

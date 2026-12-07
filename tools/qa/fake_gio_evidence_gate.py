@@ -24,11 +24,27 @@ class FakeGioEvidenceError(ValueError):
 
 
 SOURCE_SHA256 = {
+    # Merged bytes at the #1110 fold: this branch adds the Thunderbird snap id
+    # (thunderbird_thunderbird.desktop) to the Mail allowlist, and trunk added
+    # org.kde.elisa.desktop to the Music allowlist (#1163) on top of the
+    # Gwenview/Photos and one-refusal-sentence changes.  Neither side's digest
+    # describes the merged SystemAppLauncher.cpp, and the branch's own digest
+    # also predates the Mail snap id being de-duplicated against trunk's copy of
+    # the same id.  Recomputed from the merged bytes with
+    # `sha256sum prototype/classic/SystemAppLauncher.cpp`; the value is
+    # re-checked at TIP by fake_gio_launch_fixture/run_fixture.sh, which exports
+    # `git show $TIP:prototype/classic/SystemAppLauncher.cpp` and runs
+    # `sha256sum -c expected-source-sha256.txt` on the exported bytes.
     "SystemAppLauncher.cpp": (
-        "f06094d74321d3d977b09f608e985ffe08949532e102cda6c80817caa078f2cf"
+        "a358d253ed323a828016b815a57dcd4c575da576bd5546dfc9dd00fc6f283c5b"
     ),
+    # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
+    # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
+    # instead of guessing from canLaunch(). No existing entry point changed:
+    # SystemAppLauncher.cpp, which holds every launch decision, still matches
+    # the hash above, so the fixture's launch path is the source it proved.
     "SystemAppLauncher.h": (
-        "edf7a24fe17a3559103387b90dc4b62c9f3d97df0409eb214f2aa1e415c1cf4e"
+        "9bf1140d48bded4c9d8d7f459a18a102466d07f4ad5d3f9561bf01377b3131fd"
     ),
 }
 

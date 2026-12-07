@@ -10,6 +10,34 @@ The separate workflow `.github/workflows/classic-launch-fixture.yml` runs this
 on `ubuntu-24.04` with `build-essential cmake ninja-build qt6-base-dev`. It
 never touches `classic-qt.yml` or the active icon-gate fix.
 
+## Which table the fixture measures
+
+`SystemAppLauncher::candidatesFor()` has two possible sources: the `QHash`
+literal inside `SystemAppLauncher.cpp`, and `rust/canopy-launch` read through
+`canopy_launch_candidates()` when the build defines `CANOPY_RUST_LAUNCH`. The
+fixture's subject is the **launcher's behaviour**, not the file that declares
+the table, so `run_fixture.sh` takes `LAUNCHER_TABLE`:
+
+| Value | Launcher under test | Extra input |
+| --- | --- | --- |
+| `cpp` | compiles its own literal | none — the historical shape |
+| `rust` | compiled with `CANOPY_RUST_LAUNCH=1` | builds `rust/canopy-launch-capi`, links the staticlib |
+| `auto` (default) | picked from the exported bytes | an id literal in `SystemAppLauncher.cpp` means `cpp` |
+
+All three run the same twelve cases. `auto` is what keeps this fixture green
+across the commit that deletes the C++ literal: after it, the exported launcher
+names no desktop id, so the script selects `rust` and measures the table that
+survived. Until then both modes must pass with identical `CASE_PASS` detail
+lines, which is the measurement that the deletion cannot move behaviour.
+`rust` needs `cargo` on `PATH` (or `CARGO=<path>`); it builds with
+`--release --locked` into `$OUTPUT_DIR/rust-launch`.
+
+`tests/test_rust_launch_table_parity.py` holds the two tables equal while both
+exist. This fixture is the behavioural half: the six positive labels below are
+names **both** tables accept, and the harness asserts that the launcher's own
+row starts with the id it made resolvable — so the same case reads correctly
+whichever table answered it.
+
 ## Files
 
 | Path | Purpose |

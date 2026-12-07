@@ -11,7 +11,10 @@
 //! 3. launcher not opted in -> [`Refusal::Disabled`], *before* the database is
 //!    consulted, so the answer cannot depend on what happens to be installed;
 //! 4. the first resolvable id in table order -> [`Refusal::None`] with that id;
-//! 5. nothing resolvable -> [`Refusal::NotInstalled`].
+//! 5. an id resolved but every resolved entry is one the session hides ->
+//!    [`Refusal::HiddenEntry`], because the program is present and saying it is
+//!    missing would be false;
+//! 6. nothing resolved at all -> [`Refusal::NotInstalled`].
 //!
 //! Step 3 preceding step 4 is the whole point of the #1163 change: a launcher
 //! that was merely not opted in used to answer "is not installed", which was
@@ -59,17 +62,33 @@ impl Decision {
     }
 }
 
+/// What the desktop database says about one allowlisted id.
+///
+/// `Absent` and `Hidden` are the two facts the launcher must not fold together:
+/// an id that does not resolve means the program is missing, while an id that
+/// resolves to an entry this session does not show means the program is here
+/// and the session is excluding it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Presence {
+    /// The id does not resolve to a desktop entry at all.
+    Absent,
+    /// The id resolves, but the entry is not shown in this session.
+    Hidden,
+    /// The id resolves to an entry this session may start.
+    Visible,
+}
+
 /// Decide one tile, taking the desktop database as a caller-supplied predicate.
 ///
-/// `resolvable` stands in for `g_desktop_app_info_new(id) != NULL &&
-/// g_app_info_should_show(...)`: it answers "would the desktop database resolve
-/// this id to a visible entry on this machine". Keeping it a closure is what lets
-/// this function stay pure — no GIO, no filesystem, no environment — and it is
-/// also the seam an in-process FFI caller would fill.
+/// `presence` stands in for `g_desktop_app_info_new(id)` followed by
+/// `g_app_info_should_show(...)`: `Absent` is a null result, `Hidden` is an
+/// entry `should_show` refused, `Visible` is both. Keeping it a closure is what
+/// lets this function stay pure — no GIO, no filesystem, no environment — and it
+/// is also the seam an in-process FFI caller would fill.
 #[must_use]
-pub fn decide<F>(label: &str, availability: Availability, resolvable: F) -> Decision
+pub fn decide<F>(label: &str, availability: Availability, presence: F) -> Decision
 where
-    F: Fn(&str) -> bool,
+    F: Fn(&str) -> Presence,
 {
     if availability == Availability::Unsupported {
         return Decision {
@@ -99,14 +118,25 @@ where
         };
     }
 
-    match ids.iter().copied().find(|id| resolvable(id)) {
-        Some(id) => Decision {
-            refusal: Refusal::None,
-            desktop_id: Some(id),
+    let mut saw_entry = false;
+    for id in ids {
+        match presence(id) {
+            Presence::Visible => {
+                return Decision {
+                    refusal: Refusal::None,
+                    desktop_id: Some(id),
+                }
+            }
+            Presence::Hidden => saw_entry = true,
+            Presence::Absent => {}
+        }
+    }
+    Decision {
+        refusal: if saw_entry {
+            Refusal::HiddenEntry
+        } else {
+            Refusal::NotInstalled
         },
-        None => Decision {
-            refusal: Refusal::NotInstalled,
-            desktop_id: None,
-        },
+        desktop_id: None,
     }
 }

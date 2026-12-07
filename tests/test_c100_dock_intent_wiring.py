@@ -242,8 +242,12 @@ MAIN_CPP_SHA256 = {
     # per-step keyboard markers on top of the integration head: the launcher
     # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
     # markers now emit at the state each keyboard step asserts
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
+    # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
+    # its own line with its own token instead of the absence one; the merged
+    # bytes also carry #1228's launcher self-test markers
     "prototype/classic/main.cpp":
-        "27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0",
+        "2f29d215d3b1e195dda1b884b91134e2c8d35442abd34d5e96a5a44e3c49ab80",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -265,7 +269,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # per-step keyboard markers on top of the integration head: the launcher
     # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
     # markers now emit at the state each keyboard step asserts
-    "prototype/classic/main.cpp": "89c47469183d9ba4f1fbd53632e7f7e18e9f7fa3",
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
+    # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
+    # its own line with its own token instead of the absence one; the merged
+    # bytes also carry #1228's launcher self-test markers
+    "prototype/classic/main.cpp": "db42330530b3e66847f25bf24eec8d8c19bdf52a",
 }
 
 

@@ -41,8 +41,15 @@ SOURCE_SHA256 = {
     # candidatesFor(). The decision, the GIO calls and the refusal text did not
     # move, but the fixture must be re-run at this PR's tip before its logs are
     # cited again; the digest proves bytes, not that the run happened.
+    #
+    # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
+    # resolved and answers Refusal::HiddenEntry instead of folding it into
+    # NotInstalled. The GIO call sequence is unchanged (one new / should_show
+    # per id, in the same order), so the eleven case assertions and their call
+    # counts still describe the binary the fixture builds; the bytes moved, and
+    # both copies of this pin move with them.
     "SystemAppLauncher.cpp": (
-        "fe4cb5bad210c97c17c738c5ac5af235c59340943261d8786fa3e308711f2830"
+        "8e3a0dd2d6a5341d0445f4dfd8cabd97c6fb7f93d605692f2109f58ceb872f9d"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -52,7 +59,7 @@ SOURCE_SHA256 = {
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
     "SystemAppLauncher.h": (
-        "24d6954b20a5190315d47435e2cd53223138d6fff224c344808a5b38b8bd62ca"
+        "356eab533dd7b3673bb995b55da9c6341c375a7848a2478452baf35014c0c7ba"
     ),
 }
 

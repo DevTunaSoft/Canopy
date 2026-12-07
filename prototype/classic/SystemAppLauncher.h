@@ -15,9 +15,14 @@ public:
     // program that exists would be telling the person something false.
     //   None          a candidate exists and this session may start it
     //   NotInstalled  no allowlisted desktop entry exists on this machine
+    //   HiddenEntry   an allowlisted entry exists, but GIO reports it should
+    //                 not be shown in this session (NoDisplay, Hidden, or an
+    //                 OnlyShowIn that excludes this desktop) - the program is
+    //                 present and the session is excluding it, which is not
+    //                 the same fact as absence and may not be said as one
     //   Disabled      this process was not opted in to launching anything
     //   Unsupported   the build has no desktop-entry support at all
-    enum class Refusal { None, NotInstalled, Disabled, Unsupported };
+    enum class Refusal { None, NotInstalled, HiddenEntry, Disabled, Unsupported };
 
     explicit SystemAppLauncher(bool enabled, QObject *parent = nullptr);
 

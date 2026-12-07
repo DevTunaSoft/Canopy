@@ -959,6 +959,21 @@ public slots:
                 m_disclosure->show(launchRefusalSentence(m_launcher, name));
                 return;
             }
+            // An entry that exists but is hidden from this session is a machine
+            // fact too, and it is not absence: the card must not say the
+            // browser is missing. It keeps its own token and its own line.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::HiddenEntry) {
+                qWarning() << "CANOPY_BROWSER_DOCK_UNAVAILABLE:"
+                           << "the browser entry is hidden in this session";
+                logDockActivated(name, QStringLiteral("refused:hidden"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+                return;
+            }
             // A browser exists, so the grant or the launcher state is the
             // cause: a running tile the gate refused never launched anywhere.
             if (m_state.isRunning(name)) {
@@ -1038,6 +1053,20 @@ public slots:
                 qWarning() << "CANOPY_MAIL_DOCK_UNAVAILABLE:"
                            << "no allowlisted mail program is installed";
                 logDockActivated(name, QStringLiteral("refused:unavailable"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+                return;
+            }
+            // An entry that exists but is hidden from this session is not
+            // absence: the same machine fact, answered with its own token.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::HiddenEntry) {
+                qWarning() << "CANOPY_MAIL_DOCK_UNAVAILABLE:"
+                           << "the mail entry is hidden in this session";
+                logDockActivated(name, QStringLiteral("refused:hidden"));
                 if (!m_disclosure) {
                     qWarning() << "CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE";
                     return;

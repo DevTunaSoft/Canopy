@@ -57,6 +57,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: The Files close key moved from
+    # the hidden file list to the PreviewWindow root, and main.cpp gained the
+    # cold-escape fixture; both digests cover exactly those lines and nothing
+    # visual changed.
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -66,7 +70,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
-        "2ba2f65e566b4eeb8bb4d5e52fbfe3d2e320132da9d917dc4d667e22f6736583",
+        "406c3011272452249b9fb75bf5f3c5e9a48ec9c5367b98ec785cee769f09b2f7",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's

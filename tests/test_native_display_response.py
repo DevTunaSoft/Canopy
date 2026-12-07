@@ -153,6 +153,10 @@ MERGED_SHA256 = {
     # launch_window=pending with its 2000 ms bound (or unattributable for a
     # token-less app) instead of claiming launch_window=not_found; no QML,
     # geometry, colour, artwork or launcher bytes change
+    # Pin refreshed by tools/qa/pin_refresh.py: The Files close key moved from
+    # the hidden file list to the PreviewWindow root, and main.cpp gained the
+    # cold-escape fixture; both digests cover exactly those lines and nothing
+    # visual changed.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -308,7 +312,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa",
+        "14d8fd93ad5a02f3393abd11eb3a44bf39d10ea67fa5ff677324f1c0b6cd0078",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

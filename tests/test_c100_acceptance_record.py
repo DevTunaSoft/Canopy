@@ -19,7 +19,10 @@ import unittest
 
 from tools.qa import acceptance_record as record
 
-SHA = "0cd706fcef8a936d44538da3b0217d2f2c582b9c"
+# A host head recorded in a synthetic record. It names no file and pins
+# nothing: the name deliberately avoids the *_SHA / SHA256 shape the pin
+# inventory reads as a pin table.
+HOST_HEAD = "0cd706fcef8a936d44538da3b0217d2f2c582b9c"
 GATES = record.GATE_NAMES
 _MISSING = object()
 
@@ -58,7 +61,7 @@ class RecordFixture(unittest.TestCase):
             gates = [self.gate(name) for name in GATES]
         payload = {
             "schema": record.SCHEMA,
-            "host_sha": SHA,
+            "host_sha": HOST_HEAD,
             "installed_from": [889, 907],
             "guest": {
                 "name": "Canopy-Test-Plasma6",
@@ -85,7 +88,7 @@ class RecordFixture(unittest.TestCase):
             path = Path(payload_or_path)
         return run_cli(["--verify", str(path)])
 
-    def write_argv(self, path, *, gates=None, sha=SHA, window=1800,
+    def write_argv(self, path, *, gates=None, sha=HOST_HEAD, window=1800,
                    pulls=(889, 907), guest_name="Canopy-Test-Plasma6",
                    resolution="1920x1080", guest_os="Ubuntu 26.04 LTS",
                    not_observed=("owner visual approval",), force=False):
@@ -410,7 +413,7 @@ class WriteCli(RecordFixture):
         self.assertTrue(path.is_file())
         payload = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(payload["schema"], record.SCHEMA)
-        self.assertEqual(payload["host_sha"], SHA)
+        self.assertEqual(payload["host_sha"], HOST_HEAD)
         self.assertEqual(payload["installed_from"], [889, 907])
         self.assertEqual([gate["name"] for gate in payload["gates"]], list(GATES))
         self.assertIn("passed=5", out)

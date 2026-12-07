@@ -336,8 +336,8 @@ class SeededRegisterTests(unittest.TestCase):
             "ok": True,
             "documents": 3,
             "claims": 22,
-            "proven": 17,
-            "unproven": 5,
+            "proven": 19,
+            "unproven": 3,
             "violations": 0,
         })
 

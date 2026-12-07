@@ -493,146 +493,261 @@ SEED_REGISTER_JSON = r"""{
     "docs/QUALITY.md": {
       "claim_spans": [
         [
-          22,
-          26
+          51,
+          51
         ],
         [
-          39,
-          44
+          52,
+          52
+        ],
+        [
+          53,
+          53
+        ],
+        [
+          55,
+          55
+        ],
+        [
+          56,
+          56
+        ],
+        [
+          57,
+          57
+        ],
+        [
+          58,
+          58
+        ],
+        [
+          59,
+          59
+        ],
+        [
+          60,
+          60
+        ],
+        [
+          61,
+          61
+        ],
+        [
+          64,
+          64
+        ],
+        [
+          71,
+          71
+        ],
+        [
+          84,
+          84
+        ],
+        [
+          105,
+          105
+        ],
+        [
+          107,
+          107
         ]
       ]
     },
     "docs/ARCHITECTURE.md": {
       "claim_spans": [
         [
-          13,
-          13
+          53,
+          53
         ],
         [
-          31,
-          34
+          54,
+          54
         ],
         [
-          42,
-          43
+          55,
+          55
         ],
         [
-          45,
-          45
+          56,
+          56
         ],
         [
-          63,
-          63
+          57,
+          57
         ]
       ]
     },
     "docs/ROADMAP.md": {
       "claim_spans": [
         [
-          8,
-          8
+          31,
+          32
         ]
       ]
     }
   },
   "claims": [
     {
-      "id": "quality-status-a11y",
-      "claim": "five status labels expose rendered text as the accessible name with `Accessible.AlertMessage` (role 8); guarded inputs byte-identical",
+      "id": "quality-foss-evidence",
+      "claim": "an edited licence text passing as the real one, a missing NOTICE/SBOM, an SBOM entry marked known without a verified licence",
       "document": "docs/QUALITY.md",
       "lines": [
-        22,
-        22
+        51,
+        51
       ],
-      "test": "tests/test_classic_status_a11y.py"
+      "test": "tests/test_foss_evidence.py"
     },
     {
-      "id": "quality-nd041-settings-wiring",
-      "claim": "controllers consumed through a fail-closed view gate, no polling or extra service; rendered halves byte-identical",
+      "id": "quality-tools-smoke",
+      "claim": "a tracked tool that does not compile (Python) or parse (shell), a CRLF shell script, a tool with neither a `__main__` guard nor a test",
       "document": "docs/QUALITY.md",
       "lines": [
-        23,
-        23
+        52,
+        52
       ],
-      "test": "tests/test_nd041_native_settings_controls_wiring.py"
+      "test": "tests/test_c100_tools_smoke.py"
+    },
+    {
+      "id": "quality-conflict-markers",
+      "claim": "a tracked file left behind as an unresolved merge document, including a workflow GitHub cannot parse at all",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        53,
+        53
+      ],
+      "test": "tests/test_c100_no_conflict_markers.py"
+    },
+    {
+      "id": "quality-pin-kind-contract",
+      "claim": "a digest pasted into a table that computes a different kind, and two tables disagreeing about one file",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        55,
+        55
+      ],
+      "test": "tests/test_c100_pin_kind_contract.py"
     },
     {
       "id": "quality-protected-asset-pins",
-      "claim": "12 pinned assets byte-identical, no symlinks, no unexpected members",
+      "claim": "replaced, shortened or symlinked owner artwork, or an unexpected file added to a protected directory",
       "document": "docs/QUALITY.md",
       "lines": [
-        24,
-        24
-      ],
-      "test": "tests/test_protected_asset_guard.py"
-    },
-    {
-      "id": "quality-launch-site-inventory",
-      "claim": "every URI and process launch token in production code is reviewed; the gate precedes GIO; the gate does no I/O",
-      "document": "docs/QUALITY.md",
-      "lines": [
-        25,
-        25
-      ],
-      "test": "tests/test_safe_uri_open_gate_matrix.py"
-    },
-    {
-      "id": "quality-pin-base-visual-projection",
-      "claim": "each of the five Classic QML files with every `Accessible.*` line and the A11Y-ANNOUNCE block removed",
-      "document": "docs/QUALITY.md",
-      "lines": [
-        39,
-        39
-      ],
-      "test": "tests/test_classic_status_a11y.py"
-    },
-    {
-      "id": "quality-pin-rendered-visual",
-      "claim": "`SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF",
-      "document": "docs/QUALITY.md",
-      "lines": [
-        40,
-        40
-      ],
-      "test": "tests/test_nd041_native_settings_controls_wiring.py"
-    },
-    {
-      "id": "quality-pin-protected-files",
-      "claim": "SHA-256 and byte count of 2 wallpapers, 8 owner icon masters, `DockTile.qml`, `Theme.qml`",
-      "document": "docs/QUALITY.md",
-      "lines": [
-        41,
-        41
+        56,
+        56
       ],
       "test": "tests/test_protected_asset_guard.py"
     },
     {
       "id": "quality-pin-git-blob",
-      "claim": "the approved manifest, 8 approved icon PNGs and 3 wallpaper copies, read from `HEAD:`",
+      "claim": "a committed blob changed for the approved manifest, eight approved PNGs, three wallpaper copies or `DockTile.qml`",
       "document": "docs/QUALITY.md",
       "lines": [
-        42,
-        42
+        57,
+        57
       ],
       "test": "tests/test_classic_qt_source.py"
     },
     {
-      "id": "quality-pin-reviewed-launch-sites",
-      "claim": "count of each launch token per production file",
+      "id": "quality-pin-base-visual-projection",
+      "claim": "a rendered byte moving in five Classic QML panels",
       "document": "docs/QUALITY.md",
       "lines": [
-        43,
-        43
+        58,
+        58
       ],
-      "test": "tests/test_safe_uri_open_gate_matrix.py"
+      "test": "tests/test_classic_status_a11y.py"
+    },
+    {
+      "id": "quality-pin-rendered-visual",
+      "claim": "geometry, colour, label or order moving below the first `visible: opened` line in the two status panels",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        59,
+        59
+      ],
+      "test": "tests/test_nd041_native_settings_controls_wiring.py"
+    },
+    {
+      "id": "quality-overlay-order-contract",
+      "claim": "a second stacking authority: a tie, a per-file `z`, a competing rank, a third QML file with a literal rank, or an id that names no QML item",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        60,
+        60
+      ],
+      "test": "tests/test_c100_overlay_order_source.py"
+    },
+    {
+      "id": "quality-overlay-registry",
+      "claim": "a fifth overlay, or a second declaration of stacking, outside `classicOverlayOrder()`",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        61,
+        61
+      ],
+      "test": "tests/test_c100_overlay_registry_gate.py"
+    },
+    {
+      "id": "quality-bug-pinning-audit",
+      "claim": "a test assertion that requires the current implementation line, so the correct fix turns the suite red",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        64,
+        64
+      ],
+      "test": "tests/test_c100_bug_pinning_audit.py"
+    },
+    {
+      "id": "quality-shellpack-manifest-trust",
+      "claim": "a manifest of the wrong shape, a path escaping the pack, a symlink, a digest or mode mismatch, an executable untrusted QML, a rollback that would delete unowned content",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        71,
+        71
+      ],
+      "test": "tests/test_check_shell_pack.py"
+    },
+    {
+      "id": "quality-fake-gio-fixture",
+      "claim": "a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        84,
+        84
+      ],
+      "test": null,
+      "unproven_reason": "the fixture is run by the classic-launch-fixture workflow and a shell script; no unittest module in this tree binds the sentence"
+    },
+    {
+      "id": "quality-qt-execution-gate",
+      "claim": "a registered ctest name that never ran, a skipped test, or the SafeUriOpen behaviour matrix skipping because the toolchain was absent",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        105,
+        105
+      ],
+      "test": null,
+      "unproven_reason": "the Qt toolchain runs it; tools/ci/run_qt_tests.sh is a gate script, not a unittest module this checker can bind"
+    },
+    {
+      "id": "quality-rust-toolchain-channel",
+      "claim": "compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test",
+      "document": "docs/QUALITY.md",
+      "lines": [
+        107,
+        107
+      ],
+      "test": null,
+      "unproven_reason": "the pin lives in rust/rust-toolchain.toml and is enforced by the rust.yml workflow, not by a unittest module"
     },
     {
       "id": "arch-host-authority-single-use",
       "claim": "`canopy_core.window_focus_adapter.issue_host_authority()` mints an opaque `HostAuthority`; only host code can construct an adapter.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        31,
-        31
+        53,
+        53
       ],
       "test": "tests/test_core_window_focus_adapter.py"
     },
@@ -641,128 +756,64 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`canopy_core.event_trust.EventTrustBoundary` admits only pre-granted source identities, refuses oversized or malformed events with fixed tokens, and releases frozen records only on an explicit `drain()`.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        32,
-        32
+        54,
+        54
       ],
       "test": "tests/test_pe034_event_trust_boundary.py"
     },
     {
       "id": "arch-shell-host-switching",
-      "claim": "`canopy_core.shell_host.ShellHost` switches trusted `Presentation` adapters through prepare, activate, deactivate and dispose with a bounded audit record.",
+      "claim": "`canopy_core.shell_host.ShellHost` switches trusted `Presentation` adapters through prepare, activate, deactivate and dispose with a bounded audit record",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        33,
-        33
+        55,
+        55
       ],
       "test": "tests/test_shell_host.py"
+    },
+    {
+      "id": "arch-registry-delegation",
+      "claim": "`canopy_core.registry` discovers pack metadata from a caller-supplied root and delegates manifest validation to `tools.check_shell_pack`; it never imports, executes or installs pack code.",
+      "document": "docs/ARCHITECTURE.md",
+      "lines": [
+        56,
+        56
+      ],
+      "test": "tests/test_c100_core_registry.py"
     },
     {
       "id": "arch-capabilities-allowlist",
       "claim": "`canopy_core.capabilities` is a static allowlist of tested callables.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        34,
-        34
+        57,
+        57
       ],
       "test": "tests/test_core_capabilities.py"
     },
     {
       "id": "arch-capability-manifest-ast",
-      "claim": "`canopy_core.capability_manifest.verify` parses target files with `ast`, rejects visual targets and unsafe paths, and never imports or executes feature code.",
+      "claim": "`capability_manifest.verify` parses target files, rejects visual targets and unsafe paths, and never imports or executes feature code.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        34,
-        34
+        57,
+        57
       ],
       "test": "tests/test_core_capability_manifest.py"
     },
     {
-      "id": "arch-guard-literal-sha256-pins",
-      "claim": "`tools/protected_asset_guard.py` holds literal SHA-256 pins for both copies of the approved alpine-lake wallpaper, the eight owner icon masters, `DockTile.qml` and `Theme.qml`.",
-      "document": "docs/ARCHITECTURE.md",
-      "lines": [
-        42,
-        42
-      ],
-      "test": "tests/test_protected_asset_guard.py"
-    },
-    {
-      "id": "arch-approved-manifest-pins",
-      "claim": "`prototype/classic/assets/approved/manifest.json` pins the eight icons and the wave reference.",
-      "document": "docs/ARCHITECTURE.md",
-      "lines": [
-        43,
-        43
-      ],
-      "test": "tests/test_approved_manifest_contract.py"
-    },
-    {
-      "id": "arch-authority-manifest-checked",
-      "claim": "`docs/authority/MANIFEST.sha256` pins the controlling Rev3 directive and is checked by `tools/check_authority_manifest.py`.",
-      "document": "docs/ARCHITECTURE.md",
-      "lines": [
-        45,
-        45
-      ],
-      "test": "tests/test_authority_manifest.py"
-    },
-    {
-      "id": "quality-qt-execution-gate",
-      "claim": "ctest binaries registered and executed with zero skips; SafeUriOpen matrix against real Qt6",
-      "document": "docs/QUALITY.md",
-      "lines": [
-        26,
-        26
-      ],
-      "test": null,
-      "unproven_reason": "requires the Qt toolchain; tools/ci/run_qt_tests.sh is a gate script, not a unittest module this checker can bind"
-    },
-    {
-      "id": "quality-rust-toolchain-channel",
-      "claim": "the Rust compiler version; CI fails when `rustc` differs",
-      "document": "docs/QUALITY.md",
-      "lines": [
-        44,
-        44
-      ],
-      "test": null,
-      "unproven_reason": "the pin lives in rust/rust-toolchain.toml and is enforced by the Rust workflow, not by a test module"
-    },
-    {
-      "id": "arch-rust-absence",
-      "claim": "No Rust code exists.",
-      "document": "docs/ARCHITECTURE.md",
-      "lines": [
-        63,
-        63
-      ],
-      "test": null,
-      "unproven_reason": "no test asserts absence of Rust; rust/Cargo.toml exists, so the sentence is measurably stale"
-    },
-    {
-      "id": "arch-test-module-count",
-      "claim": "445 test modules using the Python standard library `unittest`.",
-      "document": "docs/ARCHITECTURE.md",
-      "lines": [
-        13,
-        13
-      ],
-      "test": null,
-      "unproven_reason": "module count is not asserted by any test; it drifts with every new test file"
-    },
-    {
-      "id": "roadmap-applet-empty",
-      "claim": "Today the Classic Qt application is a standalone `ApplicationWindow`, and the Plasma applet has an empty representation.",
+      "id": "roadmap-containment-absent",
+      "claim": "No `ContainmentItem` exists at this head",
       "document": "docs/ROADMAP.md",
       "lines": [
-        8,
-        8
+        31,
+        32
       ],
-      "test": null,
-      "unproven_reason": "tests/test_c100_plasmoid_launcher_contract.py asserts a launcher is present; no test asserts the applet representation is empty"
+      "test": "tests/test_c100_plasmoid_launcher_contract.py"
     }
   ]
-}"""
+}
+"""
 
 SEED_REGISTER = json.loads(SEED_REGISTER_JSON)
 

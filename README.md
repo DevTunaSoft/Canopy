@@ -107,9 +107,11 @@ timed-out shard and a count shortfall each fail it by name. Because the serial
 modules use machine-wide resources (a fixed temp path, a bound port, the git
 state), the gate holds the merge train's lock
 (`tools/qa/integrator_lock.py`) and refuses to start beside another gate,
-naming the holder. Two modules and one class fixture change outcome with host
-load; the gate lists them and reports a `LOAD_SENSITIVE` result as neither a
-pass nor a product failure.
+naming the holder. The gate still names any unit on its load-sensitive list and
+reports a `LOAD_SENSITIVE` result as neither a pass nor a product failure; that
+list is empty, because the two modules and one class fixture that used to change
+outcome with host load now wait for a child's exit or output under a stated
+deadline instead of a fixed timeout.
 
 CI contexts: `foundation.yml` (contract, FOSS evidence, asset pins, full
 unittest suite), `classic-qt.yml` (CMake build, compiled Qt tests, screenshots),

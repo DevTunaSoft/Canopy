@@ -49,24 +49,26 @@ Precedence, stated once
 that case, and the summary says both. ``incomplete`` covers both a missing
 part and an unverified one; ``missing`` lists only truly absent artefacts.
 
-Producing tools absent at this head
------------------------------------
-``tools/qa/startup_report.py`` (PR #892) and ``tools/qa/visual_gate.py`` are
-not at this head. This module never imports them. It reads their documented
-output:
+Producing tools
+---------------
+``tools/qa/startup_report.py`` and ``tools/qa/visual_gate.py`` are both at this
+head. This module still does not import them. It reads their documented output
+and, where it can, runs the visual gate as a child process:
 
-* a captured startup log is parsed here with the marker and finding rules that
+* a captured startup log is parsed here with the marker and finding rules the
   tool documents (standalone ``CANOPY_CLASSIC_WINDOW_READY``, one marker
   required, ``Cannot open:`` and QML errors fatal, warnings not clean), and a
   pre-produced ``canopy.startup-report`` JSON document is accepted as-is;
 * a visual ``--visual-verdict`` file in the gate's ``canopy.visual-gate.verdict/1``
   format is accepted as-is, and its recorded PNG digests must match the bytes
   on disk;
-* if neither a verdict file nor the gate tool is available, equal PNG digests
-  are clean by byte identity and differing digests are ``unverified``.
+* with no recorded verdict, ``tools/qa/visual_gate.py`` is executed on the pair
+  when it is beside this module (``method: ran_visual_gate``); with neither, equal
+  PNG digests are clean by byte identity and differing digests are ``unverified``.
 
 Recorded fallbacks are named per part under ``fallback`` so a reader can see
-that a part was not produced by its own tool at this head.
+how a part was judged; a fallback is a method, not a claim that the tool is
+absent.
 
 What this record cannot prove (fixed text, the same on every run)
 -----------------------------------------------------------------
@@ -165,17 +167,16 @@ CANNOT_PROVE_SHORT = (
 
 STARTUP_FALLBACK = {
     "tool": "tools/qa/startup_report.py",
-    "absent_at_head": True,
     "method": "parse_captured_log",
-    "note": "startup_report.py is not at this head; the captured log is parsed"
-    " here with its documented marker and finding rules",
+    "note": "the captured log is parsed here, in-process, with the marker and"
+    " finding rules the startup report documents; a canopy.startup-report JSON"
+    " produced by that tool is read instead when it is supplied",
 }
 VISUAL_FALLBACK = {
     "tool": "tools/qa/visual_gate.py",
-    "absent_at_head": True,
     "method": "read_recorded_verdict_or_compare_digests",
-    "note": "visual_gate.py is not at this head; a recorded"
-    " canopy.visual-gate.verdict/1 file is read, otherwise equal digests are"
+    "note": "no verdict was recorded and the gate was not beside this module;"
+    " a canopy.visual-gate.verdict/1 file is read, otherwise equal digests are"
     " identical bytes and differing digests cannot be judged",
 }
 
@@ -499,7 +500,7 @@ def analyse_capture_manifest(manifest_dir):
 
 
 def _parse_startup_log(raw):
-    """Documented fallback for startup_report.py, which is absent at this head."""
+    """Parse a captured log with the startup report's documented rules."""
     non_utf8 = False
     try:
         text = raw.decode("utf-8")

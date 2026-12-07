@@ -392,10 +392,10 @@ class StartupTests(BundleFixture):
         self.assertEqual(part["verdict"], "failed")
         self.assertIn("startup_report_incomplete", part["reasons"])
 
-    def test_absent_startup_tool_is_named_as_a_fallback(self):
+    def test_startup_log_fallback_names_the_in_process_parser(self):
         record = self.assemble()
         part = record["parts"]["startup_log"]
-        self.assertTrue(part["fallback"]["absent_at_head"])
+        self.assertNotIn("absent_at_head", part["fallback"])
         self.assertEqual(part["fallback"]["tool"], "tools/qa/startup_report.py")
         self.assertIn("fallback: parse_captured_log", record["summary"])
 

@@ -59,6 +59,15 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
         _write_manifest(out / "manifest.json", data)
         return out
 
+    def _rejected(self, mutate, reason, *also):
+        """Verify a mutated copy; assert the refusal token and any detail."""
+        result = _run_verify(self._mutated(mutate), self.env)
+        self.assert_refused(result)
+        self.assertIn(f"reason={reason}", result.stderr)
+        for fragment in also:
+            self.assertIn(fragment, result.stderr)
+        return result
+
     def test_stub_capture_is_complete_and_has_eight_states(self):
         self.assertTrue(self.manifest["complete"])
         self.assertEqual(self.manifest["state_count"], EXPECTED_STATES)
@@ -117,38 +126,24 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
     def test_verify_rejects_a_wrong_hash(self):
         def mutate(data, _out):
             data["states"][2]["screenshot_sha256"] = "0" * 64
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_sha256_mismatch", result.stderr)
-        self.assertIn("state=03-menu-second", result.stderr)
+        self._rejected(mutate, "screenshot_sha256_mismatch",
+                       "state=03-menu-second")
 
     def test_verify_rejects_a_wrong_size(self):
         def mutate(data, _out):
             data["states"][0]["screenshot_bytes"] += 1
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_size_mismatch", result.stderr)
-        self.assertIn("state=01-default-desktop", result.stderr)
+        self._rejected(mutate, "screenshot_size_mismatch",
+                       "state=01-default-desktop")
 
     def test_verify_rejects_a_missing_screenshot(self):
         def mutate(_data, out):
             (out / "04-launcher.png").unlink()
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_missing", result.stderr)
-        self.assertIn("state=04-launcher", result.stderr)
+        self._rejected(mutate, "screenshot_missing", "state=04-launcher")
 
     def test_verify_rejects_a_zero_byte_screenshot(self):
         def mutate(_data, out):
             (out / "05-settings.png").write_bytes(b"")
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_size_mismatch", result.stderr)
-        self.assertIn("state=05-settings", result.stderr)
+        self._rejected(mutate, "screenshot_size_mismatch", "state=05-settings")
 
     def test_verify_rejects_a_dimension_mismatch(self):
         def mutate(data, out):
@@ -160,36 +155,41 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
             entry["screenshot_sha256"] = hashlib.sha256(
                 replacement).hexdigest()
             entry["screenshot_bytes"] = len(replacement)
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_dimension_mismatch", result.stderr)
-        self.assertIn("state=06-quick-controls", result.stderr)
+        self._rejected(mutate, "screenshot_dimension_mismatch",
+                       "state=06-quick-controls")
 
     def test_verify_rejects_a_missing_metadata_field(self):
         def mutate(data, _out):
             del data["states"][1]["screenshot_sha256"]
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=manifest_state_incomplete", result.stderr)
-        self.assertIn("state=02-menu-first", result.stderr)
+        self._rejected(mutate, "manifest_state_incomplete", "state=02-menu-first")
 
     def test_verify_rejects_an_unsafe_screenshot_path(self):
         def mutate(data, _out):
             data["states"][0]["screenshot"] = "../evil.png"
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_path_unsafe", result.stderr)
+        self._rejected(mutate, "screenshot_path_unsafe")
 
     def test_verify_rejects_a_state_count_mismatch(self):
         def mutate(data, _out):
             data["state_count"] = EXPECTED_STATES + 1
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=state_count_mismatch", result.stderr)
+        self._rejected(mutate, "state_count_mismatch")
+
+    def test_verify_rejects_a_manifest_that_names_a_different_harness(self):
+        # The digest is the only field that says which revision produced the
+        # frames, so verify compares it instead of printing it.
+        def mutate(data, _out):
+            data["capture_script_sha256"] = "deadbeef"
+        self._rejected(mutate, "harness_digest_mismatch",
+                       "expected_sha256=deadbeef")
+
+    def test_verify_rejects_an_older_manifest_without_a_harness_digest(self):
+        def mutate(data, _out):
+            del data["capture_script_sha256"]
+        self._rejected(mutate, "harness_digest_missing")
+
+    def test_verify_rejects_a_manifest_without_a_harness_version(self):
+        def mutate(data, _out):
+            del data["harness_version"]
+        self._rejected(mutate, "harness_version_missing")
 
     def test_verify_reports_missing_manifest_without_vm(self):
         empty = Path(tempfile.mkdtemp(prefix="canopy-acceptance-empty-"))

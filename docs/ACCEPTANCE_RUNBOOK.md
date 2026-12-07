@@ -6,52 +6,103 @@ a named row in its output. A gate that does not pass ends the run; it does not
 become a sentence in the report. This document is the procedure, not a claim
 that a run passed. Owner visual acceptance remains a separate human step.
 
+The procedure is manual. No workflow in `.github/workflows/` invokes
+`doctor.py`, `vm_preflight.py`, `guest_launch.sh`,
+`capture_classic_acceptance.sh` or `acceptance_bundle.py`; the doctor itself
+reports that `tools/qa/acceptance_run.sh` has no CI caller. A release accepted
+by CI alone has not been through this document.
+
 Angle-bracket placeholders stand for ids and paths measured during the run.
 Nothing else in a command is substituted.
 
-## What changed today, and why
+## What this revision corrects
 
-Guest rounds on 2026-12-06 changed four things this procedure depends on. If you
-last read this document before them, re-read the four rows below and the part of
-step three each one names; the rest of the procedure stands.
+This revision was checked against the trunk at `0b1b0fc5`. The 2026-12-06 dry
+run in PR #1215 executed the previous revision literally and found these
+statements false:
 
-| Yesterday | Today's guest rounds | It now lives in |
-|---|---|---|
-| Tile centres were a table of fixed screen pixels, carried between rounds | 732 / 797 / 862 / 927 / 992 / 1057 / 1122 / 1187 at y=832, from the running app's own AT-SPI extents — one pixel right of the table still in the round script | step three, "Derive the centres, never copy them" |
-| `launch_window=not_found` meant the launch produced no window | Music cold-starts in 4.85-5.22 s and Mail in 23.6 s while the product polls 2 s; Mail printed it on every cold start and had always opened | step three, "Reading a `launch_window=` suffix" |
-| A pass was every tile leading somewhere, eight of eight | `tiles=8 pass=7 refused=1 fail=0` is the honest maximum here: Calendar has no application installed and says so | step three, "The honest maximum is seven of eight" |
-| `Ctrl+Alt+S` could be checked at any point in a run | It has to be a fresh process with no prior dock click, or #1178's defect is invisible | step three, "The keyboard path, in a fresh process" |
+| Previous revision said | At this head |
+|---|---|
+| three of the five gates are absent (PRs #903/#920/#910) | all five are in the tree; those PRs merged 2026-12-03/04 |
+| the doctor prints thirteen checks and exits `1` only when work is impossible | it prints 21 and exits `1` on a clean checkout, for gate-coverage rows |
+| the preflight's tolerable lock and the launch's cleared lock are one file | they were two; this revision names one path and the tooling now enforces it |
+| `launch_window=not_found` | the binary emits `pending poll_ms=`, `unattributable`, `found window=`, `unsupported` |
+| a live lock exits `2` through `die` | `guest_launch.sh` exits `4` |
+| `capture_script_sha256` is a recorded digest | `--verify` now compares it; `deadbeef` no longer verifies `OK` |
 
-One verdict line cost a morning. `launch_window=not_found` was read as "the
-Music click opened nothing" while the line the round prints beside it said
-`status=PASS ... window=<id>`. The rule that replaces it: a click line reports
-what the shell observed inside its own bound, and the round's window line — not
-the suffix — says whether a window appeared.
+Two claims in the previous revision are kept because they are still true: the
+four rows the run stands on (step 9) and the honest maximum of seven of eight
+tiles (35f).
+
+## Paths on a Windows host
+
+The host commands run in git-bash. Bash tools (`*.sh`) and shell redirections
+accept either `/c/Users/...` or `C:/Users/...`. Native Python does not: `$HOME`
+expands to `/c/Users/<user>`, and `C:\Python\python.exe` receives that as
+`\c\Users\<user>`, so a key or output path written that way fails with
+`FAIL key` / `VERDICT BLOCKED` or `cannot write record`. **Type every path a
+Python tool receives as `C:/...`.** Steps 2, 5, 37 and every `<out>` path below
+use that form.
 
 ## 0. The tools this runbook calls
 
 | Gate | Tool | On the trunk at this head |
 |---|---|---|
-| 0 | `tools/doctor.py` | **No — PR #903** |
-| 1 | `tools/qa/vm_preflight.py` | Yes (landed with PR #907) |
-| 2 | `tools/qa/guest_launch.sh` | **No — PR #920** |
+| 0 | `tools/doctor.py` | Yes — landed with PR #903 |
+| 1 | `tools/qa/vm_preflight.py` | Yes — landed with PR #907 |
+| 2 | `tools/qa/guest_launch.sh` | Yes — landed with PR #920 |
 | 3 | `tools/qa/capture_classic_acceptance.sh` | Yes |
-| 4 | `tools/qa/acceptance_bundle.py` | **No — PR #910** |
+| 4 | `tools/qa/acceptance_bundle.py` | Yes — landed with PR #910 |
 
 A run that cannot execute gate 0, 2 or 4 is not an acceptance run under this
-procedure. Record the capture, say which gate was unavailable and name the pull
-request; do not narrate an unavailable gate as passed.
+procedure. That is a statement about the checkout, not a prediction: all five
+files are here. If one is missing, the checkout is wrong — restore it or check
+out the release commit again. Record the capture, say which gate was
+unavailable and name the missing path; do not narrate an unavailable gate as
+passed.
 
 ## 1. Step zero — the host doctor
 
 1. `python tools/doctor.py`
 2. `python tools/doctor.py --json > <out>/doctor.json`
 
-`--json` is the tool's only flag; it prints the same thirteen checks as the
-table. The doctor is read-only — no installs, no network, no VM start, no file
-writes — and it exits `1` only when a FAIL row makes work impossible. Read every
-WARN row anyway: the exit code is about the machine, not about what this run
-needs from it.
+`--json` is the tool's only flag; it prints the same checks as the table. The
+doctor is read-only — no installs, no network, no VM start, no file writes.
+At this head it prints **21 checks** and ends with a literal line such as:
+
+```text
+VERDICT: FAIL (7 failed, 5 warning(s)) - fix the FAIL rows first
+```
+
+It exits `1` when any check is FAIL, whether or not the failure makes work
+impossible. The previous revision's claim that it "exits `1` only when a FAIL
+row makes work impossible" is false, and so is the count "thirteen".
+
+### The FAIL rows that are expected at this head
+
+On a clean checkout of this head the FAIL set is exactly these seven rows:
+
+| Row | What it reports |
+|---|---|
+| `gates` | `6 of 46 gates have no caller - see gate:* rows` |
+| `gate:kinoite/validate_evidence.py` | no caller in `check_foundation.py`, `.github/workflows/`, `tools/**` or `tests/**` |
+| `gate:lacos_app_isolation/run_contract_checks.py` | same |
+| `gate:lacos_atomic_updates/fixture_gate.py` | same |
+| `gate:lacos_backup_recovery/run_contract_checks.py` | same |
+| `gate:lacos_software_center/check_center.py` | same |
+| `gate:lacos_sources/check_sources.py` | same |
+
+These are coverage findings about the repository, not about the host, and none
+of the six uncovered gates is part of this procedure. They are accepted for an
+acceptance run **only because the FAIL set is exactly this one**. The rule is
+the set, not the number: if the doctor adds a row, or one of these disappears
+and another appears, stop and read it. A FAIL outside this set — `vm-key`,
+`vm`, `disk`, a new `gates` row — stops the run at step 3.
+
+The coverage finding is a real tree defect and is reported separately; it is
+not repaired here and it is not evidence about the machine the run is on. A
+checkout that later wires those six gates into a caller will print a different
+FAIL count (probably zero), and that is not a reason to distrust it.
 
 ### What each WARN means for a run
 
@@ -64,13 +115,14 @@ needs from it.
 | `qt` | no usable Qt, or the version query failed | Tolerable for a guest capture; host Qt work is blocked. |
 | `rust` | no pinned toolchain, or rustup will switch on `cd` | Tolerable: this run has no Rust work. |
 | `disk` | under 10 GiB free | Tolerable for a capture (frames are megabytes), not for a build in the same tree. Under 2 GiB is a FAIL. |
-| `lock` | build lock live, stale, or unknown | A live lock means a build owns the tree: wait, never clear it by hand. A stale one is clearable with the lock tool. This is the host **build** lock, not the app's single-instance lock of step 2c. |
+| `lock` | build lock live, stale, or unknown | A live lock means a build owns the tree: wait, never clear it by hand. A stale one is clearable with the lock tool. This is the host **build** lock, not the app's single-instance lock of steps 10 and 24. |
+| `gate:*` (WARN form) | a gate is called by a script but no workflow runs that script | Tolerable: this procedure is manual by design. |
 | `vm-key` | no key at `~/.ssh/canopy_plasma6_ed25519` | **Not tolerable**: gate 1 cannot SSH, so the run stops here. |
-| `vm` | VBoxManage missing, or the VM not registered | **Not tolerable**: gate 1 fails. |
+| `vm` | VBoxManage missing, or the VM not registered | **Not tolerable**: gate 1 fails. The row says `registered (not started)` whenever the VM is registered — it does not query runtime state. Read state with `VBoxManage showvminfo <name> \| grep VMState`; the preflight's `vm` row is state-aware. |
 | `elevated` | shell is not elevated | Tolerable: `powercfg`, `schtasks` and WSL setup need elevation; starting a registered VM and capturing from it do not. |
 
-3. A FAIL row stops the run before the VM is touched. A WARN marked not
-   tolerable above also stops it, even though the doctor exits `0`.
+3. Stop the run for any FAIL row **outside** the seven named above, and for a
+   WARN marked not tolerable, even though the doctor may exit `0` on WARN.
 4. `CANOPY_SSH_KEY`, `CANOPY_VM_NAME`, `CANOPY_VBOXMANAGE`,
    `CANOPY_BUILD_LOCK` and `CANOPY_UCRT64_BIN` override what the doctor looks
    at. Set them deliberately, or not at all — a run that redirects the doctor is
@@ -78,7 +130,7 @@ needs from it.
 
 ## 2. Step one — the VM preflight
 
-5. `python tools/qa/vm_preflight.py --vm-name Canopy-Test-Plasma6 --ssh-port 2223 --key "$HOME/.ssh/canopy_plasma6_ed25519"`
+5. `python tools/qa/vm_preflight.py --vm-name Canopy-Test-Plasma6 --ssh-port 2223 --key "C:/Users/<user>/.ssh/canopy_plasma6_ed25519"`
 
    Flags: `--json`, `--vm-name`, `--vboxmanage`, `--ssh-host`, `--ssh-port`,
    `--ssh-user`, `--key`, `--ssh-timeout`, `--command-timeout`,
@@ -86,6 +138,11 @@ needs from it.
    `--no-enforce-key-permissions`. The last one only matters on a host whose
    SSH client checks POSIX modes; on Windows the tool already skips the `0600`
    rule.
+
+   The key is the one path here that a Python tool receives, so it is written
+   `C:/...` (see "Paths on a Windows host"). The literal `"$HOME/.ssh/..."`
+   form fails before any SSH round trip: `FAIL key`, `VERDICT BLOCKED`, exit
+   `1`.
 
 The preflight proves, without driving anything: the host VirtualBox install, the
 registered VM and its state, the NAT forward that carries port 2223, the SSH key
@@ -107,7 +164,7 @@ exits `1` only when a row is FAIL. The verdict is `READY`, `WARNINGS` or
    | `vboxmanage` | `VirtualBox <version>` |
    | `vm` | `registered, state=running` (when already running) |
    | `nat` | `tcp 127.0.0.1:2223 -> guest 127.0.0.1:22 (<rule name>)` |
-   | `key` | `<key> mode 0600 (<n> bytes)` — on this host also `; Windows mode not enforced` |
+   | `key` | `<key> mode 0600 (<n> bytes)`; on this host `mode 0666 (...; Windows mode not enforced)` |
    | `disk_host` | at least 10.0 GiB free on the host disk path |
 
    A powered-off VM cannot produce a `vm` PASS, so on this pass the row is a
@@ -124,6 +181,17 @@ exits `1` only when a row is FAIL. The verdict is `READY`, `WARNINGS` or
    must produce evidence. Pass A's host rows must still hold; now the guest
    rows are read.
 
+   Observed on this host with the guest up (paths and numbers vary):
+
+   ```text
+   PASS    session       session 1 on seat0 (tty2)
+   PASS    screen        unlocked, active
+   PASS    session_type  XDG_SESSION_TYPE=x11 desktop=KDE (logind type=x11)
+   PASS    lock          no canopy lock file
+   PASS    disk_guest    17.3 GiB free on /home/canopy (min 3.0 GiB)
+   VERDICT READY         pass=11 warn=0 fail=0 skipped=0
+   ```
+
 The rows that **must be PASS before continuing**:
 
 | Row | PASS means | WARN tolerable? |
@@ -131,12 +199,12 @@ The rows that **must be PASS before continuing**:
 | `vboxmanage` | `VirtualBox <version>` | no |
 | `vm` | `registered, state=running` | no — on this pass a powered-off VM skips every guest row |
 | `nat` | `tcp <ip>:2223 -> guest <ip>:<port> (<rule name>)` | no |
-| `key` | `<key> mode 0600 (<n> bytes)` | no |
+| `key` | `<path> mode 0600 (<n> bytes)`; on Windows `mode 0666 (…; Windows mode not enforced)` | no |
 | `ssh` | `canopy@127.0.0.1:2223 answered 'true'` | no |
 | `session` | `session <id> on <seat> (<tty>)` — a graphical logind session for `canopy` | no |
 | `screen` | `unlocked, active` (`LockedHint=no`, `Active=yes`) | no — a locked screen captures the lock screen for all eight states |
-| `session_type` | `XDG_SESSION_TYPE=x11` (optionally ` desktop=<name>`) | no — both WARN forms are the black-frame case, see step 25 |
-| `lock` | `no canopy lock file` | **yes, for one form only** — step 10 |
+| `session_type` | `XDG_SESSION_TYPE=x11` (the host also appends ` desktop=<name> (logind type=x11)`) | no — both WARN forms are the black-frame case, see step 25 |
+| `lock` | `no canopy lock file`, or the one stale form named in step 10 | **yes, for one form only** — step 10 |
 | `disk_guest` | `>= 3.0 GiB free on /home/canopy` | no |
 | `disk_host` | `>= 10.0 GiB free on <path>` | no |
 
@@ -145,14 +213,38 @@ The rows that **must be PASS before continuing**:
    them is not evidence of anything: the frames will be of the lock screen, of a
    Wayland session that renders black, or truncated by a full disk.
 
-10. **The one WARN-tolerable row is `lock` in the form `stale lock <path> (no
-    canopy process); remove before launch`.** It is tolerable only because step
-    2c removes that file behind two independent process probes and refuses if
-    either one matches. The other `lock` outcomes are not tolerable: a live
-    process holding the lock (`FAIL`) means an app is already up and the capture
-    would photograph it instead of yours; `canopy process running without a lock
-    file` is the same situation with the file missing; a probe timeout is not a
-    pass — re-run the preflight.
+### The one lock path
+
+The single-instance lock this procedure watches and clears is:
+
+```text
+/run/user/1000/canopy-classic-spike.lock
+```
+
+`1000` is `id -u` for `canopy` on this guest. This is the app's own default:
+`SingleInstanceGuard.cpp` asks `QStandardPaths::RuntimeLocation` (i.e.
+`$XDG_RUNTIME_DIR`) and files `canopy-classic-spike.lock` there, unless
+`CANOPY_SINGLE_INSTANCE_LOCK` is non-empty. It is also exactly what
+`vm_preflight.py`'s `lock` row searches for (`find /run/user/$(id -u) -maxdepth
+1 -name 'canopy-classic-spike.lock*'`), and what step 23 passes as
+`--lock-path`. `guest_launch.sh` exports `CANOPY_SINGLE_INSTANCE_LOCK` with that
+path before it starts the binary, so the file step 24 clears and the file the
+app guards are the same file even when the flag is mistyped.
+
+`guest_launch.sh`'s own default is
+`/home/canopy/.cache/canopy/canopy-classic.lock`. It is **not** this path.
+Pass `--lock-path /run/user/1000/canopy-classic-spike.lock` every time (step 23),
+or the preflight watches one file while the launch clears another.
+
+10. **The one WARN-tolerable row is `lock` in the form `stale lock
+    /run/user/1000/canopy-classic-spike.lock (no canopy process); remove before
+    launch`.** It is tolerable only because step 24 removes that file behind two
+    independent process probes and refuses if either one matches. The other
+    `lock` outcomes are not tolerable: a live process holding the lock (`FAIL`,
+    `live canopy process holds <path>: <pid>`) means an app is already up and
+    the capture would photograph it instead of yours; `canopy process running
+    without a lock file` is the same situation with the file missing; a probe
+    timeout is not a pass — re-run the preflight.
 
 11. Do not read `WARNINGS` as ready. The verdict only separates `BLOCKED` from
     not-`BLOCKED`; steps 8–10 decide whether the run may continue.
@@ -164,7 +256,11 @@ The rows that **must be PASS before continuing**:
 12. `git -C /home/canopy/canopy-build-src fetch origin integration/canopy-plasma6-20261127`
 13. `git -C /home/canopy/canopy-build-src checkout <full-sha>`
 14. Record the commit: `git -C /home/canopy/canopy-build-src rev-parse HEAD`
-15. Build on the one vCPU: `cd /home/canopy/canopy-build-src && cmake --build build -j 2`
+15. Build on the guest's one vCPU: `cd /home/canopy/canopy-build-src && cmake --build build -j1`
+
+    The guest has one vCPU. `-j 2` builds two jobs on one core; it is not
+    wrong, but it is not "on the one vCPU" either, and it makes the build time
+    in the manifest incomparable. `-j1` is the form this procedure uses.
 16. Record the binary: `sha256sum build/canopy-classic-spike`
 
 The manifest and the bundle both name this SHA and this digest; a run that
@@ -179,15 +275,30 @@ cannot state either has nothing to compare against.
 21. Confirm the graphical session is active and unlocked:
     `loginctl show-session <id> -p Type -p Active -p LockedHint` must report
     `x11`, `yes`, `no`.
-22. Hold an idle inhibitor for the run:
-    `sudo -n systemd-inhibit --what=idle:sleep --why="canopy acceptance capture" --mode=block sleep 1800`
+22. Hold an idle inhibitor for the run, **in the background**:
+
+    ```bash
+    sudo -n systemd-inhibit --what=idle:sleep --why="canopy acceptance capture" \
+        --mode=block sleep 1800 &
+    INHIBIT_PID=$!
+    ```
+
+    `--mode=block` does not return until the sleep ends. Without the trailing
+    `&` the command blocks the operator's own shell for 1800 s, and the run is
+    driven from that shell. Record `$INHIBIT_PID` and release it after gate 4
+    with `kill "$INHIBIT_PID"`. If the pid is lost, `sudo -n systemd-inhibit
+    --list` names the inhibitor and its pid; kill that pid. Do not use `pkill -f`
+    over SSH for it — step 47 is why.
 
 ### 3c. Launch through the one script
 
-23. `bash tools/qa/guest_launch.sh --ssh-key "$HOME/.ssh/canopy_plasma6_ed25519" --binary /home/canopy/canopy-build-src/build/canopy-classic-spike --lock-path /home/canopy/.cache/canopy/canopy-classic.lock --log-path /home/canopy/canopy-launch.log --screenshot-path /home/canopy/launch-frame.png`
+23. `bash tools/qa/guest_launch.sh --ssh-key "C:/Users/<user>/.ssh/canopy_plasma6_ed25519" --binary /home/canopy/canopy-build-src/build/canopy-classic-spike --lock-path /run/user/1000/canopy-classic-spike.lock --log-path /home/canopy/canopy-launch.log --screenshot-path /home/canopy/canopy-launch-frame.png`
+
+    `--ssh-key` is read by the host shell and handed to `ssh`, so either path
+    form works here; the `C:/...` form is used for consistency with step 5.
 
     Flags and defaults: `--ssh-host` (`127.0.0.1`), `--ssh-port` (`2223`),
-    `--ssh-key` (`/home/canopy/.ssh/id_ed25519`), `--ssh-user` (`canopy`),
+    `--ssh-key` (`$HOME/.ssh/canopy_plasma6_ed25519`), `--ssh-user` (`canopy`),
     `--connect-timeout` (`5`), `--guest-home` (`/home/canopy`), `--display`
     (`:0`), `--binary` (`/home/canopy/canopy-native/build/canopy-classic-spike`),
     `--process-pattern` (`canopy-classic-spike`), `--lock-path`
@@ -196,11 +307,20 @@ cannot state either has nothing to compare against.
     (`CANOPY_CLASSIC_WINDOW_READY`), `--ready-timeout` (`45`),
     `--screenshot-path` (`/home/canopy/canopy-launch-frame.png`), `--help`.
 
-    Every guest path the script writes or removes must sit under `--guest-home`;
-    it validates the binary, lock, log and frame before the first step, so a
+    The `--lock-path` default is not this run's path; step 23 passes
+    `/run/user/1000/canopy-classic-spike.lock` and the app is told the same path.
+
+    `--help` prints this list from the `# Settings` block of the script itself
+    and exits `0`. (The previous revision noted a stray `set -euo pipefail` line
+    in that output; `usage()` no longer slices by line number, so it does not
+    print one.)
+
+    Every guest path the script writes or removes must sit under `--guest-home`,
+    except the lock, which may also sit at
+    `/run/user/<uid>/canopy-classic-spike.lock` — the app's own location. It
+    validates the binary, lock, log and frame before the first step, so a
     mistyped path fails at configuration time instead of deleting something
-    outside the home directory. The key default is a Linux host path, so on this
-    Windows host `--ssh-key` is always passed.
+    outside the home directory.
 
     The sequence is fixed and there is no alternate path: guest reachable,
     stale lock, detached start, ready gate, one frame.
@@ -211,12 +331,17 @@ cannot state either has nothing to compare against.
     the file **only when two probes both say no process matches**: no
     `/proc/<pid>` directory, and no `pgrep -f -- <process-pattern>` match. A
     lock whose pid is live stops the run with `single-instance lock is held by
-    live pid <pid>; refusing to clear it`; a lock with no readable pid stops it
-    with `single-instance lock is malformed (no pid)`. When it does clear, it
-    removes `<lock>` and `<lock>.guard` and prints
+    live pid <pid>; refusing to clear it` and exit `4`; a lock with no readable
+    pid stops it with `single-instance lock is malformed (no pid)` and exit `4`.
+    When it does clear, it removes `<lock>` and `<lock>.guard` and prints
     `LOCK=cleared stale_pid=<pid> path=<lock>`. There is no `rm` in this runbook
     for that file, and no `pkill -f` either — both are how a run kills its own
     session.
+
+    The path in that line is `/run/user/1000/canopy-classic-spike.lock` when
+    step 23 is followed, which is the file step 10 tolerated or refused. The
+    same path is exported to the app as `CANOPY_SINGLE_INSTANCE_LOCK` by step
+    `3/5`, so the app cannot take a different lock from the one just cleared.
 
 #### The X11 requirement, and why Wayland renders black
 
@@ -248,19 +373,22 @@ cannot state either has nothing to compare against.
     `CAPTURE_REFUSED reason=ready_marker_absent` or
     `CAPTURE_REFUSED reason=window_not_mapped`, both exiting `6`. On success it
     prints `FRAME path=<path> sha256=<digest>` and
-    `LAUNCH_OK pid=<pid> frame=<path>`. Exit codes: `0` frame captured, `2`
-    configuration error (including a lock held by a live process — the header
-    names a separate `4` for that case, but that path exits through the same
-    `die`), `3` guest unreachable, `5` ready timeout, `6` capture refused. The
-    script does not preflight ImageMagick's `import`; a guest without it fails
-    at `5/5` with `frame capture failed`.
+    `LAUNCH_OK pid=<pid> frame=<path>`.
+
+    Exit codes, as the script's own header states them: `0` frame captured,
+    `2` configuration error (`die`, including `frame capture failed` when the
+    guest has no ImageMagick `import`), `3` guest unreachable, `4` the lock is
+    held by a live process or by a process matching `--process-pattern`, `5`
+    ready timeout, `6` capture refused. The live-lock path prints its error and
+    exits `4`; it does not go through `die` and does not exit `2`. The previous
+    revision's parenthetical said otherwise.
 
 28. This smoke frame is a gate, not the evidence: it proves the app maps in the
     named session under the marker rule. The eight states are step three.
 
 ## 4. Step three — capture
 
-29. `bash tools/qa/capture_classic_acceptance.sh --ssh-host 127.0.0.1 --ssh-port 2223 --ssh-key "$HOME/.ssh/canopy_plasma6_ed25519" --vboxmanage "C:/Program Files/Oracle/VirtualBox/VBoxManage.exe" --vm-name Canopy-Test-Plasma6 --out-dir <out> --workdir /home/canopy/canopy-build-src --enable-system-apps --settle 3`
+29. `bash tools/qa/capture_classic_acceptance.sh --ssh-host 127.0.0.1 --ssh-port 2223 --ssh-key "C:/Users/<user>/.ssh/canopy_plasma6_ed25519" --vboxmanage "C:/Program Files/Oracle/VirtualBox/VBoxManage.exe" --vm-name Canopy-Test-Plasma6 --out-dir C:/<out> --workdir /home/canopy/canopy-build-src --enable-system-apps --settle 3`
 
     Flags: `--ssh-host`, `--ssh-port`, `--ssh-key`, `--ssh-user`,
     `--vboxmanage`, `--vm-name`, `--out-dir`, `--workdir`, `--binary`, `--vt`,
@@ -272,9 +400,10 @@ cannot state either has nothing to compare against.
     makes the Files footer and the dock intents real; a run without it is
     evidence of the opt-out path only.
 
-30. The output directory must not already hold a run: the script dies if
-    `<out>/manifest.json` exists. A second run needs a second directory, not a
-    second attempt in the first.
+30. The output directory must not already hold a run: the script dies with
+    `output directory already holds a run (manifest.json)` and exit `2` before
+    it opens SSH. A second run needs a second directory, not a second attempt in
+    the first.
 
 31. The capture drives the guest over SSH and photographs the VirtualBox
     display, so the frame is what the console shows. Eight states, one line
@@ -314,20 +443,49 @@ cannot state either has nothing to compare against.
     frame was captured, whatever the screenshots directory contains.
 
 34. Verify without a guest:
-    `bash tools/qa/capture_classic_acceptance.sh --verify --manifest <out>/manifest.json`.
+    `bash tools/qa/capture_classic_acceptance.sh --verify --manifest C:/<out>/manifest.json`.
     It re-hashes every screenshot the manifest names and fails by name on
     `manifest_missing`, `manifest_empty`, `state_count_mismatch`,
     `manifest_state_incomplete`, `screenshot_path_unsafe`, `screenshot_missing`,
     `screenshot_size_mismatch`, `screenshot_sha256_mismatch`,
-    `screenshot_dimension_mismatch` and `screenshot_not_png`. It never reaches
+    `screenshot_dimension_mismatch`, `screenshot_not_png` and `no_states`.
+
+    It also gates the harness itself: the manifest's `capture_script_sha256` is
+    compared with the SHA-256 of the script that is running. A manifest naming
+    another revision fails `reason=harness_digest_mismatch`, one from before the
+    field existed fails `reason=harness_digest_missing`, and one with no
+    `harness_version` fails `reason=harness_version_missing`. A run that
+    recorded `deadbeef` does not verify `OK`.
+
+    Success ends `verify: OK manifest=<path> states=8` and exits `0`; any
+    failure ends `verify: FAILED … failures=<n>` and exits `2`. It never reaches
     the guest, SSH or the VM.
 
 35. Check the harness itself before trusting it:
-    `bash tools/qa/capture_classic_acceptance.sh --self-check`. It proves the
-    dispatch table covers every `cmd_*` verb, that an unknown verb exits `2`,
-    that an empty success is rejected, and that a menu state with no measured
-    button fails by name (`reason=button_unmeasured`) rather than clicking a
-    guess. Host-only: no SSH, no VM.
+    `bash tools/qa/capture_classic_acceptance.sh --self-check`. It runs nine
+    checks against a generated helper and prints each by name:
+
+    ```text
+    self-check: PASS dispatch_covers_every_verb (22 verbs)
+    self-check: PASS unknown_verb_fails rc=2 message_names_verb
+    self-check: PASS empty_output_fails rc=1
+    self-check: PASS dispatch_runs_verb rc=0
+    self-check: PASS derive_centre_file=287,116 source=atspi
+    self-check: PASS derive_centre_edit=339,116
+    self-check: PASS missing_button_fails reason=button_unmeasured
+    self-check: PASS offbar_button_fails reason=button_outside_menu_bar
+    self-check: PASS state_fails_by_name rc=2 reason=button_unmeasured
+    acceptance: self-check: OK 9 checks (no guest, no VM)
+    ```
+
+    The first line is a count of the verbs `declare -F` reports, compared
+    against itself; it cannot fail for a verb whose name contains a digit, so
+    read it as a count, not as a coverage proof. The other eight do fail when
+    their subject is broken — `empty_output_fails`, for example, reports
+    `FAILED checks=1` and exit `2` when the empty-output guard is removed. A
+    failing self-check ends `self-check: FAILED checks=<n>` and exits `2`.
+
+    Host-only: no SSH, no VM.
 
 ### The click-and-read rule
 
@@ -360,34 +518,37 @@ cannot state either has nothing to compare against.
      2026-12-04 the window body read (254,202,139) where `Main.qml:13`
      declares `color: "#eef2f8"` (238,242,248). That was written up twice —
      first as "the window is transparent", then as "the declared background
-     does not paint" — and both were wrong: `Main.qml:32` places
-     `Wallpaper { anchors.fill: parent }` over the declared colour, and
+     does not paint" — and both were wrong: `Main.qml:43` places
+     `Wallpaper { anchors.fill: parent; … }` over the declared colour, and
      `Wallpaper.qml` draws a screen-sized image at the window's global
      position (`:29-30`, `:52-53`), so the client area is a viewport into the
-     same picture as the desktop behind it. Sample with the interpreter that
-     was already used for the frames:
+     same picture as the desktop behind it. Sample the two frames the
+     evidence pack kept:
 
-         python - <<'PY'
-         from PIL import Image
-         for f in ["guest-03.png", "guest-08-trunk-desktop.png"]:
-             im = Image.open(f).convert("RGB")
-             print(f, im.size, "px400,400=", im.getpixel((400, 400)),
-                   "px960,560=", im.getpixel((960, 560)))
-         PY
+     ```bash
+     python - <<'PY'
+     from PIL import Image
+     for f in ["docs/evidence/accept-20261204/guest-03.png",
+               "docs/evidence/accept-20261204/guest-08-trunk-desktop.png"]:
+         im = Image.open(f).convert("RGB")
+         print(f, im.size, "px400,400=", im.getpixel((400, 400)),
+               "px960,560=", im.getpixel((960, 560)))
+     PY
+     ```
 
-     That printed `(254, 202, 139)` at 400,400 for both frames. Three cases
+     At this head that prints `(1920, 1080)` and `px400,400=(254, 202, 139)`
+     for both frames, and `px960,560=(249, 251, 255)` — the 960,560 sample
+     lands on the Files window, not on the body, and proves nothing either way.
+     The master wallpaper
+     (`prototype/classic/assets/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png`)
+     reads (254,202,139) at 400,400 and (40,100,94) at 1500,700. Three cases
      look identical in a screenshot; only these observations separate them:
 
      | Case | What the frame shows | The observation that settles it |
      |---|---|---|
-     | opaque viewport into the wallpaper | body continuous with the desktop, no edge | the body pixel equals the shipped master `assets/approved/wallpaper/Canopy_Classic_Master_Wallpaper_1920x1080.png` at the same 1:1 point: (254,202,139) at 400,400 and (40,100,94) at 1500,700 both match; the window's own framebuffer grab contains the wallpaper, and moving the window translates the artwork with it rather than restarting it at the window origin |
+     | opaque viewport into the wallpaper | body continuous with the desktop, no edge | the body pixel equals the shipped master at the same 1:1 point: (254,202,139) at 400,400 and (40,100,94) at 1500,700 both match; the window's own framebuffer grab contains the wallpaper, and moving the window translates the artwork with it rather than restarting it at the window origin |
      | transparent window | the same continuity | the body pixel equals the desktop *outside* the window at the same screen point and does not equal the master, the window's own grab has no wallpaper where the screen has it, and the window carries a `_NET_WM_WINDOW_OPACITY` property |
      | failed image load | a flat body, no texture | the body is uniform (238,242,248) `#eef2f8` (the `ApplicationWindow` colour that the wallpaper item normally covers) or (146,199,217) `#92c7d9` (`Wallpaper.qml:87`'s base colour), and the log carries `QML QQuickImage*: Cannot open` naming the wallpaper resource. The trunk run's 58 `Cannot open` lines name icon SVGs, not the wallpaper, so grep for the path rather than the message |
-
-     A sample that lands on another child proves nothing either way: 960,300
-     in the same frames reads (229,223,193) because the Files window covers
-     it, not because the shell failed to paint. Pick a point inside the body
-     that no other window covers, and read the source before the pixel.
 
 35c. **An empty-looking log is three different facts.** Before concluding a
      feature did nothing, establish which process and which window the click
@@ -446,6 +607,12 @@ cannot state either has nothing to compare against.
      ```bash
      bash guest_click_round.sh --approved-dock --out-dir <dir>
      ```
+
+     `--dry-run` is the only host-checkable mode: it resolves the environment
+     and the tile table without clicking. On a host without the guest session's
+     probes it stops with `HARNESS_ENV_INVALID: probe_missing=xdg-settings`,
+     exit `3`; a `--dry-run` that reaches `--approved-dock` on the guest is a
+     configuration check, not a round.
 
      The script is `tools/qa/guest_click_round.sh` in this tree; because it is
      guest-side, the copy you run is the guest's, so its own digest belongs in
@@ -557,35 +724,39 @@ cannot state either has nothing to compare against.
 35g. A launch writes one line, outcome then observation:
 
      ```text
-     CANOPY_DOCK_ACTIVATED "Music" launched launch_window=not_found
+     CANOPY_DOCK_ACTIVATED "Music" launched launch_window=pending poll_ms=2000
      ```
 
-     `launched` is the outcome. The suffix reports what `finishDockLaunch`
-     could attribute inside its own bound — `awaitWindowForTile(name, before,
-     2000)`, two seconds. Measured on this guest: a warm open takes 250-350 ms,
-     Music cold-starts in 4.85-5.22 s and Mail in 23.6 s. Mail therefore printed
-     `launch_window=not_found` on every cold start, and Mail had opened every
-     one of those times. **The suffix is true about the poll and silent about
-     the window. It is not a failed launch and it is not an attribution
-     failure.**
+     `launched` is the outcome. The suffix reports what `finishDockLaunch` could
+     attribute inside its own bound — `awaitWindowForTile(name, before,
+     2000)`, two seconds. The strings the binary emits at this head are
+     `launch_window=found window=<id> raise=<accepted|failed>`,
+     `launch_window=pending poll_ms=2000` for an app the compiled token tables
+     can attribute but that did not appear inside the bound,
+     `launch_window=unattributable` for an app no token table can ever name, and
+     `launch_window=unsupported` when the window source itself is null (non-xcb,
+     explicit host snapshot, self-test). `launch_window=not_found` no longer
+     exists; #1193 removed it on 2026-12-06.
+
+     Measured on this guest: a warm open takes 250-350 ms, Music cold-starts in
+     4.85-5.22 s and Mail in 23.6 s. Mail therefore reports `pending` on every
+     cold start, and Mail has opened every one of those times. **The suffix is
+     true about the poll and silent about the window. `pending` is not a failed
+     launch and not an attribution failure.**
 
      The round keeps the two claims apart on purpose:
 
      ```text
-     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=not_found
+     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=pending
      ```
 
      `status=PASS` and `window=<id>` are the round's own proof that a new
      managed window appeared inside a bound that covers a cold snap start;
-     `product_claim=not_found` keeps the product's word beside it so that
-     neither line is read as the other.
+     `product_claim=pending` keeps the product's word beside it so that neither
+     line is read as the other.
 
-     In review at this head, #1193 renames the suffix without changing what it
-     says: `launch_window=pending poll_ms=2000` for an app that can be
-     attributed but is slow, `launch_window=unattributable` for an app the
-     compiled token tables can never name. Both are still observations. The
-     bound is not extended: covering Mail means holding the GUI thread for 24 s,
-     the stall class the same round disproved at 250-350 ms.
+     The bound is not extended: covering Mail means holding the GUI thread for
+     24 s, the stall class the same round disproved at 250-350 ms.
 
 #### What an attribution failure does look like
 
@@ -614,7 +785,7 @@ cannot state either has nothing to compare against.
      launch table, and `tests/test_c100_window_token_table_parity.py` holds
      `main.cpp` to them, so an id that gains a desktop entry without a matching
      window token fails before a guest can. A slow launch and a missing token
-     still need different words — `not_found` answers the poll, and #1193's
+     still need different words — `pending` answers the poll, and
      `unattributable` answers the tables — because a reader who cannot tell them
      apart files the second as a slow start and waits for a resolution that will
      never come.
@@ -668,26 +839,38 @@ cannot state either has nothing to compare against.
 
 36. **A frame without a marker is not evidence.** The capture script does not
     look for the ready marker — nothing in it can tell a ready window from a
-    leftover one — so the marker gate lives in step 2c and again in step four's
-    startup-log part, and each state's own marker is required by step 35a. A
-    capture is admissible only when all of these hold for the same run:
+    leftover one — so the marker gate lives in step 23's ready wait and again in
+    the bundle's startup-log part, and each state's own marker is required by
+    step 35a. A capture is admissible only when all of these hold for the same
+    run:
 
-    - step 2c printed `READY marker=CANOPY_CLASSIC_WINDOW_READY window=mapped pid=<pid>` and `LAUNCH_OK` for the binary whose `sha256sum` is in the manifest;
+    - step 23 printed `READY marker=CANOPY_CLASSIC_WINDOW_READY window=mapped pid=<pid>` and `LAUNCH_OK` for the binary whose `sha256sum` is in the manifest;
     - the run log handed to the bundle carries exactly one `CANOPY_CLASSIC_WINDOW_READY` line (zero is `window_ready_marker_missing`, two is `window_ready_marker_duplicated`, and either one is `failed`);
     - the state's own trigger marker followed the trigger and preceded the frame — `CLASSIC_OVERLAY_EVENT open overlay=<name> ...`, with no `close overlay=<name> target=peer` in between. `CANOPY_CLASSIC_WINDOW_READY` is emitted once at startup and cannot satisfy this;
     - `<out>/manifest.json` says `complete: true` with `state_count: 8`;
-    - `--verify` printed `verify: OK manifest=<path> states=8`.
+    - `--verify` printed `verify: OK manifest=<path> states=8` **and** compared `capture_script_sha256` to the script being run (step 34).
 
     A frame that satisfies the digests but not the marker is a picture of
     something, and the run says so instead of filing it.
 
 ## 5. Step four — the bundle
 
-37. `python tools/qa/acceptance_bundle.py --manifest-dir <out> --startup-log /home/canopy/canopy-launch.log --before <before.png> --after <after.png> --build-sha <full-sha> --json <out>/bundle.json`
+37. Copy the launch log out of the guest first; the bundle reads host paths:
+    `scp -P 2223 -i C:/Users/<user>/.ssh/canopy_plasma6_ed25519 canopy@127.0.0.1:/home/canopy/canopy-launch.log C:/<out>/startup.log`
+
+    Then:
+    `python tools/qa/acceptance_bundle.py --manifest-dir C:/<out> --startup-log C:/<out>/startup.log --before C:/<out>/before.png --after C:/<out>/after.png --build-sha <full-sha> --json C:/<out>/bundle.json`
 
     Flags: `--manifest-dir`, `--startup-log`, `--before`, `--after`,
     `--visual-verdict`, `--build-sha`, `--json`. Every input is optional and
     named; nothing is inferred from what happens to be on disk.
+
+    Every path here is read or written by native Python, so every one is
+    `C:/...`. A `--json /c/Users/...` path fails with `ERROR: cannot write
+    record: … '\c\Users\…'` and exit `2`. A guest path such as
+    `/home/canopy/canopy-launch.log` does not exist on the host: the bundle
+    records `startup_log: MISSING (file_not_found)` and the run is `incomplete`
+    — copy the file as above.
 
 38. The bundle assembles four parts — `capture_manifest`, `startup_log`,
     `visual_pair`, `build_sha` — and for each one records what the producing
@@ -696,6 +879,9 @@ cannot state either has nothing to compare against.
     differing digests without a visual verdict are `unverified`. A producing
     tool that says `warnings`, `REGRESSED` or `REFUSED` is recorded as `failed`
     with its own verdict preserved, because none of those is a clean result.
+    `tools/qa/visual_gate.py` is at this head and is run on the pair when no
+    `--visual-verdict` is supplied; the part then carries no `fallback` and its
+    `said.format` is `canopy.visual-gate.verdict/1`.
 
 39. **A missing part makes the run incomplete, not passing.** An absent
     artefact gets `status: missing`, its name goes into the top-level `missing`
@@ -708,12 +894,14 @@ cannot state either has nothing to compare against.
     turned four attempted parts into a claim of four verified behaviours.
 
 40. `--startup-log` accepts the captured log or a pre-produced
-    `canopy.startup-report` JSON; the log is parsed in-process with the marker
-    and finding rules, so the marker requirement above does not depend on
-    `tools/qa/startup_report.py` (PR #892), which is not at this head. Likewise
-    `--visual-verdict` accepts a `canopy.visual-gate.verdict/1` document without
-    importing `tools/qa/visual_gate.py`. Each part's `fallback` field says when
-    it was not produced by its own tool.
+    `canopy.startup-report` JSON. Both `tools/qa/startup_report.py` and
+    `tools/qa/visual_gate.py` are at this head. The log is parsed in-process
+    with the marker and finding rules (fallback method `parse_captured_log`);
+    the report JSON is read as-is (fallback method
+    `read_recorded_startup_report_json`); neither path imports the tool. Each
+    part's `fallback` field says *how* it was judged, not that the tool is
+    absent. The bundle does not compare `capture_script_sha256`: that gate is
+    `--verify` (step 34), and step 36 requires its `OK`.
 
 ## 6. What a green run does not prove
 
@@ -741,9 +929,10 @@ cannot state either has nothing to compare against.
     on which overlay holds focus.
 45. Repeat after any change to `tools/qa/capture_classic_acceptance.sh`,
     `tools/qa/guest_launch.sh` or either contract test: the manifest names the
-    capture script digest, so an old capture no longer describes the current
-    harness, and a launch that skipped the marker rule is not the current
-    launch.
+    capture script digest, `--verify` compares it (step 34), and a launch that
+    skipped the marker rule is not the current launch. This is enforced now,
+    not advisory: an old capture fails `--verify` with
+    `harness_digest_mismatch`.
 46. Repeat after any change to the pinned package or the binary pin: the
     manifest `binary_sha256` and `git_sha` must match the package under test.
 46a. Repeat the dock click round after any change to the dock action table or
@@ -817,10 +1006,10 @@ cannot state either has nothing to compare against.
     different line counts or hashes, and a line number quoted from one read
     points at different text. Another worktree, checkout or generator wrote the
     path; a live working-tree file is not a stable object. Fix (host): read and
-    hash one blob — `git show <full-sha>:<path> | sha256sum` — quote line
-    numbers from `git show <full-sha>:<path> | nl -ba`, and record the digest
-    beside them. A different digest from `sha256sum <path>` means the working
-    file is not the blob you quoted.
+    hash one blob — `git show <full-sha>:<path>` piped into `sha256sum` — quote
+    line numbers from `git show <full-sha>:<path> | nl -ba`, and record the
+    digest beside them. A different digest from `sha256sum <path>` means the
+    working file is not the blob you quoted.
 56. **The row stays after `dismiss` returns `false`.** Symptom: the panel shows
     one notification, `dismiss(identity)` returns `false`, and the row remains;
     or a report counts two where the frame shows one. `record.id` (1–64
@@ -844,6 +1033,85 @@ cannot state either has nothing to compare against.
     pids, not zero; one notification yields one row), run it on the fixed tree
     (expected `OK`) and on the commit before the fix (expected `FAILED`), and
     name the guarded bug in the test docstring.
+
+## 9. How each step was checked at `0b1b0fc5`
+
+`RUN` — the command was executed on the host that wrote this revision.
+`READ` — the command and its claimed output were checked against the tool
+source at this head. `GUEST` — the step needs the guest and was not executed;
+its command and output were checked against the source.
+`NEITHER` — not executed and not checked (no step here).
+
+| Step | Status | What was checked |
+|---|---|---|
+| 1 | RUN | 21 checks, 7 FAIL, exit 1; literal `VERDICT: FAIL` line |
+| 2 | RUN | `--json` valid, 21 checks, exit 1 |
+| 3 | READ | the FAIL set and the policy against the doctor's own rows |
+| 4 | READ | five overrides present in `tools/doctor.py` |
+| 5 | RUN | native key path: `VERDICT READY pass=11`; the `$HOME` form fails `FAIL key` |
+| 6 | READ | Pass A row forms; the doctor's `vm` row is not state-aware |
+| 7 | GUEST | `startvm` not run (a VM state change) |
+| 8 | RUN | observed `session`, `screen`, `session_type`, `lock`, `disk_guest`, `key` lines |
+| 9 | READ | four stand-on rows against the preflight source |
+| 10 | READ | the preflight's `lock` glob and the one tolerable WARN form |
+| 11 | READ | verdict precedence in `vm_preflight.py` |
+| 12 | GUEST | remote and branch exist on origin |
+| 13 | GUEST | checkout command unchanged |
+| 14 | GUEST | `rev-parse` unchanged |
+| 15 | GUEST | `-j1` matches the guest's one vCPU |
+| 16 | GUEST | `sha256sum` path unchanged |
+| 17 | GUEST | `chvt 1` unchanged |
+| 18 | GUEST | `fgconsole` unchanged |
+| 19 | GUEST | `loginctl unlock-sessions` unchanged |
+| 20 | GUEST | `kscreenlocker_greet` name unchanged |
+| 21 | GUEST | `loginctl show-session` properties unchanged |
+| 22 | GUEST | backgrounded form; checked it no longer blocks the driving shell |
+| 23 | RUN (--help) / GUEST | `--help` clean, defaults match the source; launch not run |
+| 24 | READ | probes, messages and `exit 4` in `clear_stale_lock` |
+| 25 | READ | the exported environment in `start_app_detached` |
+| 26 | READ | both ready conditions and the timeout line |
+| 27 | READ | exit-code block in the script header and both refusal paths |
+| 28 | READ | smoke-frame role unchanged |
+| 29 | GUEST | flag inventory enforced by `tests/test_c100_runbook_flags.py` |
+| 30 | RUN | refuses an existing `manifest.json`, exit 2, before SSH |
+| 31 | READ | eight states and triggers against `STATES` |
+| 32 | READ | every field `write_manifest` writes |
+| 33 | READ | the `complete` expression in `write_manifest` |
+| 34 | RUN | synthetic manifest OK; `deadbeef` → `harness_digest_mismatch`; missing digest → `harness_digest_missing`; exit 2 |
+| 35 | RUN | nine named checks, `OK 9 checks`, exit 0 |
+| 35a | READ | `CLASSIC_OVERLAY_EVENT` shape in the product |
+| 35b | RUN | both evidence frames and the master; `Main.qml:43` |
+| 35c | READ | `pgrep -x "canopy-classic-"` and the 15-character `comm` |
+| 35d | RUN (--dry-run) | `HARNESS_ENV_INVALID: probe_missing=xdg-settings`, exit 3; both flags in the parser |
+| 35e | READ | `guest_derive_tiles.py` absent; carried table 731…1186 in the script |
+| 35f | READ | verdict shape and refusal sentences against the round |
+| 35g | READ | `pending`, `unattributable`, `found`, `unsupported` in `main.cpp` |
+| 35h | READ | observer line and `tests/test_c100_window_token_table_parity.py` |
+| 35i | READ | `--self-test-settings-entrypoint` modes and output |
+| 36 | READ | admissibility list against steps 23, 34 and 40 |
+| 37 | RUN | clean bundle exit 0; incomplete exit 3; failed exit 1; MSYS `--json` fails |
+| 38 | RUN | four parts, `ran_visual_gate`, no fallback on the visual part |
+| 39 | RUN | exit 0/1/3 observed; `2` for a bad path |
+| 40 | RUN | gate executed, `said.format` is `canopy.visual-gate.verdict/1`; both tools present |
+| 41 | RUN | `cannot_prove` text in the bundle summary |
+| 42 | READ | same claim as 41 |
+| 43 | READ | popup-loader files present |
+| 44 | READ | overlay focus rules unchanged |
+| 45 | RUN | `--verify` now fails a stale harness digest |
+| 46 | READ | `binary_sha256` / `git_sha` fields |
+| 46a | READ | round inputs named |
+| 47 | READ | 15-character `comm`, `pkill -x` |
+| 48 | READ | `setsid -f` in `start_app_detached` |
+| 49 | READ | `wmctrl`/`xdotool` fix unchanged |
+| 50 | READ | VT fix unchanged |
+| 51 | READ | `--self-check` and the empty-output guard |
+| 52 | READ | `1200x750` default window |
+| 53 | RUN | `PIN_ON_TRUNK`, `PIN_PATH_OK` |
+| 54 | RUN | conflict grep empty (exit 1), `.github/workflows` diff empty |
+| 55 | RUN | `git show <sha>:<path>` piped into `sha256sum` equals `sha256sum <path>` |
+| 56 | READ | `identity` vs `record.id` in the panel model |
+| 57 | READ | negative-control rule |
+| 58 | READ | contract-vs-symptom rule |
 
 See [the capture howto](evidence/ACCEPTANCE_HOWTO.md) for the original three
 failure modes and the environment-variable form of the capture settings.

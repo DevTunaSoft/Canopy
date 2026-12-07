@@ -25,7 +25,8 @@
 #   --display DISPLAY       :0
 #   --binary PATH           /home/canopy/canopy-native/build/canopy-classic-spike
 #   --process-pattern NAME  canopy-classic-spike
-#   --lock-path PATH        /home/canopy/.cache/canopy/canopy-classic.lock
+#   --lock-path PATH        /home/canopy/.cache/canopy/canopy-classic.lock (or
+#                           the app's own /run/user/<uid>/canopy-classic-spike.lock)
 #   --log-path PATH         /home/canopy/canopy-launch.log
 #   --ready-marker TEXT     CANOPY_CLASSIC_WINDOW_READY
 #   --ready-timeout SEC     45
@@ -60,7 +61,7 @@ WINDOW_MAPPED=0
 APP_PID=
 
 usage() {
-    sed -n '3,38p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^# Settings/,/^# Exit codes/p' "$0" | sed '1d;$d' | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -137,6 +138,18 @@ require_under_guest_home() {
     die "refusing a path outside the guest home ($GUEST_HOME): $1"
 }
 
+# The lock may live under the guest home or, because that is where the app puts
+# it by default (SingleInstanceGuard.cpp), in the guest's own runtime directory.
+# Every lock removal goes through this rule, so the one path the script clears
+# is a path it may clear and the path the app is told to use.
+require_removable_lock() {
+    case "$1" in
+        "$GUEST_HOME"/*) return 0 ;;
+        /run/user/*/canopy-classic-spike.lock) return 0 ;;
+    esac
+    die "refusing a lock path outside the guest home or the guest runtime dir: $1"
+}
+
 validate_settings() {
     GUEST_HOME=${GUEST_HOME%/}
     case "$GUEST_HOME" in
@@ -153,9 +166,10 @@ validate_settings() {
     [ -n "$READY_MARKER" ] || die "--ready-marker must not be empty"
     [ -r "$SSH_KEY" ] || die "ssh key is not readable: $SSH_KEY"
     local path
-    for path in "$BINARY" "$LOCK_PATH" "$LOG_PATH" "$SCREENSHOT_PATH"; do
+    for path in "$BINARY" "$LOG_PATH" "$SCREENSHOT_PATH"; do
         require_under_guest_home "$path"
     done
+    require_removable_lock "$LOCK_PATH"
 }
 
 # Step 1. A guest that does not answer is a refusal, not a retry.
@@ -194,24 +208,27 @@ REMOTE
 "             "$PROG" "$PROCESS_PATTERN" >&2
         exit 4
     fi
-    require_under_guest_home "$LOCK_PATH"
+    require_removable_lock "$LOCK_PATH"
     remote rm -f -- "$LOCK_PATH" "$LOCK_PATH.guard" \
         || die "cannot remove the stale lock: $LOCK_PATH"
     printf 'LOCK=cleared stale_pid=%s path=%s\n' "$pid" "$LOCK_PATH"
 }
 
 # Steps 3-5. Remote payload arguments: $1 binary, $2 log, $3 guest home,
-# $4 display. The log is truncated first so a marker from an earlier run can
-# never satisfy this run's wait.
+# $4 display, $5 lock path. The log is truncated first so a marker from an
+# earlier run can never satisfy this run's wait. The app is told the same lock
+# path step 2 clears, so the guard the app takes and the file this script
+# removes can never be two different files.
 start_app_detached() {
-    printf 'STEP 3/5 start-detached binary=%s log=%s platform=xcb cwd=%s\n' \
-        "$BINARY" "$LOG_PATH" "$GUEST_HOME"
-    APP_PID=$(remote sh -s -- "$BINARY" "$LOG_PATH" "$GUEST_HOME" "$GUEST_DISPLAY" <<'REMOTE'
+    printf 'STEP 3/5 start-detached binary=%s log=%s lock=%s platform=xcb cwd=%s\n' \
+        "$BINARY" "$LOG_PATH" "$LOCK_PATH" "$GUEST_HOME"
+    APP_PID=$(remote sh -s -- "$BINARY" "$LOG_PATH" "$GUEST_HOME" "$GUEST_DISPLAY" "$LOCK_PATH" <<'REMOTE'
 cd "$3" || { printf 'GUEST_ERROR: cannot enter %s\n' "$3" >&2; exit 11; }
 export QT_QPA_PLATFORM=xcb
 export XDG_SESSION_TYPE=x11
 unset WAYLAND_DISPLAY
 export DISPLAY="$4"
+export CANOPY_SINGLE_INSTANCE_LOCK="$5"
 : > "$2" || exit 12
 setsid -f "$1" >"$2" 2>&1 </dev/null || exit 13
 i=0

@@ -780,10 +780,17 @@ verify_manifest() {
     if [ -n "$hv" ]; then
         printf '%s: verify: manifest harness_version=%s\n' "$PROG" "$hv"
     else
-        printf '%s: verify: manifest has no harness_version (older capture)\n' "$PROG" >&2
+        vfail "reason=harness_version_missing manifest=$manifest"
     fi
-    if [ -n "$cs" ]; then
-        printf '%s: verify: manifest capture_script_sha256=%s\n' "$PROG" "$cs"
+    # The manifest names the script that produced the capture. Recompute it
+    # here, from the script that is verifying, so a capture taken under an
+    # older harness cannot pass as an old capture describes the old rules.
+    local actual_cs
+    actual_cs=$(sha256_file "$0" 2>/dev/null) || actual_cs=""
+    if [ -z "$cs" ]; then
+        vfail "reason=harness_digest_missing manifest=$manifest"
+    elif [ "$cs" != "$actual_cs" ]; then
+        vfail "reason=harness_digest_mismatch manifest=$manifest expected_sha256=$cs actual_sha256=${actual_cs:-unreadable}"
     fi
 
     expected_count=$(sed -n 's/^  "state_count": \([0-9][0-9]*\),*$/\1/p' "$manifest" | head -1)

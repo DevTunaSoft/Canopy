@@ -85,12 +85,15 @@ MODULE_IDS = {
         "StubCaptureTests.test_verify_accepts_an_explicit_manifest_path",
         "StubCaptureTests.test_verify_passes_on_the_script_own_capture",
         "StubCaptureTests.test_verify_rejects_a_dimension_mismatch",
+        "StubCaptureTests.test_verify_rejects_a_manifest_that_names_a_different_harness",
+        "StubCaptureTests.test_verify_rejects_a_manifest_without_a_harness_version",
         "StubCaptureTests.test_verify_rejects_a_missing_metadata_field",
         "StubCaptureTests.test_verify_rejects_a_missing_screenshot",
         "StubCaptureTests.test_verify_rejects_a_state_count_mismatch",
         "StubCaptureTests.test_verify_rejects_a_wrong_hash",
         "StubCaptureTests.test_verify_rejects_a_wrong_size",
         "StubCaptureTests.test_verify_rejects_a_zero_byte_screenshot",
+        "StubCaptureTests.test_verify_rejects_an_older_manifest_without_a_harness_digest",
         "StubCaptureTests.test_verify_rejects_an_unsafe_screenshot_path",
         "StubCaptureTests.test_verify_reports_missing_manifest_without_vm",
     ),
@@ -156,7 +159,7 @@ MODULE_IDS = {
 # a module that stops being discoverable cannot pass on its class list alone.
 MODULE_COUNTS = {
     "tests.test_c100_acceptance_script_contract": 44,
-    "tests.test_c100_acceptance_script_contract_capture": 15,
+    "tests.test_c100_acceptance_script_contract_capture": 18,
     "tests.test_c100_acceptance_script_contract_guest": 22,
     "tests.test_five_dock_centering": 8,
     "tests.test_five_dock_centering_pixels": 9,
@@ -165,7 +168,7 @@ MODULE_COUNTS = {
 
 BEFORE_TEST_IDS = tuple(sorted(
     test_id for ids in MODULE_IDS.values() for test_id in ids))
-TOTAL_TESTS = 107
+TOTAL_TESTS = 110
 
 # Test methods that could call skipTest before the split. Each is guarded by
 # "bash is not available", except the hard-kill probe, which Windows cannot

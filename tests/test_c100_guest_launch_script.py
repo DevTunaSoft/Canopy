@@ -150,8 +150,15 @@ class SequenceTests(unittest.TestCase):
         body = _function("start_app_detached")
         self.assertIn(
             'remote sh -s -- "$BINARY" "$LOG_PATH" "$GUEST_HOME" '
-            '"$GUEST_DISPLAY"', body)
+            '"$GUEST_DISPLAY" "$LOCK_PATH"', body)
         self.assertLess(body.index('cd "$3"'), body.index('setsid -f'))
+
+    def test_start_tells_the_app_the_lock_path_the_script_clears(self):
+        body = _function("start_app_detached")
+        self.assertIn('export CANOPY_SINGLE_INSTANCE_LOCK="$5"', body)
+        self.assertLess(body.index('CANOPY_SINGLE_INSTANCE_LOCK'),
+                        body.index('setsid -f'),
+                        "the app must be told the lock path before it starts")
 
     def test_start_forces_x11_xcb_and_drops_wayland(self):
         body = _function("start_app_detached")
@@ -208,13 +215,14 @@ class StaleLockTests(unittest.TestCase):
         self.assertIn("refusing to clear the lock", body)
         self.assertLess(body.index("pgrep -f --"), body.index("rm -f"))
 
-    def test_removal_is_guarded_and_confined_to_the_guest_home(self):
+    def test_removal_is_guarded_and_confined_to_the_home_or_runtime_dir(self):
         body = _function("clear_stale_lock")
-        self.assertIn('require_under_guest_home "$LOCK_PATH"', body)
-        self.assertLess(body.index('require_under_guest_home "$LOCK_PATH"'),
+        self.assertIn('require_removable_lock "$LOCK_PATH"', body)
+        self.assertLess(body.index('require_removable_lock "$LOCK_PATH"'),
                         body.index("rm -f"))
-        guard = _function("require_under_guest_home")
+        guard = _function("require_removable_lock")
         self.assertIn('"$GUEST_HOME"/*', guard)
+        self.assertIn("/run/user/*/canopy-classic-spike.lock", guard)
         self.assertIn("die ", guard)
 
     def test_there_is_one_removal_and_it_is_never_recursive(self):
@@ -316,10 +324,10 @@ class FlagContractTests(unittest.TestCase):
 
     def test_every_guest_path_is_validated_under_the_home_directory(self):
         body = _function("validate_settings")
-        self.assertIn(
-            'for path in "$BINARY" "$LOCK_PATH" "$LOG_PATH" '
-            '"$SCREENSHOT_PATH"; do', body)
+        self.assertIn('for path in "$BINARY" "$LOG_PATH" "$SCREENSHOT_PATH"; do',
+                      body)
         self.assertIn('require_under_guest_home "$path"', body)
+        self.assertIn('require_removable_lock "$LOCK_PATH"', body)
 
     def test_ssh_key_readability_is_checked_before_connecting(self):
         body = _function("validate_settings")

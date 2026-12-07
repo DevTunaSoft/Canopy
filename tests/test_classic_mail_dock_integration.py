@@ -44,19 +44,27 @@ class ClassicMailDockIntegrationTests(unittest.TestCase):
     def test_mail_is_removed_from_direct_connect_loop(self):
         cpp = self.cpp
         self.assertIn('if (name == QStringLiteral("Mail"))', cpp)
-        # No second launch path: no shell, argv builder or new GIO code.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # No second launch path: no shell, argv builder or new GIO code. One
+        # child exists in the shell and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py).
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_fail_closed_user_visible_refusal(self):
         cpp = self.cpp
         self.assertIn("CANOPY_MAIL_DOCK_LAUNCH_REFUSED", cpp)
-        self.assertIn('"openLauncher"', cpp)
-        self.assertIn("setProperty(\"selectionMessage\"", cpp)
-        self.assertIn('QStringLiteral("Mail could not be launched")', cpp)
         self.assertIn("CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE", cpp)
+        self.assertIn('QStringLiteral("Mail could not be launched")', cpp)
+        # One surface: the dock card, never the launcher footer.
+        body = cpp[cpp.index("class MailDockLaunchBridge final : public QObject"):]
+        body = body[:body.index("\n};")]
+        self.assertIn("m_disclosure->show(", body)
+        self.assertNotIn('setProperty("selectionMessage"', body)
         overlay = (SOURCE / "LauncherOverlay.qml").read_text(encoding="utf-8")
         self.assertIn('objectName: "canopyLauncherStatus"', overlay)
         self.assertIn("launcher.selectionMessage", overlay)

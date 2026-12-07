@@ -172,6 +172,10 @@ MERGED_SHA256 = {
     # launch_window=unattributable arm and canAttribute() are removed: every
     # dock tile has a token, so the window detail is the observation's own
     # ending and a launch no tile performed writes no activation line
+    # Pin refreshed by tools/qa/pin_refresh.py: the refusal-text sweep merged
+    # onto integration 375aa505: main.cpp gains the Settings, Files-preview
+    # and Trash refusal sentences while #1220 removed the canAttribute and
+    # unattributable arm from the same file
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -327,7 +331,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "584339471b5d9e943ecf2b53692baa74f92210d8bae9cb3b9956e6e650f9263f",
+        "324fc6eb0c7cc16814757f627643216770adbca6a209588e7f8e094c933c7d8f",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

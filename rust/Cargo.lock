@@ -9,3 +9,7 @@ version = "0.1.0"
 [[package]]
 name = "canopy-core"
 version = "0.1.0"
+
+[[package]]
+name = "canopy-evidence"
+version = "0.1.0"

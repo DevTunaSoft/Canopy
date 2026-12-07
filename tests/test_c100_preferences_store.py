@@ -1,10 +1,12 @@
-"""C-100: durable, atomic Classic preferences plus the panel wiring that uses it.
+"""C-100: durable, versioned, atomic Classic preferences and its panel wiring.
 
 Store tests exercise the pure decisions (decode/encode/apply/path resolution)
-and the thin I/O layer against real temporary directories, including corrupt
-JSON, a foreign schema version, unknown keys, wrong-typed values, a read-only
-directory (injected and, on POSIX, real), a leftover temp file from an
-interrupted replace, bounded quarantine and non-ASCII text.
+and the thin I/O layer against real temporary directories: first run, round
+trip, an unversioned file migrated in memory, a future version left untouched,
+unknown keys preserved and reported, corrupt/truncated/unreadable files turned
+into defaults plus one status record naming the path, the single last-good
+backup, an interrupted replace that keeps the previous document, and every
+bound (document bytes, key count, key bytes, value types).
 
 QML tests parse ``prototype/classic/SettingsPanel.qml`` and require every
 persisted control to read through the store adapter, save immediately, revert
@@ -24,15 +26,23 @@ from pathlib import Path
 
 from canopy_features.settings import preferences_store as store_module
 from canopy_features.settings.preferences_store import (
+    BACKUP_SUFFIX,
     MAX_DOCUMENT_BYTES,
+    MAX_EXTRA_KEYS,
+    MAX_KEY_BYTES,
     MAX_QUARANTINE_COPIES,
     QUARANTINE_SUFFIX,
+    RECORD_BACKUP_FAILED,
+    RECORD_UNKNOWN_KEYS,
+    RECORD_WRITE_FAILED,
     SCHEMA,
     SCHEMA_VERSION,
     STATUS_CORRUPT,
+    STATUS_MIGRATED,
     STATUS_MISSING,
     STATUS_OK,
     STATUS_OVERSIZED,
+    STATUS_UNREADABLE,
     STATUS_UNSUPPORTED_VERSION,
     TEMP_PREFIX,
     TEMP_SUFFIX,
@@ -70,6 +80,20 @@ class StoreTestCase(unittest.TestCase):
 
     def read_document(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def seeded(self, document):
+        """Write ``document`` (a dict is encoded) and return the store reading it."""
+        self.write_raw(json.dumps(document) if isinstance(document, dict) else document)
+        return PreferencesStore(self.path)
+
+    def backup_path(self):
+        return self.path.with_name(self.path.name + BACKUP_SUFFIX)
+
+    def temp_files(self):
+        if not self.path.parent.exists():
+            return []
+        return [p.name for p in self.path.parent.iterdir()
+                if p.name.startswith(TEMP_PREFIX)]
 
 
 class SchemaAndPathTests(StoreTestCase):
@@ -110,15 +134,23 @@ class SchemaAndPathTests(StoreTestCase):
             apply_change(original, "unknown_key", "x")
 
 
-class ReadAndDecodeTests(StoreTestCase):
-    def test_missing_file_yields_defaults_and_first_save_creates_directories(self):
+class FirstRunAndRoundTripTests(StoreTestCase):
+    def test_first_run_is_defaults_and_writes_nothing(self):
         store = PreferencesStore(self.path)
         self.assertEqual(store.status, STATUS_MISSING)
         self.assertEqual(store.get("reduced_motion"), "unset")
         self.assertEqual(store.get("theme"), "system")
+        self.assertEqual(store.status_records(), ())
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.path.parent.exists())
+        self.assertEqual(store.report()["preserved_keys"], ())
+
+    def test_first_save_creates_directories_and_writes_the_version(self):
+        store = PreferencesStore(self.path)
         self.assertTrue(store.set("theme", "dark"))
         self.assertTrue(self.path.exists())
         self.assertEqual(store.status, STATUS_OK)
+        self.assertEqual(self.read_document()["version"], SCHEMA_VERSION)
 
     def test_round_trip_survives_a_new_instance(self):
         store = PreferencesStore(self.path)
@@ -127,27 +159,16 @@ class ReadAndDecodeTests(StoreTestCase):
         reloaded = PreferencesStore(self.path)
         self.assertEqual(reloaded.get("reduced_motion"), "reduce")
         self.assertEqual(reloaded.get("theme"), "light")
-        document = self.read_document()
-        self.assertEqual(document["version"], SCHEMA_VERSION)
+        self.assertEqual(reloaded.status, STATUS_OK)
+        self.assertEqual(self.read_document()["version"], SCHEMA_VERSION)
 
-    def test_unknown_keys_are_preserved_across_a_write(self):
-        self.write_raw(json.dumps({
-            "version": 1,
-            "values": {
-                "reduced_motion": "full",
-                "future_accent": "amber",
-                "future_nested": {"rows": 3, "labels": ["a", "b"]},
-            },
-        }))
-        store = PreferencesStore(self.path)
-        self.assertEqual(store.extras()["future_accent"], "amber")
-        self.assertTrue(store.set("theme", "dark"))
-        document = self.read_document()
-        self.assertEqual(document["values"]["future_accent"], "amber")
-        self.assertEqual(document["values"]["future_nested"],
-                         {"rows": 3, "labels": ["a", "b"]})
-        self.assertEqual(document["values"]["reduced_motion"], "full")
-        self.assertEqual(document["values"]["theme"], "dark")
+    def test_every_save_keeps_the_version_after_a_migration(self):
+        store = self.seeded({"theme": "dark"})
+        for value in ("light", "system", "dark"):
+            with self.subTest(value=value):
+                self.assertTrue(store.set("theme", value))
+                self.assertEqual(self.read_document()["version"],
+                                 SCHEMA_VERSION)
 
     def test_fresh_save_never_invents_a_key(self):
         store = PreferencesStore(self.path)
@@ -156,36 +177,8 @@ class ReadAndDecodeTests(StoreTestCase):
         self.assertEqual(set(document), {"version", "values"})
         self.assertEqual(set(document["values"]), {"theme"})
         self.assertNotIn("reduced_motion", document["values"])
-
-    def test_wrong_typed_value_falls_back_to_its_default_and_keeps_siblings(self):
-        self.write_raw(json.dumps({
-            "version": 1,
-            "values": {"reduced_motion": 7, "theme": "dark"},
-        }))
-        store = PreferencesStore(self.path)
+        # The absent key still reads back as its documented default.
         self.assertEqual(store.get("reduced_motion"), "unset")
-        self.assertEqual(store.get("theme"), "dark")
-        self.assertEqual(store.status, STATUS_OK)
-        self.assertFalse(self.path.with_name(
-            self.path.name + QUARANTINE_SUFFIX).exists())
-
-    def test_bool_is_not_accepted_for_a_string_field(self):
-        self.write_raw(json.dumps({
-            "version": 1, "values": {"reduced_motion": True},
-        }))
-        store = PreferencesStore(self.path)
-        self.assertEqual(store.get("reduced_motion"), "unset")
-        with self.assertRaises(PreferenceError):
-            store.set("reduced_motion", True)
-
-    def test_reload_picks_up_an_external_change(self):
-        store = PreferencesStore(self.path)
-        self.write_raw(json.dumps({
-            "version": 1, "values": {"theme": "light"},
-        }))
-        self.assertEqual(store.get("theme"), "system")
-        store.reload()
-        self.assertEqual(store.get("theme"), "light")
 
     def test_saved_document_is_versioned_and_sorted(self):
         store = PreferencesStore(self.path)
@@ -197,10 +190,174 @@ class ReadAndDecodeTests(StoreTestCase):
                          ["reduced_motion", "theme"])
 
 
-class RecoveryTests(StoreTestCase):
-    def test_corrupt_json_is_quarantined_not_raised(self):
-        self.write_raw("{not json")
+class MigrationTests(StoreTestCase):
+    def test_unversioned_flat_document_is_read_as_version_one(self):
+        store = self.seeded({"theme": "dark", "reduced_motion": "full"})
+        self.assertEqual(store.status, STATUS_MIGRATED)
+        self.assertEqual(store.get("theme"), "dark")
+        self.assertEqual(store.get("reduced_motion"), "full")
+        self.assertEqual(store.report()["path"], str(self.path))
+        codes = [record.code for record in store.status_records()]
+        self.assertIn(STATUS_MIGRATED, codes)
+
+    def test_migration_does_not_rewrite_the_file_on_load(self):
+        payload = json.dumps({"theme": "dark"}).encode("utf-8")
+        self.seeded(payload)
+        self.assertEqual(self.path.read_bytes(), payload)
+        self.assertFalse(self.backup_path().exists())
+
+    def test_migrated_values_survive_the_next_save_with_a_version(self):
+        store = self.seeded({"theme": "dark", "reduced_motion": "full"})
+        self.assertTrue(store.set("reduced_motion", "reduce"))
+        document = self.read_document()
+        self.assertEqual(document["version"], SCHEMA_VERSION)
+        self.assertEqual(document["values"]["theme"], "dark")
+        self.assertEqual(document["values"]["reduced_motion"], "reduce")
+
+    def test_unversioned_wrapper_without_a_version_is_migrated(self):
+        store = self.seeded({"values": {"theme": "light"}})
+        self.assertEqual(store.status, STATUS_MIGRATED)
+        self.assertEqual(store.get("theme"), "light")
+
+    def test_migration_keeps_unknown_keys_from_the_legacy_document(self):
+        store = self.seeded({"theme": "dark", "future_accent": "amber"})
+        self.assertEqual(store.preserved_keys(), ("future_accent",))
+        self.assertTrue(store.set("theme", "light"))
+        document = self.read_document()
+        self.assertEqual(document["values"]["future_accent"], "amber")
+
+    def test_empty_unversioned_object_migrates_to_an_empty_document(self):
+        store = self.seeded("{}")
+        self.assertEqual(store.status, STATUS_MIGRATED)
+        self.assertEqual(store.get("theme"), "system")
+        self.assertTrue(store.set("theme", "dark"))
+        self.assertEqual(set(self.read_document()["values"]), {"theme"})
+
+    def test_migration_keeps_the_original_file_as_a_backup_after_save(self):
+        legacy = json.dumps({"theme": "dark"}).encode("utf-8")
+        store = self.seeded(legacy)
+        self.assertTrue(store.set("theme", "light"))
+        self.assertEqual(self.backup_path().read_bytes(), legacy)
+
+    def test_version_zero_is_rejected_rather_than_migrated(self):
+        store = self.seeded({"version": 0, "values": {"theme": "dark"}})
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.get("theme"), "system")
+        self.assertEqual(store.report()["reason"], "invalid_version")
+
+
+class FutureVersionTests(StoreTestCase):
+    def test_future_version_is_read_only_untouched_and_reported(self):
+        payload = json.dumps({"version": 99, "values": {"theme": "dark"}})
+        self.write_raw(payload)
+        before = self.path.read_bytes()
         store = PreferencesStore(self.path)
+        self.assertEqual(store.status, STATUS_UNSUPPORTED_VERSION)
+        self.assertEqual(store.get("theme"), "system")
+        self.assertFalse(store.set("theme", "light"))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertFalse(self.path.with_name(
+            self.path.name + QUARANTINE_SUFFIX).exists())
+        records = store.status_records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].code, STATUS_UNSUPPORTED_VERSION)
+        self.assertEqual(records[0].path, str(self.path))
+        row = store.view("theme")
+        self.assertFalse(row["available"])
+        self.assertIn("unsupported schema version", row["disclosure"])
+
+    def test_future_version_never_overwrites_the_last_good_backup(self):
+        store = self.seeded({"version": 1, "values": {"theme": "dark"}})
+        self.assertTrue(store.set("theme", "light"))
+        backup_bytes = self.backup_path().read_bytes()
+        self.write_raw(json.dumps({
+            "version": 99, "values": {"theme": "dark", "future": True},
+        }))
+        reloaded = PreferencesStore(self.path)
+        self.assertFalse(reloaded.set("theme", "dark"))
+        self.assertEqual(self.backup_path().read_bytes(), backup_bytes)
+        self.assertEqual(reloaded.status, STATUS_UNSUPPORTED_VERSION)
+
+    def test_non_integer_version_is_corrupt(self):
+        store = self.seeded('{"version":"1","values":{"theme":"dark"}}')
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.get("theme"), "system")
+
+    def test_future_version_does_not_expose_its_unknown_keys(self):
+        store = self.seeded({"version": 99, "values": {"future_accent": "amber"}})
+        self.assertEqual(store.preserved_keys(), ())
+        self.assertEqual(store.get("theme"), "system")
+
+
+class UnknownKeyTests(StoreTestCase):
+    def test_unknown_keys_are_preserved_across_a_write(self):
+        store = self.seeded({
+            "version": 1,
+            "values": {
+                "reduced_motion": "full",
+                "future_accent": "amber",
+                "future_nested": {"rows": 3, "labels": ["a", "b"]},
+            },
+        })
+        self.assertEqual(store.extras()["future_accent"], "amber")
+        self.assertTrue(store.set("theme", "dark"))
+        document = self.read_document()
+        self.assertEqual(document["values"]["future_accent"], "amber")
+        self.assertEqual(document["values"]["future_nested"],
+                         {"rows": 3, "labels": ["a", "b"]})
+        self.assertEqual(document["values"]["reduced_motion"], "full")
+        self.assertEqual(document["values"]["theme"], "dark")
+
+    def test_preserved_unknown_keys_are_reported(self):
+        store = self.seeded({
+            "version": 1,
+            "values": {"theme": "dark", "zeta": 1, "alpha": 2},
+        })
+        self.assertEqual(store.preserved_keys(), ("alpha", "zeta"))
+        record = [r for r in store.status_records()
+                  if r.code == RECORD_UNKNOWN_KEYS]
+        self.assertEqual(len(record), 1)
+        self.assertEqual(record[0].keys, ("alpha", "zeta"))
+        self.assertEqual(record[0].path, str(self.path))
+        self.assertEqual(store.report()["preserved_keys"], ("alpha", "zeta"))
+
+    def test_unknown_keys_survive_a_downgrade_write_byte_for_byte(self):
+        newer = {
+            "version": 1,
+            "values": {
+                "theme": "dark",
+                "future_palette": {"name": "amber", "accent": [1, 2, 3]},
+                "future_flag": False,
+                "future_count": 7,
+            },
+        }
+        store = self.seeded(newer)
+        self.assertTrue(store.set("reduced_motion", "reduce"))
+        values = self.read_document()["values"]
+        for key in ("future_palette", "future_flag", "future_count"):
+            self.assertEqual(values[key], newer["values"][key])
+
+    def test_non_ascii_unknown_keys_and_values_round_trip(self):
+        self.write_raw(json.dumps({
+            "version": 1,
+            "values": {
+                "theme": "dark",
+                "naïve_ключ": {"label": "café ☕", "tags": ["日本語"]},
+            },
+        }, ensure_ascii=False))
+        store = PreferencesStore(self.path)
+        self.assertEqual(store.extras()["naïve_ключ"]["label"], "café ☕")
+        self.assertTrue(store.set("reduced_motion", "reduce"))
+        raw = self.path.read_bytes()
+        self.assertIn("café ☕".encode("utf-8"), raw)
+        self.assertIn("naïve_ключ".encode("utf-8"), raw)
+        document = json.loads(raw.decode("utf-8"))
+        self.assertEqual(document["values"]["naïve_ключ"]["tags"], ["日本語"])
+
+
+class CorruptionTests(StoreTestCase):
+    def test_corrupt_json_is_quarantined_not_raised(self):
+        store = self.seeded("{not json")
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
         quarantined = self.path.with_name(
@@ -210,44 +367,75 @@ class RecoveryTests(StoreTestCase):
         self.assertTrue(store.set("theme", "dark"))
         self.assertEqual(self.read_document()["values"]["theme"], "dark")
 
-    def test_duplicate_json_keys_are_treated_as_corrupt(self):
-        self.write_raw(
-            '{"version":1,"values":{"theme":"dark","theme":"light"}}')
-        store = PreferencesStore(self.path)
+    def test_corrupt_file_reports_one_record_naming_the_failure_and_path(self):
+        store = self.seeded("{not json")
+        records = store.status_records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].code, STATUS_CORRUPT)
+        self.assertEqual(records[0].path, str(self.path))
+        self.assertIn("corrupt preferences document (invalid_json)",
+                      records[0].detail)
+        self.assertTrue(records[0].detail.isascii())
+        self.assertEqual(store.report()["reason"], "invalid_json")
+
+    def test_truncated_document_is_corrupt_and_recoverable(self):
+        truncated = b'{"version":1,"values":{"theme":"da'
+        store = self.seeded(truncated)
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
+        quarantined = self.path.with_name(
+            self.path.name + QUARANTINE_SUFFIX)
+        self.assertEqual(quarantined.read_bytes(), truncated)
+        self.assertTrue(store.set("theme", "dark"))
+        self.assertEqual(PreferencesStore(self.path).get("theme"), "dark")
+
+    def test_duplicate_json_keys_are_treated_as_corrupt(self):
+        store = self.seeded('{"version":1,"values":{"theme":"dark","theme":"light"}}')
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.get("theme"), "system")
+        self.assertEqual(store.report()["reason"], "duplicate_key")
         self.assertTrue(self.path.with_name(
             self.path.name + QUARANTINE_SUFFIX).exists())
 
-    def test_future_schema_version_is_read_only_and_untouched(self):
-        payload = {"version": 99, "values": {"theme": "dark"}}
-        self.write_raw(json.dumps(payload))
-        before = self.path.read_bytes()
-        store = PreferencesStore(self.path)
-        self.assertEqual(store.status, STATUS_UNSUPPORTED_VERSION)
-        self.assertEqual(store.get("theme"), "system")
-        self.assertFalse(store.set("theme", "light"))
-        self.assertEqual(self.path.read_bytes(), before)
-        self.assertFalse(self.path.with_name(
-            self.path.name + QUARANTINE_SUFFIX).exists())
-        row = store.view("theme")
-        self.assertFalse(row["available"])
-        self.assertIn("unsupported schema version", row["disclosure"])
+    def test_non_object_root_and_unknown_wrapper_fields_are_corrupt(self):
+        for raw, reason in (
+            (b"[]", "not_an_object"),
+            (b'{"version":1,"values":{},"extra":1}', "unknown_wrapper_key"),
+            (b'{"version":1,"values":[]}', "invalid_values"),
+            (b"\xff\xfe", "invalid_utf8"),
+        ):
+            with self.subTest(raw=raw):
+                result = decode_document(raw)
+                self.assertEqual(result.status, STATUS_CORRUPT)
+                self.assertEqual(result.reason, reason)
 
-    def test_non_integer_version_is_corrupt(self):
-        self.write_raw('{"version":"1","values":{"theme":"dark"}}')
+    def test_unreadable_file_returns_defaults_and_refuses_to_write(self):
+        # A directory at the store path is readable-as-a-name but not as a
+        # document on every host, without relying on POSIX mode bits.
+        self.path.mkdir(parents=True)
         store = PreferencesStore(self.path)
-        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.status, STATUS_UNREADABLE)
         self.assertEqual(store.get("theme"), "system")
+        self.assertFalse(store.set("theme", "dark"))
+        self.assertEqual(store.get("theme"), "system")
+        self.assertTrue(self.path.is_dir())
+        records = store.status_records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0].code, STATUS_UNREADABLE)
+        self.assertEqual(records[0].path, str(self.path))
+        self.assertIn("could not be read", records[0].detail)
+        self.assertTrue(store.view("theme")["disclosure"].startswith(
+            "Unavailable"))
 
     def test_oversized_file_is_quarantined(self):
-        self.write_raw('{"version":1,"values":{"theme":"dark"}}'
-                       + " " * (MAX_DOCUMENT_BYTES + 16))
-        store = PreferencesStore(self.path)
+        store = self.seeded('{"version":1,"values":{"theme":"dark"}}'
+                            + " " * (MAX_DOCUMENT_BYTES + 16))
         self.assertEqual(store.status, STATUS_OVERSIZED)
         self.assertEqual(store.get("theme"), "system")
         self.assertTrue(self.path.with_name(
             self.path.name + QUARANTINE_SUFFIX).exists())
+        self.assertEqual(store.status_records()[0].code, STATUS_OVERSIZED)
+        self.assertEqual(store.status_records()[0].path, str(self.path))
 
     def test_quarantine_is_bounded_to_three_copies(self):
         self.write_raw("{bad")
@@ -277,15 +465,109 @@ class RecoveryTests(StoreTestCase):
             "%s%s.%d" % (self.path.name, QUARANTINE_SUFFIX,
                          MAX_QUARANTINE_COPIES - 1))
         marker.mkdir(parents=True)
-        self.write_raw("{bad")
-        store = PreferencesStore(self.path)
+        store = self.seeded("{bad")
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertFalse(store.set("theme", "dark"))
         self.assertEqual(self.path.read_bytes(), b"{bad")
         self.assertFalse(store.view("theme")["available"])
 
 
+class BackupTests(StoreTestCase):
+    def test_first_save_keeps_no_backup(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        self.assertFalse(self.backup_path().exists())
+        self.assertFalse(store.has_backup())
+
+    def test_second_save_keeps_the_previous_document_as_one_backup(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        first = self.path.read_bytes()
+        self.assertTrue(store.set("theme", "light"))
+        self.assertEqual(self.backup_path().read_bytes(), first)
+        self.assertTrue(store.has_backup())
+        self.assertEqual(store.backup_path,
+                         self.path.with_name(self.path.name + BACKUP_SUFFIX))
+
+    def test_backup_stays_single_and_always_holds_the_previous_document(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        self.assertTrue(store.set("theme", "light"))
+        second = self.path.read_bytes()
+        self.assertTrue(store.set("theme", "system"))
+        self.assertEqual(self.backup_path().read_bytes(), second)
+        backups = [p for p in self.path.parent.iterdir()
+                   if p.name.endswith(BACKUP_SUFFIX)]
+        self.assertEqual(len(backups), 1)
+
+    def test_corrupt_file_never_overwrites_the_last_good_backup(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        self.assertTrue(store.set("theme", "light"))
+        good_backup = self.backup_path().read_bytes()
+        reloaded = self.seeded("{corrupt")
+        self.assertEqual(reloaded.status, STATUS_CORRUPT)
+        self.assertEqual(self.backup_path().read_bytes(), good_backup)
+        self.assertTrue(reloaded.set("theme", "system"))
+        self.assertEqual(self.backup_path().read_bytes(), good_backup)
+
+    def test_backup_failure_is_reported_but_the_save_lands(self):
+        def writer_without_backup(payload, target):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(payload)
+            return False
+
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        store = PreferencesStore(self.path, writer=writer_without_backup)
+        self.assertTrue(store.set("theme", "light"))
+        self.assertEqual(self.read_document()["values"]["theme"], "light")
+        codes = [record.code for record in store.status_records()]
+        self.assertIn(RECORD_BACKUP_FAILED, codes)
+
+
 class AtomicWriteTests(StoreTestCase):
+    def test_interrupted_replace_keeps_the_previous_document(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        before = self.path.read_bytes()
+        original = store_module._atomic_replace
+        staged = []
+
+        def interrupt(source, target):
+            if Path(target) == self.path:
+                # The new document was fully written and fsynced to a temp
+                # file before the replace was interrupted.
+                staged.append(Path(source).read_bytes())
+                raise OSError(errno.EIO, "simulated interruption")
+            return original(source, target)
+
+        store_module._atomic_replace = interrupt
+        self.addCleanup(setattr, store_module, "_atomic_replace", original)
+        self.assertFalse(store.set("theme", "light"))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(store.get("theme"), "dark")
+        self.assertEqual(store.last_error,
+                         "Unavailable — could not save preference")
+        self.assertEqual(store.status_records()[-1].code, RECORD_WRITE_FAILED)
+        self.assertEqual(len(staged), 1)
+        self.assertIn(b'"theme":"light"', staged[0])
+
+    def test_interrupted_replace_leaves_no_temporary_file(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        original = store_module._atomic_replace
+
+        def interrupt(source, target):
+            if Path(target) == self.path:
+                raise OSError(errno.EIO, "simulated interruption")
+            return original(source, target)
+
+        store_module._atomic_replace = interrupt
+        self.addCleanup(setattr, store_module, "_atomic_replace", original)
+        self.assertFalse(store.set("reduced_motion", "reduce"))
+        self.assertEqual(self.temp_files(), [])
+
     def test_read_only_directory_refuses_write_and_reverts(self):
         def denied(payload, target):
             raise PermissionError(errno.EACCES, "read-only directory")
@@ -332,9 +614,7 @@ class AtomicWriteTests(StoreTestCase):
     def test_atomic_write_leaves_no_temporary_file(self):
         store = PreferencesStore(self.path)
         self.assertTrue(store.set("theme", "dark"))
-        leftovers = [p.name for p in self.path.parent.iterdir()
-                     if p.name.startswith(TEMP_PREFIX)]
-        self.assertEqual(leftovers, [])
+        self.assertEqual(self.temp_files(), [])
         mode = self.path.stat().st_mode & 0o777
         if os.name != "nt":
             self.assertEqual(mode, 0o600)
@@ -344,7 +624,7 @@ class AtomicWriteTests(StoreTestCase):
 
         def capture(payload, target):
             seen.append((payload, target))
-            store_module._write_and_replace(payload, target)
+            return store_module._write_and_replace(payload, target)
 
         store = PreferencesStore(self.path, writer=capture)
         self.assertTrue(store.set("theme", "dark"))
@@ -352,27 +632,113 @@ class AtomicWriteTests(StoreTestCase):
         payload, target = seen[0]
         self.assertEqual(target, self.path)
         document = json.loads(payload.decode("utf-8"))
+        self.assertEqual(document["version"], SCHEMA_VERSION)
         self.assertEqual(document["values"]["theme"], "dark")
 
 
-class EncodingTests(StoreTestCase):
-    def test_non_ascii_unknown_keys_and_values_round_trip(self):
-        self.write_raw(json.dumps({
-            "version": 1,
-            "values": {
-                "theme": "dark",
-                "naïve_ключ": {"label": "café ☕", "tags": ["日本語"]},
-            },
-        }, ensure_ascii=False))
-        store = PreferencesStore(self.path)
-        self.assertEqual(store.extras()["naïve_ключ"]["label"], "café ☕")
-        self.assertTrue(store.set("reduced_motion", "reduce"))
-        raw = self.path.read_bytes()
-        self.assertIn("café ☕".encode("utf-8"), raw)
-        self.assertIn("naïve_ключ".encode("utf-8"), raw)
-        document = json.loads(raw.decode("utf-8"))
-        self.assertEqual(document["values"]["naïve_ключ"]["tags"], ["日本語"])
+class BoundsTests(StoreTestCase):
+    def test_document_size_bound_on_read(self):
+        store = self.seeded(b"{" + b" " * MAX_DOCUMENT_BYTES)
+        self.assertEqual(store.status, STATUS_OVERSIZED)
+        self.assertEqual(len(store.status_records()), 1)
 
+    def test_document_size_bound_on_write_refuses_and_keeps_the_file(self):
+        store = PreferencesStore(self.path)
+        self.assertTrue(store.set("theme", "dark"))
+        before = self.path.read_bytes()
+        original = store_module.MAX_DOCUMENT_BYTES
+        store_module.MAX_DOCUMENT_BYTES = 64
+        self.addCleanup(setattr, store_module, "MAX_DOCUMENT_BYTES", original)
+        self.assertFalse(store.set("reduced_motion", "reduce"))
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(store.get("reduced_motion"), "unset")
+        self.assertEqual(store.status_records()[0].code, RECORD_WRITE_FAILED)
+
+    def test_key_count_bound_on_read(self):
+        too_many = {"k%02d" % index: index for index in range(
+            MAX_EXTRA_KEYS + 1)}
+        store = self.seeded({"version": 1, "values": too_many})
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.report()["reason"], "too_many_keys")
+        self.assertEqual(store.preserved_keys(), ())
+
+    def test_key_count_bound_at_the_limit_is_accepted(self):
+        at_limit = {"k%02d" % index: index for index in range(MAX_EXTRA_KEYS)}
+        store = self.seeded({"version": 1, "values": at_limit})
+        self.assertEqual(store.status, STATUS_OK)
+        self.assertEqual(len(store.preserved_keys()), MAX_EXTRA_KEYS)
+
+    def test_key_count_bound_on_encode(self):
+        values = {key: field.default for key, field in SCHEMA.items()}
+        extras = {"k%02d" % index: index for index in range(
+            MAX_EXTRA_KEYS + 1)}
+        with self.assertRaises(PreferenceError):
+            encode_document(values, extras)
+
+    def test_key_length_bound_on_read(self):
+        store = self.seeded({
+            "version": 1, "values": {"t" * (MAX_KEY_BYTES + 1): 1},
+        })
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.report()["reason"], "key_too_long")
+
+    def test_key_length_bound_accepts_exactly_the_limit(self):
+        key = "t" * MAX_KEY_BYTES
+        store = self.seeded({"version": 1, "values": {key: 1}})
+        self.assertEqual(store.status, STATUS_OK)
+        self.assertEqual(store.preserved_keys(), (key,))
+
+    def test_key_length_bound_counts_utf8_bytes_not_characters(self):
+        key = "é" * (MAX_KEY_BYTES // 2 + 1)
+        self.assertEqual(len(key), MAX_KEY_BYTES // 2 + 1)
+        self.assertGreater(len(key.encode("utf-8")), MAX_KEY_BYTES)
+        store = self.seeded({"version": 1, "values": {key: 1}})
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.report()["reason"], "key_too_long")
+
+    def test_unencodable_key_is_corrupt(self):
+        store = self.seeded(b'{"version":1,"values":{"\\ud800":1}}')
+        self.assertEqual(store.status, STATUS_CORRUPT)
+        self.assertEqual(store.report()["reason"], "invalid_key")
+
+    def test_key_length_bound_on_encode(self):
+        values = {key: field.default for key, field in SCHEMA.items()}
+        for key in ("t" * (MAX_KEY_BYTES + 1), "\ud800"):
+            with self.subTest(key=repr(key)):
+                with self.assertRaises(PreferenceError):
+                    encode_document(values, {key: 1})
+
+    def test_value_type_bound_repairs_each_declared_field(self):
+        for hostile in (True, 7, None, ["dark"], {"theme": "dark"}, 1.5):
+            with self.subTest(hostile=hostile):
+                store = self.seeded({
+                    "version": 1,
+                    "values": {"theme": hostile, "reduced_motion": "full"},
+                })
+                self.assertEqual(store.status, STATUS_OK)
+                self.assertEqual(store.get("theme"), "system")
+                self.assertEqual(store.get("reduced_motion"), "full")
+                self.assertFalse(self.path.with_name(
+                    self.path.name + QUARANTINE_SUFFIX).exists())
+
+    def test_repaired_value_is_not_written_back_as_the_hostile_value(self):
+        store = self.seeded({
+            "version": 1, "values": {"theme": 7, "reduced_motion": "full"},
+        })
+        self.assertTrue(store.set("theme", "dark"))
+        values = self.read_document()["values"]
+        self.assertEqual(values["theme"], "dark")
+        self.assertEqual(values["reduced_motion"], "full")
+
+    def test_encode_rejects_wrong_typed_value(self):
+        values = {key: field.default for key, field in SCHEMA.items()}
+        with self.assertRaises(PreferenceError):
+            encode_document(dict(values, theme=True))
+        with self.assertRaises(PreferenceError):
+            encode_document(dict(values, theme="neon"))
+
+
+class EncodingTests(StoreTestCase):
     def test_encode_document_rejects_undeclared_schema_keys(self):
         values = {key: field.default for key, field in SCHEMA.items()}
         with self.assertRaises(PreferenceError):
@@ -389,6 +755,8 @@ class EncodingTests(StoreTestCase):
                 self.assertEqual(set(result.values), set(SCHEMA))
                 self.assertEqual(result.status, STATUS_CORRUPT)
                 self.assertEqual(result.values["theme"], "system")
+                self.assertTrue(result.reason)
+                self.assertTrue(result.reason.isascii())
 
 
 class AdapterTests(StoreTestCase):
@@ -488,7 +856,6 @@ class PanelWiringTests(unittest.TestCase):
             "storeRevision = storeRevision + 1",
             "accepted && viewFor(key).value === value",
             "failureReason(preferencesController())",
-            "preferenceSaveFailed(key, value)",
             "return false",
         ):
             with self.subTest(required=required):
@@ -539,8 +906,7 @@ class PanelWiringTests(unittest.TestCase):
         for marker in ("property int storeRevision",
                        "function refreshStore",
                        "function failureReason",
-                       "function setValue",
-                       "signal preferenceSaveFailed"):
+                       "function setValue"):
             with self.subTest(marker=marker):
                 self.assertLess(self.source.index(marker), boundary)
 

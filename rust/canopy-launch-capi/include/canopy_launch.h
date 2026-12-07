@@ -22,13 +22,18 @@ enum {
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
     CANOPY_LAUNCH_DISABLED = 2,
     CANOPY_LAUNCH_UNSUPPORTED = 3,
+    /* Reserved for a caller that can report "an entry exists and the session
+     * does not show it". This probe's single `installed` list answers the
+     * visible question, so it never produces this code today. */
+    CANOPY_LAUNCH_HIDDEN = 4,
     CANOPY_LAUNCH_INVALID = -1
 };
 
 typedef struct canopy_launch_refusal {
     int refusal;          /* enum above */
     const char *token;    /* "available" | "not-installed" | "disabled" |
-                             "unsupported" | "invalid"; static storage */
+                             "unsupported" | "hidden" | "invalid";
+                             static storage */
 } canopy_launch_refusal;
 
 /* Decide one label.

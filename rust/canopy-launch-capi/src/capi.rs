@@ -3,7 +3,7 @@
 use std::ffi::{c_char, CStr};
 use std::os::raw::c_int;
 
-use crate::decide::Availability;
+use crate::decide::{Availability, Presence};
 use crate::refusal::Refusal;
 
 /// The answer to [`canopy_launch_decide`], as C sees it.
@@ -15,6 +15,7 @@ use crate::refusal::Refusal;
 #[derive(Debug)]
 pub struct CanopyLaunchRefusal {
     /// `0` available, `1` not-installed, `2` disabled, `3` unsupported,
+    /// `4` hidden (an entry exists and the session does not show it),
     /// `-1` invalid arguments.
     pub refusal: c_int,
     /// Static, NUL-terminated name for `refusal`; `"invalid"` for `-1`.
@@ -23,6 +24,7 @@ pub struct CanopyLaunchRefusal {
 
 const AVAILABLE: &[u8] = b"available\0";
 const NOT_INSTALLED: &[u8] = b"not-installed\0";
+const HIDDEN: &[u8] = b"hidden\0";
 const DISABLED: &[u8] = b"disabled\0";
 const UNSUPPORTED: &[u8] = b"unsupported\0";
 const INVALID: &[u8] = b"invalid\0";
@@ -85,12 +87,22 @@ pub unsafe extern "C" fn canopy_launch_decide(
         Availability::Enabled
     };
     let decision = crate::decide::decide(label, availability, |id| {
-        installed.lines().any(|line| line.trim() == id)
+        if installed.lines().any(|line| line.trim() == id) {
+            Presence::Visible
+        } else {
+            Presence::Absent
+        }
     });
 
     let (code, token) = match decision.refusal {
         Refusal::None => (0, AVAILABLE),
         Refusal::NotInstalled => (1, NOT_INSTALLED),
+        // Reachable only when a caller supplies the hidden channel. This
+        // probe's single `installed` list answers "would the session show this
+        // id", so it cannot ask the hidden question; the arm exists so the
+        // enum and the C codes stay in one-to-one correspondence instead of
+        // folding a new fact into "not-installed".
+        Refusal::HiddenEntry => (4, HIDDEN),
         Refusal::Disabled => (2, DISABLED),
         Refusal::Unsupported => (3, UNSUPPORTED),
     };

@@ -39,7 +39,13 @@ compares each class against the observable state of the pull request:
                    occurred.  GitHub cannot show this, so it is always
                    ``UNVERIFIABLE``; the tool never invents evidence for it.
   ``MERGE``        a statement that this pull request merged -- compared
-                   with ``state`` and ``mergedAt``.
+                   with ``state`` and ``mergedAt``.  The pull request has to
+                   be the subject of the merge: ``This PR is merged``,
+                   ``has been merged``, ``merged into integration/...``.  A
+                   phrase where ``merged`` modifies a following noun ("the
+                   merged vocabulary", "the merged-at column") states a
+                   property of the tree, not a merge of the PR, and is not
+                   a claim.
 
 Every claim is reported on its own line with the value it claimed and the
 value observed, as ``MATCH``, ``CONTRADICTED`` or ``UNVERIFIABLE``.  The tool
@@ -194,9 +200,30 @@ GUEST_RUN = re.compile(
     r")",
     re.IGNORECASE)
 
+# A merge claim is the pull request as the *subject* of a merge: a copula or
+# the merge verb attached to the PR noun phrase ("is merged", "has been
+# merged", "has now been merged", "merged into").  The words merely sitting
+# near each other are not a claim.  The looser shape -- ``this PR`` within
+# forty characters of ``merged`` -- read #1205's real heading, "## Every
+# sentence this PR introduces, re-derived against the merged vocabulary", as
+# an assertion that the PR had merged, and failed foundation twice on prose
+# that was accurate.  Here ``merged`` modifies the noun after it ("the merged
+# vocabulary", "the merged-at column"), so there is no predicate and no
+# claim.  The compound-noun forms are why the bare verb branch requires a
+# merge complement: ``merged into|in|to|at|on|with`` is a verb with an
+# adjunct ("merged with 3/3 checks", "merged at 21:54"), while ``merged
+# vocabulary`` is an adjective.  A transitive object (``merged the two
+# tables``) is the PR's content, not a merge event, so it is not read.  A
+# passive with no subject ("has now been merged") is still read, because
+# that is how these bodies state the fact.
 MERGE_ASSERTION = re.compile(
     r"(?:"
-    r"\bthis\s+(?:pr|pull\s+request)\b[^.\n]{0,40}\bmerged\b"
+    # The PR noun phrase, then a copula or the merge verb itself.
+    r"\bthis\s+(?:pr|pull\s+request)\b[ \t*_`]{0,6}"
+    r"(?:(?:is|was|got)\s+(?:now\s+|already\s+|finally\s+|fully\s+)*merged\b"
+    r"|(?:has|had)\s+(?:now\s+|already\s+|finally\s+)*(?:been\s+)?"
+    r"(?:now\s+|already\s+)?merged\b"
+    r"|merged\b(?=\s*(?:into|in|to|at|on|with)\b))"
     r"|\bhas\s+(?:now\s+)?been\s+merged\b"
     r"|\b(?:was|is)\s+merged\s+into\s+`?integration/"
     r"|\bmerge\s+(?:is\s+)?complete(?:d)?\b"

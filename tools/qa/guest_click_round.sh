@@ -45,13 +45,16 @@
 # Beyond parsing, the round checks the destination, because "the line says
 # launched" is a claim, not a destination:
 #   * `launched` is verified against a NEW managed window that appeared after
-#     the click, within a bound that covers a cold snap start. The product's
-#     own 2 s window poll says `launch_window=pending` -- not absent, just not
-#     seen yet -- while Firefox is still starting (measured cold starts: Music
-#     4.85-5.22 s, Mail 23.6 s); a window that does appear makes the tile pass,
-#     and a launch that never produces a window is PRODUCT_NO_WINDOW. That
-#     pair is where "really nothing" is decided: the product cannot decide it
-#     inside its click bound, and this round's longer observation can.
+#     the click. The product no longer gives up at its 2 s click bound: a
+#     launch it cannot resolve synchronously is watched on the observer's own
+#     2 s cadence for a derived 60 s, and the one line says which of three
+#     things happened -- `launch_window=found ...` (inside the click bound),
+#     `launch_window=late ... latency_ms=N` (seen afterwards) or
+#     `launch_window=not_found waited_ms=N` (the bound elapsed with nothing).
+#     The 2026-12-07 cold-start round measured 6.9-55.9 s for all five windowed
+#     apps, so `late` is the expected cold-start token, not a failure: a window
+#     that does appear makes the tile pass, and only `not_found` with no window
+#     is PRODUCT_NO_WINDOW.
 #   * `launch_window=unattributable` means the product has no token for the
 #     app at all, so no observation will ever name its window: it is terminal,
 #     not pending, and a window this round sees for it is still a pass with
@@ -737,6 +740,7 @@ run_round() {
                                 *launch_window=not_found*) claim=not_found ;;
                                 *launch_window=unattributable*) claim=unattributable ;;
                                 *launch_window=pending*) claim=pending ;;
+                                *launch_window=late*) claim=late ;;
                                 *launch_window=found*) claim=found ;;
                                 *) claim=none ;;
                             esac

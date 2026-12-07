@@ -545,34 +545,45 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         self.assertNotIn("EXPR_ERROR", output, output[-4000:])
         return output, parse_scalars(output)
 
+    def assert_scalars(self, scalars, expected):
+        """One equality assertion per expected scalar in a probe's map."""
+        for key, value in expected.items():
+            self.assertEqual(scalars[key], value)
+
     # -- the claim -------------------------------------------------------
     def test_open_moves_opened_and_effective_visibility_false_to_true(self):
-        _, scalars = self.run_probe("open")
         # drives=openCenter(); the claim cites assert=AFTER_OPENED 1 and
-        # assert=AFTER_EFFECTIVE_VISIBLE 1, both read after the drive.
-        self.assertEqual(scalars["BEFORE_OPENED"], "0")
-        self.assertEqual(scalars["BEFORE_EFFECTIVE_VISIBLE"], "0")
-        self.assertEqual(scalars["OPEN_CALLED"], "1")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "1")
-        # The centre's own state, not a descendant's.
-        self.assertEqual(scalars["AFTER_EXPLICIT_VISIBLE"], "1")
+        # assert=AFTER_EFFECTIVE_VISIBLE 1, both read after the drive.  The
+        # centre's own state is asserted, not a descendant's.
+        _, scalars = self.run_probe("open")
+        self.assert_scalars(scalars, {
+            "BEFORE_OPENED": "0",
+            "BEFORE_EFFECTIVE_VISIBLE": "0",
+            "OPEN_CALLED": "1",
+            "AFTER_OPENED": "1",
+            "AFTER_EFFECTIVE_VISIBLE": "1",
+            "AFTER_EXPLICIT_VISIBLE": "1",
+        })
 
     def test_open_records_the_event_with_the_centre_name_and_rank(self):
         _, scalars = self.run_probe("open")
         self.assertEqual(scalars.get("BEFORE_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["BEFORE_STACK_TOPMOST"], "")
-        self.assertEqual(scalars["AFTER_STACK_OWNER"], "notifications")
         # #1067: the stack's own top answer is the owner it recorded.
-        self.assertEqual(scalars["AFTER_STACK_TOPMOST"], "notifications")
-        self.assertEqual(scalars["AFTER_STACK_OPEN"], "1")
-        self.assertEqual(scalars["AFTER_STACK_KEYS"], "notifications")
+        self.assert_scalars(scalars, {
+            "BEFORE_STACK_TOPMOST": "",
+            "AFTER_STACK_OWNER": "notifications",
+            "AFTER_STACK_TOPMOST": "notifications",
+            "AFTER_STACK_OPEN": "1",
+            "AFTER_STACK_KEYS": "notifications",
+        })
 
     def test_open_queries_the_panel_model_exactly_once(self):
         _, scalars = self.run_probe("open-empty")
-        self.assertEqual(scalars["BEFORE_MODEL_CALLS"], "0")
-        self.assertEqual(scalars["AFTER_MODEL_CALLS"], "1")
-        self.assertEqual(scalars["OPEN_CALLED"], "1")
+        self.assert_scalars(scalars, {
+            "BEFORE_MODEL_CALLS": "0",
+            "AFTER_MODEL_CALLS": "1",
+            "OPEN_CALLED": "1",
+        })
 
     # -- negative controls ----------------------------------------------
     def test_toggle_removed_never_opens(self):
@@ -586,13 +597,15 @@ class NotificationCentreCompiledTests(unittest.TestCase):
 
     def test_empty_rows_open_still_opens_and_queries_the_model(self):
         _, scalars = self.run_probe("open-empty")
-        self.assertEqual(scalars["OPEN_CALLED"], "1")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "1")
-        self.assertEqual(scalars["AFTER_STACK_OWNER"], "notifications")
-        self.assertEqual(scalars["AFTER_MODEL_CALLS"], "1")
-        self.assertEqual(scalars["AFTER_ITEM_COUNT"], "0")
-        self.assertEqual(scalars["AFTER_STATE"], "empty")
+        self.assert_scalars(scalars, {
+            "OPEN_CALLED": "1",
+            "AFTER_OPENED": "1",
+            "AFTER_EFFECTIVE_VISIBLE": "1",
+            "AFTER_STACK_OWNER": "notifications",
+            "AFTER_MODEL_CALLS": "1",
+            "AFTER_ITEM_COUNT": "0",
+            "AFTER_STATE": "empty",
+        })
 
     def test_empty_rows_without_the_toggle_never_opens(self):
         _, scalars = self.run_probe("no-open-empty")
@@ -604,10 +617,12 @@ class NotificationCentreCompiledTests(unittest.TestCase):
 
     def test_reload_without_the_toggle_produces_the_sentence_but_not_open(self):
         _, scalars = self.run_probe("reload-only")
-        self.assertEqual(scalars["OPEN_CALLED"], "0")
-        self.assertEqual(scalars["AFTER_OPENED"], "0")
-        self.assertEqual(scalars["AFTER_DISCLOSURE_TEXT"], NO_SOURCE_SENTENCE)
-        self.assertEqual(scalars["AFTER_EMPTY_MESSAGE_PRESENT"], "1")
+        self.assert_scalars(scalars, {
+            "OPEN_CALLED": "0",
+            "AFTER_OPENED": "0",
+            "AFTER_DISCLOSURE_TEXT": NO_SOURCE_SENTENCE,
+            "AFTER_EMPTY_MESSAGE_PRESENT": "1",
+        })
 
     # -- the demotion case, as an explicit regression control ------------
     def test_regression_control_disclosure_visible_while_closed(self):
@@ -639,11 +654,13 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         # the disclosure, exactly like a closed centre does.  The child label
         # is therefore neither necessary nor sufficient for "on screen".
         _, scalars = self.run_probe("open-empty")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "1")
-        self.assertEqual(scalars["AFTER_DISCLOSURE_VISIBLE_PROPERTY"], "0")
-        self.assertEqual(scalars["AFTER_DISCLOSURE_EFFECTIVE_VISIBLE"], "0")
-        self.assertEqual(scalars["AFTER_EMPTY_MESSAGE_PRESENT"], "0")
+        self.assert_scalars(scalars, {
+            "AFTER_OPENED": "1",
+            "AFTER_EFFECTIVE_VISIBLE": "1",
+            "AFTER_DISCLOSURE_VISIBLE_PROPERTY": "0",
+            "AFTER_DISCLOSURE_EFFECTIVE_VISIBLE": "0",
+            "AFTER_EMPTY_MESSAGE_PRESENT": "0",
+        })
 
     def test_close_returns_the_centre_to_closed_and_clears_the_stack(self):
         _, scalars = self.run_probe("open")

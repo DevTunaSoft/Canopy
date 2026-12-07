@@ -19,7 +19,7 @@ down without a guest, an X server, xdotool or SSH:
   cold snap launch instead of polling for three seconds;
 * a ``launched`` line is verified against a new managed window, so a launch
   with no window is a product failure and a window that appears despite the
-  product's own ``launch_window=pending poll_ms=2000`` is still a pass;
+  product's own ``launch_window=late ...`` is still a pass;
 * a refusal keeps its reason and is checked against the session: a refusal the
   session contradicts is a product failure, an uncheckable one is reported
   ``REFUSED check=unverified`` rather than counted as a pass;
@@ -286,12 +286,12 @@ case "${1:-}" in
         [ "$emit" -eq 1 ] || exit 0
         case "$mode:$tile" in
             duplicate_files:Files|mixed:Files)
-                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n' >>"$state/log"
-                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n' >>"$state/log" ;;
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n' >>"$state/log"
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n' >>"$state/log" ;;
             invalid_outcome:Files|mixed:Settings)
                 printf 'CANOPY_DOCK_ACTIVATED "%s" kaboom\n' "$tile" >>"$state/log" ;;
             misattributed:Browser|mixed:Photos)
-                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n' >>"$state/log" ;;
+                printf 'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n' >>"$state/log" ;;
             refusal_contradicted:Photos|refusal_honest:Photos)
                 printf 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable\n' >>"$state/log" ;;
             *)
@@ -299,7 +299,7 @@ case "${1:-}" in
                     Files)
                         if [ "$mode" = "files_closed" ]; then line='preview closed'; else line=preview; fi ;;
                     Settings) line=panel ;;
-                    *) line='launched launch_window=pending poll_ms=2000' ;;
+                    *) line='launched launch_window=late window=54525965 raise=accepted latency_ms=12000' ;;
                 esac
                 printf 'CANOPY_DOCK_ACTIVATED "%s" %s\n' "$tile" "$line" >>"$state/log"
                 case "$line" in
@@ -647,8 +647,8 @@ def classification_matrix():
         ("preview", "Files", 'CANOPY_DOCK_ACTIVATED "Files" preview'),
         ("refusal", "Photos", 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable'),
         ("duplicate", "Files",
-         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000\n'
-         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=pending poll_ms=2000'),
+         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000\n'
+         'CANOPY_DOCK_ACTIVATED "Files" launched launch_window=late window=54525965 raise=accepted latency_ms=12000'),
         ("invalid", "Files", 'CANOPY_DOCK_ACTIVATED "Files" kaboom'),
         ("misattributed", "Browser", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
         ("empty", "Files", ""),
@@ -964,14 +964,14 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(len(harness.log.read_text(encoding="utf-8").splitlines()), 6)
 
         # A launch is verified against the window that actually appeared, not
-        # against the product's own 2 s poll, which by then could only say the
-        # window had not been observed yet.
+        # against the product's own line: on a cold start the product now says
+        # `late` at the latency it observed, and the window is the destination.
         browser = harness.table()["Browser"]
         self.assertEqual(browser[3], "PASS")
         self.assertIn("outcome=launched", browser[4])
         self.assertIn("window=0x", browser[4])
         self.assertIn("title=Mozilla Firefox", browser[4])
-        self.assertIn("product_claim=pending", browser[4])
+        self.assertIn("product_claim=late", browser[4])
 
     def test_a_preview_row_keeps_the_direction_the_product_reported(self):
         # Files is a toggle, so the line names the state it produced. A table
@@ -997,7 +997,7 @@ class RoundTests(unittest.TestCase):
         self.assertIn("no_new_window", browser[4])
         # Same product claim as the passing row above, opposite verdict: that
         # pair is the only place "really nothing" is decided.
-        self.assertIn("product_claim=pending", browser[4])
+        self.assertIn("product_claim=late", browser[4])
         self.assertIn("VERDICT: FAIL tiles=6 pass=5 harness=0 product=1 refused=0",
                       result.stdout)
 

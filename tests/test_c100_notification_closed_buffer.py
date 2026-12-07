@@ -54,9 +54,8 @@ from canopy_features.notifications.panel_model import (
     NotificationPanelModel,
 )
 from tests.notification_support import FakeClock, FakeStore
-from tests.qml_source_support import function_body
+from tests.qml_source_support import ROOT, function_body
 
-ROOT = Path(__file__).resolve().parents[1]
 BUFFER_SOURCE = (ROOT / "canopy_features" / "notifications"
                  / "notification_buffer.py").read_text(encoding="utf-8")
 QML = (ROOT / "prototype" / "classic"
@@ -77,7 +76,6 @@ def record(identifier, **overrides):
 def summaries(model, snapshot=None):
     """The summaries the centre would draw, newest first."""
     return [row.summary for row in model.render(snapshot).rows]
-
 
 
 class ArrivalWhileClosedTests(unittest.TestCase):

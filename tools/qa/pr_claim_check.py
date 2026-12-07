@@ -12,22 +12,29 @@ compares each class against the observable state of the pull request:
   ``TEST_COUNT``   ``N tests``, ``N test cases`` or ``cases=N`` -- compared
                    with the ``Ran N tests`` lines printed by the head check
                    runs and their job logs.  A count the head printed is
-                   ``MATCH``.  A claim of *the full suite* (``full suite``,
-                   ``all tests``) is compared with the largest count the head
-                   printed.  A bare count larger than anything printed is
-                   ``CONTRADICTED``; a smaller one is ``UNVERIFIABLE``, because
-                   a targeted module or local run leaves no trace to confirm or
-                   refute.  Only these shapes are claims: ``10,455 test
-                   methods`` is a measurement of the tree, not a run, and a
-                   number the tool manufactured would be noise in a report
-                   whose only value is that its claims are real.
+                   ``MATCH``; a count the head did not print is
+                   ``UNVERIFIABLE``.  Nothing is refuted by size.  The suite
+                   runs sharded through ``run_tests.py --json``, so the CI
+                   output at any commit carries the fixed-module unittest
+                   steps and never a full-suite total: a number above every
+                   count printed is a targeted or local run this tool cannot
+                   see, which is not evidence against the body.  Only these
+                   shapes are claims: ``10,455 test methods`` is a measurement
+                   of the tree, not a run, and a number the tool manufactured
+                   would be noise in a report whose only value is that its
+                   claims are real.
   ``CHECK_GREEN``  an aggregate phrase (``all checks pass``, ``CI green``,
                    ``every check passed``) or the literal name of a check
                    that exists at the head commit, mentioned next to a green
                    word.  Each becomes its own claim.
   ``COMMIT_SHA``   a commit named by an explicit cue (``Commit tested:``,
-                   ``at commit``, ``verified at``) -- compared with the PR's
-                   ``headRefOid``; a 7-39 character prefix is a prefix match.
+                   ``Final head:``, ``Current head:``, ``Full head:``,
+                   ``Head:``, ``Commit:``, ``Commit SHA used for tests:``,
+                   ``at commit``, ``verified at``) -- compared with
+                   the PR's ``headRefOid``; a 7-39 character prefix is a prefix
+                   match.  A body that names a commit as its head and names one
+                   that is not the head is ``CONTRADICTED``: the body is stale,
+                   and stale is the shape this class exists to catch.
   ``GUEST_RUN``    a statement that a guest, VM or acceptance host run
                    occurred.  GitHub cannot show this, so it is always
                    ``UNVERIFIABLE``; the tool never invents evidence for it.
@@ -45,6 +52,15 @@ run, a narrower local run, a check recorded at another commit.  It is never
 the verdict for a number this tool manufactured: a claim class that exists
 only in the parser is an extraction defect, not a fourth verdict, so the
 shapes above are exact rather than permissive.
+
+A test count or a green phrase is read from the body's own prose only.  These
+bodies paste the output of the run they describe -- indented or fenced blocks
+of ``Ran N tests`` and ``name PASS`` lines -- and that output is an echo of a
+command, not a claim the author made about the head.  Reading it turns a
+body's own example output into a contradiction against itself, so code blocks
+are blanked before those two classes are extracted.  A ``COMMIT_SHA`` cue is
+not blanked: ``Commit tested:`` is how the harness records the commit a run
+used, and it is meant to be read.
 
 Read-only and bounded: one GET for the pull request metadata and one for a
 single page of check runs at the head (at most ``MAX_CHECKS`` entries, no
@@ -128,11 +144,42 @@ GREEN_NEAR = re.compile(
     r"\b(?:pass(?:ed|es|ing)?|green|success(?:ful(?:ly)?)?|clean|ok)\b",
     re.IGNORECASE)
 
+# The commit a body says it tested, in the conventions these bodies use.  A
+# body that records its head with ``Final head:`` / ``Current head:`` /
+# ``Full head:`` / ``Head:`` and then rebases leaves the line behind, and a
+# stale head is exactly what a reviewer cannot see: the number in the body and
+# the number on the pull request both look like commits.  An audit of thirty
+# merged bodies found ten naming a head that is not the merged head, two to
+# forty-three commits behind; eight of the ten use one of these five cues, and
+# the tool -- which read only ``Commit tested:`` -- reported none of them.
+# ``Commit tested:`` stays because the harness writes it; the head forms are
+# added because authors do.
+_SHA_CUE = (
+    r"(?:final\s+head|current\s+head|full\s+head"
+    r"|head\s+commit|commit\s+tested|tested\s+commit"
+    r"|commit\s+sha\s+used\s+(?:for\s+)?tests?"
+    r"|at\s+commit|verified\s+(?:at|on)\s+commit|commit\s+under\s+test"
+    r"|head)")
+
+# The separator admits markdown emphasis as well as the colon and backtick the
+# body may put between the cue and the value (``**Head:** `abc1234` ``).  The
+# value must contain a hex letter: eight all-digit characters after a cue are
+# a date (``20261206``) or a run id, not a commit.
 SHA_CLAIM = re.compile(
-    r"(?:commit\s+tested|tested\s+commit|head\s+commit|at\s+commit|"
-    r"verified\s+(?:at|on)\s+commit|commit\s+under\s+test)"
-    r"[^0-9A-Za-z\n]{0,12}(?P<sha>[0-9a-f]{7,40})\b",
+    r"\b" + _SHA_CUE + r"\b[^0-9A-Za-z\n]{0,12}"
+    r"(?=[0-9a-f]*[a-f])(?P<sha>[0-9a-f]{7,40})\b",
     re.IGNORECASE)
+
+# ``Commit: <sha>`` is the other label these bodies use.  A bare ``commit``
+# inside a sentence is how a body names a prerequisite, a base or a follow-up
+# commit ("the commit that fixed #1173"), so only a line-leading label counts
+# and it must carry a hex letter: a date or a run id after the colon is not a
+# commit.  No body in the last forty pull requests used this form; it is read
+# because authors do write it, not because the audit found it.
+SHA_LABEL_COMMIT = re.compile(
+    r"^[ \t>|*_~-]{0,6}(?:\*\*)?commit(?:\*\*)?[ \t]*:[ \t]*[`'\"]?"
+    r"(?=[0-9a-f]*[a-f])(?P<sha>[0-9a-f]{7,40})\b",
+    re.IGNORECASE | re.MULTILINE)
 
 GUEST_RUN = re.compile(
     r"(?:"
@@ -163,6 +210,7 @@ MERGE_NEGATION = re.compile(
     re.IGNORECASE)
 
 OTHER_PR = re.compile(r"#(?P<n>[0-9]{1,7})\b")
+NEWLINES = (chr(13), chr(10))
 CI_TEST_LINE = re.compile(r"\bRan\s+(?P<n>[0-9]{1,6})\s+tests?\b")
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 SHA_PREFIX = re.compile(r"[0-9a-f]{7,40}\Z")
@@ -292,14 +340,115 @@ def _extract_named_checks(body, check_names):
     return claims
 
 
-def _extract_sha(body):
-    claims = []
-    for match in SHA_CLAIM.finditer(body):
-        sha = match.group("sha").lower()
-        if not SHA_PREFIX.fullmatch(sha):
+FENCE_LINE = re.compile(r"[ \t]*(?:```|~~~)")
+
+
+def _prose(body):
+    """Blank the body's pasted output blocks, preserving every offset.
+
+    These bodies show the run they are describing: an indented or fenced block
+    of ``Ran 58 tests`` and ``name PASS`` lines, pasted from a command.  That
+    block is an echo of what a wrapper printed, not a claim the author made
+    about the head, and reading it turns a body's own example output into a
+    contradiction against itself.  Masking instead of deleting keeps match
+    offsets identical, so the same code can scan prose and quote context.
+
+    A line indented by four spaces is a code block in Markdown; a tab likewise.
+    """
+    out = list(body)
+    in_fence = False
+    pos = 0
+    for line in body.splitlines(keepends=True):
+        stripped = line.lstrip(" \t")
+        is_fence = FENCE_LINE.match(line) is not None
+        blank = False
+        if in_fence:
+            blank = True
+            if is_fence:
+                in_fence = False
+        elif is_fence:
+            blank = True
+            in_fence = True
+        elif line.startswith("    ") or line.startswith("\t"):
+            blank = True
+        if blank:
+            for index in range(pos, pos + len(line)):
+                if out[index] not in NEWLINES:
+                    out[index] = " "
+        pos += len(line)
+    return "".join(out)
+
+
+def _line_around(body, start, end):
+    """The single line holding a match, for another-pull-request checks."""
+    left = body.rfind("\n", 0, start) + 1
+    right = body.find("\n", end)
+    return body[left:right if right != -1 else len(body)]
+
+
+def _line_start(body, start):
+    return body.rfind("\n", 0, start) + 1
+
+
+def _cue_text(body, start):
+    """The label a marker sat behind (``Head``, ``Commit tested``), for reports."""
+    return _clip(re.sub(r"[^A-Za-z ]+", " ", body[_line_start(body, start):start])
+                 .strip(), 40)
+
+
+def tested_commit_markers(body, own_number=0):
+    """Every recognised tested-commit cue, with the span of its value.
+
+    The span bounds the SHA characters only, so a caller that rewrites the
+    value cannot touch any other number in the body: the claim is the hex
+    string, not the line it sits on.  A cue on a line that names a different
+    pull request is skipped, exactly as the claim extraction skips it, so a
+    body listing its dependencies above its own head line still reports one
+    marker.
+
+    One vocabulary, two consumers: ``_extract_sha`` turns these markers into
+    claims, and ``tools/qa/claim_refresh.py`` rewrites the value the marker
+    points at.  A cue added here is recognised by both in the same change.
+    """
+    if not isinstance(body, str):
+        raise ClaimCheckError("body must be text")
+    markers = []
+    for pattern in (SHA_CLAIM, SHA_LABEL_COMMIT):
+        for match in pattern.finditer(body):
+            sha = match.group("sha").lower()
+            if not SHA_PREFIX.fullmatch(sha):
+                continue
+            start, end = match.span("sha")
+            line = _line_around(body, match.start(), match.end())
+            if _names_other_pr(line, own_number):
+                continue
+            markers.append({
+                "sha": sha,
+                "start": start,
+                "end": end,
+                "cue": _cue_text(body, match.start("sha")),
+            })
+    markers.sort(key=lambda marker: marker["start"])
+    unique, seen = [], set()
+    for marker in markers:
+        key = (marker["start"], marker["end"])
+        if key in seen:
             continue
-        claims.append(_claim(KIND_COMMIT_SHA, sha, claimed=sha))
+        seen.add(key)
+        unique.append(marker)
+        if len(unique) >= MAX_CLAIMS:
+            break
+    return unique
+
+
+def _extract_sha(body, own_number=0):
+    claims = []
+    for marker in tested_commit_markers(body, own_number):
+        # The value is the claim; the cue is only how the body introduced it.
+        claims.append(_claim(KIND_COMMIT_SHA, marker["sha"],
+                             claimed=marker["sha"]))
     return claims
+
 
 
 def _extract_guest(body):
@@ -362,11 +511,12 @@ def extract_claims(body, own_number=0, check_names=()):
     if len(body) > MAX_BODY_CHARS:
         raise ClaimCheckError("body is oversized")
     claims = []
+    prose = _prose(body)
     claims.extend(_extract_merge(body, own_number))
-    claims.extend(_extract_aggregate_green(body, own_number))
-    claims.extend(_extract_named_checks(body, tuple(check_names)))
-    claims.extend(_extract_sha(body))
-    claims.extend(_extract_test_counts(body))
+    claims.extend(_extract_aggregate_green(prose, own_number))
+    claims.extend(_extract_named_checks(prose, tuple(check_names)))
+    claims.extend(_extract_sha(body, own_number))
+    claims.extend(_extract_test_counts(prose))
     claims.extend(_extract_guest(body))
     # One claim per (kind, normalised value); the body may repeat a phrase.
     unique, seen = [], set()
@@ -443,45 +593,36 @@ def _evaluate_claim(claim, observations):
         result["claimed"] = claim["claimed"]
         observed = observations["test_counts"]
         printed = ", ".join(str(n) for n in observed[:6]) if observed else ""
+        result["observed"] = list(observed) if observed else None
         if not observed:
             result["evidence"] = observations["test_count_note"]
             result["verdict"] = UNVERIFIABLE
-        elif claim.get("breadth") and claim["claimed"] == max(observed):
-            result["observed"] = list(observed)
-            result["verdict"] = MATCH
-            result["evidence"] = ("body claims the whole suite; the head "
-                                  "printed Ran %d tests" % claim["claimed"])
-        elif claim.get("breadth"):
-            # "the full suite" is a breadth claim: it is measurable, so the
-            # largest count the head actually printed is the comparison.
-            result["observed"] = list(observed)
-            result["verdict"] = CONTRADICTED
-            result["evidence"] = (
-                "body claims the full suite ran %d tests; the head printed "
-                "%s (largest %d)"
-                % (claim["claimed"], printed, max(observed)))
         elif claim["claimed"] in observed:
-            result["observed"] = list(observed)
             result["verdict"] = MATCH
-            result["evidence"] = ("the head printed Ran %d tests"
-                                  % claim["claimed"])
-        elif claim["claimed"] > max(observed):
-            # A count larger than anything the head printed cannot have come
-            # from the head run.
-            result["observed"] = list(observed)
-            result["verdict"] = CONTRADICTED
-            result["evidence"] = (
-                "body claims %d tests; the largest count the head printed "
-                "was %d (%s)" % (claim["claimed"], max(observed), printed))
+            if claim.get("breadth"):
+                result["evidence"] = ("body claims the whole suite; the head "
+                                      "printed Ran %d tests" % claim["claimed"])
+            else:
+                result["evidence"] = ("the head printed Ran %d tests"
+                                      % claim["claimed"])
         else:
-            # A narrower count (a targeted module, a local command) cannot be
-            # confirmed or refuted from the head's CI output.
-            result["observed"] = list(observed)
+            # There is deliberately no refutation here, by size or otherwise.
+            # The suite runs sharded through ``run_tests.py --json``, so the CI
+            # output at a commit carries the fixed-module unittest steps
+            # (9/21/25/32/39 in this repository) and never a full-suite total.
+            # A count above every number printed is therefore a targeted,
+            # local, or sharded run whose output this tool never reads -- it is
+            # not evidence that the body is wrong.  The branch that read
+            # ``claimed > max(observed)`` as CONTRADICTED produced twelve
+            # verdicts in this repository and six of them were true claims
+            # checked by a method CI does not run.  Reporting "not decidable
+            # here" is the honest answer to a comparison that cannot be made.
             result["verdict"] = UNVERIFIABLE
             result["evidence"] = (
-                "body claims %d tests; the head printed %s, none of which is "
-                "%d, so a narrower run cannot be checked from GitHub"
-                % (claim["claimed"], printed, claim["claimed"]))
+                "body claims %d tests; the head's CI output printed %s and "
+                "carries no full-suite total, so a count outside that set "
+                "names a run this tool cannot see"
+                % (claim["claimed"], printed))
 
     elif kind == KIND_CHECK_GREEN:
         if claim["aggregate"]:
@@ -726,8 +867,8 @@ def run(client, number, repo=DEFAULT_REPO, timeout=DEFAULT_TIMEOUT):
     # in the job log.  At most two completed jobs at the head are read, and
     # only when the body actually makes a count claim.
     body = pull.get("body") if isinstance(pull, dict) else ""
-    if (isinstance(body, str)
-            and (TEST_COUNT.search(body) or CASES_COUNT.search(body))
+    prose = _prose(body) if isinstance(body, str) else ""
+    if ((TEST_COUNT.search(prose) or CASES_COUNT.search(prose))
             and isinstance(runs, list) and hasattr(client, "job_log")):
         for run in runs[:MAX_CHECKS]:
             if len(logs) >= MAX_LOGS:

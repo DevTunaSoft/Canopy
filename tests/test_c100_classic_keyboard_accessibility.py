@@ -115,18 +115,22 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
         self.assertEqual(after["files_sha256"], before["files_sha256"])
         self.assertIn("prototype/classic/DockTile.qml", before["files_sha256"])
 
-    def test_source_contract_rejects_missing_keyboard_needle(self):
-        scratch = self.root / "scratch-source"
+    def _contract_scratch(self, name, mutate=lambda relative, text: text):
+        """Copy every SOURCE_CONTRACTS file into a scratch root, mutated."""
+        scratch = self.root / name
         for relative, _ in gate.SOURCE_CONTRACTS:
             target = scratch / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            original = REPO_ROOT / relative
-            text = original.read_text(encoding="utf-8")
-            if relative.endswith("LauncherOverlay.qml"):
-                text = text.replace("Keys.onEscapePressed: launcher.closeLauncher()",
-                                    "Keys.onEscapePressed: noop()")
-            target.write_text(text, encoding="utf-8")
-        result = gate.inspect_source(scratch)
+            text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+            target.write_text(mutate(relative, text), encoding="utf-8")
+        return scratch
+
+    def test_source_contract_rejects_missing_keyboard_needle(self):
+        def mutate(relative, text):
+            return (text.replace("Keys.onEscapePressed: launcher.closeLauncher()",
+                                 "Keys.onEscapePressed: noop()")
+                    if relative.endswith("LauncherOverlay.qml") else text)
+        result = gate.inspect_source(self._contract_scratch("scratch-source", mutate))
         self.assertEqual(result["status"], "FAIL")
         self.assertTrue(any("LauncherOverlay" in item for item in result["missing"]))
 
@@ -138,32 +142,20 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
         contract is the root block, indentation included: moving the handler
         back inside the list has to turn the gate red.
         """
-        root_handler = ("    focus: visible\n"
-                        "    Keys.onEscapePressed: preview.requestClose()")
-        mutations = {
-            "removed": ("", ""),
-            "nested under the list": (
-                root_handler,
-                "        Keys.onEscapePressed: preview.requestClose()"),
-        }
-        for label, (before, after) in mutations.items():
+        root_block = ("    focus: visible\n"
+                      "    Keys.onEscapePressed: preview.requestClose()")
+        for label, replacement in (("removed", ""),
+                                   ("nested", "        Keys.onEscapePressed: preview.requestClose()")):
+            def mutate(relative, text, replacement=replacement):
+                if not relative.endswith("PreviewWindow.qml"):
+                    return text
+                return text.replace(root_block + "\n" if not replacement else root_block,
+                                    replacement)
             with self.subTest(mutation=label):
-                scratch = self.root / ("scratch-escape-" + label.replace(" ", "-"))
-                for relative, _ in gate.SOURCE_CONTRACTS:
-                    target = scratch / relative
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    text = (REPO_ROOT / relative).read_text(encoding="utf-8")
-                    if relative.endswith("PreviewWindow.qml"):
-                        if label == "removed":
-                            text = text.replace(root_handler + "\n", "")
-                        else:
-                            text = text.replace(before, after)
-                    target.write_text(text, encoding="utf-8")
-                result = gate.inspect_source(scratch)
+                result = gate.inspect_source(self._contract_scratch("scratch-" + label, mutate))
                 self.assertEqual(result["status"], "FAIL")
-                self.assertTrue(
-                    any("PreviewWindow" in item for item in result["missing"]),
-                    result["missing"])
+                self.assertTrue(any("PreviewWindow" in item for item in result["missing"]),
+                                result["missing"])
 
     def test_valid_offscreen_report_passes_without_forbidden_claims(self):
         verdict = gate.assess(self.report, expected_source_sha=SHA,
@@ -194,35 +186,27 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
                 with self.assertRaises(gate.GateError):
                     gate.assess(case, expected_source_sha=SHA)
 
+    def _rejects(self, pattern, mutate):
+        """Assert that a report mutated by ``mutate`` fails with ``pattern``."""
+        case = copy.deepcopy(self.report)
+        mutate(case)
+        with self.assertRaisesRegex(gate.GateError, pattern):
+            gate.assess(case, expected_source_sha=SHA)
+
     def test_report_rejects_self_asserted_screen_reader_or_mint_claims(self):
         for field in ("screen_reader", "mint_acceptance", "visual_approval"):
             with self.subTest(field=field):
-                case = copy.deepcopy(self.report)
-                case[field] = "PASS"
-                with self.assertRaisesRegex(gate.GateError, "unsupported claim"):
-                    gate.assess(case, expected_source_sha=SHA)
+                self._rejects("unsupported claim", lambda case: case.update({field: "PASS"}))
 
     def test_report_rejects_step_order_count_and_detail_violations(self):
-        case = copy.deepcopy(self.report)
-        case["steps"][0], case["steps"][1] = case["steps"][1], case["steps"][0]
-        with self.assertRaisesRegex(gate.GateError, "step contract"):
-            gate.assess(case, expected_source_sha=SHA)
-        case = copy.deepcopy(self.report)
-        case["steps"].pop()
-        with self.assertRaisesRegex(gate.GateError, "step count"):
-            gate.assess(case, expected_source_sha=SHA)
-        case = copy.deepcopy(self.report)
-        case["steps"][1]["detail"]["border_width"] = "0"
-        with self.assertRaisesRegex(gate.GateError, "step detail"):
-            gate.assess(case, expected_source_sha=SHA)
-        case = copy.deepcopy(self.report)
-        case["steps"][1]["status"] = "FAIL"
-        with self.assertRaisesRegex(gate.GateError, "step contract"):
-            gate.assess(case, expected_source_sha=SHA)
-        case = copy.deepcopy(self.report)
-        case["steps"][0]["detail"]["screen_reader_verified"] = "true"
-        with self.assertRaisesRegex(gate.GateError, "step contract"):
-            gate.assess(case, expected_source_sha=SHA)
+        def swapped(case):
+            case["steps"][0], case["steps"][1] = case["steps"][1], case["steps"][0]
+        self._rejects("step contract", swapped)
+        self._rejects("step count", lambda case: case["steps"].pop())
+        self._rejects("step detail", lambda case: case["steps"][1]["detail"].update(border_width="0"))
+        self._rejects("step contract", lambda case: case["steps"][1].update(status="FAIL"))
+        self._rejects("step contract",
+                      lambda case: case["steps"][0]["detail"].update(screen_reader_verified="true"))
 
     def test_duplicate_json_keys_are_rejected(self):
         path = self.root / "duplicate.json"
@@ -232,22 +216,18 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
             gate.read_report(path)
 
     def test_extra_top_level_claim_key_is_rejected(self):
-        case = copy.deepcopy(self.report)
-        case["screen_reader_passed"] = True
-        with self.assertRaisesRegex(gate.GateError, "unexpected evidence schema"):
-            gate.assess(case, expected_source_sha=SHA)
+        self._rejects("unexpected evidence schema",
+                      lambda case: case.update(screen_reader_passed=True))
 
     def test_positive_fixture_has_no_real_subprocess_launch(self):
         report, calls = _positive_report_with_mocked_driver(
             self.driver, self.binary)
         self.assertEqual(report, self.report)
         self.assertEqual(len(calls), 1)
-        args, kwargs = calls[0]
-        self.assertEqual(args[0], [sys.executable, str(self.driver)])
-        self.assertEqual(kwargs["timeout"], 10)
-        self.assertFalse(kwargs["shell"])
-        self.assertEqual(kwargs["stdout"], subprocess.PIPE)
-        self.assertEqual(kwargs["stderr"], subprocess.PIPE)
+        self.assertEqual(calls[0][0][0], [sys.executable, str(self.driver)])
+        self.assertEqual((calls[0][1]["timeout"], calls[0][1]["shell"],
+                          calls[0][1]["stdout"], calls[0][1]["stderr"]),
+                         (10, False, subprocess.PIPE, subprocess.PIPE))
         self.assertEqual(len(self.report["steps"]), len(gate.STEPS))
 
     def test_negative_controls_still_launch_a_real_subprocess(self):
@@ -285,16 +265,15 @@ class KeyboardAccessibilityGateTests(unittest.TestCase):
     def test_gate_bounds_and_defaults_are_unchanged(self):
         import inspect
 
-        self.assertEqual(gate.MIN_TIMEOUT, 2)
-        self.assertEqual(gate.MAX_TIMEOUT, 90)
-        self.assertEqual(gate.MAX_DRIVER_ATTEMPTS, 2)
-        self.assertEqual(inspect.signature(gate.run_driver).parameters[
-            "timeout_seconds"].default, 25)
-        self.assertEqual(inspect.signature(gate.run_compiled_self_test).parameters[
-            "timeout_seconds"].default, 30)
-        source = Path(gate.__file__).read_text(encoding="utf-8")
+        self.assertEqual((gate.MIN_TIMEOUT, gate.MAX_TIMEOUT, gate.MAX_DRIVER_ATTEMPTS),
+                         (2, 90, 2))
+        self.assertEqual(
+            {name: inspect.signature(fn).parameters["timeout_seconds"].default
+             for name, fn in (("run_driver", gate.run_driver),
+                              ("run_compiled_self_test", gate.run_compiled_self_test))},
+            {"run_driver": 25, "run_compiled_self_test": 30})
         self.assertIn('parser.add_argument("--timeout", type=int, default=30)',
-                      source)
+                      Path(gate.__file__).read_text(encoding="utf-8"))
 
     def test_driver_negative_controls_never_become_pass(self):
         for mode, expected in (

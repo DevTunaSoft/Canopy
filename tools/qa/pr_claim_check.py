@@ -692,9 +692,9 @@ def _evaluate_claim(claim, observations):
             result["observed"] = list(observed)
             result["verdict"] = UNVERIFIABLE
             result["evidence"] = (
-                "body claims %d tests; no sharded suite count line is readable "
-                "from inside this run (the largest count it can see is %d), so "
-                "the claim cannot be settled here"
+                "body claims %d tests; the largest count this run can read is "
+                "%d and the sharded suite count line is not readable from "
+                "inside it, so the claim cannot be settled here"
                 % (claim["claimed"], max(observed)))
         else:
             # No readable suite count line and not a provisional read: there is

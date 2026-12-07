@@ -24,11 +24,42 @@ class FakeGioEvidenceError(ValueError):
 
 
 SOURCE_SHA256 = {
+    # Merged bytes at the #1110 fold: this branch adds the Thunderbird snap id
+    # (thunderbird_thunderbird.desktop) to the Mail allowlist, and trunk added
+    # org.kde.elisa.desktop to the Music allowlist (#1163) on top of the
+    # Gwenview/Photos and one-refusal-sentence changes.  Neither side's digest
+    # describes the merged SystemAppLauncher.cpp, and the branch's own digest
+    # also predates the Mail snap id being de-duplicated against trunk's copy of
+    # the same id.  Recomputed from the merged bytes with
+    # `sha256sum prototype/classic/SystemAppLauncher.cpp`; the value is
+    # re-checked at TIP by fake_gio_launch_fixture/run_fixture.sh, which exports
+    # `git show $TIP:prototype/classic/SystemAppLauncher.cpp` and runs
+    # `sha256sum -c expected-source-sha256.txt` on the exported bytes.
+    #
+    # Refreshed for the CANOPY_RUST_LAUNCH table branch: the file gained one
+    # guarded include and a `#ifdef CANOPY_RUST_LAUNCH` branch in
+    # candidatesFor(). The decision, the GIO calls and the refusal text did not
+    # move, but the fixture must be re-run at this PR's tip before its logs are
+    # cited again; the digest proves bytes, not that the run happened.
+    #
+    # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
+    # resolved and answers Refusal::HiddenEntry instead of folding it into
+    # NotInstalled. The GIO call sequence is unchanged (one new / should_show
+    # per id, in the same order), so the eleven case assertions and their call
+    # counts still describe the binary the fixture builds; the bytes moved, and
+    # both copies of this pin move with them.
     "SystemAppLauncher.cpp": (
-        "29d4207819190d5d72bbc3416bb434df6d710cf5d630d6083204cf2700dbe374"
+        "8e3a0dd2d6a5341d0445f4dfd8cabd97c6fb7f93d605692f2109f58ceb872f9d"
     ),
+    # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
+    # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
+    # instead of guessing from canLaunch(), and later moved candidatesFor() to
+    # the public section for the opt-in table probe. No entry point changed
+    # meaning and no inline body changed: SystemAppLauncher.cpp's decision
+    # path still matches the hash above, so the fixture's launch path is the
+    # source it proved.
     "SystemAppLauncher.h": (
-        "4e9c7389a8d0f820930abcab887385c1fe191a83e7ff4e20ceefda16ea42ca75"
+        "356eab533dd7b3673bb995b55da9c6341c375a7848a2478452baf35014c0c7ba"
     ),
 }
 

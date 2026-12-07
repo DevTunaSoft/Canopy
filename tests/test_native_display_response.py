@@ -152,6 +152,9 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: refusal-text sweep: main.cpp
     # sentences and QuickControlsOverlay probe sentence changed; no visual or
     # layout byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: this branch
+    # changes refusal sentences while the integration head moved past the
+    # base; digest recomputed from the merged bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -307,7 +310,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "ccab0106dd9ec170ac304381e350841179b86e7007abe7969ca70789462a0f73",
+        "374e77a010c9893593080efc2a002978bbff6871b46bafd4285d142b419e3164",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

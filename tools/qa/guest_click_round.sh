@@ -55,10 +55,11 @@
 #     apps, so `late` is the expected cold-start token, not a failure: a window
 #     that does appear makes the tile pass, and only `not_found` with no window
 #     is PRODUCT_NO_WINDOW.
-#   * `launch_window=unattributable` means the product has no token for the
-#     app at all, so no observation will ever name its window: it is terminal,
-#     not pending, and a window this round sees for it is still a pass with
-#     product_claim=unattributable.
+#   * there is no "cannot attribute" token in the product. Every dock tile's
+#     label carries a compiled token, so a click can never be unobservable and
+#     `launch_window=unattributable` is gone from the build. A launch no tile
+#     performed (kcalc started outside the shell) is not a click and writes no
+#     activation line, so this round has no row to compare it against.
 #   * a refusal is reported with its reason token AND checked against the
 #     session where the claim is mechanical: `no_trash_location` against the
 #     Trash directory, and the "app cannot be reached" family against the
@@ -733,13 +734,11 @@ run_round() {
                     case "$outcome" in
                         launched)
                             # The product's own claim rides on both verdicts,
-                            # so "pending and then the window arrived" and
-                            # "pending and nothing ever arrived" stay one
+                            # so "not_found and the window arrived late" and
+                            # "not_found and nothing ever arrived" stay one
                             # comparison apart instead of two vocabularies.
                             case "$SLICE_DETAIL" in
                                 *launch_window=not_found*) claim=not_found ;;
-                                *launch_window=unattributable*) claim=unattributable ;;
-                                *launch_window=pending*) claim=pending ;;
                                 *launch_window=late*) claim=late ;;
                                 *launch_window=found*) claim=found ;;
                                 *) claim=none ;;

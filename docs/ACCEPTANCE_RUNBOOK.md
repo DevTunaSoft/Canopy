@@ -585,8 +585,11 @@ cannot state either has nothing to compare against.
      afterwards with its observed `latency_ms`, and `not_found waited_ms=60000`
      is the derived observation bound expiring with nothing attributed (55.9 s
      slowest cold start + one 2 s observer tick, rounded up to whole ten
-     seconds). `unattributable` means the compiled token tables can never name
-     that window. The click itself never holds the GUI thread past 2000 ms.
+     seconds). There is no `unattributable` suffix: every dock tile's label has
+     a compiled token (the parity test holds both tables to the launch table),
+     so no click can ever be unobservable, and a launch no tile performed — an
+     app started outside the shell — is not a click and writes no activation
+     line at all. The click itself never holds the GUI thread past 2000 ms.
 
 #### What an attribution failure does look like
 
@@ -614,11 +617,11 @@ cannot state either has nothing to compare against.
      `owners 1 refs 1`. Both token tables are now derived from the compiled
      launch table, and `tests/test_c100_window_token_table_parity.py` holds
      `main.cpp` to them, so an id that gains a desktop entry without a matching
-     window token fails before a guest can. A slow launch and a missing token
-     still need different words — `not_found` answers the poll, and #1193's
-     `unattributable` answers the tables — because a reader who cannot tell them
-     apart files the second as a slow start and waits for a resolution that will
-     never come.
+     window token fails before a guest can. A slow launch and an unmanaged one
+     still need different words — `not_found` answers the observation bound, and
+     a launch no tile performed answers with silence because there is no click
+     to report — because a reader who conflates them files the second as a slow
+     start and waits for a resolution that will never come.
 
 #### The keyboard path, in a fresh process
 

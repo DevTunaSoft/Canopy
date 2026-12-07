@@ -44,6 +44,7 @@ import re
 import unittest
 from pathlib import Path
 
+from canopy_features.dock.click_intents import APPROVED_DOCK_NAMES
 from canopy_features.windows import x11_client_list as observer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -553,8 +554,7 @@ class LaunchWindowTests(unittest.TestCase):
         # afterwards, carrying the observed latency) or `not_found` (the derived
         # bound elapsed with no window). Three facts, three words, one line.
         for token in ("launch_window=found", "launch_window=late",
-                      "launch_window=not_found waited_ms=",
-                      "launch_window=unattributable"):
+                      "launch_window=not_found waited_ms="):
             with self.subTest(token=token):
                 self.assertIn(token, self.cpp)
         self.assertNotIn("launch_window=pending", self.cpp)
@@ -576,14 +576,40 @@ class LaunchWindowTests(unittest.TestCase):
         self.assertIn("resolvePendingLaunches();", self.cpp)
         self.assertIn("--self-test-launch-window-fixture", self.cpp)
 
-    def test_an_app_with_no_token_is_terminal_not_pending(self):
-        # The kcalc shape: no token in either compiled table means no
-        # observation can ever attribute its window, so watching would be a
-        # promise that never resolves. That launch says it cannot be
-        # attributed, and says it once.
-        self.assertIn("launch_window=unattributable", self.cpp)
-        self.assertIn("bool canAttribute(const QString &appId) const override",
-                      self.cpp)
+    def test_a_launch_without_a_tile_has_no_line_to_write(self):
+        # The kcalc shape, measured on the guest: started outside the shell,
+        # its window was on screen and the shell wrote nothing. That is the
+        # contract, not an omission -- no tile asked for it, so there is no
+        # click to report. The old third outcome said "cannot attribute"; it
+        # is gone, and the window detail left is the observation's own ending.
+        self.assertNotIn("launch_window=unattributable", self.cpp)
+        self.assertNotIn("canAttribute", self.cpp)
+        self.assertNotIn("logDockActivated",
+                         self._body(self.cpp, "class WindowObservationFeed"))
+        self.assertEqual(set(re.findall(r"launch_window=([a-z_]+)", self.cpp)),
+                         {"unsupported", "found", "late", "not_found"})
+
+    def test_the_shell_can_only_launch_a_tile(self):
+        # The catalogue lists every desktop entry, but SystemAppLauncher is a
+        # closed allowlist: a non-tile title reaches no GIO call, so it cannot
+        # become a launch, a window claim, or a line saying it is unmanaged.
+        launcher = (ROOT / "prototype" / "classic" /
+                    "SystemAppLauncher.cpp").read_text(encoding="utf-8")
+        labels = re.findall(r'\{\s*QStringLiteral\("([A-Za-z]+)"\),\s*\{',
+                            launcher)
+        self.assertEqual(set(labels), set(APPROVED_DOCK_NAMES))
+        body = _function(launcher, "bool SystemAppLauncher::launch(")
+        self.assertLess(body.index("choices.isEmpty()"),
+                        body.index("g_app_info_launch("))
+        tokens = set(re.findall(
+            r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',
+            self.cpp))
+        self.assertTrue(tokens)
+        for token in tokens:
+            with self.subTest(token=token):
+                self.assertTrue(token in ("launched", "focused", "preview",
+                                          "panel")
+                                or token.startswith("refused:"))
 
     def test_the_click_bound_is_one_constant_and_is_not_extended(self):
         # The bound is the click-to-line latency: the poll holds the GUI thread,

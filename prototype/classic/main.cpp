@@ -675,9 +675,14 @@ static void reportRunningDockRefusal(WindowActivationState &state,
 // one refusal surface every dock tile uses.
 // The dock's launch path needs three answers from the observer: which windows
 // exist before a launch, which window belonged to the app that just started,
-// and whether this app could ever be attributed at all. A source that cannot
-// answer (non-xcb, explicit host snapshot, self-test) is null, and the click
-// says launch_window=unsupported rather than pretending.
+// and whether the observation can keep watching once the click bound expires.
+// A source that cannot answer (non-xcb, explicit host snapshot, self-test) is
+// null, and the click says launch_window=unsupported rather than pretending.
+// There is deliberately no fourth question here -- "could this app ever be
+// attributed at all". Every caller is a dock tile, every tile label carries a
+// token in both compiled tables
+// (tests/test_c100_window_token_table_parity.py), so the answer is always yes
+// and a predicate that is always true reads to a reviewer like a live branch.
 class DockWindowSource {
 public:
     virtual ~DockWindowSource() = default;
@@ -686,10 +691,6 @@ public:
     virtual quint32 awaitWindowForTile(const QString &appId,
                                        const QSet<quint32> &before,
                                        int budgetMs) = 0;
-    // False when the compiled token tables carry no token for this tile, so no
-    // observation will ever attribute its window. A launch of such an app is
-    // resolvable only by saying it cannot be resolved.
-    virtual bool canAttribute(const QString &appId) const = 0;
     // Keep watching a launch the click bound did not resolve. The source owns
     // the observation from here and calls `resolved` exactly once, with window
     // 0 when the resolve bound elapsed with nothing attributed. Returns false
@@ -724,7 +725,8 @@ static constexpr int kLaunchWindowResolveMs = 60000;
 // is `found`; the same window seen afterwards is `late`; the resolve bound
 // elapsing with no window is `not_found` -- the only token that asserts an
 // absence, and now one that is earned by watching the whole derived bound.
-// `unattributable` (no token for the app) never reaches this decision, and a
+// There is no third "cannot attribute this app" outcome to sit beside these:
+// every dock label has a token, so that arm was unreachable and is gone. A
 // shell that exits mid-watch writes no line, which is also just true.
 enum class LaunchWindowEnd { Watching, Found, Late, NotFound };
 
@@ -800,13 +802,13 @@ static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
                          QStringLiteral("launch_window=unsupported"));
         return;
     }
-    if (!windows->canAttribute(name)) {
-        // No token means no observation will ever attribute this window, so
-        // watching would be a promise that never resolves.
-        logDockActivated(name, QStringLiteral("launched"),
-                         QStringLiteral("launch_window=unattributable"));
-        return;
-    }
+    // Every caller here is a dock tile, so there is no "this app has no token"
+    // arm left to write: the approved label set and the compiled token tables
+    // are held equal by tests/test_c100_window_token_table_parity.py. A launch
+    // no tile performed never reaches this function at all -- there is no
+    // click, so there is no subject and no event -- and writes no activation
+    // line. That silence is the contract, not a missing branch
+    // (docs/decisions/ADR-0009-unmanaged-launch-silence.md).
     QElapsedTimer clock;
     clock.start();
     const quint32 launched = windows->awaitWindowForTile(
@@ -3090,9 +3092,8 @@ private:
 public:
     // DockWindowSource: the launch path's questions, plus the liveness query
     // the host asks once at startup to decide whether a source exists at all.
-    // The first four are reads of the last applied observation and the fifth
-    // reads the token tables; none mutates state, so they are public rather
-    // than reached through a slot.
+    // Every one is a read of the last applied observation and none mutates
+    // state, so they are public rather than reached through a slot.
     bool isActive() const { return m_timer.isActive(); }
 
     QSet<quint32> windowIds() const override
@@ -3119,21 +3120,8 @@ public:
         return found;
     }
 
-    // The token tables are the whole attribution vocabulary, so "this app has
-    // no token" is decidable here and nowhere else in the shell.
-    bool canAttribute(const QString &appId) const override
-    {
-        for (const AppToken &token : kClassTokens) {
-            if (appId == QLatin1String(token.app))
-                return true;
-        }
-        for (const AppToken &token : kExecutableTokens) {
-            if (appId == QLatin1String(token.app))
-                return true;
-        }
-        return false;
-    }
-
+    // The source can keep watching after the click bound: that is the only
+    // question the launch path asks beyond the observation itself.
     bool watchLaunch(const QString &appId, const QSet<quint32> &before,
                      qint64 alreadyWaitedMs,
                      const std::function<void(quint32, qint64)> &resolved) override

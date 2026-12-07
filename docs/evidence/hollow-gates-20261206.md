@@ -130,7 +130,8 @@ cannot compile (no Qt 6, no Xvfb). They are proven at the level the rest of this
 file uses — the QML functions and properties each step asserts are invoked and
 read, and the #1207 shape (one marker satisfying several steps) is now a gate
 error rather than a green run. `qt-evidence` is the step that exercises the
-binary; `DockTile.qml` was not touched.
+binary; `DockTile.qml` was not touched. The Linux runner compiled the same
+`main.cpp` and printed all five markers — see the last section.
 
 `prototype/classic/main.cpp` is byte-pinned twice
 (`tests/test_native_display_response.py:MERGED_SHA256` and
@@ -144,7 +145,6 @@ are refreshed in commits separate from the source change, because
 `python tools/check_foundation.py`, one run on this branch before the rebase
 onto `5632be7a` (the last source change; later commits only move pin digests
 and read the grid selection back):
-
 ```
 STEP shape: ok
 STEP state-matrix: ok — 1280 total, 524 reachable, 756 impossible, 1 covered, 523 missing
@@ -167,4 +167,34 @@ shards`). The step also reports 13 discovered ids never executed in
 `test_c100_classic_startup_timing` and `test_c100_launcher_state_probe`, both of
 which build the Qt binary that does not exist on this host. This is the same
 wall the inventory hit: the local full suite was killed after 23 minutes there.
+
+## The same tree on the Linux runner
+
+`.github/workflows/foundation.yml`, run `47754331900`, at `a29ea3c5`:
+
+```
+PASS: pr-claim-check: claims=3 contradicted=0 unverifiable=2
+STEP shape: ok
+STEP foss-evidence: ok (0.0s) — exit 0
+STEP foss-evidence-tests: ok (0.2s) — OK
+STEP asset-pins: ok (0.1s) — exit 0
+STEP fault-injection: ok (0.1s) — OK
+STEP suite: ok (170.4s) — 4 shard(s), 10582 tests run, 0 failed, 108 skipped
+```
+
+So the red `suite` above is this sample, not the tree: the guest image has the
+DBus socket and the Qt build the suite needs. `qt-evidence` in the same push
+(`47754331887`) printed the five new markers from the compiled binary, which is
+the one thing this host could not do:
+
+```
+SELF_TEST_PASS: launcher overlay opens with the search field present
+SELF_TEST_PASS: launcher grid selection starts at the first tile
+SELF_TEST_PASS: launcher dismissal leaves the overlay closed
+SELF_TEST_PASS: launcher reopens after the dismissal
+SELF_TEST_PASS: dock Browser tile takes keyboard focus
+```
+
+The two unverifiable claims in the body are the local test counts: that job
+cannot see a run on this host, and says so instead of absorbing them.
 

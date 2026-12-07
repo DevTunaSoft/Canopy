@@ -20,8 +20,8 @@ The rule (see :data:`PRECEDENCE_RULE`):
 These tests never run the Rust binary, read ``/proc``/``/sys``, the real
 environment, a clock or a network. The v1 document is produced by calling the
 real provider against a temporary fixture tree. The v2 document is the pinned
-wire fixture for the schema in ``rust/canopy-status/src/model.rs`` (that crate
-is not in this tree yet); when ``rust_status_adapter.py`` lands the tests also
+wire fixture for the schema in ``rust/canopy-status/src/model.rs``; when
+``rust_status_adapter.py`` is present (it is on this trunk) the tests also
 parse the fixture through it. A fabricated third source proves the rule is
 general and not fitted to exactly two producers.
 """
@@ -35,6 +35,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import sys
 import tempfile
 from types import MappingProxyType
 import unittest
@@ -87,6 +88,14 @@ REASON_STATES = MappingProxyType({
 })
 REASONS = frozenset(REASON_STATES)
 
+# v1 reasons with no v2 counterpart. They need a state when a v1 reading is
+# adapted, and they are pinned as a difference: a document that carries one
+# is refused by the shared vocabulary until both producers speak it.
+V1_ONLY_REASON_STATES = MappingProxyType({"value-too-long": frozenset({UNRECOGNISED})})
+V1_ONLY_REASONS = frozenset(V1_ONLY_REASON_STATES)
+# The union, used only to derive a state for whatever v1 reports.
+V1_REASON_STATES = MappingProxyType({**REASON_STATES, **V1_ONLY_REASON_STATES})
+
 
 def _only_state(reason):
     states = REASON_STATES[reason]
@@ -106,20 +115,23 @@ FACT_KEYS = MappingProxyType({
     "power": ("percent", "status", "device", "detail"),
     "session": ("session_type", "seat", "desktop", "locked"),
 })
-STRUCTURAL_KEYS = frozenset({"state", "reason", "notes"})
+STRUCTURAL_KEYS = frozenset({"domain", "state", "reason", "notes"})
 
 # v1 emits "" where the contract requires null. This is the whole sentinel
 # list, and translating it is the only repair the contract permits.
 SENTINEL_KEYS = frozenset({("network", "interface"),
-                           ("session", "session_type")})
+                           ("session", "session_type"),
+                           ("session", "seat")})
 
-# v2 adds two reasons and two battery tokens; both differences are stated and
-# pinned rather than discovered by accident.
+# v2 adds two reasons; the battery vocabulary differs by the held-charge
+# spelling (v1 `not_charging`, v2 `not-charging`), pinned rather than inferred.
 V2_ONLY_REASONS = frozenset({"seat-unset", "unrecognised-status"})
-V2_ONLY_POWER_STATUSES = frozenset({"full", "not-charging"})
+V2_ONLY_POWER_STATUSES = frozenset({"not-charging"})
+V1_ONLY_POWER_STATUSES = frozenset({"not_charging"})
 V2_POWER_STATUSES = ("charging", "discharging", "full", "not-charging",
                      "unknown")
-V1_POWER_STATUSES = ("charging", "discharging", "unknown")
+V1_POWER_STATUSES = ("charging", "discharging", "full", "not_charging",
+                     "unknown")
 
 # ---------------------------------------------------------------------------
 # The precedence rule, as text a future wiring must follow.
@@ -150,16 +162,20 @@ AUTHORITY = MappingProxyType({
 
 AUTHORITY_REASONS = MappingProxyType({
     "power.status": (
-        "v1 collapses the kernel's Full and Not charging into the single "
-        "token 'unknown'; v2 carries 'full' and 'not-charging', so only v2 "
-        "can be authoritative without losing a real state."),
+        "v1 and v2 report the same five observations, but v1 spells the "
+        "held-charge token 'not_charging' and v2 spells it 'not-charging'; "
+        "the contract pins v2's spelling, so only v2 is authoritative "
+        "without a per-consumer translation."),
     "session.session_type": (
-        "v1 encodes 'not applicable' as the empty string; the contract "
-        "requires null, and v2 never infers 'tty' from an absent type."),
+        "v1 names 'not applicable' with the explicit token 'unspecified'; "
+        "the contract requires null, and v2 never infers 'tty' from an "
+        "absent type."),
     "network.interface": (
         "v1 encodes 'not applicable' as the empty string; v2 uses null."),
     "session.seat": (
-        "v1 has no seat field at all; the contract forbids inferring one."),
+        "v1 carries the seat only as the empty string when the environment "
+        "supplied none; the contract forbids inferring one, and v2 carries "
+        "the seat name."),
 })
 
 
@@ -209,6 +225,10 @@ def _entry(domain, raw):
     state = raw["state"]
     reason = raw["reason"]
     notes = raw["notes"]
+    # A domain self-identifies in the v2 wire schema; a document that names
+    # the wrong domain is refused rather than filed under the key it sits in.
+    if raw["domain"] != domain:
+        _fail("domain-mismatch", "%s != %r" % (domain, raw["domain"]))
     if type(state) is not str or state not in STATES:
         _fail("unknown-state", "%s=%r" % (domain, state))
     if type(reason) is not str or reason not in REASONS:
@@ -237,7 +257,8 @@ def _entry(domain, raw):
             if value is not None:
                 _fail("fact-on-unavailable-domain", domain + "." + key)
     _no_empty_strings(facts, "domains." + domain)
-    clean = {"state": state, "reason": reason, "notes": tuple(notes)}
+    clean = {"domain": domain, "state": state, "reason": reason,
+             "notes": tuple(notes)}
     clean.update(facts)
     return clean
 
@@ -330,12 +351,13 @@ def raw_provider_document(status):
     for domain in CONTRACT_DOMAINS:
         reading = getattr(status, domain)
         if reading.available:
-            entry = {"state": PRESENT, "reason": "ok",
+            entry = {"domain": domain, "state": PRESENT, "reason": "ok",
                      "notes": list(reading.notes)}
             for key, value in reading.value.to_dict().items():
                 entry[key] = value
         else:
-            entry = {"state": REASON_STATE[reading.reason],
+            entry = {"domain": domain,
+                     "state": next(iter(V1_REASON_STATES[reading.reason])),
                      "reason": reading.reason,
                      "notes": list(reading.notes)}
         domains[domain] = entry
@@ -372,19 +394,23 @@ def provider_document(status):
 def v2_domains():
     return {
         "network": {
+            "domain": "network",
             "state": PRESENT, "reason": "ok", "notes": [],
             "connected": True, "interface": "wlan0", "signal": "route",
         },
         "audio": {
+            "domain": "audio",
             "state": PRESENT, "reason": "ok", "notes": ["no-default-sink"],
             "card_index": 0, "card_name": "PCH", "default_sink": None,
         },
         "power": {
+            "domain": "power",
             "state": PRESENT, "reason": "ok", "notes": [],
             "percent": 100, "status": "full", "device": "BAT0",
             "detail": "Full",
         },
         "session": {
+            "domain": "session",
             "state": PRESENT, "reason": "ok", "notes": ["session-unset"],
             "session_type": None, "seat": "seat0", "desktop": "X-Cinnamon",
             "locked": None,
@@ -546,12 +572,14 @@ class AgreementTests(_ProviderFixture):
                              set(STATES))
         # Every v1 reason maps into the same state vocabulary.
         reachable = {state for reason in (provider.REASONS | {"ok"})
-                     for state in REASON_STATES[reason]}
+                     for state in V1_REASON_STATES[reason]}
         self.assertEqual(reachable, set(STATES))
-        self.assertLessEqual(provider.REASONS | {"ok"}, REASONS)
-        # The only additions are v2's seat and unrecognised-status reasons.
+        self.assertLessEqual(provider.REASONS - V1_ONLY_REASONS, REASONS)
+        # The only additions are v2's seat-unset and unrecognised-status
+        # reasons; the seat fact itself exists in both documents.
         self.assertEqual(REASONS - (provider.REASONS | {"ok"}),
                          V2_ONLY_REASONS)
+        self.assertEqual(provider.REASONS - REASONS, set(V1_ONLY_REASONS))
 
     def test_both_documents_use_null_and_never_an_empty_string(self):
         v1 = provider_document(self.status())
@@ -561,17 +589,16 @@ class AgreementTests(_ProviderFixture):
                 for key in FACT_KEYS[domain]:
                     self.assertIsNot(doc.fact(domain, key), "",
                                      "%s.%s" % (domain, key))
-        # The raw provider does emit ""; only the document translation fixes
+        # The raw provider still emits ""; only the document translation fixes
         # it, and it does so for the whole document, not one field at a time.
         raw = raw_provider_document(self.status())
-        self.assertEqual(raw["domains"]["session"]["session_type"], "")
+        self.assertEqual(raw["domains"]["session"]["seat"], "")
         domains = copy.deepcopy(raw["domains"])
-        domains["session"]["seat"] = None
         with self.assertRaises(ContractError) as caught:
             document(SOURCE_PROVIDER, domains)
-        self.assertIn("empty-string:domains.session.session_type",
+        self.assertIn("empty-string:domains.session.seat",
                       caught.exception.args[0])
-        self.assertIsNone(v1.fact("session", "session_type"))
+        self.assertEqual(v1.fact("session", "session_type"), "unspecified")
 
     def test_truncated_is_stated_in_both_documents_not_accidental(self):
         # v1 carries truncation only as an unavailable reason...
@@ -597,7 +624,9 @@ class AgreementTests(_ProviderFixture):
             set(V2_POWER_STATUSES) - set(provider.POWER_STATUSES),
             V2_ONLY_POWER_STATUSES)
         self.assertEqual(
-            set(provider.POWER_STATUSES) - set(V2_POWER_STATUSES), set())
+            set(provider.POWER_STATUSES) - set(V2_POWER_STATUSES),
+            V1_ONLY_POWER_STATUSES)
+        self.assertEqual(set(provider.POWER_STATUSES), set(V1_POWER_STATUSES))
         self.assertEqual(V2_POWER_STATUSES, (
             "charging", "discharging", "full", "not-charging", "unknown"))
 
@@ -619,26 +648,34 @@ class AgreementTests(_ProviderFixture):
 class DisagreementTests(_ProviderFixture):
     """Each recorded disagreement names both concrete values it compared."""
 
-    def test_power_full_is_unknown_in_v1_and_full_in_v2(self):
+    def test_power_full_agrees_and_the_held_charge_token_is_spelled_apart(self):
         v1 = provider_document(self.status())
         v2 = rust_document()
-        v1_value = v1.fact("power", "status")
-        v2_value = v2.fact("power", "status")
-        self.assertEqual(v1_value, "unknown")
-        self.assertEqual(v2_value, "full")
-        self.assertNotEqual(v1_value, v2_value)
+        # The kernel's Full is now stated plainly by both producers.
+        self.assertEqual(v1.fact("power", "status"), "full")
+        self.assertEqual(v2.fact("power", "status"), "full")
         self.assertEqual(v1.fact("power", "detail"), "Full")
+        # The remaining power disagreement is the token spelling.
+        self.battery(status="Not charging\n")
+        held = provider.probe(
+            environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"},
+            paths=self.paths(power=False))
+        self.assertEqual(
+            provider_document(held).fact("power", "status"), "not_charging")
+        self.assertEqual(
+            rust_document(power={"status": "not-charging"})
+            .fact("power", "status"), "not-charging")
         self.assertEqual(AUTHORITY["power.status"], SOURCE_RUST)
-        self.assertIn("full", AUTHORITY_REASONS["power.status"])
+        self.assertIn("not-charging", AUTHORITY_REASONS["power.status"])
 
-    def test_unset_session_type_is_empty_in_v1_and_null_in_v2(self):
+    def test_unset_session_type_is_unspecified_in_v1_and_null_in_v2(self):
         status = self.status(environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"})
         raw = raw_provider_document(status)
         v1_raw = raw["domains"]["session"]["session_type"]
         v2_value = rust_document().fact("session", "session_type")
-        self.assertEqual(v1_raw, "")
+        self.assertEqual(v1_raw, "unspecified")
         self.assertIsNone(v2_value)
-        self.assertEqual(repr(v1_raw), "''")
+        self.assertEqual(repr(v1_raw), "'unspecified'")
         self.assertEqual(repr(v2_value), "None")
         self.assertEqual(AUTHORITY["session.session_type"], SOURCE_RUST)
 
@@ -655,14 +692,14 @@ class DisagreementTests(_ProviderFixture):
         self.assertIsNone(v2.fact("network", "interface"))
         self.assertEqual(AUTHORITY["network.interface"], SOURCE_RUST)
 
-    def test_seat_exists_only_in_v2_and_is_never_inferred(self):
+    def test_seat_is_empty_in_v1_and_named_in_v2(self):
         status = self.status()
         raw = raw_provider_document(status)
-        self.assertNotIn("seat", raw["domains"]["session"])
+        self.assertEqual(raw["domains"]["session"]["seat"], "")
         self.assertEqual(rust_document().fact("session", "seat"), "seat0")
         self.assertIsNone(provider_document(status).fact("session", "seat"))
         self.assertEqual(AUTHORITY["session.seat"], SOURCE_RUST)
-        self.assertIn("no seat field", AUTHORITY_REASONS["session.seat"])
+        self.assertIn("empty string", AUTHORITY_REASONS["session.seat"])
 
 
 class SelectionTests(_ProviderFixture):
@@ -759,6 +796,7 @@ class ProducerInventoryTests(unittest.TestCase):
     KNOWN = (
         "canopy_features/quick_controls/host_status_provider.py",
         "canopy_features/quick_controls/rust_status_adapter.py",
+        "rust/canopy-status/src/main.rs",
         "rust/canopy-status/src/model.rs",
     )
 
@@ -812,6 +850,10 @@ class ProducerInventoryTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "_precedence_adapter", adapter)
         module = importlib.util.module_from_spec(spec)
+        # dataclasses resolve annotations through sys.modules, so the module
+        # must be registered before it is executed.
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
         spec.loader.exec_module(module)
         self.assertEqual(module.DOMAINS, CONTRACT_DOMAINS)
         self.assertEqual(module.SCHEMA, SCHEMA_V2)

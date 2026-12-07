@@ -991,10 +991,21 @@ class RefusalVisibilityTests(HostSourceContract):
         self.assert_body_contains(
             "class TrashDockLaunchBridge final : public QObject",
             "Trash — no Trash folder on this system",
-            "Trash — the files view is unavailable")
+            "Trash — the files view was not created in this session")
+        # The old sentence named no cause: the checked fact is that the files
+        # view was never created, not that some unnamed thing is unavailable.
+        self.assert_body_excludes(
+            "class TrashDockLaunchBridge final : public QObject",
+            "the files view is unavailable")
+        # Both targets were tried, so the sentence names both failures; the
+        # old "Settings unavailable" named neither.
         self.assert_body_contains(
             "class SettingsDockLaunchBridge final : public QObject",
-            'm_disclosure->show(QStringLiteral("Settings unavailable"))')
+            '"Settings could not be opened: the panel and the system "',
+            '"Settings app both failed"')
+        self.assert_body_excludes(
+            "class SettingsDockLaunchBridge final : public QObject",
+            'QStringLiteral("Settings unavailable")')
 
     def test_no_refusal_path_ends_with_only_a_warning(self):
         # Each refusal branch either shows the card or sets the launcher footer.
@@ -1237,10 +1248,11 @@ class RefusalSurfaceTests(HostSourceContract):
 
     def test_every_refusal_text_names_its_tile(self):
         named = {
-            "SettingsDockLaunchBridge": "Settings unavailable",
+            "SettingsDockLaunchBridge": "Settings could not be opened: ",
             "TrashDockLaunchBridge": "Trash — ",
             "TerminalDockLaunchBridge": "Terminal unavailable — ",
-            "FilesPreviewDockRelay": "Files preview is unavailable",
+            "FilesPreviewDockRelay":
+                "Files preview was not created in this session",
         }
         for adapter, text in named.items():
             with self.subTest(adapter=adapter):

@@ -84,6 +84,13 @@ def suite_step():
     return cf.Step(cf.SUITE_STEP, (sys.executable, "-c", "pass"), "sharded")
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
 class FakeShardedRunner:
     """Writes a canned sharded report where ``run_step`` would, and remembers the steps."""
 
@@ -163,8 +170,10 @@ class StateMatrixTests(GateCase):
             patched_state=(["docs/QUALITY.md has no numeric state-matrix row"], ""),
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: docs/QUALITY.md has no numeric state-matrix row", output)
-        self.assertIn("FAIL: foundation gate is RED", output)
+        require_each(self, output, (
+            "FAIL: docs/QUALITY.md has no numeric state-matrix row",
+            "FAIL: foundation gate is RED",
+        ))
         self.assertFalse(runner.calls, "the suite must not run past a failed state check")
 
     def test_the_state_matrix_summary_prints_before_the_pass_line(self):
@@ -249,14 +258,14 @@ class ShardedPassTests(GateCase):
             report, discovered=["test_demo.Demo.test_a", "test_demo.Demo.test_b"]
         )
         self.assertEqual(code, 0, text)
-        self.assertIn("STEP suite: ok (2.5s) — 8 shard(s), 2 tests run", text)
-        self.assertIn("PASS: foundation files", text)
+        require_each(self, text, (
+            "STEP suite: ok (2.5s) — 8 shard(s), 2 tests run", "PASS: foundation files",
+        ))
 
     def test_no_suite_step_is_not_a_pass(self):
         code, text, runner = self.run_gate(steps=(cli_step(),))
         self.assertEqual(code, 1)
-        self.assertIn("no suite step", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, ("no suite step", "FAIL: foundation gate is RED"))
         self.assertNotIn("PASS:", text)
         self.assertEqual(runner.calls, [], "nothing should run when the suite step is absent")
 
@@ -283,8 +292,10 @@ class ShardVerdictTests(GateCase):
     def test_missing_report_names_the_runner_exit(self):
         code, text, _ = self.run_gate(None, code=7, write_report=False, steps=(suite_step(),))
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: the sharded runner wrote no report file (runner exit 7)", text)
-        self.assertIn("FAIL: foundation gate is RED (1 of 1 step(s) failed)", text)
+        require_each(self, text, (
+            "FAIL: suite: the sharded runner wrote no report file (runner exit 7)",
+            "FAIL: foundation gate is RED (1 of 1 step(s) failed)",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_shard_with_no_verdict_fails_and_names_the_shard(self):
@@ -309,9 +320,10 @@ class ShardVerdictTests(GateCase):
         ]
         code, text, _ = self.run_gate(report, discovered=discovered)
         self.assertEqual(code, 1)
-        self.assertIn("2 discovered test(s) never executed", text)
-        self.assertIn("test_demo.Demo.test_b", text)
-        self.assertIn("test_demo.Demo.test_c", text)
+        require_each(self, text, (
+            "2 discovered test(s) never executed", "test_demo.Demo.test_b",
+            "test_demo.Demo.test_c",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_setupclass_skip_excuses_only_its_own_class(self):
@@ -328,9 +340,7 @@ class ShardVerdictTests(GateCase):
         ]
         code, text, _ = self.run_gate(report, discovered=discovered)
         self.assertEqual(code, 0, text)
-        self.assertIn("2 covered by a setUpClass skip", text)
-        self.assertIn("0 never executed", text)
-        self.assertIn("PASS:", text)
+        require_each(self, text, ("2 covered by a setUpClass skip", "0 never executed", "PASS:"))
 
     def test_zero_tests_is_not_a_pass(self):
         code, text, _ = self.run_gate(payload([]), discovered=[])
@@ -353,8 +363,7 @@ class ShardVerdictTests(GateCase):
             report, code=0, discovered=["test_demo.Demo.test_red"]
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo.test_red", text)
-        self.assertIn("AssertionError: 1 != 2", text)
+        require_each(self, text, ("FAIL: suite: test_demo.Demo.test_red", "AssertionError: 1 != 2"))
         self.assertNotIn("PASS:", text)
 
     def test_nonzero_exit_with_a_clean_report_names_the_exit(self):
@@ -378,9 +387,11 @@ class SerialConfirmationTests(GateCase):
             confirmed=set(),
         )
         self.assertEqual(code, 0, output)
-        self.assertIn("SHARD_ONLY: test_demo.Demo.test_red", output)
+        require_each(self, output, (
+            "SHARD_ONLY: test_demo.Demo.test_red",
+            "1 test(s) failed only under sharding",
+        ))
         self.assertNotIn("FAIL: suite: test_demo.Demo.test_red", output)
-        self.assertIn("1 test(s) failed only under sharding", output)
 
     def test_a_failure_that_reproduces_without_shards_stays_red(self):
         code, output, _ = self.run_gate(
@@ -393,8 +404,10 @@ class SerialConfirmationTests(GateCase):
             confirmed={"test_demo.Demo.test_red"},
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo.test_red", output)
-        self.assertIn("FAIL: foundation gate is RED (1 of 1 step(s) failed)", output)
+        require_each(self, output, (
+            "FAIL: suite: test_demo.Demo.test_red",
+            "FAIL: foundation gate is RED (1 of 1 step(s) failed)",
+        ))
 
     def test_an_unattributable_rerun_keeps_every_failure(self):
         code, output, _ = self.run_gate(
@@ -519,8 +532,7 @@ class LoadSensitiveTests(GateCase):
             report, code=1, discovered=[f"{module}.SomeTests.test_compile"]
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: LOAD_SENSITIVE only", text)
-        self.assertIn("neither a pass nor a product failure", text)
+        require_each(self, text, ("FAIL: suite: LOAD_SENSITIVE only", "neither a pass nor a product failure"))
         self.assertIn(f"LOAD_SENSITIVE: {module}", text)
         self.assertNotIn(f"FAIL: suite: {module}", text)
         self.assertNotIn("PASS:", text)
@@ -579,9 +591,10 @@ class LockTests(GateCase):
         report = payload([record("test_demo.Demo.test_a")])
         code, text, runner = self.run_gate(report, discovered=["test_demo.Demo.test_a"])
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: gate lock held by pid", text)
-        self.assertIn("owner foundation-gate", text)
-        self.assertIn("FAIL: foundation gate did not run (another gate holds the lock)", text)
+        require_each(self, text, (
+            "FAIL: gate lock held by pid", "owner foundation-gate",
+            "FAIL: foundation gate did not run (another gate holds the lock)",
+        ))
         self.assertNotIn("PASS:", text)
         self.assertEqual(runner.calls, [], "the suite must not start while the lock is held")
 
@@ -708,10 +721,8 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, combined)
-        self.assertIn("STEP suite: ok", combined)
+        require_each(self, combined, ("STEP suite: ok", "PASS: foundation files", "4 tests run"))
         self.assertRegex(combined, r"STEP suite: ok \(\d+\.\d+s\) — \d+ shard\(s\), 4 tests run")
-        self.assertIn("PASS: foundation files", combined)
-        self.assertIn("4 tests run", combined)
         self.assertFalse(self.lock.exists())
 
     def test_red_tree_exits_non_zero_and_names_the_failing_test(self):
@@ -725,8 +736,9 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("FAIL: suite: test_red.RedTests.test_red", combined)
-        self.assertIn("FAIL: foundation gate is RED", combined)
+        require_each(self, combined, (
+            "FAIL: suite: test_red.RedTests.test_red", "FAIL: foundation gate is RED",
+        ))
         self.assertNotIn("PASS: foundation files", combined)
 
     def test_runner_argv_carries_the_json_report_flag(self):

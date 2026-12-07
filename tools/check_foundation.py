@@ -7,7 +7,9 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
 1. shape: the required documents exist, are non-empty, every local Markdown
    link resolves inside the repository, and the README keeps the tagline;
 2. FOSS evidence: ``tools/check_foss_evidence.py`` verifies LICENSE,
-   LICENSE.GPL-3.0, NOTICE and SBOM.json;
+   LICENSE.GPL-3.0, NOTICE and SBOM.json, and compares the SBOM's
+   ``generated_for.base_commit`` with this tree's ``git rev-parse HEAD`` (or
+   with a dated, recorded accepted base in ``SBOM.accepted-bases.json``);
 3. FOSS evidence tests: ``test_foss_evidence.py``;
 4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
    ``selftest``;
@@ -35,8 +37,10 @@ of four lines: ``PASS: pr-claim-check``, ``UNVERIFIABLE: pr-claim-check``,
 ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
 On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
 ``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
-checker that never saw its input has not checked anything.  A push build has no
-pull request, so there the SKIP is the honest answer.
+checker that never saw its input has not checked anything.  A body that names
+no claim at all is the same case: ``NO_CLAIMS`` fails on a gate host, because
+deleting every claim must not be cheaper than writing a false one.  A push
+build has no pull request, so there the SKIP is the honest answer.
 
 ``UNVERIFIABLE`` is the fourth case, and it used to be a SKIP: the body made
 claims, this job observes no check runs, ``checked=0``, and the required check

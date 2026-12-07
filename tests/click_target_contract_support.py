@@ -347,6 +347,7 @@ function run(row) {
     filesVisible: ctx.filesPreview ? ctx.filesPreview.visible : rec.filesVisible,
     menuFilesVisible: filesWindow.visible,
     section: ctx.currentSection === undefined ? null : ctx.currentSection,
+    sectionStatus: ctx.sectionStatus === undefined ? null : ctx.sectionStatus,
     selected: ctx.selectedFolder === undefined ? null : ctx.selectedFolder,
     search: model.search,
     status: ctx.fileManagerStatus === undefined ? null : ctx.fileManagerStatus,
@@ -410,13 +411,33 @@ def dock_titles(mode: str) -> list[str]:
 
 
 def declaration(text: str, name: str) -> str:
-    """The value a QML property declares for ``name``: block or expression."""
+    """The value a QML property declares for ``name``: block or expression.
+
+    A binding may wrap onto deeper-indented continuation lines (a ternary, a
+    ``&&`` chain), so those lines belong to the same value; a line at the same
+    or shallower indent starts the next declaration and does not.
+    """
     matches = list(re.finditer(
         r"(?:readonly\s+)?property\s+[\w.<>]+\s+" + re.escape(name) + r"\s*:", text))
     if len(matches) != 1:
         raise ContractError("property %r declared %d times, expected once"
                             % (name, len(matches)))
-    return _snippet(text, matches[0].end())
+    start = matches[0].end()
+    line_start = text.rfind("\n", 0, matches[0].start()) + 1
+    indent = len(text[line_start:]) - len(text[line_start:].lstrip())
+    body = text[start:]
+    first = body.split("\n", 1)[0].strip()
+    if first.startswith("{"):
+        return _snippet(text, start)
+    parts = [first]
+    for line in body.split("\n")[1:]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("//"):
+            continue
+        if len(line) - len(line.lstrip()) <= indent:
+            break
+        parts.append(stripped)
+    return " ".join(part for part in parts if part)
 
 
 # ---------------------------------------------------------------------------
@@ -453,11 +474,18 @@ def _handler(value: str) -> str:
     return value if value.startswith("{") else value + ";"
 
 
+def _defaults(text: str) -> str:
+    """The window's declared starting state, taken from its own declarations."""
+    return "ctx.currentSection = (%s); ctx.selectedFolder = (%s);" % (
+        declaration(text, "currentSection"), declaration(text, "selectedFolder"))
+
+
 def _preview(arg: str) -> dict:
     text = qml("PreviewWindow.qml")
     base = {"funcs": _fns(text, ("navigate", "goBack", "goUp", "setSearch",
-                                 "requestClose", "navigateHomeFolder")),
-            "getters": _bindings(text, ("canGoBack", "canGoUp"))}
+                                 "requestClose", "navigateSection", "openTrash")),
+            "getters": _bindings(text, ("canGoBack", "canGoUp", "trashPath")),
+            "prelude": _defaults(text)}
     if arg.startswith("folder."):
         name = arg.split(".", 1)[1]
         return dict(base, handlers=[
@@ -469,8 +497,8 @@ def _preview(arg: str) -> dict:
             text, "onClicked: preview.visible = false", "onClicked")],
             files_visible=True)
     if arg == "home":
-        return dict(base, cwd=HOME + "/Documents", handlers=[handler_containing(
-            text, 'preview.navigateHomeFolder("Home")', "onClicked")])
+        return dict(base, cwd=HOME + "/Documents", handlers=[statement(
+            text, 'onClicked: preview.navigateSection("Home")', "onClicked")])
     if arg == "back":
         return dict(base, cwd=HOME + "/Documents", history=[HOME], handlers=[
             statement(text, "onClicked: preview.goBack()", "onClicked")])
@@ -517,10 +545,13 @@ def _dock(arg: str) -> dict:
 
 def _sidebar(arg: str) -> dict:
     text = qml("PreviewWindow.qml")
-    return {"funcs": _fns(text, ("navigate", "navigateHomeFolder")),
+    return {"funcs": _fns(text, ("navigate", "navigateSection", "openTrash",
+                                 "setSearch")),
+            "getters": _bindings(text, ("trashPath",)),
+            "prelude": _defaults(text),
             "state": {"modelData": arg},
-            "handlers": [handler_containing(
-                text, "preview.navigateHomeFolder(modelData)", "onClicked")]}
+            "handlers": [statement(text, "onClicked: preview.navigateSection(modelData)",
+                                   "onClicked")]}
 
 
 def _menu(object_name: str) -> dict:

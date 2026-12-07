@@ -25,12 +25,18 @@ for what this host cannot execute.
 
 Rows marked ``edge`` execute the QML edge and record the call; the C++ tail
 (GIO launch, preferences controller) runs only in the compiled guest, so the
-row says so instead of pretending. Rows in ``EXPECTED_FAIL`` are known-wrong
-today; each names the issue it waits on, and the test fails the moment one of
-them starts passing so the table cannot silently acquire a stale excuse.
+row says so instead of pretending.
+
+Three rows landed red -- ``sidebar.trash`` opened the home folder, and
+``sidebar.recent`` / ``sidebar.starred`` showed home under their own name.
+#1221 closed all three: Trash now opens its own location or refuses by name,
+and Recent/Starred refuse on the status line instead of substituting home.
+Those rows assert their contract with no exemption. The approved dock still has
+no Trash tile; that presence check is the one red row left, and it names #1229.
 """
 from __future__ import annotations
 
+import re
 import unittest
 
 try:  # package run: tests/ is not sys.path[0]
@@ -70,8 +76,12 @@ ROWS = (
     Row("sidebar.music", "sidebar", "Music", {"path": HOME + "/Music", "section": "Music"}),
     Row("sidebar.pictures", "sidebar", "Pictures", {"path": HOME + "/Pictures", "section": "Pictures"}),
     Row("sidebar.videos", "sidebar", "Videos", {"path": HOME + "/Videos", "section": "Videos"}),
-    Row("sidebar.recent", "sidebar", "Recent", {"path": HOME, "section": "Home"}),
-    Row("sidebar.starred", "sidebar", "Starred", {"path": HOME, "section": "Home"}),
+    Row("sidebar.recent", "sidebar", "Recent",
+        {"path": HOME, "section": "Home",
+         "sectionStatus": "Recent — this session does not track recent files"}),
+    Row("sidebar.starred", "sidebar", "Starred",
+        {"path": HOME, "section": "Home",
+         "sectionStatus": "Starred — this session does not track starred files"}),
     Row("sidebar.trash", "sidebar", "Trash", {"path": TRASH, "section": "Trash"}),
     # --- Files window chrome and folder grid ---------------------------------
     Row("preview.close", "preview", "close", {"filesVisible": False}),
@@ -139,17 +149,19 @@ ROWS = (
     Row("key.settings-escape", "key", "settings-escape", {"calls": ["closePanel"]}),
 )
 
-#: Rows that are wrong today. Each waits on TRASH_ISSUE; the test asserts the
-#: mismatch and fails if one starts matching, so a fix cannot leave the excuse
-#: behind. ``dock.presence.approved`` is checked by the presence test below.
-EXPECTED_FAIL = {
-    "sidebar.trash": TRASH_ISSUE + " Trash names a location and opens home",
-    "sidebar.recent": TRASH_ISSUE + " Recent names a view and shows home",
-    "sidebar.starred": TRASH_ISSUE + " Starred names a view and shows home",
-}
+#: No row is excused today: the three rows that were red when this table
+#: landed (sidebar.trash, sidebar.recent, sidebar.starred) went green with
+#: #1221, which gave Trash its own location and made Recent/Starred refuse by
+#: name. The approved dock still has no Trash tile -- that presence check is
+#: red and waits on TRASH_ISSUE. Kept as an empty table so the next known-red
+#: row has to carry its issue here instead of being a comment.
+EXPECTED_FAIL: dict[str, str] = {}
 
 #: State a row is executed in, where the row's own label does not fix it.
 STATE = {
+    # The host names a trash folder, as it does on a real session; the row
+    # must then land there rather than refuse.
+    "sidebar.trash": {"canopyTrashLocation": TRASH},
     "menu.File.Close": {"filesVisible": True},
     "menu.Window.Close": {"filesVisible": True},
     "menu.Edit.Clear": {"search": "doc"},
@@ -219,12 +231,15 @@ class ClickTargetContract(unittest.TestCase):
                 else:
                     self.assertEqual(got, want)
 
-    def test_every_expected_fail_row_names_its_issue(self):
+    def test_any_excused_row_carries_its_issue(self):
+        # Empty today: #1221 closed the three excused rows. A row added to
+        # EXPECTED_FAIL must name an issue, so an excuse can never be a note.
         self.assertRegex(TRASH_ISSUE, r"^#\d+$")
+        known = {row.rid for row in ROWS}
         for rid, reason in EXPECTED_FAIL.items():
             with self.subTest(row=rid):
-                self.assertIn(rid, {row.rid for row in ROWS})
-                self.assertIn(TRASH_ISSUE, reason)
+                self.assertIn(rid, known)
+                self.assertRegex(reason, r"#\d+")
 
 
 if __name__ == "__main__":

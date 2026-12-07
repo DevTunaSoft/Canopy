@@ -61,6 +61,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # location context property and its compiled click fixture;
     # PreviewWindow.qml gained the row's status line and heading binding. No
     # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -70,7 +74,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
-        "5d3c5424b387112b18e6bf02d3381598ab21281576bc71cf8a163d1be7b9be26",
+        "779fbf4d1464f76f1f01d18522d9ef61d952bec7e87419341557fc1f32d5506b",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
@@ -147,6 +151,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: refusal-text sweep: main.cpp
+    # sentences and QuickControlsOverlay probe sentence changed; no visual or
+    # layout byte changed
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -190,7 +197,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # a choice announces its own row's title
         # Old pin (HEAD): a6c8ecbf6efed8fde075c875f14abbaa95bce9a399beea411f1abd4156187d26
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
-        "38ce9e7e8fce1234cd812299524ad7ce6c52b3db5c9922233069ba72d7ff4617",
+        "e9a85fb41c6bc75126a8e75cb79540fa27353daa034b660de19bde27598f2171",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

@@ -40,6 +40,7 @@
 #include <QTimer>
 #include <QEventLoop>
 #include <QDateTime>
+#include <QKeyEvent>
 #include <QCursor>
 #include <QCoreApplication>
 #include <QImage>
@@ -674,9 +675,14 @@ static void reportRunningDockRefusal(WindowActivationState &state,
 // one refusal surface every dock tile uses.
 // The dock's launch path needs three answers from the observer: which windows
 // exist before a launch, which window belonged to the app that just started,
-// and whether this app could ever be attributed at all. A source that cannot
-// answer (non-xcb, explicit host snapshot, self-test) is null, and the click
-// says launch_window=unsupported rather than pretending.
+// and whether the observation can keep watching once the click bound expires.
+// A source that cannot answer (non-xcb, explicit host snapshot, self-test) is
+// null, and the click says launch_window=unsupported rather than pretending.
+// There is deliberately no fourth question here -- "could this app ever be
+// attributed at all". Every caller is a dock tile, every tile label carries a
+// token in both compiled tables
+// (tests/test_c100_window_token_table_parity.py), so the answer is always yes
+// and a predicate that is always true reads to a reviewer like a live branch.
 class DockWindowSource {
 public:
     virtual ~DockWindowSource() = default;
@@ -685,10 +691,6 @@ public:
     virtual quint32 awaitWindowForTile(const QString &appId,
                                        const QSet<quint32> &before,
                                        int budgetMs) = 0;
-    // False when the compiled token tables carry no token for this tile, so no
-    // observation will ever attribute its window. A launch of such an app is
-    // resolvable only by saying it cannot be resolved.
-    virtual bool canAttribute(const QString &appId) const = 0;
     // Keep watching a launch the click bound did not resolve. The source owns
     // the observation from here and calls `resolved` exactly once, with window
     // 0 when the resolve bound elapsed with nothing attributed. Returns false
@@ -723,7 +725,8 @@ static constexpr int kLaunchWindowResolveMs = 60000;
 // is `found`; the same window seen afterwards is `late`; the resolve bound
 // elapsing with no window is `not_found` -- the only token that asserts an
 // absence, and now one that is earned by watching the whole derived bound.
-// `unattributable` (no token for the app) never reaches this decision, and a
+// There is no third "cannot attribute this app" outcome to sit beside these:
+// every dock label has a token, so that arm was unreachable and is gone. A
 // shell that exits mid-watch writes no line, which is also just true.
 enum class LaunchWindowEnd { Watching, Found, Late, NotFound };
 
@@ -799,13 +802,13 @@ static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
                          QStringLiteral("launch_window=unsupported"));
         return;
     }
-    if (!windows->canAttribute(name)) {
-        // No token means no observation will ever attribute this window, so
-        // watching would be a promise that never resolves.
-        logDockActivated(name, QStringLiteral("launched"),
-                         QStringLiteral("launch_window=unattributable"));
-        return;
-    }
+    // Every caller here is a dock tile, so there is no "this app has no token"
+    // arm left to write: the approved label set and the compiled token tables
+    // are held equal by tests/test_c100_window_token_table_parity.py. A launch
+    // no tile performed never reaches this function at all -- there is no
+    // click, so there is no subject and no event -- and writes no activation
+    // line. That silence is the contract, not a missing branch
+    // (docs/decisions/ADR-0009-unmanaged-launch-silence.md).
     QElapsedTimer clock;
     clock.start();
     const quint32 launched = windows->awaitWindowForTile(
@@ -1745,7 +1748,13 @@ public slots:
         }
         logDockActivated(name, QStringLiteral("refused:no_target"));
         if (m_disclosure)
-            m_disclosure->show(QStringLiteral("Settings unavailable"));
+            // Both targets were tried: the in-process panel did not open and
+            // the system Settings fallback did not start. "Settings
+            // unavailable" named neither, and could have been read as a
+            // missing page or a crashed panel.
+            m_disclosure->show(QStringLiteral(
+                "Settings could not be opened: the panel and the system "
+                "Settings app both failed"));
     }
 
 private:
@@ -1793,7 +1802,10 @@ public slots:
         }
         logDockActivated(name, QStringLiteral("refused:no_preview"));
         if (m_disclosure)
-            m_disclosure->show(QStringLiteral("Files preview is unavailable"));
+            // The checked fact is that no preview surface was created for
+            // this window, not that some unnamed thing is unavailable.
+            m_disclosure->show(
+                QStringLiteral("Files preview was not created in this session"));
     }
 
 private:
@@ -1848,8 +1860,8 @@ public slots:
             qWarning() << "CANOPY_TRASH_DOCK_STATUS_UNAVAILABLE";
             logDockActivated(name, QStringLiteral("refused:no_files_view"));
             if (m_disclosure)
-                m_disclosure->show(
-                    QStringLiteral("Trash — the files view is unavailable"));
+                m_disclosure->show(QStringLiteral(
+                    "Trash — the files view was not created in this session"));
             return;
         }
         // navigate() is the files view's own entry point: it validates the
@@ -3089,9 +3101,8 @@ private:
 public:
     // DockWindowSource: the launch path's questions, plus the liveness query
     // the host asks once at startup to decide whether a source exists at all.
-    // The first four are reads of the last applied observation and the fifth
-    // reads the token tables; none mutates state, so they are public rather
-    // than reached through a slot.
+    // Every one is a read of the last applied observation and none mutates
+    // state, so they are public rather than reached through a slot.
     bool isActive() const { return m_timer.isActive(); }
 
     QSet<quint32> windowIds() const override
@@ -3118,21 +3129,8 @@ public:
         return found;
     }
 
-    // The token tables are the whole attribution vocabulary, so "this app has
-    // no token" is decidable here and nowhere else in the shell.
-    bool canAttribute(const QString &appId) const override
-    {
-        for (const AppToken &token : kClassTokens) {
-            if (appId == QLatin1String(token.app))
-                return true;
-        }
-        for (const AppToken &token : kExecutableTokens) {
-            if (appId == QLatin1String(token.app))
-                return true;
-        }
-        return false;
-    }
-
+    // The source can keep watching after the click bound: that is the only
+    // question the launch path asks beyond the observation itself.
     bool watchLaunch(const QString &appId, const QSet<quint32> &before,
                      qint64 alreadyWaitedMs,
                      const std::function<void(quint32, qint64)> &resolved) override
@@ -4214,6 +4212,12 @@ static void updateDockActivationProperties(QQuickItem *root,
             description = name + QStringLiteral(" available to launch");
         else if (intent == QStringLiteral("IGNORE"))
             description = name + QStringLiteral(" activation ignored");
+        // A stopped REJECT is two different facts: no entry on this machine,
+        // or launching switched off. The tile used to call both "not
+        // installed", a claim about the machine the gate never made. The
+        // launcher opt-in the resolver already reads separates them.
+        else if (!state.launcherEnabled())
+            description = name + QStringLiteral(" preview only; launching is off in this session");
         else
             description = name + QStringLiteral(" preview only; not installed in this session");
         QQmlProperty accessibleDescription(
@@ -5613,7 +5617,8 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
 // would be the duplicate policy this change exists to remove. An operator (or a
 // test) that points `CANOPY_STATUS_BIN` at the binary the contract measured gets
 // exactly that binary in the panel; with no override the installed program is
-// the subject, and if it is absent the run is named `probe-absent`.
+// the subject, and if it cannot be started the run is named `probe-absent`
+// (absent, not executable and loader-refused are one class at this boundary).
 static QString canopyStatusProgram() {
     const QByteArray override_path = qgetenv("CANOPY_STATUS_BIN");
     if (override_path.isEmpty())
@@ -9611,6 +9616,67 @@ int main(int argc, char *argv[]) {
                    " disclosure visible, refresh disabled, close works";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
+    // Cold Escape at home for the Files window.
+    //
+    // The close key used to hang on the file list, which is visible only after
+    // a folder is entered: at home Escape did nothing and Ctrl+W was the only
+    // close. This fixture starts where the shell starts -- Files visible at
+    // home -- asserts the root owns the focus claim, and delivers a real
+    // QKeyEvent to the window, so the whole path (window -> focus item ->
+    // Keys handler) is exercised instead of a meta-invoked slot.
+    if (args.contains(QStringLiteral("--self-test-files-escape-at-home"))) {
+        auto *filesWindow = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyPreviewWindow"));
+        if (!filesWindow) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Files window missing";
+            return 1;
+        }
+        if (!filesWindow->isVisible()) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Files window is not visible";
+            return 1;
+        }
+        const QString currentPath = filesWindow->property("currentPath").toString();
+        const QString homePath = filesWindow->property("homePath").toString();
+        if (homePath.isEmpty() || currentPath != homePath) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: window is not at home"
+                        << currentPath << homePath;
+            return 1;
+        }
+        if (!filesWindow->property("focus").toBool()) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: root does not claim focus";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        // The offscreen platform may never activate the window, and then no
+        // item holds active focus. Focus the root exactly as Tab would, so the
+        // keys below still travel through the window's own delivery path.
+        if (window->activeFocusItem() != filesWindow)
+            filesWindow->forceActiveFocus();
+        QCoreApplication::processEvents();
+        // Backspace at home has nothing to go up to: it must neither navigate
+        // nor close. This is the half of the old handler that has to stay
+        // path-dependent, and it is the reason the guard is on the root.
+        QKeyEvent backspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &backspace);
+        QCoreApplication::processEvents();
+        if (!filesWindow->isVisible()
+            || filesWindow->property("currentPath").toString() != homePath) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Backspace at home changed state";
+            return 1;
+        }
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &release);
+        QCoreApplication::processEvents();
+        if (filesWindow->isVisible()) {
+            qCritical().noquote()
+                << "FILES_ESCAPE_FIXTURE_FAIL: Escape did not close Files at home";
+            return 1;
+        }
+        qInfo() << "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home";
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
     if (args.contains(QStringLiteral("--self-test-settings"))) {
         if (!settingsOpener || !settingsShortcut) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: panel or opener missing";
@@ -10315,6 +10381,12 @@ int main(int argc, char *argv[]) {
                 QCoreApplication::exit(1);
                 return;
             }
+            if (!launcherSearch->isVisible()) {
+                qCritical() << "SELF_TEST_FAIL: launcher search field is not visible after open";
+                QCoreApplication::exit(1);
+                return;
+            }
+            qInfo() << "SELF_TEST_PASS: launcher overlay opens with the search field present";
             // Inspect actual QML image components, not just catalog strings.
             QCoreApplication::processEvents();
             const int launcherImageCount = countVisualItems(
@@ -10363,6 +10435,19 @@ int main(int argc, char *argv[]) {
                         == expectedLauncherTitles.at(i);
                 }
             }
+            // Restoring the query to empty leaves the launcher's own
+            // resetSelection() to place the selection on the first tile; read
+            // it back rather than driving a second entry point into the
+            // overlay (the registry gate allows only open/close/toggle).
+            auto *launcherGrid = findVisualItem(
+                applicationLauncher, QStringLiteral("canopyLauncherGrid"));
+            if (!launcherGrid || !launcherGrid->isVisible()
+                || launcherGrid->property("currentIndex").toInt() != 0) {
+                qCritical() << "SELF_TEST_FAIL: launcher grid selection is not the first tile";
+                QCoreApplication::exit(1);
+                return;
+            }
+            qInfo() << "SELF_TEST_PASS: launcher grid selection starts at the first tile";
             const bool closed = QMetaObject::invokeMethod(
                 applicationLauncher, "closeLauncher", Qt::DirectConnection)
                 && !applicationLauncher->isVisible() && dock->isVisible();
@@ -10373,6 +10458,24 @@ int main(int argc, char *argv[]) {
                 return;
             }
             qInfo() << "SELF_TEST_PASS: actual Qt launcher opens, searches and closes";
+            qInfo() << "SELF_TEST_PASS: launcher dismissal leaves the overlay closed";
+            if (!QMetaObject::invokeMethod(applicationLauncher, "openLauncher",
+                                           Qt::DirectConnection)
+                || !applicationLauncher->isVisible()) {
+                qCritical() << "SELF_TEST_FAIL: launcher did not reopen after dismissal";
+                QCoreApplication::exit(1);
+                return;
+            }
+            QCoreApplication::processEvents();
+            qInfo() << "SELF_TEST_PASS: launcher reopens after the dismissal";
+            // Leave the resting composition closed for the captured frame.
+            if (!QMetaObject::invokeMethod(applicationLauncher, "closeLauncher",
+                                           Qt::DirectConnection)
+                || applicationLauncher->isVisible() || !dock->isVisible()) {
+                qCritical() << "SELF_TEST_FAIL: launcher did not close again before capture";
+                QCoreApplication::exit(1);
+                return;
+            }
             if (launcherCatalogActive)
                 qInfo() << "SELF_TEST_PASS: opt-in desktop-entry catalogue reached QML"
                         << expectedLauncherCount;
@@ -10505,6 +10608,28 @@ int main(int argc, char *argv[]) {
                 qInfo() << "SELF_TEST_PASS: dock icons horizontally/vertically centred"
                         << "count" << names.size()
                         << "with equal 54px art slots and 7px minimum dock insets";
+            }
+            {
+                // Keyboard reachability of the dock: a tile that cannot take
+                // active focus cannot be reached by Tab or an arrow key.  This
+                // used to rest on the centring marker above, which says nothing
+                // about focus.
+                auto *focusTile = findDockTile(dock, QStringLiteral("Browser"));
+                if (!focusTile) {
+                    qCritical() << "SELF_TEST_FAIL: dock Browser tile missing for the focus check";
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                focusTile->forceActiveFocus(Qt::TabFocusReason);
+                QCoreApplication::processEvents();
+                if (window->activeFocusItem() != focusTile) {
+                    qCritical() << "SELF_TEST_FAIL: dock tile did not take keyboard focus";
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                qInfo() << "SELF_TEST_PASS: dock Browser tile takes keyboard focus";
+                // Restore the unfocused resting composition for the capture.
+                window->contentItem()->forceActiveFocus();
             }
             if (ownerIconsMode) {
                 const QColor face = dock->property("color").value<QColor>();

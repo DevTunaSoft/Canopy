@@ -53,16 +53,21 @@ line is written when the question is answered, and it is still one line.
 | `launch_window=found window=<id> raise=<a\|f> latency_ms=<n>` | the tile's window appeared inside the 2000 ms click bound |
 | `launch_window=late window=<id> raise=<a\|f> latency_ms=<n>` | the window appeared after the click bound but inside the observation bound; the latency is the one observed |
 | `launch_window=not_found waited_ms=<n>` | the observation bound elapsed and no window was ever attributed to this tile -- the only token that asserts an absence, now earned by watching the whole bound |
-| `launch_window=unattributable` | the compiled token tables carry no token for this app, so no observation will ever attribute it |
 | `launch_window=unsupported` | this backend has no observer, so the question cannot be asked |
 
 ``pending`` is gone. It meant "we stopped looking" and was the permanent state
 of every successful cold launch, which made it a promise that never resolved.
 ``not_found`` now means the shell looked for the whole measured bound and saw
-nothing; ``unattributable`` is the other terminal shape and must not be folded
-into it -- an app with no token (kcalc) produces no observer attribution at
-all. The round harness reads all three and keeps the product's own word on the
-row (``product_claim=found|late|not_found|unattributable``).
+nothing. There is no ``unattributable`` arm either: a dock click always names
+one of the eight approved labels, and every label carries a token in both
+compiled tables (the token-parity test holds ``main.cpp`` to them), so no click
+can ever be unobservable -- the predicate that decided it was always true, and
+a branch a reader cannot reach reads like a live one. A launch with no tile --
+kcalc started outside the shell -- is not a click at all and writes no
+activation line; its silence is the contract, recorded in
+``docs/decisions/ADR-0009-unmanaged-launch-silence.md``. The round harness reads
+all three window tokens and keeps the product's own word on the row
+(``product_claim=found|late|not_found``).
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
@@ -438,8 +443,11 @@ def _focus_log(tile: str, cause: str) -> str:
 def _decide_surface(facts: ClickFacts, surface: str) -> Outcome:
     if surface == "panel":
         if not facts.surface_available:
+            # The one fact this table holds is that the panel target is not
+            # usable; "unavailable" alone named neither the surface nor why.
             return _refusal(facts, "PANEL", "no_target",
-                            facts.tile + " unavailable")
+                            facts.tile + " could not be opened: no usable "
+                            "panel target")
         return Outcome(facts.tile, "PANEL", "panel")
     if surface == "location":
         if not facts.surface_available:
@@ -454,7 +462,7 @@ def _decide_surface(facts: ClickFacts, surface: str) -> Outcome:
     # still previews and never raises. `focused` is not this tile's outcome.
     if not facts.surface_available:
         return _refusal(facts, "PREVIEW", "no_preview",
-                        facts.tile + " preview is unavailable")
+                        facts.tile + " preview was not created in this session")
     # The tile is a toggle. Its line names the direction the click produced, so
     # `preview opened` can never be read as the panel closing.
     if facts.preview_visible is None:

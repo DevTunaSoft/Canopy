@@ -10,30 +10,12 @@ fail-closed guard on that cross-field contract.
 import unittest
 
 from canopy_features.windows import focus_intents as focus
-from canopy_features.windows import switcher_state as switcher
 from canopy_features.windows import window_close_intents as close
-
-
-def _m():
-    from canopy_features.windows import close_lifecycle_snapshot as module
-    return module
-
-
-def _close_model():
-    model = close.CloseIntentModel()
-    model.register("files.win", "shell.owner", state={"page": "home"})
-    return model
-
-
-def _switcher():
-    state = switcher.SwitcherState([10, 20, 30], current=10)
-    state.begin()
-    state.next()
-    return state.snapshot()
-
-
-def _quiet_focus():
-    return focus.FocusBroker(lambda *_: True)
+from tests.snapshot_support import (
+    close_intent_model as _close_model,
+    close_lifecycle_module as _m,
+    quiet_focus_broker as _quiet_focus,
+    switcher_snapshot)
 
 
 def _decision(status, visible, note=""):
@@ -42,7 +24,7 @@ def _decision(status, visible, note=""):
 
 
 def _compose(decisions):
-    return _m().compose(_close_model(), _switcher(), _quiet_focus(),
+    return _m().compose(_close_model(), switcher_snapshot(), _quiet_focus(),
                         decisions)
 
 

@@ -21,9 +21,22 @@ from tools.check_shell_pack import (
     validate_pack,
 )
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "tools" / "shell_packs"
-BASE = "ec910d7a"
+# Identity is pinned by its inputs (approved bytes, declared digests, tagline,
+# built-in fields), never by a base commit: a commit pin goes red on unrelated
+# trunk movement and silent on a shallow checkout. See
+# tests/test_c100_identity_pin_semantics.py for the property and its controls.
+try:
+    from tests.test_c100_identity_pin_semantics import classic_identity_problems
+except ImportError:  # discovery imports test modules top-level (no -t tests)
+    from test_c100_identity_pin_semantics import classic_identity_problems
+
 BANNED_MANIFEST = (
     "paid", "purchase", "subscription", "activation", "unlock", "telemetry",
     "http://", "https://", "dbus", "daemon",
@@ -107,11 +120,11 @@ class InitialShellPackCatalogTests(unittest.TestCase):
             [item["id"] for item in descriptors],
             [INITIAL_CATALOG[name] for name in sorted(INITIAL_CATALOG)],
         )
-        cli = subprocess.run(
+        cli = run_required(
             [sys.executable, str(ROOT / "tools" / "check_shell_pack.py"),
-             "--catalog", str(CATALOG)],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-        )
+            "--catalog", str(CATALOG)],
+            60, cwd=str(ROOT), label="python tools/check_shell_pack.py --catalog",
+            )
         self.assertEqual(cli.returncode, 0, cli.stderr)
         self.assertIn("SHELL_PACK_CATALOG_PASS: 7", cli.stdout)
         for name in INITIAL_CATALOG:
@@ -224,21 +237,13 @@ class InitialShellPackCatalogTests(unittest.TestCase):
                 for token in ("alpine", "wallpaper", "tux",
                               "prototype/classic", "persisted_preferences"):
                     self.assertNotIn(token, text, (name, rel, token))
-        # Historical diff is supporting evidence only: shallow CI checkouts
-        # may not carry the base commit, so absence degrades to source checks.
-        probe = subprocess.run(
-            ["git", "cat-file", "-e", BASE + "^{commit}"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-        )
-        if probe.returncode == 0:
-            changed = subprocess.run(
-                ["git", "diff", "--name-only", BASE, "HEAD", "--",
-                 "prototype/classic", "docs/CLASSIC*",
-                 "canopy_features/settings/persisted_preferences.py"],
-                cwd=str(ROOT), capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(changed.returncode, 0, changed.stderr)
-            self.assertEqual(changed.stdout.strip(), "")
+        # Identity is a property of the identity inputs, not of history: the
+        # approved bytes, their declared digests, the tagline and the reserved
+        # built-in fields. Recomputed from this working tree on every run, so an
+        # unrelated merge cannot turn it red and a shallow checkout cannot turn
+        # it green by skipping the check.
+        problems = classic_identity_problems()
+        self.assertEqual(problems, [], "\n".join(problems))
 
 
 if __name__ == "__main__":

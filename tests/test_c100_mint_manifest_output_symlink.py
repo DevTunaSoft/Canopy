@@ -5,31 +5,11 @@ of a real Mint capture or a working desktop.
 """
 import os
 from pathlib import Path
-import struct
 import tempfile
 import unittest
-import zlib
 
 from canopy_features.mint import screenshot_capture_manifest as manifest
-
-
-def _chunk(kind, data):
-    return (struct.pack(">I", len(data)) + kind + data
-            + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
-
-
-def _png(width=8, height=8):
-    """Build a valid nonuniform RGBA PNG accepted by mint_classic_qt_smoke."""
-    rows = []
-    for y in range(height):
-        row = bytearray([0])  # filter type 0
-        for x in range(width):
-            row.extend((32 + x % 2 + y % 2, 40, 52, 255))
-        rows.append(bytes(row))
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header)
-            + _chunk(b"IDAT", zlib.compress(b"".join(rows)))
-            + _chunk(b"IEND", b""))
+from tests.fixture_files_support import png_bytes as _png
 
 
 class ManifestOutputSymlinkTests(unittest.TestCase):

@@ -168,28 +168,45 @@ class ValidArtifactTests(unittest.TestCase):
             self.assertNotIn(evidence_key, report)
 
 
-class SchemaAndKeyTests(unittest.TestCase):
+_MISSING = object()
+
+
+class ArtifactShapeTests(unittest.TestCase):
+    """Every shape case below is one mutation of the sample artifact.
+
+    The proof is always the same two steps -- clone ``_artifact()``, replace
+    (or delete) one field at one path, and require the validator to refuse --
+    so it is written once. Each test still owns its own path and value, and a
+    validator that stops refusing one of them fails exactly that test.
+    """
+
+    def refuses(self, path, value=_MISSING):
+        """Refuse the artifact with ``value`` at ``path`` (or that key deleted)."""
+        artifact = _artifact()
+        target = artifact
+        for key in path[:-1]:
+            target = target[key]
+        if value is _MISSING:
+            del target[path[-1]]
+        else:
+            target[path[-1]] = value
+        with self.assertRaises(validator.ArtifactError):
+            validator.validate(artifact)
+
+
+class SchemaAndKeyTests(ArtifactShapeTests):
     def test_wrong_schema_values_rejected(self):
         for bad in (2, 0, -1, "1", True, None, 1.0):
             with self.subTest(bad=bad):
-                artifact = _artifact()
-                artifact["schema"] = bad
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("schema",), bad)
 
     def test_extra_top_key_rejected(self):
-        artifact = _artifact()
-        artifact["owner_note_secrets"] = "SECRET_SENTINEL"
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("owner_note_secrets",), "SECRET_SENTINEL")
 
     def test_missing_each_top_key_rejected(self):
         for key in validator.TOP_KEYS:
             with self.subTest(key=key):
-                artifact = _artifact()
-                del artifact[key]
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses((key,))
 
     def test_wrong_top_container_rejected(self):
         for bad in (None, [], "text", 7, True):
@@ -232,114 +249,67 @@ class SchemaAndKeyTests(unittest.TestCase):
                     validator.validate(artifact)
 
 
-class NegativeClaimTests(unittest.TestCase):
+class NegativeClaimTests(ArtifactShapeTests):
     def test_measurement_performed_flip_rejected(self):
         for bad in (True, 1, 0, None, "False"):
             with self.subTest(bad=bad):
-                artifact = _artifact()
-                artifact["measurement_performed"] = bad
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("measurement_performed",), bad)
 
     def test_real_hardware_flip_rejected(self):
         for bad in (True, 1, None):
             with self.subTest(bad=bad):
-                artifact = _artifact()
-                artifact["real_hardware_measured"] = bad
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("real_hardware_measured",), bad)
 
     def test_acceptance_claim_flip_rejected(self):
         for key in ("linux_mint_acceptance", "owner_visual_approval"):
             for bad in ("APPROVED", "PASSED", True, None, 1):
                 with self.subTest(key=key, bad=bad):
-                    artifact = _artifact()
-                    artifact[key] = bad
-                    with self.assertRaises(validator.ArtifactError):
-                        validator.validate(artifact)
+                    self.refuses((key,), bad)
 
     def test_gpu_claim_flip_rejected(self):
-        artifact = _artifact()
-        artifact["frame_pacing"]["real_gpu_measurement"] = True
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("frame_pacing", "real_gpu_measurement"), True)
 
 
-class NestedShapeTests(unittest.TestCase):
+class NestedShapeTests(ArtifactShapeTests):
     def test_frame_extra_key_rejected(self):
-        artifact = _artifact()
-        artifact["frame_pacing"]["surprise"] = 1
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("frame_pacing", "surprise"), 1)
 
     def test_frame_sample_inconsistency_rejected(self):
-        artifact = _artifact()
-        artifact["frame_pacing"]["samples_dropped"] = 7
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("frame_pacing", "samples_dropped"), 7)
 
     def test_frame_percentile_order_rejected(self):
-        artifact = _artifact()
-        artifact["frame_pacing"]["p50_ms"] = 30.0
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("frame_pacing", "p50_ms"), 30.0)
 
     def test_frame_nonfinite_rejected(self):
-        artifact = _artifact()
-        artifact["frame_pacing"]["mean_ms"] = float("nan")
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("frame_pacing", "mean_ms"), float("nan"))
 
     def test_memory_bad_delta_rejected(self):
         for bad in (2 ** 31, -(2 ** 31) - 1, True, 1.5, None):
             with self.subTest(bad=bad):
-                artifact = _artifact()
-                artifact["memory_growth"]["delta_kib"] = bad
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("memory_growth", "delta_kib"), bad)
 
     def test_memory_bad_status_rejected(self):
-        artifact = _artifact()
-        artifact["memory_growth"]["status"] = "FAILED"
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("memory_growth", "status"), "FAILED")
 
     def test_launch_schema_drift_rejected(self):
-        artifact = _artifact()
-        artifact["launch_latency"]["schema"] = 2
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("launch_latency", "schema"), 2)
 
     def test_launch_stat_extra_key_rejected(self):
-        artifact = _artifact()
-        artifact["launch_latency"]["cold"]["bonus"] = 1
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("launch_latency", "cold", "bonus"), 1)
 
     def test_provenance_list_over_cap_rejected(self):
-        artifact = _artifact()
-        artifact["launch_latency"]["provenance"]["warnings"] = [
-            "w" for _ in range(validator.MAX_PROVENANCE_VALUES + 1)
-        ]
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("launch_latency", "provenance", "warnings"),
+                     ["w" for _ in range(validator.MAX_PROVENANCE_VALUES + 1)])
 
     def test_excluded_over_cap_rejected(self):
         entry = {"kind": "k", "reason": "r", "source": "s", "clock": "c"}
-        artifact = _artifact()
-        artifact["launch_latency"]["provenance"]["excluded"] = [
-            dict(entry) for _ in range(validator.MAX_EXCLUDED + 1)
-        ]
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("launch_latency", "provenance", "excluded"),
+                     [dict(entry) for _ in range(validator.MAX_EXCLUDED + 1)])
 
     def test_pss_bounds_rejected(self):
         for bad in (-1, 2 ** 31, True, 1.0, "150000"):
             with self.subTest(bad=bad):
-                artifact = _artifact()
-                artifact["pss_kib"] = bad
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("pss_kib",), bad)
 
 
 class JsonFileBoundaryTests(unittest.TestCase):
@@ -420,7 +390,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(validator.main([str(Path(tmp) / "none.json")]), 1)
 
 
-class ProducerContractTests(unittest.TestCase):
+class ProducerContractTests(ArtifactShapeTests):
     """The validator must accept every projection the producer can emit."""
 
     def test_null_delta_percent_accepted(self):
@@ -440,10 +410,7 @@ class ProducerContractTests(unittest.TestCase):
         for field in ("delta_percent", "mean_growth_per_interaction_kib"):
             for bad in (True, float("nan"), float("inf"), 2 ** 31, "1", []):
                 with self.subTest(field=field, bad=bad):
-                    artifact = _artifact()
-                    artifact["memory_growth"][field] = bad
-                    with self.assertRaises(validator.ArtifactError):
-                        validator.validate(artifact)
+                    self.refuses(("memory_growth", field), bad)
 
     def test_tiny_positive_frame_time_projects_to_zero(self):
         # A valid sub-0.00005 ms sample is accepted by the parser but rounds
@@ -461,33 +428,21 @@ class ProducerContractTests(unittest.TestCase):
     def test_negative_frame_time_still_rejected(self):
         for key in ("min_ms", "p99_ms", "max_ms"):
             with self.subTest(key=key):
-                artifact = _artifact()
-                artifact["frame_pacing"][key] = -1.0
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("frame_pacing", key), -1.0)
 
     def test_oversized_frame_time_still_rejected(self):
         for key in ("min_ms", "p99_ms", "max_ms"):
             with self.subTest(key=key):
-                artifact = _artifact()
-                artifact["frame_pacing"][key] = validator.MAX_FRAME_MS + 1.0
-                with self.assertRaises(validator.ArtifactError):
-                    validator.validate(artifact)
+                self.refuses(("frame_pacing", key), validator.MAX_FRAME_MS + 1.0)
 
     def test_nonfinite_frame_time_still_rejected(self):
         for key in ("min_ms", "p99_ms", "max_ms"):
             for bad in (float("nan"), float("inf"), float("-inf")):
                 with self.subTest(key=key, bad=bad):
-                    artifact = _artifact()
-                    artifact["frame_pacing"][key] = bad
-                    with self.assertRaises(validator.ArtifactError):
-                        validator.validate(artifact)
+                    self.refuses(("frame_pacing", key), bad)
 
     def test_zero_frame_budget_still_rejected(self):
-        artifact = _artifact()
-        artifact["frame_pacing"]["frame_budget_ms"] = 0.0
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate(artifact)
+        self.refuses(("frame_pacing", "frame_budget_ms"), 0.0)
 
 
 class PurityTests(unittest.TestCase):

@@ -10,6 +10,20 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1] / "prototype" / "classic"
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
 class SharedIconFramingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -20,12 +34,12 @@ class SharedIconFramingTests(unittest.TestCase):
         cls.launcher = (ROOT / "LauncherOverlay.qml").read_text(encoding="utf-8")
 
     def test_explicit_opt_in_rejects_missing_originals(self):
-        self.assertIn('args.contains(QStringLiteral("--icon-framing-review"))', self.cpp)
-        self.assertIn("if (framingReviewMode && !approvedMode)", self.cpp)
-        self.assertIn("ICON_FRAMING_REVIEW_FAIL", self.cpp)
-        self.assertIn("verifyExactArtwork(requested, !landscapeMode, &error)", self.cpp)
-        self.assertIn("false, &roundedError", self.cpp)
-        self.assertIn("true, &reviewError", self.cpp)
+        require_each(self, self.cpp, (
+            'args.contains(QStringLiteral("--icon-framing-review"))',
+            "if (framingReviewMode && !approvedMode)", "ICON_FRAMING_REVIEW_FAIL",
+            "verifyExactArtwork(requested, !landscapeMode, &error)",
+            "false, &roundedError", "true, &reviewError",
+        ))
         self.assertNotIn("framingReviewMode = true", self.cpp)
 
     def test_measured_centers_stay_within_original_source_bounds(self):
@@ -44,56 +58,55 @@ class SharedIconFramingTests(unittest.TestCase):
                             for x, y in terms.values()))
 
     def test_fixed_outer_card_mask_unmodified_and_no_whole_card_shift(self):
-        self.assertIn("outline.addRoundedRect(face, kRoundedRadius", self.provider)
-        self.assertIn("painter.setClipPath(outline)", self.provider)
-        self.assertIn("painter.fillPath(outline", self.provider)
-        self.assertIn("const QRectF originalSample(", self.provider)
-        self.assertIn("center.x() - kOpticalSampleSize / 2.0", self.provider)
-        self.assertIn("center.y() - kOpticalSampleSize / 2.0", self.provider)
-        self.assertIn("launcher optical sample input mismatch", self.provider)
-        self.assertIn("launcher sample exceeds original bounds", self.provider)
-        self.assertIn("painter.drawImage(face, original, originalSample)", self.provider)
-        self.assertNotIn("painter.translate(", self.provider)
-        self.assertNotIn("QFile::remove(", self.provider)
-        self.assertIn("anchors.centerIn: parent", self.tile)
-        self.assertIn("width: 54", self.tile)
-        self.assertIn("height: 54", self.tile)
+        require_each(self, self.provider, (
+            "outline.addRoundedRect(face, kRoundedRadius",
+            "painter.setClipPath(outline)", "painter.fillPath(outline",
+            "const QRectF originalSample(", "center.x() - kOpticalSampleSize / 2.0",
+            "center.y() - kOpticalSampleSize / 2.0",
+            "launcher optical sample input mismatch",
+            "launcher sample exceeds original bounds",
+            "painter.drawImage(face, original, originalSample)",
+        ))
+        forbid_each(self, self.provider, ("painter.translate(", "QFile::remove("))
+        require_each(self, self.tile, ("anchors.centerIn: parent", "width: 54", "height: 54"))
         self.assertNotIn("anchors.verticalCenterOffset", self.tile)
 
     def test_default_renderer_unchanged_terminal_derivative_not_reframed(self):
-        self.assertIn("if (framingReviewMode && !terminalDerivative)", self.provider)
-        self.assertIn("Qt::KeepAspectRatio", self.provider)
-        self.assertIn("painter.drawImage(placement, original)", self.provider)
-        self.assertIn("const bool terminalDerivative =", self.provider)
-        self.assertIn("bool framingReviewMode, QString *error", self.provider)
+        require_each(self, self.provider, (
+            "if (framingReviewMode && !terminalDerivative)", "Qt::KeepAspectRatio",
+            "painter.drawImage(placement, original)", "const bool terminalDerivative =",
+            "bool framingReviewMode, QString *error",
+        ))
         self.assertIn("bool framingReviewMode, QString *error", self.header)
 
     def test_dock_and_launcher_use_separate_providers_during_review(self):
-        self.assertIn('engine.addImageProvider(QStringLiteral("canopy-dock"), roundedIcons)', self.cpp)
+        require_each(self, self.cpp, (
+            'engine.addImageProvider(QStringLiteral("canopy-dock"), roundedIcons)',
+            'engine.addImageProvider(QStringLiteral("canopy-launcher-review")',
+            'false, &roundedError',
+            "launcherButtonImagesAreCentered(applicationLauncher",
+            "qAbs(imageMidX - item->width() / 2) > 0.75",
+            "SELF_TEST_FAIL: launcher icon not centered",
+            'QStringLiteral("canopyLauncherIcon")',
+            "countReadyLauncherImages(applicationLauncher)",
+        ))
         self.assertIn('"image://canopy-dock/" + iconName.toLowerCase()', self.tile)
-        self.assertIn('"image://canopy-launcher-review/"', self.launcher)
-        self.assertIn('"image://canopy-dock/"', self.launcher)
-        self.assertIn('engine.addImageProvider(QStringLiteral("canopy-launcher-review")', self.cpp)
+        require_each(self, self.launcher, (
+            '"image://canopy-launcher-review/"', '"image://canopy-dock/"',
+            'objectName: "canopyLauncherAppButton"', 'objectName: "canopyLauncherIcon"',
+            "readonly property bool imageReady: status === Image.Ready",
+        ))
         self.assertIn('framingReviewMode: canopyIconFramingReview', (ROOT / "Main.qml").read_text())
-        self.assertIn('false, &roundedError', self.cpp)
-        self.assertIn('objectName: "canopyLauncherAppButton"', self.launcher)
-        self.assertIn("launcherButtonImagesAreCentered(applicationLauncher", self.cpp)
-        self.assertIn("qAbs(imageMidX - item->width() / 2) > 0.75", self.cpp)
-        self.assertIn("SELF_TEST_FAIL: launcher icon not centered", self.cpp)
-        self.assertIn('objectName: "canopyLauncherIcon"', self.launcher)
-        self.assertIn("readonly property bool imageReady: status === Image.Ready", self.launcher)
-        self.assertIn('QStringLiteral("canopyLauncherIcon")', self.cpp)
-        self.assertIn("countReadyLauncherImages(applicationLauncher)", self.cpp)
-        self.assertNotIn("ShaderEffect", self.launcher)
-        self.assertNotIn("Timer {", self.launcher)
+        forbid_each(self, self.launcher, ("ShaderEffect", "Timer {"))
 
     def test_real_qt_mode_and_independent_image_readiness_gates_exist(self):
-        self.assertIn("SELF_TEST_PASS: launcher-only Qt frame review enabled; dock frozen", self.cpp)
-        self.assertIn("SELF_TEST_FAIL: incomplete launcher image catalogue", self.cpp)
-        self.assertIn("SELF_TEST_PASS: actual launcher image component count", self.cpp)
-        self.assertIn("SELF_TEST_PASS: dock icons horizontally/vertically centred", self.cpp)
-        self.assertIn("qAbs(iconMidX - buttonMidX) > 0.75", self.cpp)
-        self.assertIn("qAbs(iconMidY - buttonMidY) > 0.75", self.cpp)
+        require_each(self, self.cpp, (
+            "SELF_TEST_PASS: launcher-only Qt frame review enabled; dock frozen",
+            "SELF_TEST_FAIL: incomplete launcher image catalogue",
+            "SELF_TEST_PASS: actual launcher image component count",
+            "SELF_TEST_PASS: dock icons horizontally/vertically centred",
+            "qAbs(iconMidX - buttonMidX) > 0.75", "qAbs(iconMidY - buttonMidY) > 0.75",
+        ))
 
 
 if __name__ == "__main__":

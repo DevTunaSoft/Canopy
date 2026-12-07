@@ -10023,11 +10023,13 @@ int main(int argc, char *argv[]) {
                         == expectedLauncherTitles.at(i);
                 }
             }
+            // Restoring the query to empty leaves the launcher's own
+            // resetSelection() to place the selection on the first tile; read
+            // it back rather than driving a second entry point into the
+            // overlay (the registry gate allows only open/close/toggle).
             auto *launcherGrid = findVisualItem(
                 applicationLauncher, QStringLiteral("canopyLauncherGrid"));
             if (!launcherGrid || !launcherGrid->isVisible()
-                || !QMetaObject::invokeMethod(applicationLauncher, "resetSelection",
-                                              Qt::DirectConnection)
                 || launcherGrid->property("currentIndex").toInt() != 0) {
                 qCritical() << "SELF_TEST_FAIL: launcher grid selection is not the first tile";
                 QCoreApplication::exit(1);

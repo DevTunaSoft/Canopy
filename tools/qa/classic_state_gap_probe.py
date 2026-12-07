@@ -561,6 +561,14 @@ def _missing(facts: Mapping[str, object], key: str) -> bool:
     return key not in facts
 
 
+def rgb(facts: Mapping[str, object], stem: str) -> Optional[Tuple[int, int, int]]:
+    """The ``<stem>_r``/``_g``/``_b`` triple, or None if not measured."""
+    values = [facts.get(f"{stem}_{channel}") for channel in "rgb"]
+    if any(not isinstance(value, int) or value < 0 for value in values):
+        return None
+    return tuple(values)  # type: ignore[return-value]
+
+
 def classify_rest(facts: Mapping[str, object]) -> Verdict:
     reasons = []
     if _missing(facts, "focus_is_shell_root_at_rest") \
@@ -622,18 +630,6 @@ def _blend(top: Tuple[int, int, int], alpha: float,
     return tuple(top[i] * alpha + base[i] * (1.0 - alpha) for i in range(3))
 
 
-def _rgb(facts: Mapping[str, object], stem: str) -> Optional[Tuple[int, int, int]]:
-    values = [facts.get(f"{stem}_{channel}") for channel in "rgb"]
-    if any(not isinstance(value, int) or value < 0 for value in values):
-        return None
-    return tuple(values)  # type: ignore[return-value]
-
-
-def _close(left, right, tolerance: int = 3) -> bool:
-    return left is not None and right is not None and all(
-        abs(a - b) <= tolerance for a, b in zip(left, right))
-
-
 def classify_dock_tile(facts: Mapping[str, object]) -> Verdict:
     reasons = []
     for key, wanted in (
@@ -680,12 +676,12 @@ def classify_dock_tile(facts: Mapping[str, object]) -> Verdict:
             and facts.get("halo_width") != HALO_SIZE:
         reasons.append("halo-not-the-icon-rectangle")
 
-    backdrop = _rgb(facts, "rest_mid")
-    hover_mid = _rgb(facts, "hover_mid")
-    both_mid = _rgb(facts, "both_mid")
-    hover_edge = _rgb(facts, "hover_edge")
-    both_edge = _rgb(facts, "both_edge")
-    focus_edge = _rgb(facts, "focus_only_edge")
+    backdrop = rgb(facts, "rest_mid")
+    hover_mid = rgb(facts, "hover_mid")
+    both_mid = rgb(facts, "both_mid")
+    hover_edge = rgb(facts, "hover_edge")
+    both_edge = rgb(facts, "both_edge")
+    focus_edge = rgb(facts, "focus_only_edge")
     if backdrop is None:
         reasons.append("rest-pixel-not-measured")
     else:
@@ -693,9 +689,12 @@ def classify_dock_tile(facts: Mapping[str, object]) -> Verdict:
         # translucent white wash.  Derived from the measured backdrop, so the
         # assertion does not depend on the host's rasteriser rounding.
         expected_hover = _blend((255, 255, 255), 0x30 / 255.0, backdrop)
-        if hover_mid is None or not _close(hover_mid, expected_hover):
+        def close(left, right, tolerance=3):
+            return left is not None and all(
+                abs(a - b) <= tolerance for a, b in zip(left, right))
+        if not close(hover_mid, expected_hover):
             reasons.append("hover-fill-not-painted")
-        if both_mid is None or not _close(both_mid, expected_hover):
+        if not close(both_mid, expected_hover):
             reasons.append("focus-erased-the-hover-fill")
         if hover_edge is not None and both_edge is not None \
                 and max(abs(a - b) for a, b in zip(hover_edge, both_edge)) < 12:

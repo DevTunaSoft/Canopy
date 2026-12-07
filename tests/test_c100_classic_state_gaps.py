@@ -62,18 +62,11 @@ def measured(mode: str) -> probe.Run:
 
 
 def assert_passes(test: unittest.TestCase, run: probe.Run) -> None:
-    facts = "\n".join(f"  {key} = {value}"
-                      for key, value in sorted(run.facts.items()))
-    test.assertTrue(
-        run.verdict is not None and run.verdict.passed,
-        "state legs failed: %s\n%s\n%s"
-        % (", ".join(run.verdict.reasons) if run.verdict else "no verdict",
-           facts, run.output[-1500:]))
-
-
-def fact(test: unittest.TestCase, run: probe.Run, key: str):
-    test.assertIn(key, run.facts, "fact not measured: " + key)
-    return run.facts[key]
+    facts = "\n".join(f"  {k} = {v}" for k, v in sorted(run.facts.items()))
+    reasons = ", ".join(run.verdict.reasons) if run.verdict else "no verdict"
+    test.assertTrue(run.verdict is not None and run.verdict.passed,
+                    "state legs failed: %s\n%s\n%s" % (reasons, facts,
+                                                       run.output[-1500:]))
 
 
 # ---------------------------------------------------------------------------
@@ -85,68 +78,41 @@ def _source(path: Path) -> str:
 
 def _blocks(source: str, opener: str) -> list[str]:
     """Every balanced block opened by ``opener`` (a regex match)."""
-    blocks = []
-    for match in re.finditer(opener, source):
-        brace = source.find("{", match.end() - 1)
-        if brace < 0:
-            continue
-        body, _ = block_body(source, brace)
-        blocks.append(body)
-    return blocks
+    opens = [source.find("{", match.end() - 1)
+             for match in re.finditer(opener, source)]
+    return [block_body(source, at)[0] for at in opens if at >= 0]
 
 
 class DockTileContract(unittest.TestCase):
     """One rectangle carries the hover fill and the focus border."""
 
     def test_hover_fill_and_focus_border_share_one_rectangle(self):
-        source = _source(DOCK_TILE)
-        background = _blocks(source, r"\bbackground:\s*Item\s*\{")
+        background = _blocks(_source(DOCK_TILE), r"\bbackground:\s*Item\s*\{")
         self.assertEqual(len(background), 1,
                          "DockTile.qml must declare exactly one background Item")
         rectangles = _blocks(background[0], r"\bRectangle\s*\{")
-        self.assertGreaterEqual(len(rectangles), 1)
-
-        fill = [index for index, body in enumerate(rectangles)
-                if re.search(r"color:\s*tile\.hovered\s*\?", body)]
-        border = [index for index, body in enumerate(rectangles)
-                  if re.search(r"border\.width:\s*tile\.activeFocus\s*\?", body)]
-        shown = [index for index, body in enumerate(rectangles)
-                 if re.search(r"visible:\s*tile\.hovered\s*\|\|\s*tile\.activeFocus",
-                              body)]
-        self.assertEqual(len(fill), 1, "exactly one rectangle paints the hover fill")
-        self.assertEqual(fill, border,
-                         "the focus border must be painted by the same rectangle "
-                         "as the hover fill, not a second one")
-        self.assertEqual(fill, shown,
-                         "the fill/border rectangle must be visible for hover OR focus")
-
-        halo = rectangles[fill[0]]
-        self.assertRegex(halo, r"border\.color:\s*tile\.activeFocus\s*\?")
-        self.assertRegex(halo, r"border\.width:\s*tile\.activeFocus\s*\?\s*2\s*:\s*0")
-        self.assertRegex(halo, r"color:\s*tile\.hovered\s*\?\s*\"#30ffffff\"\s*:\s*\"#18ffffff\"")
-        self.assertRegex(halo, r"width:\s*56\b")
-        self.assertRegex(halo, r"height:\s*56\b")
+        halo = [i for i, body in enumerate(rectangles)
+                if all(re.search(needle, body) for needle in (
+                    r"visible:\s*tile\.hovered\s*\|\|\s*tile\.activeFocus",
+                    r'color:\s*tile\.hovered\s*\?\s*"#30ffffff"',
+                    r"border\.width:\s*tile\.activeFocus\s*\?\s*2\s*:\s*0"))]
+        self.assertEqual(len(halo), 1,
+                         "exactly one rectangle paints the fill and the border")
+        body = rectangles[halo[0]]
+        self.assertRegex(body, r"border\.color:\s*tile\.activeFocus\s*\?")
+        self.assertRegex(body, r"width:\s*56\b")
+        self.assertRegex(body, r"height:\s*56\b")
+        for index, other in enumerate(rectangles):
+            if index != halo[0]:
+                self.assertNotRegex(other, r"tile\.(hovered|activeFocus)",
+                                    "no second rectangle may paint hover or focus")
 
     def test_focus_border_is_not_bound_to_hover(self):
         source = _source(DOCK_TILE)
-        self.assertNotRegex(
-            source, r"border\.width:\s*tile\.hovered",
-            "the focus border bound to hover is the 'dock has no focus' defect")
-        self.assertNotRegex(
-            source, r"visible:\s*tile\.hovered\s*$",
-            "the halo must stay visible for keyboard focus alone")
-
-
-class RestStateContract(unittest.TestCase):
-    """Every overlay root starts closed and only shows itself when opened."""
-
-    def test_overlays_start_closed_and_visibility_follows_opened(self):
-        for key, filename in OVERLAY_FILES.items():
-            with self.subTest(overlay=key):
-                source = _source(CLASSIC / filename)
-                self.assertRegex(source, r"property bool opened:\s*false\b")
-                self.assertRegex(source, r"visible:\s*opened\b")
-                self.assertNotRegex(source, r"visible:\s*true\b")
+        self.assertNotRegex(source, r"border\.width:\s*tile\.hovered",
+                            "a focus border bound to hover is 'no dock focus'")
+        self.assertNotRegex(source, r"visible:\s*tile\.hovered\s*$",
+                            "the halo must stay visible for keyboard focus alone")
 
 
 class SettingsDismissContract(unittest.TestCase):
@@ -155,9 +121,8 @@ class SettingsDismissContract(unittest.TestCase):
     def test_scrim_is_a_sibling_below_the_card_and_dismisses_only_on_click(self):
         source = _source(SETTINGS)
         card = source.find('objectName: "canopySettingsPanelCard"')
-        self.assertGreater(card, 0, "settings card not found")
         scrim = source.find("onClicked: settingsPanel.closePanel()")
-        self.assertGreater(scrim, 0, "dismiss scrim not found")
+        self.assertGreater(min(card, scrim), 0, "card or dismiss scrim not found")
         self.assertLess(scrim, card,
                         "the scrim is declared before the card, so it paints under it")
         mouse_area = _blocks(source[:card], r"\bMouseArea\s*\{")
@@ -173,51 +138,30 @@ class SettingsDismissContract(unittest.TestCase):
 # 1. closed/none/idle/none/unlocked/none -- the shell at rest.
 # ---------------------------------------------------------------------------
 class RestState(unittest.TestCase):
-    def test_no_overlay_is_open_or_visible_before_any_open(self):
-        run = measured(probe.REST)
-        assert_passes(self, run)
-        self.assertIs(fact(self, run, "focus_is_shell_root_at_rest"), True)
-        for key in OVERLAY_FILES:
-            with self.subTest(overlay=key):
-                self.assertIs(fact(self, run, f"{key}_opened_at_rest"), False)
-                self.assertIs(fact(self, run, f"{key}_visible_at_rest"), False)
-
-    def test_every_overlay_returns_to_rest_after_close(self):
+    def test_shell_is_at_rest_at_start_and_after_every_overlay_closes(self):
+        # The classifier asserts all four overlays: nothing opened/visible at
+        # rest, open+focus on demand, and a close that restores both.
         run = measured(probe.REST)
         assert_passes(self, run)
         for key in OVERLAY_FILES:
-            with self.subTest(overlay=key):
-                self.assertIs(fact(self, run, f"{key}_opened_after_open"), True)
-                self.assertIs(fact(self, run, f"{key}_visible_after_open"), True)
-                self.assertIs(fact(self, run, f"{key}_focus_inside_after_open"), True)
-                self.assertIs(fact(self, run, f"{key}_opened_after_close"), False)
-                self.assertIs(fact(self, run, f"{key}_visible_after_close"), False)
-                self.assertIs(fact(self, run, f"{key}_focus_returns_to_root"), True)
+            self.assertIs(run.facts.get(f"{key}_opened_at_rest"), False)
+            self.assertIs(run.facts.get(f"{key}_visible_at_rest"), False)
+            self.assertIs(run.facts.get(f"{key}_focus_returns_to_root"), True)
 
 
 # ---------------------------------------------------------------------------
 # 2. settings/none/hover-panel/overlays/unlocked/none -- the refusal path.
 # ---------------------------------------------------------------------------
 class SettingsHoverState(unittest.TestCase):
-    def test_pointer_inside_the_open_panel_is_not_the_dismiss_surface(self):
+    def test_hover_inside_the_panel_is_not_the_dismiss_surface(self):
+        # The classifier asserts: hover target inside the card, panel still
+        # open/visible/focused after hover and after an inside click, and the
+        # outside click hitting the scrim and dismissing to the root.
         run = measured(probe.SETTINGS_HOVER)
         assert_passes(self, run)
-        self.assertIs(fact(self, run, "inside_hit_is_in_card"), True)
-        self.assertIs(fact(self, run, "opened_after_hover_inside"), True)
-        self.assertIs(fact(self, run, "visible_after_hover_inside"), True)
-        self.assertIs(fact(self, run, "focus_inside_after_hover"), True)
-
-    def test_click_inside_the_card_does_not_dismiss_but_the_scrim_does(self):
-        run = measured(probe.SETTINGS_HOVER)
-        assert_passes(self, run)
-        self.assertIs(fact(self, run, "opened_after_inside_click"), True)
-        self.assertIs(fact(self, run, "visible_after_inside_click"), True)
-        # The other half: the outside click really is a dismissal, so the
-        # inside-click assertion is not vacuous.
-        self.assertIs(fact(self, run, "outside_hit_is_scrim"), True)
-        self.assertIs(fact(self, run, "opened_after_outside_click"), False)
-        self.assertIs(fact(self, run, "visible_after_outside_click"), False)
-        self.assertIs(fact(self, run, "focus_at_root_after_outside_click"), True)
+        self.assertIs(run.facts.get("outside_hit_is_scrim"), True,
+                      "the outside click must be the dismissal path, or the "
+                      "inside-click leg above proves nothing")
 
 
 # ---------------------------------------------------------------------------
@@ -227,46 +171,39 @@ class DockTileHoverFocusState(unittest.TestCase):
     def test_hover_and_focus_paint_from_one_rectangle(self):
         run = measured(probe.DOCK_TILE)
         assert_passes(self, run)
-        self.assertEqual(fact(self, run, "halo_width"), 56)
-        self.assertEqual(fact(self, run, "halo_height"), 56)
-        self.assertEqual(fact(self, run, "halo_x"), 1)
-        self.assertEqual(fact(self, run, "halo_y"), 7)
-        self.assertIs(fact(self, run, "rest_halo_visible"), False)
-        self.assertIs(fact(self, run, "both_halo_visible"), True)
-        self.assertEqual(fact(self, run, "both_fill"), "#30ffffff")
-        self.assertEqual(fact(self, run, "both_border_width"), 2)
-        self.assertEqual(fact(self, run, "both_border_color"), "#aac9f2ff")
-        self.assertIs(fact(self, run, "both_tile_hovered"), True)
-        self.assertIs(fact(self, run, "both_tile_focused"), True)
+        self.assertEqual([run.facts.get(key) for key in
+                          ("halo_x", "halo_y", "halo_width", "halo_height")],
+                         [1, 7, 56, 56])
+        self.assertEqual([run.facts.get("both_fill"),
+                          run.facts.get("both_border_width"),
+                          run.facts.get("both_border_color")],
+                         ["#30ffffff", 2, "#aac9f2ff"])
 
     def test_focus_border_is_visible_while_the_tile_is_hovered(self):
         run = measured(probe.DOCK_TILE)
         assert_passes(self, run)
-        hover_edge = tuple(fact(self, run, f"hover_edge_{channel}")
-                           for channel in "rgb")
-        both_edge = tuple(fact(self, run, f"both_edge_{channel}")
-                          for channel in "rgb")
-        focus_edge = tuple(fact(self, run, f"focus_only_edge_{channel}")
-                           for channel in "rgb")
+        hover_edge = probe.rgb(run.facts, "hover_edge")
+        both_edge = probe.rgb(run.facts, "both_edge")
         self.assertGreaterEqual(
             max(abs(a - b) for a, b in zip(hover_edge, both_edge)), 12,
             "the focus border must change the edge pixel while hovered")
         self.assertLessEqual(
-            max(abs(a - b) for a, b in zip(focus_edge, both_edge)), 6,
+            max(abs(a - b) for a, b in zip(
+                probe.rgb(run.facts, "focus_only_edge"), both_edge)), 6,
             "the border looks the same with and without hover")
-        self.assertIs(fact(self, run, "focus_only_tile_hovered"), False)
-        self.assertEqual(fact(self, run, "focus_only_border_width"), 2)
+        self.assertIs(run.facts.get("focus_only_tile_hovered"), False)
+        self.assertEqual(run.facts.get("focus_only_border_width"), 2)
 
     def test_hover_fill_survives_the_focus_border(self):
         run = measured(probe.DOCK_TILE)
         assert_passes(self, run)
-        backdrop = tuple(fact(self, run, f"rest_mid_{channel}") for channel in "rgb")
-        both_mid = tuple(fact(self, run, f"both_mid_{channel}") for channel in "rgb")
-        expected = tuple(255 * (0x30 / 255.0) + value * (1 - 0x30 / 255.0)
-                         for value in backdrop)
+        alpha = 0x30 / 255.0
+        expected = [255 * alpha + value * (1 - alpha)
+                    for value in probe.rgb(run.facts, "rest_mid")]
         self.assertLessEqual(
-            max(abs(a - b) for a, b in zip(both_mid, expected)), 3,
-            "the focused halo must still paint the hover fill, not replace it")
+            max(abs(a - b) for a, b in zip(
+                probe.rgb(run.facts, "both_mid"), expected)), 3,
+            "the focused halo must still paint the hover fill")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,13 @@
 
 #include "SystemAppLauncher.h"
 #include "SafeUriOpen.h"
+#ifdef CANOPY_RUST_LAUNCH
+// The opt-in build reads the allowlist from rust/canopy-launch. Only the
+// table call crosses this boundary: the decision, the GIO lookup and the
+// refusal text stay in this file, so CANOPY_RUST_LAUNCH cannot change what a
+// refusal means, only where the closed vocabulary comes from.
+#include "canopy_launch.h"
+#endif
 
 #include <QHash>
 #include <QDebug>
@@ -17,6 +24,33 @@ SystemAppLauncher::SystemAppLauncher(bool enabled, QObject *parent)
     : QObject(parent), m_enabled(enabled) {}
 
 QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
+#ifdef CANOPY_RUST_LAUNCH
+    // CANOPY_RUST_LAUNCH=ON: the table is rust/canopy-launch's, read through
+    // the crate's C face, and the literal below is not compiled. The two are
+    // held identical by tests/test_rust_launch_table_parity.py and
+    // rust/canopy-launch/tests/parity.rs, so turning the option on cannot
+    // change which ids a tile may start - only which file declares them.
+    //
+    // 1024 bytes is measured, not guessed: the longest row today (Browser,
+    // seven ids) needs 159 including separators. The Rust side answers -1
+    // rather than truncate, and the parity test pins the constant, so a row
+    // that outgrew this buffer would fail the build's tests before it could
+    // make every tile refuse.
+    char table[1024];
+    const int count = canopy_launch_candidates(
+        dockName.toUtf8().constData(), table, sizeof table);
+    // -1 is "no answer", never "no ids" (unknown labels return 0 and an empty
+    // string), so a failure here refuses instead of launching a partial row.
+    if (count < 0)
+        return {};
+    const QStringList ids = QString::fromUtf8(table).split(
+        QLatin1Char('\n'), Qt::SkipEmptyParts);
+    // The count is the table's own row length. A mismatch means the boundary
+    // lost or invented an id; refuse rather than start half of one.
+    if (ids.size() != count)
+        return {};
+    return ids;
+#else
     // Exact dock labels only: no arbitrary desktop IDs, paths, commands,
     // arguments, URLs or free-form user input are accepted at this boundary.
     static const QHash<QString, QStringList> candidates = {
@@ -96,6 +130,7 @@ QStringList SystemAppLauncher::candidatesFor(const QString &dockName) {
             QStringLiteral("xfce4-settings-manager.desktop")}},
     };
     return candidates.value(dockName);
+#endif
 }
 
 bool SystemAppLauncher::canLaunch(const QString &dockName) const {

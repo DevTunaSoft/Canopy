@@ -317,21 +317,25 @@ fn candidates_body(label: *const c_char, out: *mut c_char, out_cap: usize) -> c_
     #[cfg(test)]
     injected::maybe(injected::BEFORE_CANDIDATES);
 
-    if label.is_null() || out.is_null() || out_cap == 0 {
+    if out.is_null() || out_cap == 0 {
+        return -1;
+    }
+    // SAFETY: `out` is non-null and writable for `out_cap` bytes, and `out_cap`
+    // is non-zero, so its first byte is a valid write.
+    let bytes = out.cast::<u8>();
+    // Fail closed from the first byte, before any argument is even inspected:
+    // every `-1` this function can return leaves the caller reading no ids
+    // rather than stale or half-written bytes.
+    // SAFETY: as above.
+    unsafe { *bytes = 0 };
+
+    if label.is_null() {
         return -1;
     }
     // SAFETY: `label` is non-null and NUL-terminated by contract.
     let Ok(label) = unsafe { CStr::from_ptr(label) }.to_str() else {
         return -1;
     };
-
-    // SAFETY: `out` is non-null and writable for `out_cap` bytes, and `out_cap`
-    // is non-zero, so its first byte is a valid write.
-    let bytes = out.cast::<u8>();
-    // Fail closed from the first byte: until the whole table is written the
-    // buffer reads as empty, never as a short answer.
-    // SAFETY: as above.
-    unsafe { *bytes = 0 };
 
     let Some(ids) = crate::allowlist::candidates(label) else {
         return 0;
@@ -556,6 +560,18 @@ mod tests {
         assert_eq!(null_label, -1);
         assert_eq!(null_out, -1);
         assert_eq!(no_room, -1);
+    }
+
+    #[test]
+    fn a_non_utf8_label_is_a_failure_and_leaves_no_ids() {
+        // 0xFF is never valid UTF-8; the label is still NUL-terminated.
+        let label = [0xffu8, b'\0'];
+        let mut buffer = [b'x' as i8; 64];
+        let count = unsafe {
+            canopy_launch_candidates(label.as_ptr().cast(), buffer.as_mut_ptr(), buffer.len())
+        };
+        assert_eq!(count, -1);
+        assert_eq!(buffer[0], 0, "a -1 must not leave stale bytes readable");
     }
 
     #[test]

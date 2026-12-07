@@ -1,37 +1,121 @@
-# Quality gates: what each one proves
+# Quality gates: which one catches what you are about to write
 
-Fourteen gates can fail a Canopy change. Three are required contexts on a pull
-request: `foundation`, `qt-evidence` and `fake-gio-launch-fixture`. The rest run
-on a path filter, locally, in the acceptance harness, or not yet on the trunk.
-A gate is listed only where its command exists in this tree; the one exception
-is marked.
+Thirty-seven gates can fail a Canopy change at this tip. This page says, for
+each one, what edit it stops, where it lives, what evidence it reads, and the
+defect that put it there. Start from the row that matches your change; a gate
+you cannot find here will not protect you.
 
-## Gate map
+Verified against `integration/canopy-plasma6-20261127` `b67dce97`, merged into
+this branch on 2026-12-07. Every path below resolves at that commit, and every
+named constant, command and test module was read there. The **Checked** column
+says how far the row was re-derived:
 
-| Gate | What it runs | Failing means | Passing does not prove |
-|---|---|---|---|
-| Foundation | `foundation.yml`: `python tools/check_foundation.py`, which runs the shape checks and the state-matrix recount, `tools/check_foss_evidence.py`, `test_foss_evidence.py`, `tools/protected_asset_guard.py verify --root .` and `selftest`, `test_ci_fault_injection_regressions.py` and the full suite through `tools/run_tests.py`'s shards (same discovery and test ids as `python -m unittest discover -s tests`) | a required file is missing or empty, a local Markdown link is broken, the tagline is gone, a state claim is not transition-dependent, the state-matrix docs figure disagrees with the tool, license or SBOM evidence drifted, an asset pin moved, or any Python test failed | Qt compiles, the app runs, a guest exists, a pixel is correct, or owner approval |
-| Classic Qt build | `classic-qt.yml`: `cmake -S prototype/classic -B build/classic -G Ninja`; `cmake --build build/classic --parallel 2`; `tools/ci/run_qt_tests.sh --no-configure --no-build --build-dir build/classic --require-toolchain` | configure, compile, a missing Qt6Test component, a stale test binary, an unregistered ctest name, a skipped ctest, or a failing test | the binary renders correctly, a real desktop session exists, or a click does anything |
-| Qt test execution | `tools/ci/run_qt_tests.sh`: `ctest -V -R '^(canopy-safe-uri-open-test\|canopy_single_instance_guard)$'` with JUnit parsing; then the SafeUriOpen behaviour matrix with zero skips | a registered test did not run, was skipped, failed, produced no JUnit, or the matrix skipped because the toolchain was absent | real GIO, a Plasma session, application launch, or visual behaviour |
-| Classic Qt runtime evidence | `classic-qt.yml`: export and validate the v3 five-icon pack; run the real-GIO launcher fixtures and require their marker files; `tools/qt_smoke.py`; three `--self-test-screenshot` captures at 1920x1080, 1200x750 and 760x500 checked by `tools/check_screenshot.py`; frozen-icon identity diff; `tools/measure_qt.py ... --seconds 300` | the pack falls back or mismatches, a launcher marker is absent, no window appears, a screenshot has the wrong size, the frozen pixels moved, or the idle sample fails | a Mint or Plasma desktop, a human-visible click, owner visual approval, real PSS, GPU use, or wakeups; this is Xvfb and a software renderer |
-| Fake-GIO launch fixture | `classic-launch-fixture.yml`: `tools/qa/fake_gio_launch_fixture/run_fixture.sh`, then `tools/qa/fake_gio_evidence_gate.py`; 11 cases plus the no-GIO fallback, six mappings, four refusals, and production source SHA-256 checks | a mapping or refusal changed, a case did not pass, the no-GIO build launched, or the tested production source is not the pinned source | real GLib or GIO, an installed application, an actual launch, a desktop, visual output, or screen-reader output. The workflow labels the evidence SYNTHETIC |
-| Rust workflow | `.github/workflows/rust.yml`: pinned `rust-toolchain.toml` channel, `cargo tree --workspace --locked`, `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked --all-targets`, `cargo test --locked --doc` | the compiler differs from the pin, a third-party dependency appears, formatting or a lint fails, or a test fails | Python, Qt, desktop or Shell Pack behaviour. It runs only when `rust/**` or the workflow changes, so a docs or Python PR gets no Rust result |
-| Protected asset guard | `tools/protected_asset_guard.py verify --root .` and `selftest`: 12 literal SHA-256 and byte-count pins for two wallpapers, eight icon masters, `DockTile.qml` and `Theme.qml`; rejects symlinks, missing files, wrong bytes and unexpected members | any pinned byte, byte count, file type or directory member differs | that the artwork is approved, original, correctly licensed, or visually good. It proves only that the bytes equal the pin |
-| Visual projection pins | `tests/test_classic_status_a11y.py`: `BASE_VISUAL_PROJECTION_SHA256` hashes five QML files after removing every `Accessible.*` line and the A11Y-ANNOUNCE block | a line outside the accessibility projection changed in one of those five files | that accessibility works, that a screen reader announces, or that a real render matches. An accessibility-only edit is deliberately invisible to this pin |
-| Rendered-half pins | `tests/test_nd041_native_settings_controls_wiring.py`: `RENDERED_VISUAL_SHA256` hashes `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF at base `7535c0e9` | any byte in the rendered half of either panel changed | runtime behaviour, a click, or the code above the boundary. The pin says the rendered half is byte-identical, not that it is correct |
-| Blob pins | `tests/test_classic_qt_source.py` and `tests/test_classic_dock_frozen.py`: `git show HEAD:<path>` then git blob SHA-1 for the approved manifest, eight approved PNGs, three wallpaper copies and `DockTile.qml`; also a dock FNV-1a hash | a committed blob changed or is missing, or the dock block changed | that the working tree matches HEAD, that replacement art is approved, or that the app renders. An uncommitted local edit still passes because the gate reads `HEAD:` |
-| Acceptance harness manifest | `tools/qa/capture_classic_acceptance.sh` drives a reachable guest over SSH and writes eight named states plus `manifest.json`; `tests/test_c100_acceptance_script_contract.py` (source, fail-closed and exit-status contracts), `tests/test_c100_acceptance_script_contract_capture.py` (stub capture and manifest mutations) and `tests/test_c100_acceptance_script_contract_guest.py` (guest dispatch and self-check) check `bash -n`, required flags, triggers and manifest keys over the shared fixtures in `tests/acceptance_script_contract_support.py` | the script contract drifted, a required flag lost its fail-closed check, or a state trigger disappeared | that a capture ran, that the guest was reachable, that the frames show the named states, or that any image is the right image. No CI job runs the capture |
-| canopy-evidence verifier | Not on the trunk. PR #868 adds `rust/canopy-evidence`; on that branch `cargo test --locked -p canopy-evidence` exercises strict JSON, the closed manifest schema, state counts, complete-PNG checks, path containment and refusal of approval claims | on that branch, a verifier test fails. On this trunk it cannot fail because it is absent | that any real manifest was verified. It is a library with no CI step that consumes a capture; today's writer records no image digest, so a valid PNG swapped for another valid PNG passes, and metadata such as triggers and window lists is unbound |
-| Shell Pack metadata and trust checks | `tools/check_shell_pack.py` plus `tests/test_check_shell_pack.py` and `tests/test_c100_shellpack_loader.py`; the loader's `prepare`, `apply`, `verify` and `rollback` decisions | the manifest shape is wrong, a path escapes, a symlink appears, a digest or mode mismatches, an untrusted QML file is executable, or a rollback would delete unowned or modified content | that a pack is trusted, signed, installable or runnable. `trust` is a declaration, not proof; the checker never executes pack code and no signature is verified |
-| Classic user menu | `classic-user-menu.yml`: `tests/test_classic_preview_menu.py` plus `tools/register_classic_preview.py install`, `status`, `uninstall` in a disposable XDG home, `desktop-file-validate`, and a modified-file refusal | registration, validation, reversibility or the modified-file guard fails | that the application starts or that a menu entry appears in a real desktop. It is pull-request-only and path-filtered, and it executes no application |
+- `tree` — every path and named symbol was read at this commit.
+- `tree+run` — the tool was also executed against this tree while writing the
+  page, and the numbers it printed are the ones below.
+- `wiring` — the workflow text was read; the job itself was not executed here,
+  because this change runs no Qt build and no VM.
+- `unverified` — the gate exists on the tree, but nothing in this tree runs it
+  over the repository, so it cannot fail a change yet. The row says what is
+  missing rather than implying protection.
+
+A **gate** here means a check that can fail a pull request or a contributor's
+run. A green check is not approval: only `foundation`, `qt-evidence` and
+`fake-gio-launch-fixture` are required contexts, and green at a SHA only says
+those checks ran there.
+
+**Evidence class** is the column that says what a gate can and cannot see:
+
+| Class | The gate judges | It cannot see |
+|---|---|---|
+| `source text` | the bytes or AST of a file in this tree | whether the code runs |
+| `digest` | a recorded hash against a recomputation | whether the pinned thing is right |
+| `fixture` | a checked-in input with a known answer | production input |
+| `artifact` | a file some earlier step produced | whether that step was honest |
+| `compiled` | a binary this job built and ran | a real desktop or a real click |
+| `host` | the machine you are on | the product |
+
+## Group 1 — pure source text
+
+No compiler, no network, no VM. These read files and compare bytes, ASTs or
+hashes. They are the gates you can run before you commit.
+
+The suite these run inside is 602 `tests/test_*.py` modules (643 files under
+`tests/`). Timing is not re-measured here: the last recorded figures in
+`docs/ARCHITECTURE.md` predate this tip, so treat any wall-clock number in this
+page as a historical note, not a measurement at `b67dce97`.
+
+| Gate | Prevents | Lives in | Reads | Motivated by | Checked |
+|---|---|---|---|---|---|
+| Foundation contract | a required doc deleted or emptied, a relative Markdown link that points at a moved file or escapes the repo root, the README tagline lost, a state-matrix figure that disagrees with the tool, a PR body that contradicts GitHub, or any suite failure | `tools/check_foundation.py` — `python tools/check_foundation.py` | source text: the five required files (`README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/QUALITY.md`, `docs/ROADMAP.md`) and every non-image link, then the suite through `tools/run_tests.py`'s shards plus the FOSS, asset-pin, fault-injection, state-matrix and claim checks | the tool once printed `PASS` while the `foundation` job was red, because it checked only files, tagline and links; `PASS` now requires the suite report and a named failure for every shape it cannot account for | tree |
+| FOSS evidence | an edited licence text passing as the real one, a missing NOTICE/SBOM, an SBOM entry marked known without a verified licence | `tools/check_foss_evidence.py`, `tests/test_foss_evidence.py` | source text + digest: file presence, SHA-256 of the verbatim licence texts, JSON `UNKNOWN` markers | added with the FOSS licence, NOTICE and SBOM evidence; the licence texts are pinned by digest so a reworded GPL-2.0 cannot pass as canonical | tree |
+| Tools smoke | a tracked tool that does not compile (Python) or parse (shell), a CRLF shell script, a tool with neither a `__main__` guard nor a test | `tests/test_c100_tools_smoke.py` | source text: `compile()` for `.py`, bytes + `bash -n` for `.sh`, the git index for discovery | `tools/qa/guest_launch.sh` landed with CRLF and shebang `#!/usr/bin/env bash\r`; GNU bash died at the first function with `\r: command not found`, while MSYS bash on this host passed it. The gate rejects CRLF rather than trusting `bash -n` | tree |
+| Conflict markers | a tracked file left behind as an unresolved merge document, including a workflow GitHub cannot parse at all | `tests/test_c100_no_conflict_markers.py` | source text: column-0 `<<<<<<<` / `>>>>>>>`, and `=======` only while an opener is open | `.github/workflows/rust.yml` carried unresolved markers into the trunk; GitHub reported the lane as a 0 s workflow error, so the job never existed and the Rust gate could not run | tree |
+| Pin audit | a pin refreshed in one table but not another, a pin computed with the wrong function, a source that vanished under a pin | `tools/qa/pin_audit.py check` (Pins job, which fails closed if either pin tool is absent) | digest: **6 kinds, 50 pins**, recomputed with the owning test's own function; undeclared gaps are printed as a roster, not silently skipped | one QML or asset edit can invalidate pins in four modules computed four different ways; a refresh was guesswork and a raw digest landed in a projection table. At this tree the tool prints `6 pin kind(s), 50 pin(s)` and exits 0 | tree+run |
+| Pin-kind contract | a digest pasted into a table that computes a different kind, and two tables disagreeing about one file | `tests/test_c100_pin_kind_contract.py` (Pins job) | digest: discovers every path-keyed digest table by AST and recomputes each entry with its own function | the wrong-kind mistake "has been made repeatedly: a raw file hash pasted into a projection table, or a projection pasted into a raw table" — either looks like a valid 64-hex digest | tree |
+| Protected asset guard | replaced, shortened or symlinked owner artwork, or an unexpected file added to a protected directory | `tools/protected_asset_guard.py verify --root .` and `selftest` (Foundation) | digest: **12 literal** SHA-256 + byte-count pins for two wallpapers, eight icon masters, `DockTile.qml`, `Theme.qml` | a mutable manifest is not proof that the bytes are the approved ones, so the guard compares against literals inside itself and may move only on an owner decision (`docs/PIN_WORKFLOW.md`) | tree |
+| Git blob pins | a committed blob changed for the approved manifest, eight approved PNGs, three wallpaper copies or `DockTile.qml` | `tests/test_classic_qt_source.py`, `tests/test_classic_dock_frozen.py` | digest: SHA-1 of `git show HEAD:<path>`, not the working tree | `tests/test_classic_dock_frozen.py` pins the settled dock while launcher work continued; reading `HEAD:` means an uncommitted local edit cannot stand in for the approved blob | tree |
+| Visual projection pins | a rendered byte moving in five Classic QML panels | `tests/test_classic_status_a11y.py` — `BASE_VISUAL_PROJECTION_SHA256`, computed by `visual_projection()` | digest: the five files with every `Accessible.*` line and the A11Y-ANNOUNCE block removed, then SHA-256 | an accessibility-only edit must be provably invisible, so the projection strips the a11y lines before hashing; an accessibility change is deliberately outside this pin | tree |
+| Rendered-half pins | geometry, colour, label or order moving below the first `visible: opened` line in the two status panels | `tests/test_nd041_native_settings_controls_wiring.py` — `RENDERED_VISUAL_SHA256`, computed by `rendered_visual_half()` | digest: `SettingsPanel.qml` and `QuickControlsOverlay.qml` from `visible: opened` to EOF | the two panels were being wired to host controllers; the pin proves the rendered half stayed byte-identical while the wiring above the boundary changed | tree |
+| Overlay order contract | a second stacking authority: a tie, a per-file `z`, a competing rank, a third QML file with a literal rank, or an id that names no QML item | `tests/test_c100_overlay_order_source.py`, plus `test_classic_overlay_order.py`, `test_classic_overlay_focus.py`, `test_c100_overlay_unbound_claims.py`, `test_c100_overlay_event_coverage.py` | source text: parses `classicOverlayOrder()` and `classicOverlayZ()` in `main.cpp`, re-derives the five z values, scans QML for a literal rank | the top-bar menus opened two pixels wide and the button highlighted while nothing appeared; `menuPopupSize()` skipped entries that stay `visible: false` until mapping, and overlays carried their own z and Escape ranks | tree |
+| Overlay registry gate | a fifth overlay, or a second declaration of stacking, outside `classicOverlayOrder()` | `tests/test_c100_overlay_registry_gate.py` | source text: the one registry list in `prototype/classic/main.cpp`, checked against every QML overlay that declares rank | the quick controls panel was opened by a QML tree walk that never found `canopyQuickControlsOverlay`, while the C++ bridge found it by name in one call — two quiet, different maps of the same scene | tree |
+| Overlay arbitration | two overlays claiming the same stack: a peer-close that stacks instead, a rank that reorders, a tie with no rule | `tests/test_c100_overlay_arbitration.py` | source text: `claimOverlayFocus()` and each overlay's registered `{priority, open}` entry | four overlays share one focus stack (launcher 2, quick controls 3, settings 4, notifications 5); the gate names the arbitration rules as the base implements them, not as they ought to be | tree |
+| Runbook flag inventory | the acceptance runbook telling a person to type a flag a tool no longer accepts, or a tool flag nobody documented | `tests/test_c100_runbook_flags.py` | source text: parses `docs/ACCEPTANCE_RUNBOOK.md` and each tool's `add_argument` / `--flag)` arms | a flag was renamed in a script while the runbook kept printing the old one; the audit had been done once by hand and nothing noticed the drift | tree |
+| Bug-pinning audit | a test assertion that requires the current implementation line, so the correct fix turns the suite red | `tools/qa/bug_pinning_tests.py`, `tests/test_c100_bug_pinning_audit.py` | source text: the AST of a test module, classified `source-shape`, `literal-presence`, `mirror-of-mirror` or `legitimate` | a regression test asserted `assertIn("return disclosureFor(domain)", sentence)`, and another encoded `3 < bestPriority`; the classifier exists to name those shapes before they block a fix | **unverified** — the classifier is contract-tested on synthetic fragments, and no workflow, tool or test runs it over `tests/`, so it cannot fail a change yet |
+| Size-gate sweep | a `st_size` / `QFileInfo::size()` comparison treated as a content bound, ranked by what it actually protects | `tools/qa/size_gate_sweep.py`, `tests/test_c100_size_gate_sweep.py` | source text: AST of size comparisons plus comments and lengths already in hand | a sysfs attribute reports `st_size` 4096 while holding five bytes, and a file can change between the `stat` and the read; several product sites still decide before reading (see the metadata-size section) | **unverified** — the sweep is contract-tested on synthetic fragments; no caller runs it over `canopy_features/` or `prototype/` |
+| Size gates on the read path | a healthy file refused because its *reported* size overstates its content: an autostart entry recorded unmanaged, a favorites document deleted as empty, an owner-icon pack falling back wholesale, a plan file refused before its bytes are read | `tests/test_c100_autostart_consent_gate.py`, `tests/test_c100_favorites_size_gate.py`, `tests/test_c100_manifest_size_gate.py`, `tests/test_c100_dock_icon_size_gate.py` | source text + fixture: the bytes read under a fixed bound, never `st_size`; a read failure carries its own reason | `autostart_consent.py` recorded `safe=False` with a zero digest and reconciliation then saw a file the user has as unmanaged; `launcher_favorites.py` returned empty state and the next mutation persisted it, deleting valid favorites (#1037) | tree |
+| Unfalsifiable-helper audit | an assertion that compares a value with itself, or a helper whose result cannot change | `tools/qa/unfalsifiable_helpers.py`, `tests/test_c100_unfalsifiable_helpers.py`, `tests/test_c100_self_referential_builders.py` | source text: AST of helper and assertion shapes | an equality that is true by construction passes every time and proves nothing; the same shape appears in builders that generate their own expected value | **unverified** — the audit is contract-tested on synthetic shapes; nothing runs it over `tests/` |
+| Refusal truth audit | a refusal sentence shown while the cause it names is false | `tests/test_refusal_truth_audit.py` | source text + fixture: the C++ `DockRefusalText` table, the QML sentences executed under `node` against a stubbed launcher, and the cleared surfaces | the Mail tile said "could not be launched" for a program that launches from a shell, because the sentence came from `canLaunch()` — false for three different facts; Photos said "not installed" for an installed program whose launcher was merely not opted in | tree |
+| PR claim check | a PR body claiming *N tests*, all-checks-green, a commit or a guest run that GitHub does not support | `tools/qa/pr_claim_check.py`, called by `tools/check_foundation.py` | artifact + network: the PR body, `headRefOid`, check-run counts and job logs | three bodies claimed a full suite when only a targeted module ran, one said every check was green while `qt-evidence` was pending, one described a guest run nobody performed | tree |
+| State matrix coverage | an interactive state that no test claims, an inflated coverage count, or a docs figure that drifts from the tool | `tools/qa/state_matrix.py` enumerates; `tools/qa/state_matrix_verify.py` audits every claim in `tools/qa/state_claims.json`; `tools/check_foundation.py` fails when the table below disagrees | fixture: a claims ledger; every cell is COVERED, MISSING or IMPOSSIBLE with a named claimant, and a claim is honest only when its cited test drives the transition and asserts something false while the state is off | a menu that never opened, an overlay opened underneath another, Escape closing nothing — each a state the author did not have in mind; the ledger now proves one covered state and calls the rest missing | tree+run |
+| Shell Pack manifest and trust | a manifest of the wrong shape, a path escaping the pack, a symlink, a digest or mode mismatch, an executable untrusted QML, a rollback that would delete unowned content | `tools/check_shell_pack.py`, `tests/test_check_shell_pack.py`, `tests/test_c100_shellpack_loader.py` | source text + manifest JSON: declared entrypoint, permissions, digests, modes | the pack contract is a trust *declaration*; the checker refuses shape and path tricks before anything is installed and never executes pack code | tree |
+| Feature contract modules | a behaviour regression in one subsystem (dock, launcher, notifications, settings, accessibility, windows, security) | `tests/test_*.py` — 602 modules | source text, plus a fixture where the module needs one | each module's docstring names its own defect and the pull request that fixed it; this page does not restate 602 rows | tree |
+
+## Group 2 — fixture or artifact
+
+These need something produced first: a shim log, a PNG, a capture manifest, a
+disposable XDG home, a synthetic fault log, or the host itself.
+
+Nothing in CI runs an acceptance capture: it needs the VM, SSH and a guest. The
+remaining costs in this group are historical notes, not measurements at this tip.
+
+| Gate | Prevents | Lives in | Reads | Motivated by | Checked |
+|---|---|---|---|---|---|
+| Fake-GIO launch fixture | a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source | `.github/workflows/classic-launch-fixture.yml`; `tools/qa/fake_gio_launch_fixture/run_fixture.sh`; `tools/qa/fake_gio_evidence_gate.py` | fixture: **11 mapping/refusal cases plus 1 no-GIO refusal** (twelve total), six mappings, four refusals, SHA-256 of `SystemAppLauncher.cpp/.h` | a shim's mappings and refusals are not exercised by a real GIO run in CI, so the fixture pins them case by case; the gate labels its output SYNTHETIC and pins the production source hashes it compiled against | tree |
+| Classic user menu | a registration that cannot be reversed, an invalid desktop entry, a modified-file overwrite | `.github/workflows/classic-user-menu.yml`; `tests/test_classic_preview_menu.py`; `tools/register_classic_preview.py` | artifact: a real executable in a disposable XDG home, then `desktop-file-validate` and `install` / `status` / `uninstall` | a preview registration writes into the user's XDG home, so the gate proves the remove leg and refuses a modified file instead of overwriting it | tree |
+| Acceptance capture contract | the capture script losing a flag's fail-closed check, a state trigger disappearing, or a screenshot whose bytes do not match the manifest digest | `tools/qa/capture_classic_acceptance.sh`; `tests/test_c100_acceptance_script_contract.py`, `…_capture.py`, `…_guest.py`; `tests/acceptance_script_contract_support.py` | artifact: a manifest with per-state `screenshot_sha256` over eight named states, recomputed by the script's own `verify` mode | a capture could be described in a report without the frames being the named states; the manifest records a digest per state and `verify` recomputes it, and it also carries the capture script's own digest | tree |
+| Acceptance bundle | a report turning an absent or failed part into "verified" | `tools/qa/acceptance_bundle.py`; `tests/test_c100_acceptance_bundle.py`; called by `tools/qa/acceptance_run.sh` | artifact: manifest, startup log, before/after PNGs, build SHA — each optional, each named `missing` when absent | "six verified behaviours" survived a run where four parts failed or were never produced; the bundle has no code path that synthesises a part. No workflow runs `acceptance_run.sh` | tree |
+| Visual gate (real frames) | a changed frame passing because the area thresholds are blind to a thin defect | `tools/qa/visual_gate.py`; `tests/fixtures/visual_gate/`; `tests/test_c100_visual_gate.py` | fixture: committed PNG pairs, a 64-column grid, `MIN_CHANGED_PIXELS = 24` at `PIXEL_DELTA = 8.0` | the two-pixel-wide popup edge: 480 pixels change, all by more than 8 units, and all three merged area thresholds still pass. Re-running the fixture here prints `changed_pixels = 480`, `changed_cells = 8`, `changed_ratio = 0.003472`, `mean_delta = 0.055556`, `max_cell_delta = 16`: the merged thresholds PASS and only `min_changed_pixels` fails | tree+run |
+| Screenshot dimension check | a capture of the wrong size or a truncated PNG being filed as evidence | `tools/check_screenshot.py`, `tests/test_check_screenshot_content.py` (inside `qt-evidence`) | artifact: PNG IHDR/chunk walk, no Pillow | the CI capture has to prove 1920x1080, 1200x750 and 760x500 frames are real PNGs; a wrong-size frame is a failed run, not a smaller picture | tree |
+| Fault-injection regressions | a host-contention failure being classified as a product failure, or a classifier that reports PASS on a failure log | `tests/test_ci_fault_injection_regressions.py` (Foundation step `fault-injection`) | fixture: synthetic logs around Windows child-start `0xC0000142` | the 2026-11-28 full-suite failure: 22 failures and 18 errors from child-process start under host contention, triaged as a product defect | tree |
+| Shell Pack roundtrip | a pack switch that loses state or leaves the previous pack installed after an A→B→A switch | `tools/shell_packs/roundtrip_harness.py` | fixture: the eight built-in packs, inert presenters, N rounds | transactional switching needed a deterministic A→B→A proof; the harness is labelled SYNTHETIC and runs no pack QML | tree |
+| Host doctor | a run starting on a broken host: `pip` from another interpreter, a live build lock, a pruned VM key, no Rust toolchain, an unelevated shell | `tools/doctor.py`, `tests/test_c100_doctor.py` | host: **14 checks** (python, git, tree, gates, cmake, ninja, compiler, qt, rust, disk, lock, vm key, vm, elevation), each timeout-bounded and read-only | the runbook's step zero exists because each of those traps had already cost a session; the exit code is about the machine, not about the run | tree |
+| Doctor dormant-gate audit | a gate file that no workflow, tool, foundation step or test calls, and which therefore cannot fail anything | `tools/doctor.py` — `gate_inventory()` / `check_gates()`; `tests/test_c100_doctor_dormant_gates.py` | source text: a scan of `tools/`, `.github/workflows/`, `tools/check_foundation.py` and `tests/`, with doc mentions deliberately not counted as callers | an orphan gate reads like protection in a directory listing; the audit names the file and fails the row. The three gates this page calls `unverified` are exactly its target class | **unverified** — `tools/doctor.py` is not run by any workflow, so the inventory is a local tool and its own audit cannot fail a PR |
+
+## Group 3 — compiled build
+
+These need Qt 6, CMake, Ninja and a C++ compiler, and the Rust rows need cargo.
+A job that cannot get them must fail closed, never report a skip as a pass.
+This change ran no build, so every row in this group is verified as **wiring**
+only: the workflow text was read at `b67dce97`, not executed here.
+
+| Gate | Prevents | Lives in | Reads | Motivated by | Checked |
+|---|---|---|---|---|---|
+| Configure and compile | a C++/QML change that source contracts accept but the compiler rejects | `.github/workflows/classic-qt.yml` — `cmake -S prototype/classic -B build/classic -G Ninja`, then `cmake --build` | compiled: the real Qt 6 build | a QML property and a C++ caller can agree in text and still not compile; the build is the only gate that links them | wiring |
+| Compiled Qt tests and SafeUriOpen matrix | a registered ctest name that never ran, a skipped test, or the SafeUriOpen behaviour matrix skipping because the toolchain was absent | `tools/ci/run_qt_tests.sh` — four ctest names (`canopy-safe-uri-open-test`, `canopy_single_instance_guard`, `canopy-dock-refusal-text-test`, `canopy-file-manager-backend-test`), the `ctest -N` set must equal the executed set, then the matrix with zero skips, `--require-toolchain` | compiled behaviour: the built test binaries, then JUnit parsing | "PR #832 changed SafeUriOpen and nothing in CI executed it": the binaries were compiled and thrown away. `canopy-dock-refusal-text-test` and `canopy-file-manager-backend-test` were wired for the same reason | wiring |
+| Compiled runtime evidence | the five-icon pack falling back or mismatching, a launcher marker absent, no window under Xvfb, a screenshot of the wrong size, frozen-icon pixels moving, an idle sample failing | `.github/workflows/classic-qt.yml` — staged v3 pack, real-GIO markers, `tools/qt_smoke.py`, three `--self-test-screenshot` captures checked by `tools/check_screenshot.py`, frozen-icon identity, `tools/measure_qt.py … --seconds 300` | compiled + artifact: a running binary, marker files, PNGs, a 300 s idle sample | the top-bar menu self-test was green while a real click painted nothing; an offscreen self-test is not a click and Xvfb is not a desktop | wiring |
+| Rust lane | compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test | `.github/workflows/rust.yml` — toolchain check, `cargo tree --locked`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --all-targets`, `cargo test --doc` | compiled: the Rust workspace (`canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-launch`, `canopy-status`) | the workspace is dependency-free by contract; the gate checks the resolved tree, not just `Cargo.toml`. At `b67dce97` the workflow parses again — the markers an earlier revision carried are gone, and `tests/test_c100_no_conflict_markers.py` now guards that class | wiring |
 
 ## The foundation gate: fast, and how it stays honest
 
-The gate used to run the suite serially: 61 minutes on a Windows host. That is
-long enough that people narrow the run instead of widening it, so the gate now
-runs the suite through `tools/run_tests.py` -- roughly 11 minutes on an idle
-host, with the same discovery, modules and test ids. Speed is only worth having
-if the verdict is unchanged, so the rules it keeps are explicit:
+`foundation.yml` runs one command, `python tools/check_foundation.py`, under a
+5-minute job timeout; the shape checks and every step below run from the same
+root. `--shape-only` prints `SHAPE PASS (suite not run)` and can never be
+mistaken for the full verdict.
+
+The suite step goes through `tools/run_tests.py`'s shards, with the same
+discovery, loader, modules and test ids as `python -m unittest discover`. Speed
+is only worth having if the verdict is unchanged, so the rules are explicit:
 
 * `PASS` requires the suite report, not the runner's exit status alone. A shard
   that writes no verdict, a shard that times out, a runner exit that names no
@@ -43,52 +127,43 @@ if the verdict is unchanged, so the rules it keeps are explicit:
 * A run that executes zero tests, or skips every test, is not a pass.
 * A module that measures an external artifact must fail when the artifact is
   absent, not skip. The gate builds the Rust status probe with
-  `tools/ci/build_status_probe.py` before the suite, so
-  `test_c100_status_probe_contract` and `test_c100_volume_parity` exercise the
-  real binary instead of reporting `OK (skipped=20)`; only a host with no cargo
-  at all may skip, and that skip names every path searched for it.
-
-That rule has three shapes for a *missing* input and no fourth: an absent
-toolchain is a skip that names what is missing, a missing artifact is a failure
-that names the artifact, and a skipped run is never reported as a pass.
-`pr-claim-check` follows it too — a body it cannot read is a `SKIP` on a
-developer host and a `FAIL` on the
-`pull_request` gate (`tools/check_foundation.py`); the refresh contract names a
-degraded read in its result instead of swallowing it
-(`canopy_features/quick_controls/rust_status_adapter.py`).
-
-An input it *can* read but cannot check is a fourth case, and it is neither a
-pass nor a skip. `UNVERIFIABLE: pr-claim-check: claims=N checked=0` names every
-claim the job could not observe and why it is open, an Actions warning
-annotation and the job-summary section repeat it where a reviewer looking at a
-green check will see it, and the report is written to
-`$RUNNER_TEMP/pr-claim-report.json` (`PR_CLAIM_CHECK_RECORD` overrides the path)
-for a later audit. A required check that verified none of the body's claims must
-not be indistinguishable from one that verified them.
-
-* `--shape-only` prints `SHAPE PASS (suite not run)` and never `PASS`.
-* The gate holds `tools/qa/integrator_lock.py` -- the merge train's lock -- for
-  its whole run, and refuses to start beside another gate, naming the holder.
-  Nine suite modules use a machine-wide resource (a fixed temp path, a bound
-  port, the git state), so two gates on one host would collide.
-* Two modules and one class fixture carry fixed internal timeouts and change
-  outcome between an idle and a busy host. The gate names them on every run and
-  reports such a failure as `LOAD_SENSITIVE`: neither a pass nor a product
-  failure.
+  `tools/ci/build_status_probe.py` before the suite, so the status-probe and
+  volume-parity contracts exercise the real binary; only a host with no cargo at
+  all may skip, and that skip names every path searched for it.
+* The gate holds `tools/qa/integrator_lock.py` — the merge train's lock — for its
+  whole run, and refuses to start beside another gate, naming the holder. Nine
+  suite modules use a machine-wide resource (a fixed temp path, a bound port,
+  the git state), so two gates on one host would collide.
+* A unit whose outcome depends on host load is named by the gate and reported as
+  `LOAD_SENSITIVE`: neither a pass nor a product failure. The production table is
+  currently empty; the units that used to flip now wait for a child's exit or
+  output under a stated deadline (`tests/load_safety.py`), which a slow host
+  reaches and a wedged child does not.
 
 The gate's own wall clock and shard count are printed on the `STEP suite` line,
 so a slow host is visible in the output rather than inferred from a timeout.
 
+### Claims it cannot check are named, not passed
+
+`pr-claim-check` follows the same rule: a body it cannot read is a `SKIP` on a
+developer host and a `FAIL` on the `pull_request` gate. A body it *can* read but
+cannot compare with an observation is a fourth case, neither pass nor skip:
+`UNVERIFIABLE: pr-claim-check: claims=N checked=0` names every claim the job
+could not observe, an Actions warning annotation and the job-summary section
+repeat it, and the report is written to `$RUNNER_TEMP/pr-claim-report.json`
+(`PR_CLAIM_CHECK_RECORD` overrides the path). A required check that verified none
+of the body's claims must not be indistinguishable from one that verified them.
+
 ## State matrix coverage
 
-The shell state matrix is enumerated by `tools/qa/state_matrix.py`; every claim
-in `tools/qa/state_claims.json` is audited by
-`tools/qa/state_matrix_verify.py`. The audit rejects a claim whose cited test is
-true while the state is off, so a covered state names a test that drives the
-transition, not a test that merely reads the QML text.
+The shell state matrix is enumerated by `tools/qa/state_matrix.py`; every claim in
+`tools/qa/state_claims.json` is audited by `tools/qa/state_matrix_verify.py`. The
+audit rejects a claim whose cited test is true while the state is off, so a
+covered state names a test that drives the transition, not one that merely reads
+the QML text.
 
-`tools/check_foundation.py` runs this check in the `foundation` job and fails
-when the table below disagrees with the tool.
+`tools/check_foundation.py` runs this check in the `foundation` job and fails when
+the table below disagrees with the tool.
 
 | total | reachable | impossible | covered | missing | command |
 |---:|---:|---:|---:|---:|---|
@@ -96,138 +171,216 @@ when the table below disagrees with the tool.
 
 The one covered state is `settings/none/idle/overlays/unlocked/none`. The
 quick-controls state `quick-controls/none/idle/overlays/unlocked/none` is **not**
-covered at this trunk: #1009's claim cites a test against a
-`QuickControlsBridge` class that `prototype/classic/main.cpp` no longer
-declares, so the claim is rejected and the state stays missing. #1066 measured
-2 covered / 522 missing on its older base; on this trunk the honest reading is
-1 / 523.
+covered at this tip: #1009's claim cites a test against a `QuickControlsBridge`
+class that `prototype/classic/main.cpp` no longer declares, so the claim is
+rejected and the state stays missing.
 
 The cited test needs a compiled artifact; `--execute` reports `SKIP` with the
 missing artifact named and never reports `PASS` for a skipped run.
 
-## The visual regression gate: what its thresholds miss
+## The visual gate: what its thresholds miss
 
-`tools/qa/visual_regression.py` compares a capture with an approved baseline by
+`tools/qa/visual_gate.py` compares a capture with an approved baseline by
 reducing both to a 64-column grid of mean luminance and mean alpha; rows follow
 the aspect ratio, so a 1920x1080 frame gives 64x36 (2304 cells) and a square
-64x64 frame gives 64x64 (4096 cells). It is not one of the fourteen gates above:
-no workflow or acceptance script runs it, so it fails nothing unless someone
-runs it by hand. Its decoder and comparison do run under Foundation through
-`tests/test_c100_visual_regression_gate.py`.
-
-### What each threshold measures
+64x64 frame gives 64x64 (4096 cells).
 
 | Constant | Value | What it measures |
 |---|---|---|
-| `CELL_DELTA` | 6.0 | Classifies a cell as changed when its mean luminance or alpha moves more than 6 units on a 0..255 scale. It fails nothing on its own; it feeds the ratio |
-| `MAX_MEAN_DELTA` | 1.0 | The mean absolute delta across all cells. A uniform one-unit drift over the whole grid passes exactly at the limit, because the test is greater-than; two units fail |
-| `MAX_CHANGED_RATIO` | 0.004 | The fraction of cells allowed to change. Of 2304 cells, nine pass (0.003906) and ten fail (0.004340) |
-| `HARD_CELL_DELTA` | 32.0 | Any single cell above 32 units fails, however few cells changed |
+| `CELL_DELTA` | 6.0 | a cell counts as changed above 6 units on a 0..255 scale; it feeds the ratio |
+| `MAX_MEAN_DELTA` | 1.0 | mean absolute delta across all cells; a uniform one-unit drift passes exactly at the limit |
+| `MAX_CHANGED_RATIO` | 0.004 | of 2304 cells, nine pass (0.003906) and ten fail (0.004340) |
+| `HARD_CELL_DELTA` | 32.0 | any single cell above 32 units fails, however few cells changed |
+| `MIN_CHANGED_PIXELS` | 24 | at `PIXEL_DELTA = 8.0`, this many pixels differing by more than 8 units fails the comparison |
 
-### The measured gap
+The thin-line fixture re-run here: `changed_pixels = 480`, `changed_cells = 8`,
+`changed_ratio = 0.003472`, `mean_delta = 0.055556`, `max_cell_delta = 16`. The
+three merged area thresholds all pass; `min_changed_pixels` is the rule that
+fails it. That rule is a merged default in `visual_gate.py`, not a proposal.
 
-The fixture pairs are the generated PNGs in PR #909
-(`tests/fixtures/visual_gate/`, which is not on this trunk); the numbers are
-those pairs measured against the three thresholds above.
+`tools/qa/visual_regression.py` is the older gate: same grid, no pixel-count
+rule, and no workflow or acceptance script runs it. It still passes the same
+thin line. Its decoder and comparison do run under Foundation through
+`tests/test_c100_visual_regression_gate.py`.
 
-| Fixture | Frame | Mean delta | Changed cells | Ratio | Max cell delta | Pixels > 8 units | Result |
-|---|---|---|---|---|---|---|---|
-| 2x240 px line | 1920x1080 | 0.056 | 8 of 2304 | 0.003472 | 16 | 480 | passes all three |
-| 100x60 px block | 320x180 | 24.479 | 240 of 2304 | 0.104167 | 235 | 6000 | fails all three |
-| alpha-only 16x16, 255 to 128 | 64x64 | 7.938 | 256 of 4096 | 0.0625 | 127 | 256 | fails all three |
+**What the rule still cannot close.** A two-pixel change confined to one cell of
+a uniform background stays under 24 changed pixels, so the supplementary rule
+narrows the gap rather than closing it. And area thresholds are frame-size
+dependent: the 100x60 block fails on a 320x180 frame and passes two of three
+thresholds on 1920x1080, where only `HARD_CELL_DELTA` fires. A fixture that
+fails on a quarter-screen frame does not prove the same defect fails on the
+frame we ship.
 
-The line is the defect that started this: a two-pixel-wide popup edge 240 pixels
-tall. Every one of the 480 pixels it changes differs by more than 8 units, and
-the frame still passes. The mean delta is 128/2304 = 0.055556 against 1.0 and the
-worst cell is 16 against 32, so those two rules are nowhere near firing. Only
-the cell count is close: eight cells changed, where nine would still pass and
-ten would fail. `Comparison` rounds `mean_delta` to three decimals, which is why
-the gate prints 0.056 while the exact value is 0.055556.
+## The shapes that keep biting
 
-**A small block is caught at one frame size and missed at another.** The
-100x60 block above measures 24.479 mean and 0.104167 changed ratio on a 320x180
-frame, but the acceptance frame is 1920x1080: the same block there measures
-0.738 mean and 0.003472 ratio, both under their thresholds, so only
-`HARD_CELL_DELTA` would fire. Area thresholds are frame-size dependent, and a
-fixture that fails on a quarter-screen frame does not prove the same defect
-fails on the frame we ship. `fails all three` in the table above describes the
-fixture as committed, not the defect on an acceptance frame.
+Each of these *looks* like a passing check. This is what the trunk catches today
+— not what a branch promises.
 
-**A thin feature is missed by a cell-ratio rule by construction.** A cell
-averages 900 pixels (30x30 on a 1080p frame), so a two-pixel-wide line can only
-move the cells in the rows it crosses, and the number of cells it changes scales
-with its height rather than with how much of the frame it spoils.
+### 1. A test that requires the bug
 
-### The rule that catches it, proposed and not merged
+A regression test asserts the *current implementation line* instead of the
+behaviour, so the correct fix turns the suite red and the author "fixes" the
+test. The two live examples this page used to name are gone from the product
+tests: the `assertIn("return disclosureFor(domain)", sentence)` line no longer
+exists, and `3 < bestPriority` now appears only as a synthetic fixture inside
+`tests/test_c100_bug_pinning_audit.py`.
 
-PR #909 proposes `min_changed_pixels = 24` in `tools/qa/visual_gate.py`: a
-comparison fails when at least 24 pixels differ from the baseline by more than 8
-units on any channel or on alpha (`pixel_delta = 8.0`). The line (480 pixels),
-the block (6000) and the alpha block (256) all fail it, while a single
-antialiased pixel counts as one changed pixel and still passes, so the rule
-costs the antialiasing tolerance nothing.
+What exists: `tools/qa/bug_pinning_tests.py` classifies assertions as
+`source-shape`, `literal-presence`, `mirror-of-mirror` or `legitimate`, and
+`tests/test_c100_bug_pinning_audit.py` proves the classifier on synthetic
+fragments. What does not exist: a caller that runs it over `tests/`. So the
+defect class is **understood and detectable but not enforced** — a new bug pin
+can land today. The only defence is still review: an assertion whose subject is
+a line of implementation is a bug pin, not a contract.
 
-That rule is proposed and is not a merged default. `tools/qa/visual_regression.py`
-has no pixel-count rule at all, so the gate on this trunk still passes the
-two-pixel line. Nothing here says the trunk catches this defect.
+### 2. A metadata size treated as content
 
-### What is still not caught
+`stat().st_size` is a filesystem claim about a file, not what a read returns. A
+sysfs attribute reports `st_size` 4096 while holding five bytes; a file can also
+change between the `stat` and the read.
 
-- A 2-pixel change confined to one cell of a uniform background is still missed
-  by a ratio rule: it changes one cell of 2304, and 1/2304 is far below 0.004.
-  It also stays under `min_changed_pixels`, because two pixels are fewer than
-  24, so that rule narrows the gap rather than closing it.
-- The gate measures pixels, not meaning. It can say two frames differ; it cannot
-  say which of them is the state the run claimed to capture.
-- A passing gate does not mean the frame showed the claimed state. It means this
-  capture is close to a baseline a human approved, and nothing about what the
-  frame is a picture of.
+Fixed at this tip: `canopy_features/installer/autostart_consent.py` no longer
+consults `st_size` (its module comment states the rule), and the favorites,
+owner-icon manifest and dock-icon packs each have a byte-judged gate.
 
-### On 0.004
+Still live:
 
-I am not proposing a different `MAX_CHANGED_RATIO`, and I do not think one would
-fix this. Eight cells changed where nine still pass and ten fail, so area alone
-would have to fall below 8/2304 = 0.003472 to catch this fixture — and a
-one-pixel line changes fewer cells again, so the next value would miss that
-instead. The gap is structural, which is why the answer is a second, named rule
-and not a tighter ratio. If someone does want to re-tune a merged constant, that
-belongs in a pull request carrying fixtures and negative controls for the new
-value; it should not be settled by an edit to this page.
+- `canopy_features/mint/install_recovery_plan.py:589` returns
+  `unsafe_plan_file` for a regular file whose `st_size` is over the cap, before
+  reading the bytes that would prove otherwise. The same file uses `st_size` for
+  its `OVERSIZE` classification at `:140`.
+- `canopy_features/installer/rollback_ownership.py:105`,
+  `canopy_features/notifications/badge_document.py:549`,
+  `canopy_features/settings/preferences_store.py:528` and
+  `canopy_features/settings/wallpaper_selection.py:255` still compare a
+  `stat().st_size` against a cap before or instead of deciding on bytes.
 
-## The discipline that keeps biting
+`tools/qa/size_gate_sweep.py` can rank these, but nothing calls it. The class is
+**partly caught, site by site**, not swept.
 
-1. A green check is not approval. Only `foundation`, `qt-evidence` and
-   `fake-gio-launch-fixture` are required contexts, and green at a SHA says
-   those checks ran there. It does not say the change should merge, that a
-   visual is approved, or that a release is authorised.
-2. A passing offscreen self-test is not evidence that a click works.
-   `--self-test-*` invokes the app's own code path under Xvfb; it does not
-   deliver a pointer event through the scene, and it cannot see a popup that
-   is painted at zero size.
-3. A pin moving is a decision, not a chore. Each pin records a reviewed visual
-   input, asset or count. Updating it to match your own diff turns the gate into
-   a rubber stamp. The PR body names the pin, its file, the old value, the new
-   value and the reason.
+### 3. Two authorities for one fact
 
-The live example is the top-bar menus. On trunk `ef4c3b3`, all six buttons
-highlighted on a real click and painted nothing. PR #889 measured the cause: the
-popup was open at 2 px because `menuPopupSize()` skipped entries that stay
-`visible: false` until the popup is mapped. The offscreen self-test and the
-source contracts were green while the real click did nothing.
+Two places state the same fact, and only one is recomputed. Pins and overlay
+stacking are now covered three ways:
 
-## Claims and the gate that would catch them
+- **Pins.** `tests/test_c100_pin_kind_contract.py` fails when two digest tables
+  disagree about one file, unless the divergence is explicitly annotated.
+- **Overlay order.** `tests/test_c100_overlay_order_source.py` derives every z
+  from one list and fails a per-file `z`, a tie, or a third file with a literal
+  rank.
+- **Overlay registry and arbitration.** `tests/test_c100_overlay_registry_gate.py`
+  fails a fifth overlay or a second declaration of stacking, and
+  `tests/test_c100_overlay_arbitration.py` pins the peer-close, rank and tie
+  rules to the one implementation.
 
-| A reader might claim | Gate that catches it |
+Not covered: a *test* that restates the value. The old `3 < bestPriority`
+assertion is gone, but nothing prevents the next one, and the pin-kind contract
+does not read test bodies. The bug-pinning audit would find it — if anything ran
+the audit.
+
+### 4. A refusal blaming the wrong cause
+
+A refusal collapses several causes into one message, so the reader debugs the
+wrong thing. `prototype/classic/main.cpp:7734` still logs
+`TERMINAL_REFINEMENT_FAIL: unsafe or missing PNG` for a candidate that is
+missing, a symlink, undersized, or oversized — the size and type checks share one
+`if`, and `candidate.size()` is metadata read before the file.
+
+What changed: `tests/test_refusal_truth_audit.py` now gates the QML refusal
+sentences and the shared C++ `DockRefusalText` table by constructing the
+condition that would make each stated cause false. It does **not** cover this
+`main.cpp` path. So the class is caught on the shell surfaces and still live in
+one CLI diagnostic.
+
+### 5. A claim that a state was reached when it was not
+
+A report says "eight states captured", "full suite passed", "click opens the
+menu", and the evidence supports none of it.
+
+Now wired: `tools/qa/pr_claim_check.py` runs inside `tools/check_foundation.py`
+(a body whose claims cannot be observed prints `UNVERIFIABLE: … claims=N
+checked=0`, not green). `tools/qa/state_matrix_verify.py` plus
+`tools/qa/state_claims.json` run in the foundation job, and the docs figure is
+compared with the tool on every run.
+
+Still not wired: `tools/qa/acceptance_bundle.py` refuses to synthesise a missing
+part, but it is called only by `tools/qa/acceptance_run.sh`, which no CI job
+runs. And the capture manifest records a `screenshot_sha256` per state that
+`verify` recomputes, so a swapped or truncated frame fails — that proves the
+bytes match the manifest, not that the frame shows the named state.
+
+## What a passing gate does not prove
+
+**Gates that cannot see behaviour.** The pin gates, the overlay order, registry
+and arbitration contracts, the tools smoke test, the Shell Pack checker, the
+runbook flag audit and the claim checker all read text. They can say the source
+is shaped as agreed; they cannot say it runs.
+
+**Gates that pass while the product is wrong.**
+
+- The visual gate measures pixels, not meaning. On the committed thin-line
+  fixture it reports 480 changed pixels, 8 changed cells and a 0.055556 mean
+  delta; the merged area thresholds pass and only `min_changed_pixels` fails.
+  `tools/qa/visual_regression.py` has no pixel-count rule, so the older gate
+  passes the same pair.
+- A frozen digest passes whatever the file contains, as long as it is the
+  recorded bytes. A green protected-asset guard says the bytes equal the pin,
+  not that the artwork is approved, original or good.
+- A source contract can require the defect (shape #1). The suite can be fully
+  green and forbid the fix.
+- `tools/doctor.py` judges the machine. A WARN it calls tolerable can still make
+  *your* run impossible: an uncommitted tree is tolerable to the doctor and
+  fatal to a bundle that names a commit.
+- Three audit tools (`bug_pinning_tests.py`, `size_gate_sweep.py`,
+  `unfalsifiable_helpers.py`) are contract-tested but have no caller, and
+  `doctor.py` itself is not in a workflow. A green suite says their *classifiers*
+  work; it says nothing about this repository.
+
+**What a human still has to check.** No gate in this tree can do these:
+
+1. That a real pointer click opens the menu, and that the popup is the right
+   size on screen. The click-path test evaluates the size function with a JS
+   engine against guest-measured metrics; it delivers no event.
+2. That a screen reader announces the row. Every accessibility gate is static.
+3. That the app launches the application a tile names, on a real desktop. The
+   GIO fixtures prove a shim and one `Exec` line, not an installed application.
+4. That the acceptance frames show the eight named states. Digests prove the
+   bytes are the ones recorded, not what they are pictures of.
+5. That a Shell Pack is trusted or signed. `trust` is a declaration; no
+   signature is verified and no pack code is executed.
+6. That idle memory and CPU meet the 200 MiB / 1% budgets. `measure_qt.py`
+   records a 300 s synthetic Xvfb proxy and does not assert either budget.
+7. That the dependency inventory is complete. `check_foss_evidence.py` checks
+   required files and `UNKNOWN` markers, not a resolved dependency list.
+8. That a moved pin was the right decision. Only a person approves a visual
+   delta; the guard only proves the bytes moved.
+
+## Gates announced but not on this trunk
+
+Three things a reader may expect to find, and their status at `b67dce97`:
+
+| Gate | Would live at | Status |
+|---|---|---|
+| Whole-repo line-ending contract | `tests/test_c100_line_endings.py` | **Absent.** What exists: tools smoke rejects CRLF in tracked shell tools, and `.gitattributes` sets `*.sh text eol=lf` |
+| Read-bounded contract as a standalone module | `tests/test_c100_read_bounded_contract.py` | **Absent.** The fix landed per site instead: the four size gates in Group 1 cover autostart, favorites, the owner-icon manifest and the dock-icon pack |
+| Acceptance click gate | `tools/qa/acceptance_record.py` | **Absent.** The capture manifest's digest proves bytes, not a click |
+
+Everything else this page previously listed as "announced tonight" is now on the
+tree: bug-pinning audit, size-gate sweep, overlay registry, overlay arbitration,
+favorites/dock-icon/autostart/manifest size gates, state claims and the state
+matrix verifier, and the PR claim gate wired into `check_foundation`. The
+`rust.yml` merge markers and the `min_changed_pixels` proposal are also settled,
+as the rows above record.
+
+## Where to start
+
+| If your change … | Run first |
 |---|---|
-| My edit changed no rendered pixel. | The visual projection and rendered-half pins, except for code above `visible: opened` in unscanned panels and lines removed by the accessibility projection |
-| I did not replace approved art. | The protected asset guard and the blob pins, for committed bytes |
-| The code compiles and its tests pass. | Foundation and `qt-evidence` |
-| The app launches the application a tile names. | None. Fake-GIO proves a shim, the CI GIO fixture proves one desktop file's `Exec` under Xvfb, and neither is a real installed application on Mint |
-| A real click opens a top-bar menu. | None. No gate synthesises a pointer click; PR #889 adds a click-path test but it is unmerged and evaluates a size rule in node |
-| The acceptance screenshots are from this commit and show the eight states. | None today. Contract tests only parse the script, the canopy-evidence verifier is unmerged and not wired to a capture, and no image digest is written |
-| The Shell Pack is trusted or signed. | None. The checker and loader enforce policy over a declared `trust`; no signature check, install or execution |
-| Idle memory and CPU meet the 200 MiB and 1% budgets. | None. `measure_qt.py` records a 300 second synthetic Xvfb proxy; nothing asserts either budget |
-| Every dependency licence is known. | None. `check_foss_evidence.py` checks required files and SBOM `UNKNOWN` markers, not a dependency inventory |
-| Status changes are announced to a screen reader. | None. The accessibility gate is static; no AT-SPI or screen reader runs |
-| The Rust verifier checked my manifest. | None on a docs or Python PR. `rust.yml` runs only for `rust/**` changes, and PR #868 is not merged |
-| These docs links resolve, and the rest of the foundation job ran. | `tools/check_foundation.py` (`--shape-only` covers only this row) |
+| edits a pinned QML file, asset or `main.cpp` | `python tools/qa/pin_audit.py report`, then `tests.test_c100_pin_kind_contract` |
+| changes a rendered panel | the projection and rendered-half pins, then `qt-evidence` |
+| changes an overlay, menu or focus order | `tests/test_c100_overlay_order_source.py`, then the registry and arbitration gates, then the compiled runtime evidence |
+| changes a launcher, dock, installer or settings reader | the feature contract module, then the matching size gate, then grep the diff for `st_size` |
+| edits a shell script or a tool | `tests/test_c100_tools_smoke.py` (it catches CRLF) |
+| merges a branch | `tests/test_c100_no_conflict_markers.py` |
+| writes a new test | ask whether a correct fix would fail it — `tools/qa/bug_pinning_tests.py` can answer but nothing runs it for you |
+| claims a result in a PR body | `python tools/qa/pr_claim_check.py` (the foundation gate runs it when it has a body) |

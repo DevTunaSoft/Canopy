@@ -57,11 +57,25 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed from the
+    # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
     # arm and one sentence: the four surfaces that render the token
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the Trash
+    # location context property and its compiled click fixture;
+    # PreviewWindow.qml gained the row's status line and heading binding. No
+    # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
+    # from the merged bytes
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -71,7 +85,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
-        "c4b112833ca0a84e4b83d1f16721fa714f3e5ccfaf510642127bac1d9573974b",
+        # Old pin (HEAD): c4b112833ca0a84e4b83d1f16721fa714f3e5ccfaf510642127bac1d9573974b
+        # Old pin (origin/integration/canopy-plasma6-20261127): 779fbf4d1464f76f1f01d18522d9ef61d952bec7e87419341557fc1f32d5506b
+        "7abbf61d9c9a5cb88a631ecce8cbc4190ad1c2c4a404cc62f6133a8dc73263c7",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's
@@ -153,11 +169,20 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed from the
+    # merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry adds one
     # arm and one sentence: the four surfaces that render the token
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: refusal-text sweep: main.cpp
+    # sentences and QuickControlsOverlay probe sentence changed; no visual or
+    # layout byte changed
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
+    # from the merged bytes
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -201,7 +226,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # a choice announces its own row's title
         # Old pin (HEAD): a6c8ecbf6efed8fde075c875f14abbaa95bce9a399beea411f1abd4156187d26
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
-        "8b1497e1396f5e33f5a5883ac3f1894ed4013ccb4ecaa8049b30240da2a2229a",
+        # Old pin (HEAD): 8b1497e1396f5e33f5a5883ac3f1894ed4013ccb4ecaa8049b30240da2a2229a
+        # Old pin (origin/integration/canopy-plasma6-20261127): e9a85fb41c6bc75126a8e75cb79540fa27353daa034b660de19bde27598f2171
+        "baeaabdc28f6bab6d8391d1079becce42d6e164479aa5581cdd909403ca0e9af",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

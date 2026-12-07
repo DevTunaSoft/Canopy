@@ -3,7 +3,9 @@
 //! The three modules below are included by path from `../canopy-launch/src/`,
 //! so this crate holds no table, no decision order and no sentence of its own.
 //! `canopy-launch` is `#![forbid(unsafe_code)]`; this crate is where the one
-//! unavoidable `unsafe` boundary lives.
+//! unavoidable `unsafe` boundary lives, and it is also where unwinding stops:
+//! every exported entry point catches a panic and turns it into a refusal, so a
+//! bug in the table cannot abort the shell.
 #![allow(unsafe_code)]
 #![deny(missing_docs)]
 
@@ -18,4 +20,7 @@ pub mod decide;
 
 mod capi;
 
-pub use capi::{canopy_launch_decide, CanopyLaunchRefusal};
+pub use capi::{
+    canopy_launch_candidates, canopy_launch_candidates_reads, canopy_launch_decide,
+    canopy_launch_last_error, CanopyLaunchRefusal,
+};

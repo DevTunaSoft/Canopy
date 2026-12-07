@@ -23,6 +23,18 @@ Rectangle {
     property string selectedFolder: ""
     readonly property string homePath: fileModel.homePath
 
+    // Trash is the one sidebar row whose target is not a home subfolder. The
+    // host resolves it - the same definition the dock's Trash tile uses - so
+    // no path is ever derived in QML. Empty means this session names none.
+    readonly property string trashPath: typeof canopyTrashLocation !== "undefined"
+        ? canopyTrashLocation : ""
+    // A row that cannot lead where it says says so on the existing status
+    // line instead of showing a different folder in silence.
+    property string sectionStatus: ""
+    readonly property bool inTrash: preview.trashPath !== ""
+        && (fileModel.currentPath === preview.trashPath
+            || fileModel.currentPath.indexOf(preview.trashPath + "/") === 0)
+
     // Native launch uses ONLY the host-owned GIO bridge. The exact dock label
     // below is the sole value ever handed to it: never a path, URL, search
     // text or other caller-controlled string. No shell or argv is involved.
@@ -120,6 +132,29 @@ Rectangle {
     }
     onVisibleChanged: if (!visible) preview.closed()
 
+    // The close key belongs to the window, not to one view of it.
+    //
+    // It used to hang on `fileList`, which is
+    // `visible: currentPath !== homePath`: at home that list is hidden, so
+    // Escape did nothing and only Ctrl+W closed the window. The handler now
+    // sits on the root and receives the event that bubbles up from whatever
+    // child has focus, so the in-folder behaviour is unchanged and the home
+    // state works too. `focus: visible` is the same claim every overlay in
+    // this shell makes; with no focused child the key still arrives here.
+    //
+    // The placement is a contract: tools/qa/classic_keyboard_accessibility_gate.py
+    // pins the two lines below as one block, because a handler that is nested
+    // under the list is unreachable in the state its `files_escape` step
+    // asserts. tests/test_classic_files_escape_at_home.py checks it here.
+    focus: visible
+    Keys.onEscapePressed: preview.requestClose()
+    Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Backspace && preview.canGoUp) {
+            preview.goUp()
+            event.accepted = true
+        }
+    }
+
     function navigate(path) {
         const accepted = fileModel.navigate(path)
         if (accepted) {
@@ -206,10 +241,44 @@ Rectangle {
         return false
     }
 
-    function navigateHomeFolder(name) {
-        if (name === "Home" || name === "Recent" || name === "Starred" || name === "Trash")
-            return preview.navigate(fileModel.homePath)
-        return preview.navigate(fileModel.homePath + "/" + name)
+    // One entry point for every sidebar row and the toolbar Home button, so
+    // a row and its target cannot drift apart. Home and the named folders
+    // lead to the folder they name; Trash opens its own location or refuses
+    // (openTrash); Recent and Starred have no model in this session, so they
+    // refuse too instead of showing home under their own name.
+    function navigateSection(name) {
+        preview.sectionStatus = ""
+        preview.selectedFolder = ""
+        preview.setSearch("")
+        if (name === "Trash")
+            return preview.openTrash()
+        if (name === "Recent" || name === "Starred") {
+            preview.sectionStatus = name === "Recent"
+                ? "Recent — this session does not track recent files"
+                : "Starred — this session does not track starred files"
+            return false
+        }
+        preview.currentSection = name
+        return preview.navigate(name === "Home"
+            ? fileModel.homePath : fileModel.homePath + "/" + name)
+    }
+
+    // Three facts can stop the Trash row, and each is named: the session
+    // resolved no location, the location is not a readable folder, or the
+    // model refused the target. Only the branch that truly opened it changes
+    // the section, so the row never highlights over a folder it did not open.
+    function openTrash() {
+        if (preview.trashPath === "") {
+            preview.sectionStatus = "Trash — this session names no trash folder"
+            return false
+        }
+        if (!preview.navigate(preview.trashPath)) {
+            preview.sectionStatus = "Trash — the trash folder cannot be read in this session"
+            return false
+        }
+        preview.currentSection = "Trash"
+        preview.sectionStatus = ""
+        return true
     }
     readonly property var sampleFolders: [
         { name: "Desktop", tone: "#58b6e8" },
@@ -358,6 +427,7 @@ Rectangle {
                     delegate: Button {
                         id: nav
                         required property string modelData
+                        objectName: "canopySidebarRow_" + modelData
                         width: sidebarList.width
                         height: 32
                         implicitHeight: 32
@@ -365,13 +435,7 @@ Rectangle {
                         padding: 0
                         leftPadding: 11
                         Accessible.name: "Preview " + modelData
-                        onClicked: {
-                            preview.currentSection = modelData
-                            preview.selectedFolder = ""
-                            preview.searchQuery = ""
-                            searchField.text = ""
-                            preview.navigateHomeFolder(modelData)
-                        }
+                        onClicked: preview.navigateSection(modelData)
                         background: Rectangle {
                             radius: 8
                             color: preview.currentSection === nav.modelData
@@ -432,11 +496,7 @@ Rectangle {
                     font.pixelSize: 11
                     Layout.preferredWidth: 60
                     Layout.preferredHeight: 27
-                    onClicked: {
-                        preview.currentSection = "Home"
-                        preview.selectedFolder = ""
-                        preview.navigateHomeFolder("Home")
-                    }
+                    onClicked: preview.navigateSection("Home")
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered ? "#dfe9f3" : "#edf3f8"
@@ -505,12 +565,16 @@ Rectangle {
 
             Label {
                 id: heading
+                objectName: "canopyPreviewHeading"
                 anchors.left: parent.left
                 anchors.leftMargin: preview.condensed ? 17 : 23
                 anchors.top: parent.top
                 anchors.topMargin: preview.condensed ? 13 : 17
+                // The trash folder is a real destination but its own name is
+                // "files"; the row says Trash, so the heading says Trash.
                 text: fileModel.currentPath === fileModel.homePath
-                      ? preview.currentSection : fileModel.currentName
+                      ? preview.currentSection
+                      : (preview.inTrash ? "Trash" : fileModel.currentName)
                 font.pixelSize: preview.condensed ? 19 : 22
                 font.weight: Font.DemiBold
                 color: "#293c51"
@@ -591,15 +655,10 @@ Rectangle {
                 model: fileModel
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Backspace && preview.canGoUp) {
-                        preview.goUp()
-                        event.accepted = true
-                    } else if (event.key === Qt.Key_Escape) {
-                        preview.requestClose()
-                        event.accepted = true
-                    }
-                }
+                // Keys are handled once, on the root (see the top of this
+                // document): Escape and Backspace bubble up from this list,
+                // which is why there is no second handler here. The list still
+                // takes focus while it is visible so Up/Down keep navigating.
                 delegate: Item {
                     objectName: "canopyFileRow"
                     required property string name
@@ -678,12 +737,21 @@ Rectangle {
             }
             Label {
                 id: statusText
+                objectName: "canopyPreviewStatus"
                 anchors.left: parent.left
                 anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
-                text: fileModel.currentPath === fileModel.homePath
-                    ? "Home · " + preview.sampleFolders.length + " places"
-                    : fileModel.entryCount + " shown · cap " + fileModel.maxEntries
+                // A row that refused says why here, on the line that already
+                // carries the folder's state. Nothing is claimed about a
+                // folder the model did not accept.
+                text: preview.sectionStatus !== ""
+                    ? preview.sectionStatus
+                    : (fileModel.currentPath === fileModel.homePath
+                        ? "Home · " + preview.sampleFolders.length + " places"
+                        : fileModel.entryCount + " shown · cap " + fileModel.maxEntries)
+                width: Math.min(implicitWidth,
+                                Math.max(0, statusBar.width - 180))
+                elide: Text.ElideRight
                 font.pixelSize: 10
                 color: "#79899b"
             }

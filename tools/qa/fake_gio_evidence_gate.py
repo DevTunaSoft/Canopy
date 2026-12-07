@@ -35,16 +35,24 @@ SOURCE_SHA256 = {
     # re-checked at TIP by fake_gio_launch_fixture/run_fixture.sh, which exports
     # `git show $TIP:prototype/classic/SystemAppLauncher.cpp` and runs
     # `sha256sum -c expected-source-sha256.txt` on the exported bytes.
+    #
+    # Refreshed for the CANOPY_RUST_LAUNCH table branch: the file gained one
+    # guarded include and a `#ifdef CANOPY_RUST_LAUNCH` branch in
+    # candidatesFor(). The decision, the GIO calls and the refusal text did not
+    # move, but the fixture must be re-run at this PR's tip before its logs are
+    # cited again; the digest proves bytes, not that the run happened.
     "SystemAppLauncher.cpp": (
-        "34bf2238b7e0fd97280a0bd9618f096617c499d40550c2e8d69f2a31eefe873d"
+        "fe4cb5bad210c97c17c738c5ac5af235c59340943261d8786fa3e308711f2830"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
-    # instead of guessing from canLaunch(). No existing entry point changed:
-    # SystemAppLauncher.cpp, which holds every launch decision, still matches
-    # the hash above, so the fixture's launch path is the source it proved.
+    # instead of guessing from canLaunch(), and later moved candidatesFor() to
+    # the public section for the opt-in table probe. No entry point changed
+    # meaning and no inline body changed: SystemAppLauncher.cpp's decision
+    # path still matches the hash above, so the fixture's launch path is the
+    # source it proved.
     "SystemAppLauncher.h": (
-        "1f83346b10f7e06695be6440421dbecf7ca8062d70b9e87a892138a4c23607fe"
+        "24d6954b20a5190315d47435e2cd53223138d6fff224c344808a5b38b8bd62ca"
     ),
 }
 

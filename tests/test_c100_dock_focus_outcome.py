@@ -558,16 +558,22 @@ class SurfaceTests(unittest.TestCase):
             table.Outcome("Files", "PREVIEW", "preview", detail="opened").line,
             'CANOPY_DOCK_ACTIVATED "Files" preview opened')
 
-    def test_files_preview_unavailable_is_named(self):
+    def test_files_preview_missing_is_named(self):
+        # The sentence names the surface that is missing, not a generic
+        # "unavailable": the only fact the table holds is that no preview was
+        # created for this session.
         outcome = table.decide(facts("Files", surface_available=False))
         self.assertEqual(outcome.token, "refused:no_preview")
-        self.assertIn("preview is unavailable", outcome.message)
+        self.assertIn("preview was not created in this session",
+                      outcome.message)
+        self.assertNotIn("unavailable", outcome.message)
 
     def test_settings_opens_the_panel_or_names_its_absence(self):
         self.assertEqual(table.decide(facts("Settings")).token, "panel")
         missing = table.decide(facts("Settings", surface_available=False))
         self.assertEqual(missing.token, "refused:no_target")
-        self.assertIn("Settings", missing.message)
+        self.assertIn("no usable panel target", missing.message)
+        self.assertNotIn("unavailable", missing.message)
 
     def test_trash_previews_the_location_or_names_its_absence(self):
         self.assertEqual(table.decide(facts("Trash")).token, "preview")

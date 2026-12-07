@@ -35,6 +35,12 @@ public:
     Refusal refusalFor(const QString &dockName) const;
     static QString refusalToken(Refusal refusal);
 
+    // The closed desktop-id vocabulary for one dock label, in launch order.
+    // Public so the opt-in table probe can ask the shipped launcher rather
+    // than a copy of it; the click path reaches it only through
+    // refusalFor()/launch(), which add no input of their own.
+    static QStringList candidatesFor(const QString &dockName);
+
     // The same answer, for QML. Every surface that explains why a tile did
     // not start reads this instead of guessing from a boolean: `canLaunch()`
     // is false for "not installed", "launching is off" and "no entry support",
@@ -54,6 +60,5 @@ public slots:
     Q_INVOKABLE bool launchUri(const QString &dockName, const QString &uri) const;
 
 private:
-    static QStringList candidatesFor(const QString &dockName);
     bool m_enabled;
 };

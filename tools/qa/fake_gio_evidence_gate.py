@@ -1,7 +1,7 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless all twelve cases, the six desktop-ID mappings, the four
+fails closed unless all thirteen cases, the six desktop-ID mappings, the five
 GIO refusal paths, the no-GIO refusal and the unmodified production source
 hashes are exactly as contracted. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
@@ -48,8 +48,18 @@ SOURCE_SHA256 = {
     # per id, in the same order), so the eleven case assertions and their call
     # counts still describe the binary the fixture builds; the bytes moved, and
     # both copies of this pin move with them.
+    #
+    # Refreshed again when the falsified half of that arm was fixed: presence is
+    # now read from the `.desktop` file's [Desktop Entry] group (Hidden,
+    # NoDisplay, OnlyShowIn/NotShowIn) with GKeyFile, because
+    # g_desktop_app_info_new() returns NULL for Hidden=true. A file that exists
+    # is no longer absent, refusalFor() asks GIO only for ids whose file says
+    # they are showable, and the fixture grew `refusal:hidden-entry`. The
+    # `new`-call count for the all-absent case drops 12 -> 6 for the same
+    # reason, and the fallback case no longer asks GIO about the absent first
+    # id. Recomputed from the pinned bytes.
     "SystemAppLauncher.cpp": (
-        "8e3a0dd2d6a5341d0445f4dfd8cabd97c6fb7f93d605692f2109f58ceb872f9d"
+        "62b0207c98a5e933d16f7e735e54ebe6831479fb15000d3ea2ff9bfa62a5ebb6"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -58,8 +68,12 @@ SOURCE_SHA256 = {
     # meaning and no inline body changed: SystemAppLauncher.cpp's decision
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
+    #
+    # Refreshed once more for `Presence`/`presenceFor()`: the header now names
+    # the three facts (Absent/Hidden/Visible) the fixture's hidden case reads,
+    # so the pin describes the header the new decision path was compiled from.
     "SystemAppLauncher.h": (
-        "356eab533dd7b3673bb995b55da9c6341c375a7848a2478452baf35014c0c7ba"
+        "d8552132e6b33a4f930cd2d8bd22323b16f41e2de275fdcf346be486880c26c3"
     ),
 }
 
@@ -83,7 +97,6 @@ EXPECTED_MAPPING_CALLS = {
     for label, desktop_id in _MAPPING_CALLS.items()
 }
 EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
-    "new firefox.desktop",
     "new org.mozilla.firefox.desktop",
     "should_show org.mozilla.firefox.desktop",
     "new firefox.desktop",
@@ -95,7 +108,12 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
 EXPECTED_REFUSAL_DETAILS = {
     "refusal:opt-in-disabled": "gio_calls=0",
     "refusal:unknown-action": "gio_calls=0 message=1",
-    "refusal:unavailable": "can=0 launch=0 new_calls=12",
+    # Six ids, six files missing: canLaunch() asks GIO about none of them and
+    # launch() asks once per id, so six `new` calls replace the old twelve.
+    "refusal:unavailable": "can=0 launch=0 new_calls=6",
+    # A file that exists with Hidden=true. Every other surface calls this
+    # "not-installed"; the fixture now makes that answer impossible.
+    "refusal:hidden-entry": "can=0 refusal=hidden launch=0",
     "refusal:launch-failure-no-fallback": "can=1 launch=0 launch_calls=1",
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",
 }
@@ -104,6 +122,7 @@ FIXTURE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
+    "refusal:hidden-entry",
     "refusal:launch-failure-no-fallback",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
@@ -212,7 +231,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
 
     fixture_cases = _parse_report(
         fixture_text, FIXTURE_CASE_NAMES,
-        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
+        "SUMMARY: cases=12 result=ALL_PASS", "gio-fixture.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,

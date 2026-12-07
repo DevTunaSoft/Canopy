@@ -10381,6 +10381,12 @@ int main(int argc, char *argv[]) {
                 QCoreApplication::exit(1);
                 return;
             }
+            if (!launcherSearch->isVisible()) {
+                qCritical() << "SELF_TEST_FAIL: launcher search field is not visible after open";
+                QCoreApplication::exit(1);
+                return;
+            }
+            qInfo() << "SELF_TEST_PASS: launcher overlay opens with the search field present";
             // Inspect actual QML image components, not just catalog strings.
             QCoreApplication::processEvents();
             const int launcherImageCount = countVisualItems(
@@ -10429,6 +10435,19 @@ int main(int argc, char *argv[]) {
                         == expectedLauncherTitles.at(i);
                 }
             }
+            // Restoring the query to empty leaves the launcher's own
+            // resetSelection() to place the selection on the first tile; read
+            // it back rather than driving a second entry point into the
+            // overlay (the registry gate allows only open/close/toggle).
+            auto *launcherGrid = findVisualItem(
+                applicationLauncher, QStringLiteral("canopyLauncherGrid"));
+            if (!launcherGrid || !launcherGrid->isVisible()
+                || launcherGrid->property("currentIndex").toInt() != 0) {
+                qCritical() << "SELF_TEST_FAIL: launcher grid selection is not the first tile";
+                QCoreApplication::exit(1);
+                return;
+            }
+            qInfo() << "SELF_TEST_PASS: launcher grid selection starts at the first tile";
             const bool closed = QMetaObject::invokeMethod(
                 applicationLauncher, "closeLauncher", Qt::DirectConnection)
                 && !applicationLauncher->isVisible() && dock->isVisible();
@@ -10439,6 +10458,24 @@ int main(int argc, char *argv[]) {
                 return;
             }
             qInfo() << "SELF_TEST_PASS: actual Qt launcher opens, searches and closes";
+            qInfo() << "SELF_TEST_PASS: launcher dismissal leaves the overlay closed";
+            if (!QMetaObject::invokeMethod(applicationLauncher, "openLauncher",
+                                           Qt::DirectConnection)
+                || !applicationLauncher->isVisible()) {
+                qCritical() << "SELF_TEST_FAIL: launcher did not reopen after dismissal";
+                QCoreApplication::exit(1);
+                return;
+            }
+            QCoreApplication::processEvents();
+            qInfo() << "SELF_TEST_PASS: launcher reopens after the dismissal";
+            // Leave the resting composition closed for the captured frame.
+            if (!QMetaObject::invokeMethod(applicationLauncher, "closeLauncher",
+                                           Qt::DirectConnection)
+                || applicationLauncher->isVisible() || !dock->isVisible()) {
+                qCritical() << "SELF_TEST_FAIL: launcher did not close again before capture";
+                QCoreApplication::exit(1);
+                return;
+            }
             if (launcherCatalogActive)
                 qInfo() << "SELF_TEST_PASS: opt-in desktop-entry catalogue reached QML"
                         << expectedLauncherCount;
@@ -10571,6 +10608,28 @@ int main(int argc, char *argv[]) {
                 qInfo() << "SELF_TEST_PASS: dock icons horizontally/vertically centred"
                         << "count" << names.size()
                         << "with equal 54px art slots and 7px minimum dock insets";
+            }
+            {
+                // Keyboard reachability of the dock: a tile that cannot take
+                // active focus cannot be reached by Tab or an arrow key.  This
+                // used to rest on the centring marker above, which says nothing
+                // about focus.
+                auto *focusTile = findDockTile(dock, QStringLiteral("Browser"));
+                if (!focusTile) {
+                    qCritical() << "SELF_TEST_FAIL: dock Browser tile missing for the focus check";
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                focusTile->forceActiveFocus(Qt::TabFocusReason);
+                QCoreApplication::processEvents();
+                if (window->activeFocusItem() != focusTile) {
+                    qCritical() << "SELF_TEST_FAIL: dock tile did not take keyboard focus";
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                qInfo() << "SELF_TEST_PASS: dock Browser tile takes keyboard focus";
+                // Restore the unfocused resting composition for the capture.
+                window->contentItem()->forceActiveFocus();
             }
             if (ownerIconsMode) {
                 const QColor face = dock->property("color").value<QColor>();

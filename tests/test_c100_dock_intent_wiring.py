@@ -238,8 +238,12 @@ MAIN_CPP_SHA256 = {
     # onto integration 375aa505: main.cpp gains the Settings, Files-preview
     # and Trash refusal sentences while #1220 removed the canAttribute and
     # unattributable arm from the same file
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head: the launcher
+    # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
+    # markers now emit at the state each keyboard step asserts
     "prototype/classic/main.cpp":
-        "324fc6eb0c7cc16814757f627643216770adbca6a209588e7f8e094c933c7d8f",
+        "27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -257,7 +261,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # onto integration 375aa505: main.cpp gains the Settings, Files-preview
     # and Trash refusal sentences while #1220 removed the canAttribute and
     # unattributable arm from the same file
-    "prototype/classic/main.cpp": "2a874041fa4962f431d03204fef98a83909a78d6",
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head: the launcher
+    # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
+    # markers now emit at the state each keyboard step asserts
+    "prototype/classic/main.cpp": "89c47469183d9ba4f1fbd53632e7f7e18e9f7fa3",
 }
 
 

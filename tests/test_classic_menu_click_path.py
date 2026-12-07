@@ -22,10 +22,20 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+try:
+    from tests.qt_toolchain_support import node_engine
+except ImportError:
+    from qt_toolchain_support import node_engine
+
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -53,14 +63,6 @@ process.stdin.on("end", () => {
 """
 
 
-def engine_path() -> str | None:
-    for name in ("node", "nodejs"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
 def extract_size_rule() -> str:
     if "function menuPopupSize(menu) {" not in POPUPS:
         raise AssertionError("ShellMenuPopupSet.qml lost menuPopupSize()")
@@ -69,21 +71,19 @@ def extract_size_rule() -> str:
 
 
 def measure(menus: list[dict]) -> list[dict]:
-    engine = engine_path()
+    engine = node_engine()
     if engine is None:
         raise unittest.SkipTest("no JavaScript engine (node) available")
     payload = {"rule": extract_size_rule(), "menus": menus}
     with tempfile.TemporaryDirectory() as scratch:
         harness = Path(scratch) / "menu_size_harness.js"
         harness.write_text(HARNESS, encoding="utf-8")
-        result = subprocess.run(
+        result = run_required(
             [engine, str(harness)],
+            60,
             input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
+            label="node menu size harness",
+            )
     if result.returncode != 0:
         raise AssertionError("JS engine failed: " + result.stderr.strip()[:400])
     return json.loads(result.stdout)

@@ -1,6 +1,8 @@
 """Regression: foundation PASS must not be produced by links that escape the repo.
 
-The CLI prints ``PASS: foundation files, tagline, and local Markdown links``.
+The CLI prints ``PASS: foundation files, tagline, local Markdown links, CI
+evidence steps and the full unittest suite`` when the whole gate passes; every
+other verdict starts with ``FAIL:`` or ``SHAPE``.
 A required document that links to a host-absolute file, to a path reached by
 ``..`` above the repository root, or through a symlink to such a file must
 therefore be reported as a broken relative link instead of producing a false

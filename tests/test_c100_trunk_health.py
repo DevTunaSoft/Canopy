@@ -57,10 +57,15 @@ KNOWN_PR_ONLY = {
         "so a merge cannot be blocked by it, but its failures also go unseen "
         "at the merge commit"
     ),
+    "pins.yml": (
+        "Pins runs only on pull_request; it is not a required context, so a "
+        "merge cannot be blocked by it, but a stale pin it would have caught "
+        "also goes unseen at the merge commit"
+    ),
 }
 
-EXPECTED_WORKFLOW_COUNT = 6
-EXPECTED_PR_WORKFLOW_COUNT = 5
+EXPECTED_WORKFLOW_COUNT = 7
+EXPECTED_PR_WORKFLOW_COUNT = 6
 DRIFT_NOTE = "the check-run mirror can drift from branch protection and lag the commit"
 
 # Only job-level (indent 4) and step-level (indent 8) keys are inspected.
@@ -886,6 +891,7 @@ class RealTreeTests(unittest.TestCase):
             "classic-qt.yml": ["pull_request", "push", "workflow_dispatch"],
             "classic-user-menu.yml": ["pull_request", "workflow_dispatch"],
             "foundation.yml": ["pull_request", "push", "workflow_dispatch"],
+            "pins.yml": ["pull_request", "workflow_dispatch"],
             "review-supervisor.yml": ["push", "schedule", "workflow_dispatch"],
             "rust.yml": ["pull_request", "push"],
         })

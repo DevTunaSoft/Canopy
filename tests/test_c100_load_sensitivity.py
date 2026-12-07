@@ -12,13 +12,19 @@ Rules enforced here:
    wall-clock bound at all: they wait for exit or for output.
 2. No test module may bound an interpreter or compiler child by wall clock.
    Those children run work whose duration is set by the data and the host, so
-   any number is a schedule. The exception registry is empty: the nine
+   any number is a schedule. That includes the Qt toolchain probe: ``qmake
+   -query`` answers once, on exit, and the probe runs at import time inside a
+   ``skipUnless`` decorator, so a clock bound there errors a whole module
+   instead of failing one test. The exception registry is empty: the nine
    pre-existing bounds it carried were converted by #1135, and this module's
    own scanner is proved on synthetic source text so an empty tree cannot be
    confused with a broken detector.
 3. The shared runner in ``tests.load_safety`` is proved, behaviourally, to be
    a silence hang guard and not a total-duration bound: a slow child that
    keeps printing is allowed to finish, a silent child is killed.
+4. A child that never answers still fails: the probe raises
+   ``QmakeDidNotAnswer``, which names the question it asked and the window it
+   waited, so a real hang is a labelled failure rather than a skipped module.
 """
 from __future__ import annotations
 
@@ -30,6 +36,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.load_safety import (
     HANG_GUARD_SECONDS,
@@ -37,6 +44,8 @@ from tests.load_safety import (
     run_guarded,
 )
 import tests.load_safety as load_safety
+import tests.qt_toolchain_support as qt_toolchain_support
+from tests.qt_toolchain_support import QmakeDidNotAnswer
 
 from tests.acceptance_script_contract_support import BASH, CaptureFixture
 
@@ -68,6 +77,11 @@ INTERPRETERS = {
     "bash", "sh", "dash", "g++", "gcc", "cc", "clang", "clang++", "cargo",
     "rustc", "pytest", "unittest", "python", "python3",
 }
+#: Toolchain probes that answer for the compiler family.  ``qmake -query`` is
+#: asked at import time by a ``skipUnless`` decorator, so a clock bound on it
+#: collapses every module that probes the toolchain rather than failing one
+#: test; it belongs in the same no-schedule rule as the compiler itself.
+TOOLCHAIN_QUERIES = {"qmake", "qmake6"}
 #: Names whose value is a pre-built interpreter/compiler argv.
 BUILD_NAMES = {"BASH", "SCRIPT", "compile_cmd", "COMPILE_CMD", "command",
                "COMMAND", "cmd", "CMD", "argv", "ARGV", "PROBE_MODULE"}
@@ -128,7 +142,9 @@ def interpreter_bounds_in_source(source, label):
         segment = ast.get_source_segment(source, node.args[0]) or ""
         tokens = set(TOKEN.findall(segment))
         lowered = {token.lower() for token in tokens}
-        names_a_child = bool(lowered & INTERPRETERS) or bool(tokens & BUILD_NAMES)
+        names_a_child = (bool(lowered & INTERPRETERS)
+                         or bool(lowered & TOOLCHAIN_QUERIES)
+                         or bool(tokens & BUILD_NAMES))
         names_a_child = names_a_child or any(
             token.endswith(".sh") for token in lowered)
         if names_a_child:
@@ -251,6 +267,33 @@ class RepoWideNoInterpreterScheduleTests(unittest.TestCase):
             [3])
         self.assertEqual(interpreter_bounds_in_source(signal, "synthetic"), [])
 
+    def test_the_scanner_flags_a_toolchain_probe_schedule(self):
+        """``qmake -query`` is import-time work, so it may not carry a clock.
+
+        The probe used ``subprocess.run(..., timeout=30)`` inside a
+        ``skipUnless`` decorator; a loaded host raised ``TimeoutExpired`` at
+        import and every module that probes the toolchain errored.  The
+        detector has to see the probe, not just an interpreter named as such.
+        """
+        schedule = textwrap.dedent(
+            """
+            import subprocess
+            qmake = "qmake6"
+            subprocess.run([qmake, "-query", "QT_INSTALL_HEADERS"], timeout=30)
+            """
+        )
+        guarded = textwrap.dedent(
+            """
+            from tests.load_safety import run_guarded
+            run_guarded([qmake, "-query", "QT_INSTALL_HEADERS"])
+            """
+        )
+        self.assertEqual(
+            [line for _, line, _ in
+             interpreter_bounds_in_source(schedule, "synthetic")],
+            [4])
+        self.assertEqual(interpreter_bounds_in_source(guarded, "synthetic"), [])
+
     def test_exception_entries_are_justified(self):
         for module, reason in EXCEPTIONS.items():
             with self.subTest(module=module):
@@ -330,6 +373,43 @@ class GuardIsASilenceHangGuardTests(unittest.TestCase):
             run_guarded([sys.executable, "-c", "print('ok', flush=True)"],
                         silence_seconds=30.0)
         self.assertLess(time.monotonic() - started, 60)
+
+
+class ToolchainProbeWaitsForAnAnswerTests(unittest.TestCase):
+    """The import-time qmake probe fails by name and deadline, not by clock."""
+
+    def test_the_toolchain_probe_carries_no_literal_bound(self):
+        self.assertEqual(
+            literal_bounds(family_text("tests/qt_toolchain_support.py")), [],
+            "the toolchain probe is import-time work; a clock bound there "
+            "errors every compiled-input module at once")
+
+    def test_the_default_deadline_is_the_shared_hang_guard(self):
+        self.assertEqual(qt_toolchain_support.QMAKE_DEADLINE_SECONDS,
+                         HANG_GUARD_SECONDS)
+
+    def test_a_wedged_qmake_is_named_with_the_flag_and_the_deadline(self):
+        qmake = "C:/qt/bin/qmake6.exe"
+        argv = [qmake, "-query", "QT_INSTALL_HEADERS"]
+        with mock.patch.object(qt_toolchain_support, "run_guarded",
+                               side_effect=ChildWentSilent(argv, 0.25, "")):
+            with self.assertRaises(QmakeDidNotAnswer) as caught:
+                qt_toolchain_support._qmake_query(
+                    qmake, "QT_INSTALL_HEADERS", silence_seconds=0.25)
+        error = caught.exception
+        self.assertEqual(error.flag, "QT_INSTALL_HEADERS")
+        self.assertEqual(error.deadline_seconds, 0.25)
+        self.assertIn("qmake6.exe -query QT_INSTALL_HEADERS", str(error))
+        self.assertIn("waited 0.25 s", str(error))
+
+    def test_an_answer_is_returned_stripped(self):
+        argv = ("qmake6", "-query", "QT_INSTALL_LIBS")
+        answer = load_safety.GuardedResult(argv, 0, "C:/qt/lib\n", "")
+        with mock.patch.object(qt_toolchain_support, "run_guarded",
+                               return_value=answer):
+            self.assertEqual(
+                qt_toolchain_support._qmake_query("qmake6", "QT_INSTALL_LIBS"),
+                "C:/qt/lib")
 
 
 class CaptureFixtureOwnershipTests(unittest.TestCase):

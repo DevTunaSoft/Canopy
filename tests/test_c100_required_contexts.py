@@ -836,7 +836,7 @@ class RealTreeContractTests(unittest.TestCase):
             if path.suffix in (".yml", ".yaml")
         )
         self.assertEqual(len(self.workflows), len(files))
-        self.assertEqual(len(self.workflows), 6)
+        self.assertEqual(len(self.workflows), 7)
         self.assertEqual(
             sorted(workflow.path for workflow in self.workflows),
             [f".github/workflows/{name}" for name in files],
@@ -850,8 +850,8 @@ class RealTreeContractTests(unittest.TestCase):
 
     def test_real_tree_job_and_context_count(self):
         jobs = [job for workflow in self.workflows for job in workflow.jobs]
-        self.assertEqual(len(jobs), 6)
-        self.assertEqual(len(self.result.produced), 6)
+        self.assertEqual(len(jobs), 7)
+        self.assertEqual(len(self.result.produced), 7)
 
     def test_required_contexts_are_produced_by_the_tree(self):
         self.assertEqual(self.result.missing, ())
@@ -907,8 +907,10 @@ class RealTreeContractTests(unittest.TestCase):
             set(self.result.unrequired),
             {
                 "Classic preview user-menu registration / desktop-menu",
+                "Pins / Pin audit and pin-kind contract",
                 "Canopy read-only engineering supervisor / Review PR health (read only)",
-                "Rust (canopy-core) / cargo test / fmt / clippy (ubuntu-latest)",
+                "Rust (canopy-core, canopy-contracts, canopy-evidence)"
+                " / cargo test / fmt / clippy (ubuntu-latest)",
             },
         )
         report = self.result.report()
@@ -943,11 +945,13 @@ class RealTreeContractTests(unittest.TestCase):
                     "Classic preview user-menu registration / desktop-menu"
                 ],
                 ".github/workflows/foundation.yml": ["Foundation checks / foundation"],
+                ".github/workflows/pins.yml": ["Pins / Pin audit and pin-kind contract"],
                 ".github/workflows/review-supervisor.yml": [
                     "Canopy read-only engineering supervisor / Review PR health (read only)"
                 ],
                 ".github/workflows/rust.yml": [
-                    "Rust (canopy-core) / cargo test / fmt / clippy (ubuntu-latest)"
+                    "Rust (canopy-core, canopy-contracts, canopy-evidence)"
+                    " / cargo test / fmt / clippy (ubuntu-latest)"
                 ],
             },
         )

@@ -12,12 +12,25 @@
 # do not match expected-source-sha256.txt. report keeps compiling and running for
 # diagnostic evidence, then exits 1 with GIO_LAUNCH_FIXTURE_FAIL. This script never
 # edits the pin file.
+#
+# LAUNCHER_TABLE (default auto): cpp compiles the launcher's own QHash literal and
+# needs nothing Rust. rust compiles the same unmodified launcher with
+# CANOPY_RUST_LAUNCH=1 and links rust/canopy-launch-capi, which is the table that
+# survives deleting the C++ literal. auto selects from the exported bytes: an id
+# literal in SystemAppLauncher.cpp means the C++ table is still there. The case
+# contract is the same twelve cases in both modes.
 set -euo pipefail
 
 PIN_MODE="${PIN_MODE:-enforce}"
 case "$PIN_MODE" in
   enforce|report) ;;
   *) echo "PIN_MODE must be enforce or report (got: $PIN_MODE)" >&2; exit 2 ;;
+esac
+
+LAUNCHER_TABLE="${LAUNCHER_TABLE:-auto}"
+case "$LAUNCHER_TABLE" in
+  auto|cpp|rust) ;;
+  *) echo "LAUNCHER_TABLE must be auto, cpp or rust (got: $LAUNCHER_TABLE)" >&2; exit 2 ;;
 esac
 
 FIXTURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -70,12 +83,48 @@ if [ "$PIN_OK" -eq 0 ]; then
   echo "PIN_MODE=report: continuing to build for diagnostic evidence; final verdict will stay FAIL"
 fi
 
+# auto reads the exported bytes, not the repository: the C++ literal is the only
+# place SystemAppLauncher.cpp names a desktop id, so zero id literals means the
+# Rust table is the only table this TIP carries. That is what keeps the fixture
+# green across the commit that deletes the literal, with no caller edit.
+if [ "$LAUNCHER_TABLE" = "auto" ]; then
+  if grep -qE 'QStringLiteral\("[^"]+\.desktop"\)' "$SRC/SystemAppLauncher.cpp"; then
+    LAUNCHER_TABLE=cpp
+  else
+    LAUNCHER_TABLE=rust
+  fi
+fi
+echo "LAUNCHER_TABLE=$LAUNCHER_TABLE (selected from $TIP's exported SystemAppLauncher.cpp)"
+
 EXE_SUFFIX=""
 case "$(uname -s)" in
   MINGW*|MSYS*) EXE_SUFFIX=".exe" ;;
 esac
 
-echo "STAGE 2: configure with Qt6 Core + AUTOMOC (no GLib/GIO dev package needed)"
+echo "STAGE 2: prepare the launch table under test"
+TABLE_ARGS=("-DLAUNCHER_TABLE=$LAUNCHER_TABLE")
+if [ "$LAUNCHER_TABLE" = "rust" ]; then
+  echo "STAGE 2a: build rust/canopy-launch-capi staticlib (the table that outlives the literal)"
+  CARGO="${CARGO:-cargo}"
+  if ! command -v "$CARGO" >/dev/null 2>&1; then
+    echo "FAIL: LAUNCHER_TABLE=rust needs cargo on PATH" >&2
+    exit 1
+  fi
+  RUST_TARGET_DIR="$OUTPUT_DIR/rust-launch"
+  RUST_ARCHIVE="$RUST_TARGET_DIR/release/libcanopy_launch_capi.a"
+  (cd "$REPO/rust/canopy-launch-capi" && \
+    CARGO_TARGET_DIR="$(to_native "$RUST_TARGET_DIR")" "$CARGO" build --release --locked) \
+    2>&1 | tee "$OUTPUT_DIR/cargo.log"
+  if [ ! -f "$RUST_ARCHIVE" ]; then
+    echo "FAIL: cargo produced no $RUST_ARCHIVE" >&2
+    exit 1
+  fi
+  TABLE_ARGS+=("-DRUST_LAUNCH_ARCHIVE=$(to_native "$RUST_ARCHIVE")")
+  TABLE_ARGS+=("-DRUST_LAUNCH_INCLUDE_DIR=$(to_native "$REPO/rust/canopy-launch-capi/include")")
+else
+  echo "STAGE 2a: cpp table, no Rust artefact built or linked"
+fi
+echo "STAGE 2b: configure with Qt6 Core + AUTOMOC (no GLib/GIO dev package needed)"
 EXTRA=()
 case "$(uname -s)" in
   MINGW*|MSYS*)
@@ -91,7 +140,7 @@ esac
 echo "toolchain: cmake=$(command -v cmake || echo MISSING) ninja=$(command -v ninja || echo MISSING) c++=$(command -v g++ || echo MISSING)"
 cmake -S "$FIXTURE_NATIVE" -B "$BUILD_NATIVE" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  "-DLAUNCHER_SRC_DIR=$SRC_NATIVE" "${EXTRA[@]}" 2>&1 \
+  "-DLAUNCHER_SRC_DIR=$SRC_NATIVE" "${TABLE_ARGS[@]}" "${EXTRA[@]}" 2>&1 \
   | tee "$OUTPUT_DIR/configure.log"
 
 echo "STAGE 3: build fake-GIO library, mapped-launch binary, no-GIO binary"
@@ -117,4 +166,4 @@ fi
 
 echo "CLASSIFICATION: SYNTHETIC fake GIO shim; no real GLib/GIO, no desktop database"
 echo "NOT_MINT: no Linux Mint guest, real desktop session or application launch here"
-echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 4 GIO refusals, 1 no-GIO refusal"
+echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 4 GIO refusals, 1 no-GIO refusal, table=$LAUNCHER_TABLE"

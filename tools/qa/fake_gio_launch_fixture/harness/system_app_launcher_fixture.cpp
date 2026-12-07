@@ -66,6 +66,11 @@ void report(const QString &name, bool passed, const QString &detail) {
 }
 
 #ifndef NO_GIO_BUILD
+// Six dock labels, each with the first id the fixture makes resolvable. Every
+// label and id here exists in both launch tables today and is held there by
+// tests/test_rust_launch_table_parity.py, which is what lets this file outlive
+// the C++ literal: the same names are launched whether the row is declared in
+// SystemAppLauncher.cpp or in rust/canopy-launch.
 struct Target {
     const char *label;
     const char *firstId;
@@ -80,6 +85,15 @@ bool positiveMapping(const Target &target, const QString &logPath) {
     const bool canLaunch = launcher.canLaunch(QString::fromLatin1(target.label));
     const bool launched = launcher.launch(QString::fromLatin1(target.label));
     const QString id = QString::fromLatin1(target.firstId);
+    // The subject is the launcher's own table answer, not the file that
+    // declares it. The fixture requires the row it is about to expect to begin
+    // with the id it made resolvable, so the same assertion reads correctly
+    // whether the row came from the C++ literal or from rust/canopy-launch.
+    // Without this, deleting the literal would leave the call log as the only
+    // witness of which name was launched.
+    const QStringList row =
+        SystemAppLauncher::candidatesFor(QString::fromLatin1(target.label));
+    const bool rowStartsWithId = !row.isEmpty() && row.first() == id;
     // canLaunch() -> new+should_show; launch() -> new+should_show+launch.
     const QStringList expected = {
         QStringLiteral("new ") + id,
@@ -89,7 +103,7 @@ bool positiveMapping(const Target &target, const QString &logPath) {
         QStringLiteral("launch ") + id,
     };
     const QStringList actual = readLog(logPath);
-    const bool passed = canLaunch && launched && actual == expected
+    const bool passed = canLaunch && launched && rowStartsWithId && actual == expected
         && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_REQUESTED: \"")
                       + QString::fromLatin1(target.label) + QStringLiteral("\""))
         && !hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_REJECTED"))
@@ -112,6 +126,13 @@ bool fallbackOrder(const QString &logPath) {
     SystemAppLauncher launcher(true);
     const bool canLaunch = launcher.canLaunch(QStringLiteral("Browser"));
     const bool launched = launcher.launch(QStringLiteral("Browser"));
+    // The row's order is the contract the launch order below asserts: first id
+    // first, second id second. Reading it from the launcher keeps this case
+    // true under either table.
+    const QStringList row = SystemAppLauncher::candidatesFor(QStringLiteral("Browser"));
+    const bool rowStartsWithFirst =
+        row.size() >= 2 && row.at(0) == QStringLiteral("firefox.desktop")
+        && row.at(1) == QStringLiteral("org.mozilla.firefox.desktop");
     const QStringList expected = {
         QStringLiteral("new firefox.desktop"),
         QStringLiteral("new org.mozilla.firefox.desktop"),
@@ -122,7 +143,7 @@ bool fallbackOrder(const QString &logPath) {
         QStringLiteral("launch org.mozilla.firefox.desktop"),
     };
     const QStringList actual = readLog(logPath);
-    const bool passed = canLaunch && launched && actual == expected;
+    const bool passed = canLaunch && launched && rowStartsWithFirst && actual == expected;
     report(QStringLiteral("mapping:Browser-fallback-order"), passed,
            QStringLiteral("can=%1 launch=%2 calls=%3")
                .arg(canLaunch).arg(launched)
@@ -175,6 +196,9 @@ bool unavailableRefusal(const QString &logPath) {
     const bool canLaunch = launcher.canLaunch(QStringLiteral("Terminal"));
     const bool launched = launcher.launch(QStringLiteral("Terminal"));
     const QStringList actual = readLog(logPath);
+    // 12 = the Terminal row's six ids, probed once by canLaunch() and once by
+    // launch(). The row length is the table's, whichever table it is; the
+    // parity test holds both at six and a row change updates this deliberately.
     const bool passed = !canLaunch && !launched
         && countPrefix(actual, QStringLiteral("new ")) == 12
         && countPrefix(actual, QStringLiteral("should_show ")) == 0

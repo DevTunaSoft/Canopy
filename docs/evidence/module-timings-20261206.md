@@ -249,7 +249,29 @@ modules that could not run.
 
 sum recorded: 1602.5
 
-## 7. What this changes, and what it does not
+## 7. What the rebalance bought, measured on CI
+
+**MEASURED.** Two `Foundation checks` runs on the same runner class, 13 s apart,
+with the same 10 556 tests and 4 shards:
+
+| run | tree | gate line | suite step |
+|---|---|---|---:|
+| 47728762287 | `integration/canopy-plasma6-20261127` (this file untouched) | `62 module(s) ... balancing 2374s` | **184.0 s** |
+| 47728214342 | this branch | `7 module(s) ... balancing 3951s` | **170.7 s** |
+
+Both report `0 failed, 108 skipped` over 10 556 tests. The suite step is
+**13.3 s (7.2 %) shorter** with the measured weights, and the gate line moves
+exactly as predicted. This is one A/B on consecutive runs, not a controlled
+benchmark — runner assignment and neighbour load vary — so it is offered as
+evidence that the weights point the right way, not as a timing claim.
+
+Note that 3951 s of nominal cost completes in 171 s across 4 shards, which
+confirms the absolute numbers are Windows-host numbers and the scheduler only
+ever uses their ratios. That is also why the 1.66× rise in §5 did not cost
+wall-clock time: LPT does not care about the scale, only about which module is
+heavier than which.
+
+## 8. What this changes, and what it does not
 
 * The gate still prints a `suite balance:` line on the next run, now saying
   **7** modules instead of 62. That is the seven in §4.
@@ -264,7 +286,7 @@ sum recorded: 1602.5
   They are stale, they cost nothing to the balance beyond 0.03 s, and they were
   left alone: removing them is a separate cleanup with its own diff.
 
-## 8. Reproducing it
+## 9. Reproducing it
 
 ```
 python tools/ci/measure_module_timings.py --list          # the untimed set

@@ -1,0 +1,537 @@
+{
+  "tool": "canopy.classic-startup-measure/1",
+  "schema": 1,
+  "host": {
+    "platform": "win32",
+    "qt_prefix": "C:/msys64/ucrt64",
+    "qpa_platform": "offscreen"
+  },
+  "fixture": {
+    "root": "C:/Users/X1/scratch/pm-work/campR/xdg-fixture",
+    "human_entries": 120,
+    "snap_entries": 400,
+    "xdg_data_dirs": "C:/Users/X1/scratch/pm-work/campR/xdg-fixture/usr/share:C:/Users/X1/scratch/pm-work/campR/xdg-fixture/var/lib/snapd/desktop"
+  },
+  "conditions": [
+    "warm"
+  ],
+  "runs_per_condition": 4,
+  "binaries": [
+    {
+      "label": "rebuilt",
+      "path": "C:/Users/X1/scratch/pm-merged/build-pm/canopy-classic-spike.exe",
+      "sha256": "e278702608f0f012fc00bec19daa05e9011401985792de90dd840697ff4de285"
+    }
+  ],
+  "runs": [
+    {
+      "wall_ms": 1229.3,
+      "stage_ms": {
+        "gui_app_constructed": 31,
+        "instance_guard": 42,
+        "engine_created": 48,
+        "engine_context_ready": 94,
+        "qml_root": 767,
+        "badgeLayer": 940,
+        "notificationCenter": 940,
+        "launcher": 940,
+        "aboutDialog": 941,
+        "topBar": 941,
+        "menuBar": 941,
+        "preview": 941,
+        "wallpaper": 942,
+        "theme": 942,
+        "main_qml_loaded": 942,
+        "window_visible": 942,
+        "event_loop_enter": 945,
+        "frame.first": 1023
+      },
+      "counts": {},
+      "discovered_entries": null,
+      "pre_main_ms": 206.3,
+      "exit_after_kill": 1,
+      "run": 1,
+      "condition": "warm",
+      "label": "rebuilt",
+      "binary": "C:/Users/X1/scratch/pm-merged/build-pm/canopy-classic-spike.exe",
+      "binary_sha256": "e278702608f0f012fc00bec19daa05e9011401985792de90dd840697ff4de285",
+      "stages": [
+        {
+          "stage": "gui_app_constructed",
+          "at_ms": 31,
+          "delta_ms": 31
+        },
+        {
+          "stage": "instance_guard",
+          "at_ms": 42,
+          "delta_ms": 11
+        },
+        {
+          "stage": "engine_created",
+          "at_ms": 48,
+          "delta_ms": 6
+        },
+        {
+          "stage": "engine_context_ready",
+          "at_ms": 94,
+          "delta_ms": 46
+        },
+        {
+          "stage": "qml_root",
+          "at_ms": 767,
+          "delta_ms": 673
+        },
+        {
+          "stage": "badgeLayer",
+          "at_ms": 940,
+          "delta_ms": 173
+        },
+        {
+          "stage": "notificationCenter",
+          "at_ms": 940,
+          "delta_ms": 0
+        },
+        {
+          "stage": "launcher",
+          "at_ms": 940,
+          "delta_ms": 0
+        },
+        {
+          "stage": "aboutDialog",
+          "at_ms": 941,
+          "delta_ms": 1
+        },
+        {
+          "stage": "topBar",
+          "at_ms": 941,
+          "delta_ms": 0
+        },
+        {
+          "stage": "menuBar",
+          "at_ms": 941,
+          "delta_ms": 0
+        },
+        {
+          "stage": "preview",
+          "at_ms": 941,
+          "delta_ms": 0
+        },
+        {
+          "stage": "wallpaper",
+          "at_ms": 942,
+          "delta_ms": 1
+        },
+        {
+          "stage": "theme",
+          "at_ms": 942,
+          "delta_ms": 0
+        },
+        {
+          "stage": "main_qml_loaded",
+          "at_ms": 942,
+          "delta_ms": 0
+        },
+        {
+          "stage": "window_visible",
+          "at_ms": 942,
+          "delta_ms": 0
+        },
+        {
+          "stage": "event_loop_enter",
+          "at_ms": 945,
+          "delta_ms": 3
+        },
+        {
+          "stage": "frame.first",
+          "at_ms": 1023,
+          "delta_ms": 78
+        }
+      ]
+    },
+    {
+      "wall_ms": 1432.3,
+      "stage_ms": {
+        "gui_app_constructed": 46,
+        "instance_guard": 62,
+        "engine_created": 75,
+        "engine_context_ready": 108,
+        "qml_root": 857,
+        "badgeLayer": 1059,
+        "notificationCenter": 1060,
+        "launcher": 1060,
+        "aboutDialog": 1060,
+        "topBar": 1060,
+        "menuBar": 1060,
+        "preview": 1060,
+        "wallpaper": 1061,
+        "theme": 1061,
+        "main_qml_loaded": 1065,
+        "window_visible": 1065,
+        "event_loop_enter": 1090,
+        "frame.first": 1158
+      },
+      "counts": {},
+      "discovered_entries": null,
+      "pre_main_ms": 274.3,
+      "exit_after_kill": 1,
+      "run": 2,
+      "condition": "warm",
+      "label": "rebuilt",
+      "binary": "C:/Users/X1/scratch/pm-merged/build-pm/canopy-classic-spike.exe",
+      "binary_sha256": "e278702608f0f012fc00bec19daa05e9011401985792de90dd840697ff4de285",
+      "stages": [
+        {
+          "stage": "gui_app_constructed",
+          "at_ms": 46,
+          "delta_ms": 46
+        },
+        {
+          "stage": "instance_guard",
+          "at_ms": 62,
+          "delta_ms": 16
+        },
+        {
+          "stage": "engine_created",
+          "at_ms": 75,
+          "delta_ms": 13
+        },
+        {
+          "stage": "engine_context_ready",
+          "at_ms": 108,
+          "delta_ms": 33
+        },
+        {
+          "stage": "qml_root",
+          "at_ms": 857,
+          "delta_ms": 749
+        },
+        {
+          "stage": "badgeLayer",
+          "at_ms": 1059,
+          "delta_ms": 202
+        },
+        {
+          "stage": "notificationCenter",
+          "at_ms": 1060,
+          "delta_ms": 1
+        },
+        {
+          "stage": "launcher",
+          "at_ms": 1060,
+          "delta_ms": 0
+        },
+        {
+          "stage": "aboutDialog",
+          "at_ms": 1060,
+          "delta_ms": 0
+        },
+        {
+          "stage": "topBar",
+          "at_ms": 1060,
+          "delta_ms": 0
+        },
+        {
+          "stage": "menuBar",
+          "at_ms": 1060,
+          "delta_ms": 0
+        },
+        {
+          "stage": "preview",
+          "at_ms": 1060,
+          "delta_ms": 0
+        },
+        {
+          "stage": "wallpaper",
+          "at_ms": 1061,
+          "delta_ms": 1
+        },
+        {
+          "stage": "theme",
+          "at_ms": 1061,
+          "delta_ms": 0
+        },
+        {
+          "stage": "main_qml_loaded",
+          "at_ms": 1065,
+          "delta_ms": 4
+        },
+        {
+          "stage": "window_visible",
+          "at_ms": 1065,
+          "delta_ms": 0
+        },
+        {
+          "stage": "event_loop_enter",
+          "at_ms": 1090,
+          "delta_ms": 25
+        },
+        {
+          "stage": "frame.first",
+          "at_ms": 1158,
+          "delta_ms": 68
+        }
+      ]
+    },
+    {
+      "wall_ms": 1584.4,
+      "stage_ms": {
+        "gui_app_constructed": 38,
+        "instance_guard": 51,
+        "engine_created": 92,
+        "engine_context_ready": 146,
+        "qml_root": 934,
+        "badgeLayer": 1174,
+        "notificationCenter": 1175,
+        "launcher": 1175,
+        "aboutDialog": 1175,
+        "topBar": 1216,
+        "menuBar": 1218,
+        "preview": 1218,
+        "wallpaper": 1219,
+        "theme": 1219,
+        "main_qml_loaded": 1220,
+        "window_visible": 1220,
+        "event_loop_enter": 1223,
+        "frame.first": 1303
+      },
+      "counts": {},
+      "discovered_entries": null,
+      "pre_main_ms": 281.4,
+      "exit_after_kill": 1,
+      "run": 3,
+      "condition": "warm",
+      "label": "rebuilt",
+      "binary": "C:/Users/X1/scratch/pm-merged/build-pm/canopy-classic-spike.exe",
+      "binary_sha256": "e278702608f0f012fc00bec19daa05e9011401985792de90dd840697ff4de285",
+      "stages": [
+        {
+          "stage": "gui_app_constructed",
+          "at_ms": 38,
+          "delta_ms": 38
+        },
+        {
+          "stage": "instance_guard",
+          "at_ms": 51,
+          "delta_ms": 13
+        },
+        {
+          "stage": "engine_created",
+          "at_ms": 92,
+          "delta_ms": 41
+        },
+        {
+          "stage": "engine_context_ready",
+          "at_ms": 146,
+          "delta_ms": 54
+        },
+        {
+          "stage": "qml_root",
+          "at_ms": 934,
+          "delta_ms": 788
+        },
+        {
+          "stage": "badgeLayer",
+          "at_ms": 1174,
+          "delta_ms": 240
+        },
+        {
+          "stage": "notificationCenter",
+          "at_ms": 1175,
+          "delta_ms": 1
+        },
+        {
+          "stage": "launcher",
+          "at_ms": 1175,
+          "delta_ms": 0
+        },
+        {
+          "stage": "aboutDialog",
+          "at_ms": 1175,
+          "delta_ms": 0
+        },
+        {
+          "stage": "topBar",
+          "at_ms": 1216,
+          "delta_ms": 41
+        },
+        {
+          "stage": "menuBar",
+          "at_ms": 1218,
+          "delta_ms": 2
+        },
+        {
+          "stage": "preview",
+          "at_ms": 1218,
+          "delta_ms": 0
+        },
+        {
+          "stage": "wallpaper",
+          "at_ms": 1219,
+          "delta_ms": 1
+        },
+        {
+          "stage": "theme",
+          "at_ms": 1219,
+          "delta_ms": 0
+        },
+        {
+          "stage": "main_qml_loaded",
+          "at_ms": 1220,
+          "delta_ms": 1
+        },
+        {
+          "stage": "window_visible",
+          "at_ms": 1220,
+          "delta_ms": 0
+        },
+        {
+          "stage": "event_loop_enter",
+          "at_ms": 1223,
+          "delta_ms": 3
+        },
+        {
+          "stage": "frame.first",
+          "at_ms": 1303,
+          "delta_ms": 80
+        }
+      ]
+    },
+    {
+      "wall_ms": 1644.3,
+      "stage_ms": {
+        "gui_app_constructed": 37,
+        "instance_guard": 44,
+        "engine_created": 56,
+        "engine_context_ready": 155,
+        "qml_root": 1107,
+        "badgeLayer": 1290,
+        "notificationCenter": 1309,
+        "launcher": 1309,
+        "aboutDialog": 1309,
+        "topBar": 1310,
+        "menuBar": 1317,
+        "preview": 1318,
+        "wallpaper": 1318,
+        "theme": 1318,
+        "main_qml_loaded": 1318,
+        "window_visible": 1319,
+        "event_loop_enter": 1321,
+        "frame.first": 1404
+      },
+      "counts": {},
+      "discovered_entries": null,
+      "pre_main_ms": 240.3,
+      "exit_after_kill": 1,
+      "run": 4,
+      "condition": "warm",
+      "label": "rebuilt",
+      "binary": "C:/Users/X1/scratch/pm-merged/build-pm/canopy-classic-spike.exe",
+      "binary_sha256": "e278702608f0f012fc00bec19daa05e9011401985792de90dd840697ff4de285",
+      "stages": [
+        {
+          "stage": "gui_app_constructed",
+          "at_ms": 37,
+          "delta_ms": 37
+        },
+        {
+          "stage": "instance_guard",
+          "at_ms": 44,
+          "delta_ms": 7
+        },
+        {
+          "stage": "engine_created",
+          "at_ms": 56,
+          "delta_ms": 12
+        },
+        {
+          "stage": "engine_context_ready",
+          "at_ms": 155,
+          "delta_ms": 99
+        },
+        {
+          "stage": "qml_root",
+          "at_ms": 1107,
+          "delta_ms": 952
+        },
+        {
+          "stage": "badgeLayer",
+          "at_ms": 1290,
+          "delta_ms": 183
+        },
+        {
+          "stage": "notificationCenter",
+          "at_ms": 1309,
+          "delta_ms": 19
+        },
+        {
+          "stage": "launcher",
+          "at_ms": 1309,
+          "delta_ms": 0
+        },
+        {
+          "stage": "aboutDialog",
+          "at_ms": 1309,
+          "delta_ms": 0
+        },
+        {
+          "stage": "topBar",
+          "at_ms": 1310,
+          "delta_ms": 1
+        },
+        {
+          "stage": "menuBar",
+          "at_ms": 1317,
+          "delta_ms": 7
+        },
+        {
+          "stage": "preview",
+          "at_ms": 1318,
+          "delta_ms": 1
+        },
+        {
+          "stage": "wallpaper",
+          "at_ms": 1318,
+          "delta_ms": 0
+        },
+        {
+          "stage": "theme",
+          "at_ms": 1318,
+          "delta_ms": 0
+        },
+        {
+          "stage": "main_qml_loaded",
+          "at_ms": 1318,
+          "delta_ms": 0
+        },
+        {
+          "stage": "window_visible",
+          "at_ms": 1319,
+          "delta_ms": 1
+        },
+        {
+          "stage": "event_loop_enter",
+          "at_ms": 1321,
+          "delta_ms": 2
+        },
+        {
+          "stage": "frame.first",
+          "at_ms": 1404,
+          "delta_ms": 83
+        }
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "label": "rebuilt",
+      "condition": "warm",
+      "runs": 4,
+      "wall_min_ms": 1229.3,
+      "wall_median_ms": 1508.3,
+      "wall_max_ms": 1644.3,
+      "frame_min_ms": 1023,
+      "frame_median_ms": 1230.5,
+      "frame_max_ms": 1404
+    }
+  ]
+}

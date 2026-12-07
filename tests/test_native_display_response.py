@@ -156,6 +156,9 @@ MERGED_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: #1193 renamed
     # the launch-window outcomes while this branch added the host-panel
     # warmer; digests recomputed against the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the self-test reads the
+    # launcher grid selection back and emits five per-step keyboard markers,
+    # so the protected-file digest moves with an intentional source change
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -311,7 +314,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "c390ed87c978cfa00dc25583d2bf1f4657d047550509cc2cc6778ed187922bac",
+        "b77de09c5b5f5ff9b645f9d7d12fa8c2b70f00e453e736df6464ba9a12e2d28c",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

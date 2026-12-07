@@ -2,8 +2,10 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
- * One function. It answers "may this dock label launch, and why not" with the
- * table's own answer; it does not launch anything and no click path calls it.
+ * Three functions: decide one label, list the ids the table may start for it,
+ * and explain the last failure. They answer with the table's own answer; none
+ * of them launches anything, and a panic inside any of them is caught here and
+ * reported as -1 rather than allowed to abort the shell.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H
@@ -15,8 +17,9 @@ extern "C" {
 #endif
 
 /* Stable refusal codes, matching SystemAppLauncher::Refusal and the tokens
- * SystemAppLauncher::refusalToken() prints. `-1` is bad input, never a
- * decision. */
+ * SystemAppLauncher::refusalToken() prints. `-1` means "no decision was
+ * produced" - a bad argument, or a panic caught at the Rust boundary - and is
+ * never a decision. */
 enum {
     CANOPY_LAUNCH_AVAILABLE = 0,
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
@@ -42,7 +45,9 @@ typedef struct canopy_launch_refusal {
  *   id_out      receives the first resolvable allowlisted id, NUL-terminated.
  *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.
  *
- * Returns 0 on success, -1 on a null/non-UTF-8 argument. */
+ * Returns 0 on success, -1 when no decision was produced: a null or non-UTF-8
+ * argument, or a panic caught at the Rust boundary - the reason is then in
+ * canopy_launch_last_error(). */
 int canopy_launch_decide(const char *label, int enabled, int supported,
                          const char *installed, canopy_launch_refusal *out,
                          char *id_out, size_t id_cap);
@@ -55,12 +60,23 @@ int canopy_launch_decide(const char *label, int enabled, int supported,
  *   out_cap     bytes writable at out.
  *
  * Returns the number of ids written (0 for an unlisted label), or -1 when no
- * answer was produced: a null pointer, a non-UTF-8 label, or a table that does
- * not fit in out_cap. -1 is never "no ids": on -1 the first byte of out is NUL,
- * so a caller that ignores the return value sees no ids rather than half a
- * table. This is the table SystemAppLauncher::candidatesFor() reads when the
- * build defines CANOPY_RUST_LAUNCH. */
+ * answer was produced: a null pointer, a non-UTF-8 label, a table that does not
+ * fit in out_cap, or a panic caught at the Rust boundary - the reason is then
+ * in canopy_launch_last_error(). -1 is never "no ids": on -1 the first byte of
+ * out is NUL, so a caller that ignores the return value sees no ids rather than
+ * half a table. This is the table SystemAppLauncher::candidatesFor() reads when
+ * the build defines CANOPY_RUST_LAUNCH. */
 int canopy_launch_candidates(const char *label, char *out, size_t out_cap);
+
+/* Why the last call on this thread produced no decision, or NULL when it
+ * produced one.
+ *
+ * A non-NULL answer is the panic's own text ("table row 3 is out of range"),
+ * and it means the failure was inside the Rust side rather than in the
+ * arguments - print it, don't guess. The bytes belong to the calling thread and
+ * stay valid only until that thread's next canopy_launch_* call, so copy them
+ * if you keep them. */
+const char *canopy_launch_last_error(void);
 
 #ifdef __cplusplus
 }

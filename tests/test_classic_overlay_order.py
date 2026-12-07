@@ -15,10 +15,13 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
-from tests.qml_source_support import function_body_named
+from tests.qml_source_support import (
+    CLASSIC,
+    ROOT,
+    code_without_comment_lines,
+    function_body_named,
+    normalized)
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 MAIN = CLASSIC / "main.cpp"
 
 # The two overlays this change owns. NotificationCenter.qml and ShellMenuBar.qml
@@ -30,19 +33,8 @@ Z_BASE = 100
 SENTINEL_RANK = 1000
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop full-line comments so a comment cannot satisfy a code assertion."""
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
-
 def overlay_order(main_source: str | None = None) -> list[str]:
-    source = code_only(main_source if main_source is not None
+    source = code_without_comment_lines(main_source if main_source is not None
                        else MAIN.read_text(encoding="utf-8"))
     match = re.search(
         r"static\s+const\s+QStringList\s*&\s*classicOverlayOrder\(\)\s*\{(.*?)\}",
@@ -102,7 +94,8 @@ class OverlayOrderSource(unittest.TestCase):
     def setUpClass(cls):
         cls.main_source = MAIN.read_text(encoding="utf-8")
         cls.order = overlay_order(cls.main_source)
-        cls.code = {name: code_only((CLASSIC / name).read_text(encoding="utf-8"))
+        cls.code = {name: code_without_comment_lines(
+                        (CLASSIC / name).read_text(encoding="utf-8"))
                     for name in OWNED_QML}
 
     def body(self, name: str, function: str) -> str:
@@ -134,7 +127,7 @@ class SingleOrderTests(OverlayOrderSource):
                 self.assertGreater(z_of(self.order, overlay_id), 20)
 
     def test_cpp_derives_z_from_the_order_and_never_literals_it(self):
-        source = code_only(self.main_source)
+        source = code_without_comment_lines(self.main_source)
         self.assertRegex(source, r"return\s+100\s*\+\s*\(classicOverlayOrder\(\)"
                                  r"\.size\(\)\s*-\s*rank\)")
         # The four overlay items may not carry a literal stacking value.
@@ -149,7 +142,7 @@ class SingleOrderTests(OverlayOrderSource):
                 self.assertTrue(needle in source, "missing derived z for " + overlay)
 
     def test_cpp_injects_the_same_rank_into_each_owned_overlay(self):
-        source = code_only(self.main_source)
+        source = code_without_comment_lines(self.main_source)
         for overlay in ("quick_controls", "settings"):
             with self.subTest(overlay=overlay):
                 self.assertIn(
@@ -185,7 +178,7 @@ class SingleOrderTests(OverlayOrderSource):
                         problems)
 
     def test_the_scene_table_mirrors_the_order_without_the_popup_layer(self):
-        source = code_only(self.main_source)
+        source = code_without_comment_lines(self.main_source)
         match = re.search(
             r"kClassicOverlayItems\[\]\s*=\s*\{(.*?)\};", source, re.S)
         self.assertIsNotNone(match)

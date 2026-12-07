@@ -62,6 +62,11 @@ except ImportError:  # discovery with tests/ itself on the path
 
 from canopy_features.system import settings_targets
 
+try:
+    from tests.qt_toolchain_support import default_compiler
+except ImportError:
+    from qt_toolchain_support import default_compiler
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "prototype" / "classic" / "main.cpp"
@@ -151,16 +156,6 @@ def _function_body(code, signature):
             if depth == 0:
                 return code[open_at:index + 1]
     raise AssertionError("unbalanced block: " + signature)
-
-
-def _compiler():
-    for name in (os.environ.get("CXX"), "g++", "clang++", "c++"):
-        if not name:
-            continue
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
 
 
 def _compile_harness(directory, compiler):
@@ -394,14 +389,14 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
                       '&settingsTargetLaunch);', main)
 
 
-@unittest.skipUnless(_compiler(), "no C++17 compiler available on this host")
+@unittest.skipUnless(default_compiler(), "no C++17 compiler available on this host")
 class CompiledGuardTests(unittest.TestCase):
     """Execute the real C++ decide(), extracted from main.cpp, not a mirror."""
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-settings-argv-")
-        cls.binary = str(_compile_harness(cls.tmp.name, _compiler()))
+        cls.binary = str(_compile_harness(cls.tmp.name, default_compiler()))
 
     @classmethod
     def tearDownClass(cls):

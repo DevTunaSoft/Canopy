@@ -45,12 +45,11 @@ from pathlib import Path
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded
-    from tests.qml_source_support import qml_function
+    from tests.qml_source_support import ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_bounded
-    from qml_source_support import qml_function
+    from qml_source_support import ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
 #: Head of `#1105`, the commit this contract was written against. The branch

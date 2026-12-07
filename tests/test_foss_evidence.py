@@ -7,6 +7,7 @@ no build, VM, network, runtime resource or visual claim is made here.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import tempfile
@@ -17,6 +18,16 @@ from tools import check_foss_evidence as fos
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextlib.contextmanager
+def _copied():
+    """A temp root holding working copies of every required evidence file."""
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        for relative in fos.REQUIRED_FILES:
+            shutil.copyfile(ROOT / relative, root / relative)
+        yield root
 
 
 class FossEvidenceTests(unittest.TestCase):
@@ -39,19 +50,13 @@ class FossEvidenceTests(unittest.TestCase):
             )
 
     def test_substituted_license_text_fails(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for relative in fos.REQUIRED_FILES:
-                shutil.copyfile(ROOT / relative, root / relative)
+        with _copied() as root:
             (root / "LICENSE").write_bytes(b"not the GNU GPL-2.0 text\n")
             issues = fos.validate(root)
         self.assertTrue(any("SHA-256 mismatch for LICENSE" in i for i in issues), issues)
 
     def test_unverified_license_cannot_be_asserted_as_fact(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for relative in fos.REQUIRED_FILES:
-                shutil.copyfile(ROOT / relative, root / relative)
+        with _copied() as root:
             sbom = json.loads((root / "SBOM.json").read_text(encoding="utf-8"))
             for component in sbom["components"]:
                 if component["name"] == "Qt (qmake6, Qt6Core, Qt6Quick)":
@@ -66,10 +71,7 @@ class FossEvidenceTests(unittest.TestCase):
         )
 
     def test_stale_base_pin_fails(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for relative in fos.REQUIRED_FILES:
-                shutil.copyfile(ROOT / relative, root / relative)
+        with _copied() as root:
             sbom = json.loads((root / "SBOM.json").read_text(encoding="utf-8"))
             sbom["generated_for"]["base_commit"] = "0" * 40
             (root / "SBOM.json").write_text(
@@ -82,10 +84,7 @@ class FossEvidenceTests(unittest.TestCase):
         # The committed SBOM names a commit 1,871 behind this tree.  Comparing
         # it with the tree (not with a constant in the tool) is what makes the
         # step able to fail; a dated acceptance is the only way it stays green.
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for relative in fos.REQUIRED_FILES:
-                shutil.copyfile(ROOT / relative, root / relative)
+        with _copied() as root:
             head = "1" * 40
             issues = fos.validate(root, head_commit=head, today="2026-12-06")
             self.assertTrue(

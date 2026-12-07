@@ -86,7 +86,7 @@ class InteractionSelfTestSource(unittest.TestCase):
         self.assertIn('"--self-test-overlays"', block)
         self.assertIn('"--self-test-menus"', block)
         self.assertRegex(self.cli,
-                         r"std::array<std::string_view,\s*47>\s+kFlagOptions")
+                         r"std::array<std::string_view,\s*48>\s+kFlagOptions")
 
     # ---- report shape and failure path -----------------------------------
     def test_shared_report_prints_pass_fail_and_done(self):

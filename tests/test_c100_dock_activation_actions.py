@@ -788,10 +788,15 @@ class LauncherRefusalReasonTests(unittest.TestCase):
             self.source,
             self.source.index(
                 "SystemAppLauncher::Refusal SystemAppLauncher::refusalFor"))
-        # Exactly two ways to answer NotInstalled: a label the table does not
-        # name, and the loop running out of candidates. A failed launch is not
-        # one of them.
-        self.assertEqual(body.count("return Refusal::NotInstalled;"), 2)
+        # One unconditional way to answer NotInstalled: a label the table does
+        # not name. The loop's answer is conditional, because an entry that
+        # resolved and was not shown is presence - HiddenEntry - and guessing
+        # absence for it is the conflation this arm exists to end. A failed
+        # launch is not a way to answer NotInstalled at all.
+        self.assertEqual(body.count("return Refusal::NotInstalled;"), 1)
+        self.assertIn(
+            "return entryPresent ? Refusal::HiddenEntry : Refusal::NotInstalled;",
+            body)
         # Opt-in is decided before the desktop database is touched, so a
         # disabled launcher makes no GIO call and still says "disabled".
         self.assertLess(body.index("return Refusal::Disabled;"),

@@ -1,7 +1,7 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless all twelve cases, the six desktop-ID mappings, the four
+fails closed unless all thirteen cases, the six desktop-ID mappings, the five
 GIO refusal paths, the no-GIO refusal and the unmodified production source
 hashes are exactly as contracted. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
@@ -81,6 +81,7 @@ EXPECTED_REFUSAL_DETAILS = {
     "refusal:opt-in-disabled": "gio_calls=0",
     "refusal:unknown-action": "gio_calls=0 message=1",
     "refusal:unavailable": "can=0 launch=0 new_calls=12",
+    "refusal:hidden-entry": "hidden=2 absent=1 can=0 launch=0 launch_calls=0",
     "refusal:launch-failure-no-fallback": "can=1 launch=0 launch_calls=1",
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",
 }
@@ -89,6 +90,7 @@ FIXTURE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
+    "refusal:hidden-entry",
     "refusal:launch-failure-no-fallback",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
@@ -197,7 +199,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
 
     fixture_cases = _parse_report(
         fixture_text, FIXTURE_CASE_NAMES,
-        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
+        "SUMMARY: cases=12 result=ALL_PASS", "gio-fixture.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,

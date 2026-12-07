@@ -118,17 +118,25 @@ SystemAppLauncher::Refusal SystemAppLauncher::refusalFor(
     // machine, which is exactly what this enum exists to avoid.
     if (!m_enabled)
         return Refusal::Disabled;
+    // Two different facts share this loop. An entry that does not resolve is
+    // absence; an entry that resolves but that GIO says should not be shown is
+    // presence the session is hiding (NoDisplay, Hidden, an OnlyShowIn that
+    // excludes this desktop). Saying "not installed" for the second one is a
+    // false claim about the machine, so the loop remembers that it saw an
+    // entry and answers HiddenEntry instead of folding both into NotInstalled.
+    bool entryPresent = false;
     for (const QString &id : choices) {
         const QByteArray utf8 = id.toUtf8();
         GDesktopAppInfo *info = g_desktop_app_info_new(utf8.constData());
         if (!info)
             continue;
+        entryPresent = true;
         const bool available = g_app_info_should_show(G_APP_INFO(info));
         g_object_unref(info);
         if (available)
             return Refusal::None;
     }
-    return Refusal::NotInstalled;
+    return entryPresent ? Refusal::HiddenEntry : Refusal::NotInstalled;
 #else
     Q_UNUSED(dockName);
     // Without GIO this build cannot see any desktop entry, so it must not
@@ -143,6 +151,8 @@ QString SystemAppLauncher::refusalToken(Refusal refusal) {
         return QStringLiteral("available");
     case Refusal::NotInstalled:
         return QStringLiteral("not-installed");
+    case Refusal::HiddenEntry:
+        return QStringLiteral("hidden");
     case Refusal::Disabled:
         return QStringLiteral("disabled");
     case Refusal::Unsupported:

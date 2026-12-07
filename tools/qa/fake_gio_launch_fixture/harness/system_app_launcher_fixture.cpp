@@ -172,10 +172,17 @@ bool unavailableRefusal(const QString &logPath) {
     capturedMessages.clear();
 
     SystemAppLauncher launcher(true);
+    const SystemAppLauncher::Refusal refusal =
+        launcher.refusalFor(QStringLiteral("Terminal"));
     const bool canLaunch = launcher.canLaunch(QStringLiteral("Terminal"));
     const bool launched = launcher.launch(QStringLiteral("Terminal"));
     const QStringList actual = readLog(logPath);
+    // No entry resolved at all: that is the one answer allowed to mean
+    // absence, and it must be this one.
     const bool passed = !canLaunch && !launched
+        && refusal == SystemAppLauncher::Refusal::NotInstalled
+        && SystemAppLauncher::refusalToken(refusal)
+            == QStringLiteral("not-installed")
         && countPrefix(actual, QStringLiteral("new ")) == 12
         && countPrefix(actual, QStringLiteral("should_show ")) == 0
         && countPrefix(actual, QStringLiteral("launch ")) == 0
@@ -184,6 +191,38 @@ bool unavailableRefusal(const QString &logPath) {
            QStringLiteral("can=%1 launch=%2 new_calls=%3")
                .arg(canLaunch).arg(launched)
                .arg(countPrefix(actual, QStringLiteral("new "))));
+    return passed;
+}
+
+bool hiddenEntryRefusal(const QString &logPath) {
+    // pix.desktop exists and the desktop says this session must not show it.
+    // The launcher may not fold that into "no entry at all": the program is
+    // present, the session is excluding it, and the two sentences differ.
+    fake_gio_reset_log();
+    fake_gio_configure_hidden("", "pix.desktop", "", qPrintable(logPath));
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const SystemAppLauncher::Refusal refusal =
+        launcher.refusalFor(QStringLiteral("Photos"));
+    const SystemAppLauncher::Refusal absent = launcher.refusalFor(
+        QStringLiteral("Terminal"));
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Photos"));
+    const bool launched = launcher.launch(QStringLiteral("Photos"));
+    const QStringList actual = readLog(logPath);
+    const bool passed = refusal == SystemAppLauncher::Refusal::HiddenEntry
+        && absent == SystemAppLauncher::Refusal::NotInstalled
+        && refusal != absent
+        && SystemAppLauncher::refusalToken(refusal)
+            == QStringLiteral("hidden")
+        && !canLaunch && !launched
+        && actual.contains(QStringLiteral("should_show pix.desktop"))
+        && countPrefix(actual, QStringLiteral("launch ")) == 0
+        && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_UNAVAILABLE: \"Photos\""));
+    report(QStringLiteral("refusal:hidden-entry"), passed,
+           QStringLiteral("hidden=%1 absent=%2 can=%3 launch=%4 launch_calls=%5")
+               .arg(int(refusal)).arg(int(absent)).arg(canLaunch).arg(launched)
+               .arg(countPrefix(actual, QStringLiteral("launch "))));
     return passed;
 }
 
@@ -263,6 +302,8 @@ int main(int argc, char **argv) {
     allPassed = unknownActionRefusal(logPath) && allPassed;
     ++cases;
     allPassed = unavailableRefusal(logPath) && allPassed;
+    ++cases;
+    allPassed = hiddenEntryRefusal(logPath) && allPassed;
     ++cases;
     allPassed = launchFailureNoFallback(logPath) && allPassed;
     ++cases;

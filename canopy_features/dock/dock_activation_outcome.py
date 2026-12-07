@@ -26,6 +26,7 @@ The table (one row per click)
 | state | facts | intent | token | what the person sees |
 |---|---|---|---|---|
 | not installed | installed=false | REJECT | `refused:unavailable` | "Photos is not installed on this system" |
+| present but hidden | installed=true, hidden=true | REJECT | `refused:hidden` | "Photos is present but hidden from this session" |
 | stopped | installed=true, no liveness evidence | LAUNCH | `launched` | the application starts |
 | stopped, launch refused | launcher launch returned false | LAUNCH | `refused:unavailable` | "Mail could not be launched" |
 | running, attributed | owner row for the tile, xcb, grant, window id | FOCUS | `focused` | the app's window comes forward |
@@ -173,6 +174,7 @@ REASONS = frozenset({
     "unsupported",       # the backend cannot carry an activation request
     "no_window",         # no addressable window owned by the tile
     "raise_failed",      # xcb and addressable, but the request was not accepted
+    "hidden",            # an entry exists; this session's desktop does not show it
 })
 
 # #1114's tile order. `Trash` is a location, not an approved application.
@@ -262,6 +264,11 @@ class ClickFacts:
 
     tile: str
     installed: bool = False
+    # An allowlisted desktop entry exists but this session's desktop is told
+    # not to show it (NoDisplay, Hidden, or an OnlyShowIn that excludes it).
+    # It is the opposite of absence and may not be reported as one, so it is a
+    # fact of its own rather than a second meaning for ``installed=False``.
+    hidden: bool = False
     running: bool = False
     backend: str = "xcb"
     authorised: bool = False
@@ -281,9 +288,14 @@ class ClickFacts:
             raise TypeError("tile must be a string")
         if self.tile not in TILES:
             raise OutcomeError("unknown dock tile: " + self.tile)
-        for name in ("installed", "running", "authorised", "launcher_enabled",
+        for name in ("installed", "hidden", "running", "authorised", "launcher_enabled",
                      "surface_available"):
             _check_bool(getattr(self, name), name)
+        if self.hidden and not self.installed:
+            # The entry exists, so "installed" is what the table means by it.
+            # Letting both be false would re-create the conflation this field
+            # was added to separate.
+            raise OutcomeError("a hidden entry is present: installed must be true")
         if type(self.backend) is not str:
             raise TypeError("backend must be a string")
         if self.backend not in BACKENDS:
@@ -417,7 +429,7 @@ def resolve_intent(facts: ClickFacts) -> str:
         if not facts.launcher_enabled:
             return "IGNORE"
         return "FOCUS" if facts.authorised else "REJECT"
-    if facts.installed and facts.launcher_enabled:
+    if facts.installed and facts.launcher_enabled and not facts.hidden:
         return "LAUNCH"
     return "REJECT"
 
@@ -495,6 +507,12 @@ def decide(facts: ClickFacts) -> Outcome:
             return _refusal(facts, intent, "intent_reject",
                             facts.tile + " cannot be launched: system app "
                             "launching is off in this session")
+        if facts.hidden:
+            # An entry exists and this session does not show it. Absence is a
+            # different fact and saying it here would be false about the
+            # machine.
+            return _refusal(facts, intent, "hidden",
+                            facts.tile + " is present but hidden from this session")
         return _refusal(facts, intent, "unavailable",
                         facts.tile + " is not installed on this system")
 

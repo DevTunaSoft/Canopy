@@ -93,6 +93,10 @@ Rectangle {
         switch (preview.fileManagerRefusalToken) {
         case "not-installed":
             return "No file manager is installed"
+        case "hidden":
+            // An entry exists and the session does not show it: present, not
+            // absent, so this branch may not say "installed".
+            return "File manager is hidden from this session"
         case "disabled":
             return "File launching is off in this session"
         case "unsupported":

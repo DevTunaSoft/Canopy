@@ -495,6 +495,8 @@ FocusScope {
             return "system app launching is off in this session"
         case "not-installed":
             return "no Settings program is installed"
+        case "hidden":
+            return "the Settings program is hidden from this session"
         case "unsupported":
             return "this build has no desktop entry support"
         case "available":

@@ -15,6 +15,7 @@ struct _GAppInfo {
 };
 
 static char available_csv[4096];
+static char hidden_csv[4096];
 static char failing_csv[4096];
 static char log_path[1024];
 
@@ -23,6 +24,19 @@ void fake_gio_reset_log(void);
 void fake_gio_configure(const char *available, const char *failing,
                         const char *path) {
     snprintf(available_csv, sizeof available_csv, "%s", available ? available : "");
+    snprintf(hidden_csv, sizeof hidden_csv, "%s", "");
+    snprintf(failing_csv, sizeof failing_csv, "%s", failing ? failing : "");
+    snprintf(log_path, sizeof log_path, "%s", path ? path : "");
+    fake_gio_reset_log();
+}
+
+/* Ids in `present` resolve but report should_show == FALSE: the desktop-entry
+ * "present but not shown" state (NoDisplay, Hidden, OnlyShowIn mismatch). Ids
+ * in `available` resolve and are shown. */
+void fake_gio_configure_hidden(const char *present, const char *hidden,
+                               const char *failing, const char *path) {
+    snprintf(available_csv, sizeof available_csv, "%s", present ? present : "");
+    snprintf(hidden_csv, sizeof hidden_csv, "%s", hidden ? hidden : "");
     snprintf(failing_csv, sizeof failing_csv, "%s", failing ? failing : "");
     snprintf(log_path, sizeof log_path, "%s", path ? path : "");
     fake_gio_reset_log();
@@ -69,7 +83,10 @@ static int csv_contains(const char *csv, const char *needle) {
 
 GDesktopAppInfo *g_desktop_app_info_new(const char *desktop_id) {
     record("new", desktop_id);
-    if (!desktop_id || !csv_contains(available_csv, desktop_id))
+    /* A hidden entry still exists: it resolves, and only should_show refuses. */
+    if (!desktop_id
+            || (!csv_contains(available_csv, desktop_id)
+                && !csv_contains(hidden_csv, desktop_id)))
         return NULL;
     GAppInfo *info = (GAppInfo *)calloc(1, sizeof *info);
     if (!info)
@@ -80,6 +97,8 @@ GDesktopAppInfo *g_desktop_app_info_new(const char *desktop_id) {
 
 gboolean g_app_info_should_show(GAppInfo *appinfo) {
     record("should_show", appinfo ? appinfo->id : "");
+    if (appinfo && csv_contains(hidden_csv, appinfo->id))
+        return FALSE;
     return TRUE;
 }
 

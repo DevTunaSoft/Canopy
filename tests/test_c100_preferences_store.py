@@ -81,6 +81,11 @@ class StoreTestCase(unittest.TestCase):
     def read_document(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
 
+    def seeded(self, document):
+        """Write ``document`` (a dict is encoded) and return the store reading it."""
+        self.write_raw(json.dumps(document) if isinstance(document, dict) else document)
+        return PreferencesStore(self.path)
+
     def backup_path(self):
         return self.path.with_name(self.path.name + BACKUP_SUFFIX)
 
@@ -158,8 +163,7 @@ class FirstRunAndRoundTripTests(StoreTestCase):
         self.assertEqual(self.read_document()["version"], SCHEMA_VERSION)
 
     def test_every_save_keeps_the_version_after_a_migration(self):
-        self.write_raw(json.dumps({"theme": "dark"}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"theme": "dark"})
         for value in ("light", "system", "dark"):
             with self.subTest(value=value):
                 self.assertTrue(store.set("theme", value))
@@ -188,8 +192,7 @@ class FirstRunAndRoundTripTests(StoreTestCase):
 
 class MigrationTests(StoreTestCase):
     def test_unversioned_flat_document_is_read_as_version_one(self):
-        self.write_raw(json.dumps({"theme": "dark", "reduced_motion": "full"}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"theme": "dark", "reduced_motion": "full"})
         self.assertEqual(store.status, STATUS_MIGRATED)
         self.assertEqual(store.get("theme"), "dark")
         self.assertEqual(store.get("reduced_motion"), "full")
@@ -199,14 +202,12 @@ class MigrationTests(StoreTestCase):
 
     def test_migration_does_not_rewrite_the_file_on_load(self):
         payload = json.dumps({"theme": "dark"}).encode("utf-8")
-        self.write_raw(payload)
-        PreferencesStore(self.path)
+        self.seeded(payload)
         self.assertEqual(self.path.read_bytes(), payload)
         self.assertFalse(self.backup_path().exists())
 
     def test_migrated_values_survive_the_next_save_with_a_version(self):
-        self.write_raw(json.dumps({"theme": "dark", "reduced_motion": "full"}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"theme": "dark", "reduced_motion": "full"})
         self.assertTrue(store.set("reduced_motion", "reduce"))
         document = self.read_document()
         self.assertEqual(document["version"], SCHEMA_VERSION)
@@ -214,24 +215,19 @@ class MigrationTests(StoreTestCase):
         self.assertEqual(document["values"]["reduced_motion"], "reduce")
 
     def test_unversioned_wrapper_without_a_version_is_migrated(self):
-        self.write_raw(json.dumps({"values": {"theme": "light"}}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"values": {"theme": "light"}})
         self.assertEqual(store.status, STATUS_MIGRATED)
         self.assertEqual(store.get("theme"), "light")
 
     def test_migration_keeps_unknown_keys_from_the_legacy_document(self):
-        self.write_raw(json.dumps({
-            "theme": "dark", "future_accent": "amber",
-        }))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"theme": "dark", "future_accent": "amber"})
         self.assertEqual(store.preserved_keys(), ("future_accent",))
         self.assertTrue(store.set("theme", "light"))
         document = self.read_document()
         self.assertEqual(document["values"]["future_accent"], "amber")
 
     def test_empty_unversioned_object_migrates_to_an_empty_document(self):
-        self.write_raw("{}")
-        store = PreferencesStore(self.path)
+        store = self.seeded("{}")
         self.assertEqual(store.status, STATUS_MIGRATED)
         self.assertEqual(store.get("theme"), "system")
         self.assertTrue(store.set("theme", "dark"))
@@ -239,14 +235,12 @@ class MigrationTests(StoreTestCase):
 
     def test_migration_keeps_the_original_file_as_a_backup_after_save(self):
         legacy = json.dumps({"theme": "dark"}).encode("utf-8")
-        self.write_raw(legacy)
-        store = PreferencesStore(self.path)
+        store = self.seeded(legacy)
         self.assertTrue(store.set("theme", "light"))
         self.assertEqual(self.backup_path().read_bytes(), legacy)
 
     def test_version_zero_is_rejected_rather_than_migrated(self):
-        self.write_raw(json.dumps({"version": 0, "values": {"theme": "dark"}}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 0, "values": {"theme": "dark"}})
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
         self.assertEqual(store.report()["reason"], "invalid_version")
@@ -273,8 +267,7 @@ class FutureVersionTests(StoreTestCase):
         self.assertIn("unsupported schema version", row["disclosure"])
 
     def test_future_version_never_overwrites_the_last_good_backup(self):
-        self.write_raw(json.dumps({"version": 1, "values": {"theme": "dark"}}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 1, "values": {"theme": "dark"}})
         self.assertTrue(store.set("theme", "light"))
         backup_bytes = self.backup_path().read_bytes()
         self.write_raw(json.dumps({
@@ -286,31 +279,26 @@ class FutureVersionTests(StoreTestCase):
         self.assertEqual(reloaded.status, STATUS_UNSUPPORTED_VERSION)
 
     def test_non_integer_version_is_corrupt(self):
-        self.write_raw('{"version":"1","values":{"theme":"dark"}}')
-        store = PreferencesStore(self.path)
+        store = self.seeded('{"version":"1","values":{"theme":"dark"}}')
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
 
     def test_future_version_does_not_expose_its_unknown_keys(self):
-        self.write_raw(json.dumps({
-            "version": 99, "values": {"future_accent": "amber"},
-        }))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 99, "values": {"future_accent": "amber"}})
         self.assertEqual(store.preserved_keys(), ())
         self.assertEqual(store.get("theme"), "system")
 
 
 class UnknownKeyTests(StoreTestCase):
     def test_unknown_keys_are_preserved_across_a_write(self):
-        self.write_raw(json.dumps({
+        store = self.seeded({
             "version": 1,
             "values": {
                 "reduced_motion": "full",
                 "future_accent": "amber",
                 "future_nested": {"rows": 3, "labels": ["a", "b"]},
             },
-        }))
-        store = PreferencesStore(self.path)
+        })
         self.assertEqual(store.extras()["future_accent"], "amber")
         self.assertTrue(store.set("theme", "dark"))
         document = self.read_document()
@@ -321,11 +309,10 @@ class UnknownKeyTests(StoreTestCase):
         self.assertEqual(document["values"]["theme"], "dark")
 
     def test_preserved_unknown_keys_are_reported(self):
-        self.write_raw(json.dumps({
+        store = self.seeded({
             "version": 1,
             "values": {"theme": "dark", "zeta": 1, "alpha": 2},
-        }))
-        store = PreferencesStore(self.path)
+        })
         self.assertEqual(store.preserved_keys(), ("alpha", "zeta"))
         record = [r for r in store.status_records()
                   if r.code == RECORD_UNKNOWN_KEYS]
@@ -344,8 +331,7 @@ class UnknownKeyTests(StoreTestCase):
                 "future_count": 7,
             },
         }
-        self.write_raw(json.dumps(newer))
-        store = PreferencesStore(self.path)
+        store = self.seeded(newer)
         self.assertTrue(store.set("reduced_motion", "reduce"))
         values = self.read_document()["values"]
         for key in ("future_palette", "future_flag", "future_count"):
@@ -371,8 +357,7 @@ class UnknownKeyTests(StoreTestCase):
 
 class CorruptionTests(StoreTestCase):
     def test_corrupt_json_is_quarantined_not_raised(self):
-        self.write_raw("{not json")
-        store = PreferencesStore(self.path)
+        store = self.seeded("{not json")
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
         quarantined = self.path.with_name(
@@ -383,8 +368,7 @@ class CorruptionTests(StoreTestCase):
         self.assertEqual(self.read_document()["values"]["theme"], "dark")
 
     def test_corrupt_file_reports_one_record_naming_the_failure_and_path(self):
-        self.write_raw("{not json")
-        store = PreferencesStore(self.path)
+        store = self.seeded("{not json")
         records = store.status_records()
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0].code, STATUS_CORRUPT)
@@ -396,8 +380,7 @@ class CorruptionTests(StoreTestCase):
 
     def test_truncated_document_is_corrupt_and_recoverable(self):
         truncated = b'{"version":1,"values":{"theme":"da'
-        self.write_raw(truncated)
-        store = PreferencesStore(self.path)
+        store = self.seeded(truncated)
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
         quarantined = self.path.with_name(
@@ -407,9 +390,7 @@ class CorruptionTests(StoreTestCase):
         self.assertEqual(PreferencesStore(self.path).get("theme"), "dark")
 
     def test_duplicate_json_keys_are_treated_as_corrupt(self):
-        self.write_raw(
-            '{"version":1,"values":{"theme":"dark","theme":"light"}}')
-        store = PreferencesStore(self.path)
+        store = self.seeded('{"version":1,"values":{"theme":"dark","theme":"light"}}')
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.get("theme"), "system")
         self.assertEqual(store.report()["reason"], "duplicate_key")
@@ -447,9 +428,8 @@ class CorruptionTests(StoreTestCase):
             "Unavailable"))
 
     def test_oversized_file_is_quarantined(self):
-        self.write_raw('{"version":1,"values":{"theme":"dark"}}'
-                       + " " * (MAX_DOCUMENT_BYTES + 16))
-        store = PreferencesStore(self.path)
+        store = self.seeded('{"version":1,"values":{"theme":"dark"}}'
+                            + " " * (MAX_DOCUMENT_BYTES + 16))
         self.assertEqual(store.status, STATUS_OVERSIZED)
         self.assertEqual(store.get("theme"), "system")
         self.assertTrue(self.path.with_name(
@@ -485,8 +465,7 @@ class CorruptionTests(StoreTestCase):
             "%s%s.%d" % (self.path.name, QUARANTINE_SUFFIX,
                          MAX_QUARANTINE_COPIES - 1))
         marker.mkdir(parents=True)
-        self.write_raw("{bad")
-        store = PreferencesStore(self.path)
+        store = self.seeded("{bad")
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertFalse(store.set("theme", "dark"))
         self.assertEqual(self.path.read_bytes(), b"{bad")
@@ -526,8 +505,7 @@ class BackupTests(StoreTestCase):
         self.assertTrue(store.set("theme", "dark"))
         self.assertTrue(store.set("theme", "light"))
         good_backup = self.backup_path().read_bytes()
-        self.write_raw("{corrupt")
-        reloaded = PreferencesStore(self.path)
+        reloaded = self.seeded("{corrupt")
         self.assertEqual(reloaded.status, STATUS_CORRUPT)
         self.assertEqual(self.backup_path().read_bytes(), good_backup)
         self.assertTrue(reloaded.set("theme", "system"))
@@ -660,8 +638,7 @@ class AtomicWriteTests(StoreTestCase):
 
 class BoundsTests(StoreTestCase):
     def test_document_size_bound_on_read(self):
-        self.write_raw(b"{" + b" " * MAX_DOCUMENT_BYTES)
-        store = PreferencesStore(self.path)
+        store = self.seeded(b"{" + b" " * MAX_DOCUMENT_BYTES)
         self.assertEqual(store.status, STATUS_OVERSIZED)
         self.assertEqual(len(store.status_records()), 1)
 
@@ -680,16 +657,14 @@ class BoundsTests(StoreTestCase):
     def test_key_count_bound_on_read(self):
         too_many = {"k%02d" % index: index for index in range(
             MAX_EXTRA_KEYS + 1)}
-        self.write_raw(json.dumps({"version": 1, "values": too_many}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 1, "values": too_many})
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.report()["reason"], "too_many_keys")
         self.assertEqual(store.preserved_keys(), ())
 
     def test_key_count_bound_at_the_limit_is_accepted(self):
         at_limit = {"k%02d" % index: index for index in range(MAX_EXTRA_KEYS)}
-        self.write_raw(json.dumps({"version": 1, "values": at_limit}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 1, "values": at_limit})
         self.assertEqual(store.status, STATUS_OK)
         self.assertEqual(len(store.preserved_keys()), MAX_EXTRA_KEYS)
 
@@ -701,17 +676,15 @@ class BoundsTests(StoreTestCase):
             encode_document(values, extras)
 
     def test_key_length_bound_on_read(self):
-        self.write_raw(json.dumps({
+        store = self.seeded({
             "version": 1, "values": {"t" * (MAX_KEY_BYTES + 1): 1},
-        }))
-        store = PreferencesStore(self.path)
+        })
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.report()["reason"], "key_too_long")
 
     def test_key_length_bound_accepts_exactly_the_limit(self):
         key = "t" * MAX_KEY_BYTES
-        self.write_raw(json.dumps({"version": 1, "values": {key: 1}}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 1, "values": {key: 1}})
         self.assertEqual(store.status, STATUS_OK)
         self.assertEqual(store.preserved_keys(), (key,))
 
@@ -719,14 +692,12 @@ class BoundsTests(StoreTestCase):
         key = "é" * (MAX_KEY_BYTES // 2 + 1)
         self.assertEqual(len(key), MAX_KEY_BYTES // 2 + 1)
         self.assertGreater(len(key.encode("utf-8")), MAX_KEY_BYTES)
-        self.write_raw(json.dumps({"version": 1, "values": {key: 1}}))
-        store = PreferencesStore(self.path)
+        store = self.seeded({"version": 1, "values": {key: 1}})
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.report()["reason"], "key_too_long")
 
     def test_unencodable_key_is_corrupt(self):
-        self.write_raw(b'{"version":1,"values":{"\\ud800":1}}')
-        store = PreferencesStore(self.path)
+        store = self.seeded(b'{"version":1,"values":{"\\ud800":1}}')
         self.assertEqual(store.status, STATUS_CORRUPT)
         self.assertEqual(store.report()["reason"], "invalid_key")
 
@@ -740,11 +711,10 @@ class BoundsTests(StoreTestCase):
     def test_value_type_bound_repairs_each_declared_field(self):
         for hostile in (True, 7, None, ["dark"], {"theme": "dark"}, 1.5):
             with self.subTest(hostile=hostile):
-                self.write_raw(json.dumps({
+                store = self.seeded({
                     "version": 1,
                     "values": {"theme": hostile, "reduced_motion": "full"},
-                }))
-                store = PreferencesStore(self.path)
+                })
                 self.assertEqual(store.status, STATUS_OK)
                 self.assertEqual(store.get("theme"), "system")
                 self.assertEqual(store.get("reduced_motion"), "full")
@@ -752,10 +722,9 @@ class BoundsTests(StoreTestCase):
                     self.path.name + QUARANTINE_SUFFIX).exists())
 
     def test_repaired_value_is_not_written_back_as_the_hostile_value(self):
-        self.write_raw(json.dumps({
+        store = self.seeded({
             "version": 1, "values": {"theme": 7, "reduced_motion": "full"},
-        }))
-        store = PreferencesStore(self.path)
+        })
         self.assertTrue(store.set("theme", "dark"))
         values = self.read_document()["values"]
         self.assertEqual(values["theme"], "dark")

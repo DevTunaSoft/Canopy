@@ -18,6 +18,23 @@ Source contract only. The behavioural half - the shipped launcher answering
 from Rust with the option ON and from the literal with it OFF - is
 ``prototype/classic/tests/RustLaunchTableProbe.cpp``, and the Rust crate holds
 its own parity test in ``rust/canopy-launch/tests/parity.rs``.
+
+What each half can and cannot say, because the difference is the point:
+
+* this module proves the two tables are the same table, row for row and in
+  order. It cannot prove the ON build read Rust - two identical tables also
+  agree when the C++ one answers;
+* the probe proves *which* table answered, by reading
+  ``canopy_launch_candidates_reads()`` - a counter compiled into the Rust
+  archive - around each ``candidatesFor()`` call and failing unless it moved by
+  exactly one. A counter inside Rust cannot be advanced by C++ answering from
+  its own literal;
+* the Rust crate's ``parity.rs`` proves the crate's const table and the C++
+  literal are the same, executed rather than parsed twice.
+
+No test here executes the compiled halves; this host has no Qt toolchain and
+the probe skips. Quote the probe's ``rust table reads: N`` line as the wiring
+evidence, not ``OK`` from this module.
 """
 import re
 import unittest
@@ -99,14 +116,14 @@ class ParserSelfCheckTests(unittest.TestCase):
                                  len(literal.findall(text)),
                                  "%s carries an id no row parser placed" % path.name)
 
-    def test_eight_labels_and_no_trash(self):
+    def test_every_row_is_non_empty_unique_and_the_table_is_eight_labels(self):
+        """One parser self-check, so the row sanitisers cannot drift apart."""
         for name, table in (("SystemAppLauncher.cpp", CPP), ("allowlist.rs", RUST)):
             with self.subTest(source=name):
                 self.assertEqual(len(table), 8, sorted(table))
+                # Trash is a location, not an application; a row for it would
+                # widen the vocabulary the dock may send.
                 self.assertNotIn("Trash", table)
-
-    def test_no_row_is_empty_or_repeats_an_id(self):
-        for name, table in (("SystemAppLauncher.cpp", CPP), ("allowlist.rs", RUST)):
             for label, ids in table.items():
                 with self.subTest(source=name, label=label):
                     self.assertTrue(ids)
@@ -130,6 +147,7 @@ class BothDirectionsTests(unittest.TestCase):
                                  "the %s row differs in order or length" % label)
 
     def test_every_rust_row_is_in_cpp(self):
+        """The reverse direction: a row that exists only in Rust is red."""
         extra_labels = sorted(set(RUST) - set(CPP))
         self.assertEqual(extra_labels, [],
                          "labels Rust names and the C++ does not: %r" % extra_labels)
@@ -142,13 +160,18 @@ class BothDirectionsTests(unittest.TestCase):
                                  "ids Rust names for %s and the C++ does not: %s"
                                  % (label, extra))
 
-    def test_no_label_differs(self):
-        self.assertEqual(set(RUST), set(CPP))
-        self.assertEqual(sorted(RUST), sorted(CPP))
-
 
 class OptInWiringTests(unittest.TestCase):
-    """The table is only honoured if the ON build actually asks for it."""
+    """The table is only honoured if the ON build actually asks for it.
+
+    These are source contracts. They pin the *mechanism* of the proof - the ON
+    branch calls the C face, and the probe reads a counter that only Rust can
+    advance - but they do not execute either. The executed half is the compiled
+    probe (``canopy-rust-launch-table-probe``), which needs Qt and reports
+    ``rust table reads: 9 (wanted 9)`` when the launcher's answer came from
+    Rust. A comparison of the two tables' contents proves parity; it does not
+    prove the Rust path was taken, and this class does not claim it does.
+    """
 
     def test_the_launcher_reads_the_c_face_only_under_the_option(self):
         text = LAUNCHER_SOURCE.read_text(encoding="utf-8")
@@ -157,6 +180,28 @@ class OptInWiringTests(unittest.TestCase):
         # And the literal is the other branch, not a fallback after a failed
         # call: a runtime fallback would hide a divergence instead of refusing.
         self.assertNotIn("canopy_launch_candidates(", text[text.index("#else"):])
+
+    def test_the_probe_observes_the_rust_counter_rather_than_its_own_dump(self):
+        """An answer that matches is not evidence of who answered.
+
+        The probe must read the read counter around every ``candidatesFor()``
+        call and fail when it did not move. Without this, a matching dump is
+        consistent with the C++ literal having answered, which is exactly the
+        claim the option makes that a dump cannot support.
+        """
+        probe = (CLASSIC / "tests" / "RustLaunchTableProbe.cpp").read_text(
+            encoding="utf-8")
+        self.assertIn("canopy_launch_candidates_reads()", probe)
+        # Around the launcher call, not somewhere else in the file.
+        call = probe.index("SystemAppLauncher::candidatesFor(QString::fromUtf8(label))")
+        window = probe[max(0, call - 300):call + 400]
+        self.assertIn("canopy_launch_candidates_reads()", window,
+                      "the counter must bracket the launcher call it vouches for")
+        self.assertIn("readsBefore + 1", probe)
+        # And the number is exported by the Rust archive, not declared in C++.
+        capi = (ROOT / "rust" / "canopy-launch-capi" / "src" / "capi.rs").read_text(
+            encoding="utf-8")
+        self.assertIn("fn canopy_launch_candidates_reads()", capi)
 
     def test_the_probe_budget_covers_the_whole_table(self):
         text = LAUNCHER_SOURCE.read_text(encoding="utf-8")

@@ -52,15 +52,20 @@ def block_body(text: str) -> str:
 
 
 class RustLaunchOptionTests(unittest.TestCase):
-    def test_option_exists_and_defaults_off(self):
-        self.assertEqual(option_default(cmake_text()), "OFF")
+    def test_the_option_defaults_off_and_nothing_cargo_runs_outside_it(self):
+        """Default OFF, and OFF means nothing is even declared.
 
-    def test_every_cargo_and_import_is_inside_the_opt_in_block(self):
-        body = block_body(cmake_text())
+        Two facts, one method: an option that defaults OFF but leaks a cargo
+        command outside its block still runs cargo on every configure.
+        """
+        text = cmake_text()
+        self.assertEqual(option_default(text), "OFF")
+
+        body = block_body(text)
         for token in ("add_custom_command", "canopy_rust_launch",
                       "CANOPY_CARGO_EXECUTABLE", "canopy-rust-launch-probe"):
             self.assertIn(token, body)
-        outside = cmake_text().replace(body, "")
+        outside = text.replace(body, "")
         for token in ("add_custom_command", "CANOPY_CARGO_EXECUTABLE",
                       "canopy_rust_launch", "canopy-rust-launch-probe"):
             self.assertNotIn(token, outside,

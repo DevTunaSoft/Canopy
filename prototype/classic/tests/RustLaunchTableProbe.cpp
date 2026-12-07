@@ -9,10 +9,22 @@
 // face here, id for id and in order, because a shared table read two ways is
 // still two reads that can disagree.
 //
-// What this does NOT prove: that the ON build consulted Rust. Only changing a
-// Rust id, rebuilding ON, and seeing this dump change does that (see the PR
-// body's mutation record). A dump that matches proves the two agree, not which
-// one spoke.
+// What proves WHICH table answered
+// --------------------------------
+// A byte-identical dump alone proves the two tables agree; it does not prove
+// the ON build asked Rust, because a C++ literal that matches Rust produces the
+// same bytes. So this probe also reads canopy_launch_candidates_reads() - a
+// counter compiled into the Rust archive - before and after every
+// candidatesFor() call, and fails unless it advanced by exactly one. The C++
+// literal branch cannot advance a counter that lives in Rust, so with the
+// option ON a matching dump plus a moved counter means the launcher's answer
+// came from Rust. With the option OFF the check is #ifdef'd out and the dump is
+// the literal's, which is what makes the two dumps a fair comparison rather
+// than one side grading itself.
+//
+// What this still does NOT prove: that GIO resolves the same first id from the
+// Rust row on a live session. The table is the vocabulary, not the launch, and
+// this option does not touch the GIO path.
 
 #include <cstdio>
 
@@ -42,9 +54,27 @@ int main() {
 #endif
 
     int rows = 0;
+#ifdef CANOPY_RUST_LAUNCH
+    unsigned long long reads = 0;
+#endif
     for (const char *label : labels) {
+#ifdef CANOPY_RUST_LAUNCH
+        const unsigned long long readsBefore = canopy_launch_candidates_reads();
+#endif
         const QStringList ids =
             SystemAppLauncher::candidatesFor(QString::fromUtf8(label));
+#ifdef CANOPY_RUST_LAUNCH
+        const unsigned long long readsAfter = canopy_launch_candidates_reads();
+        // The counter is Rust's. One label must be one crossing: zero means
+        // this build answered from its own literal, and more than one means
+        // the launcher asks twice where the table call should be singular.
+        if (readsAfter != readsBefore + 1) {
+            std::printf("FAIL label=%s rust reads moved %llu, wanted 1\n", label,
+                        readsAfter - readsBefore);
+            ++failures;
+        }
+        reads += readsAfter - readsBefore;
+#endif
 
         if (ids.isEmpty()) {
             std::printf("FAIL label=%s answers no ids\n", label);
@@ -77,6 +107,9 @@ int main() {
 
     // A label the table does not name has no ids. Trash is a location, not an
     // application, and is the one label the dock never sends here.
+#ifdef CANOPY_RUST_LAUNCH
+    const unsigned long long trashBefore = canopy_launch_candidates_reads();
+#endif
     const QStringList unknown =
         SystemAppLauncher::candidatesFor(QStringLiteral("Trash"));
     std::printf("label=Trash count=%d\n", int(unknown.size()));
@@ -84,11 +117,30 @@ int main() {
         std::printf("FAIL label=Trash answered ids\n");
         ++failures;
     }
+#ifdef CANOPY_RUST_LAUNCH
+    // A refusal is still a crossing: the table is asked and answers nothing,
+    // which is different from the table never being asked.
+    if (canopy_launch_candidates_reads() != trashBefore + 1) {
+        std::printf("FAIL label=Trash did not cross the rust boundary\n");
+        ++failures;
+    }
+    ++reads;
+#endif
 
     if (rows != expectedRows) {
         std::printf("FAIL printed %d rows, wanted %d\n", rows, expectedRows);
         ++failures;
     }
+
+#ifdef CANOPY_RUST_LAUNCH
+    // One crossing per label, plus the Trash refusal. Printed rather than only
+    // asserted so a reviewer can read the number in the log.
+    std::printf("rust table reads: %llu (wanted %d)\n", reads, expectedRows + 1);
+    if (reads != static_cast<unsigned long long>(expectedRows + 1)) {
+        std::printf("FAIL the launcher did not read Rust once per label\n");
+        ++failures;
+    }
+#endif
 
     if (failures != 0) {
         std::printf("TABLE_PROBE_FAIL: %d\n", failures);

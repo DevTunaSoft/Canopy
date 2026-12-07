@@ -2,15 +2,18 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
- * Three functions: decide one label, list the ids the table may start for it,
- * and explain the last failure. They answer with the table's own answer; none
- * of them launches anything, and a panic inside any of them is caught here and
- * reported as -1 rather than allowed to abort the shell.
+ * Four functions: decide one label, list the ids the table may start for it,
+ * explain the last failure, and count the table reads this thread made. They
+ * answer with the table's own answer; none of them launches anything, and a
+ * panic inside any of them is caught here and reported as -1 rather than
+ * allowed to abort the shell. The read counter is a diagnostic for the opt-in
+ * probe and changes no answer.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -67,6 +70,16 @@ int canopy_launch_decide(const char *label, int enabled, int supported,
  * half a table. This is the table SystemAppLauncher::candidatesFor() reads when
  * the build defines CANOPY_RUST_LAUNCH. */
 int canopy_launch_candidates(const char *label, char *out, size_t out_cap);
+
+/* How many times *this thread* has called canopy_launch_candidates().
+ *
+ * Observability only: it changes no answer and nothing in the launch path reads
+ * it. Its purpose is the opt-in proof - the counter lives in Rust, so if the
+ * C++ launcher answers from its own literal the number cannot move. The table
+ * probe reads it around every SystemAppLauncher::candidatesFor() call and fails
+ * unless it advanced by exactly one, which is the difference between "the two
+ * tables agree" and "the ON build actually asked Rust". */
+uint64_t canopy_launch_candidates_reads(void);
 
 /* Why the last call on this thread produced no decision, or NULL when it
  * produced one.

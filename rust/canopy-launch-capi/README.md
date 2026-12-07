@@ -18,7 +18,12 @@ Three entry points:
   the CMake option is ON; `-1` means "no answer" (bad pointer, non-UTF-8 label,
   row did not fit, or a caught panic) and never "no ids";
 * `canopy_launch_last_error()` — the panic's own text for the last failing call
-  on this thread, or `NULL` when that call produced an answer.
+  on this thread, or `NULL` when that call produced an answer;
+* `canopy_launch_candidates_reads()` — how many times this thread has entered
+  `canopy_launch_candidates()`. Not part of the launch path: it exists so
+  `RustLaunchTableProbe.cpp` can prove the ON build asked Rust instead of
+  inferring it from a table that happens to match. The counter lives in the
+  archive, so C++ answering from its own literal cannot move it.
 
 It is its own workspace root, like `rust/canopy-status`, so the shared
 workspace's `cargo test --all-targets` does not build a staticlib for tests

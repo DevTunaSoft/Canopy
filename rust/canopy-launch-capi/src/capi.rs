@@ -10,7 +10,7 @@
 //! [`canopy_launch_last_error`] for the caller that wants to print why.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, CStr};
 use std::os::raw::c_int;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -52,6 +52,30 @@ thread_local! {
     /// The message for the most recent failing call on this thread, as
     /// NUL-terminated bytes. Empty when the last call produced a decision.
     static LAST_ERROR: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+
+    /// How many times this thread has entered [`canopy_launch_candidates`].
+    ///
+    /// Observability, not state: the counter lives in Rust, so no amount of
+    /// C++ answering from its own literal can advance it. The opt-in table
+    /// probe reads it around each `SystemAppLauncher::candidatesFor()` call and
+    /// fails unless the number moved by exactly one, which is what makes "the
+    /// ON build asked Rust" a measurement rather than a comment.
+    ///
+    /// Per-thread, like [`LAST_ERROR`] and for the same reason: a shared
+    /// counter would be a data race the tests could not reason about, and the
+    /// probe's calls all happen on its main thread.
+    static CANDIDATE_READS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many times *this thread* has asked the table for a row.
+///
+/// A diagnostic for the opt-in probe, not part of the launch path: nothing in
+/// `canopy-launch` reads it and it never changes an answer. It is exported so
+/// the C++ side can prove the boundary was crossed instead of inferring it from
+/// a table that happens to match; see `prototype/classic/tests/RustLaunchTableProbe.cpp`.
+#[no_mangle]
+pub extern "C" fn canopy_launch_candidates_reads() -> u64 {
+    CANDIDATE_READS.with(Cell::get)
 }
 
 /// The failure result: no decision was produced.
@@ -314,6 +338,11 @@ pub unsafe extern "C" fn canopy_launch_candidates(
 /// Safe to call only from [`canopy_launch_candidates`], which owns the pointer
 /// contract and the unwind boundary.
 fn candidates_body(label: *const c_char, out: *mut c_char, out_cap: usize) -> c_int {
+    // Counted before anything is validated: the probe's claim is "the launcher
+    // called Rust once per label", and a call that refuses on a bad argument
+    // still crossed the boundary.
+    CANDIDATE_READS.with(|reads| reads.set(reads.get() + 1));
+
     #[cfg(test)]
     injected::maybe(injected::BEFORE_CANDIDATES);
 
@@ -535,6 +564,44 @@ mod tests {
         let (count, ids) = candidates("Trash", 1024);
         assert_eq!(count, 0);
         assert!(ids.is_empty());
+    }
+
+    /// The probe's proof of wiring is this counter, so the counter has to be
+    /// exact: one per call, including the calls that answer nothing.
+    #[test]
+    fn the_read_counter_advances_once_per_table_call() {
+        let before = canopy_launch_candidates_reads();
+        let (count, _) = candidates("Browser", 1024);
+        assert_eq!(count, 7);
+        assert_eq!(
+            canopy_launch_candidates_reads(),
+            before + 1,
+            "one row read must be one read"
+        );
+    }
+
+    #[test]
+    fn an_unlisted_label_is_still_a_read() {
+        let before = canopy_launch_candidates_reads();
+        let (count, _) = candidates("Trash", 1024);
+        assert_eq!(count, 0);
+        assert_eq!(
+            canopy_launch_candidates_reads(),
+            before + 1,
+            "a label the table does not name still crosses the boundary"
+        );
+    }
+
+    #[test]
+    fn a_refused_call_is_still_a_read() {
+        let before = canopy_launch_candidates_reads();
+        let (count, _) = candidates("Browser", 8);
+        assert_eq!(count, -1);
+        assert_eq!(
+            canopy_launch_candidates_reads(),
+            before + 1,
+            "a read that fails to fit must not disappear from the count"
+        );
     }
 
     #[test]

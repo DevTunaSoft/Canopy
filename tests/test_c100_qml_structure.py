@@ -57,23 +57,21 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
         report = analyze(source, name)
         self.assertEqual(report.errors, [])
 
-    def test_qml_string_with_closing_brace_does_not_fail(self):
-        self.assert_clean('Item {\n    text: "}"\n}\n')
+    # One row per former sibling method; the label is that method's name.
+    CLEAN_SNIPPET_ROWS_CASES = (
+        # label, source
+        ('test_qml_string_with_closing_brace_does_not_fail', 'Item {\n    text: "}"\n}\n'),
+        ('test_qml_string_with_open_brace_does_not_fail', 'Item {\n    text: "{"\n}\n'),
+        ('test_qml_escaped_quote_does_not_end_the_string', 'Item {\n    text: "a\\" } b"\n}\n'),
+        ('test_qml_line_comment_braces_are_ignored', 'Item {\n    // } } } unbalanced in a comment\n}\n'),
+        ('test_qml_block_comment_braces_are_ignored', 'Item {\n    /* { ( [ */\n}\n'),
+        ('test_qml_template_literal_braces_are_ignored', 'Item {\n    property string s: `{ } ( [`\n}\n'),
+    )
 
-    def test_qml_string_with_open_brace_does_not_fail(self):
-        self.assert_clean('Item {\n    text: "{"\n}\n')
-
-    def test_qml_escaped_quote_does_not_end_the_string(self):
-        self.assert_clean('Item {\n    text: "a\\" } b"\n}\n')
-
-    def test_qml_line_comment_braces_are_ignored(self):
-        self.assert_clean("Item {\n    // } } } unbalanced in a comment\n}\n")
-
-    def test_qml_block_comment_braces_are_ignored(self):
-        self.assert_clean("Item {\n    /* { ( [ */\n}\n")
-
-    def test_qml_template_literal_braces_are_ignored(self):
-        self.assert_clean("Item {\n    property string s: `{ } ( [`\n}\n")
+    def test_clean_snippet_rows(self):
+        for label, source in self.CLEAN_SNIPPET_ROWS_CASES:
+            with self.subTest(label):
+                self.assert_clean(source)
 
     def test_qml_template_interpolation_is_still_code(self):
         source = "Item {\n    property string s: `v ${foo(1}`\n}\n"
@@ -82,34 +80,21 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
         self.assertIn("closes '('", report.errors[0].message)
         self.assertEqual(report.errors[0].line, 2)
 
-    def test_cpp_raw_string_with_braces_is_ignored(self):
-        self.assert_clean(
-            'const char *qml = R"QML({{{{ ( ( [ )QML";\nint f() { return 0; }\n',
-            "sample.cpp")
+    # One row per former sibling method; the label is that method's name.
+    CLEAN_ROWS_1_CASES = (
+        # label, source, name
+        ('test_cpp_raw_string_with_braces_is_ignored', 'const char *qml = R"QML({{{{ ( ( [ )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_raw_string_with_unbalanced_closers_is_ignored', 'const char *qml = R"QML(}}} ] ) )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_prefixed_cpp_raw_string_is_ignored', 'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_char_literal_brace_is_ignored', "char open = '{';\nchar close = '}';\nint f() { return 0; }\n", 'sample.cpp'),
+        ('test_cpp_line_comment_brace_is_ignored', '// } } } unbalanced in a comment\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_string_brace_is_ignored', 'const char *s = "} { ) ]";\nint f() { return 0; }\n', 'sample.cpp'),
+    )
 
-    def test_cpp_raw_string_with_unbalanced_closers_is_ignored(self):
-        self.assert_clean(
-            'const char *qml = R"QML(}}} ] ) )QML";\nint f() { return 0; }\n',
-            "sample.cpp")
-
-    def test_prefixed_cpp_raw_string_is_ignored(self):
-        self.assert_clean(
-            'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n',
-            "sample.cpp")
-
-    def test_cpp_char_literal_brace_is_ignored(self):
-        self.assert_clean(
-            "char open = '{';\nchar close = '}';\nint f() { return 0; }\n",
-            "sample.cpp")
-
-    def test_cpp_line_comment_brace_is_ignored(self):
-        self.assert_clean(
-            "// } } } unbalanced in a comment\nint f() { return 0; }\n",
-            "sample.cpp")
-
-    def test_cpp_string_brace_is_ignored(self):
-        self.assert_clean('const char *s = "} { ) ]";\nint f() { return 0; }\n',
-                          "sample.cpp")
+    def test_clean_rows_1(self):
+        for label, source, name in self.CLEAN_ROWS_1_CASES:
+            with self.subTest(label):
+                self.assert_clean(source, name)
 
     def test_masking_preserves_length_and_line_numbers(self):
         source = 'Item {\n    text: "}" // }\n}\n'

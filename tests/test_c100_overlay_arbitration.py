@@ -935,6 +935,12 @@ class RuleDecisionPendingTests(ArbitrationSource):
     into a suite failure the day the rule is fixed.
     """
 
+    # Quarantined by decision, not by accident: each skip is the un-decided
+    # half of RULE_DEBTS, and
+    # Rule4IdempotenceTests.test_rule4_named_rule_debts_are_exact_and_closed
+    # fails the day a debt closes without enabling its test. The measured
+    # unskipped failure for each is in
+    # docs/evidence/banned-tests-audit-20261206.md.
     @unittest.skip("RULE_UNDECIDED R3: base can focus contentItem (4 sites)")
     def test_rule3_decided_focus_never_targets_the_window_root(self):
         for name, contract in self.contracts.items():

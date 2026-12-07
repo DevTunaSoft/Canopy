@@ -276,6 +276,11 @@ class AnnouncementTests(SettingsKeyboardSources):
         self.assertIn("var parts = [titleFor(key), rowBadgeText(key)]", name)
         self.assertIn("var sentence = rowSentence(key)", name)
         self.assertIn("parts.push(sentence)", name)
+        # The separator is a cross-panel contract, not this module's choice.
+        # #1044 (open) reconciles it to quick controls' " — " and edits this
+        # assertion in the same commit; until that lands the literal below
+        # pins trunk and is the one edit that PR must make here. Register:
+        # docs/evidence/banned-tests-audit-20261206.md.
         self.assertIn('parts.join(", ")', name)
         # One comma-separated phrase, not three nodes joined by newlines.
         self.assertNotIn('"\\n"', name)

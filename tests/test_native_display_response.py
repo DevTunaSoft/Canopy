@@ -192,6 +192,10 @@ MERGED_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 rebase of #1035 onto
+    # 6a2acfd0: readBounded now decides on bytes read (not st_size) and
+    # readFailed admits a truncated-but-usable read; the merged main.cpp
+    # carries that change over trunk's dead-code removal.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -355,7 +359,7 @@ MERGED_SHA256 = {
         # one-path input from trunk 0f1827ca is already in these bytes.
         # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
-        "2f29d215d3b1e195dda1b884b91134e2c8d35442abd34d5e96a5a44e3c49ab80",
+        "2135e174fb21c3e8e6f7c512dc8afa024004de5717239963a998d59662d349f7",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

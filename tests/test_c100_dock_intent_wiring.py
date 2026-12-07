@@ -246,8 +246,12 @@ MAIN_CPP_SHA256 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 rebase of #1035 onto
+    # 6a2acfd0: readBounded now decides on bytes read (not st_size) and
+    # readFailed admits a truncated-but-usable read; the merged main.cpp
+    # carries that change over trunk's dead-code removal.
     "prototype/classic/main.cpp":
-        "2f29d215d3b1e195dda1b884b91134e2c8d35442abd34d5e96a5a44e3c49ab80",
+        "2135e174fb21c3e8e6f7c512dc8afa024004de5717239963a998d59662d349f7",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -273,7 +277,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    "prototype/classic/main.cpp": "db42330530b3e66847f25bf24eec8d8c19bdf52a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 rebase of #1035 onto
+    # 6a2acfd0: readBounded now decides on bytes read (not st_size) and
+    # readFailed admits a truncated-but-usable read; the merged main.cpp
+    # carries that change over trunk's dead-code removal.
+    "prototype/classic/main.cpp": "3593b12a85e0fac684a86370001fbff225a9d5b3",
 }
 
 

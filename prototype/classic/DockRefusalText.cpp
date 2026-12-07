@@ -10,6 +10,11 @@ QString launchRefusal(const QString &name,
         // The only branch allowed to claim absence: the launcher's own
         // allowlist found no desktop entry at all.
         return name + QStringLiteral(" is not installed on this system");
+    case SystemAppLauncher::Refusal::HiddenEntry:
+        // An entry was found and GIO says this session should not show it. The
+        // program is here; what is true is that the session excludes it, so
+        // this sentence names the exclusion and claims no absence.
+        return name + QStringLiteral(" is present but hidden from this session");
     case SystemAppLauncher::Refusal::Disabled:
         // Nothing was handed to GIO, so nothing "failed to launch".
         return name + QStringLiteral(

@@ -24,6 +24,10 @@ pub enum Refusal {
     None,
     /// No allowlisted desktop entry exists on this machine.
     NotInstalled,
+    /// An allowlisted entry exists, but the desktop says this session should
+    /// not show it (NoDisplay, Hidden, or an OnlyShowIn that excludes it).
+    /// The program is present; that is not the same fact as absence.
+    HiddenEntry,
     /// This process was not opted in to launching anything.
     Disabled,
     /// The build has no desktop-entry support at all.
@@ -55,6 +59,7 @@ pub fn token(refusal: Refusal) -> &'static str {
     match refusal {
         Refusal::None => "available",
         Refusal::NotInstalled => "not-installed",
+        Refusal::HiddenEntry => "hidden",
         Refusal::Disabled => "disabled",
         Refusal::Unsupported => "unsupported",
     }
@@ -69,6 +74,9 @@ pub fn token(refusal: Refusal) -> &'static str {
 pub fn launch_sentence(label: &str, refusal: Refusal) -> String {
     match refusal {
         Refusal::NotInstalled => format!("{label} is not installed on this system"),
+        Refusal::HiddenEntry => {
+            format!("{label} is present but hidden from this session")
+        }
         Refusal::Disabled => {
             format!("{label} cannot be launched: system app launching is off in this session")
         }

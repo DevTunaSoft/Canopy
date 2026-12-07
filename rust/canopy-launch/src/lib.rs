@@ -30,5 +30,5 @@ pub mod decide;
 pub mod refusal;
 
 pub use allowlist::{candidates, dock_tiles, CANDIDATE_IDS};
-pub use decide::{decide, Availability, Decision};
+pub use decide::{decide, Availability, Decision, Presence};
 pub use refusal::{focus_sentence, launch_sentence, token, FocusRefusal, Refusal};

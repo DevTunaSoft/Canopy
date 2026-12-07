@@ -64,6 +64,20 @@ def with_ring(width, height, block, colour=(255, 255, 255), ring_colour=(5, 5, 5
     return bytes(buffer)
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def require_values(case, view, rows):
+    """Assert ``view[key]`` equals each table value (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertEqual(view[key], value)
+
+
 class FrameTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -102,12 +116,14 @@ class IdenticalFrames(FrameTestCase):
         after = self.write("after.png", 40, 20, pixels)
         report = self.report(before, after, region=(0, 0, 40, 20))
         metrics = report["metrics"]
-        self.assertEqual(metrics["pixels_differing"], 0)
-        self.assertEqual(metrics["pixels_over_threshold"], 0)
-        self.assertEqual(metrics["mean_delta"], 0.0)
-        self.assertEqual(metrics["mean_delta_differing"], 0.0)
-        self.assertEqual(metrics["max_delta"], 0)
-        self.assertEqual(metrics["pixels_in_region"], 800)
+        require_values(self, metrics, (
+            ("pixels_differing", 0),
+            ("pixels_over_threshold", 0),
+            ("mean_delta", 0.0),
+            ("mean_delta_differing", 0.0),
+            ("max_delta", 0),
+            ("pixels_in_region", 800),
+        ))
 
     def test_identical_frames_auto_region_is_null(self):
         pixels = rgb(12, 8, (10, 20, 30))
@@ -116,8 +132,7 @@ class IdenticalFrames(FrameTestCase):
         report = self.report(before, after, auto_region=True)
         self.assertIsNone(report["region"])
         self.assertIsNone(report["auto"]["bounding_box"])
-        self.assertEqual(report["auto"]["pixels_differing_inside"], 0)
-        self.assertEqual(report["auto"]["pixels_differing_outside"], 0)
+        require_values(self, report["auto"], (("pixels_differing_inside", 0), ("pixels_differing_outside", 0)))
         self.assertEqual(report["metrics"]["pixels_over_threshold"], 0)
 
 
@@ -128,9 +143,11 @@ class SinglePixel(FrameTestCase):
         after_pixels[(7 * 20 + 3) * 3:(7 * 20 + 3) * 3 + 3] = bytes((80, 80, 80))
         after = self.write("after.png", 20, 20, bytes(after_pixels))
         metrics = self.report(before, after, region=(0, 0, 20, 20))["metrics"]
-        self.assertEqual(metrics["pixels_differing"], 1)
-        self.assertEqual(metrics["pixels_over_threshold"], 1)
-        self.assertEqual(metrics["max_delta"], 60)
+        require_values(self, metrics, (
+            ("pixels_differing", 1),
+            ("pixels_over_threshold", 1),
+            ("max_delta", 60),
+        ))
         self.assertEqual(metrics["mean_delta"], round(60 / 400, 4))
 
     def test_auto_region_of_single_pixel_is_one_by_one(self):
@@ -143,8 +160,7 @@ class SinglePixel(FrameTestCase):
             report["auto"]["bounding_box"],
             {"x": 19, "y": 11, "width": 1, "height": 1},
         )
-        self.assertEqual(report["region"]["width"], 1)
-        self.assertEqual(report["region"]["height"], 1)
+        require_values(self, report["region"], (("width", 1), ("height", 1)))
 
 
 class ThresholdRule(FrameTestCase):
@@ -154,9 +170,7 @@ class ThresholdRule(FrameTestCase):
         after_pixels[0:3] = bytes((13, 13, 13))  # delta 3
         after = self.write("after.png", 10, 10, bytes(after_pixels))
         metrics = self.report(before, after, region=(0, 0, 10, 10))["metrics"]
-        self.assertEqual(metrics["pixels_differing"], 1)
-        self.assertEqual(metrics["pixels_over_threshold"], 0)
-        self.assertEqual(metrics["max_delta"], 3)
+        require_values(self, metrics, (("pixels_differing", 1), ("pixels_over_threshold", 0), ("max_delta", 3)))
 
     def test_threshold_is_strictly_greater(self):
         before = self.write("before.png", 4, 1, rgb(4, 1, (0, 0, 0)))
@@ -165,8 +179,7 @@ class ThresholdRule(FrameTestCase):
         after_pixels[3:6] = bytes((7, 7, 7))    # delta 7 > threshold
         after = self.write("after.png", 4, 1, bytes(after_pixels))
         metrics = self.report(before, after, region=(0, 0, 4, 1), threshold=6)["metrics"]
-        self.assertEqual(metrics["pixels_differing"], 2)
-        self.assertEqual(metrics["pixels_over_threshold"], 1)
+        require_values(self, metrics, (("pixels_differing", 2), ("pixels_over_threshold", 1)))
 
     def test_negative_threshold_is_refused(self):
         before = self.write("before.png", 4, 4, rgb(4, 4))
@@ -187,13 +200,14 @@ class AutoRegionBox(FrameTestCase):
             report["auto"]["bounding_box"],
             {"x": 100, "y": 200, "width": 40, "height": 20},
         )
-        self.assertEqual(report["region"]["source"], "auto_bounding_box")
-        self.assertEqual(report["region"]["x"], 100)
-        self.assertEqual(report["region"]["y"], 200)
-        self.assertEqual(report["region"]["width"], 40)
-        self.assertEqual(report["region"]["height"], 20)
-        self.assertEqual(report["metrics"]["pixels_over_threshold"], 800)
-        self.assertEqual(report["metrics"]["pixels_differing"], 800)
+        require_values(self, report["region"], (
+            ("source", "auto_bounding_box"),
+            ("x", 100),
+            ("y", 200),
+            ("width", 40),
+            ("height", 20),
+        ))
+        require_values(self, report["metrics"], (("pixels_over_threshold", 800), ("pixels_differing", 800)))
 
     def test_auto_region_block_at_bottom_right_corner(self):
         before = self.write("before.png", 64, 48, rgb(64, 48))
@@ -213,19 +227,23 @@ class AutoRegionBox(FrameTestCase):
             {"x": 20, "y": 20, "width": 10, "height": 10},
         )
         # 100 pixels over threshold inside; the 44-pixel ring differs but not enough.
-        self.assertEqual(report["auto"]["pixels_over_threshold_inside"], 100)
-        self.assertEqual(report["auto"]["pixels_over_threshold_outside"], 0)
-        self.assertEqual(report["auto"]["pixels_differing_inside"], 100)
-        self.assertEqual(report["auto"]["pixels_differing_outside"], 44)
+        require_values(self, report["auto"], (
+            ("pixels_over_threshold_inside", 100),
+            ("pixels_over_threshold_outside", 0),
+            ("pixels_differing_inside", 100),
+            ("pixels_differing_outside", 44),
+        ))
         self.assertEqual(report["metrics"]["pixels_over_threshold"], 100)
 
     def test_auto_counts_partition_the_differing_pixels(self):
         before = self.write("before.png", 80, 80, rgb(80, 80))
         after = self.write("after.png", 80, 80, with_ring(80, 80, (30, 30, 8, 8)))
         auto = self.report(before, after, auto_region=True)["auto"]
-        self.assertEqual(auto["pixels_over_threshold_inside"], 64)
-        self.assertEqual(auto["pixels_differing_inside"], 64)
-        self.assertEqual(auto["pixels_differing_outside"], 36)  # 10x10 ring minus 8x8
+        require_values(self, auto, (
+            ("pixels_over_threshold_inside", 64),
+            ("pixels_differing_inside", 64),
+            ("pixels_differing_outside", 36),
+        ))
         self.assertEqual(
             auto["pixels_differing_inside"] + auto["pixels_differing_outside"],
             auto["pixels_over_threshold_inside"] + 36,
@@ -238,16 +256,13 @@ class ExplicitRegion(FrameTestCase):
         before = self.write("before.png", 100, 100, rgb(100, 100))
         after = self.write("after.png", 100, 100, with_block(100, 100, (50, 50, 10, 10)))
         metrics = self.report(before, after, region=(0, 0, 40, 40))["metrics"]
-        self.assertEqual(metrics["pixels_differing"], 0)
-        self.assertEqual(metrics["pixels_over_threshold"], 0)
-        self.assertEqual(metrics["max_delta"], 0)
+        require_values(self, metrics, (("pixels_differing", 0), ("pixels_over_threshold", 0), ("max_delta", 0)))
 
     def test_change_inside_supplied_region_counts_exactly(self):
         before = self.write("before.png", 100, 100, rgb(100, 100))
         after = self.write("after.png", 100, 100, with_block(100, 100, (10, 10, 5, 5)))
         metrics = self.report(before, after, region=(10, 10, 5, 5))["metrics"]
-        self.assertEqual(metrics["pixels_over_threshold"], 25)
-        self.assertEqual(metrics["pixels_in_region"], 25)
+        require_values(self, metrics, (("pixels_over_threshold", 25), ("pixels_in_region", 25)))
 
     def test_supplied_bounds_are_reported_as_measured(self):
         before = self.write("before.png", 50, 50, rgb(50, 50))
@@ -293,12 +308,14 @@ class MeanMath(FrameTestCase):
         after_pixels[3:6] = bytes((3, 3, 3))    # delta 3
         after = self.write("after.png", 2, 2, bytes(after_pixels))
         metrics = self.report(before, after, region=(0, 0, 2, 2))["metrics"]
-        self.assertEqual(metrics["pixels_in_region"], 4)
-        self.assertEqual(metrics["pixels_differing"], 2)
-        self.assertEqual(metrics["pixels_over_threshold"], 1)
-        self.assertEqual(metrics["max_delta"], 9)
-        self.assertEqual(metrics["mean_delta"], 3.0)
-        self.assertEqual(metrics["mean_delta_differing"], 6.0)
+        require_values(self, metrics, (
+            ("pixels_in_region", 4),
+            ("pixels_differing", 2),
+            ("pixels_over_threshold", 1),
+            ("max_delta", 9),
+            ("mean_delta", 3.0),
+            ("mean_delta_differing", 6.0),
+        ))
 
     def test_max_channel_delta_not_sum(self):
         before = self.write("before.png", 1, 1, rgb(1, 1, (10, 10, 10)))
@@ -371,8 +388,7 @@ class ColourModes(FrameTestCase):
         before = self.write("before.png", 2, 2, rgba(2, 2, (0, 0, 0, 255)), mode="RGBA")
         after = self.write("after.png", 2, 2, rgba(2, 2, (0, 0, 0, 128)), mode="RGBA")
         metrics = self.report(before, after, region=(0, 0, 2, 2))["metrics"]
-        self.assertEqual(metrics["max_delta"], 127)
-        self.assertEqual(metrics["pixels_differing"], 4)
+        require_values(self, metrics, (("max_delta", 127), ("pixels_differing", 4)))
 
     def test_rgb_frame_against_transparent_rgba_is_a_difference(self):
         before = self.write("before.png", 2, 2, rgb(2, 2, (0, 0, 0)))
@@ -390,9 +406,8 @@ class JsonSchema(FrameTestCase):
             set(report),
             {"schema", "tool", "frames", "threshold", "mode", "region", "metrics", "auto"},
         )
-        self.assertEqual(report["schema"], "canopy.frame-measure.report/1")
+        require_values(self, report, (("schema", "canopy.frame-measure.report/1"), ("mode", "region")))
         self.assertEqual(report["tool"], {"name": "frame-measure", "version": "1.0.0"})
-        self.assertEqual(report["mode"], "region")
 
     def test_frames_fields_are_exact(self):
         before = self.write("before.png", 10, 10, rgb(10, 10))
@@ -509,8 +524,10 @@ class CommandLine(FrameTestCase):
         after = self.write("after.png", 200, 200, with_ring(200, 200, (100, 100, 40, 20)))
         code, out, _ = self.run_cli(str(before), str(after), "--auto-region")
         self.assertEqual(code, fm.EXIT_OK)
-        self.assertIn("auto_bounding_box: x=100 y=100 width=40 height=20", out)
-        self.assertIn("pixels_over_threshold_outside: 0", out)
+        require_each(self, out, (
+            "auto_bounding_box: x=100 y=100 width=40 height=20",
+            "pixels_over_threshold_outside: 0",
+        ))
 
     def test_refusal_exits_three_with_named_reason(self):
         before = self.write("before.png", 10, 10, rgb(10, 10))

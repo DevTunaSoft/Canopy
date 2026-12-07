@@ -17,15 +17,29 @@ LAUNCHER = (ROOT / "LauncherOverlay.qml").read_text(encoding="utf-8")
 MENU_NAMES = ("File", "Edit", "View", "Go", "Window", "Help")
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
 class ClassicShellMenuContracts(unittest.TestCase):
     def test_shell_menu_bar_is_used_by_main(self):
-        self.assertIn('objectName: "canopyShellMenuBar"', MENUS)
-        self.assertIn("ShellMenuBar {", MAIN)
-        self.assertIn("filesWindow: filesPreview", MAIN)
-        self.assertIn('model: ["File", "Edit", "View", "Go", "Window", "Help"]', MAIN)
-        self.assertIn("readonly property var actionMenu: shellMenus.menuFor(modelData)", MAIN)
-        self.assertIn("onClicked: actionMenu.open()", MAIN)
-        self.assertIn("function menuFor(name)", MENUS)
+        require_each(self, MENUS, ('objectName: "canopyShellMenuBar"', "function menuFor(name)"))
+        require_each(self, MAIN, (
+            "ShellMenuBar {", "filesWindow: filesPreview",
+            'model: ["File", "Edit", "View", "Go", "Window", "Help"]',
+            "readonly property var actionMenu: shellMenus.menuFor(modelData)",
+            "onClicked: actionMenu.open()",
+        ))
         for name in MENU_NAMES:
             with self.subTest(menu=name):
                 self.assertIn('id: %sMenu' % name.lower(), MENUS)
@@ -48,13 +62,13 @@ class ClassicShellMenuContracts(unittest.TestCase):
             with self.subTest(member=member):
                 self.assertIn(member, MENUS)
         # Close requests go through the interface, including the keyboard path.
-        self.assertIn("onActivated: filesPreview.requestClose()", MAIN)
-        self.assertIn("onClosed: filesPreview.visible = false", MAIN)
+        require_each(self, MAIN, (
+            "onActivated: filesPreview.requestClose()",
+            "onClosed: filesPreview.visible = false",
+        ))
         # Stale preview properties must not leak into the menu wiring.
-        self.assertNotIn("filesPreview.currentSection", MAIN)
-        self.assertNotIn("filesPreview.selectedFolder", MAIN)
-        self.assertNotIn("currentSection", MENUS)
-        self.assertNotIn("selectedFolder", MENUS)
+        forbid_each(self, MAIN, ("filesPreview.currentSection", "filesPreview.selectedFolder"))
+        forbid_each(self, MENUS, ("currentSection", "selectedFolder"))
 
     def test_named_actions_are_wired(self):
         pairs = (
@@ -113,32 +127,32 @@ class ClassicShellMenuContracts(unittest.TestCase):
                 self.assertIn(binding, MENUS)
         # No entry may keep a private paraphrase over the shared name.
         self.assertNotIn('Accessible.name: "Open Files window"', MENUS)
-        self.assertIn('Accessible.name: modelData + " menu"', MAIN)
-        self.assertIn('Accessible.name: "Canopy penguin launcher"', MAIN)
-        self.assertIn('Accessible.name: "Search available preview applications"', LAUNCHER)
-        self.assertIn('Accessible.name: "Select " + modelData.title', LAUNCHER)
+        require_each(self, MAIN, (
+            'Accessible.name: modelData + " menu"',
+            'Accessible.name: "Canopy penguin launcher"',
+        ))
+        require_each(self, LAUNCHER, (
+            'Accessible.name: "Search available preview applications"',
+            'Accessible.name: "Select " + modelData.title',
+        ))
         self.assertIn(
             "Accessible.description: launcher.launchRefusalDescription(modelData.title)",
             LAUNCHER)
 
     def test_launcher_uses_existing_host_bridge_only(self):
-        self.assertIn("canopySystemLaunchEnabled", LAUNCHER)
-        self.assertIn("canopySystemLauncher.launch(", LAUNCHER)
+        require_each(self, LAUNCHER, (
+            "canopySystemLaunchEnabled", "canopySystemLauncher.launch(",
+            "canopySystemLauncher.refusal(", "function refusalToken(name)",
+            "function launchRefusalLine(name)", "canopySystemLauncher.refusal(",
+            "applicationSelected(name)", "Files opens the in-preview window",
+            "could not be launched", "Not installed on this system",
+        ))
         # `canLaunch(` is deliberately not read here any more: it is false for
         # three different facts, so the launcher asks for the refusal itself.
-        self.assertIn("canopySystemLauncher.refusal(", LAUNCHER)
-        self.assertNotIn("canopySystemLauncher.canLaunch(", LAUNCHER)
+        forbid_each(self, LAUNCHER, ("canopySystemLauncher.canLaunch(", "function isInstalled(name)"))
         # The sentence comes from the launcher's own refusal, not from the
         # canLaunch() boolean: that boolean is false for three different
         # conditions and a sentence built from it can only guess.
-        self.assertIn("function refusalToken(name)", LAUNCHER)
-        self.assertIn("function launchRefusalLine(name)", LAUNCHER)
-        self.assertIn("canopySystemLauncher.refusal(", LAUNCHER)
-        self.assertNotIn("function isInstalled(name)", LAUNCHER)
-        self.assertIn("applicationSelected(name)", LAUNCHER)
-        self.assertIn("Files opens the in-preview window", LAUNCHER)
-        self.assertIn("could not be launched", LAUNCHER)
-        self.assertIn("Not installed on this system", LAUNCHER)
         for text in ("QProcess", "Process {", "Qt.createProcess", "exec("):
             with self.subTest(forbidden=text):
                 self.assertNotIn(text, LAUNCHER)

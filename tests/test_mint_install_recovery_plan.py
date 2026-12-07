@@ -170,12 +170,14 @@ class InstallRecoveryPlanTests(unittest.TestCase):
 
     def test_uninstall_plan_requires_exact_owned_state(self):
         with self.assertRaisesRegex(planner.RecoveryPlanError,
-                                    "not installed and exact"):
+                                    "exact-owned installed state"):
             planner.plan_uninstall(self.home)
         desktop = self.install()
         desktop.write_bytes(desktop.read_bytes() + b"# changed\n")
+        # A changed payload is not an absent entry: the refusal names the
+        # checksum mismatch instead of claiming nothing is installed.
         with self.assertRaisesRegex(planner.RecoveryPlanError,
-                                    "not installed and exact"):
+                                    "not exact-owned: .*ownership_checksum_mismatch"):
             planner.plan_uninstall(self.home)
         self.assertTrue(desktop.is_file())
 

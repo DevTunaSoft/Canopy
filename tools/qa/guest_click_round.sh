@@ -635,13 +635,17 @@ check_refusal() { # tile role-mime intent-category reason -> REF_CHECK REF_EVIDE
     REF_EVIDENCE="reason=$reason"
     case "$reason" in
         no_trash_location)
-            trash="${XDG_DATA_HOME:-$HOME/.local/share}/Trash"
-            if [ -e "$trash" ]; then
+            # The product refuses when `<data>/Trash/files` is not a directory
+            # (prototype/classic/main.cpp, trashLocation). Checking only for
+            # `Trash` would call an honest refusal a contradiction whenever the
+            # data dir holds a Trash folder without files/.
+            trash="${XDG_DATA_HOME:-$HOME/.local/share}/Trash/files"
+            if [ -d "$trash" ]; then
                 REF_CHECK=contradicted
-                REF_EVIDENCE="reason=$reason trash_exists=$trash"
+                REF_EVIDENCE="reason=$reason trash_files_dir=$trash"
             else
                 REF_CHECK=consistent
-                REF_EVIDENCE="reason=$reason trash_absent=$trash"
+                REF_EVIDENCE="reason=$reason no_trash_files_dir=$trash"
             fi ;;
         unavailable|intent_reject)
             if [ -z "$mime" ] || [ -z "$category" ]; then

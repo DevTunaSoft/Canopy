@@ -715,7 +715,11 @@ def refusal_matrix():
         empty_home = tmp / "empty-home"
         empty_home.mkdir()
         trash_home = tmp / "trash-home"
-        (trash_home / "Trash").mkdir(parents=True)
+        (trash_home / "Trash" / "files").mkdir(parents=True)
+        # A Trash folder with no `files/` is not the directory the product
+        # checks, so a refusal against it is honest.
+        trash_bare_home = tmp / "trash-bare-home"
+        (trash_bare_home / "Trash").mkdir(parents=True)
         snippet = (
             f"export XDG_DATA_DIRS={sh(':'.join(SESSION_XDG_DATA_DIRS) + ':'
                                         + _msys(data))}\n"
@@ -755,6 +759,11 @@ def refusal_matrix():
                     "export STUB_GIO_MIME_MODE=none; "
                     "check_refusal Trash '' '' no_trash_location; "
                     "printf '%s|%s|%s\\n' trash_present \"$REF_CHECK\" "
+                    "\"$REF_EVIDENCE\"\n")
+        snippet += (f"export XDG_DATA_HOME={sh(_msys(trash_bare_home))}; "
+                    "export STUB_GIO_MIME_MODE=none; "
+                    "check_refusal Trash '' '' no_trash_location; "
+                    "printf '%s|%s|%s\\n' trash_no_files \"$REF_CHECK\" "
                     "\"$REF_EVIDENCE\"\n")
         env = dict(os.environ)
         env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
@@ -817,7 +826,17 @@ class RefusalReasonTests(unittest.TestCase):
     def test_a_trash_directory_contradicts_no_trash_location(self):
         check, evidence = refusal_matrix()["trash_present"]
         self.assertEqual(check, "contradicted")
-        self.assertIn("trash_exists=", evidence)
+        self.assertIn("trash_files_dir=", evidence)
+
+    def test_a_trash_folder_without_files_does_not_contradict(self):
+        """The product's condition is `Trash/files`, not `Trash`.
+
+        A data dir with `Trash/` but no `files/` is an honest refusal, so the
+        harness must not report a product contradiction for it.
+        """
+        check, evidence = refusal_matrix()["trash_no_files"]
+        self.assertEqual(check, "consistent")
+        self.assertIn("no_trash_files_dir=", evidence)
 
 
 def _row(tile, status, detail="detail"):

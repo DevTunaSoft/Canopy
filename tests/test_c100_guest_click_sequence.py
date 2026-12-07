@@ -50,14 +50,19 @@ TILE_NAMES = ("Files", "Browser", "Settings", "Photos", "Terminal", "Trash")
 #: plus the `refused:<reason>` family.
 BASE_VOCABULARY = ("launched", "focused", "preview", "panel")
 
-# The six measured lines, one per tile, exactly as the guest wrote them at
-# trunk f000eef7: one `CANOPY_DOCK_ACTIVATED` line per click, naming its tile.
+# The six measured lines, one per tile: one `CANOPY_DOCK_ACTIVATED` line per
+# click, naming its tile. Terminal's row is the exact trunk line from
+# `tests/fixtures/dock_round_20261205_activation_lines.tsv` (trunk d329855d):
+# since #1185 a launch appends a `launch_window=` detail on the same line, so a
+# parser that requires the line to end after the outcome can only fail it for
+# the wrong reason.
 MEASURED = {
     "Files": 'CANOPY_DOCK_ACTIVATED "Files" preview',
     "Browser": 'CANOPY_DOCK_ACTIVATED "Browser" refused:unavailable',
     "Settings": 'CANOPY_DOCK_ACTIVATED "Settings" panel',
     "Photos": 'CANOPY_DOCK_ACTIVATED "Photos" refused:unavailable',
-    "Terminal": 'CANOPY_DOCK_ACTIVATED "Terminal" launched',
+    "Terminal": ('CANOPY_DOCK_ACTIVATED "Terminal" launched '
+                 'launch_window=found window=54525965 raise=accepted'),
     "Trash": 'CANOPY_DOCK_ACTIVATED "Trash" refused:no_trash_location',
 }
 
@@ -204,6 +209,8 @@ def classify_matrix():
         ("settings", "Settings", MEASURED["Settings"]),
         ("photos", "Photos", MEASURED["Photos"]),
         ("terminal", "Terminal", MEASURED["Terminal"]),
+        ("files_preview_opened", "Files",
+         'CANOPY_DOCK_ACTIVATED "Files" preview opened'),
         ("trash", "Trash", MEASURED["Trash"]),
         ("unexpected", "Files", 'CANOPY_DOCK_ACTIVATED "Files" launched'),
         ("foreign", "Photos", "CLASSIC_OVERLAY_EVENT open overlay=launcher target= rank= 1"),
@@ -666,6 +673,12 @@ class ClassifyTests(unittest.TestCase):
 
     def test_terminal_launch_passes(self):
         self.assertEqual(classify_matrix()["terminal"], ("PASS", "launched", "none"))
+
+    def test_a_detail_suffix_does_not_change_the_outcome(self):
+        # The product writes the detail on the same line (#1185), so the
+        # outcome must be read from its own field, never from the last token.
+        self.assertEqual(classify_matrix()["files_preview_opened"],
+                         ("PASS", "preview", "none"))
 
     def test_trash_location_refusal_passes(self):
         self.assertEqual(classify_matrix()["trash"],

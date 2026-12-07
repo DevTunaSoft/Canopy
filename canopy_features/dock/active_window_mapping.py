@@ -24,45 +24,29 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Optional, Tuple, TypeGuard
 
-# Exact settled Classic dock labels. Nothing from a window event can create a
-# tile outside this set. Mirrors the approved icon manifest and Main.qml.
-TRUSTED_TILES = frozenset({
-    "Browser", "Mail", "Files", "Calendar",
-    "Photos", "Music", "Terminal", "Settings",
-})
+from canopy_features.system.launch_allowlist import ALLOWLIST, LABELS
 
-# Trusted owner -> tile allowlist. Tokens mirror the exact desktop IDs in
+# Exact settled Classic dock labels, read from the compiled allowlist so a
+# label the C++ table does not name can never become a tile here. Nothing from
+# a window event can create a tile outside this set.
+TRUSTED_TILES = frozenset(LABELS)
+
+# Trusted owner -> tile allowlist, DERIVED from the exact desktop IDs in
 # SystemAppLauncher.cpp so a focused window resolves to the same tile its
-# launcher would open. Ambiguous IDs (e.g. org.gnome.Evolution.desktop,
-# listed for both Mail and Calendar) are intentionally absent: ambiguity fails
-# closed instead of guessing a tile. A future host adapter supplies its own
-# curated allowlist, still restricted to TRUSTED_TILES.
-DEFAULT_OWNER_TILES: Tuple[Tuple[str, str], ...] = (
-    ("firefox.desktop", "Browser"),
-    ("org.mozilla.firefox.desktop", "Browser"),
-    ("chromium.desktop", "Browser"),
-    ("google-chrome.desktop", "Browser"),
-    ("org.gnome.Epiphany.desktop", "Browser"),
-    ("thunderbird.desktop", "Mail"),
-    ("org.mozilla.Thunderbird.desktop", "Mail"),
-    ("nemo.desktop", "Files"),
-    ("org.gnome.Nautilus.desktop", "Files"),
-    ("thunar.desktop", "Files"),
-    ("org.gnome.Calendar.desktop", "Calendar"),
-    ("pix.desktop", "Photos"),
-    ("org.gnome.Loupe.desktop", "Photos"),
-    ("gthumb.desktop", "Photos"),
-    ("rhythmbox.desktop", "Music"),
-    ("org.gnome.Rhythmbox3.desktop", "Music"),
-    ("org.gnome.Lollypop.desktop", "Music"),
-    ("gnome-terminal.desktop", "Terminal"),
-    ("org.gnome.Terminal.desktop", "Terminal"),
-    ("mate-terminal.desktop", "Terminal"),
-    ("xfce4-terminal.desktop", "Terminal"),
-    ("cinnamon-settings.desktop", "Settings"),
-    ("org.gnome.Settings.desktop", "Settings"),
-    ("xfce4-settings-manager.desktop", "Settings"),
-)
+# launcher would open.
+#
+# This used to be a hand-written copy, and the copy went stale: the table
+# learned `org.kde.elisa.desktop` (#1163) and `thunderbird_thunderbird.desktop`
+# (#1110) and this module did not, so the dock launched Elisa while its window
+# stayed unattributable -- the tile never lit and the outcome was
+# `refused:no_window` for an app the user could see running.
+#
+# `ALLOWLIST` carries one entry per id whose label is unambiguous. Ids the
+# table gives to two labels (e.g. org.gnome.Evolution.desktop, listed for both
+# Mail and Calendar) are absent by derivation: ambiguity fails closed instead of
+# guessing a tile. A future host adapter supplies its own curated allowlist,
+# still restricted to TRUSTED_TILES.
+DEFAULT_OWNER_TILES: Tuple[Tuple[str, str], ...] = ALLOWLIST
 
 # Bounds keep inputs finite and memory constant; the model has no dynamic growth.
 MAX_OWNER_ENTRIES = 256

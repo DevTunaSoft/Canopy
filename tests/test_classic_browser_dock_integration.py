@@ -64,7 +64,14 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
         cpp = self.cpp
         self.assertIn("CANOPY_BROWSER_DOCK_LAUNCH_REFUSED", cpp)
         self.assertIn("CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE", cpp)
-        self.assertIn('QStringLiteral("Browser could not be launched")', cpp)
+        # The failure sentence is composed once, from the tile's own label, by
+        # the launcher's answer (see tests/test_c100_dock_activation_actions).
+        # The bridge must answer through it rather than hardcode a sentence
+        # that cannot distinguish "failed" from "absent" from "not opted in".
+        self.assertIn("launchRefusalSentence(m_launcher, name)", cpp)
+        composer = (SOURCE / "DockRefusalText.cpp").read_text(encoding="utf-8")
+        self.assertIn('return name + QStringLiteral(" could not be launched")',
+                      composer)
         # One surface: the dock card, never the launcher footer.
         body = cpp[cpp.index("class BrowserDockLaunchBridge final : public QObject"):]
         body = body[:body.index("\n};")]

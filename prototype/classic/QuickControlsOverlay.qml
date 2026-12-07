@@ -288,7 +288,9 @@ FocusScope {
         if (!candidate || typeof candidate.probeOutcome !== "function")
             return ""
         var token = candidate.probeOutcome()
-        return typeof token === "string" && /^probe-[a-z]{2,12}$/.test(token)
+        // `schema` refusals extend the vocabulary with one hyphenated segment
+        // (`probe-schema-absent`), so the shape is "one or two lowercase words".
+        return typeof token === "string" && /^probe-[a-z]+(?:-[a-z]+)?$/.test(token)
                 ? token : ""
     }
 
@@ -313,6 +315,14 @@ FocusScope {
             return "canopy-status sent text that is not its document — these rows come from the built-in reader"
         case "probe-contract":
             return "canopy-status sent a document outside the status contract — these rows come from the built-in reader"
+        // A version refusal names the version, not the contract: which side is
+        // behind is the one thing the operator can act on.
+        case "probe-schema-absent":
+            return "canopy-status sent no status schema version — these rows come from the built-in reader"
+        case "probe-schema-older":
+            return "canopy-status speaks an older status schema than this panel reads — these rows come from the built-in reader"
+        case "probe-schema-newer":
+            return "canopy-status speaks a newer status schema than this panel reads — these rows come from the built-in reader"
         default:
             return ""
         }
@@ -356,9 +366,6 @@ FocusScope {
             return "Status comes from the host; unavailable controls stay disabled"
         return "No host control backend · every control is unavailable"
     }
-
-    signal controlRequested(string domain, string action)
-    signal settingsLaunchFailed(string domain)
 
     // ND-041 state binding only. The compiled shell registers the read-only
     // host controller as `canopyHostState` and injects the same object as
@@ -469,6 +476,33 @@ FocusScope {
                 && canopySystemLauncher.canLaunch(settingsApp)
     }
 
+    // Why the Settings app cannot be opened, from the launcher's own answer.
+    // "host control bridge disabled" used to be printed whenever bridgeReady()
+    // was false - including for a machine with no Settings desktop entry and
+    // for a build with no entry support at all, where the bridge is not the
+    // reason anything failed.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state.
     function fallbackView(domain) {
@@ -489,7 +523,7 @@ FocusScope {
                 allowed: ready,
                 reason: ready ? "ok" : "bridge-disabled",
                 disclosure: ready ? "Available"
-                                  : "Unavailable — host control bridge disabled"
+                                  : "Unavailable — " + settingsUnavailableLine()
             }
         }
     }
@@ -643,7 +677,6 @@ FocusScope {
         if (!canOpenSettings(domain)) {
             selectionMessage = titleFor(domain) + " settings "
                     + viewFor(domain).settings.disclosure
-            settingsLaunchFailed(domain)
             return
         }
         // Existing host bridge only. No process API, shell command or privilege.
@@ -653,7 +686,6 @@ FocusScope {
         } else {
             selectionMessage = "Settings bridge could not open "
                     + titleFor(domain).toLowerCase()
-            settingsLaunchFailed(domain)
         }
     }
 
@@ -664,7 +696,6 @@ FocusScope {
         }
         var action = actionFor(domain)
         var accepted = actionBridge.request(domain, action)
-        controlRequested(domain, action)
         selectionMessage = accepted
                 ? titleFor(domain) + " request accepted by host"
                 : titleFor(domain) + " request refused by host"
@@ -735,7 +766,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 1000
         property var handlers: ({})
         property var meta: ({})
     }
@@ -888,9 +918,8 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 quickControls.dismissControls()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeShellMenus()
         // Capture the opener before taking focus, so the handoff has a target.
@@ -905,10 +934,8 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 1000
-            }
         }
         // Documented chain, one observable event per step: the overlay
         // beneath, then the dock tile (a Button, so the step is visible),
@@ -943,20 +970,18 @@ FocusScope {
         }
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -1082,7 +1107,6 @@ FocusScope {
             Repeater {
                 model: quickControls.domains
                 delegate: Rectangle {
-                    id: controlRow
                     required property string modelData
                     objectName: "canopyQuickControlRow"
                     width: rows.width

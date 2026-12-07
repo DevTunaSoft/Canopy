@@ -97,6 +97,11 @@ def window(window_id=11, owner="Browser", pid_app=None, class_app=None):
 
 def facts(tile, **kwargs):
     kwargs.setdefault("installed", True)
+    if table.SURFACES[tile] in ("preview", "location"):
+        # A preview click reports the state it produced. The default is the
+        # open view every existing case models; a test that cares passes its
+        # own observed boolean.
+        kwargs.setdefault("preview_visible", True)
     return table.ClickFacts(tile, **kwargs)
 
 
@@ -106,6 +111,8 @@ def attributed(tile, **kwargs):
     kwargs.setdefault("authorised", True)
     kwargs.setdefault("windows", (window(11, tile),))
     kwargs.setdefault("raise_accepted", True)
+    if table.SURFACES[tile] in ("preview", "location"):
+        kwargs.setdefault("preview_visible", True)
     return table.ClickFacts(tile, **kwargs)
 
 
@@ -487,6 +494,44 @@ class SurfaceTests(unittest.TestCase):
         self.assertNotEqual(outcome.token, "focused")
         self.assertEqual(table.resolve_intent(fact), "PREVIEW")
 
+    def test_a_preview_names_the_state_the_view_is_in(self):
+        # The measured defect: one directionless token for both directions of
+        # a toggle, so the line contradicted the screen on half the clicks.
+        opened = table.decide(facts("Files", preview_visible=True))
+        closed = table.decide(facts("Files", preview_visible=False))
+        self.assertEqual(opened.token, "preview")
+        self.assertEqual(closed.token, "preview")
+        self.assertEqual(opened.detail, "opened")
+        self.assertEqual(closed.detail, "closed")
+        self.assertEqual(opened.line, 'CANOPY_DOCK_ACTIVATED "Files" preview opened')
+        self.assertEqual(closed.line, 'CANOPY_DOCK_ACTIVATED "Files" preview closed')
+
+    def test_the_reported_state_is_derived_from_the_observed_boolean(self):
+        # Not a word the caller chooses: preview_state() is the only mapping,
+        # and it refuses a non-boolean instead of truth-testing it.
+        self.assertEqual(table.preview_state(True), "opened")
+        self.assertEqual(table.preview_state(False), "closed")
+        for value in (1, 0, "opened", None):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    table.preview_state(value)
+
+    def test_a_preview_without_the_observed_state_is_unrepresentable(self):
+        for tile in ("Files", "Trash"):
+            with self.subTest(tile=tile):
+                with self.assertRaises(table.OutcomeError):
+                    table.decide(table.ClickFacts(tile, installed=True))
+
+    def test_a_directionless_or_unknown_preview_detail_is_unrepresentable(self):
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Files", "PREVIEW", "preview", detail="maybe")
+        # Only a preview carries a view state.
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Mail", "LAUNCH", "launched", detail="opened")
+        self.assertEqual(
+            table.Outcome("Files", "PREVIEW", "preview", detail="opened").line,
+            'CANOPY_DOCK_ACTIVATED "Files" preview opened')
+
     def test_files_preview_unavailable_is_named(self):
         outcome = table.decide(facts("Files", surface_available=False))
         self.assertEqual(outcome.token, "refused:no_preview")
@@ -598,11 +643,23 @@ class MergedSurfaceTests(unittest.TestCase):
 
     def test_refusals_go_through_the_card_and_the_shared_sentence(self):
         # The same DockDisclosure and the same activationRefusal() composer
-        # #1114 uses; no parallel surface and no invented sentence.
-        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
-                      self.focus)
+        # #1114 uses; no parallel surface and no invented sentence. The
+        # composer now receives the launcher's own answer, so a refusal cannot
+        # name a cause the launcher never reported.
+        self.assertIn(
+            "disclosure->show(activationRefusal(state, launcher, name, intent))",
+            self.focus)
+        # The static helper is the only place that consults the launcher, and
+        # it delegates the sentence table rather than composing its own arms.
+        helper = function_body(
+            self.cpp,
+            "static QString activationRefusal(const WindowActivationState &state,")
+        self.assertIn("launcher.refusalFor(name)", helper)
+        self.assertIn("DockRefusalText::activationRefusal", helper)
+        composer = (
+            CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
         refusal = function_body(
-            self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
+            composer, "QString activationRefusal(const QString &name,")
         self.assertIn("is running; focus is unavailable", refusal)
 
     def test_no_app_bridge_is_left_on_the_deleted_surface(self):

@@ -3,13 +3,30 @@
 
 mod common;
 
-use std::process::Command;
+use std::ffi::OsString;
+use std::fs;
+use std::process::{Command, Stdio};
 
 use canopy_status::SCHEMA;
 use common::{battery, default_route, Fixture, Mixer};
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_canopy-status"))
+}
+
+/// An `OsString` this platform cannot decode as Unicode.
+fn undecodable() -> OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        OsString::from_vec(vec![0xff, 0xfe])
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        // An unpaired surrogate is never valid UTF-16.
+        OsString::from_wide(&[0xd800])
+    }
 }
 
 #[test]
@@ -119,7 +136,7 @@ fn cli_probe_emits_the_contract_document() {
         .expect("run probe");
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.starts_with("{\"domains\":{\"audio\":"));
+    assert!(text.starts_with("{\"schema\":1,\"domains\":{\"audio\":"));
     assert!(text.contains("\"source\":\"host-status-file\""));
     assert!(text.contains("\"status\":\"connected\""));
     assert!(text.contains("\"status\":\"discharging\""));
@@ -172,4 +189,59 @@ fn cli_probe_rejects_an_unknown_argument() {
         .output()
         .expect("run probe");
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn cli_refuses_an_undecodable_argument_with_a_reason() {
+    let output = binary()
+        .arg(undecodable())
+        .output()
+        .expect("run an undecodable argument");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("an argument is not valid UTF-8; canopy-status cannot read it"),
+        "stderr is missing the argument refusal: {stderr}"
+    );
+}
+
+#[test]
+fn cli_refuses_a_closed_stdout_with_a_reason() {
+    let fixture = Fixture::new("cli-closed-stdout");
+    let sink_path = fixture.path("read-only-stdout");
+    fs::write(&sink_path, b"").expect("create the stdout sink");
+    let sink = fs::File::open(&sink_path).expect("open the sink read-only");
+
+    let output = binary()
+        .arg("probe")
+        .arg("--root")
+        .arg(fixture.path(""))
+        .stdout(Stdio::from(sink))
+        .output()
+        .expect("run probe with a closed stdout");
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("could not write to stdout"),
+        "stderr is missing the write refusal: {stderr}"
+    );
+}
+
+#[test]
+fn cli_survives_an_undecodable_session_variable() {
+    let fixture = Fixture::new("cli-undecodable-env");
+    let output = binary()
+        .env("XDG_SESSION_TYPE", undecodable())
+        .arg("--root")
+        .arg(fixture.path(""))
+        .output()
+        .expect("run status with an undecodable XDG value");
+
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("\"malformed-content\""),
+        "the session row did not note the malformed value: {stdout}"
+    );
 }

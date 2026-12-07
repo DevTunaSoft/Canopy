@@ -15,7 +15,9 @@ class ClassicSourceTests(unittest.TestCase):
         qml = (ROOT / "Main.qml").read_text()
         theme = (ROOT / "Theme.qml").read_text()
         self.assertIn("Main.qml Theme.qml", cmake)
-        self.assertIn("Theme { id: canopyTheme }", qml)
+        self.assertIn(
+            "Theme { id: canopyTheme; Component.onCompleted: "
+            "root.startupMark(\"theme\") }", qml)
         self.assertNotIn("palette.", qml)
         self.assertNotIn("Timer {", qml)
         self.assertNotIn("NumberAnimation", qml)
@@ -144,7 +146,9 @@ class ClassicSourceTests(unittest.TestCase):
         desktop = (ROOT / "Main.qml").read_text()
         wallpaper = (ROOT / "Wallpaper.qml").read_text()
         self.assertIn("Wallpaper.qml", cmake)
-        self.assertIn("Wallpaper { anchors.fill: parent }", desktop)
+        self.assertIn(
+            "Wallpaper { anchors.fill: parent; Component.onCompleted: "
+            "root.startupMark(\"wallpaper\") }", desktop)
         self.assertNotIn("root.width * 1.04", desktop)
         self.assertNotIn("root.width * 0.83", desktop)
         self.assertIn('objectName: "canopyWallpaper"', wallpaper)

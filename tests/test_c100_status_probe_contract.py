@@ -7,6 +7,11 @@ row and ``StatusSnapshot`` for the document. The test fails when the probe
 emits a missing field, an unknown field, or a confident status for a read it
 could not complete.
 
+The document also declares its contract version, once, as the top-level
+integer ``schema``. A document without that member is refused as
+``schema-absent``, and one that declares a version this reader does not
+implement is refused by its own name — never half-read.
+
 Nothing here reads the host's ``/proc``, ``/sys`` or ``/run``: every input is a
 fixture file under a temporary root.  The binary is resolved once by
 ``tools/ci/status_probe.py``, which allows a skip only when this host has no
@@ -42,6 +47,24 @@ ROW_FIELDS = frozenset({
     "domain", "status", "status_label", "observed", "detail_kind",
     "detail_value",
 })
+
+#: The contract version this reader implements, from
+#: ``rust/canopy-status/src/snapshot.rs`` (``SCHEMA_VERSION``).
+SCHEMA_VERSION = 1
+DOCUMENT_FIELDS = frozenset({"schema", "domains", "source"})
+
+
+def schema_refusal(declared):
+    """Name the refusal for a declared version, or ``None`` when it is ours.
+
+    Mirrors ``snapshot::accept_schema`` in the Rust module: only the version
+    this reader implements is admitted, and an older and a newer document keep
+    different names instead of being collapsed into one.
+    """
+    if declared == SCHEMA_VERSION:
+        return None
+    return "schema-newer" if declared > SCHEMA_VERSION else "schema-older"
+
 
 ROUTE = (
     "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU"
@@ -91,9 +114,21 @@ def snapshot_from_probe(raw):
         raise StatusContractError("probe output is not JSON") from None
     if type(document) is not dict:
         raise StatusContractError("probe output is not an object")
-    if set(document) != {"source", "domains"}:
+    if "schema" not in document and set(document) == {"domains", "source"}:
+        # The document #1104 shipped: it predates versioning, so it is refused
+        # by the same gate, not admitted as "version 1 by default".
+        raise StatusContractError("probe document refused: schema-absent")
+    if set(document) != DOCUMENT_FIELDS:
         raise StatusContractError(
             f"probe document fields are not the contract: {sorted(document)}")
+    # The version is read before any row: a document this reader does not
+    # understand is refused whole, not half-read.
+    schema = document["schema"]
+    if type(schema) is not int or schema < 0:
+        raise StatusContractError("probe schema is not a non-negative integer")
+    refusal = schema_refusal(schema)
+    if refusal is not None:
+        raise StatusContractError(f"probe document refused: {refusal}")
     domains = document["domains"]
     if type(domains) is not dict or tuple(domains) != DOMAINS:
         raise StatusContractError(
@@ -282,9 +317,13 @@ class StatusProbeContractTests(unittest.TestCase):
         body, stderr = self.probe(self.healthy())
         snapshot = snapshot_from_probe(body)
         document = json.loads(body.decode("ascii"))
-        # The contract's own serializer must reproduce the binary byte for byte.
-        self.assertEqual(snapshot.to_json_bytes(), body)
-        self.assertEqual(snapshot.to_dict(), document)
+        # The contract's own serializer reproduces the binary byte for byte,
+        # once the leading `schema` member is accounted for: the version is the
+        # only difference between this document and StatusSnapshot.to_json_bytes.
+        prefix = f'{{"schema":{SCHEMA_VERSION},'.encode("ascii")
+        self.assertTrue(body.startswith(prefix), body[:32])
+        self.assertEqual(body, prefix + snapshot.to_json_bytes()[1:])
+        self.assertEqual(document, {**snapshot.to_dict(), "schema": SCHEMA_VERSION})
         self.assertEqual(
             tuple(record.domain for record in snapshot.records), DOMAINS)
         self.assertEqual(stderr.strip().splitlines(), [
@@ -320,6 +359,51 @@ class StatusProbeContractTests(unittest.TestCase):
                     ensure_ascii=True).encode("ascii")
                 with self.assertRaises(StatusContractError):
                     snapshot_from_probe(mutated)
+
+    def mutated(self, body, change):
+        document = json.loads(body.decode("ascii"))
+        change(document)
+        return json.dumps(document, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True).encode("ascii")
+
+    def test_the_document_declares_its_schema_version_once(self):
+        body, _ = self.probe(self.healthy())
+        document = json.loads(body.decode("ascii"))
+        self.assertIs(type(document["schema"]), int)
+        self.assertEqual(document["schema"], SCHEMA_VERSION)
+        self.assertEqual(body.count(b'"schema"'), 1,
+                         "the version is a document fact, not a per-row field")
+        for domain in DOMAINS:
+            self.assertNotIn("schema", self.row(document, domain))
+
+    def test_each_schema_refusal_keeps_its_own_name(self):
+        self.assertIsNone(schema_refusal(SCHEMA_VERSION))
+        self.assertEqual(schema_refusal(SCHEMA_VERSION - 1), "schema-older")
+        self.assertEqual(schema_refusal(SCHEMA_VERSION + 1), "schema-newer")
+
+    def test_a_document_without_a_schema_member_is_refused(self):
+        # The document #1104 shipped: an unknown row cannot be told from a
+        # missing one, so it is refused whole rather than half-read.
+        body, _ = self.probe(self.healthy())
+        with self.assertRaises(StatusContractError) as caught:
+            snapshot_from_probe(self.mutated(body, lambda doc: doc.pop("schema")))
+        self.assertIn("schema-absent", str(caught.exception))
+
+    def test_a_newer_schema_is_refused_under_a_different_name(self):
+        body, _ = self.probe(self.healthy())
+        with self.assertRaises(StatusContractError) as caught:
+            snapshot_from_probe(
+                self.mutated(body, lambda doc: doc.update(schema=SCHEMA_VERSION + 1)))
+        self.assertIn("schema-newer", str(caught.exception))
+        self.assertNotIn("schema-absent", str(caught.exception))
+
+    def test_a_schema_that_is_not_an_integer_is_not_a_version(self):
+        body, _ = self.probe(self.healthy())
+        for bad in ("1", 1.5, True, -1):
+            with self.subTest(schema=bad):
+                with self.assertRaises(StatusContractError):
+                    snapshot_from_probe(
+                        self.mutated(body, lambda doc, bad=bad: doc.update(schema=bad)))
 
     def test_an_out_of_vocabulary_status_is_refused_by_the_record(self):
         # "full" is now a published token; the hyphenated spelling is not, and
@@ -387,10 +471,12 @@ class StatusProbeContractTests(unittest.TestCase):
                 self.assertIn(f"probe {domain} {names[domain]}", stderr)
 
     def test_a_refused_document_is_not_a_process_failure(self):
-        # A desktop with no battery is a valid document, not an error.
+        # A desktop with no battery is a valid document, not an error. It still
+        # declares the contract version it was written under.
         result = self.run_probe(self.tree())
         self.assertEqual(result.returncode, 0)
-        self.assertTrue(result.stdout.startswith(b"{\"domains\":{"))
+        self.assertTrue(result.stdout.startswith(
+            f'{{"schema":{SCHEMA_VERSION},"domains":{{'.encode("ascii")))
 
     def test_audio_without_a_mixer_never_claims_a_mute_state(self):
         # `#1078`: card presence cannot produce muted/unmuted. With no client

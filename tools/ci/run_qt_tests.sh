@@ -231,20 +231,22 @@ fi
 if [ "$DO_BUILD" -eq 1 ]; then
     # Named targets, not "build everything": an unknown target fails the run, so
     # a Qt6Test-less configure cannot masquerade as a build with no tests.
-    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test"
+    note "BUILD: canopy-safe-uri-open-test canopy-single-instance-test canopy-dock-refusal-text-test"
     cmake --build "$CMAKE_BUILD" --target canopy-safe-uri-open-test \
-        canopy-single-instance-test --parallel "$JOBS"
+        canopy-single-instance-test canopy-dock-refusal-text-test \
+        --parallel "$JOBS"
 else
     note "BUILD: skipped (--no-build), verifying the existing binaries are not stale"
 fi
 
-QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test)
+QTESTS=(canopy-safe-uri-open-test canopy-single-instance-test \
+        canopy-dock-refusal-text-test)
 for test_name in "${QTESTS[@]}"; do
     exe="$BUILD_DIR/$test_name"
     [ -f "$exe" ] || exe="$BUILD_DIR/$test_name.exe"
     [ -f "$exe" ] || die "expected binary $test_name was not produced in $BUILD_DIR"
     # --no-build must not hide a stale binary: compare against every input that
-    # can change these two targets.
+    # can change these targets.
     for input in \
         "$SOURCE_ROOT/prototype/classic/CMakeLists.txt" \
         "$SOURCE_ROOT/prototype/classic/SafeUriOpen.cpp" \
@@ -252,6 +254,9 @@ for test_name in "${QTESTS[@]}"; do
         "$SOURCE_ROOT/prototype/classic/SafeUriOpenTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.cpp" \
         "$SOURCE_ROOT/prototype/classic/SystemAppLauncher.h" \
+        "$SOURCE_ROOT/prototype/classic/DockRefusalText.cpp" \
+        "$SOURCE_ROOT/prototype/classic/DockRefusalText.h" \
+        "$SOURCE_ROOT/prototype/classic/tests/DockRefusalTextTest.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.cpp" \
         "$SOURCE_ROOT/prototype/classic/SingleInstanceGuard.h" \
         "$SOURCE_ROOT/prototype/classic/tests/SingleInstanceGuardTest.cpp"; do
@@ -266,10 +271,10 @@ CTEST_JUNIT="$ARTIFACTS/ctest-junit.xml"
 JUNIT_ARG=$(to_native "$CTEST_JUNIT")
 rm -f "$CTEST_JUNIT"
 
-note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard"
+note "CTEST: canopy-safe-uri-open-test, canopy_single_instance_guard, canopy-dock-refusal-text-test"
 ctest_rc=0
 ( cd "$BUILD_DIR" && ctest -V \
-    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard)$' \
+    -R '^(canopy-safe-uri-open-test|canopy_single_instance_guard|canopy-dock-refusal-text-test)$' \
     --output-junit "$JUNIT_ARG" ) >"$CTEST_LOG" 2>&1 || ctest_rc=$?
 cat "$CTEST_LOG"
 
@@ -278,8 +283,9 @@ if [ ! -f "$CTEST_JUNIT" ]; then
     die "ctest exited $ctest_rc and wrote no junit report; see $CTEST_LOG"
 fi
 
-# ctest names, not binary names: the guard is that both registered tests ran.
-CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard)
+# ctest names, not binary names: the guard is that every registered test ran.
+CTEST_NAMES=(canopy-safe-uri-open-test canopy_single_instance_guard \
+             canopy-dock-refusal-text-test)
 python3 - "$JUNIT_ARG" "${CTEST_NAMES[@]}" \
     <<'PY' || die "ctest results did not satisfy the gate (see $CTEST_LOG)"
 import sys

@@ -9,14 +9,18 @@ still pending, and one described a guest run the author had not performed.
 This tool extracts only a closed set of claim classes from the body and
 compares each class against the observable state of the pull request:
 
-  ``TEST_COUNT``   ``N tests`` -- compared with the ``Ran N tests`` lines
-                   printed by the head check runs and their job logs.
-                   A count the head printed is ``MATCH``.  A claim of *the
-                   full suite* (``full suite``, ``all tests``) is compared
-                   with the largest count the head printed.  A bare count
-                   larger than anything printed is ``CONTRADICTED``; a
-                   smaller one is ``UNVERIFIABLE``, because a targeted module
-                   or local run leaves no trace to confirm or refute.
+  ``TEST_COUNT``   ``N tests``, ``N test cases`` or ``cases=N`` -- compared
+                   with the ``Ran N tests`` lines printed by the head check
+                   runs and their job logs.  A count the head printed is
+                   ``MATCH``.  A claim of *the full suite* (``full suite``,
+                   ``all tests``) is compared with the largest count the head
+                   printed.  A bare count larger than anything printed is
+                   ``CONTRADICTED``; a smaller one is ``UNVERIFIABLE``, because
+                   a targeted module or local run leaves no trace to confirm or
+                   refute.  Only these shapes are claims: ``10,455 test
+                   methods`` is a measurement of the tree, not a run, and a
+                   number the tool manufactured would be noise in a report
+                   whose only value is that its claims are real.
   ``CHECK_GREEN``  an aggregate phrase (``all checks pass``, ``CI green``,
                    ``every check passed``) or the literal name of a check
                    that exists at the head commit, mentioned next to a green
@@ -35,6 +39,12 @@ value observed, as ``MATCH``, ``CONTRADICTED`` or ``UNVERIFIABLE``.  The tool
 never says a body is honest or dishonest, and a body with no extractable
 claim reports ``NO_CLAIMS`` instead of passing.  A sentence that names a
 different pull request (``#895``) is not read as a claim about this one.
+
+``UNVERIFIABLE`` belongs to a real claim GitHub cannot resolve -- a guest
+run, a narrower local run, a check recorded at another commit.  It is never
+the verdict for a number this tool manufactured: a claim class that exists
+only in the parser is an extraction defect, not a fourth verdict, so the
+shapes above are exact rather than permissive.
 
 Read-only and bounded: one GET for the pull request metadata and one for a
 single page of check runs at the head (at most ``MAX_CHECKS`` entries, no
@@ -76,11 +86,30 @@ KINDS = (KIND_TEST_COUNT, KIND_CHECK_GREEN, KIND_COMMIT_SHA,
          KIND_GUEST_RUN, KIND_MERGE)
 VERDICTS = (MATCH, CONTRADICTED, UNVERIFIABLE)
 
-# "N tests" but never "N test modules" / "N test files": those counts name a
-# corpus, not a run.
+# A test-count claim is a number that names a *run*: ``46 tests``, ``9 test
+# cases`` or ``cases=46``.  The shape is required, not merely the
+# neighbourhood: a number beside any plural noun (``10,455 test methods``,
+# ``1,234 modules``) measures the tree, and reading it as a run count
+# manufactures a claim the body never made.  A gate that reports numbers nobody
+# claimed teaches reviewers to ignore it, and the contradiction it exists to
+# catch walks through.
+#
+# The number is matched whole -- ``1,234`` or ``10,455`` -- so a thousands
+# separator can never yield its last three digits as a count of ``455``.  The
+# phrase must sit on one line: a number that ends a line and a noun that starts
+# the next are not one phrase, and joining them is how a wrapped measurement
+# becomes a claim.
+_COUNT = r"(?P<n>[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,6})"
+
 TEST_COUNT = re.compile(
-    r"(?<![\w.])(?P<n>[0-9]{1,6})\s+tests?\b"
-    r"(?!\s*(?:modules?|files?|directories|corpus)\b)",
+    r"(?<![\w.,])" + _COUNT + r"[ \t]+(?:tests\b|test[ \t]+cases?\b)",
+    re.IGNORECASE)
+
+# ``cases=N`` is the machine-readable form of the same claim.  A flag such as
+# ``--max-cases=42`` limits a parameter; it does not count a run, so the
+# lookbehind refuses a hyphenated prefix.
+CASES_COUNT = re.compile(
+    r"(?<![-\w])cases[ \t]*=[ \t]*" + _COUNT + r"\b",
     re.IGNORECASE)
 
 AGGREGATE_GREEN = re.compile(
@@ -181,8 +210,15 @@ FULL_SUITE_BREADTH = re.compile(
 
 def _extract_test_counts(body):
     claims = []
-    for match in TEST_COUNT.finditer(body):
-        number = int(match.group("n"))
+    matches = []
+    for pattern in (TEST_COUNT, CASES_COUNT):
+        matches.extend(pattern.finditer(body))
+    # The two shapes must still be reported in the order the body wrote them.
+    for match in sorted(matches, key=lambda m: m.start()):
+        try:
+            number = int(match.group("n").replace(",", ""))
+        except ValueError:  # pragma: no cover - regex guarantees digits
+            continue
         if not 0 <= number <= 1_000_000:
             continue
         unit = _unit_around(body, match.start(), match.end())
@@ -690,7 +726,8 @@ def run(client, number, repo=DEFAULT_REPO, timeout=DEFAULT_TIMEOUT):
     # in the job log.  At most two completed jobs at the head are read, and
     # only when the body actually makes a count claim.
     body = pull.get("body") if isinstance(pull, dict) else ""
-    if (isinstance(body, str) and TEST_COUNT.search(body)
+    if (isinstance(body, str)
+            and (TEST_COUNT.search(body) or CASES_COUNT.search(body))
             and isinstance(runs, list) and hasattr(client, "job_log")):
         for run in runs[:MAX_CHECKS]:
             if len(logs) >= MAX_LOGS:

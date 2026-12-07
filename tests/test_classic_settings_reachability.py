@@ -153,13 +153,14 @@ class SettingsReachabilityTests(unittest.TestCase):
     """D3/D4: both routes reach the same in-process panel."""
 
     def test_shortcut_and_dock_share_one_open_path(self):
-        # Three call sites, all "open": the settings capture fixture, the
-        # Ctrl+Alt+S action handler and the dock bridge. None toggles.
+        # Four call sites, all "open": the settings capture fixture, the
+        # Ctrl+Alt+S action handler, the dock bridge and the per-entry-point
+        # fixture. None toggles.
         opens = re.findall(r'invokeMethod\([^,]+,\s*"(openPanel|togglePanel)"',
                            MAIN)
-        self.assertEqual(opens, ["openPanel", "openPanel", "openPanel"])
+        self.assertEqual(opens, ["openPanel"] * 4)
         self.assertNotIn('"togglePanel"', MAIN)
-        self.assertEqual(MAIN.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"'), 2)
+        self.assertEqual(MAIN.count('QMetaObject::invokeMethod(settingsOverlay, "openPanel"'), 3)
 
     def test_panel_is_registered_and_starts_hidden(self):
         self.assertIn('QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml"))', MAIN)
@@ -285,7 +286,11 @@ class UnavailableReportingTests(unittest.TestCase):
         self.assertIn("return false;", body[missing:started])
 
     def test_reason_names_every_probed_program_without_a_path(self):
-        body = function_body(TERMINAL_CPP, "QString TerminalBackend::reason() const")
+        # The probe's status sentence is its own function now: reason() answers
+        # with the cause of the last failed attempt when there is one, so the
+        # dock card can never say "Terminal unavailable - Terminal backend
+        # ready". The vocabulary assertions live on the status composer.
+        body = function_body(TERMINAL_CPP, "QString TerminalBackend::statusReason() const")
         self.assertIn('"No terminal program found; probed %1 on PATH"', body)
         self.assertIn("orderedProgramNames()", body)
         self.assertIn('"Terminal backend ready: %1"', body)
@@ -293,6 +298,10 @@ class UnavailableReportingTests(unittest.TestCase):
         # A name-level miss only: the resolved directory is never shown.
         self.assertNotIn(".arg(resolved", body)
         self.assertNotIn("canonicalFilePath", body)
+        # reason() prefers the failed attempt's own cause.
+        reason = function_body(TERMINAL_CPP, "QString TerminalBackend::reason() const")
+        self.assertIn("m_lastFailure", reason)
+        self.assertIn("return statusReason();", reason)
 
     def test_the_dock_bridge_never_uses_the_launcher_as_an_error_surface(self):
         body = class_body(MAIN, "class TerminalDockLaunchBridge final : public QObject")
@@ -366,12 +375,36 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
         self.assertIn("TerminalBackend.h", CMAKE)
 
     def test_the_launch_site_inventory_still_covers_the_new_spawn(self):
-        matrix = (ROOT / "tests" / "test_safe_uri_open_gate_matrix.py").read_text(
-            encoding="utf-8")
-        self.assertIn('("TerminalBackend.cpp", "QProcess"): 2', matrix)
-        self.assertIn('("TerminalBackend.cpp", "startDetached("): 1', matrix)
+        # The reviewed inventory lives in the safe-URI gate matrix, but its
+        # subject is production code. Scan the same sources with the same
+        # patterns and require the inventory to account for the terminal spawn
+        # at the counts the source carries; quoting the other test's table
+        # would certify a copy that can go stale without any code changing.
+        import importlib.util
+
+        matrix_path = ROOT / "tests" / "test_safe_uri_open_gate_matrix.py"
+        spec = importlib.util.spec_from_file_location(
+            "safe_uri_open_gate_matrix_under_reachability", matrix_path)
+        matrix = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(matrix)
+
+        found = {}
+        for path in matrix._production_sources():
+            code = matrix._strip_comments(
+                path.read_text(encoding="utf-8", errors="replace"))
+            for pattern in matrix.URI_LAUNCH_PATTERNS:
+                for match in pattern.finditer(code):
+                    key = (path.name, re.sub(r"\s+", "", match.group(0)))
+                    found[key] = found.get(key, 0) + 1
+
+        for token in ("QProcess", "startDetached("):
+            key = ("TerminalBackend.cpp", token)
+            self.assertIn(key, matrix.REVIEWED_LAUNCH_SITES)
+            self.assertEqual(found.get(key), matrix.REVIEWED_LAUNCH_SITES[key])
         # The launcher keeps its reviewed GIO sites and gains no spawn.
-        self.assertNotIn('("SystemAppLauncher.cpp", "QProcess")', matrix)
+        self.assertNotIn(("SystemAppLauncher.cpp", "QProcess"),
+                         matrix.REVIEWED_LAUNCH_SITES)
+        self.assertNotIn(("SystemAppLauncher.cpp", "QProcess"), found)
 
 
 class CompiledFixtureTests(unittest.TestCase):
@@ -394,6 +427,11 @@ class CompiledFixtureTests(unittest.TestCase):
             completed = run_required(
                 [binary] + arguments, 180, env=environment,
                 label="canopy-classic-spike " + " ".join(arguments),
+                # Qt writes qInfo()/qWarning() through the host's 8-bit code
+                # page on Windows; decoding as UTF-8 with replacement keeps a
+                # non-ASCII dash from crashing the harness before any assertion
+                # runs (the markers asserted below are ASCII).
+                encoding="utf-8", errors="replace",
                 )
             return ("rc=%d\n" % completed.returncode
                     + completed.stdout + completed.stderr

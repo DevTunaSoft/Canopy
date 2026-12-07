@@ -214,3 +214,41 @@ def build_failure_report(command, output, *, context,
         lines.append("  compiler output (last %d characters):" % tail)
         lines.extend("    " + line for line in body[-tail:].splitlines())
     return "\n".join(lines)
+
+
+def default_compiler():
+    """The first usable C++ driver from ``$CXX``, g++, clang++ or c++."""
+    for name in (os.environ.get("CXX"), "g++", "clang++", "c++"):
+        if not name:
+            continue
+        path = shutil.which(name)
+        if path:
+            return path
+    return None
+
+
+def node_engine():
+    """The node executable the QML/JS harness runs on, or None."""
+    for name in ("node", "nodejs"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def find_classic_binary(root, candidates):
+    """``$CANOPY_CLASSIC_BINARY`` if it is a file, else the first built one.
+
+    The override is checked first so a run can point at a binary the build did
+    not produce; an override that names a missing file returns None instead of
+    silently falling back to a stale candidate.
+    """
+    override = os.environ.get("CANOPY_CLASSIC_BINARY")
+    if override:
+        candidate = Path(override)
+        return candidate if candidate.is_file() else None
+    for relative in candidates:
+        candidate = Path(root) / relative
+        if candidate.is_file():
+            return candidate
+    return None

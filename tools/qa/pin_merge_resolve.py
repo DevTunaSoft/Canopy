@@ -120,12 +120,21 @@ TOOL = "tools/qa/pin_merge_resolve.py"
 COMMENT_ONLY_LEAD = "Pin conflict comments merged by "
 PROMOTION_LEAD = "Pin resolved from a merge conflict by "
 
-# Only the three plain sha256 tables are mechanically resolvable.  The map is
-# built from pin_audit.KINDS, not copied, so a new pin kind cannot be edited
-# here by accident.
+# The tables a merge conflict can be resolved in.  Named as module *and* table,
+# because a pin kind can now cover more than one table and whether a conflict
+# can be proved is a per-table question: the dock-intent module's whole-file
+# pin is ``pin_refresh.py``'s job, not this tool's.  Still built from
+# ``pin_audit.KINDS`` rather than copied, so a table that stops existing cannot
+# linger here as a stale permission.
+RESOLVABLE: frozenset[tuple[str, str]] = frozenset({
+    ("tests/test_classic_status_a11y.py", "BASE_VISUAL_PROJECTION_SHA256"),
+    ("tests/test_nd041_native_settings_controls_wiring.py",
+     "RENDERED_VISUAL_SHA256"),
+    ("tests/test_native_display_response.py", "MERGED_SHA256"),
+})
 REWRITABLE_KINDS: dict[str, pin_audit.PinKind] = {
     kind.key: kind for kind in pin_audit.KINDS
-    if kind.key in ("visual_projection", "rendered_visual", "file_sha256")
+    if (kind.module, kind.table) in RESOLVABLE
 }
 MODULE_TABLES: dict[str, dict[str, pin_audit.PinKind]] = {}
 for _kind in REWRITABLE_KINDS.values():

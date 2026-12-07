@@ -10,9 +10,19 @@ of an approved state, not a cache to update until CI is green.
 |---|---|---|---|
 | Projection | `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | The five Classic QML panels with every `Accessible.*` line and the A11Y-ANNOUNCE block removed; `visual_projection()` line 90 sha256s the UTF-8 text. | A rendered byte moved, or a raw digest was pasted in. It is line based, so removing a continuation line of an `Accessible` binding also moves it. |
 | Rendered half | `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:29` | `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF; `rendered_visual_half()` line 52 sha256s that half. | Geometry, colour, font, label or order moved below the boundary, or the boundary line moved. Above it is state wiring only. |
-| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 209. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
-| Git blob | `pinned`, `tests/test_classic_qt_source.py:59` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1` line 91 reads `git show`, not the working tree. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
+| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26`; `MAIN_CPP_SHA256`, `tests/test_c100_dock_intent_wiring.py` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 209. The dock-intent table records one path, `main.cpp`, the same way. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
+| Git blob | `pinned`, `tests/test_classic_qt_source.py:59`; `MAIN_CPP_GIT_BLOB_SHA1`, `tests/test_c100_dock_intent_wiring.py` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1` line 91 reads `git show`, not the working tree. The dock-intent table pins `main.cpp` the same way. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
 | Protected asset | `PROTECTED_FILES`, `tools/protected_asset_guard.py:37` | SHA-256 plus exact byte count for 12 owner-approved files; `sha256_file()` line 117, `check()` line 128. | Approved artwork or theme bytes moved, or a substitute, symlink, missing or extra file appeared. The guard fails closed. |
+
+A whole-file digest belongs in a table keyed by the path it covers, so the
+audit can recompute it. A scalar constant that names its file only in a comment
+is either recomputed by `tools/qa/pin_audit.py` or listed in `GAP` in
+`tests/test_c100_pin_audit_live.py` -- and the second list is visible to the
+census but invisible to `check`. That is how the dock-intent module's `main.cpp`
+digest failed in CI five times in one trunk day while the audit printed 48/48:
+`check` never recomputed it, so no one saw it go stale. `MAIN_CPP_SHA256` and
+`MAIN_CPP_GIT_BLOB_SHA1` are tables now, and `pin_refresh.py` moves both in one
+refresh commit.
 
 ## A change does not refresh its own pin
 

@@ -7,7 +7,9 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
 1. shape: the required documents exist, are non-empty, every local Markdown
    link resolves inside the repository, and the README keeps the tagline;
 2. FOSS evidence: ``tools/check_foss_evidence.py`` verifies LICENSE,
-   LICENSE.GPL-3.0, NOTICE and SBOM.json;
+   LICENSE.GPL-3.0, NOTICE and SBOM.json, and compares the SBOM's
+   ``generated_for.base_commit`` with this tree's ``git rev-parse HEAD`` (or
+   with a dated, recorded accepted base in ``SBOM.accepted-bases.json``);
 3. FOSS evidence tests: ``test_foss_evidence.py``;
 4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
    ``selftest``;
@@ -37,8 +39,10 @@ of four lines: ``PASS: pr-claim-check``, ``UNVERIFIABLE: pr-claim-check``,
 ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
 On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
 ``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
-checker that never saw its input has not checked anything.  A push build has no
-pull request, so there the SKIP is the honest answer.
+checker that never saw its input has not checked anything.  A body that names
+no claim at all is the same case: ``NO_CLAIMS`` fails on a gate host, because
+deleting every claim must not be cheaper than writing a false one.  A push
+build has no pull request, so there the SKIP is the honest answer.
 
 ``UNVERIFIABLE`` is the fourth case, and it used to be a SKIP: the body made
 claims, this job observes no check runs, ``checked=0``, and the required check
@@ -97,12 +101,15 @@ the gate lie:
   (``tools/qa/integrator_lock.py``, the primitive the merge train uses) and
   refuses to start while another gate holds it, naming the holder. It does not
   invent a second locking scheme.
-* **Load sensitivity.**  Two modules and one class fixture change outcome
-  between an idle and a busy host: they carry fixed internal timeouts, so a
-  saturated machine makes them fail. The gate names those units in its output,
-  and when they are the only thing failing it says so with a distinct
-  ``LOAD_SENSITIVE`` message. That outcome is neither a pass nor a product
-  failure, and the gate calls it neither.
+* **Load sensitivity.**  A unit whose verdict depends on host load is not a
+  product verdict, so the gate can name such units and, when they are the only
+  thing failing, report ``LOAD_SENSITIVE`` instead of a product failure. The
+  table that drives that is empty: the three units it used to carry bounded an
+  internal child by a fixed timeout and now wait for that child's exit or
+  output with a stated deadline (``tests/test_c100_load_sensitivity.py`` holds
+  the property), so a slow host no longer flips their verdict. Listing them
+  anyway would excuse a genuine failure as the machine's load, which is the
+  false negative this gate exists to avoid.
 
 Exit status: 0 only for a full ``PASS`` (or ``SHAPE PASS`` under
 ``--shape-only``); 1 for any shape error, a contradicted pull request claim, a
@@ -145,20 +152,21 @@ TIMINGS_FILE = Path("tools") / "ci" / "module_timings.json"
 SUITE_REPORT_NAME = "suite-report.json"
 DISCOVERY_TIMEOUT = 900.0
 
-# The units measured to change outcome between an idle and a busy host. This is
-# not a theory: each entry failed on a busy host and passed alone, on the same
-# tree, in #1125's measurement. A gate that hid that would report a machine's
-# load as a property of the product; a gate that called it a pass would lie.
-# Extend this table only with the failure that justified it.
-LOAD_SENSITIVE_MODULES = {
-    "test_c100_launcher_runtime_catalog": "compiles C++ with a fixed timeout; fails under shard load",
-    "test_c100_acceptance_run_script": "runs bash steps with fixed timeouts; fails under shard load",
-}
-LOAD_SENSITIVE_CLASSES = {
-    "test_c100_acceptance_script_contract_capture.StubCaptureTests": (
-        "setUpClass drives a full stub capture (ssh + VBoxManage) with fixed timeouts"
-    ),
-}
+# The units measured to change outcome between an idle and a busy host. Empty
+# on purpose, and only measurement may refill it: the three entries this table
+# carried (the launcher catalogue compile, the acceptance_run.sh replay and
+# StubCaptureTests) bounded a real child by a fixed internal timeout, so a
+# saturated host made them fail. Each of those children now waits for its exit
+# or its output under a stated deadline (``tests/load_safety.py``, proven in
+# ``tests/test_c100_load_sensitivity.py``), which a slow-but-working host
+# reaches and a wedged child does not. Keeping the entries would report a
+# genuine failure in those units as "neither a pass nor a product failure" -- a
+# false negative. A gate that hides load would report a machine's state as a
+# property of the product; a gate that calls a real failure load would hide a
+# defect. Extend this table only with a fresh failure and the measurement that
+# still shows the unit flipping under load.
+LOAD_SENSITIVE_MODULES: dict[str, str] = {}
+LOAD_SENSITIVE_CLASSES: dict[str, str] = {}
 
 GATE_LOCK_ENV = "CANOPY_FOUNDATION_LOCK"
 GATE_LOCK_NAME = "canopy-foundation-gate.lock"
@@ -266,6 +274,9 @@ CLAIM_SKIP_FORMAT = "SKIP: pr-claim-check: reason=%s"
 CLAIM_FAIL_FORMAT = (
     "FAIL: pr-claim-check: claims=%d contradicted=%d; %s")
 CLAIM_INPUT_FAIL_FORMAT = "FAIL: pr-claim-check: the checker did not run: %s"
+CLAIM_NO_CLAIMS_FIX = (
+    "a gate run must name something it can check, so write the head commit "
+    "(\"Commit tested: <40-hex>\") or a check/test count in the body")
 
 # A claim this job cannot observe gets its own line and its own outcome.  It is
 # deliberately neither the PASS line (which implies something was checked) nor
@@ -369,10 +380,10 @@ def _fail(report):
     return {"outcome": "FAIL", "line": line, "report": report}
 
 
-def _input_fail(reason):
+def _input_fail(reason, fix=CLAIM_FIX):
     return {"outcome": "FAIL",
             "line": CLAIM_INPUT_FAIL_FORMAT
-            % (_one_line(reason) + "; " + CLAIM_FIX),
+            % (_one_line(reason) + "; " + fix),
             "report": None}
 
 
@@ -843,8 +854,12 @@ def check_pr_claims(environ=None):
         return _input_fail(reason) if required else _skip(reason)
 
     if report["status"] == pcc.STATUS_NO_CLAIMS:
-        return _skip("NO_CLAIMS: the body makes no claim the checker "
-                     "recognises")
+        # A body that names nothing must not be cheaper than one that names
+        # something false: on a gate host "nothing to check" is not a pass.
+        # The interactive CLI still reports NO_CLAIMS; only this path fails.
+        reason = "NO_CLAIMS: the body makes no claim the checker recognises"
+        return (_input_fail(reason, fix=CLAIM_NO_CLAIMS_FIX) if required
+                else _skip(reason))
     if report["contradicted_ids"]:
         return _fail(report)
     if report["counts"]["match"] == 0:
@@ -887,12 +902,36 @@ class StepResult:
     log_path: Path | None = None
 
 
+def git_head(root: Path) -> str:
+    """The commit this tree is, or ``unavailable`` (the step then fails closed).
+
+    ``tools/check_foss_evidence.py`` is dependency-free and may not shell out
+    (its test forbids ``subprocess``), so the foundation step resolves HEAD
+    here and hands it to the checker.  A tree without a usable history cannot
+    prove what its SBOM describes, and says so instead of passing.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    text = completed.stdout.decode("ascii", "replace").strip()
+    return text if completed.returncode == 0 and SHA40.match(text) else "unavailable"
+
+
 def foundation_steps(root: Path, python: str | None = None, timings: Path | None = None) -> tuple[Step, ...]:
     """The foundation job after the shape step, in the order the workflow runs them."""
     py = python or sys.executable
     tools = root / "tools"
     return (
-        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".")),
+        # The SBOM must describe *this* tree, not a constant in another file:
+        # the checker compares generated_for.base_commit with the commit the
+        # step is running on (or with a dated, reasoned accepted base).
+        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".",
+                                "--head-commit", git_head(root))),
         Step(
             "foss-evidence-tests",
             (py, "-m", "unittest", "discover", "-s", SUITE_DIR, "-p", "test_foss_evidence.py", "-v"),
@@ -1334,14 +1373,18 @@ def _shard_summary(verdict: ShardVerdict) -> str:
 
 def load_sensitive_lines() -> list[str]:
     """The load-sensitive units, named with the reason each one is listed."""
+    units = list(LOAD_SENSITIVE_MODULES.items()) + list(LOAD_SENSITIVE_CLASSES.items())
+    if not units:
+        return [
+            "LOAD_SENSITIVE units: none — every suite unit waits for a child "
+            "signal under a stated deadline, so host load cannot flip a verdict"
+        ]
     lines = [
         "LOAD_SENSITIVE units (measured to change outcome between an idle and a busy "
         "host; never a product verdict):"
     ]
-    for module, reason in LOAD_SENSITIVE_MODULES.items():
-        lines.append(f"  {module} — {reason}")
-    for cls, reason in LOAD_SENSITIVE_CLASSES.items():
-        lines.append(f"  {cls} — {reason}")
+    for unit, reason in units:
+        lines.append(f"  {unit} — {reason}")
     return lines
 
 

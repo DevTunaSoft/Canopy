@@ -33,9 +33,13 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
-from tests.qml_source_support import function_block
+from tests.qml_source_support import (
+    ROOT,
+    code_only,
+    element_block,
+    function_block,
+    normalized)
 
-ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 
 ROW = "canopyNotificationRow"
@@ -45,41 +49,18 @@ DISMISS_RING = "canopyNotificationDismissFocusRing"
 CLOSE = "canopyNotificationCloseButton"
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
 
 
-def code_only(source: str) -> str:
-    """Drop // comments so a comment cannot satisfy a code assertion."""
-    return "\n".join(re.sub(r"//.*$", "", line) for line in source.split("\n"))
-
-
-
-def element_block(source: str, object_name: str) -> str:
-    """The balanced QML element that declares ``objectName`` once, or \"\"."""
-    lines = normalized(source).split("\n")
-    hits = [i for i, line in enumerate(lines)
-            if 'objectName: "%s"' % object_name in line]
-    if not hits:
-        # Absent is reported by each test's assertion, not by setUpClass, so a
-        # regression names the behaviour it broke.
-        return ""
-    if len(hits) > 1:
-        raise AssertionError("%s found %d times" % (object_name, len(hits)))
-    start = None
-    for i in range(hits[0], -1, -1):
-        if re.search(r"^\s*(?:delegate:\s*)?"
-                     r"(Rectangle|Label|Item|Button|FocusScope)\s*\{", lines[i]):
-            start = i
-            break
-    if start is None:
-        raise AssertionError("no element start for " + object_name)
-    depth = 0
-    for index in range(start, len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > start:
-            return "\n".join(lines[start:index + 1])
-    raise AssertionError("unbalanced element " + object_name)
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
 
 
 class NotificationKeyboardSources(unittest.TestCase):
@@ -113,9 +94,10 @@ class TabOrderTests(NotificationKeyboardSources):
 
     def test_focus_collection_keeps_the_same_order_and_filters(self):
         collect = self.body("collectFocusTargets")
-        self.assertIn("item.activeFocusOnTab === true", collect)
-        self.assertIn("item.visible === true", collect)
-        self.assertIn("item.enabled === true", collect)
+        require_each(self, collect, (
+            "item.activeFocusOnTab === true", "item.visible === true",
+            "item.enabled === true",
+        ))
         # A container is pushed before its children are visited, so reading
         # order is source order: row, then its dismiss action, then the next
         # row.
@@ -147,8 +129,7 @@ class TabOrderTests(NotificationKeyboardSources):
 
     def test_the_cycle_wraps_in_both_directions(self):
         cycle = self.body("focusCycle")
-        self.assertIn("% targets.length", cycle)
-        self.assertIn("step > 0 ? -1 : 0", cycle)
+        require_each(self, cycle, ("% targets.length", "step > 0 ? -1 : 0"))
         self.assertIn("return focusCycle(1)", self.body("focusCycleNext"))
         self.assertIn("return focusCycle(-1)", self.body("focusCyclePrevious"))
 
@@ -156,15 +137,17 @@ class TabOrderTests(NotificationKeyboardSources):
 class FocusRingTests(NotificationKeyboardSources):
     def test_the_row_ring_is_bound_to_active_focus(self):
         self.assertTrue(self.row_ring, "no element declares " + ROW_RING)
-        self.assertIn("visible: notificationRow.activeFocus", self.row_ring)
-        self.assertIn("border.width: 2", self.row_ring)
-        self.assertIn('color: "transparent"', self.row_ring)
+        require_each(self, self.row_ring, (
+            "visible: notificationRow.activeFocus", "border.width: 2",
+            'color: "transparent"',
+        ))
 
     def test_the_dismiss_ring_is_bound_to_active_focus(self):
         self.assertTrue(self.dismiss_ring, "no element declares " + DISMISS_RING)
-        self.assertIn("visible: dismissButton.activeFocus", self.dismiss_ring)
-        self.assertIn("border.width: 2", self.dismiss_ring)
-        self.assertIn('color: "transparent"', self.dismiss_ring)
+        require_each(self, self.dismiss_ring, (
+            "visible: dismissButton.activeFocus", "border.width: 2",
+            'color: "transparent"',
+        ))
 
     def test_rings_reuse_the_shared_theme_token(self):
         self.assertIn("Theme { id: focusTheme }", self.code)
@@ -195,8 +178,7 @@ class EscapeTests(NotificationKeyboardSources):
     def test_escape_closes_through_the_topmost_overlay(self):
         self.assertIn("closeTopmostOverlay()", self.body("closeCenter"))
         dismiss = self.body("dismissCenter")
-        self.assertIn("opened = false", dismiss)
-        self.assertIn('overlayStackEvent("close", overlayId, reason)', dismiss)
+        require_each(self, dismiss, ("opened = false", 'overlayStackEvent("close", overlayId, reason)'))
         close = self.body("closeTopmostOverlay")
         self.assertIn('notificationCenter.dismissCenter("topmost")', close)
 
@@ -204,8 +186,10 @@ class EscapeTests(NotificationKeyboardSources):
 class HandbackTests(NotificationKeyboardSources):
     def test_close_hands_focus_to_the_opener_first(self):
         release = self.body("releaseOverlayFocus")
-        self.assertIn("validHandbackTarget(previousFocusItem)", release)
-        self.assertIn("previousFocusItem.forceActiveFocus()", release)
+        require_each(self, release, (
+            "validHandbackTarget(previousFocusItem)",
+            "previousFocusItem.forceActiveFocus()",
+        ))
         self.assertLess(release.index("validHandbackTarget(previousFocusItem)"),
                         release.index("dockTile()"))
 
@@ -213,9 +197,10 @@ class HandbackTests(NotificationKeyboardSources):
         release = self.body("releaseOverlayFocus")
         # "dock" is the dock tile the user came from, "opener" is any other
         # affordance; both are real visible elements, not the window root.
-        self.assertIn('dockContains(previousFocusItem) ? "dock"', release)
-        self.assertIn(': "opener"', release)
-        self.assertIn('overlayStackEvent("focus", overlayId, "dock")', release)
+        require_each(self, release, (
+            'dockContains(previousFocusItem) ? "dock"', ': "opener"',
+            'overlayStackEvent("focus", overlayId, "dock")',
+        ))
 
     def test_handback_rejects_the_window_root(self):
         self.assertNotIn("contentItem.forceActiveFocus", self.code)
@@ -224,18 +209,16 @@ class HandbackTests(NotificationKeyboardSources):
 
     def test_handback_rejects_the_panel_that_is_closing(self):
         valid = self.body("validHandbackTarget")
-        self.assertIn("item === notificationCenter", valid)
-        self.assertIn("node === notificationCenter", valid)
-        self.assertIn("item.enabled !== true", valid)
-        self.assertIn("item.visible !== true", valid)
+        require_each(self, valid, (
+            "item === notificationCenter", "node === notificationCenter",
+            "item.enabled !== true", "item.visible !== true",
+        ))
 
     def test_handback_has_a_dock_tile_and_shell_last_resort(self):
         release = self.body("releaseOverlayFocus")
-        self.assertIn("dockTile()", release)
-        self.assertIn("shellFocusFallback()", release)
+        require_each(self, release, ("dockTile()", "shellFocusFallback()"))
         fallback = self.body("shellFocusFallback")
-        self.assertIn("collectFocusTargets(host, [])", fallback)
-        self.assertIn("validHandbackTarget(targets[i])", fallback)
+        require_each(self, fallback, ("collectFocusTargets(host, [])", "validHandbackTarget(targets[i])"))
 
     def test_handback_reports_none_without_moving_focus(self):
         release = self.body("releaseOverlayFocus")
@@ -248,17 +231,14 @@ class NoFocusGrabTests(NotificationKeyboardSources):
         claim = self.body("claimOverlayFocus")
         self.assertLess(claim.index("opened = true"), claim.index("focusFirst()"))
         first = self.body("focusFirst")
-        self.assertIn("if (!notificationCenter.opened)", first)
-        self.assertIn("targets[0].forceActiveFocus()", first)
+        require_each(self, first, ("if (!notificationCenter.opened)", "targets[0].forceActiveFocus()"))
 
     def test_the_cycle_is_guarded_by_the_open_state(self):
         self.assertIn("if (!notificationCenter.opened)",
                       self.body("focusCycle"))
 
     def test_a_hidden_panel_cannot_hold_focus(self):
-        self.assertIn("property bool opened: false", self.code)
-        self.assertIn("visible: opened", self.code)
-        self.assertIn("focus: opened", self.code)
+        require_each(self, self.code, ("property bool opened: false", "visible: opened", "focus: opened"))
         self.assertNotRegex(self.code,
                             r"Component\.onCompleted[^\n]*forceActiveFocus")
 
@@ -271,13 +251,14 @@ class NoFocusGrabTests(NotificationKeyboardSources):
 
 class DismissalFocusTests(NotificationKeyboardSources):
     def test_the_dismiss_action_names_the_row_that_had_focus(self):
-        self.assertIn("notificationCenter.dismissRow(", self.dismiss)
-        self.assertIn("notificationRow.modelData.identity, index", self.dismiss)
+        require_each(self, self.dismiss, (
+            "notificationCenter.dismissRow(",
+            "notificationRow.modelData.identity, index",
+        ))
 
     def test_dismiss_row_records_the_index_before_the_model_decision(self):
         dismiss = self.body("dismissRow")
-        self.assertIn("dismissFocusIndex =", dismiss)
-        self.assertIn("Math.floor(rowIndex)", dismiss)
+        require_each(self, dismiss, ("dismissFocusIndex =", "Math.floor(rowIndex)"))
         self.assertIn("notificationCenter.dismissNotification(identity)",
                       dismiss)
 
@@ -293,11 +274,12 @@ class DismissalFocusTests(NotificationKeyboardSources):
 
     def test_focus_goes_to_the_next_row_or_the_new_last_row(self):
         focus = self.body("focusAfterDismiss")
-        self.assertIn("Math.min(rowIndex, panelRows.length - 1)", focus)
-        self.assertIn("rows.forceLayout()", focus)
+        require_each(self, focus, (
+            "Math.min(rowIndex, panelRows.length - 1)", "rows.forceLayout()",
+            "item.forceActiveFocus()",
+        ))
         self.assertLess(focus.index("rows.forceLayout()"),
                         focus.index("rows.itemAtIndex(target)"))
-        self.assertIn("item.forceActiveFocus()", focus)
 
     def test_the_last_row_falls_back_to_the_close_control(self):
         focus = self.body("focusAfterDismiss")
@@ -312,10 +294,10 @@ class DismissalFocusTests(NotificationKeyboardSources):
 
     def test_dismissal_never_closes_the_panel(self):
         dismiss = self.body("dismissNotification")
-        self.assertNotIn("opened = false", dismiss)
-        self.assertNotIn("dismissCenter", dismiss)
-        self.assertNotIn("closeCenter", dismiss)
-        self.assertNotIn("overlayStackEvent(\"close\"", dismiss)
+        forbid_each(self, dismiss, (
+            "opened = false", "dismissCenter", "closeCenter",
+            "overlayStackEvent(\"close\"",
+        ))
 
     def test_dismissal_focus_is_guarded_by_the_open_state(self):
         self.assertIn("if (!notificationCenter.opened)",
@@ -354,8 +336,7 @@ class AnnouncementTests(NotificationKeyboardSources):
         self.assertIn("return row.summary", name[empty_at:])
 
     def test_the_dismiss_action_announces_what_it_dismisses(self):
-        self.assertIn('Accessible.name: "Dismiss "', self.dismiss)
-        self.assertIn("notificationRow.modelData.summary", self.dismiss)
+        require_each(self, self.dismiss, ('Accessible.name: "Dismiss "', "notificationRow.modelData.summary"))
 
 
 if __name__ == "__main__":

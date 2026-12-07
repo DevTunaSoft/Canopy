@@ -364,6 +364,92 @@ build. Aggregate of the eight modules this ledger's rows rest on, at
 check` exits 0 with `6 pin kind(s), 48 pin(s)` — 48/48, unchanged, as a
 doc-only change must leave them.
 
+## Landed 2026-12-07 — the merges after `05686fef`, and the entry that never arrived
+
+`git log --first-parent --oneline 05686fef..539711ea` prints **19** merges.
+This file records none of them. The entry that would have started the wave was
+written and pushed but **not merged**: #1189's merged head is
+`cc69f36ab39edf9fbd77ee86943b6430693337ce`, the branch
+`docs/merge-ledger-tip-20261206` is five commits further at
+`890c20e8` ("record #1191 as the sixteenth merge"), and `890c20e8` is not an
+ancestor of this trunk. The merged bytes are the 57,560-byte version ending at
+#1187; the 58,921-byte version with #1191 and the corrections beside it never
+reached the trunk.
+
+The nine rows below are the merges at and after `4778368f` plus #1193, decided
+against the merge commits by `docs/evidence/merges-verification-20261207.md`.
+Each "claim as written" is the PR body's sentence (or, for #1203, the sentence
+of the review it adds), not this file's summary. The nine rows are **5 VERIFIED
+and 4 CONTRADICTED**; the three **UNVERIFIABLE** entries follow the table. The
+other ten merges of the nineteen
+(`#1185`, `#1188`, `#1189`, `#1190`, `#1194`, `#1196`, `#1199`–`#1202`) remain
+unrecorded here.
+
+| PR | Landed as | Claim as written | Measured at the merge | Verdict |
+|---|---|---|---|---|
+| #1203 | `4778368f` | One document, "no product code, no workflow, no pin, no gate touched"; reviews eight open PRs and prints #1193 at 95,706 / 178 slack, #1192 at 95,730 / 10,527, #1198 at 95,993 (over by 109) | 1 file, +447/−0; every quoted number reproduces at the sha it names (`45f17c87`, `db9c9c98`, `c5c8e469`) | VERIFIED |
+| #1206 | `8d44a973` | 58 claims over 30 PRs: 21 MATCH / 12 CONTRADICTED / 25 UNVERIFIABLE; 9 fabricated in 6 PRs; 6 true claims refuted; 10 missed; gate mode 16 PASS / 14 SKIP / 0 FAIL | 1 file, +394/−0; the 30-row table sums to 21/12/25 = 58; fabricated rows = 6 PRs / 9 claims; refuted-true = 6; missed = 10 | VERIFIED |
+| #1195 | `06b0880a` | "3 registered / 2 executed / 1 orphan"; "5 compiled test binaries / 4 executed / 1 orphan"; `add_test` at `:67,75,95,96,115` | Five `add_test` calls (`81, 102, 121, 188, 204`); four configured by default; **4 registered / 3 executed / 1 orphan** before its wiring, 4/4/0 after — its own *Resolution* section says 4/3/1 | CONTRADICTED (3/2/1 vs 4/3/1) |
+| #1197 | `5d2ffeba` | `cargo test --locked` 5 passed; `tests.test_c100_rust_launch_optin` 3/3; five files | `cargo test --locked` → 5 passed, 0 failed; opt-in 3/3 OK; 5 files, +448/−26 | VERIFIED |
+| #1192 | `0b1b0fc5` | "Suite budget at this head … 95,730 / 95,884 code lines, 10,527 / 10,630 methods, 597 modules; 103 methods and 154 lines of slack"; no QML or `Main.qml` byte changed | 95,730 / 10,527 at head `db9c9c98`; **95,802 / 10,544 at the merge** — 82 lines / 86 methods of slack. `main.cpp` +238, no QML | CONTRADICTED (95,730 vs 95,802; 10,527 vs 10,544) |
+| #1216 | `a165fa83` | Trunk `5d2ffeba` 95,769 / 10,544 (115 room); head `7baf991b` 95,609 / 10,544 (−160, 275 room); methods unchanged; support modules +77/+38/+23 | 95,769 and 95,609 / 10,544 both exact; the merged tree is **95,642 / 10,544** (242 room) because #1192's +33 landed in between; support modules exact | VERIFIED |
+| #1211 | `12d7bfc9` | 62 modules attempted, 55 measured, 7 estimated; `module_timings.json` 537 → 592; gate total 2374 s → 3951 s | Entries 537 → 592; `estimated_timings` 62 → 7 unmeasured, **2373.7 s → 3950.9 s** | VERIFIED |
+| #1214 | `539711ea` | "54 step-level checks across the seven workflows" (10 + 44); pins 48/48; `.github/` read only | 10 foundation rows ✓; the seven workflow headings enumerate 3+7+25+2+4+2 = **43**, so **53** total; pins 48/48 ✓; 1 file, +323/−0, nothing under `.github/` | CONTRADICTED (54 vs 53) |
+| #1193 | `45f17c87` | "Suite cost: **95,873 / 95,884** code lines, **10,526 / 10,630** methods … Slack is 11 lines" | **95,706 / 10,529**, 597 modules, slack **178** | CONTRADICTED (95,873 vs 95,706; 10,526 vs 10,529; 11 vs 178) |
+
+Three entries cannot be decided as merges because **they are not merges**:
+#1198 (`1da491c7`), #1205 (`5f7f4f59`) and #1220 (`1149a564`) are OPEN at
+2026-12-07T04:18Z and none of their heads is an ancestor of `539711ea`. Their
+claims are true at the heads they name — #1198's 95,877 / 10,548 / 600 is the
+*fixed* number after the old head `c5c8e469` read 95,993 (over by 109); #1220's
+95,783 / 10,545 is exact at `7768f863` and 95,656 at its later head — and each
+is **UNVERIFIABLE** as a merge. A ledger that calls them merged would invent
+one.
+
+### The three `main.cpp` byte pins: no test failed because of a pin
+
+#1192, #1205 and #1220 each moved `MAIN_CPP_SHA256` (and, for #1192 and #1220,
+`MERGED_SHA256`). None of the three produced a failure for any reason other than
+the digest:
+
+* **#1192.** Nothing was refreshed in the merge — `git diff 0b1b0fc5^2
+  0b1b0fc5` is empty and the merge tree is the PR head `bcfd9051`. The refresh
+  is two branch commits, `9a79006e` and `a4b66250`. At `0f5b465d`, before the
+  second, `tests.test_c100_dock_intent_wiring` collects 36 and fails exactly
+  `test_main_cpp_bytes_are_the_base_bytes` (`c390ed87… != 33863ca3…`); after it,
+  36/36 OK.
+* **#1205.** `fb5997e6` is an integration merge *inside the branch*, not a merge
+  to the trunk. It leaves the pin at `33863ca3…` against `main.cpp`
+  `289f78c3…`; `5f7f4f59` rewrites the literal. The PR is open.
+* **#1220.** `1149a564` rewrites both digests to `d632cf77…` after `dda28a3a`'s
+  integration merge. The PR is open.
+
+The pin asserts `sha256(main.cpp) == <literal>`, and the literal is recomputed
+from the same bytes that failed the assertion, so the refresh proves the file
+changed, never that the change is right: **the pin merely needed a new value.**
+Worse, `tests/test_c100_pin_audit_live.py:132` rosters `MAIN_CPP_SHA256` as a
+`GAP` that `pin_audit.py` "does not recompute", so the 48/48 the ledger quotes
+elsewhere is a count of consistent literals, not an independent check of this
+pin.
+
+### The budget at `539711ea`
+
+`collect_suite_cost` reads **95,642 code lines / 10,544 test methods / 597
+modules** against 95,884 / 10,630 — **242 lines and 86 methods of slack**. The
+last recorded point, `05686fef`, reads 95,868 / 10,524 / 596, so the unrecorded
+merges moved the tree −226 lines and +20 methods net: #1216 took out 127 lines
+at its merge (160 at its head) and #1192 put 33 back; #1200's own effect was not
+measured here. The constants are still the
+`#1159` baseline; nothing in this wave raises the allowance.
+
+### What this wave could not measure
+
+No Qt 6 (`qmake6` absent), so #1192's 9/9 lazy-panel run, #1195's 10-case
+file-manager binary and every Qt smoke assertion are `NOT_RUN`, not passed. No
+guest and no VM, so every frame-time and guest number is the PR's own. Rust was
+runnable here (`cargo test --locked`, 5/5), which is why #1197 is verified
+rather than borrowed.
+
 ## Rules in force
 
 **One landing train per trunk.** `train_lock()`

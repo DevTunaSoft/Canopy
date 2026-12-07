@@ -115,6 +115,18 @@ cold in the very first run of this campaign), and the alternative after that -
 probing before the open - is a prefetch, which is PR #1192's mechanism applied
 to a second object.
 
+## When the helper is installed, the probe is not cheaper, it is a real start
+
+The 32 ms above is a start that fails. `raw/final-qc-200-probe-present.json`
+is the same phase with `CANOPY_STATUS_BIN` pointing at a locally built
+`canopy-status`: the probe becomes **282.5 ms median** (130-382, n=6, load
+100 %) and the open becomes 293 ms. That binary is a *debug* build of the
+helper, so the number is an upper bound and not the shipped cost - but its
+shape is the point: the row tracks process startup, not the document parse
+(rows stay at 11 ms either way, and the document's own content does not move
+the mean). The probe cannot be removed from the open; it can only be moved
+before it, which is a prefetch.
+
 ## What is deferrable, stated plainly
 
 | part | goes past first paint? | why |

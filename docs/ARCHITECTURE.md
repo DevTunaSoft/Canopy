@@ -95,7 +95,7 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve, then the rest of the `foundation` job: FOSS evidence, asset pins, fault-injection regressions and the full unittest suite, sharded through `tools/run_tests.py` under the merge-train lock | job: `foundation` |
 | `tools/check_icon_set.py` | Original Canopy Classic SVG icons and the color Tux launcher | test |
 | `tools/check_provenance_links.py` | Provenance links and hashes in the restored records | test |
-| `tools/check_screenshot.py` | A captured PNG exists at the expected pixel size | job: `classic-qt` |
+| `tools/check_screenshot.py` | A captured PNG is structurally valid at the expected pixel size *and shows something*: distinct tones, non-background coverage, and an optional dock band that must carry content | job: `classic-qt` |
 | `tools/check_shell_pack.py` | Shell Pack v1 manifest shape and safety, without executing pack code | test |
 | `tools/check_visual_lock.py` | Visual-lock state of the Classic composition | test |
 | `tools/check_visual_region_identity.py` | Two 8-bit PNG captures are byte-identical in a region | test |

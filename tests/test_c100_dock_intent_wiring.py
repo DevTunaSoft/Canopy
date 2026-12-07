@@ -209,11 +209,11 @@ UNGATED_BRIDGES = {
 # settings-target one-path input and the derived window token tables.
 # Old sha256: 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
 # Old git blob: 235421f3bb97aca179da23aaca978e6e5e9965a4
-# Re-pinned by hand for the launch-observation line: the launch detail reports
-# launch_window=pending (with its bound) or launch_window=unattributable
-# instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa"
-MAIN_CPP_GIT_BLOB = "48224cce63ce60a10aee326ad0d896e41f05e2e7"
+# Re-pinned by hand for the launch-observation line: the unreachable
+# launch_window=unattributable arm and canAttribute() are gone, so the detail
+# is always launch_window=pending with its bound; no other launch byte moved.
+MAIN_CPP_SHA256 = "8544643d5c4d0f8d22ca71a306aad113f8b04ae3080992b3b3ea95b3a968df17"
+MAIN_CPP_GIT_BLOB = "6eefc9d1565b9cc53c55ff243894b0c920fb02e7"
 
 
 @dataclass(frozen=True)

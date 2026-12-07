@@ -10,24 +10,13 @@ from types import MappingProxyType
 from canopy_features.windows import focus_intents as focus
 from canopy_features.windows import switcher_state as switcher
 from canopy_features.windows import workspace_inventory as inventory
+from tests.snapshot_support import encode as _encode, plain as _plain
+from tests.snapshot_support import switcher_snapshot
 
 
 def _m():
     from canopy_features.windows import focus_decision_snapshot as module
     return module
-
-
-def _plain(value):
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
-
-
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
 
 
 def _focus(grant=True, activate=True, decisions=1):
@@ -50,16 +39,10 @@ def _workspace():
         permitted_sources=frozenset({"test"}))
 
 
-def _switcher():
-    state = switcher.SwitcherState([10, 20, 30], current=10)
-    state.begin()
-    state.next()
-    return state.snapshot()
-
 
 def _compose_clean():
     broker, policy = _focus()
-    return _m().compose(broker, _workspace(), _switcher(), policy)
+    return _m().compose(broker, _workspace(), switcher_snapshot(), policy)
 
 
 class FocusDecisionSnapshotTests(unittest.TestCase):
@@ -121,7 +104,7 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
 
     def test_decision_history_is_bounded(self):
         broker, policy = _focus(decisions=22)
-        record = _m().compose(broker, _workspace(), _switcher(), policy)
+        record = _m().compose(broker, _workspace(), switcher_snapshot(), policy)
         self.assertEqual(record.focus.decision_count, 22)
         self.assertEqual(len(record.focus.statuses), _m().MAX_DECISIONS)
         self.assertEqual(len(record.focus.reasons), _m().MAX_DECISIONS)
@@ -132,7 +115,7 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
         problems = tuple(inventory.WorkspaceProblem("p%d" % i, "reason")
                          for i in range(40))
         inv = inventory.WorkspaceInventory(workspaces, problems)
-        record = _m().compose(_focus()[0], inv, _switcher())
+        record = _m().compose(_focus()[0], inv, switcher_snapshot())
         self.assertEqual(record.workspace.workspace_count, 70)
         self.assertEqual(record.workspace.problem_count, 40)
         self.assertEqual(len(record.workspace.identifiers), _m().MAX_WORKSPACES)
@@ -145,7 +128,7 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
         broker.request_focus(focus.FocusIntent("shell", ref))
         object.__setattr__(broker, "_history", (
             focus.FocusDecision(focus.GRANTED, None, "files", "x" * 500),))
-        record = _m().compose(broker, _workspace(), _switcher())
+        record = _m().compose(broker, _workspace(), switcher_snapshot())
         self.assertEqual(record.focus.reasons, ("x" * _m().MAX_CHARS,))
 
     def test_status_ok_for_quiet_state(self):
@@ -158,25 +141,25 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
 
     def test_status_blocked_for_failed_focus(self):
         broker, policy = _focus(grant=False)
-        record = _m().compose(broker, _workspace(), _switcher(), policy)
+        record = _m().compose(broker, _workspace(), switcher_snapshot(), policy)
         self.assertEqual(record.status, _m().STATUS_BLOCKED)
         self.assertTrue(record.is_blocked)
 
     def test_fixed_negative_claims_under_adversarial_input(self):
         broker, policy = _focus(grant=False)
-        record = _m().compose(broker, _workspace(), _switcher(), policy)
+        record = _m().compose(broker, _workspace(), switcher_snapshot(), policy)
         self.assertEqual(record.acceptance, _m().ACCEPTANCE_NOT_ESTABLISHED)
         self.assertEqual(record.observation, _m().OBSERVATION_NOT_PERFORMED)
 
     def test_optional_policy_records_none_grant_count(self):
-        record = _m().compose(_focus()[0], _workspace(), _switcher())
+        record = _m().compose(_focus()[0], _workspace(), switcher_snapshot())
         self.assertIsNone(record.focus.grant_count)
 
     def test_fail_closed_wrong_components(self):
-        for args in ((None, _workspace(), _switcher()),
-                     (_focus()[0], None, _switcher()),
+        for args in ((None, _workspace(), switcher_snapshot()),
+                     (_focus()[0], None, switcher_snapshot()),
                      (_focus()[0], _workspace(), None),
-                     (_focus()[0], _workspace(), _switcher(), object())):
+                     (_focus()[0], _workspace(), switcher_snapshot(), object())):
             with self.subTest(args=len(args)):
                 with self.assertRaises(_m().SnapshotError):
                     _m().compose(*args)
@@ -186,7 +169,7 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
         object.__setattr__(broker, "_history", (
             focus.FocusDecision("FORGED", None),))
         with self.assertRaises(_m().SnapshotError):
-            _m().compose(broker, _workspace(), _switcher())
+            _m().compose(broker, _workspace(), switcher_snapshot())
 
     def test_fail_closed_switcher_bool_id(self):
         state = switcher.SwitchState(False, 10, None, (10, 20))
@@ -197,11 +180,11 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
     def test_fail_closed_bad_workspace_record(self):
         inv = inventory.WorkspaceInventory((object(),), ())
         with self.assertRaises(_m().SnapshotError):
-            _m().compose(_focus()[0], inv, _switcher())
+            _m().compose(_focus()[0], inv, switcher_snapshot())
 
     def test_cross_call_independence_no_mutable_alias(self):
         broker, policy = _focus()
-        record = _m().compose(broker, _workspace(), _switcher(), policy)
+        record = _m().compose(broker, _workspace(), switcher_snapshot(), policy)
         before = _encode(record)
         object.__setattr__(policy, "_grants", set())
         broker.register_window("shell", 99)
@@ -215,7 +198,7 @@ class FocusDecisionSnapshotTests(unittest.TestCase):
     def test_no_partial_record_on_rejection(self):
         inv = inventory.WorkspaceInventory((object(),), ())
         with self.assertRaises(_m().SnapshotError):
-            _m().compose(_focus()[0], inv, _switcher())
+            _m().compose(_focus()[0], inv, switcher_snapshot())
 
     def test_purity_ast(self):
         source = Path(_m().__file__).read_text(encoding="utf-8")

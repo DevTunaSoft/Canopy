@@ -1,0 +1,24 @@
+[package]
+name = "canopy-launch-capi"
+description = "extern \"C\" staticlib face of canopy-launch; built only by CANOPY_RUST_LAUNCH"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Its own workspace root, exactly like rust/canopy-status and rust/canopy-launch:
+# the shared workspace runs `cargo test --all-targets`, and a staticlib crate has
+# no tests to run. Keeping it separate also leaves the CI dependency allowlist
+# untouched.
+[workspace]
+
+[lib]
+name = "canopy_launch_capi"
+path = "src/lib.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+
+# Match the shared workspace profile so the table's arithmetic is the same code
+# whether these modules are tested in canopy-launch or compiled into the archive.
+[profile.release]
+overflow-checks = true

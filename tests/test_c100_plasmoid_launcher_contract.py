@@ -77,6 +77,20 @@ def _unbalanced_quote_lines(text: str) -> list[int]:
     return offenders
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
 class AppletIdentityTests(unittest.TestCase):
     def test_root_item_is_plasmoiditem_not_containmentitem(self):
         text = _qml()
@@ -90,14 +104,13 @@ class AppletIdentityTests(unittest.TestCase):
 
     def test_docstring_cites_the_containmentitem_requirement(self):
         docstring = _docstring()
-        self.assertIn("must be of type ContainmentItem", docstring)
-        self.assertIn("contents/ui/main.qml", docstring)
+        require_each(self, docstring, ("must be of type ContainmentItem", "contents/ui/main.qml"))
 
     def test_docstring_states_what_the_applet_is_not(self):
         docstring = _docstring().lower()
-        self.assertIn("not a shell", docstring)
-        self.assertIn("not a desktop containment", docstring)
-        self.assertIn("does not replace plasmashell", docstring)
+        require_each(self, docstring, (
+            "not a shell", "not a desktop containment", "does not replace plasmashell",
+        ))
 
     def test_docstring_discloses_the_shell_limitation_instead_of_hiding_it(self):
         docstring = _docstring().lower()
@@ -112,40 +125,46 @@ class PanelItemTests(unittest.TestCase):
 
     def test_both_representations_are_the_visible_item(self):
         text = _qml()
-        self.assertIn("compactRepresentation: CanopyPanelItem {}", text)
-        self.assertIn("fullRepresentation: CanopyPanelItem {}", text)
-        self.assertNotIn("implicitWidth: 16", text)
-        self.assertNotIn("implicitHeight: 1", text)
+        require_each(self, text, (
+            "compactRepresentation: CanopyPanelItem {}",
+            "fullRepresentation: CanopyPanelItem {}",
+        ))
+        forbid_each(self, text, ("implicitWidth: 16", "implicitHeight: 1"))
 
     def test_item_is_at_least_24px_tall_and_fits_the_label(self):
         text = _qml()
-        self.assertIn("implicitHeight: Math.max(24, faceRow.implicitHeight + 6)", text)
+        require_each(self, text, (
+            "implicitHeight: Math.max(24, faceRow.implicitHeight + 6)",
+            "implicitWidth: Math.max(80, faceRow.implicitWidth + 10)",
+        ))
         # Width floor = 18px mark + 5px spacing + 47px label + 10px padding.
-        self.assertIn("implicitWidth: Math.max(80, faceRow.implicitWidth + 10)", text)
 
     def test_panel_sizing_uses_the_layout_contract(self):
         # Without Layout.minimumWidth/preferredWidth plasmashell gives the
         # applet a square slot of the panel's inner height and the label is
         # clipped at the right screen edge (measured in the guest).
         text = _qml()
-        self.assertIn("import QtQuick.Layouts", text)
-        self.assertIn("Layout.minimumWidth: 80", text)
-        self.assertIn("Layout.preferredWidth: Math.max(80, faceRow.implicitWidth + 10)", text)
-        self.assertIn("Layout.minimumHeight: 24", text)
-        self.assertIn("Layout.fillHeight: true", text)
+        require_each(self, text, (
+            "import QtQuick.Layouts", "Layout.minimumWidth: 80",
+            "Layout.preferredWidth: Math.max(80, faceRow.implicitWidth + 10)",
+            "Layout.minimumHeight: 24", "Layout.fillHeight: true",
+        ))
 
     def test_item_paints_the_packaged_canopy_mark_and_a_short_label(self):
         text = _qml()
-        self.assertIn('Qt.resolvedUrl("../approved/brand/penguin-launcher.svg")', text)
-        self.assertIn('readonly property string labelText: "Canopy"', text)
-        self.assertIn("text: canopyLauncher.labelText", text)
+        require_each(self, text, (
+            'Qt.resolvedUrl("../approved/brand/penguin-launcher.svg")',
+            'readonly property string labelText: "Canopy"',
+            "text: canopyLauncher.labelText",
+        ))
 
     def test_panel_item_is_clickable_and_accessible(self):
         text = _qml()
-        self.assertIn("MouseArea {", text)
-        self.assertIn("onClicked: canopyLauncher.launchOnce()", text)
-        self.assertIn("Accessible.role: Accessible.Button", text)
-        self.assertIn("Accessible.onPressAction: canopyLauncher.launchOnce()", text)
+        require_each(self, text, (
+            "MouseArea {", "onClicked: canopyLauncher.launchOnce()",
+            "Accessible.role: Accessible.Button",
+            "Accessible.onPressAction: canopyLauncher.launchOnce()",
+        ))
 
 
 class LaunchContractTests(unittest.TestCase):
@@ -161,31 +180,32 @@ class LaunchContractTests(unittest.TestCase):
         text = _qml()
         self.assertIn("launcher.connectSource(programPath)", text)
         # No argument list and no command string is ever assembled.
-        self.assertNotIn("args.join", text)
-        self.assertNotIn("launchArgv", text)
-        self.assertNotIn("command.split", text)
+        forbid_each(self, text, ("args.join", "launchArgv", "command.split"))
 
     def test_resolved_path_is_validated_against_a_metacharacter_allowlist(self):
         text = _qml()
-        self.assertIn(r"readonly property var safeProgram: /^\/[A-Za-z0-9._\/-]+$/", text)
-        self.assertIn("if (!safeProgram.test(programPath))", text)
+        require_each(self, text, (
+            r"readonly property var safeProgram: /^\/[A-Za-z0-9._\/-]+$/",
+            "if (!safeProgram.test(programPath))",
+        ))
 
     def test_only_one_launch_while_one_is_in_flight(self):
         text = _qml()
-        self.assertIn("property bool launchInFlight: false", text)
-        self.assertIn("if (launchInFlight)\n            return", text)
-        self.assertIn("launchInFlight = true", text)
+        require_each(self, text, (
+            "property bool launchInFlight: false",
+            "if (launchInFlight)\n            return", "launchInFlight = true",
+        ))
 
     def test_failure_is_reported_in_the_tooltip_not_swallowed(self):
         text = _qml()
-        self.assertIn('data["exit code"]', text)
-        self.assertIn('data["stderr"]', text)
-        self.assertIn('return "Launch failed: " + launchFailure', text)
-        self.assertIn("toolTipSubText", text)
+        require_each(self, text, (
+            'data["exit code"]', 'data["stderr"]',
+            'return "Launch failed: " + launchFailure', "toolTipSubText",
+            'console.log("canopy-launcher: start " + programPath)',
+            'console.log("canopy-launcher: exit " + code',
+        ))
         # The exit status is also written to plasmashell's journal, so a launch
         # failure leaves a trace outside a tooltip that needs a hover.
-        self.assertIn('console.log("canopy-launcher: start " + programPath)', text)
-        self.assertIn('console.log("canopy-launcher: exit " + code', text)
 
     def test_tooltip_states_launcher_only_not_a_containment(self):
         text = _qml()

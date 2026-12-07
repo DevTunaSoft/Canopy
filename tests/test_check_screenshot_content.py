@@ -42,10 +42,6 @@ def write_png(path, width, height, pixel, channels=4, interlace=0):
     )
 
 
-def flat(color):
-    return lambda x, y: color
-
-
 def dark_desktop(width, height, dock=True):
     """A flat-shaded dark Classic desktop: background, bar, surface, ink."""
     background = (18, 20, 24, 255)
@@ -71,7 +67,16 @@ def dark_desktop(width, height, dock=True):
     return pixel
 
 
-class BlankFrameTests(unittest.TestCase):
+class FrameCase(unittest.TestCase):
+    """Each test gets a temporary directory and one frame path inside it."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "frame.png"
+
+
+class BlankFrameTests(FrameCase):
     """Every palette of "nothing" must fail, not just black."""
 
     def test_uniform_frames_fail_at_every_ci_size(self):
@@ -81,35 +86,29 @@ class BlankFrameTests(unittest.TestCase):
             (760, 500): (22, 24, 30, 255),
             (320, 200): (0, 0, 0, 255),
         }
-        with tempfile.TemporaryDirectory() as directory:
-            for (width, height), color in cases.items():
-                with self.subTest(size=f"{width}x{height}", color=color):
-                    path = Path(directory) / f"blank-{width}x{height}.png"
-                    write_png(path, width, height, flat(color))
-                    with self.assertRaisesRegex(ValueError, "1 distinct colours"):
-                        check_screenshot.verify_png(path, width, height)
+        for (width, height), color in cases.items():
+            with self.subTest(size=f"{width}x{height}", color=color):
+                write_png(self.path, width, height, lambda x, y: color)
+                with self.assertRaisesRegex(ValueError, "1 distinct colours"):
+                    check_screenshot.verify_png(self.path, width, height)
 
     def test_two_tone_frame_with_a_sliver_of_ink_fails(self):
         """A blank slide with one text line is still a blank slide."""
         def pixel(x, y):
             return (250, 250, 250, 255) if y < 2 else (0, 0, 0, 255)
 
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "sliver.png"
-            write_png(path, 400, 300, pixel)
-            with self.assertRaisesRegex(ValueError, "shows nothing"):
-                check_screenshot.verify_png(path, 400, 300)
+        write_png(self.path, 400, 300, pixel)
+        with self.assertRaisesRegex(ValueError, "shows nothing"):
+            check_screenshot.verify_png(self.path, 400, 300)
 
     def test_a_dimension_correct_blank_frame_is_not_accepted(self):
         """The exact 20261206 probe: correct size and structure, no content."""
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "probe-1920x1080.png"
-            write_png(path, 1920, 1080, flat((0, 0, 0, 255)))
-            with self.assertRaises(check_screenshot.ScreenshotError):
-                check_screenshot.verify_png(path, 1920, 1080)
+        write_png(self.path, 1920, 1080, lambda x, y: (0, 0, 0, 255))
+        with self.assertRaises(check_screenshot.ScreenshotError):
+            check_screenshot.verify_png(self.path, 1920, 1080)
 
 
-class RealFrameTests(unittest.TestCase):
+class RealFrameTests(FrameCase):
     def test_a_real_capture_still_passes(self):
         self.assertTrue(REAL_760.is_file(), REAL_760)
         report = check_screenshot.verify_png(REAL_760, 760, 500)
@@ -131,55 +130,42 @@ class RealFrameTests(unittest.TestCase):
                     check_screenshot.scanlines(raw, width, height, channels))]
         mode = 6 if channels == 4 else 2
         header = struct.pack(">IIBBBBB", width, height, 8, mode, 0, 0, 0)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "band-blanked.png"
-            path.write_bytes(
-                b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header)
-                + png_chunk(b"IDAT", zlib.compress(
-                    b"".join(b"\x00" + row for row in rows), 6))
-                + png_chunk(b"IEND", b""))
-            check_screenshot.verify_png(path, width, height)
-            with self.assertRaisesRegex(ValueError, "Region 0,370-760,500"):
-                check_screenshot.verify_png(
-                    path, width, height, region=(0, 370, 760, 500))
+        self.path.write_bytes(
+            b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header)
+            + png_chunk(b"IDAT", zlib.compress(
+                b"".join(b"\x00" + row for row in rows), 6))
+            + png_chunk(b"IEND", b""))
+        check_screenshot.verify_png(self.path, width, height)
+        with self.assertRaisesRegex(ValueError, "Region 0,370-760,500"):
+            check_screenshot.verify_png(
+                self.path, width, height, region=(0, 370, 760, 500))
 
 
-class DarkThemeTests(unittest.TestCase):
+class DarkThemeTests(FrameCase):
     def test_a_flat_dark_palette_passes(self):
         """Dark is a palette, not an absence of content."""
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "dark.png"
-            write_png(path, 300, 200, dark_desktop(300, 200))
-            report = check_screenshot.verify_png(path, 300, 200)
-            self.assertGreater(report["non_background_percent"],
-                               check_screenshot.MIN_NON_BACKGROUND_PERCENT)
-            self.assertLess(report["background_rgb"][0], 40,
-                            "fixture must actually be dark")
+        write_png(self.path, 300, 200, dark_desktop(300, 200))
+        report = check_screenshot.verify_png(self.path, 300, 200)
+        self.assertGreater(report["non_background_percent"],
+                           check_screenshot.MIN_NON_BACKGROUND_PERCENT)
+        self.assertLess(report["background_rgb"][0], 40,
+                        "fixture must actually be dark")
 
     def test_a_dark_frame_with_its_dock_visible_passes_its_band(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "dark-dock.png"
-            write_png(path, 300, 200, dark_desktop(300, 200))
-            report = check_screenshot.verify_png(
-                path, 300, 200, region=(0, 150, 300, 200))
-            self.assertGreater(report["region"]["non_background_percent"], 10)
+        write_png(self.path, 300, 200, dark_desktop(300, 200))
+        report = check_screenshot.verify_png(
+            self.path, 300, 200, region=(0, 150, 300, 200))
+        self.assertGreater(report["region"]["non_background_percent"], 10)
 
     def test_a_dark_frame_whose_dock_is_missing_fails_the_band(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "dark-nodock.png"
-            write_png(path, 300, 200, dark_desktop(300, 200, dock=False))
-            check_screenshot.verify_png(path, 300, 200)
-            with self.assertRaisesRegex(ValueError, "Region 0,150-300,200"):
-                check_screenshot.verify_png(
-                    path, 300, 200, region=(0, 150, 300, 200))
+        write_png(self.path, 300, 200, dark_desktop(300, 200, dock=False))
+        check_screenshot.verify_png(self.path, 300, 200)
+        with self.assertRaisesRegex(ValueError, "Region 0,150-300,200"):
+            check_screenshot.verify_png(
+                self.path, 300, 200, region=(0, 150, 300, 200))
 
 
-class StructureTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.path = Path(self.temp.name) / "frame.png"
-
+class StructureTests(FrameCase):
     def test_non_png_still_rejected(self):
         self.path.write_bytes(b"not a png")
         with self.assertRaises(ValueError):

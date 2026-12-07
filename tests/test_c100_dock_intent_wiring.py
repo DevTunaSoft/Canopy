@@ -212,8 +212,11 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the launch-observation line: the launch detail reports
 # launch_window=pending (with its bound) or launch_window=unattributable
 # instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa"
-MAIN_CPP_GIT_BLOB = "48224cce63ce60a10aee326ad0d896e41f05e2e7"
+# Re-pinned again for Refusal::HiddenEntry: main.cpp's Browser and Mail bridges
+# answer a present-but-hidden entry with its own line instead of the absence
+# one, and nothing else in the launch path moved.
+MAIN_CPP_SHA256 = "00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269"
+MAIN_CPP_GIT_BLOB = "aa25a733f8762e0342efb6c2724e2abed318b9cc"
 
 
 @dataclass(frozen=True)

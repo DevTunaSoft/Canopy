@@ -13,9 +13,20 @@ screenshots and the pixel diff are separate evidence and are not claimed here.
 from __future__ import annotations
 
 import hashlib
-import subprocess
 import unittest
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.41 s, the median child
+# 0.34 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -25,8 +36,12 @@ HEADER = CLASSIC / "RoundedDockIconProvider.h"
 
 # Byte identity of the already-merged PR #580 renderer at integration tip
 # a3714ef; this change activates it from main.cpp and must not edit it.
+# Re-pinned (test-only sync) when #1037 added per-file production-pack
+# containment to the same file: renderFiveAtDensity(), the 192px canvas and
+# the rounding constants are unchanged and are pinned separately in
+# tests/test_c100_dock_icon_size_gate.py.
 PROVIDER_SHA256_AT_A3714EF = (
-    "cd23bd9ce75766c3288f63f5424ed90e0d85e8c8ccc6331a01e6e94ff145e25a"
+    "861007aa764bafd2c247dc138fd88afb02cd297ccd87ce57f59d836cdf84e7c3"
 )
 BASE_TIP = "da74616f09d943ccb3c4fb5a5d624e0e6b25bc93"  # integration tip this branch was rebased onto (PR #590 merged)
 TARGET_FIVE = ("browser", "mail", "files", "terminal", "settings")
@@ -45,8 +60,10 @@ FLAG_MARKERS = (
 
 
 def committed_bytes(path: Path) -> bytes:
-    return subprocess.check_output(
-        ["git", "-C", str(ROOT), "show", "HEAD:" + path.relative_to(ROOT).as_posix()])
+    relative = path.relative_to(ROOT).as_posix()
+    return run_required(
+        ["git", "-C", str(ROOT), "show", "HEAD:" + relative],
+        CHILD_TIMEOUT_SECONDS, label="git show " + relative, text=False).stdout
 
 
 def selected_modes(approved_mode: bool, flags: set[str]) -> tuple[bool, bool]:
@@ -221,9 +238,16 @@ class ClassicFiveIconRuntimeModeTests(unittest.TestCase):
             # 4 from PR #590's quick-controls shortcut, plus the one reviewed
             # window-scoped Ctrl+Alt+S dispatcher (its declaration and its
             # construction): a Qt Quick window has no addAction, so a QAction
-            # alone can never be dispatched (measured defect D3). No other
-            # count above changed.
-            "QShortcut": 6,
+            # alone can never be dispatched (measured defect D3).
+            # 8 since the host-panel warmer: its prewarm closure grabs the two
+            # existing shortcut pointers by name (``QShortcut *entry = …``) so
+            # it can reuse them; no shortcut is registered. The registration
+            # count below is the one that must not grow.
+            "QShortcut": 8,
+            # The count that matters: square brackets make this
+            # ``new QShortcut(``, so a declaration or a reuse cannot satisfy
+            # it. One per shortcut actually constructed on the window.
+            "new QShortcut(": 2,
         }
         for marker, count in expected.items():
             with self.subTest(marker=marker):

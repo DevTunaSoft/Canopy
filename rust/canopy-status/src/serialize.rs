@@ -3,7 +3,12 @@
 
 use crate::model::{HostStatus, Reason, State};
 
-fn escape(text: &str) -> String {
+/// Escape one string as JSON with `ensure_ascii` semantics.
+///
+/// Every byte above `0x7e` becomes a `\uXXXX` escape (surrogate pairs above
+/// the BMP), so the document is ASCII-only and byte-identical to Python's
+/// `json.dumps(..., ensure_ascii=True)`.
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     for ch in text.chars() {
         match ch {
@@ -13,6 +18,12 @@ fn escape(text: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) > 0x7e => {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04x}"));
+                }
+            }
             c => out.push(c),
         }
     }

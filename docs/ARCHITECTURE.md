@@ -92,10 +92,10 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/check_classic_icon_frame_diff.py` | Frozen dock is pixel-identical; only launcher icons change | test |
 | `tools/check_five_dock_centering.py` | Real-Qt five-dock gate: bounded frozen jitter, verified v3 pack activation | job: `classic-qt` |
 | `tools/check_foss_evidence.py` | FOSS license, NOTICE and SBOM evidence present and consistent | job: `foundation` |
-| `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve | job: `foundation` |
+| `tools/check_foundation.py` | Required files, tagline and local Markdown links resolve, then the rest of the `foundation` job: FOSS evidence, asset pins, fault-injection regressions and the full unittest suite, sharded through `tools/run_tests.py` under the merge-train lock | job: `foundation` |
 | `tools/check_icon_set.py` | Original Canopy Classic SVG icons and the color Tux launcher | test |
 | `tools/check_provenance_links.py` | Provenance links and hashes in the restored records | test |
-| `tools/check_screenshot.py` | A captured PNG exists at the expected pixel size | job: `classic-qt` |
+| `tools/check_screenshot.py` | A captured PNG is structurally valid at the expected pixel size *and shows something*: distinct tones, non-background coverage, and an optional dock band that must carry content | job: `classic-qt` |
 | `tools/check_shell_pack.py` | Shell Pack v1 manifest shape and safety, without executing pack code | test |
 | `tools/check_visual_lock.py` | Visual-lock state of the Classic composition | test |
 | `tools/check_visual_region_identity.py` | Two 8-bit PNG captures are byte-identical in a region | test |
@@ -117,7 +117,7 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test |
 | `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | **none** |
 | `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** |
-| `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample | job: `classic-qt` |
+| `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample compared with a recorded CI baseline (gross-regression verdict, else `NO_BASELINE`) | job: `classic-qt` |
 | `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | test |
 | `tools/mint_classic_qt_smoke.py` | Non-destructive Classic Qt screenshots in a real Mint guest | test |
 | `tools/mint_guest_preflight.py` | Mint guest readiness, read-only; explicitly not acceptance | test |

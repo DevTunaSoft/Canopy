@@ -9,7 +9,6 @@ declared path; these tests fail closed on both public boundaries.
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +16,18 @@ import unittest
 from canopy_core.registry import scan_shell_packs
 from tools.check_shell_pack import PackValidationError, validate_pack
 
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 2.20 s, the median child
+# 0.76 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKER = ROOT / "tools" / "check_shell_pack.py"
@@ -82,17 +93,19 @@ class SymlinkedAncestorTests(unittest.TestCase):
             scan_shell_packs(outer / "catalog")
 
     def test_scan_cli_via_aliased_ancestor_fails_closed(self):
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, "-m", "canopy_core", str(self.declared_catalog), "--json"],
-            capture_output=True, text=True, check=False, cwd=str(ROOT),
+            CHILD_TIMEOUT_SECONDS, label="canopy_core scan via aliased ancestor",
+            cwd=str(ROOT),
         )
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("CANOPY_PACK_SCAN_FAIL", proc.stderr)
 
     def test_pack_checker_cli_via_aliased_ancestor_fails_closed(self):
-        proc = subprocess.run(
+        proc = run_required(
             [sys.executable, str(CHECKER), str(self.declared_catalog / "packA")],
-            capture_output=True, text=True, check=False, cwd=str(ROOT),
+            CHILD_TIMEOUT_SECONDS, label="check_shell_pack via aliased ancestor",
+            cwd=str(ROOT),
         )
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn("SHELL_PACK_FAIL", proc.stderr)

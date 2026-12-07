@@ -80,7 +80,7 @@ EXPECTED_MAPPING_CALLS["mapping:Browser-fallback-order"] = [
 EXPECTED_REFUSAL_DETAILS = {
     "refusal:opt-in-disabled": "gio_calls=0",
     "refusal:unknown-action": "gio_calls=0 message=1",
-    "refusal:unavailable": "can=0 launch=0 new_calls=12",
+    "refusal:unavailable": "can=0 launch=0 new_calls=18",
     "refusal:hidden-entry": "hidden=2 absent=1 can=0 launch=0 launch_calls=0",
     "refusal:launch-failure-no-fallback": "can=1 launch=0 launch_calls=1",
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",

@@ -183,7 +183,8 @@ bool unavailableRefusal(const QString &logPath) {
         && refusal == SystemAppLauncher::Refusal::NotInstalled
         && SystemAppLauncher::refusalToken(refusal)
             == QStringLiteral("not-installed")
-        && countPrefix(actual, QStringLiteral("new ")) == 12
+        // Three probes (refusalFor, canLaunch, launch) x six Terminal ids.
+        && countPrefix(actual, QStringLiteral("new ")) == 18
         && countPrefix(actual, QStringLiteral("should_show ")) == 0
         && countPrefix(actual, QStringLiteral("launch ")) == 0
         && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_UNAVAILABLE: \"Terminal\""));

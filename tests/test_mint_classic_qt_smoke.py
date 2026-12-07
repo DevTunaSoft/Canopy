@@ -104,6 +104,18 @@ class MintQtSmokeTests(unittest.TestCase):
         self.ready = {"status": "READY_FOR_TESTS", "mint_identified": True}
         self.source_sha = "a" * 40
         self.out = self.root / "qt-evidence"
+        self._outputs = 0
+
+    def fresh_output_dir(self):
+        """A never-before-used output path under the fixture root.
+
+        `unittest` gave each former sibling method its own `setUp` and so its
+        own `self.out`; `run_mint_smoke` refuses an output directory that
+        already exists, so a table row that reuses `self.out` fails on the
+        second row. Each row asks for a path nothing has written to yet.
+        """
+        self._outputs += 1
+        return self.root / "qt-evidence-{}".format(self._outputs)
 
     def run_smoke(self, **kwargs):
         if os.name == "nt" or not os.access(self.binary, os.X_OK):
@@ -180,7 +192,7 @@ class MintQtSmokeTests(unittest.TestCase):
         for label, v0, v1, expected, v3 in self.CORRUPTED_PNG_ROWS_CASES:
             with self.subTest(label):
                 with patch.dict(os.environ, {v0: v1}):
-                    report = self.run_smoke()
+                    report = self.run_smoke(out=self.fresh_output_dir())
                 self.assertEqual(report[v3], expected)
 
     # One row per former sibling method; the label is that method's name.
@@ -194,7 +206,7 @@ class MintQtSmokeTests(unittest.TestCase):
         for label, v0, v1, expected, v3, v4, v5, v6, v7 in self.REPEATED_SELF_TEST_MARKER_ROWS_CASES:
             with self.subTest(label):
                 with patch.dict(os.environ, {v0: v1}):
-                    report = self.run_smoke()
+                    report = self.run_smoke(out=self.fresh_output_dir())
                 self.assertEqual(report[v3], expected)
                 self.assertEqual([row[v5] for row in report[v7]], [v6] * v4)
 

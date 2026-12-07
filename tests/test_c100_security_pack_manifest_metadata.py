@@ -220,6 +220,10 @@ class SafeMetadataFromPackTests(unittest.TestCase):
     def test_pack_with_extra_field_rows(self):
         for label, v0, v1, value, v3 in self.PACK_WITH_EXTRA_FIELD_ROWS_CASES:
             with self.subTest(label):
+                # The fixture is per-row: setUp() re-copies the starter pack,
+                # and without it row n reads back row n-1's manifest field and
+                # refuses for the wrong subject.
+                self.setUp()
                 manifest = json.loads((self.pack / v1).read_text(encoding=v0))
                 manifest[v3] = value
                 self.write_manifest(manifest)

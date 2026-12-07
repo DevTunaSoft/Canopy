@@ -1,5 +1,7 @@
 # Canopy roadmap
 
+> **Authority notice:** [`../CANOPY_HERMES_AUTHORITY.md`](../CANOPY_HERMES_AUTHORITY.md) is the consolidated Canopy/LacOS product and execution directive proposed for owner acceptance. Once accepted, it controls priorities and operating policy where this roadmap conflicts. Preserve historical milestones and evidence as point-in-time records.
+
 Canopy is a desktop shell on KDE Plasma 6 and KWin. This roadmap orders five milestones by what
 closes [issue #107](https://github.com/DevTunaSoft/Canopy/issues/107): a standalone window is not a
 shell. This is `integration/canopy-plasma6-20261127` at `670705bc`; what exists is in

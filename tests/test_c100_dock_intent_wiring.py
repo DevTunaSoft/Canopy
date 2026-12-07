@@ -250,8 +250,12 @@ MAIN_CPP_SHA256 = {
     # the offscreen overlay/menu contract branch adds two self-test dispatch
     # blocks and their helpers to main.cpp; no display-response, dock
     # geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: chain base: the power row now
+    # maps every kernel status through canopy_power and bounds sysfs reads by
+    # bytes read; no display-response, dock geometry, QML or approved-art byte
+    # changed
     "prototype/classic/main.cpp":
-        "5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e",
+        "a7ff430bc25aee4ab05a80199311491f13e1401beca6d10b611267048eed9273",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -281,7 +285,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # the offscreen overlay/menu contract branch adds two self-test dispatch
     # blocks and their helpers to main.cpp; no display-response, dock
     # geometry, QML or approved-art byte changed
-    "prototype/classic/main.cpp": "52c2b1cb9111499fffb6d9481daaf575b4636ff7",
+    # Pin refreshed by tools/qa/pin_refresh.py: chain base: the power row now
+    # maps every kernel status through canopy_power and bounds sysfs reads by
+    # bytes read; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    "prototype/classic/main.cpp": "64e18323e4a7fec08a7db545d664a72d2b85f1f6",
 }
 
 

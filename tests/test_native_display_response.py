@@ -196,6 +196,10 @@ MERGED_SHA256 = {
     # the offscreen overlay/menu contract branch adds two self-test dispatch
     # blocks and their helpers to main.cpp; no display-response, dock
     # geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: chain base: the power row now
+    # maps every kernel status through canopy_power and bounds sysfs reads by
+    # bytes read; no display-response, dock geometry, QML or approved-art byte
+    # changed
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -353,7 +357,7 @@ MERGED_SHA256 = {
         # one-path input from trunk 0f1827ca is already in these bytes.
         # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
-        "5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e",
+        "a7ff430bc25aee4ab05a80199311491f13e1401beca6d10b611267048eed9273",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -149,25 +149,29 @@ MERGED_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
-    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: land
-    # #1205: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
-    # Pin refreshed by tools/qa/pin_refresh.py: refusal-text sweep: main.cpp
-    # sentences and QuickControlsOverlay probe sentence changed; no visual or
-    # layout byte changed
-    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: this branch
-    # changes refusal sentences while the integration head moved past the
-    # base; digest recomputed from the merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: the launch line reports
-    # launch_window=pending with its 2000 ms bound (or unattributable for a
-    # token-less app) instead of claiming launch_window=not_found; no QML,
+    # launch_window=pending with its 2000 ms bound instead of claiming
+    # launch_window=not_found; no QML,
     # geometry, colour, artwork or launcher bytes change
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: #1193 renamed
     # the launch-window outcomes while this branch added the host-panel
     # warmer; digests recomputed against the merged bytes
-    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
-    # land #1205: digest recomputed from the merged bytes of
-    # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the Trash
+    # location context property and its compiled click fixture;
+    # PreviewWindow.qml gained the row's status line and heading binding. No
+    # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: the launch window now
+    # resolves: main.cpp gains the derived observation bound, the
+    # found/late/not_found vocabulary and the observer-cadence watcher instead
+    # of a permanent pending
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -323,9 +327,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        # Old pin (HEAD): 374e77a010c9893593080efc2a002978bbff6871b46bafd4285d142b419e3164
-        # Old pin (origin/integration/canopy-plasma6-20261127): c390ed87c978cfa00dc25583d2bf1f4657d047550509cc2cc6778ed187922bac
-        "289f78c37927c4d8f2481722b21e4705f2ebe4aa55cb24d4394522433e35748f",
+        "584339471b5d9e943ecf2b53692baa74f92210d8bae9cb3b9956e6e650f9263f",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

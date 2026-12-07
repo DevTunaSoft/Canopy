@@ -142,6 +142,24 @@ class BuildLockTests(unittest.TestCase):
         """
         return self._ps_env(FAKE_PS_SETTLED, None)
 
+    def start_bare_holder(self) -> tuple[subprocess.Popen, int]:
+        """A live pid with no record written -- the legacy and pid-reuse fixture.
+
+        The shell prints its own pid and then blocks in bash's ``read``, so the
+        pid stays alive for the whole test and cleanup releases it by writing a
+        byte, never by a timer. Returns the process and the pid it printed.
+        """
+        proc = subprocess.Popen(
+            [BASH, "-c", 'echo $$; read -r -t %d -u 0 _ || true' % WEDGE_SECONDS],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        )
+        self.holder = proc
+        self.addCleanup(self._release, proc)
+        stdout = proc.stdout
+        if stdout is None:
+            self.fail("live-owner fixture produced no stdout pipe")
+        return proc, int(stdout.readline().strip())
+
     def start_live_lock(self) -> subprocess.Popen:
         """A live owner record without a second script run.
 
@@ -154,16 +172,7 @@ class BuildLockTests(unittest.TestCase):
         already uses for the dead-owner cases, and it saves a full script
         invocation per observer test.
         """
-        proc = subprocess.Popen(
-            [BASH, "-c", 'echo $$; read -r -t %d -u 0 _ || true' % WEDGE_SECONDS],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        )
-        self.holder = proc
-        self.addCleanup(self._release, proc)
-        stdout = proc.stdout
-        if stdout is None:
-            self.fail("live-owner fixture produced no stdout pipe")
-        pid = int(stdout.readline().strip())
+        proc, pid = self.start_bare_holder()
         self.write_record(pid=pid, cmd="hold", cwd=str(ROOT))
         return proc
 
@@ -783,19 +792,8 @@ class BuildLockTests(unittest.TestCase):
         self.assertIn("max-age", result.stdout)
 
     def test_legacy_plain_tag_lock_is_read_for_its_pid(self) -> None:
-        # A bare holder: no lock script involved, only a live pid. It blocks in
-        # bash's own `read` until cleanup signals it, so no process is spawned
-        # while it waits.
-        holder = subprocess.Popen(
-            [BASH, "-c", 'echo $$; read -r -t %d -u 0 _ || true' % WEDGE_SECONDS],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        )
-        self.holder = holder
-        self.addCleanup(self._release, holder)
-        stdout = holder.stdout
-        if stdout is None:
-            self.fail("holder produced no stdout pipe")
-        pid = int(stdout.readline().strip())
+        # A bare holder: no lock script involved, only a live pid.
+        _, pid = self.start_bare_holder()
         self.lock.write_text(
             "run_qt_tests.sh %d 2026-12-03T20:00:00Z\n" % pid, encoding="utf-8"
         )

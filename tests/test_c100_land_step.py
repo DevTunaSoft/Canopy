@@ -302,16 +302,13 @@ class Fixture:
             git(self.work, "push", "-u", "origin", name)
         return git(self.work, "rev-parse", name)
 
-    def advance_trunk(self, overlay: str) -> str:
-        """A second trunk commit that moves a different panel's pin."""
-        git(self.work, "checkout", TRUNK)
-        (self.work / "prototype/classic/Overlay.qml").write_text(overlay, encoding="utf-8")
-        digests = pin_digests(PANEL_V1, overlay)
-        self._write_tree(PANEL_V1, overlay, digests)
-        self._write_blob_pin()
-        self.commit("fix(classic): move the overlay")
-        git(self.work, "push", "origin", TRUNK)
-        return git(self.work, "rev-parse", "HEAD")
+    def land_branch(self, panel: str | None = None, *, refresh: bool = False) -> str:
+        """Branch off the trunk, move the panel, commit it and publish it."""
+        self.branch()
+        self.edit_panel(PANEL_V2 if panel is None else panel, refresh=refresh)
+        head = self.commit("feat(classic): move the panel")
+        self.publish()
+        return head
 
     def advance_trunk_panel(self, panel: str) -> str:
         """A second trunk commit that moves the *same* panel's pin."""
@@ -371,9 +368,6 @@ class Fixture:
         path.write_text(json.dumps(plan.to_json(), indent=2), encoding="utf-8")
         return path, plan
 
-    def snapshot(self, plan: merge_plan.Plan) -> land_step.Snapshot:
-        return land_step.Snapshot.from_plan(plan)
-
 
 def pr(number: int = 1, base: str = TRUNK, head: str = FEATURE,
        head_oid: str = "", draft: bool = False) -> merge_plan.PullRequest:
@@ -429,6 +423,19 @@ class FixtureCase(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             code = land_step.main(list(arguments))
         return code, out.getvalue() + err.getvalue()
+
+    def outcome(self, snapshot, *, pull: int = 1, step: int = 1, **kwargs):
+        """Execute ``step`` of ``snapshot`` against a landing on this fixture."""
+        landing = self.landing(snapshot, fixture=self.dir / "queue.json", **kwargs)
+        return landing.execute(pull, step)
+
+    def attempt(self, github, pull=None, *, apply: bool = False,
+                i_mean_it: bool = False):
+        """One step of the standard one-MERGE plan, against ``github``."""
+        snapshot = snap([merge_step()], pull=pull or pr(head_oid="a" * 40),
+                        trunk_tip=self.fx.base)
+        return self.landing(snapshot, github=github).execute(
+            1, 1, apply=apply, i_mean_it=i_mean_it)
 
 
 class ReadOnlyCase(FixtureCase):
@@ -563,19 +570,14 @@ class StalePlanTests(FixtureCase):
     def test_a_stale_plan_names_both_shas_and_reprints(self):
         plan_file, plan = self.fx.plan_file(self.dir)
         self.fx.stray_commit()
-        landing = self.landing(land_step.Snapshot.load(plan_file),
-                               fixture=self.dir / "queue.json")
-        outcome = landing.execute(1, 1)
+        outcome = self.outcome(land_step.Snapshot.load(plan_file))
         self.assertEqual(outcome.code, land_step.EXIT_STALE_PLAN)
         self.assertIn(plan.trunk_tip[:8], outcome.message)
         self.assertIn("re-printed plan", outcome.message)
         self.assertIn("PLAN OK", outcome.message)
 
     def test_the_plans_own_merge_does_not_make_it_stale(self):
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2)
-        self.fx.commit("feat(classic): move the panel")
-        self.fx.publish()
+        self.fx.land_branch()
         plan_file, _ = self.fx.plan_file(self.dir, head_oid=self.fx.publish())
         snapshot = land_step.Snapshot.load(plan_file)
         self.fx.merge_feature()
@@ -583,10 +585,7 @@ class StalePlanTests(FixtureCase):
         self.assertEqual(outcome.code, land_step.EXIT_OK, outcome.message)
 
     def test_a_foreign_merge_on_the_trunk_makes_it_stale(self):
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2)
-        self.fx.commit("feat(classic): move the panel")
-        head = self.fx.publish()
+        head = self.fx.land_branch()
         plan_file, _ = self.fx.plan_file(self.dir, head_oid=head)
         snapshot = land_step.Snapshot.load(plan_file)
         self.fx.stray_commit()
@@ -595,47 +594,37 @@ class StalePlanTests(FixtureCase):
         self.assertIn("which this plan did not cause", outcome.message)
 
     def test_a_plan_without_a_trunk_sha_refuses(self):
-        landing = self.landing(snap([merge_step()], trunk_tip=""),
-                               fixture=self.dir / "queue.json")
-        outcome = landing.execute(1, 1)
+        outcome = self.outcome(snap([merge_step()], trunk_tip=""))
         self.assertEqual(outcome.code, land_step.EXIT_STALE_PLAN)
         self.assertIn("does not record the trunk SHA", outcome.message)
 
     def test_an_absent_trunk_refuses(self):
-        landing = self.landing(snap([merge_step()], trunk_tip="a" * 40,
+        outcome = self.outcome(snap([merge_step()], trunk_tip="a" * 40,
                                     trunk="integration/does-not-exist"))
-        outcome = landing.execute(1, 1)
         self.assertEqual(outcome.code, land_step.EXIT_STALE_PLAN)
         self.assertIn("not present locally", outcome.message)
 
 
 class StepSelectionTests(ReadOnlyCase):
     def test_a_step_belongs_to_its_pull_request(self):
-        landing = self.landing(snap([merge_step(1, 1), merge_step(2, 2)],
-                                    pull=pr(1)),
-                               fixture=self.dir / "queue.json")
-        outcome = landing.execute(1, 2)
+        outcome = self.outcome(
+            snap([merge_step(1, 1), merge_step(2, 2)], pull=pr(1)), step=2)
         self.assertEqual(outcome.code, land_step.EXIT_USAGE)
         self.assertIn("step 2 is MERGE #2, not #1", outcome.message)
 
     def test_a_missing_step_refuses(self):
-        landing = self.landing(snap([merge_step()]), fixture=self.dir / "queue.json")
-        outcome = landing.execute(1, 4)
+        outcome = self.outcome(snap([merge_step()]), step=4)
         self.assertEqual(outcome.code, land_step.EXIT_USAGE)
         self.assertIn("no step 4", outcome.message)
 
     def test_a_blocked_plan_executes_nothing(self):
-        landing = self.landing(snap([merge_step()], blocked=True),
-                               fixture=self.dir / "queue.json")
-        outcome = landing.execute(1, 1)
+        outcome = self.outcome(snap([merge_step()], blocked=True))
         self.assertEqual(outcome.code, land_step.EXIT_PLAN_BLOCKED)
         self.assertIn("the plan is blocked", outcome.message)
 
     def test_apply_on_a_merge_needs_i_mean_it(self):
         github = land_step.GitHubFixture(checks(("foundation", "pass")))
-        landing = self.landing(snap([merge_step()], trunk_tip=self.fx.base),
-                               github=github)
-        outcome = landing.execute(1, 1, apply=True)
+        outcome = self.attempt(github, apply=True)
         self.assertEqual(outcome.code, land_step.EXIT_USAGE)
         self.assertIn("--i-mean-it", outcome.message)
         self.assertEqual(github.merged, [])
@@ -648,9 +637,7 @@ class MergeStepTests(ReadOnlyCase):
 
     def test_a_dry_run_prints_the_command_and_merges_nothing(self):
         github = self.ready()
-        pull = pr(head_oid="a" * 40)
-        outcome = self.landing(snap([merge_step()], pull=pull, trunk_tip=self.fx.base),
-                               github=github).execute(1, 1)
+        outcome = self.attempt(github)
         self.assertEqual(outcome.code, land_step.EXIT_OK, outcome.message)
         self.assertIn("gh pr merge 1 --merge --match-head-commit " + "a" * 40,
                       outcome.message)
@@ -658,17 +645,13 @@ class MergeStepTests(ReadOnlyCase):
 
     def test_apply_merges_the_exact_head(self):
         github = self.ready()
-        pull = pr(head_oid="a" * 40)
-        outcome = self.landing(snap([merge_step()], pull=pull, trunk_tip=self.fx.base),
-                               github=github).execute(1, 1, apply=True, i_mean_it=True)
+        outcome = self.attempt(github, apply=True, i_mean_it=True)
         self.assertEqual(outcome.code, land_step.EXIT_OK, outcome.message)
         self.assertEqual(github.merged, [(1, "a" * 40)])
 
     def test_a_moved_head_refuses(self):
         github = self.ready()
-        pull = pr(head_oid="b" * 40)
-        outcome = self.landing(snap([merge_step()], pull=pull, trunk_tip=self.fx.base),
-                               github=github).execute(1, 1)
+        outcome = self.attempt(github, pr(head_oid="b" * 40))
         self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
         self.assertIn("the head moved after planning", outcome.message)
         self.assertIn("bbbbbbbb", outcome.message)
@@ -677,52 +660,38 @@ class MergeStepTests(ReadOnlyCase):
     def test_a_failing_required_check_refuses(self):
         github = land_step.GitHubFixture(checks(("foundation", "pass"),
                                                 ("classic-qt", "fail")))
-        outcome = self.landing(
-            snap([merge_step()], pull=pr(head_oid="a" * 40), trunk_tip=self.fx.base),
-            github=github).execute(1, 1)
+        outcome = self.attempt(github)
         self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
         self.assertIn("classic-qt is FAIL", outcome.message)
         self.assertIn("1 of 2 required checks are not success", outcome.message)
 
     def test_a_pending_check_is_not_success(self):
         github = land_step.GitHubFixture(checks(("foundation", "pending")))
-        outcome = self.landing(
-            snap([merge_step()], pull=pr(head_oid="a" * 40), trunk_tip=self.fx.base),
-            github=github).execute(1, 1)
+        outcome = self.attempt(github)
         self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
         self.assertIn("foundation is PENDING", outcome.message)
 
     def test_no_required_checks_refuses(self):
         github = land_step.GitHubFixture(checks())
-        outcome = self.landing(
-            snap([merge_step()], pull=pr(head_oid="a" * 40), trunk_tip=self.fx.base),
-            github=github).execute(1, 1)
+        outcome = self.attempt(github)
         self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
         self.assertIn("no required checks", outcome.message)
 
     def test_a_dirty_merge_state_refuses(self):
         data = checks(("foundation", "pass"))
         data["pull_requests"][0]["merge_state"] = "BLOCKED"
-        github = land_step.GitHubFixture(data)
-        outcome = self.landing(
-            snap([merge_step()], pull=pr(head_oid="a" * 40), trunk_tip=self.fx.base),
-            github=github).execute(1, 1)
+        outcome = self.attempt(land_step.GitHubFixture(data))
         self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
         self.assertIn("mergeStateStatus is BLOCKED, not CLEAN", outcome.message)
 
     def test_a_draft_refuses(self):
-        github = self.ready()
-        outcome = self.landing(
-            snap([merge_step()], pull=pr(head_oid="a" * 40, draft=True),
-                 trunk_tip=self.fx.base), github=github).execute(1, 1)
+        outcome = self.attempt(self.ready(), pr(head_oid="a" * 40, draft=True))
         self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
         self.assertIn("is a draft", outcome.message)
 
     def test_a_refusal_never_reaches_the_merge_button(self):
         github = land_step.GitHubFixture(checks(("foundation", "fail")))
-        self.landing(snap([merge_step()], pull=pr(head_oid="a" * 40),
-                          trunk_tip=self.fx.base),
-                     github=github).execute(1, 1, apply=True, i_mean_it=True)
+        self.attempt(github, apply=True, i_mean_it=True)
         self.assertEqual(github.merged, [])
 
 
@@ -732,17 +701,13 @@ PANEL_V2 = PANEL_V1.replace("#101010", "#202020")
 PANEL_TRUNK = PANEL_V1.replace(
     "    property bool opened: false",
     "    property bool opened: false\n    // trunk-only property; a different hunk")
-OVERLAY_V2 = OVERLAY_V1.replace("#101010", "#303030")
 
 
 class SyncStepTests(FixtureCase):
     def behind(self) -> tuple[land_step.Snapshot, str]:
         """A branch and a trunk that both moved the same panel, in a different
         hunk: the panel merges, its one-line pin entry conflicts."""
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2, refresh=True)
-        head = self.fx.commit("feat(classic): move the panel")
-        self.fx.publish()
+        head = self.fx.land_branch(refresh=True)
         trunk = self.fx.advance_trunk_panel(PANEL_TRUNK)
         return snap([sync_step(1), merge_step(2)], pull=pr(head_oid=head),
                     trunk_tip=trunk), head
@@ -785,10 +750,7 @@ class SyncStepTests(FixtureCase):
         self.assertEqual(parents[2], git(self.fx.work, "rev-parse", TRUNK))
 
     def test_a_content_conflict_refuses_and_aborts(self):
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2, refresh=True)
-        head = self.fx.commit("feat(classic): move the panel")
-        self.fx.publish()
+        head = self.fx.land_branch(refresh=True)
         trunk = self.fx.advance_trunk_panel(PANEL_V1.replace("#101010", "#404040"))
         worktree = self.fx.worktree_for()
         outcome = self.landing(
@@ -819,10 +781,7 @@ class SyncStepTests(FixtureCase):
 class RefreshStepTests(FixtureCase):
     def merged(self) -> tuple[land_step.Snapshot, str]:
         """The branch is merged; the pin still records the pre-merge bytes."""
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2)
-        head = self.fx.commit("feat(classic): move the panel")
-        self.fx.publish()
+        head = self.fx.land_branch()
         tip = self.fx.merge_feature()
         pull = pr(head_oid=head)
         return snap([refresh_step(1, "BASE_VISUAL_PROJECTION_SHA256"),
@@ -863,10 +822,7 @@ class RefreshStepTests(FixtureCase):
         self.assertEqual(table["Overlay.qml"], expected["overlay_projection"])
 
     def test_a_no_op_refresh_refuses(self):
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2, refresh=True)
-        head = self.fx.commit("feat(classic): move the panel")
-        self.fx.publish()
+        head = self.fx.land_branch(refresh=True)
         tip = self.fx.merge_feature()
         pull = pr(head_oid=head)
         outcome = self.landing(
@@ -877,9 +833,7 @@ class RefreshStepTests(FixtureCase):
         self.assertIn("all 2 recorded value(s) already match", outcome.message)
 
     def test_a_refresh_on_a_branch_tree_refuses(self):
-        self.fx.branch()
-        self.fx.edit_panel(PANEL_V2)
-        self.fx.commit("feat(classic): move the panel")
+        self.fx.land_branch()
         worktree = self.fx.worktree_for()
         outcome = self.landing(
             snap([refresh_step(1)], trunk_tip=self.fx.base),

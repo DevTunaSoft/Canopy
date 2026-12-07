@@ -1,0 +1,66 @@
+/* The C face of rust/canopy-launch, hand-written to match
+ * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
+ * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
+ *
+ * One function. It answers "may this dock label launch, and why not" with the
+ * table's own answer; it does not launch anything and no click path calls it.
+ */
+#ifndef CANOPY_LAUNCH_H
+#define CANOPY_LAUNCH_H
+
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Stable refusal codes, matching SystemAppLauncher::Refusal and the tokens
+ * SystemAppLauncher::refusalToken() prints. `-1` means "no decision was
+ * produced" - a bad argument, or a panic caught at the Rust boundary - and is
+ * never a decision. */
+enum {
+    CANOPY_LAUNCH_AVAILABLE = 0,
+    CANOPY_LAUNCH_NOT_INSTALLED = 1,
+    CANOPY_LAUNCH_DISABLED = 2,
+    CANOPY_LAUNCH_UNSUPPORTED = 3,
+    CANOPY_LAUNCH_INVALID = -1
+};
+
+typedef struct canopy_launch_refusal {
+    int refusal;          /* enum above */
+    const char *token;    /* "available" | "not-installed" | "disabled" |
+                             "unsupported" | "invalid"; static storage */
+} canopy_launch_refusal;
+
+/* Decide one label.
+ *
+ *   label       UTF-8 dock label, NUL-terminated ("Browser", "Music", ...).
+ *   enabled     non-zero when the process opted in to launching.
+ *   supported   non-zero when the build can see desktop entries.
+ *   installed   newline-separated desktop ids the caller's resolver accepts;
+ *               stands in for GIO in this probe so the call stays pure.
+ *   out         receives the refusal code and its token.
+ *   id_out      receives the first resolvable allowlisted id, NUL-terminated.
+ *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.
+ *
+ * Returns 0 on success, -1 when no decision was produced: a null or non-UTF-8
+ * argument, or a panic caught at the Rust boundary. */
+int canopy_launch_decide(const char *label, int enabled, int supported,
+                         const char *installed, canopy_launch_refusal *out,
+                         char *id_out, size_t id_cap);
+
+/* Why the last call on this thread produced no decision, or NULL when it
+ * produced one.
+ *
+ * A non-NULL answer is the panic's own text ("table row 3 is out of range"),
+ * and it means the failure was inside the Rust side rather than in the
+ * arguments - print it, don't guess. The bytes belong to the calling thread and
+ * stay valid only until that thread's next canopy_launch_* call, so copy them
+ * if you keep them. */
+const char *canopy_launch_last_error(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* CANOPY_LAUNCH_H */

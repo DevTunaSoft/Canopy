@@ -20,17 +20,35 @@ from tools.mint_classic_qt_smoke import SIZES
 
 
 def make_png(path: Path, width: int, height: int) -> None:
-    """Write a small solid-colour RGBA PNG accepted by the shared validator."""
+    """Write a small RGBA PNG with the structure of a rendered frame.
+
+    The shared validator rejects a frame that shows nothing, so the fixture is
+    a page with a title bar and a dock band rather than one flat colour: the
+    shape every real capture of this window has.
+    """
     def chunk(kind, data):
         return (struct.pack(">I", len(data)) + kind + data
                 + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
 
-    raw_row = b"\x00" + b"\x80\x90\xa0\xff" * width
+    rows = []
+    for y in range(height):
+        if y < 24:
+            line = bytearray(bytes((0x24, 0x28, 0x30, 0xFF)) * width)
+            line[8 * 4:120 * 4] = bytes((0xE0, 0xE6, 0xF0, 0xFF)) * 112
+        elif y >= height - 90:
+            line = bytearray(bytes((0xC0, 0xC8, 0xD4, 0xFF)) * width)
+            for index in range(8):
+                left = 40 + index * 60
+                line[left * 4:(left + 40) * 4] = (
+                    bytes((0x20, 0x40, 0x60, 0xFF)) * 40)
+        else:
+            line = bytearray(bytes((0x80, 0x90, 0xA0, 0xFF)) * width)
+        rows.append(b"\x00" + bytes(line))
     header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     path.write_bytes(
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(raw_row * height))
+        + chunk(b"IDAT", zlib.compress(b"".join(rows)))
         + chunk(b"IEND", b"")
     )
 

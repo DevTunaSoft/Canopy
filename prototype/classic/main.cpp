@@ -1,3 +1,11 @@
+// GIO/GLib headers must be parsed BEFORE Qt defines its "signals" macro:
+// GLib's GDBus structs legitimately contain a member called "signals". Without
+// gio-unix-2.0 the launcher compiles as a disabled fallback.
+#ifdef CANOPY_HAVE_GIO
+#include <gio/gio.h>
+#include <glib.h>
+#endif
+
 #include "RoundedDockIconProvider.h"
 #include "FileManagerBackend.h"
 #include "TerminalBackend.h"
@@ -8,20 +16,29 @@
 #include "cli_argument_validation.h"
 #include "NativeHostEventSource.h"
 #include "SingleInstanceGuard.h"
+#include "DockRefusalText.h"
 
 #include <iostream>
 #include <string>
 #include <vector>
+#include <functional>
+#include <utility>
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 #include <QGuiApplication>
 #include <QScreen>
 #include <cmath>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QWindow>
 #include <QQuickItem>
 #include <QtMath>
 #include <QDebug>
 #include <QTimer>
+#include <QEventLoop>
 #include <QDateTime>
 #include <QCursor>
 #include <QCoreApplication>
@@ -32,12 +49,16 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QVector>
+#include <QLibrary>
 #include <QQmlContext>
 #include <QQmlComponent>
+#include <QPointer>
 #include <QShortcut>
 #include <QKeySequence>
 #include <QCryptographicHash>
 #include <QFile>
+#include <QProcess>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QDir>
 #include <QJsonDocument>
@@ -50,12 +71,54 @@
 #include <QAction>
 #include <QSettings>
 #include <QAccessible>
+#include <QStandardPaths>
 #include <QThread>
+#include <QEvent>
+#include <QKeyEvent>
+#include <QElapsedTimer>
 
-static void showActivationStatus(QObject *status, const QString &message);
+#if defined(Q_OS_LINUX)
+// QNativeInterface::QX11Application: the xcb connection Qt's own platform
+// plugin already owns. Public API since Qt 6.2; no direct xcb headers needed
+// for the connection type itself.
+#include <QtGui/qguiapplication_platform.h>
+#endif
+
 static QString activationRefusal(const WindowActivationState &state,
+                                 const SystemAppLauncher &launcher,
                                  const QString &name,
                                  const QString &intent);
+// The one sentence a tile shows when the launcher could not start it. Defined
+// below with the other refusal composers; declared here because every app
+// bridge answers through it.
+static QString launchRefusalSentence(const SystemAppLauncher &launcher,
+                                     const QString &name);
+
+// ---- Dock activation log -------------------------------------------------
+// Exactly one line per tile activation, in the vocabulary the dock contract
+// names: launched, focused, preview, panel, refused:<reason>. The line is
+// composed explicitly so the tile is always the quoted field and the outcome
+// is always one bare token — a grep for a tile cannot silently miss a silent
+// click.
+//
+// It is a log call and nothing else: it starts no process, reads no file and
+// holds no state, so it can be used from every bridge without changing what
+// any of them is allowed to do.
+static void logDockActivated(const QString &tile, const QString &outcome,
+                             const QString &detail = QString())
+{
+    // The outcome token stays bare so every existing grep still finds it. A
+    // detail rides after it on the same line: what was requested, what was
+    // observed, or which window a launch resolved. It is never a second line,
+    // so one click is still one CANOPY_DOCK_ACTIVATED record.
+    QString line = QStringLiteral("CANOPY_DOCK_ACTIVATED \"%1\" %2")
+            .arg(tile, outcome);
+    if (!detail.isEmpty()) {
+        line += QLatin1Char(' ');
+        line += detail;
+    }
+    qInfo().noquote() << line;
+}
 
 // Non-visual status announcement bridge. QML keeps the exact rendered status
 // text; this class only forwards a new non-empty status to the platform
@@ -216,7 +279,6 @@ public:
     Q_INVOKABLE int duration(int nominalMs) const {
         return canopyReducedMotion::duration(nominalMs, reduced());
     }
-    Q_INVOKABLE bool motionAllowed() const { return !reduced(); }
 
 public slots:
     void setUserPreference(const QString &value) {
@@ -243,154 +305,92 @@ private:
     QString m_user;
 };
 
-// Host-side adapter for the single frozen Files dock interaction. It owns
-// no launcher logic: it forwards only the exact dock label to the existing
-// SystemAppLauncher and reports a refusal in the existing launcher footer.
-class FilesDockLaunchBridge final : public QObject {
-    Q_OBJECT
+// Window raising for a dock app that is already running.
+//
+// Ownership, as the tree actually decides it: the shell creates exactly one
+// QQuickWindow -- the QQmlApplicationEngine root object -- and no other. Every
+// dock app is started by SystemAppLauncher through GIO
+// (SystemAppLauncher::launch, SystemAppLauncher.cpp:104), so the app's
+// top-level window belongs to ANOTHER process: it is a foreign X11 window, not
+// a QQuickWindow this shell owns and not something this process can call
+// raise() on directly. The only stable address the shell has for it is the
+// window id published in the trusted host snapshot (WindowActivationState's
+// windowRefs registry), and the only operation it can request is the EWMH
+// `_NET_ACTIVE_WINDOW` client message -- exactly the activation the reviewed,
+// pure planner in canopy_features/windows/native_window_management.py
+// (plan_activation) describes and verifies by reading `_NET_ACTIVE_WINDOW`
+// back. No new daemon, socket, helper binary or process is introduced here.
+//
+// Qt already speaks that protocol. QWindow::fromWinId() creates a local
+// wrapper for a window created by another process; raise() restacks it and
+// requestActivate() sends the pager-sourced `_NET_ACTIVE_WINDOW` message. Qt
+// does not take ownership of the foreign window
+// (QPlatformWindow::isForeignWindow), so destroying the wrapper never
+// destroys the app's window.
+//
+// The send is a REQUEST. This file cannot read `_NET_ACTIVE_WINDOW` back
+// without a display, so success is logged as "requested", never claimed as
+// observed focus, and every unactuated click still discloses on the card.
+//
+// Asks the window manager to activate a foreign window the way a user action
+// may: `_NET_ACTIVE_WINDOW` with EWMH source indication 2 (pager). Qt's own
+// requestActivate() sends source 1 (application), which KWin's focus-stealing
+// prevention may decline for a window the requestor does not own. Defined
+// beside the observer, which already resolves libxcb on Qt's connection.
+static bool canopyActivateWindowPaged(quint32 windowId);
+
+#if !defined(Q_OS_LINUX)
+static bool canopyActivateWindowPaged(quint32 windowId)
+{
+    Q_UNUSED(windowId);
+    return false;  // EWMH activation is an X11 concept
+}
+#endif
+
+class ForeignWindowRaiser : public QObject {
 public:
-    FilesDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                          QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
-
-public slots:
-    void activate(const QString &name) {
-        if (name != QStringLiteral("Files")) {
-            qWarning() << "CANOPY_FILES_DOCK_REJECTED: unknown action";
-            return;
-        }
-        const QString intent = m_state.resolveActivation(
-            name, QStringLiteral("Canopy"));
-        if (intent != QStringLiteral("LAUNCH")) {
-            qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
-            showActivationStatus(m_status, activationRefusal(m_state, name, intent));
-            return;
-        }
-        // Intent is authoritative: only LAUNCH may reach the GIO service.
-        if (m_launcher.launch(name)) {
-            qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
-            return;
-        }
-        qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
-        if (!m_status)
-            return;
-        // openLauncher() clears the prior message, so set the refusal
-        // AFTER opening; the existing footer Label binds to this text.
-        if (!QMetaObject::invokeMethod(m_status, "openLauncher",
-                                       Qt::DirectConnection)) {
-            qWarning() << "CANOPY_FILES_DOCK_STATUS_UNAVAILABLE";
-            return;
-        }
-        m_status->setProperty("selectionMessage",
-                              QStringLiteral("Files could not be launched"));
-    }
-
-private:
-    SystemAppLauncher &m_launcher;
-    WindowActivationState &m_state;
-    QObject *m_status;
+    explicit ForeignWindowRaiser(QObject *parent = nullptr) : QObject(parent) {}
+    // False when this backend cannot address another client's surface at all.
+    // The caller uses it to name the refusal instead of guessing a cause.
+    virtual bool supported() const { return true; }
+    // True only when an activation request was actually handed to the window
+    // system for this window id. False means nothing was sent.
+    virtual bool requestRaise(int windowId) = 0;
 };
 
-// Workstream A: the Browser dock tile uses the SAME validated SystemAppLauncher
-// service through an adapter identical in shape to the Files one above. It owns
-// no launcher logic, accepts only the exact frozen dock label, and reports a
-// refusal in the existing launcher footer. No QML, artwork, geometry or colour
-// changes; this bridge mirrors the reviewed Files adapter rather than adding
-// any second GIO/shell code path.
-class BrowserDockLaunchBridge final : public QObject {
-    Q_OBJECT
+class X11ForeignWindowRaiser final : public ForeignWindowRaiser {
 public:
-    BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                            QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
-
-public slots:
-    void activate(const QString &name) {
-        if (name != QStringLiteral("Browser")) {
-            qWarning() << "CANOPY_BROWSER_DOCK_REJECTED: unknown action";
-            return;
-        }
-        const QString intent = m_state.resolveActivation(
-            name, QStringLiteral("Canopy"));
-        if (intent != QStringLiteral("LAUNCH")) {
-            qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
-            showActivationStatus(m_status, activationRefusal(m_state, name, intent));
-            return;
-        }
-        // Intent is authoritative: only LAUNCH may reach the GIO service.
-        if (m_launcher.launch(name)) {
-            qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
-            return;
-        }
-        qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_REFUSED";
-        if (!m_status)
-            return;
-        // openLauncher() clears the prior message, so set the refusal
-        // AFTER opening; the existing footer Label binds to this text.
-        if (!QMetaObject::invokeMethod(m_status, "openLauncher",
-                                       Qt::DirectConnection)) {
-            qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
-            return;
-        }
-        m_status->setProperty("selectionMessage",
-                              QStringLiteral("Browser could not be launched"));
+    explicit X11ForeignWindowRaiser(QObject *parent = nullptr)
+        : ForeignWindowRaiser(parent) {}
+    // EWMH activation is an X11 concept. Under Wayland no client may address
+    // another client's surface: that path needs the
+    // org.freedesktop.portal.Activation portal, which this tree does not have,
+    // so it refuses instead of pretending.
+    bool supported() const override
+    {
+        return QGuiApplication::platformName().toLower()
+                .contains(QStringLiteral("xcb"));
     }
-
-private:
-    SystemAppLauncher &m_launcher;
-    WindowActivationState &m_state;
-    QObject *m_status;
-};
-
-// Workstream A third app: the Mail dock tile uses the SAME validated
-// SystemAppLauncher service through an adapter identical in shape to the
-// reviewed Files/Browser ones. It owns no launcher logic, accepts only the
-// exact frozen dock label, and reports a refusal in the existing launcher
-// footer. No QML, artwork, geometry or colour changes; no second GIO/shell
-// code path is introduced.
-class MailDockLaunchBridge final : public QObject {
-    Q_OBJECT
-public:
-    MailDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                         QObject *statusOverlay, QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_state(state), m_status(statusOverlay) {}
-
-public slots:
-    void activate(const QString &name) {
-        if (name != QStringLiteral("Mail")) {
-            qWarning() << "CANOPY_MAIL_DOCK_REJECTED: unknown action";
-            return;
-        }
-        const QString intent = m_state.resolveActivation(
-            name, QStringLiteral("Canopy"));
-        if (intent != QStringLiteral("LAUNCH")) {
-            qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
-            showActivationStatus(m_status, activationRefusal(m_state, name, intent));
-            return;
-        }
-        // Intent is authoritative: only LAUNCH may reach the GIO service.
-        if (m_launcher.launch(name)) {
-            qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
-            return;
-        }
-        qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_REFUSED";
-        if (!m_status)
-            return;
-        // openLauncher() clears the prior message, so set the refusal
-        // AFTER opening; the existing footer Label binds to this text.
-        if (!QMetaObject::invokeMethod(m_status, "openLauncher",
-                                       Qt::DirectConnection)) {
-            qWarning() << "CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE";
-            return;
-        }
-        m_status->setProperty("selectionMessage",
-                              QStringLiteral("Mail could not be launched"));
+    bool requestRaise(int windowId) override
+    {
+        if (windowId < 1 || !supported())
+            return false;
+        QWindow *foreign = QWindow::fromWinId(static_cast<WId>(windowId));
+        if (!foreign)
+            return false;  // no display / wrapper refused: nothing was sent
+        // Stack first, so a window manager that honours the pager activation
+        // but keeps its own stacking order still has the target on top.
+        foreign->raise();
+        // Then the activation request itself. Qt's requestActivate() carries
+        // source indication 1, and KWin declines an application-sourced
+        // request for a window the requestor does not own; the click is a user
+        // action, so it is sent as a pager request (source 2) instead. Qt's
+        // own request stays as the fallback when libxcb cannot be addressed.
+        if (!canopyActivateWindowPaged(quint32(windowId)))
+            foreign->requestActivate();
+        delete foreign;  // wrapper only; the app's window is foreign-owned
+        return true;
     }
-
-private:
-    SystemAppLauncher &m_launcher;
-    WindowActivationState &m_state;
-    QObject *m_status;
 };
 
 // Host-owned disclosure for a dock intent that has no backend at all.
@@ -401,12 +401,27 @@ private:
 // on its own short line above the dock. The card is created on first use,
 // never covers the dock, takes no input, carries no icon or asset, and shows
 // only host-composed text from a fixed vocabulary. It hides itself again, so
-// the resting composition is unchanged.
+// the resting composition always comes back.
 //
-// The QML lives inline because the dock status line is host-owned state: no
-// approved panel file gains a second purpose, the QML module file list (pinned
-// by the target-membership gate) is unchanged, and no QML object name is added
-// to this file. The card is reached from C++ only.
+// This is the ONE refusal surface for every dock tile. Refusals of the same
+// class used to answer in two places: Mail, Music and Browser reported in the
+// launcher footer, while Files, Trash, Settings, Calendar, Photos and Terminal
+// reported on this card, so the person could not know which surface would
+// answer. The card wins: it sits beside the control that was clicked, it is
+// already the approved disclosure (approved palette values, radius 12, an
+// AlertMessage role, no new asset and no new palette entry), and it never
+// moves the person to another screen. The launcher is a place to browse
+// applications, and #1063 already ruled it out as an error surface.
+//
+// The card owns a QUEUE, not one message. Every message is owed its full dwell
+// on screen: a second refusal inside that window is appended and painted after
+// the first, never over it. Each presented message carries a token, and the
+// dismissal timer advances the queue only while its token is still current, so
+// a timer left over from an earlier message can never hide a later one. Before
+// this, a 9-second singleShot from a previous refusal hid the message that had
+// just replaced it: a fixture read "refusal not visible for Terminal" and the
+// immediate rerun was green - a race that would have been filed as flaky.
+
 static const char *const kDockDisclosureQml = R"QML(
 import QtQuick
 import QtQuick.Controls
@@ -447,6 +462,10 @@ Rectangle {
 class DockDisclosure final : public QObject {
     Q_OBJECT
 public:
+    // How long one message is owed the card. Fixtures shorten it; the shipped
+    // value is the approved nine seconds.
+    static constexpr int kDefaultDwellMs = 9000;
+
     DockDisclosure(QQmlEngine &engine, QQuickItem *content,
                    QObject *parent = nullptr)
         : QObject(parent), m_engine(engine), m_content(content) {}
@@ -458,27 +477,66 @@ public:
     QString message() const {
         return m_card ? m_card->property("message").toString() : QString();
     }
+    // Messages still owed display time after the one currently on screen.
+    int pending() const { return static_cast<int>(m_queue.size()); }
+    void setDwellMs(int milliseconds) {
+        if (milliseconds > 0)
+            m_dwellMs = milliseconds;
+    }
 
 public slots:
+    // Fixture seam: close the card without waiting for its bounded timer and
+    // drop everything still queued, so a sequence of activations cannot read a
+    // previous tile's refusal. Every outstanding timer becomes stale.
+    void dismiss() {
+        m_queue.clear();
+        ++m_token;
+        if (m_card)
+            m_card->setProperty("opened", false);
+    }
+
     void show(const QString &text) {
         const QString trimmed = text.trimmed();
         if (trimmed.isEmpty())
             return;
-        QQuickItem *card = ensureCard();
-        if (!card)
+        m_queue.append(trimmed);
+        if (m_card && m_card->property("opened").toBool()) {
+            // A message is on screen and still owes its dwell: this one waits
+            // its turn instead of shortening the message already promised.
+            qInfo() << "CANOPY_DOCK_DISCLOSURE_QUEUED" << m_queue.size();
             return;
-        card->setProperty("message", trimmed);
-        card->setProperty("opened", true);
-        // Bounded: the disclosure never becomes permanent chrome, and the
-        // timer is owned by the card so it cannot outlive the scene.
-        QTimer::singleShot(9000, card, [card]() {
-            if (card)
-                card->setProperty("opened", false);
-        });
-        qInfo() << "CANOPY_DOCK_DISCLOSURE_SHOWN";
+        }
+        presentNext();
     }
 
 private:
+    void presentNext() {
+        if (m_queue.isEmpty()) {
+            if (m_card)
+                m_card->setProperty("opened", false);
+            return;
+        }
+        QQuickItem *card = ensureCard();
+        if (!card) {
+            m_queue.clear();
+            return;
+        }
+        const QString text = m_queue.takeFirst();
+        card->setProperty("message", text);
+        card->setProperty("opened", true);
+        // Bounded: the disclosure never becomes permanent chrome, and the timer
+        // is owned by the card so it cannot outlive the scene. The token makes
+        // a stale timer inert instead of letting it hide a newer message.
+        const int token = ++m_token;
+        qInfo().noquote() << "CANOPY_DOCK_DISCLOSURE_SHOWN" << text;
+        QPointer<DockDisclosure> guard(this);
+        QTimer::singleShot(m_dwellMs, card, [guard, token]() {
+            if (!guard || guard->m_token != token)
+                return;
+            guard->presentNext();
+        });
+    }
+
     QQuickItem *ensureCard() {
         if (m_card)
             return m_card;
@@ -515,7 +573,1089 @@ private:
     QQmlEngine &m_engine;
     QQuickItem *m_content;
     QQuickItem *m_card = nullptr;
+    QStringList m_queue;
+    int m_token = 0;
+    int m_dwellMs = kDefaultDwellMs;
 };
+
+// FOCUS: raise the tile's own live window instead of starting it again.
+//
+// The intent has already been decided by WindowActivationState, and liveness is
+// what decided it: a running tile resolves inside the FOCUS family, so this is
+// the only path that can actuate it. Returns true when the click was handled
+// (either `focused` or a named refusal on the dock card), false when the intent
+// is not FOCUS and the caller must take its own refusal branch.
+//
+// The address is the lowest live window id the trusted snapshot attributes to
+// this tile -- never a caller-supplied id, never another app's window. Each
+// gate is checked in the order the outcome table names: backend, then address,
+// then the request result. Nothing here is guessed: a request that cannot be
+// sent is a refusal on the same card every other tile uses, because silence is
+// never an outcome.
+//
+// `focused` claims the request reached the window system -- the same evidence
+// level as `launched`, which claims GIO accepted a launch request. It does not
+// claim the window is now active: nothing in this tree reads
+// _NET_ACTIVE_WINDOW back (see ForeignWindowRaiser above).
+static bool reportDockFocus(WindowActivationState &state,
+                            const SystemAppLauncher &launcher,
+                            ForeignWindowRaiser *raiser,
+                            DockDisclosure *disclosure,
+                            const QString &name, const QString &intent)
+{
+    if (intent != QStringLiteral("FOCUS"))
+        return false;
+
+    // A backend that cannot address another client's surface refuses rather
+    // than dropping the request on the floor.
+    if (!raiser || !raiser->supported()) {
+        logDockActivated(name, QStringLiteral("refused:unsupported"));
+        qWarning().noquote() << QStringLiteral(
+            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
+            .arg(name, QStringLiteral("unsupported-backend"));
+        if (disclosure)
+            disclosure->show(activationRefusal(state, launcher, name, intent));
+        return true;
+    }
+
+    const int windowId = state.liveWindowFor(name);
+    if (windowId < 1) {
+        // 0 means "no address", never "guess": the app is running but no live
+        // window it owns was published, so nothing may be launched or raised.
+        logDockActivated(name, QStringLiteral("refused:no_window"));
+        qWarning().noquote() << QStringLiteral(
+            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
+            .arg(name, QStringLiteral("no-live-window"));
+        if (disclosure)
+            disclosure->show(activationRefusal(state, launcher, name, intent));
+        return true;
+    }
+
+    if (!raiser || !raiser->requestRaise(windowId)) {
+        logDockActivated(name, QStringLiteral("refused:raise_failed"));
+        qWarning().noquote() << QStringLiteral(
+            "CANOPY_DOCK_FOCUS_RAISE_FAILED \"%1\" %2")
+            .arg(name, QStringLiteral("request-refused"));
+        if (disclosure)
+            disclosure->show(activationRefusal(state, launcher, name, intent));
+        return true;
+    }
+
+    // The request reached the window system; the window coming forward is the
+    // feedback, so no card is opened for a request that was sent.
+    qInfo().noquote() << QStringLiteral(
+        "CANOPY_DOCK_FOCUS_RAISE_REQUESTED \"%1\" %2").arg(name).arg(windowId);
+    logDockActivated(name, QStringLiteral("focused"));
+    return true;
+}
+
+// A running tile the gate will not actuate: REJECT without the ("Canopy",
+// tile) grant, or IGNORE because the launcher is disabled. It must never fall
+// through to a launch -- that would start a second instance -- so the cause is
+// named on the same card and one activation line is written. Used by the tiles
+// whose adapter has no other refusal branch of its own.
+static void reportRunningDockRefusal(WindowActivationState &state,
+                                     const SystemAppLauncher &launcher,
+                                     DockDisclosure *disclosure,
+                                     const QString &name, const QString &intent)
+{
+    qWarning() << "CANOPY_DOCK_RUNNING_REFUSED" << name << intent;
+    const QString reason = intent == QStringLiteral("IGNORE")
+            ? QStringLiteral("intent_ignore")
+            : QStringLiteral("no_grant");
+    logDockActivated(name, QStringLiteral("refused:") + reason);
+    if (disclosure)
+        disclosure->show(activationRefusal(state, launcher, name, intent));
+}
+
+// Host-side adapter for the single frozen Files dock interaction. It owns
+// no launcher logic: it forwards only the exact dock label to the existing
+// SystemAppLauncher and reports a refusal on the dock's own status card - the
+// one refusal surface every dock tile uses.
+// The dock's launch path needs three answers from the observer: which windows
+// exist before a launch, which window belonged to the app that just started,
+// and whether this app could ever be attributed at all. A source that cannot
+// answer (non-xcb, explicit host snapshot, self-test) is null, and the click
+// says launch_window=unsupported rather than pretending.
+class DockWindowSource {
+public:
+    virtual ~DockWindowSource() = default;
+    virtual QSet<quint32> windowIds() const = 0;
+    virtual quint32 windowForTile(const QString &appId) const = 0;
+    virtual quint32 awaitWindowForTile(const QString &appId,
+                                       const QSet<quint32> &before,
+                                       int budgetMs) = 0;
+    // False when the compiled token tables carry no token for this tile, so no
+    // observation will ever attribute its window. A launch of such an app is
+    // resolvable only by saying it cannot be resolved.
+    virtual bool canAttribute(const QString &appId) const = 0;
+    // Keep watching a launch the click bound did not resolve. The source owns
+    // the observation from here and calls `resolved` exactly once, with window
+    // 0 when the resolve bound elapsed with nothing attributed. Returns false
+    // when no observation can follow (the source has no timer), so the caller
+    // writes the terminal line instead of waiting for one that cannot come.
+    virtual bool watchLaunch(const QString &appId, const QSet<quint32> &before,
+                             qint64 alreadyWaitedMs,
+                             const std::function<void(quint32, qint64)> &resolved) = 0;
+};
+
+// Two bounds, because they answer two different questions.
+//
+// kLaunchWindowObservationMs is how long one click may hold the GUI thread
+// while it watches for the window. It is the warm case: on the Mint guest the
+// medians were kcalc 1.28 s, Music 3.80 s and Mail 12.53 s, and warm opens were
+// measured at 250-350 ms. Holding the thread through a cold start is the stall
+// class this shell already refuses.
+static constexpr int kLaunchWindowObservationMs = 2000;
+
+// kLaunchWindowResolveMs is how long the launch stays worth watching after the
+// click has returned. It is derived from the one cold-start round on the real
+// Plasma 6 guest (2026-12-07, all five apps that open a window): the first
+// window took 6.9 s to 55.9 s, and every one stayed `pending` because the click
+// stopped looking at 2 s. The observer can only attribute a window on its own
+// 2000 ms tick, so the slowest measured start is observable at
+// 55_900 + 2_000 = 57_900 ms; the bound is that sum rounded up to the next
+// whole ten seconds. Nothing longer is invented, and nothing shorter claims an
+// absence this round did not measure.
+static constexpr int kLaunchWindowResolveMs = 60000;
+
+// How one launch observation ends. A window that lands inside the click bound
+// is `found`; the same window seen afterwards is `late`; the resolve bound
+// elapsing with no window is `not_found` -- the only token that asserts an
+// absence, and now one that is earned by watching the whole derived bound.
+// `unattributable` (no token for the app) never reaches this decision, and a
+// shell that exits mid-watch writes no line, which is also just true.
+enum class LaunchWindowEnd { Watching, Found, Late, NotFound };
+
+static LaunchWindowEnd launchWindowEnd(quint32 window, qint64 latencyMs)
+{
+    // A window the observer can see is never reported absent, even when the
+    // tick that saw it ran past the bound: the bound limits how long we watch,
+    // not what we are willing to see.
+    if (window != 0)
+        return latencyMs > kLaunchWindowObservationMs
+                ? LaunchWindowEnd::Late : LaunchWindowEnd::Found;
+    return latencyMs >= kLaunchWindowResolveMs
+            ? LaunchWindowEnd::NotFound : LaunchWindowEnd::Watching;
+}
+
+static QString launchWindowDetail(LaunchWindowEnd end, quint32 window,
+                                  bool raised, qint64 latencyMs)
+{
+    switch (end) {
+    case LaunchWindowEnd::Found:
+    case LaunchWindowEnd::Late:
+        return QStringLiteral(
+                    "launch_window=%1 window=%2 raise=%3 latency_ms=%4")
+                .arg(end == LaunchWindowEnd::Late ? QStringLiteral("late")
+                                                  : QStringLiteral("found"))
+                .arg(window)
+                .arg(raised ? QStringLiteral("accepted")
+                            : QStringLiteral("failed"))
+                .arg(latencyMs);
+    case LaunchWindowEnd::NotFound:
+        return QStringLiteral("launch_window=not_found waited_ms=%1")
+                .arg(latencyMs);
+    case LaunchWindowEnd::Watching:
+        break;
+    }
+    return QString();
+}
+
+// The one place a launch line is written once the window question is answered.
+// The click's own poll and the watcher after it both end here, so the
+// vocabulary cannot drift between the fast path and the slow one.
+static void finishDockLaunchObservation(const QString &name,
+                                        LaunchWindowEnd end, quint32 window,
+                                        qint64 latencyMs,
+                                        ForeignWindowRaiser *raiser,
+                                        DockDisclosure *disclosure)
+{
+    const bool raised = window != 0 && raiser && raiser->supported()
+            && raiser->requestRaise(int(window));
+    logDockActivated(name, QStringLiteral("launched"),
+                     launchWindowDetail(end, window, raised, latencyMs));
+    if (window != 0 && !raised && disclosure)
+        disclosure->show(name + QStringLiteral(
+            " opened behind Canopy — focus it from the dock"));
+}
+
+// A launch is still one activation line, and it is written when the question
+// is actually answered. A pid is not a window, and -- measured on the guest --
+// a slow window is not a missing one: a cold start takes 6.9-55.9 s, so the
+// click watches for the warm case, then hands the launch to the observer's own
+// 2 s cadence. That costs no new timer and no extra client-list read, and it
+// never holds the GUI thread for a cold start. The line then says `found`
+// (inside the click bound), `late` (seen afterwards, with the observed
+// latency) or `not_found` (the derived 60 s bound elapsed with no window) --
+// three different facts, never one word for two of them.
+static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
+                             DockWindowSource *windows,
+                             DockDisclosure *disclosure,
+                             const QSet<quint32> &before)
+{
+    if (!windows) {
+        logDockActivated(name, QStringLiteral("launched"),
+                         QStringLiteral("launch_window=unsupported"));
+        return;
+    }
+    if (!windows->canAttribute(name)) {
+        // No token means no observation will ever attribute this window, so
+        // watching would be a promise that never resolves.
+        logDockActivated(name, QStringLiteral("launched"),
+                         QStringLiteral("launch_window=unattributable"));
+        return;
+    }
+    QElapsedTimer clock;
+    clock.start();
+    const quint32 launched = windows->awaitWindowForTile(
+        name, before, kLaunchWindowObservationMs);
+    const qint64 waitedMs = clock.elapsed();
+    const LaunchWindowEnd end = launchWindowEnd(launched, waitedMs);
+    if (end != LaunchWindowEnd::Watching) {
+        finishDockLaunchObservation(name, end, launched, waitedMs, raiser,
+                                    disclosure);
+        return;
+    }
+    if (!windows->watchLaunch(
+                name, before, waitedMs,
+                [name, raiser, disclosure](quint32 window, qint64 latencyMs) {
+                    finishDockLaunchObservation(
+                        name, launchWindowEnd(window, latencyMs), window,
+                        latencyMs, raiser, disclosure);
+                })) {
+        // The source cannot watch (no timer). Say what was observed instead of
+        // promising a resolution that has nowhere to come from.
+        finishDockLaunchObservation(name, LaunchWindowEnd::NotFound, 0,
+                                    waitedMs, raiser, disclosure);
+    }
+}
+
+class FilesDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    FilesDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
+                          ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Files")) {
+            qWarning() << "CANOPY_FILES_DOCK_REJECTED: unknown action";
+            return;
+        }
+        const QString intent = m_state.resolveActivation(
+            name, QStringLiteral("Canopy"));
+        if (intent != QStringLiteral("LAUNCH")) {
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                return;
+            qWarning() << "CANOPY_FILES_DOCK_INTENT_REFUSED" << intent;
+            // A running tile the gate refused never launched anywhere: the
+            // missing ("Canopy", tile) grant is the cause, not a disabled
+            // launcher, and no raise was attempted.
+            if (m_state.isRunning(name)) {
+                logDockActivated(name, QStringLiteral("refused:no_grant"));
+            } else {
+                logDockActivated(name, QStringLiteral("refused:intent_")
+                                           + intent.toLower());
+            }
+            if (m_disclosure)
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
+            return;
+        }
+        // Intent is authoritative: only LAUNCH may reach the GIO service.
+        // Snapshot the windows before the launcher runs so the poll can
+        // recognise the one that appeared.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
+        if (m_launcher.launch(name)) {
+            qInfo() << "CANOPY_FILES_DOCK_LAUNCH_REQUESTED";
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        qWarning() << "CANOPY_FILES_DOCK_LAUNCH_REFUSED";
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
+        if (!m_disclosure) {
+            qWarning() << "CANOPY_FILES_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        // Files is not special: a refused launch answers with the same
+        // launcher-derived sentence every other tile uses. The old constant
+        // said "could not be launched" even when nothing was ever handed to
+        // GIO (launcher off) or no entry existed at all - the Mail-class lie.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
+    }
+
+private:
+    SystemAppLauncher &m_launcher;
+    WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
+    DockDisclosure *m_disclosure;
+};
+
+// Workstream A: the Browser dock tile uses the SAME validated SystemAppLauncher
+// service through an adapter identical in shape to the Files one above. It owns
+// no launcher logic, accepts only the exact frozen dock label, and reports a
+// refusal on the dock's own status card. No QML, artwork, geometry or colour
+// changes; this bridge mirrors the reviewed Files adapter rather than adding
+// any second GIO/shell code path.
+//
+// Measured on the guest: with no allowlisted desktop browser installed the
+// intent gate answered REJECT and the tile did nothing. A browser is not
+// always installed, but the in-window application catalogue always is, so the
+// tile briefly fell back to that catalogue. That substitute is gone: a refusal
+// has a surface now, and the tile says Browser and must mean Browser.
+//
+// The gate's REJECT is two different answers, and they are not interchangeable.
+// When no allowlisted browser program exists the machine simply has no browser:
+// that is `refused:unavailable`, and the same "is not installed on this system"
+// sentence Photos answers with. When a browser does exist and the gate still
+// refused, the host declined to launch it and the card says that instead.
+// Calling the first case an intent rejection is a policy opinion about a
+// machine fact, and it is the answer the guest click test reported.
+class BrowserDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    BrowserDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
+                            ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                            QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Browser")) {
+            qWarning() << "CANOPY_BROWSER_DOCK_REJECTED: unknown action";
+            return;
+        }
+        const QString intent = m_state.resolveActivation(
+            name, QStringLiteral("Canopy"));
+        if (intent != QStringLiteral("LAUNCH")) {
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                return;
+            // The gate did refuse, so its own token stays in the audit trail.
+            // What it refused is still to be established: name the cause next
+            // to the decision rather than folding them into one line.
+            qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;
+            // A missing program is a fact about this machine, not a policy
+            // opinion and not a gate decision. The launcher's own answer says
+            // which fact it is, so only "no allowlisted entry at all" can be
+            // reported as absence.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::NotInstalled) {
+                qWarning() << "CANOPY_BROWSER_DOCK_UNAVAILABLE:"
+                           << "no allowlisted browser program is installed";
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+                return;
+            }
+            // A browser exists, so the grant or the launcher state is the
+            // cause: a running tile the gate refused never launched anywhere.
+            if (m_state.isRunning(name)) {
+                logDockActivated(name, QStringLiteral("refused:no_grant"));
+            } else {
+                logDockActivated(name, QStringLiteral("refused:intent_")
+                                           + intent.toLower());
+            }
+            if (m_disclosure)
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
+            return;
+        }
+        // Intent is authoritative: only LAUNCH may reach the GIO service.
+        // Snapshot the windows before the launcher runs so the poll can
+        // recognise the one that appeared.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
+        if (m_launcher.launch(name)) {
+            qInfo() << "CANOPY_BROWSER_DOCK_LAUNCH_REQUESTED";
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        qWarning() << "CANOPY_BROWSER_DOCK_LAUNCH_REFUSED";
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
+        if (!m_disclosure) {
+            qWarning() << "CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        // The same facts again at the point of use: an entry that failed to
+        // start is not the same answer as a machine with no browser at all,
+        // and a launcher that never tried is a third answer.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
+    }
+
+private:
+    SystemAppLauncher &m_launcher;
+    WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
+    DockDisclosure *m_disclosure;
+};
+
+// Workstream A third app: the Mail dock tile uses the SAME validated
+// SystemAppLauncher service through an adapter identical in shape to the
+// reviewed Files/Browser ones. It owns no launcher logic, accepts only the
+// exact frozen dock label, and reports a refusal on the dock's own status
+// card - the same surface Calendar, Photos and Terminal answer on. The
+// launcher footer is never a dock error surface. No QML, artwork, geometry or
+// colour changes; no second GIO/shell code path is introduced.
+class MailDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    MailDockLaunchBridge(SystemAppLauncher &launcher, WindowActivationState &state,
+                         ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                         QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Mail")) {
+            qWarning() << "CANOPY_MAIL_DOCK_REJECTED: unknown action";
+            return;
+        }
+        const QString intent = m_state.resolveActivation(
+            name, QStringLiteral("Canopy"));
+        if (intent != QStringLiteral("LAUNCH")) {
+            if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                return;
+            qWarning() << "CANOPY_MAIL_DOCK_INTENT_REFUSED" << intent;
+            // No allowlisted mail entry exists at all: that is a machine
+            // fact the person can act on, and it is answered as one instead of
+            // as a policy refusal. Any other refusal keeps the gate's own
+            // sentence, because the program is on the machine.
+            if (m_launcher.refusalFor(name)
+                    == SystemAppLauncher::Refusal::NotInstalled) {
+                qWarning() << "CANOPY_MAIL_DOCK_UNAVAILABLE:"
+                           << "no allowlisted mail program is installed";
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                if (!m_disclosure) {
+                    qWarning() << "CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE";
+                    return;
+                }
+                m_disclosure->show(launchRefusalSentence(m_launcher, name));
+                return;
+            }
+            // A running tile the gate refused never launched anywhere: the
+            // missing ("Canopy", tile) grant is the cause, not a disabled
+            // launcher, and no raise was attempted.
+            if (m_state.isRunning(name)) {
+                logDockActivated(name, QStringLiteral("refused:no_grant"));
+            } else {
+                logDockActivated(name, QStringLiteral("refused:intent_")
+                                           + intent.toLower());
+            }
+            if (m_disclosure)
+                m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
+            return;
+        }
+        // Intent is authoritative: only LAUNCH may reach the GIO service.
+        // Snapshot the windows before the launcher runs so the poll can
+        // recognise the one that appeared.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
+        if (m_launcher.launch(name)) {
+            qInfo() << "CANOPY_MAIL_DOCK_LAUNCH_REQUESTED";
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            return;
+        }
+        qWarning() << "CANOPY_MAIL_DOCK_LAUNCH_REFUSED";
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
+        if (!m_disclosure) {
+            qWarning() << "CANOPY_MAIL_DOCK_STATUS_UNAVAILABLE";
+            return;
+        }
+        // The launcher's own capability probe decides the reason; it is never
+        // guessed from an exit code, and it never says "not installed" for a
+        // program whose entry exists but did not start.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
+    }
+
+private:
+    SystemAppLauncher &m_launcher;
+    WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
+    DockDisclosure *m_disclosure;
+};
+
+// ---------------------------------------------------------------------------
+// Settings argv launch entry
+// ---------------------------------------------------------------------------
+//
+// The dock-label path above stays exactly as it is: one exact label, a fixed
+// desktop-id list, and one GIO launch call with a null file list. That call
+// cannot carry an argument, while the resolver in
+// canopy_features/system/settings_targets.py emits
+// `systemsettings kcm_pulseaudio`. The resolved page therefore had no executor
+// at all: the request was argv-shaped and the executor was single-label-shaped.
+// This section adds the one executor that can take that argv, and nothing else.
+//
+// Why the dock-label GIO call is not reused
+// -----------------------------------------
+// A desktop file cannot express this argv. The only payload GAppInfo accepts is
+// a GFile list, and GIO renders every element of that list as a path or URI
+// before the launch (gio/gdesktopappinfo.c, expand_application_parameters:
+// the list is appended to Exec, defaulting to %f when Exec carries no field
+// code). So that call can deliver a path such as
+// /home/user/kcm_pulseaudio; it cannot deliver the bare token kcm_pulseaudio.
+// systemsettings.desktop ships `Exec=systemsettings` with no field code, so a
+// GFile handed to it would be appended as a path the control centre cannot use.
+// Synthesising a keyfile (`Exec=systemsettings kcm_...`) was rejected as well:
+// that fabricates a desktop entry and hands an already validated token to a
+// second parser, GIO's shell-quoting rules.
+//
+// What is used instead, and why: g_spawn_async with an explicit NULL-terminated
+// argv vector and G_SPAWN_SEARCH_PATH. The child receives exactly the tokens
+// validated below. There is no command string for a shell to interpret and no
+// fork/exec of a shell; every API that takes one command string was rejected
+// for that reason, because it would reintroduce the quoting problem this entry
+// exists to remove.
+//
+// The allowlist is source, not configuration. One program, `systemsettings`.
+// Nothing here reads an environment variable, a config file, a QML value or a
+// command-line option to extend it, so a second program is a source change and
+// a review, not a config entry.
+
+// BEGIN CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
+namespace canopy_settings_argv {
+
+// The allowlist. Exactly one program, by source, for every caller.
+static const char *const kAllowedPrograms[] = {"systemsettings"};
+static const int kAllowedProgramCount = 1;
+
+// At most one argument: the control centre home (zero) or one module (one).
+static const int kMaxArguments = 1;
+// A KCM id is `kcm_` plus 1..60 lowercase/underscore/digit characters, the
+// same shape MODULE_ID_PATTERN enforces in settings_targets.py.
+static const char kModulePrefix[] = "kcm_";
+static const char kModuleAlphabet[] = "abcdefghijklmnopqrstuvwxyz0123456789_";
+static const int kMinModuleChars = 1;
+static const int kMaxModuleChars = 60;
+static const int kMaxArgumentChars =
+        static_cast<int>(sizeof(kModulePrefix) - 1) + kMaxModuleChars;
+
+// Stable refusal codes. Logs and tests name these, never the rejected text.
+static const int kAccepted = 0;
+static const int kProgramNotAllowed = 1;
+static const int kTooManyArguments = 2;
+static const int kArgumentEmpty = 3;
+static const int kArgumentTooLong = 4;
+static const int kSpaceOrPathSeparator = 5;
+static const int kShellMetacharacter = 6;
+static const int kNotAModuleId = 7;
+
+static inline const char *refusalReason(int code) {
+    switch (code) {
+    case kAccepted: return "accepted";
+    case kProgramNotAllowed: return "program-not-allowlisted";
+    case kTooManyArguments: return "too-many-arguments";
+    case kArgumentEmpty: return "argument-empty";
+    case kArgumentTooLong: return "argument-too-long";
+    case kSpaceOrPathSeparator: return "space-or-path-separator";
+    case kShellMetacharacter: return "shell-metacharacter";
+    case kNotAModuleId: return "not-a-module-id";
+    }
+    return "unknown-refusal";
+}
+
+static inline bool isAllowedProgram(const std::string &program) {
+    for (int i = 0; i < kAllowedProgramCount; ++i) {
+        if (program == kAllowedPrograms[i])
+            return true;
+    }
+    return false;
+}
+
+// Any byte a shell could act on, and any control byte. Rejected, never quoted:
+// a token this file cannot hand over verbatim is not launched at all.
+static inline bool hasShellMetacharacter(const std::string &token) {
+    static const char metacharacters[] = ";&|<>()$`\\\"'*?[]{}!~#";
+    for (std::string::size_type i = 0; i < token.size(); ++i) {
+        const unsigned char byte = static_cast<unsigned char>(token[i]);
+        if (byte < 0x20 || byte == 0x7f)
+            return true;
+        if (std::strchr(metacharacters, token[i]) != nullptr)
+            return true;
+    }
+    return false;
+}
+
+// A space would split one token into two arguments; a separator would make it
+// a path. Both are refused rather than folded or escaped.
+static inline bool hasSpaceOrPathSeparator(const std::string &token) {
+    for (std::string::size_type i = 0; i < token.size(); ++i) {
+        if (token[i] == ' ' || token[i] == '\t'
+                || token[i] == '/' || token[i] == '\\')
+            return true;
+    }
+    return false;
+}
+
+static inline bool isModuleId(const std::string &token) {
+    const std::string prefix(kModulePrefix);
+    if (token.size() <= prefix.size())
+        return false;
+    if (token.compare(0, prefix.size(), prefix) != 0)
+        return false;
+    const int rest = static_cast<int>(token.size() - prefix.size());
+    if (rest < kMinModuleChars || rest > kMaxModuleChars)
+        return false;
+    for (std::string::size_type i = prefix.size(); i < token.size(); ++i) {
+        if (std::strchr(kModuleAlphabet, token[i]) == nullptr)
+            return false;
+    }
+    return true;
+}
+
+// The whole decision, in one place. kAccepted or one stable refusal code.
+static inline int decide(const std::string &program,
+                         const std::vector<std::string> &arguments) {
+    if (!isAllowedProgram(program))
+        return kProgramNotAllowed;
+    if (static_cast<int>(arguments.size()) > kMaxArguments)
+        return kTooManyArguments;
+    for (std::string::size_type i = 0; i < arguments.size(); ++i) {
+        const std::string &argument = arguments[i];
+        if (argument.empty())
+            return kArgumentEmpty;
+        if (static_cast<int>(argument.size()) > kMaxArgumentChars)
+            return kArgumentTooLong;
+        if (hasSpaceOrPathSeparator(argument))
+            return kSpaceOrPathSeparator;
+        if (hasShellMetacharacter(argument))
+            return kShellMetacharacter;
+        if (!isModuleId(argument))
+            return kNotAModuleId;
+    }
+    return kAccepted;
+}
+
+}  // namespace canopy_settings_argv
+// END CANOPY_SETTINGS_LAUNCH_ARGV_GUARD
+
+// ---------------------------------------------------------------------------
+// Settings target resolution (the producer the panel was missing)
+// ---------------------------------------------------------------------------
+//
+// #1098 connected the Settings tile to the panel and proved the route, but
+// nothing published `canopySettingsTarget`, so QML received no value and the
+// panel could only ever mean the control-centre home. The resolver that
+// decides the page already exists as pure data:
+// `canopy_features/system/settings_targets.py`. C++ cannot execute it (the
+// tree has no Python runtime in the shell) and the module itself reads no file
+// at all -- its Bounds section says "Fixed table, set membership, no filesystem
+// access, no shell, no subprocess" -- so the only value it holds is the
+// DOMAIN_TARGETS table plus the resolution rules below. This block is that
+// table and those rules as source, and
+// tests/test_c100_settings_target_publish.py parses DOMAIN_TARGETS out of the
+// Python module and compares every row field for field, so the two cannot
+// drift silently. Nothing here imports, embeds or shells out to Python.
+//
+// The supervisor that computes the decision hands the two inputs the Python
+// function takes to the shell at launch: the requested row token and the
+// module ids the desktop reported. Both are read once, before the QML engine
+// loads, and never from QML, a config file or a command-line option.
+//
+// Failure shape: an unknown or unreadable token is a `refused` decision with
+// an empty argv and a null module. SettingsPanel.qml reads that as `invalid`
+// and launches nothing (#1098 measured that). It is never an empty string and
+// never retargeted to the home slot, which would open a different page than
+// the row resolved.
+// BEGIN CANOPY_SETTINGS_TARGET_PUBLISH
+namespace canopy_settings_target {
+
+struct Row {
+    const char *domain;
+    const char *title;
+    const char *module;
+    const char *listedAs;
+    const char *package;
+};
+
+// Copied field for field from DOMAIN_TARGETS in settings_targets.py. Row order
+// is the Python mapping's insertion order; tests compare both.
+static const Row kRows[] = {
+    {"network", "Network", "kcm_networkmanagement",
+     "Edit network connections", "plasma-nm"},
+    {"audio", "Sound", "kcm_pulseaudio",
+     "Configure audio devices and volume", "plasma-pa"},
+    {"power", "Power", "kcm_powerdevilprofilesconfig",
+     "Power Management", "powerdevil"},
+    {"session", "Session", "kcm_smserver",
+     "Desktop Session Login and Logout", "plasma-desktop"},
+};
+static const int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
+
+// Same constants the module exports.
+static const char kProgram[] = "systemsettings";
+static const char kDesktopId[] = "systemsettings.desktop";
+static const char kModuleListSource[] = "systemsettings --list";
+
+static const char kStatusModule[] = "module";
+static const char kStatusControlCentre[] = "control-centre";
+static const char kStatusRefused[] = "refused";
+
+static const char kReasonModuleTargeted[] = "module-targeted";
+static const char kReasonModuleNotInstalled[] = "module-not-installed";
+static const char kReasonModuleListUnavailable[] = "module-list-unavailable";
+static const char kReasonUnknownDomain[] = "unknown-domain";
+static const char kReasonInvalidModuleId[] = "invalid-module-id";
+// Not a Python reason: no row was requested at all, so the panel's one action
+// keeps its long-standing meaning (the control centre home).
+static const char kReasonNoRowRequested[] = "no-row-requested";
+
+// One resolved decision, in the exact shape resolve_settings_target() returns.
+// hasX flags distinguish "field is null" from "field is the empty string".
+struct Decision {
+    bool hasRequested = false;
+    bool hasDomain = false;
+    bool hasTitle = false;
+    bool hasModule = false;
+    bool hasProvenance = false;
+    bool hasArgument = false;  // argv is {program, module}; otherwise {program}
+    std::string requested;
+    std::string domain;
+    std::string title;
+    std::string module;
+    std::string status;
+    std::string desktopId;
+    std::string reason;
+    std::string disclosure;
+    std::string provenance;
+};
+
+static inline bool isSpace(char c) {
+    return c == 0x20 || c == 0x09 || c == 0x0a || c == 0x0d
+        || c == 0x0c || c == 0x0b;
+}
+
+static inline bool moduleIdLooksValid(const std::string &token) {
+    // One rule for a KCM id in this file: the argv guard's isModuleId(), which
+    // mirrors the module's MODULE_ID_PATTERN (^kcm_[a-z0-9_]{1,60}$).
+    return canopy_settings_argv::isModuleId(token);
+}
+
+static inline std::string provenanceFor(const Row &row) {
+    return std::string(kModuleListSource) + ": " + row.module + " - "
+        + row.listedAs + " (" + row.package + ")";
+}
+
+// _canonical(): exact token first, then the one accepted synonym. A padded,
+// empty or non-matching token is not repaired; it is refused by the caller.
+static inline const Row *findRow(const std::string &requested) {
+    for (int i = 0; i < kRowCount; ++i) {
+        if (requested == kRows[i].domain)
+            return &kRows[i];
+    }
+    if (requested == "sound") {
+        for (int i = 0; i < kRowCount; ++i) {
+            if (std::string(kRows[i].domain) == "audio")
+                return &kRows[i];
+        }
+    }
+    return nullptr;
+}
+
+static inline Decision refused(const std::string &requested) {
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.status = kStatusRefused;
+    decision.reason = kReasonUnknownDomain;
+    decision.disclosure = "This row has no settings page; nothing was opened.";
+    // argv stays empty and module/desktop/provenance stay null on purpose:
+    // the panel refuses on this value and launches nothing.
+    return decision;
+}
+
+static inline Decision home(const std::string &requested, const std::string &key,
+                            bool hasTitle, const std::string &title,
+                            const char *reason, const std::string &disclosure,
+                            bool hasProvenance,
+                            const std::string &provenance) {
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.hasDomain = !key.empty();
+    decision.domain = key;
+    decision.hasTitle = hasTitle;
+    decision.title = title;
+    decision.status = kStatusControlCentre;
+    decision.desktopId = kDesktopId;
+    decision.reason = reason;
+    decision.disclosure = disclosure;
+    decision.hasProvenance = hasProvenance;
+    decision.provenance = provenance;
+    return decision;
+}
+
+// resolve_settings_target(), minus the Python object model. `requestPresent`
+// stands in for a non-None domain; `listSupplied` for a caller-supplied
+// available_modules. An empty or wholly malformed report is "no list", never
+// evidence that a module is absent.
+static inline Decision resolve(bool requestPresent, const std::string &requested,
+                               bool listSupplied,
+                               const std::vector<std::string> &reported) {
+    if (!requestPresent) {
+        return home(std::string(), std::string(), false, std::string(),
+                    kReasonNoRowRequested,
+                    "No settings row was requested; System Settings opens at "
+                    "its home page.",
+                    false, std::string());
+    }
+
+    const bool padded = !requested.empty()
+        && (isSpace(requested.front()) || isSpace(requested.back()));
+    const Row *row = requested.empty() || padded ? nullptr : findRow(requested);
+    if (row == nullptr)
+        return refused(requested);
+
+    const std::string key(row->domain);
+    const std::string title(row->title);
+    const std::string provenance = provenanceFor(*row);
+
+    if (!moduleIdLooksValid(row->module)) {
+        return home(requested, key, true, title, kReasonInvalidModuleId,
+                    title + " settings could not be resolved; System Settings "
+                    "opened at its home page.",
+                    true, provenance);
+    }
+
+    std::vector<std::string> usable;
+    if (listSupplied) {
+        for (std::vector<std::string>::size_type i = 0; i < reported.size();
+             ++i) {
+            if (moduleIdLooksValid(reported[i]))
+                usable.push_back(reported[i]);
+        }
+    }
+    if (!listSupplied || usable.empty()) {
+        return home(requested, key, true, title,
+                    kReasonModuleListUnavailable,
+                    "This desktop did not report its settings pages; System "
+                    "Settings opened at its home page.",
+                    true, provenance);
+    }
+
+    bool installed = false;
+    for (std::vector<std::string>::size_type i = 0; i < usable.size(); ++i) {
+        if (usable[i] == row->module) {
+            installed = true;
+            break;
+        }
+    }
+    if (!installed) {
+        return home(requested, key, true, title, kReasonModuleNotInstalled,
+                    "This desktop does not provide the " + title
+                        + " settings page; System Settings opened at its home "
+                          "page.",
+                    true, provenance);
+    }
+
+    Decision decision;
+    decision.hasRequested = true;
+    decision.requested = requested;
+    decision.hasDomain = true;
+    decision.domain = key;
+    decision.hasTitle = true;
+    decision.title = title;
+    decision.status = kStatusModule;
+    decision.hasModule = true;
+    decision.module = row->module;
+    decision.desktopId = kDesktopId;
+    decision.hasArgument = true;
+    decision.reason = kReasonModuleTargeted;
+    decision.disclosure = "System Settings opened on the " + title + " page.";
+    decision.hasProvenance = true;
+    decision.provenance = provenance;
+    return decision;
+}
+
+}  // namespace canopy_settings_target
+// END CANOPY_SETTINGS_TARGET_PUBLISH
+
+// The one argv-shaped launch entry in the shell.
+//
+// launchProgram() is the boundary: a program from the allowlist above and at
+// most one module argument. launchControlCentre() is the same program with no
+// argument, kept as its own slot so an argument cannot be attached to the home
+// request by accident. Neither takes a dock label, and no dock label is routed
+// here, so the existing labels keep their exact behaviour.
+class SettingsTargetLaunch final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsTargetLaunch(bool enabled, QObject *parent = nullptr)
+        : QObject(parent), m_enabled(enabled) {}
+
+    bool isEnabled() const { return m_enabled; }
+
+    // Control centre home: the allowlisted program and no argument at all.
+    Q_INVOKABLE bool launchControlCentre() const {
+        return launchProgram(QStringLiteral("systemsettings"), QStringList());
+    }
+
+    // The entry. Everything refused here was refused before any spawn.
+    Q_INVOKABLE bool launchProgram(const QString &program,
+                                   const QStringList &arguments) const {
+        std::string programText = program.toStdString();
+        std::vector<std::string> tokens;
+        tokens.reserve(static_cast<std::vector<std::string>::size_type>(
+            arguments.size()));
+        for (const QString &argument : arguments)
+            tokens.push_back(argument.toStdString());
+
+        const int decision = canopy_settings_argv::decide(programText, tokens);
+        if (decision != canopy_settings_argv::kAccepted) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED:"
+                       << canopy_settings_argv::refusalReason(decision);
+            return false;
+        }
+#ifdef CANOPY_HAVE_GIO
+        if (!m_enabled) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED: launcher-disabled";
+            return false;
+        }
+        return spawn(programText, tokens);
+#else
+        qWarning() << "CANOPY_SETTINGS_LAUNCH_REJECTED: gio-unavailable";
+        return false;
+#endif
+    }
+
+private:
+#ifdef CANOPY_HAVE_GIO
+    bool spawn(const std::string &program,
+               const std::vector<std::string> &arguments) const {
+        // A NULL-terminated vector of pointers into the validated tokens.
+        // g_spawn_async executes exactly this vector: no command string exists,
+        // so no shell or quoting layer sits between decide() and the child.
+        std::vector<char *> argv;
+        argv.reserve(arguments.size() + 2);
+        argv.push_back(const_cast<char *>(program.c_str()));
+        for (std::vector<std::string>::size_type i = 0; i < arguments.size(); ++i)
+            argv.push_back(const_cast<char *>(arguments[i].c_str()));
+        argv.push_back(nullptr);
+
+        GError *error = nullptr;
+        const gboolean started = g_spawn_async(
+            nullptr, argv.data(), nullptr,
+            static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH
+                                     | G_SPAWN_STDOUT_TO_DEV_NULL
+                                     | G_SPAWN_STDERR_TO_DEV_NULL),
+            nullptr, nullptr, nullptr, &error);
+        if (error)
+            g_error_free(error);  // never expose paths or command lines
+        if (!started) {
+            qWarning() << "CANOPY_SETTINGS_LAUNCH_FAILED";
+            return false;
+        }
+        qInfo() << "CANOPY_SETTINGS_LAUNCH_REQUESTED" << program.c_str();
+        return true;
+    }
+#endif
+    bool m_enabled;
+};
+
+// Host-side publication of the decision above.
+//
+// The supervisor that runs canopy_features.system.settings_targets hands the
+// two inputs resolve_settings_target() takes over the process environment, the
+// same ambient host boundary XDG_CURRENT_DESKTOP is read from at startup:
+//
+//   CANOPY_SETTINGS_TARGET    the requested row token ("audio", "network", ...)
+//   CANOPY_SETTINGS_MODULES   the module ids the desktop reported, separated by
+//                             commas, semicolons or whitespace (the output of
+//                             `systemsettings --list`)
+//
+// Both are read exactly once, here, before the QML engine loads. No QML value,
+// config file or command-line option extends them: the CLI validator owns the
+// option table and this file does not add a second input surface.
+namespace canopy_settings_target {
+
+static std::vector<std::string> reportedModules() {
+    std::vector<std::string> modules;
+    const std::string text = qEnvironmentVariable(
+        "CANOPY_SETTINGS_MODULES").toStdString();
+    std::string token;
+    for (std::string::size_type i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        const bool separator = c == ',' || c == ';' || isSpace(c);
+        if (separator) {
+            if (!token.empty()) {
+                modules.push_back(token);
+                token.clear();
+            }
+        } else {
+            token += c;
+        }
+    }
+    if (!token.empty())
+        modules.push_back(token);
+    return modules;
+}
+
+// The exact shape SettingsPanel.qml's settingsTarget reads. A null field is
+// QVariant(), never an empty string, so "no value" and "" stay distinct.
+static QVariantMap toVariantMap(const Decision &decision) {
+    QVariantMap map;
+    map.insert(QStringLiteral("requested"),
+               decision.hasRequested
+                   ? QVariant(QString::fromStdString(decision.requested))
+                   : QVariant());
+    map.insert(QStringLiteral("domain"),
+               decision.hasDomain
+                   ? QVariant(QString::fromStdString(decision.domain))
+                   : QVariant());
+    map.insert(QStringLiteral("title"),
+               decision.hasTitle
+                   ? QVariant(QString::fromStdString(decision.title))
+                   : QVariant());
+    map.insert(QStringLiteral("status"),
+               QString::fromStdString(decision.status));
+    map.insert(QStringLiteral("module"),
+               decision.hasModule
+                   ? QVariant(QString::fromStdString(decision.module))
+                   : QVariant());
+    map.insert(QStringLiteral("desktop_id"),
+               decision.desktopId.empty()
+                   ? QVariant()
+                   : QVariant(QString::fromStdString(decision.desktopId)));
+    QVariantList argv;
+    argv << QString::fromUtf8(kProgram);
+    if (decision.hasArgument)
+        argv << QString::fromStdString(decision.module);
+    map.insert(QStringLiteral("argv"), argv);
+    map.insert(QStringLiteral("reason"),
+               QString::fromStdString(decision.reason));
+    map.insert(QStringLiteral("disclosure"),
+               QString::fromStdString(decision.disclosure));
+    map.insert(QStringLiteral("provenance"),
+               decision.hasProvenance
+                   ? QVariant(QString::fromStdString(decision.provenance))
+                   : QVariant());
+    return map;
+}
+
+static QVariantMap publishedTarget() {
+    const bool requestPresent =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_TARGET");
+    const std::string requested = requestPresent
+        ? qEnvironmentVariable("CANOPY_SETTINGS_TARGET").toStdString()
+        : std::string();
+    const bool listSupplied =
+        qEnvironmentVariableIsSet("CANOPY_SETTINGS_MODULES");
+    return toVariantMap(
+        resolve(requestPresent, requested, listSupplied, reportedModules()));
+}
+
+}  // namespace canopy_settings_target
 
 // Host-side adapter for the Settings dock tile.
 //
@@ -526,11 +1666,55 @@ private:
 // every route. The dock intent now opens that panel directly and
 // deterministically; openPanel() rather than togglePanel() so a click always
 // ends with the panel visible.
+// #1063's rule: a dock tile has exactly one target, and when that target does
+// not exist on this system the same click asks the desktop for the matching
+// application instead of doing nothing. For Settings the primary target is the
+// in-process panel; this adapter is the fallback used only when that panel is
+// absent or cannot open. It reuses the single SystemAppLauncher service (fixed
+// desktop ids only), so there is no second launch path and no process spawn.
+class SettingsAppLaunchFallback final : public QObject {
+    Q_OBJECT
+public:
+    explicit SettingsAppLaunchFallback(SystemAppLauncher &launcher,
+                                       QObject *parent = nullptr)
+        : QObject(parent), m_launcher(launcher) {}
+
+    bool activate() { return m_launcher.launch(QStringLiteral("Settings")); }
+
+private:
+    SystemAppLauncher &m_launcher;
+};
+
 class SettingsDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
-    explicit SettingsDockLaunchBridge(QObject *panel, QObject *parent = nullptr)
-        : QObject(parent), m_panel(panel) {}
+    using PanelProvider = std::function<QObject *()>;
+
+    // The panel arrives as #1164's lazy provider (built on first open, never
+    // before app.exec()). It already carries #1110's published target: the
+    // target is an initial property of the panel document, so every opener
+    // gets the same value without an open-time write.
+    explicit SettingsDockLaunchBridge(PanelProvider panel,
+                                      SettingsAppLaunchFallback *fallback = nullptr,
+                                      DockDisclosure *disclosure = nullptr,
+                                      QObject *parent = nullptr)
+        : QObject(parent), m_panelProvider(std::move(panel)),
+          m_fallback(fallback), m_disclosure(disclosure) {}
+
+    // Resolves the panel through the one lazy provider.
+    //
+    // The build is #1164's: the provider runs on the first ask, not before
+    // app.exec(). The target is #1110's and is not this bridge's to write: the
+    // document is constructed with the map the host published before
+    // engine.load(), so the page the panel's one action routes and the page the
+    // host published are one value for every entry point. A dock-only
+    // assignment is what made Ctrl+Alt+S target-blind; this class opens the
+    // panel and logs the activation, nothing else.
+    QObject *ensurePanel() {
+        if (!m_panel && m_panelProvider)
+            m_panel = m_panelProvider();
+        return m_panel;
+    }
 
 public slots:
     void activate(const QString &name) {
@@ -538,20 +1722,157 @@ public slots:
             qWarning() << "CANOPY_SETTINGS_DOCK_REJECTED: unknown action";
             return;
         }
-        if (!m_panel) {
-            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+        // One panel first: the in-process panel, through its openPanel slot
+        // (never toggle) so a click always ends with the panel visible. The
+        // panel is built on first open, so the provider runs here; a build
+        // failure has already reported the reason and asked the process to
+        // stop. The panel was constructed with the published target, so the
+        // action it shows is the page the host decided; opening the panel does
+        // not display that page — the action starts system Settings, which
+        // draws it in its own window.
+        if (ensurePanel() && QMetaObject::invokeMethod(m_panel, "openPanel",
+                                                       Qt::DirectConnection)) {
+            qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
+            logDockActivated(name, QStringLiteral("panel"));
             return;
         }
-        if (!QMetaObject::invokeMethod(m_panel, "openPanel",
-                                       Qt::DirectConnection)) {
-            qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+        qWarning() << "CANOPY_SETTINGS_DOCK_STATUS_UNAVAILABLE";
+        // No usable in-process target: the same click becomes the application
+        // launch #1063 allows, and only a second failure is a refusal.
+        if (m_fallback && m_fallback->activate()) {
+            logDockActivated(name, QStringLiteral("launched"));
             return;
         }
-        qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_OPENED";
+        logDockActivated(name, QStringLiteral("refused:no_target"));
+        if (m_disclosure)
+            m_disclosure->show(QStringLiteral("Settings unavailable"));
     }
 
 private:
-    QObject *m_panel;
+    PanelProvider m_panelProvider;
+    QPointer<QObject> m_panel;
+    SettingsAppLaunchFallback *m_fallback;
+    DockDisclosure *m_disclosure;
+};
+
+// Host-side adapter for the Files dock tile.
+//
+// The frozen dock delegate owns the Files interaction: its one action is the
+// in-window preview toggle, and that QML branch is byte-pinned by the approved
+// dock fingerprint. This relay adds the one log line the dock contract requires
+// for every tile and checks that the view the delegate toggles actually exists,
+// so a click on a tile whose view is missing is still a named refusal instead
+// of silence. It opens no second window and launches no system application.
+//
+// The tile is a toggle, so "preview" alone reports no direction: the click
+// round's line said `preview` while the panel closed, which is the opposite of
+// what a reader takes from it. The delegate's handler was connected first, so
+// by the time this slot runs the toggle has happened; the relay therefore
+// READS the view's visible state and reports that, never the fact that it
+// could toggle. `preview opened` / `preview closed` is the state the person is
+// looking at.
+class FilesPreviewDockRelay final : public QObject {
+    Q_OBJECT
+public:
+    FilesPreviewDockRelay(QObject *preview, DockDisclosure *disclosure,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_preview(preview), m_disclosure(disclosure) {}
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Files")) {
+            qWarning() << "CANOPY_FILES_DOCK_RELAY_REJECTED: unknown action";
+            return;
+        }
+        if (m_preview) {
+            const bool shown = m_preview->property("visible").toBool();
+            logDockActivated(name, QStringLiteral("preview"),
+                             shown ? QStringLiteral("opened")
+                                   : QStringLiteral("closed"));
+            return;
+        }
+        logDockActivated(name, QStringLiteral("refused:no_preview"));
+        if (m_disclosure)
+            m_disclosure->show(QStringLiteral("Files preview is unavailable"));
+    }
+
+private:
+    QObject *m_preview;
+    DockDisclosure *m_disclosure;
+};
+
+// Host-side adapter for the Trash dock tile.
+//
+// Trash is a location, not an application: the tile leads to the in-window
+// files view at the session's Trash folder, the same view the Files tile
+// toggles. Launching through GIO was the old wiring and always refused
+// (CANOPY_APP_LAUNCH_REJECTED: unknown dock action), because no desktop entry
+// is called "Trash". The location is computed here from the standard data
+// directory - no path, URL or search text ever arrives from QML - and when it
+// does not exist the tile says so on its own status line instead of doing
+// nothing.
+class TrashDockLaunchBridge final : public QObject {
+    Q_OBJECT
+public:
+    TrashDockLaunchBridge(QObject *filesView, DockDisclosure *disclosure,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_view(filesView), m_disclosure(disclosure) {}
+
+    // The one location this tile may open. Empty when the host cannot name a
+    // standard data directory.
+    static QString trashLocation() {
+        const QString dataDirectory = QStandardPaths::writableLocation(
+            QStandardPaths::GenericDataLocation);
+        if (dataDirectory.isEmpty())
+            return QString();
+        return dataDirectory + QStringLiteral("/Trash/files");
+    }
+
+public slots:
+    void activate(const QString &name) {
+        if (name != QStringLiteral("Trash")) {
+            qWarning() << "CANOPY_TRASH_DOCK_REJECTED: unknown action";
+            return;
+        }
+        const QString location = trashLocation();
+        const QFileInfo trash(location);
+        if (location.isEmpty() || !trash.isDir()) {
+            qWarning() << "CANOPY_TRASH_DOCK_UNAVAILABLE: no Trash location";
+            logDockActivated(name, QStringLiteral("refused:no_trash_location"));
+            if (m_disclosure)
+                m_disclosure->show(
+                    QStringLiteral("Trash — no Trash folder on this system"));
+            return;
+        }
+        if (!m_view) {
+            qWarning() << "CANOPY_TRASH_DOCK_STATUS_UNAVAILABLE";
+            logDockActivated(name, QStringLiteral("refused:no_files_view"));
+            if (m_disclosure)
+                m_disclosure->show(
+                    QStringLiteral("Trash — the files view is unavailable"));
+            return;
+        }
+        // navigate() is the files view's own entry point: it validates the
+        // target through the model's home jail. The dock never writes it.
+        QMetaObject::invokeMethod(m_view, "navigate", Qt::DirectConnection,
+                                  Q_ARG(QVariant, location));
+        m_view->setProperty("visible", true);
+        const QString landed = m_view->property("currentPath").toString();
+        if (landed.isEmpty() || !landed.startsWith(location, Qt::CaseSensitive)) {
+            qWarning() << "CANOPY_TRASH_DOCK_NAVIGATION_REFUSED";
+            logDockActivated(name, QStringLiteral("refused:files_view_rejected"));
+            if (m_disclosure)
+                m_disclosure->show(
+                    QStringLiteral("Trash — the files view did not open it"));
+            return;
+        }
+        logDockActivated(name, QStringLiteral("preview"),
+                         QStringLiteral("opened"));
+    }
+
+private:
+    QObject *m_view;
+    DockDisclosure *m_disclosure;
 };
 
 // Host-side adapter for the Terminal dock tile.
@@ -567,10 +1888,12 @@ class TerminalDockLaunchBridge final : public QObject {
 public:
     TerminalDockLaunchBridge(SystemAppLauncher &launcher,
                              TerminalBackend &backend,
+                             WindowActivationState &state,
+                             ForeignWindowRaiser *raiser, DockWindowSource *windows,
                              DockDisclosure *disclosure,
                              QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_backend(backend),
-          m_disclosure(disclosure) {}
+          m_state(state), m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
@@ -578,21 +1901,36 @@ public slots:
             qWarning() << "CANOPY_TERMINAL_DOCK_REJECTED: unknown action";
             return;
         }
+        // 0. Liveness first and absolutely: a terminal that is already running
+        //    is raised, never started a second time. A tile with live evidence
+        //    may only resolve inside the FOCUS family.
+        if (m_state.isRunning(name)) {
+            const QString intent = m_state.resolveActivation(
+                name, QStringLiteral("Canopy"));
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
+            return;
+        }
         // 1. A desktop entry that can start is preferred: it carries the
         //    session's own terminal configuration. Only the fixed "Terminal"
         //    id is ever asked for, and the launcher never spawns a process.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.canLaunch(name) && m_launcher.launch(name)) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         // 2. Otherwise resolve a real terminal binary from the fixed table.
         if (m_backend.open()) {
             qInfo() << "CANOPY_TERMINAL_DOCK_LAUNCH_REQUESTED";
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         // 3. Neither route worked: say so here, never in the launcher.
         const QString reason = m_backend.reason();
         qWarning() << "CANOPY_TERMINAL_DOCK_UNAVAILABLE:" << reason;
+        logDockActivated(name, QStringLiteral("refused:no_terminal"));
         if (!m_disclosure) {
             qWarning() << "CANOPY_TERMINAL_DOCK_STATUS_UNAVAILABLE";
             return;
@@ -603,6 +1941,9 @@ public slots:
 private:
     SystemAppLauncher &m_launcher;
     TerminalBackend &m_backend;
+    WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
     DockDisclosure *m_disclosure;
 };
 
@@ -615,10 +1956,12 @@ class RemainingDockLaunchBridge final : public QObject {
     Q_OBJECT
 public:
     RemainingDockLaunchBridge(SystemAppLauncher &launcher,
-                              QObject *statusOverlay, const QString &name,
+                              WindowActivationState &state,
+                              ForeignWindowRaiser *raiser, DockWindowSource *windows,
+                              DockDisclosure *disclosure, const QString &name,
                               QObject *parent = nullptr)
-        : QObject(parent), m_launcher(launcher), m_status(statusOverlay),
-          m_name(name) {}
+        : QObject(parent), m_launcher(launcher), m_state(state),
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure), m_name(name) {}
 
     static bool isRemainingDockName(const QString &name) {
         return name == QStringLiteral("Calendar")
@@ -632,28 +1975,45 @@ public slots:
             qWarning() << "CANOPY_REMAINING_DOCK_REJECTED: unknown action";
             return;
         }
+        // Liveness first and absolutely: an app that is already running is
+        // raised, never started a second time. Only a tile with no live evidence
+        // may reach the launcher at all.
+        if (m_state.isRunning(name)) {
+            const QString intent = m_state.resolveActivation(
+                name, QStringLiteral("Canopy"));
+            if (!reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+                reportRunningDockRefusal(m_state, m_launcher, m_disclosure, name, intent);
+            return;
+        }
         // Only the host-owned launcher may actuate. It accepts fixed desktop
         // IDs only; a failed or unavailable launch is never reported as a
-        // success and is disclosed in the existing launcher footer.
+        // success and is disclosed on the dock's own status card.
+        const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                               : QSet<quint32>();
         if (m_launcher.launch(name)) {
             qInfo() << "CANOPY_REMAINING_DOCK_LAUNCH_REQUESTED" << name;
+            finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
             return;
         }
         qWarning() << "CANOPY_REMAINING_DOCK_LAUNCH_REFUSED" << name;
-        if (!m_status)
-            return;
-        if (!QMetaObject::invokeMethod(m_status, "openLauncher",
-                                       Qt::DirectConnection)) {
+        logDockActivated(name, QStringLiteral("refused:unavailable"));
+        if (!m_disclosure) {
             qWarning() << "CANOPY_REMAINING_DOCK_STATUS_UNAVAILABLE";
             return;
         }
-        m_status->setProperty("selectionMessage",
-                              name + QStringLiteral(" could not be launched"));
+        // Measured on the guest: Photos only produced log lines, so the click
+        // looked like nothing happened. The same card Terminal uses names the
+        // tile on screen, and the launcher's own answer distinguishes "not
+        // installed" from "failed" from "launching is off" - never a guess.
+        m_disclosure->show(launchRefusalSentence(m_launcher, name));
     }
 
 private:
     SystemAppLauncher &m_launcher;
-    QObject *m_status;
+    WindowActivationState &m_state;
+    ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
+    DockDisclosure *m_disclosure;
     QString m_name;
 };
 
@@ -661,7 +2021,8 @@ private:
 // observes or actuates; the shell supplies only facts it already owns:
 // the Qt platform backend and the GIO launcher allowlist. No process or
 // window telemetry is invented: owners/grants/focus stay empty unless a
-// trusted host snapshot is explicitly supplied.
+// trusted host snapshot is explicitly supplied. The one trusted supplier is
+// the client-list observer below, which publishes only windows it read.
 static QString activationBackendId()
 {
     const QString platform = QGuiApplication::platformName().toLower();
@@ -700,6 +2061,13 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
         QStringLiteral("Terminal"), QStringLiteral("Settings")
     };
     for (const QString &name : approved) {
+        // This list is "launchable in this session", not "present on the
+        // machine": `canLaunch()` is false when launching is off or when the
+        // build cannot see the desktop database. It is an internal snapshot
+        // field, so the user-facing sentences never read it - each refusal is
+        // derived from the launcher's own Refusal instead (see
+        // activationRefusal), because a sentence that says "not installed" for
+        // a disabled launcher is exactly the Mail-class lie.
         if (launcher.canLaunch(name))
             installed.append(name);
     }
@@ -707,6 +2075,1216 @@ static QVariantMap hostActivationSnapshot(SystemAppLauncher &launcher,
     snapshot.insert(QStringLiteral("owners"), QVariantList());
     snapshot.insert(QStringLiteral("grants"), QVariantList());
     return snapshot;
+}
+
+// ---------------------------------------------------------------------------
+// Window observer: the EWMH client list
+// ---------------------------------------------------------------------------
+//
+// The dock must answer two questions it cannot invent: is this app running,
+// and which live window belongs to it? The shell creates exactly one
+// QQuickWindow; every dock app is started by SystemAppLauncher through GIO,
+// so each app window belongs to another process. The window manager already
+// knows them: `_NET_CLIENT_LIST` on the root window, with `_NET_WM_PID` and
+// `WM_CLASS` on each client. This reader publishes only what those properties
+// say, and publishes nothing when they are missing.
+//
+// Why this is not a new dependency and not a helper process:
+//   * the xcb connection is Qt's own, obtained through the public
+//     QNativeInterface::QX11Application; no second X connection is opened;
+//   * Qt has no public API to enumerate foreign windows or read arbitrary
+//     properties (QWindow::fromWinId needs an id we do not have yet, and
+//     QGuiApplication::allWindows() contains only this process's windows), so
+//     the three protocol requests are resolved from libxcb, which the qxcb
+//     platform plugin has already mapped into this process. No link flag, no
+//     CMake change, no package, no external window-control tool, no shell, no child
+//     process;
+//   * nothing is read unless the platform is xcb. Wayland is refused with the
+//     sentence below and never silently no-ops. On a Wayland session that runs
+//     this shell through XWayland the platform is xcb and only XWayland
+//     clients appear in the list: native Wayland windows are simply not
+//     observable, so those apps are never reported running. Partial truth,
+//     never a false one.
+//
+// Cost, stated so it can be bounded: one `_NET_CLIENT_LIST` read per refresh;
+// per-window pid/class reads only for windows whose entry is new or still
+// incomplete, pipelined as 2N cookies before the first reply. The window list
+// is capped at 64. Refresh is every 2000 ms with a coarse timer. It is
+// explicitly NOT per-frame: at 60 Hz a 20-window desktop would issue about
+// 2,400 X requests and 20 replies per frame for a list that changes on human
+// timescales, turning an idle dock into a load generator for no gain.
+//
+// Attribution, in order, because a wrong raise is worse than no raise:
+//   1. PID is primary: /proc/<pid>/exe basename in exactly one approved app.
+//   2. WM_CLASS is the fallback, but only for a window that has a pid. An
+//      owner row is a pid, so a window with no _NET_WM_PID cannot make its
+//      app "running" and is dropped rather than given a borrowed pid. Class
+//      decides when the pid's executable is unrecognized (wrapper, sandbox)
+//      or when class is the only recognized evidence.
+//   3. Both resolve and disagree: the window is unattributed. Neither wins,
+//      and it earns no reference -- but its pid still proves the
+//      executable's app is running, so FOCUS refuses instead of
+//      launching a second instance.
+//   4. A token claimed by two approved apps (evolution: Mail and Calendar) is
+//      ambiguous and never attributed.
+
+struct ObservedWindow {
+    int windowId = 0;
+    int pid = 0;
+    QString executable;  // /proc/<pid>/exe target, empty when unreadable
+    QString wmClass;     // normalized WM_CLASS class half, empty when absent
+};
+
+struct AppToken {
+    const char *token;
+    const char *app;
+};
+
+// Mirrors canopy_features/windows/x11_client_list.py APP_EXECUTABLES. Only the
+// families SystemAppLauncher.cpp already resolves for the approved dock names
+// are listed: an app outside that set can never become a focus target.
+static const AppToken kExecutableTokens[] = {
+    {"firefox", "Browser"}, {"firefox-esr", "Browser"},
+    {"firefox-bin", "Browser"}, {"firefox_firefox", "Browser"},
+    {"chromium", "Browser"}, {"chromium-browser", "Browser"},
+    {"chromium_chromium", "Browser"}, {"google-chrome", "Browser"},
+    {"google-chrome-stable", "Browser"}, {"epiphany", "Browser"},
+    {"epiphany-browser", "Browser"},
+    {"thunderbird", "Mail"}, {"thunderbird-bin", "Mail"},
+    {"thunderbird_thunderbird", "Mail"}, {"evolution", "Mail"},
+    {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    {"gnome-calendar", "Calendar"}, {"evolution", "Calendar"},
+    {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
+    {"gwenview", "Photos"},
+    {"rhythmbox", "Music"}, {"rhythmbox3", "Music"}, {"lollypop", "Music"},
+    {"elisa", "Music"},
+    {"gnome-terminal", "Terminal"}, {"mate-terminal", "Terminal"},
+    {"xfce4-terminal", "Terminal"}, {"konsole", "Terminal"},
+    {"cinnamon-settings", "Settings"},
+    {"gnome-control-center", "Settings"},
+    {"xfce4-settings-manager", "Settings"},
+};
+
+// Mirrors APP_CLASSES in the same module.
+static const AppToken kClassTokens[] = {
+    {"firefox", "Browser"}, {"navigator", "Browser"},
+    {"org.mozilla.firefox", "Browser"}, {"firefox_firefox", "Browser"},
+    {"chromium", "Browser"}, {"chromium_chromium", "Browser"},
+    {"google-chrome", "Browser"},
+    {"epiphany", "Browser"}, {"epiphany-browser", "Browser"},
+    {"org.gnome.epiphany", "Browser"},
+    {"thunderbird", "Mail"}, {"thunderbird_thunderbird", "Mail"},
+    {"org.mozilla.thunderbird", "Mail"},
+    {"evolution", "Mail"}, {"org.gnome.evolution", "Mail"},
+    {"nemo", "Files"}, {"nautilus", "Files"}, {"thunar", "Files"},
+    {"org.gnome.nautilus", "Files"},
+    {"gnome-calendar", "Calendar"}, {"org.gnome.calendar", "Calendar"},
+    {"evolution", "Calendar"}, {"org.gnome.evolution", "Calendar"},
+    {"pix", "Photos"}, {"loupe", "Photos"}, {"gthumb", "Photos"},
+    {"org.gnome.loupe", "Photos"},
+    {"org.kde.gwenview", "Photos"}, {"gwenview", "Photos"},
+    {"rhythmbox", "Music"}, {"rhythmbox3", "Music"},
+    {"org.gnome.rhythmbox3", "Music"}, {"lollypop", "Music"},
+    {"org.gnome.lollypop", "Music"},
+    {"org.kde.elisa", "Music"}, {"elisa", "Music"},
+    {"gnome-terminal", "Terminal"}, {"org.gnome.terminal", "Terminal"},
+    {"mate-terminal", "Terminal"}, {"xfce4-terminal", "Terminal"},
+    {"konsole", "Terminal"}, {"org.kde.konsole", "Terminal"},
+    {"cinnamon-settings", "Settings"},
+    {"gnome-control-center", "Settings"},
+    {"xfce4-settings-manager", "Settings"}, {"org.gnome.settings", "Settings"},
+};
+
+static constexpr int kObservedMaxWindows = 64;
+static constexpr int kObservedMaxOwners = 64;
+static constexpr int kObservedMaxPidsPerApp = 8;
+static constexpr int kObservedMaxPid = 2147483647;
+static constexpr int kObservedMaxSerial = 2147483647;
+static constexpr int kWindowObserverIntervalMs = 2000;
+static constexpr quint32 kX11AtomCardinal = 6;
+static constexpr quint32 kX11AtomString = 31;
+static constexpr quint32 kX11AtomWindow = 33;
+
+// The one refusal sentence, kept in one place so the Wayland path, the log and
+// the self-test cannot drift apart.
+static QString windowObserverRefusalReason()
+{
+    return QStringLiteral("activation unsupported on this platform");
+}
+
+static QString appForToken(const QString &token, const AppToken *table, int count)
+{
+    QString match;
+    for (int index = 0; index < count; ++index) {
+        if (token != QLatin1String(table[index].token))
+            continue;
+        const QString app = QString::fromLatin1(table[index].app);
+        if (match.isEmpty()) {
+            match = app;
+        } else if (match != app) {
+            return QString();  // two approved apps claim the token: ambiguous
+        }
+    }
+    return match;
+}
+
+static QString appForExecutable(const QString &path)
+{
+    QString base = path.trimmed();
+    if (base.endsWith(QStringLiteral(" (deleted)")))
+        base.chop(int(qstrlen(" (deleted)")));
+    base = base.section(QLatin1Char('/'), -1).toLower().trimmed();
+    if (base.isEmpty())
+        return QString();
+    return appForToken(base, kExecutableTokens,
+                       int(sizeof(kExecutableTokens) / sizeof(AppToken)));
+}
+
+static QString appForWindowClass(const QString &raw)
+{
+    // WM_CLASS is instance\0class\0. The class half is the stable identity;
+    // fall back to instance only when class is empty.
+    QString classPart = raw;
+    const QStringList parts = raw.split(QChar::Null);
+    if (parts.size() > 1 && !parts.at(1).isEmpty())
+        classPart = parts.at(1);
+    else if (!parts.isEmpty())
+        classPart = parts.at(0);
+    classPart = classPart.toLower().trimmed();
+    if (classPart.size() > 128)
+        classPart.truncate(128);
+    if (classPart.isEmpty())
+        return QString();
+    return appForToken(classPart, kClassTokens,
+                       int(sizeof(kClassTokens) / sizeof(AppToken)));
+}
+
+struct WindowAttribution {
+    QString appId;
+    QString via;       // "pid" or "class"
+    bool conflict = false;
+};
+
+static WindowAttribution attributeObservedWindow(const ObservedWindow &window)
+{
+    const QString pidApp = appForExecutable(window.executable);
+    const QString classApp = appForWindowClass(window.wmClass);
+    if (!pidApp.isEmpty() && !classApp.isEmpty()) {
+        if (pidApp != classApp)
+            return WindowAttribution{QString(), QString(), true};
+        return WindowAttribution{pidApp, QStringLiteral("pid"), false};
+    }
+    if (!pidApp.isEmpty())
+        return WindowAttribution{pidApp, QStringLiteral("pid"), false};
+    if (!classApp.isEmpty())
+        return WindowAttribution{classApp, QStringLiteral("class"), false};
+    return WindowAttribution{};
+}
+
+struct WindowObservation {
+    QVariantList owners;
+    QVariantList windowRefs;
+    QVariantList grants;
+    QHash<int, int> serials;
+    int nextSerial = 1;
+    int observed = 0;
+    int attributed = 0;
+    int missingPid = 0;
+    int conflicts = 0;
+    int unknown = 0;
+    int duplicates = 0;
+    int overLimit = 0;
+};
+
+// Fold one read into the exact three lists WindowActivationState accepts.
+// Pure: no I/O, no clock, no state outside the returned value; the serial map
+// is threaded explicitly so a caller can carry it between reads.
+static WindowObservation foldObservedWindows(QVector<ObservedWindow> windows,
+                                             QHash<int, int> serials,
+                                             int nextSerial)
+{
+    WindowObservation result;
+    result.nextSerial = nextSerial;
+    result.observed = windows.size();
+
+    std::sort(windows.begin(), windows.end(),
+              [](const ObservedWindow &left, const ObservedWindow &right) {
+                  return left.windowId < right.windowId;
+              });
+
+    QVector<ObservedWindow> unique;
+    QSet<int> seenIds;
+    for (const ObservedWindow &window : windows) {
+        if (window.windowId < 1 || window.windowId > kObservedMaxPid) {
+            ++result.overLimit;  // not addressable by the 32-bit signed state
+            continue;
+        }
+        if (seenIds.contains(window.windowId)) {
+            ++result.duplicates;
+            continue;
+        }
+        if (unique.size() >= kObservedMaxWindows) {
+            ++result.overLimit;
+            continue;
+        }
+        seenIds.insert(window.windowId);
+        unique.append(window);
+    }
+
+    struct Candidate {
+        ObservedWindow window;
+        QString appId;
+    };
+    QVector<Candidate> candidates;
+    QHash<int, QSet<QString>> pidApps;
+    // Liveness without a reference: a conflicted window still has a pid
+    // whose executable names a running app. Declared before the fold
+    // because that branch writes to it.
+    QHash<int, QString> liveOnly;
+    QHash<int, QString> ownerApp;
+    for (const ObservedWindow &window : unique) {
+        if (window.pid < 1) {
+            ++result.missingPid;  // an owner is a pid; class alone cannot be one
+            continue;
+        }
+        const WindowAttribution attribution = attributeObservedWindow(window);
+        if (attribution.conflict) {
+            ++result.conflicts;
+            // The window is never attributed: no ref, no serial, nothing
+            // the shell may raise. The pid still proves the executable's
+            // app is running, so FOCUS refuses (no_window) instead of
+            // launching a second instance. Merged after the fold so a
+            // window this pid does own decides the app.
+            liveOnly.insert(window.pid, appForExecutable(window.executable));
+            continue;
+        }
+        if (attribution.appId.isEmpty()) {
+            ++result.unknown;
+            continue;
+        }
+        candidates.append(Candidate{window, attribution.appId});
+        pidApps[window.pid].insert(attribution.appId);
+    }
+
+    // A pid that produced two different app verdicts is contradictory
+    // evidence. Drop every window of that pid rather than pick one.
+    QSet<int> contradicted;
+    for (auto it = pidApps.constBegin(); it != pidApps.constEnd(); ++it) {
+        if (it.value().size() > 1)
+            contradicted.insert(it.key());
+    }
+
+    QHash<QString, QSet<int>> appPids;
+    QHash<int, int> refPid;
+    QVector<QPair<int, QString>> ownerRows;
+    QVector<QVariantMap> refMaps;
+    for (const Candidate &candidate : candidates) {
+        const int pid = candidate.window.pid;
+        if (contradicted.contains(pid)) {
+            ++result.conflicts;
+            continue;
+        }
+        QSet<int> &pids = appPids[candidate.appId];
+        if (!pids.contains(pid) && pids.size() >= kObservedMaxPidsPerApp) {
+            ++result.overLimit;
+            continue;
+        }
+        int serial = serials.value(candidate.window.windowId, 0);
+        if (serial < 1) {
+            if (nextSerial >= kObservedMaxSerial) {
+                ++result.overLimit;
+                continue;
+            }
+            serial = nextSerial;
+            ++nextSerial;
+        }
+        pids.insert(pid);
+        refPid.insert(candidate.window.windowId, pid);
+        if (!ownerApp.contains(pid))
+            ownerApp.insert(pid, candidate.appId);
+        QVariantMap ref;
+        ref.insert(QStringLiteral("window_id"), candidate.window.windowId);
+        ref.insert(QStringLiteral("serial"), serial);
+        ref.insert(QStringLiteral("owner"), candidate.appId);
+        refMaps.append(ref);
+    }
+
+    // A conflicted pid adds liveness, never a window. It obeys the same
+    // bounds as a referenced pid: the compiled parser refuses a snapshot
+    // with a ninth pid for one app or more than kObservedMaxOwners rows.
+    for (auto it = liveOnly.constBegin(); it != liveOnly.constEnd(); ++it) {
+        if (ownerApp.contains(it.key()))
+            continue;
+        QSet<int> &livePids = appPids[it.value()];
+        if (ownerApp.size() >= kObservedMaxOwners
+                || (!livePids.contains(it.key())
+                    && livePids.size() >= kObservedMaxPidsPerApp)) {
+            ++result.overLimit;
+            continue;
+        }
+        livePids.insert(it.key());
+        ownerApp.insert(it.key(), it.value());
+    }
+
+    ownerRows.reserve(ownerApp.size());
+    for (auto it = ownerApp.constBegin(); it != ownerApp.constEnd(); ++it)
+        ownerRows.append(qMakePair(it.key(), it.value()));
+    std::sort(ownerRows.begin(), ownerRows.end(),
+              [](const QPair<int, QString> &left, const QPair<int, QString> &right) {
+                  if (left.second != right.second)
+                      return left.second < right.second;
+                  return left.first < right.first;
+              });
+    if (ownerRows.size() > kObservedMaxOwners) {
+        ownerRows.resize(kObservedMaxOwners);
+        ++result.overLimit;
+    }
+    QSet<int> keptPids;
+    for (const QPair<int, QString> &row : ownerRows) {
+        keptPids.insert(row.first);
+        QVariantMap owner;
+        owner.insert(QStringLiteral("pid"), row.first);
+        owner.insert(QStringLiteral("app_id"), row.second);
+        result.owners.append(owner);
+    }
+
+    QSet<QString> apps;
+    for (const QPair<int, QString> &row : ownerRows)
+        apps.insert(row.second);
+    QStringList sortedApps;
+    for (const QString &app : apps)
+        sortedApps.append(app);
+    sortedApps.sort();
+    for (const QString &app : sortedApps) {
+        QVariantList grant;
+        grant.append(QStringLiteral("Canopy"));
+        grant.append(app);
+        // Wrapped explicitly: QList<QVariant>::append also has an overload that
+        // takes a QList<QVariant>, and a bare `append(grant)` picks it and
+        // FLATTENS the pair into two elements. A flat grants list is refused by
+        // WindowActivationState::parseGrants, so every observed snapshot would
+        // be rejected and FOCUS could never be reached.
+        result.grants.append(QVariant(grant));
+    }
+
+    for (const QVariantMap &ref : refMaps) {
+        const int windowId = ref.value(QStringLiteral("window_id")).toInt();
+        if (!keptPids.contains(refPid.value(windowId)))
+            continue;  // owner cap dropped this pid; never publish a bare ref
+        result.windowRefs.append(ref);
+    }
+    // Serializable order for deterministic snapshots and comparisons.
+    std::sort(result.windowRefs.begin(), result.windowRefs.end(),
+              [](const QVariant &left, const QVariant &right) {
+                  return left.toMap().value(QStringLiteral("window_id")).toInt()
+                          < right.toMap().value(QStringLiteral("window_id")).toInt();
+              });
+    result.attributed = result.windowRefs.size();
+    // Only the published windows keep a serial. A window dropped by the owner
+    // cap must not come back later under its old generation.
+    QHash<int, int> publishedSerials;
+    for (const QVariant &ref : result.windowRefs) {
+        const QVariantMap map = ref.toMap();
+        publishedSerials.insert(map.value(QStringLiteral("window_id")).toInt(),
+                                map.value(QStringLiteral("serial")).toInt());
+    }
+    result.serials = publishedSerials;
+    for (auto it = result.serials.constBegin(); it != result.serials.constEnd(); ++it)
+        nextSerial = qMax(nextSerial, it.value() + 1);
+    result.nextSerial = nextSerial;
+    return result;
+}
+
+// Replace the observer's three lists in the otherwise unchanged host snapshot.
+static QVariantMap observedActivationSnapshot(SystemAppLauncher &launcher,
+                                              const QString &backend,
+                                              int sequence,
+                                              const WindowObservation &observation)
+{
+    QVariantMap snapshot = hostActivationSnapshot(launcher, backend, sequence);
+    snapshot.insert(QStringLiteral("owners"), observation.owners);
+    snapshot.insert(QStringLiteral("grants"), observation.grants);
+    snapshot.insert(QStringLiteral("windowRefs"), observation.windowRefs);
+    return snapshot;
+}
+
+#if defined(Q_OS_LINUX)
+namespace canopy_x11 {
+
+// Opaque protocol types. The connection comes from Qt; these pointers are only
+// ever passed back to libxcb, never dereferenced here.
+struct Connection;
+struct Cookie {
+    quint32 sequence;
+};
+struct InternAtomReply {
+    quint8 responseType;
+    quint8 pad0;
+    quint16 sequence;
+    quint32 length;
+    quint32 atom;
+};
+struct GetPropertyReply {
+    quint8 responseType;
+    quint8 format;
+    quint16 sequence;
+    quint32 length;
+    quint32 type;
+    quint32 bytesAfter;
+    quint32 valueLength;
+    quint8 pad[12];
+};
+struct QueryTreeReply {
+    quint8 responseType;
+    quint8 pad0;
+    quint16 sequence;
+    quint32 length;
+    quint32 root;
+    quint32 parent;
+    quint16 childrenLength;
+    quint8 pad1[14];
+};
+
+using InternAtomFn = Cookie (*)(Connection *, quint8, quint16, const char *);
+using InternAtomReplyFn = InternAtomReply *(*)(Connection *, Cookie, void *);
+using GetPropertyFn = Cookie (*)(Connection *, quint8, quint32, quint32,
+                                 quint32, quint32, quint32);
+using GetPropertyReplyFn = GetPropertyReply *(*)(Connection *, Cookie, void *);
+using QueryTreeFn = Cookie (*)(Connection *, quint32);
+using QueryTreeReplyFn = QueryTreeReply *(*)(Connection *, Cookie, void *);
+using FlushFn = int (*)(Connection *);
+// xcb_void_cookie_t is one sequence number, so it has the Cookie layout above.
+using SendEventFn = Cookie (*)(Connection *, quint8, quint32, quint32,
+                               const char *);
+
+// xcb_client_message_event_t, mirrored exactly: a 32-byte event whose 20-byte
+// payload starts at offset 12. Built in place and handed to libxcb as bytes;
+// no field of it is ever read back.
+struct ClientMessageEvent {
+    quint8 responseType;
+    quint8 format;
+    quint16 sequence;
+    quint32 window;
+    quint32 type;
+    quint32 data32[5];
+};
+inline constexpr quint8 kClientMessage = 33;
+inline constexpr quint32 kSubstructureRedirectMask = 1u << 20;
+inline constexpr quint32 kSubstructureNotifyMask = 1u << 19;
+
+// xcb_get_property_value[_length] are static inline in the xcb headers, so
+// they are not exported symbols. The reply layout above makes both exact:
+// the value starts immediately after the 32-byte reply header.
+inline int propertyLength(const GetPropertyReply *reply)
+{
+    return reply->format ? int(reply->valueLength) * (reply->format / 8) : 0;
+}
+inline const char *propertyValue(const GetPropertyReply *reply)
+{
+    return reinterpret_cast<const char *>(reply + 1);
+}
+
+}  // namespace canopy_x11
+
+// Hand the target window an EWMH activation request with source indication 2,
+// on the connection Qt's own xcb plugin already owns. Returns false only when
+// nothing could be sent (no xcb connection, libxcb unresolved, no root
+// window); true means the request was written to the socket. That is the same
+// evidence level the caller already reports: requested, never observed.
+static bool canopyActivateWindowPaged(quint32 windowId)
+{
+    if (windowId == 0)
+        return false;
+    QGuiApplication *gui = qobject_cast<QGuiApplication *>(
+        QCoreApplication::instance());
+    auto *native = gui
+            ? gui->nativeInterface<QNativeInterface::QX11Application>()
+            : nullptr;
+    if (!native || !native->connection())
+        return false;
+    auto *connection = reinterpret_cast<canopy_x11::Connection *>(
+        native->connection());
+
+    QLibrary library(QStringLiteral("xcb"));
+    if (!library.load())
+        return false;
+    auto internAtom = reinterpret_cast<canopy_x11::InternAtomFn>(
+        library.resolve("xcb_intern_atom"));
+    auto internAtomReply = reinterpret_cast<canopy_x11::InternAtomReplyFn>(
+        library.resolve("xcb_intern_atom_reply"));
+    auto queryTree = reinterpret_cast<canopy_x11::QueryTreeFn>(
+        library.resolve("xcb_query_tree"));
+    auto queryTreeReply = reinterpret_cast<canopy_x11::QueryTreeReplyFn>(
+        library.resolve("xcb_query_tree_reply"));
+    auto sendEvent = reinterpret_cast<canopy_x11::SendEventFn>(
+        library.resolve("xcb_send_event"));
+    auto flush = reinterpret_cast<canopy_x11::FlushFn>(
+        library.resolve("xcb_flush"));
+    if (!internAtom || !internAtomReply || !queryTree || !queryTreeReply
+            || !sendEvent || !flush)
+        return false;
+
+    // _NET_ACTIVE_WINDOW is the WM's atom; intern it as a client would when it
+    // is absent rather than guessing an id.
+    const char *name = "_NET_ACTIVE_WINDOW";
+    const canopy_x11::Cookie atomCookie = internAtom(
+        connection, 0, quint16(qstrlen(name)), name);
+    auto *atomReply = internAtomReply(connection, atomCookie, nullptr);
+    if (!atomReply)
+        return false;
+    const quint32 atom = atomReply->atom;
+    std::free(atomReply);
+    if (atom == 0)
+        return false;
+
+    // The root window, from the target's own tree: the depth of the tree is
+    // not walked, because query_tree returns the root for any window.
+    const canopy_x11::Cookie treeCookie = queryTree(connection, windowId);
+    auto *treeReply = queryTreeReply(connection, treeCookie, nullptr);
+    if (!treeReply)
+        return false;
+    const quint32 root = treeReply->root;
+    std::free(treeReply);
+    if (root == 0)
+        return false;
+
+    canopy_x11::ClientMessageEvent event{};
+    event.responseType = canopy_x11::kClientMessage;
+    event.format = 32;
+    event.window = windowId;
+    event.type = atom;
+    // data32[0] = 2: pager. data32[1] = 0: CurrentTime, because this process
+    // has no event timestamp for another client's window. data32[2] = 0: no
+    // requestor window. KWin obeys a pager-sourced request unconditionally.
+    event.data32[0] = 2;
+    event.data32[1] = 0;
+    event.data32[2] = 0;
+    sendEvent(connection, 0, root,
+              canopy_x11::kSubstructureRedirectMask
+                  | canopy_x11::kSubstructureNotifyMask,
+              reinterpret_cast<const char *>(&event));
+    flush(connection);
+    return true;
+}
+
+class X11ClientListReader final {
+public:
+    bool attach(QWindow *shellWindow);
+    bool read(QVector<ObservedWindow> &out);
+    QString reason() const { return m_reason; }
+
+private:
+    bool loadSymbols();
+    bool internAtoms();
+    bool resolveRoot(QWindow *shellWindow);
+    quint32 intern(const char *name, bool onlyIfExists);
+    void remember(const QVector<int> &ids);
+
+    QLibrary m_library;
+    canopy_x11::Connection *m_connection = nullptr;
+    canopy_x11::InternAtomFn m_internAtom = nullptr;
+    canopy_x11::InternAtomReplyFn m_internAtomReply = nullptr;
+    canopy_x11::GetPropertyFn m_getProperty = nullptr;
+    canopy_x11::GetPropertyReplyFn m_getPropertyReply = nullptr;
+    canopy_x11::QueryTreeFn m_queryTree = nullptr;
+    canopy_x11::QueryTreeReplyFn m_queryTreeReply = nullptr;
+    canopy_x11::FlushFn m_flush = nullptr;
+    quint32 m_root = 0;
+    quint32 m_clientListAtom = 0;
+    quint32 m_pidAtom = 0;
+    quint32 m_classAtom = 0;
+    QVector<int> m_lastIds;
+    QHash<int, ObservedWindow> m_cache;
+    QString m_reason;
+};
+
+bool X11ClientListReader::loadSymbols()
+{
+    m_library.setFileName(QStringLiteral("xcb"));
+    if (!m_library.load()) {
+        // The qxcb plugin already loaded libxcb; if it cannot be resolved this
+        // is not an X11 shell at all, so refusing is the honest result.
+        m_reason = QStringLiteral("libxcb unavailable");
+        return false;
+    }
+    m_internAtom = reinterpret_cast<canopy_x11::InternAtomFn>(
+                m_library.resolve("xcb_intern_atom"));
+    m_internAtomReply = reinterpret_cast<canopy_x11::InternAtomReplyFn>(
+                m_library.resolve("xcb_intern_atom_reply"));
+    m_getProperty = reinterpret_cast<canopy_x11::GetPropertyFn>(
+                m_library.resolve("xcb_get_property"));
+    m_getPropertyReply = reinterpret_cast<canopy_x11::GetPropertyReplyFn>(
+                m_library.resolve("xcb_get_property_reply"));
+    m_queryTree = reinterpret_cast<canopy_x11::QueryTreeFn>(
+                m_library.resolve("xcb_query_tree"));
+    m_queryTreeReply = reinterpret_cast<canopy_x11::QueryTreeReplyFn>(
+                m_library.resolve("xcb_query_tree_reply"));
+    m_flush = reinterpret_cast<canopy_x11::FlushFn>(
+                m_library.resolve("xcb_flush"));
+    if (!m_internAtom || !m_internAtomReply || !m_getProperty
+            || !m_getPropertyReply || !m_queryTree || !m_queryTreeReply
+            || !m_flush) {
+        m_reason = QStringLiteral("libxcb symbols unavailable");
+        return false;
+    }
+    return true;
+}
+
+quint32 X11ClientListReader::intern(const char *name, bool onlyIfExists)
+{
+    const canopy_x11::Cookie cookie = m_internAtom(
+        m_connection, onlyIfExists ? 1 : 0,
+        quint16(qstrlen(name)), name);
+    auto *reply = m_internAtomReply(m_connection, cookie, nullptr);
+    if (!reply)
+        return 0;
+    const quint32 atom = reply->atom;
+    std::free(reply);
+    return atom;
+}
+
+bool X11ClientListReader::internAtoms()
+{
+    // The client list is never invented: if the WM has not interned
+    // _NET_CLIENT_LIST, this session has no EWMH list and the observer stops.
+    m_clientListAtom = intern("_NET_CLIENT_LIST", true);
+    // _NET_WM_PID and WM_CLASS are client-set properties. Their atoms may not
+    // exist yet in a fresh session, so they are interned (the standard, benign
+    // client action) rather than assumed to be present.
+    m_pidAtom = intern("_NET_WM_PID", false);
+    m_classAtom = intern("WM_CLASS", false);
+    if (m_clientListAtom == 0) {
+        m_reason = QStringLiteral("_NET_CLIENT_LIST absent");
+        return false;
+    }
+    if (m_pidAtom == 0) {
+        m_reason = QStringLiteral("_NET_WM_PID absent");
+        return false;
+    }
+    if (m_classAtom == 0) {
+        m_reason = QStringLiteral("WM_CLASS absent");
+        return false;
+    }
+    return true;
+}
+
+bool X11ClientListReader::resolveRoot(QWindow *shellWindow)
+{
+    if (!shellWindow || shellWindow->winId() == 0) {
+        m_reason = QStringLiteral("no shell window");
+        return false;
+    }
+    const canopy_x11::Cookie cookie = m_queryTree(
+        m_connection, quint32(shellWindow->winId()));
+    auto *reply = m_queryTreeReply(m_connection, cookie, nullptr);
+    if (!reply) {
+        m_reason = QStringLiteral("root window query failed");
+        return false;
+    }
+    m_root = reply->root;
+    std::free(reply);
+    if (m_root == 0) {
+        m_reason = QStringLiteral("root window absent");
+        return false;
+    }
+    return true;
+}
+
+bool X11ClientListReader::attach(QWindow *shellWindow)
+{
+    QGuiApplication *gui = qobject_cast<QGuiApplication *>(
+        QCoreApplication::instance());
+    auto *native = gui
+            ? gui->nativeInterface<QNativeInterface::QX11Application>()
+            : nullptr;
+    // connection() is the xcb_connection_t; display() is the Xlib Display*.
+    // Passing the latter to xcb would hand libxcb a foreign object and block
+    // forever on the first reply, so the two are never interchanged here.
+    if (!native || !native->connection()) {
+        m_reason = QStringLiteral("no xcb connection");
+        return false;
+    }
+    m_connection = reinterpret_cast<canopy_x11::Connection *>(
+        native->connection());
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: connection";
+    if (!loadSymbols())
+        return false;
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: symbols" << m_library.fileName();
+    if (!internAtoms())
+        return false;
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: atoms" << m_clientListAtom
+            << m_pidAtom << m_classAtom;
+    if (!resolveRoot(shellWindow))
+        return false;
+    qInfo() << "CANOPY_WINDOW_OBSERVER_STAGE: root" << m_root;
+    return true;
+}
+
+void X11ClientListReader::remember(const QVector<int> &ids)
+{
+    m_lastIds = ids;
+    QHash<int, ObservedWindow> kept;
+    for (int id : ids) {
+        const auto it = m_cache.constFind(id);
+        if (it != m_cache.constEnd())
+            kept.insert(id, it.value());
+    }
+    m_cache = kept;
+}
+
+bool X11ClientListReader::read(QVector<ObservedWindow> &out)
+{
+    out.clear();
+    m_reason.clear();
+    if (!m_connection)
+        return false;
+
+    const canopy_x11::Cookie listCookie = m_getProperty(
+        m_connection, 0, m_root, m_clientListAtom, kX11AtomWindow, 0,
+        kObservedMaxWindows);
+    auto *listReply = m_getPropertyReply(m_connection, listCookie, nullptr);
+    if (!listReply) {
+        m_reason = QStringLiteral("client list read failed");
+        return false;
+    }
+    if (listReply->type == 0 || listReply->format != 32) {
+        std::free(listReply);
+        m_reason = QStringLiteral("_NET_CLIENT_LIST unavailable");
+        return false;
+    }
+    const int count = canopy_x11::propertyLength(listReply) / 4;
+    const bool truncated = listReply->bytesAfter > 0 || count > kObservedMaxWindows;
+    QVector<int> ids;
+    const char *listBytes = canopy_x11::propertyValue(listReply);
+    for (int index = 0; index < count && ids.size() < kObservedMaxWindows;
+         ++index) {
+        quint32 id = 0;
+        std::memcpy(&id, listBytes + index * 4, 4);
+        if (id >= 1 && id <= quint32(kObservedMaxPid))
+            ids.append(int(id));
+    }
+    std::free(listReply);
+
+    const bool listChanged = ids != m_lastIds;
+    QVector<int> need;
+    for (int id : ids) {
+        const auto it = m_cache.constFind(id);
+        if (listChanged || it == m_cache.constEnd() || it->pid < 1
+                || it->wmClass.isEmpty()) {
+            need.append(id);
+        }
+    }
+
+    if (!need.isEmpty()) {
+        QVector<canopy_x11::Cookie> pidCookies;
+        QVector<canopy_x11::Cookie> classCookies;
+        pidCookies.reserve(need.size());
+        classCookies.reserve(need.size());
+        for (int id : need) {
+            pidCookies.append(m_getProperty(m_connection, 0, quint32(id),
+                                            m_pidAtom, kX11AtomCardinal, 0, 1));
+            classCookies.append(m_getProperty(m_connection, 0, quint32(id),
+                                              m_classAtom, kX11AtomString, 0, 32));
+        }
+        m_flush(m_connection);  // one flush: the 2N requests travel together
+
+        for (int index = 0; index < need.size(); ++index) {
+            ObservedWindow window;
+            window.windowId = need.at(index);
+
+            auto *pidReply = m_getPropertyReply(m_connection, pidCookies.at(index),
+                                               nullptr);
+            if (pidReply) {
+                if (pidReply->format == 32
+                        && canopy_x11::propertyLength(pidReply) >= 4) {
+                    quint32 pid = 0;
+                    std::memcpy(&pid, canopy_x11::propertyValue(pidReply), 4);
+                    if (pid >= 1 && pid <= quint32(kObservedMaxPid))
+                        window.pid = int(pid);
+                }
+                std::free(pidReply);
+            }
+
+            auto *classReply = m_getPropertyReply(m_connection,
+                                                 classCookies.at(index), nullptr);
+            if (classReply) {
+                if (classReply->format == 8) {
+                    const int length = canopy_x11::propertyLength(classReply);
+                    if (length > 0) {
+                        window.wmClass = QString::fromUtf8(
+                            canopy_x11::propertyValue(classReply), length);
+                    }
+                }
+                std::free(classReply);
+            }
+            if (window.wmClass.size() > 128)
+                window.wmClass.truncate(128);
+            if (window.pid > 0) {
+                window.executable = QFileInfo(
+                    QStringLiteral("/proc/%1/exe").arg(window.pid))
+                        .symLinkTarget();
+            }
+            m_cache.insert(window.windowId, window);
+        }
+    }
+
+    remember(ids);
+    if (truncated)
+        m_reason = QStringLiteral("_NET_CLIENT_LIST truncated at 64");
+    out.reserve(ids.size());
+    for (int id : ids) {
+        const auto it = m_cache.constFind(id);
+        if (it != m_cache.constEnd())
+            out.append(it.value());
+        else
+            out.append(ObservedWindow{id, 0, QString(), QString()});
+    }
+    return true;
+}
+#endif  // Q_OS_LINUX
+
+// Refreshes the trusted host snapshot from the client list. Exactly one timer,
+// coarse, 2 s; no per-frame read and no read at all when the platform is not
+// xcb. An unchanged observation is not re-applied, so an idle desktop produces
+// no stateChanged signals and no dock repaints.
+class WindowObservationFeed final : public QObject, public DockWindowSource {
+    Q_OBJECT
+public:
+    WindowObservationFeed(WindowActivationState &state,
+                          SystemAppLauncher &launcher, const QString &backend,
+                          QObject *parent = nullptr)
+        : QObject(parent), m_state(state), m_launcher(launcher),
+          m_backend(backend)
+    {
+        m_timer.setInterval(kWindowObserverIntervalMs);
+        m_timer.setTimerType(Qt::CoarseTimer);
+        connect(&m_timer, &QTimer::timeout, this, &WindowObservationFeed::refresh);
+    }
+
+    void start(QWindow *shellWindow)
+    {
+        if (m_backend != QStringLiteral("x11")) {
+            // Wayland has no client-addressable window list; activation needs
+            // the xdg-activation/Activation portal, which this tree does not
+            // have. Refuse in the user's words instead of no-opping.
+            qInfo() << "CANOPY_WINDOW_OBSERVER_REFUSED:"
+                    << windowObserverRefusalReason()
+                    << m_backend;
+            return;
+        }
+#if defined(Q_OS_LINUX)
+        if (!m_reader.attach(shellWindow)) {
+            qWarning() << "CANOPY_WINDOW_OBSERVER_UNAVAILABLE:"
+                       << m_reader.reason();
+            return;
+        }
+        m_sequence = 2;  // 1 is the startup snapshot published by the host
+        refresh();
+        m_timer.start();
+        qInfo() << "CANOPY_WINDOW_OBSERVER_READY: _NET_CLIENT_LIST"
+                << kWindowObserverIntervalMs << "ms";
+#else
+        Q_UNUSED(shellWindow);
+        qWarning() << "CANOPY_WINDOW_OBSERVER_UNAVAILABLE:"
+                   << QStringLiteral("no X11 client list on this build");
+#endif
+    }
+
+private slots:
+    // One tick: read what exists, then answer any launch the click bound left
+    // open. Launch records ride this cadence, so a cold start costs no second
+    // timer and no extra client-list read.
+    void refresh()
+    {
+        readObservation();
+        resolvePendingLaunches();
+    }
+
+private:
+    void readObservation()
+    {
+#if defined(Q_OS_LINUX)
+        QVector<ObservedWindow> windows;
+        if (!m_reader.read(windows)) {
+            // Hold the last observation: a window does not disappear because
+            // one property read failed, and publishing "nothing is running"
+            // would turn the next click into a second launch. Nothing is
+            // re-applied, and the 2 s cadence bounds how long a closed id can
+            // survive; the raiser's fromWinId fails harmlessly on a dead id.
+            qWarning() << "CANOPY_WINDOW_OBSERVER_READ_FAILED:"
+                       << m_reader.reason();
+            return;
+        }
+        const WindowObservation observation =
+                foldObservedWindows(windows, m_serials, m_nextSerial);
+        if (m_applied && observation.owners == m_lastOwners
+                && observation.windowRefs == m_lastRefs
+                && observation.grants == m_lastGrants) {
+            return;
+        }
+        if (m_sequence >= kObservedMaxSerial) {
+            qWarning() << "CANOPY_WINDOW_OBSERVER_SEQUENCE_EXHAUSTED";
+            return;
+        }
+        const QVariantMap snapshot = observedActivationSnapshot(
+            m_launcher, m_backend, m_sequence, observation);
+        if (!m_state.applySnapshot(snapshot)) {
+            qWarning() << "CANOPY_WINDOW_OBSERVER_SNAPSHOT_REJECTED";
+            return;
+        }
+        ++m_sequence;
+        m_serials = observation.serials;
+        m_nextSerial = observation.nextSerial;
+        m_lastOwners = observation.owners;
+        m_lastRefs = observation.windowRefs;
+        m_lastGrants = observation.grants;
+        m_applied = true;
+        qInfo() << "CANOPY_WINDOW_OBSERVER_APPLIED"
+                << "observed" << observation.observed
+                << "attributed" << observation.attributed
+                << "owners" << observation.owners.size()
+                << "refs" << observation.windowRefs.size();
+#else
+        qWarning() << "CANOPY_WINDOW_OBSERVER_UNAVAILABLE:"
+                   << QStringLiteral("no X11 client list on this build");
+#endif
+    }
+
+    // The launches the click bound did not resolve. One record per accepted
+    // launch, so every click still writes exactly one line even if two clicks
+    // on the same tile arrive before its first window maps.
+    struct PendingLaunch {
+        QString tile;
+        QSet<quint32> before;
+        qint64 spentMs = 0;
+        QElapsedTimer clock;
+        std::function<void(quint32, qint64)> resolve;
+    };
+
+    void resolvePendingLaunches()
+    {
+        for (int index = m_launches.size() - 1; index >= 0; --index) {
+            const PendingLaunch watch = m_launches.at(index);
+            const qint64 latencyMs = watch.spentMs + watch.clock.elapsed();
+            quint32 window = 0;
+            for (const QVariant &value : m_lastRefs) {
+                const QVariantMap ref = value.toMap();
+                const int id = ref.value(QStringLiteral("window_id")).toInt();
+                if (id > 0
+                        && ref.value(QStringLiteral("owner")).toString()
+                               == watch.tile
+                        && !watch.before.contains(quint32(id))) {
+                    window = quint32(id);
+                }
+            }
+            if (launchWindowEnd(window, latencyMs) == LaunchWindowEnd::Watching)
+                continue;
+            // Remove before calling out: the callback logs and may show a
+            // card, and neither may re-enter a record that is already ended.
+            m_launches.removeAt(index);
+            watch.resolve(window, latencyMs);
+        }
+    }
+
+public:
+    // DockWindowSource: the launch path's questions, plus the liveness query
+    // the host asks once at startup to decide whether a source exists at all.
+    // The first four are reads of the last applied observation and the fifth
+    // reads the token tables; none mutates state, so they are public rather
+    // than reached through a slot.
+    bool isActive() const { return m_timer.isActive(); }
+
+    QSet<quint32> windowIds() const override
+    {
+        QSet<quint32> ids;
+        for (const QVariant &value : m_lastRefs) {
+            const int id = value.toMap().value(
+                QStringLiteral("window_id")).toInt();
+            if (id > 0)
+                ids.insert(quint32(id));
+        }
+        return ids;
+    }
+
+    quint32 windowForTile(const QString &appId) const override
+    {
+        quint32 found = 0;
+        for (const QVariant &value : m_lastRefs) {
+            const QVariantMap ref = value.toMap();
+            const int id = ref.value(QStringLiteral("window_id")).toInt();
+            if (id > 0 && ref.value(QStringLiteral("owner")).toString() == appId)
+                found = quint32(id);
+        }
+        return found;
+    }
+
+    // The token tables are the whole attribution vocabulary, so "this app has
+    // no token" is decidable here and nowhere else in the shell.
+    bool canAttribute(const QString &appId) const override
+    {
+        for (const AppToken &token : kClassTokens) {
+            if (appId == QLatin1String(token.app))
+                return true;
+        }
+        for (const AppToken &token : kExecutableTokens) {
+            if (appId == QLatin1String(token.app))
+                return true;
+        }
+        return false;
+    }
+
+    bool watchLaunch(const QString &appId, const QSet<quint32> &before,
+                     qint64 alreadyWaitedMs,
+                     const std::function<void(quint32, qint64)> &resolved) override
+    {
+        // No timer means no further observation: the caller must write the
+        // terminal line rather than wait for a tick that will never run.
+        if (!m_timer.isActive())
+            return false;
+        PendingLaunch watch;
+        watch.tile = appId;
+        watch.before = before;
+        watch.spentMs = alreadyWaitedMs;
+        watch.resolve = resolved;
+        watch.clock.start();
+        m_launches.append(watch);
+        return true;
+    }
+
+    quint32 awaitWindowForTile(const QString &appId,
+                               const QSet<quint32> &before,
+                               int budgetMs) override
+    {
+        QElapsedTimer timer;
+        timer.start();
+        for (;;) {
+            refresh();
+            quint32 found = 0;
+            for (const QVariant &value : m_lastRefs) {
+                const QVariantMap ref = value.toMap();
+                const int id = ref.value(QStringLiteral("window_id")).toInt();
+                if (id > 0
+                        && ref.value(QStringLiteral("owner")).toString() == appId
+                        && !before.contains(quint32(id))) {
+                    found = quint32(id);
+                }
+            }
+            if (found != 0)
+                return found;
+            if (timer.elapsed() >= budgetMs)
+                return 0;
+            QThread::msleep(50);
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+    }
+
+private:
+    WindowActivationState &m_state;
+    SystemAppLauncher &m_launcher;
+    QString m_backend;
+    QTimer m_timer;
+#if defined(Q_OS_LINUX)
+    X11ClientListReader m_reader;
+#endif
+    QHash<int, int> m_serials;
+    int m_nextSerial = 1;
+    int m_sequence = 1;
+    bool m_applied = false;
+    QVariantList m_lastOwners;
+    QVariantList m_lastRefs;
+    QVariantList m_lastGrants;
+    QVector<PendingLaunch> m_launches;
+};
+
+// The launch-observation self-test: the two functions the shell uses, driven
+// with a synthetic clock and a synthetic window at the latencies the guest
+// round produced. It is the real decision code, not a copy of it, and it needs
+// no X server, no timer and no window.
+//
+// Three outcomes a reader must be able to tell apart: `found` inside the click
+// bound, `late` after it (with the observed latency), and `not_found` only when
+// the derived bound elapsed with nothing attributed. The deadline rows are the
+// boundary control: nothing one millisecond before the bound is still watching,
+// nothing at the bound is `not_found`, and a window seen at the bound is
+// `late`, never absent.
+static int launchWindowSelfTest()
+{
+    struct Case {
+        const char *name;
+        quint32 window;
+        qint64 latencyMs;
+        LaunchWindowEnd expectEnd;
+        const char *expectDetail;
+    };
+    static const Case cases[] = {
+        {"warm window inside the click bound", 7, 1500,
+         LaunchWindowEnd::Found,
+         "launch_window=found window=7 raise=accepted latency_ms=1500"},
+        {"last millisecond of the click bound", 5, 2000,
+         LaunchWindowEnd::Found,
+         "launch_window=found window=5 raise=accepted latency_ms=2000"},
+        {"first millisecond after the click bound", 5, 2001,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=5 raise=accepted latency_ms=2001"},
+        {"cold window after the click bound", 7, 12000,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=7 raise=accepted latency_ms=12000"},
+        {"slowest measured cold start, observed", 9, 57900,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=9 raise=accepted latency_ms=57900"},
+        {"nothing one millisecond before the bound", 0, 59999,
+         LaunchWindowEnd::Watching, ""},
+        {"nothing at the resolve bound", 0, 60000,
+         LaunchWindowEnd::NotFound,
+         "launch_window=not_found waited_ms=60000"},
+        {"a window seen at the deadline is not absent", 11, 60000,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=11 raise=accepted latency_ms=60000"},
+        {"a window seen on a late tick is still reported", 13, 61234,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=13 raise=accepted latency_ms=61234"},
+    };
+    for (const Case &one : cases) {
+        const LaunchWindowEnd end = launchWindowEnd(one.window, one.latencyMs);
+        const QString detail = launchWindowDetail(end, one.window, true,
+                                                  one.latencyMs);
+        if (end != one.expectEnd
+                || detail != QString::fromLatin1(one.expectDetail)) {
+            qCritical().noquote()
+                << "LAUNCH_WINDOW_FIXTURE_FAIL:" << one.name
+                << "end=" << int(end) << "detail=" << detail;
+            return 1;
+        }
+        qInfo().noquote() << "LAUNCH_WINDOW_FIXTURE_ROW" << one.name
+                          << "detail=" << detail;
+    }
+    // The three outcomes are three different strings, not one word in three
+    // spellings.
+    const QString found = launchWindowDetail(
+        launchWindowEnd(7, 1500), 7, true, 1500);
+    const QString late = launchWindowDetail(
+        launchWindowEnd(7, 12000), 7, true, 12000);
+    const QString absent = launchWindowDetail(
+        launchWindowEnd(0, kLaunchWindowResolveMs), 0, false,
+        kLaunchWindowResolveMs);
+    if (found == late || late == absent || found == absent) {
+        qCritical() << "LAUNCH_WINDOW_FIXTURE_FAIL: outcomes are not distinct";
+        return 1;
+    }
+    // The bound is derived from the guest round, not chosen: the slowest
+    // measured first window plus one observer tick must fit inside it.
+    static constexpr int kWorstMeasuredColdStartMs = 55900;  // 2026-12-07
+    if (kLaunchWindowResolveMs
+            < kWorstMeasuredColdStartMs + kWindowObserverIntervalMs) {
+        qCritical() << "LAUNCH_WINDOW_FIXTURE_FAIL: bound below the measurement";
+        return 1;
+    }
+    qInfo().noquote()
+        << "LAUNCH_WINDOW_SELF_TEST_PASS"
+        << "found=ok late=ok not_found=ok"
+        << "click_ms=" << kLaunchWindowObservationMs
+        << "resolve_ms=" << kLaunchWindowResolveMs;
+    return 0;
 }
 
 static bool applyActivationJson(WindowActivationState &state,
@@ -732,61 +3310,88 @@ static bool loadActivationSnapshotFile(WindowActivationState &state,
     return applyActivationJson(state, file.readAll());
 }
 
-static void showActivationStatus(QObject *status, const QString &message)
-{
-    if (!status)
-        return;
-    // openLauncher() clears the prior message, so set the disclosure AFTER
-    // opening; the existing footer Label binds to this text.
-    if (!QMetaObject::invokeMethod(status, "openLauncher", Qt::DirectConnection))
-        return;
-    status->setProperty("selectionMessage", message);
-}
-
+// One refusal, one sentence. The composition lives in DockRefusalText, a pure
+// function of facts the shell already holds, so the compiled shell and the
+// offline truth-table test (tests/DockRefusalTextTest.cpp) exercise the very
+// same arms. See that header for why a sentence may not be chosen from an
+// intent name or a boolean.
 static QString activationRefusal(const WindowActivationState &state,
+                                 const SystemAppLauncher &launcher,
                                  const QString &name,
                                  const QString &intent)
 {
-    if (state.status() != QStringLiteral("READY"))
-        return name + QStringLiteral(" window activation state unavailable");
-    if (intent == QStringLiteral("FOCUS"))
-        return name + QStringLiteral(" is running; focus is unavailable");
-    if (intent == QStringLiteral("IGNORE"))
-        return name + QStringLiteral(" activation ignored: launcher disabled");
-    return name + QStringLiteral(" could not be launched");
+    return DockRefusalText::activationRefusal(
+        name, launcher.refusalFor(name), state.isRunning(name),
+        state.status() == QStringLiteral("READY"), intent);
+}
+
+// One refusal, one sentence. A tile that cannot start says the condition that
+// stopped it; "not installed" is a fact about the machine and may only be said
+// when the launcher's own allowlist found no entry at all. Before this, a
+// launcher that was merely not opted in - or had no snap id for an installed
+// program - answered "is not installed", which was false in both cases.
+// The arms live in DockRefusalText so the offline test proves the same strings.
+static QString launchRefusalSentence(const SystemAppLauncher &launcher,
+                                     const QString &name)
+{
+    return DockRefusalText::launchRefusal(name, launcher.refusalFor(name));
 }
 
 // The remaining approved dock tiles use the same fail-closed intent gate.
-// FOCUS is disclosed rather than actuated: Classic owns no window-focus
-// backend, so claiming focus would be a false success.
+// FOCUS is actuated through reportDockFocus(): the tile raises its own live
+// window when the trusted snapshot names one, and every request it cannot send
+// is a refusal on the dock's own status card, the same surface every other dock
+// tile uses.
 class IntentDockBridge final : public QObject {
     Q_OBJECT
 public:
     IntentDockBridge(SystemAppLauncher &launcher, WindowActivationState &state,
-                     QObject *statusOverlay, QObject *parent = nullptr)
+                     ForeignWindowRaiser *raiser, DockWindowSource *windows, DockDisclosure *disclosure,
+                     QObject *parent = nullptr)
         : QObject(parent), m_launcher(launcher), m_state(state),
-          m_status(statusOverlay) {}
+          m_raiser(raiser), m_windows(windows), m_disclosure(disclosure) {}
 
 public slots:
     void activate(const QString &name) {
         const QString intent = m_state.resolveActivation(
             name, QStringLiteral("Canopy"));
         if (intent == QStringLiteral("LAUNCH")) {
-            if (m_launcher.launch(name))
+            const QSet<quint32> before = m_windows ? m_windows->windowIds()
+                                                   : QSet<quint32>();
+            if (m_launcher.launch(name)) {
                 qInfo() << "CANOPY_INTENT_DOCK_LAUNCH_REQUESTED" << name;
-            else
-                showActivationStatus(m_status, activationRefusal(
-                                         m_state, name, QStringLiteral("REJECT")));
+                finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before);
+            } else {
+                logDockActivated(name, QStringLiteral("refused:unavailable"));
+                // The intent was LAUNCH and the launcher itself said no: its
+                // own answer names the cause, never a generic "rejected".
+                if (m_disclosure)
+                    m_disclosure->show(launchRefusalSentence(m_launcher, name));
+            }
             return;
         }
+        if (reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent))
+            return;
         qWarning() << "CANOPY_INTENT_DOCK_REFUSED" << name << intent;
-        showActivationStatus(m_status, activationRefusal(m_state, name, intent));
+        // A running tile the gate refused never launched anywhere: the missing
+        // ("Canopy", tile) grant is the cause, not a disabled launcher, and no
+        // raise was attempted.
+        if (m_state.isRunning(name)) {
+            logDockActivated(name, QStringLiteral("refused:no_grant"));
+        } else {
+            logDockActivated(name, QStringLiteral("refused:intent_")
+                                       + intent.toLower());
+        }
+        if (m_disclosure)
+            m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent));
     }
 
 private:
     SystemAppLauncher &m_launcher;
     WindowActivationState &m_state;
-    QObject *m_status;
+    ForeignWindowRaiser *m_raiser;
+    DockWindowSource *m_windows;
+    DockDisclosure *m_disclosure;
 };
 
 // Trusted host boundary for the notification centre. The preview has NO
@@ -808,6 +3413,58 @@ public:
         };
     }
     Q_INVOKABLE QVariantList snapshot() const { return QVariantList(); }
+};
+
+// Read-only panel-model boundary for the notification centre. The compiled
+// preview carries no host notification rows (its source is disconnected), so
+// this object exists to give the panel the render()/dismiss() contract it
+// requires, and to map an accepted record into the delegate shape without
+// inventing a row. The authoritative join with the persisted dismissal store
+// is canopy_features.notifications.panel_model.NotificationPanelModel; a real
+// host replaces this context property with that model through the same two
+// methods. The application name is read from `app`, never from the producer
+// identity in `source`, and no dismissal store is connected here.
+class NotificationPanelModelBridge final : public QObject {
+    Q_OBJECT
+public:
+    Q_INVOKABLE QVariantMap render(const QVariantList &records) const
+    {
+        QVariantList rows;
+        for (const QVariant &value : records) {
+            const QVariantMap record = value.toMap();
+            if (record.isEmpty())
+                continue;
+            QVariantMap row;
+            row.insert(QStringLiteral("identity"), QVariant());
+            const QVariant app = record.value(QStringLiteral("app"));
+            row.insert(QStringLiteral("app"),
+                       app.isValid() ? app
+                                     : record.value(QStringLiteral("source")));
+            row.insert(QStringLiteral("summary"),
+                       record.value(QStringLiteral("title")));
+            row.insert(QStringLiteral("body"),
+                       record.value(QStringLiteral("body")));
+            row.insert(QStringLiteral("topic"),
+                       record.value(QStringLiteral("topic")));
+            row.insert(QStringLiteral("arrival"),
+                       record.value(QStringLiteral("arrival")));
+            row.insert(QStringLiteral("dismiss_available"), false);
+            row.insert(QStringLiteral("reason"),
+                       QStringLiteral("store-degraded"));
+            rows.append(row);
+        }
+        QVariantMap view;
+        view.insert(QStringLiteral("rows"), rows);
+        view.insert(QStringLiteral("status"), QStringLiteral("unavailable"));
+        view.insert(QStringLiteral("status_line"), rows.isEmpty()
+                    ? QString()
+                    : QStringLiteral("Dismissals unavailable - no dismissal "
+                                     "store is connected"));
+        view.insert(QStringLiteral("degraded"), true);
+        view.insert(QStringLiteral("truncated"), false);
+        return view;
+    }
+    Q_INVOKABLE bool dismiss(const QString &) { return false; }
 };
 
 // Read-only QML face of the opt-in desktop-entry catalogue. The model is a
@@ -866,8 +3523,383 @@ static QQuickItem *findDockTile(QQuickItem *parent, const QString &iconName) {
 // the exact frozen label reaches the single GIO bridge and that a refusal is
 // visible in the launcher footer. A hostile lookalike label is refused before
 // the launcher is touched and never changes the user-visible status.
+// ---- Compiled fixture: one action and one log line per dock tile ---------
+// Drives the real path: it invokes the tile's own `clicked` handler, so the
+// frozen DockTile QML, the QML delegate branch and every host connection run
+// exactly as they do for a pointer click. Nothing here calls a bridge slot
+// directly, and no expectation is derived from the source text.
+static QStringList *g_dockActivationCapture = nullptr;
+static QtMessageHandler g_previousMessageHandler = nullptr;
+
+static void captureDockActivation(QtMsgType type,
+                                  const QMessageLogContext &context,
+                                  const QString &message)
+{
+    if (g_dockActivationCapture
+            && message.startsWith(QStringLiteral("CANOPY_DOCK_ACTIVATED")))
+        g_dockActivationCapture->append(message);
+    if (g_previousMessageHandler)
+        g_previousMessageHandler(type, context, message);
+    else
+        fprintf(stderr, "%s\n", qPrintable(message));
+}
+
+// The Files tile is a toggle, so a line that says only "preview" reports no
+// direction and cannot be checked against the screen. This fixture clicks it
+// twice and requires each line to name the state the view is in *after* the
+// click, with the view actually changing in between. A relay that logged a
+// constant word, or read the property before the delegate's toggle ran, fails
+// here instead of in a screenshot nobody diffed.
+static bool runFilesPreviewStateFixture(QQuickWindow *window,
+                                        QStringList &captured)
+{
+    QQuickItem *tile = findDockTile(window->contentItem(),
+                                    QStringLiteral("Files"));
+    QObject *view = findVisualItem(window->contentItem(),
+                                   QStringLiteral("canopyPreviewWindow"));
+    if (!tile || !view) {
+        // An absent Files surface is the main loop's refused:no_preview case;
+        // this fixture only judges the reporting of a working toggle.
+        qInfo().noquote() << "DOCK_FILES_PREVIEW_STATE_SKIPPED: no Files view";
+        return true;
+    }
+    const QRegularExpression lineFormat(QStringLiteral(
+        "^CANOPY_DOCK_ACTIVATED \"Files\" preview (opened|closed)$"));
+    bool ok = true;
+    int checked = 0;
+    for (int step = 0; step < 2; ++step) {
+        const bool before = view->property("visible").toBool();
+        captured.clear();
+        if (!QMetaObject::invokeMethod(tile, "clicked", Qt::DirectConnection)) {
+            qCritical() << "DOCK_FILES_PREVIEW_STATE_FAIL: tile not clickable";
+            return false;
+        }
+        QCoreApplication::processEvents();
+        const bool after = view->property("visible").toBool();
+        const QString want = after ? QStringLiteral("opened")
+                                   : QStringLiteral("closed");
+        if (after == before) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: click did not toggle the view";
+            ok = false;
+            continue;
+        }
+        if (captured.size() != 1) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: expected one line, got"
+                << captured.size();
+            ok = false;
+            continue;
+        }
+        const QRegularExpressionMatch match = lineFormat.match(captured.first());
+        if (!match.hasMatch()) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: line does not name a state"
+                << captured.first();
+            ok = false;
+            continue;
+        }
+        if (match.captured(1) != want) {
+            qCritical().noquote()
+                << "DOCK_FILES_PREVIEW_STATE_FAIL: reported"
+                << match.captured(1) << "but the view is" << want;
+            ok = false;
+            continue;
+        }
+        ++checked;
+        qInfo().noquote() << "DOCK_FILES_PREVIEW_STATE_OK" << want;
+    }
+    return ok && checked == 2;
+}
+
+static bool runDockActivationFixture(QQuickWindow *window,
+                                     DockDisclosure *disclosure)
+{
+    if (!window)
+        return false;
+    QStringList captured;
+    g_dockActivationCapture = &captured;
+    g_previousMessageHandler = qInstallMessageHandler(captureDockActivation);
+
+    // family: launch = launched or a named refusal; browser = launched, the
+    // in-window catalogue (preview) or a named refusal; preview/panel = exactly
+    // that; location = preview or a named refusal (Trash).
+    struct Expectation {
+        const char *name;
+        const char *family;
+    };
+    static const Expectation expectations[] = {
+        {"Browser", "browser"}, {"Mail", "launch"},    {"Files", "preview"},
+        {"Calendar", "launch"}, {"Photos", "launch"},  {"Music", "launch"},
+        {"Terminal", "launch"}, {"Settings", "panel"}, {"Trash", "location"},
+    };
+
+    const QRegularExpression lineFormat(
+        QStringLiteral("^CANOPY_DOCK_ACTIVATED \"([^\"]+)\" (\\S+)(?: (.*))?$"));
+    bool ok = true;
+    int checked = 0;
+    for (const Expectation &expectation : expectations) {
+        const QString name = QString::fromLatin1(expectation.name);
+        const QString family = QString::fromLatin1(expectation.family);
+        QQuickItem *tile = findDockTile(window->contentItem(), name);
+        if (!tile) {
+            // Not every build renders every tile; an absent tile is skipped,
+            // never counted as a pass.
+            qInfo().noquote() << "DOCK_ACTIVATION_TILE_SKIPPED" << name;
+            continue;
+        }
+        if (disclosure)
+            disclosure->dismiss();
+        if (QObject *overlay = findVisualItem(
+                window->contentItem(), QStringLiteral("canopyApplicationLauncher")))
+            overlay->setProperty("selectionMessage", QString());
+        captured.clear();
+        if (!QMetaObject::invokeMethod(tile, "clicked", Qt::DirectConnection)) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: tile not clickable" << name;
+            ok = false;
+            continue;
+        }
+        QCoreApplication::processEvents();
+        if (captured.size() != 1) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: expected one line, got"
+                << captured.size() << "for" << name;
+            ok = false;
+            continue;
+        }
+        const QRegularExpressionMatch match = lineFormat.match(captured.first());
+        if (!match.hasMatch()) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: malformed line" << captured.first();
+            ok = false;
+            continue;
+        }
+        const QString loggedTile = match.captured(1);
+        const QString outcome = match.captured(2);
+        if (loggedTile != name) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: wrong tile" << loggedTile
+                << "for" << name;
+            ok = false;
+            continue;
+        }
+        bool familyMatches = false;
+        if (family == QStringLiteral("launch"))
+            // `focused` is an activation, not a refusal: a click on a running
+            // application reports the raise attempt in the same one-line
+            // vocabulary (#1121). Liveness is tested before launch, so this
+            // token can only appear where a window already existed.
+            familyMatches = outcome == QStringLiteral("launched")
+                    || outcome == QStringLiteral("focused")
+                    || outcome.startsWith(QStringLiteral("refused:"));
+        else if (family == QStringLiteral("browser"))
+            familyMatches = outcome == QStringLiteral("launched")
+                    || outcome == QStringLiteral("preview")
+                    || outcome.startsWith(QStringLiteral("refused:"));
+        else if (family == QStringLiteral("location"))
+            familyMatches = outcome == QStringLiteral("preview")
+                    || outcome.startsWith(QStringLiteral("refused:"));
+        else
+            familyMatches = outcome == family;
+        if (!familyMatches) {
+            qCritical().noquote()
+                << "DOCK_ACTIVATION_FIXTURE_FAIL: outcome" << outcome
+                << "not allowed for" << name;
+            ok = false;
+            continue;
+        }
+        // An in-window outcome must actually show that surface: the catalogue
+        // overlay for Browser. A log line alone is not "it leads somewhere".
+        if (name == QStringLiteral("Browser")
+                && outcome == QStringLiteral("preview")) {
+            QObject *catalogue = findVisualItem(
+                window->contentItem(),
+                QStringLiteral("canopyApplicationLauncher"));
+            if (!catalogue || !catalogue->property("opened").toBool()) {
+                qCritical()
+                    << "DOCK_ACTIVATION_FIXTURE_FAIL: catalogue did not open";
+                ok = false;
+                continue;
+            }
+        }
+        // A refusal must reach the user on the ONE dock refusal surface: the
+        // dock's own status card, naming the tile that refused. The launcher
+        // footer is never accepted here - that split was the defect.
+        if (outcome.startsWith(QStringLiteral("refused:"))) {
+            QObject *overlay = findVisualItem(
+                window->contentItem(),
+                QStringLiteral("canopyApplicationLauncher"));
+            const bool launcherOpened = overlay
+                    && overlay->property("opened").toBool();
+            const bool cardNamesTile = disclosure && disclosure->isOpen()
+                    && disclosure->message().contains(name);
+            if (!cardNamesTile || launcherOpened) {
+                qCritical().noquote()
+                    << "DOCK_ACTIVATION_FIXTURE_FAIL: refusal not visible for"
+                    << name << "outcome" << outcome;
+                ok = false;
+                continue;
+            }
+        }
+        ++checked;
+        qInfo().noquote() << "DOCK_ACTIVATION_TILE_OK" << name << outcome;
+    }
+
+    if (ok && !runFilesPreviewStateFixture(window, captured))
+        ok = false;
+
+    g_dockActivationCapture = nullptr;
+    qInstallMessageHandler(g_previousMessageHandler);
+    g_previousMessageHandler = nullptr;
+    if (!ok)
+        return false;
+    if (checked == 0) {
+        qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL: no dock tile was reached";
+        return false;
+    }
+    qInfo().noquote() << "DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome for"
+                      << checked << "dock tiles";
+    return true;
+}
+
+// Compiled fixture for the Files sidebar's Trash row. It drives the row's own
+// `clicked` handler, so the delegate branch, the model gate and the status
+// line all run as they do for a pointer click. Before the real click it
+// manufactures the outcome this replaced - the row highlighted and the heading
+// naming Trash while the listing is still the home folder - and proves this
+// fixture's own check rejects it. A check that cannot fail proves nothing.
+static bool runFilesTrashRowFixture(QQuickWindow *window)
+{
+    if (!window)
+        return false;
+    QQuickItem *preview = findVisualItem(window->contentItem(),
+                                         QStringLiteral("canopyPreviewWindow"));
+    QQuickItem *row = findVisualItem(window->contentItem(),
+                                     QStringLiteral("canopySidebarRow_Trash"));
+    QQuickItem *heading = findVisualItem(window->contentItem(),
+                                         QStringLiteral("canopyPreviewHeading"));
+    QQuickItem *status = findVisualItem(window->contentItem(),
+                                        QStringLiteral("canopyPreviewStatus"));
+    if (!preview || !row || !heading || !status) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: row, heading or status missing";
+        return false;
+    }
+    preview->setProperty("visible", true);
+    if (!QMetaObject::invokeMethod(preview, "navigateSection",
+                                   Qt::DirectConnection,
+                                   Q_ARG(QVariant, QStringLiteral("Home")))) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: section entry point missing";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    const QString homePath = preview->property("homePath").toString();
+    if (preview->property("currentPath").toString() != homePath) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: could not start at home";
+        return false;
+    }
+    const QString trashPath = preview->property("trashPath").toString();
+
+    // One predicate for the control and the real click: after a Trash click
+    // the user is either inside the trash folder under a heading that says so,
+    // or still where they were with a sentence that names Trash. A row that
+    // says Trash over a different folder is the defect being closed.
+    auto honestOutcome = [&]() {
+        const QString path = preview->property("currentPath").toString();
+        const QString title = heading->property("text").toString();
+        const QString line = status->property("text").toString();
+        if (!trashPath.isEmpty() && path.startsWith(trashPath))
+            return title == QStringLiteral("Trash");
+        return path == homePath
+            && title != QStringLiteral("Trash")
+            && line.startsWith(QStringLiteral("Trash — "));
+    };
+
+    preview->setProperty("currentSection", QStringLiteral("Trash"));
+    QCoreApplication::processEvents();
+    const bool controlRejected = !honestOutcome();
+    preview->setProperty("currentSection", QStringLiteral("Home"));
+    preview->setProperty("sectionStatus", QString());
+    QCoreApplication::processEvents();
+    if (!controlRejected) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: check accepts the old lie";
+        return false;
+    }
+
+    if (!QMetaObject::invokeMethod(row, "clicked", Qt::DirectConnection)) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: sidebar row not clickable";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (!honestOutcome()) {
+        qCritical().noquote()
+            << "TRASH_ROW_FIXTURE_FAIL: heading"
+            << heading->property("text").toString()
+            << "over" << preview->property("currentPath").toString()
+            << "saying" << status->property("text").toString();
+        return false;
+    }
+    qInfo().noquote()
+        << "SELF_TEST_PASS: Trash row leads to"
+        << ((!trashPath.isEmpty()
+             && preview->property("currentPath").toString().startsWith(trashPath))
+                ? QStringLiteral("the trash folder")
+                : QStringLiteral("a refusal that names the missing trash folder"));
+    qInfo() << "TRASH_ROW_FIXTURE_PASS: one click, one honest outcome";
+    return true;
+}
+
+// Compiled fixture for the dock card's queue. Two refusals inside one dwell
+// window are the case that used to erase a message: before the queue, a second
+// show() painted over the first and the leftover 9s timer then hid whatever
+// was on screen. Here the dwell is shortened so the fixture can watch the
+// hand-over: the first message keeps its full turn, the second is shown after
+// it, and both name their own tile.
+static bool runDockDisclosureQueueFixture(DockDisclosure *disclosure)
+{
+    if (!disclosure)
+        return false;
+    disclosure->dismiss();
+    const int dwell = 200;
+    disclosure->setDwellMs(dwell);
+    const QString first = QStringLiteral("Terminal unavailable — no terminal program found");
+    const QString second = QStringLiteral("Mail could not be launched");
+    disclosure->show(first);
+    disclosure->show(second);
+    if (!disclosure->isOpen()
+            || !disclosure->message().contains(QStringLiteral("Terminal"))
+            || disclosure->pending() != 1) {
+        qCritical() << "DOCK_DISCLOSURE_QUEUE_FAIL:"
+                    << "the second refusal erased the first";
+        return false;
+    }
+    // Let the first message finish its turn, then read the card again.
+    QEventLoop waiting;
+    QTimer::singleShot(dwell + dwell / 2, &waiting, &QEventLoop::quit);
+    waiting.exec();
+    if (!disclosure->isOpen()
+            || !disclosure->message().contains(QStringLiteral("Mail"))
+            || disclosure->pending() != 0) {
+        qCritical() << "DOCK_DISCLOSURE_QUEUE_FAIL:"
+                    << "the queued refusal never had its turn";
+        return false;
+    }
+    // And the card still closes itself: the queue never becomes chrome.
+    QEventLoop draining;
+    QTimer::singleShot(dwell * 2, &draining, &QEventLoop::quit);
+    draining.exec();
+    if (disclosure->isOpen()) {
+        qCritical() << "DOCK_DISCLOSURE_QUEUE_FAIL: the card never closed";
+        return false;
+    }
+    qInfo() << "DOCK_DISCLOSURE_QUEUE_PASS: two refusals in a row, both shown,"
+               " each naming its tile";
+    return true;
+}
+
 static bool runRemainingDockFixture(QQuickWindow *window,
                                     SystemAppLauncher &launcher,
+                                    DockDisclosure *disclosure,
                                     const QString &name, bool statusCase)
 {
     if (!window || !RemainingDockLaunchBridge::isRemainingDockName(name))
@@ -911,14 +3943,17 @@ static bool runRemainingDockFixture(QQuickWindow *window,
     }
     QCoreApplication::processEvents();
     if (statusCase) {
-        const QString shown = status->property("text").toString();
-        if (!overlay->property("opened").toBool()
-                || !shown.contains(name + QStringLiteral(" could not be launched"))) {
+        // The refusal must be named on the dock card and must not open the
+        // launcher: one surface for every dock tile.
+        const bool launcherOpened = overlay->property("opened").toBool();
+        const bool cardNamesTile = disclosure && disclosure->isOpen()
+                && disclosure->message().contains(name);
+        if (launcherOpened || !cardNamesTile) {
             qCritical() << qPrintable(tag) << "_DOCK_FIXTURE_FAIL: refusal not visible";
             return false;
         }
         const QString marker = tag + QStringLiteral("_DOCK_STATUS_FIXTURE_PASS");
-        qInfo() << qPrintable(marker) << "refusal visible in launcher footer";
+        qInfo() << qPrintable(marker) << "refusal named on the dock status card";
     } else {
         if (overlay->property("opened").toBool()
                 || status->property("text").toString() != initialStatus) {
@@ -1485,6 +4520,56 @@ static bool verifyExactArtwork(const QString &dirPath, bool requireWave, QString
 // source-controlled: a caller-supplied directory can never name its own art.
 // Every one of the eight PNGs must be byte-exact and a transparent square
 // before any provider is registered. Default startup never calls this.
+// One refusal gate for every owner-icon manifest entry. The three judgements
+// are kept apart and each owns its words: absent is not unsafe, and too large
+// is decided from the bytes the bounded read returned, never from st_size.
+// st_size is metadata; a regular file whose metadata overstates its content
+// still yields readable bytes, and refusing from that metadata reported a
+// present, safe file as 'missing or unsafe' -- false about both. Both the
+// startup verifier and the provider constructor call this helper, so the
+// refusal order cannot drift between them.
+static constexpr qint64 kOwnerIconMaxBytes = 4'000'000;
+
+static bool readBoundedOwnerIcon(const QString &canonicalRoot,
+                                 const QFileInfo &asset,
+                                 const QString &relative,
+                                 const QString &noun,
+                                 QByteArray *bytes, QString *error) {
+    // A symlink is unsafe whether or not its target resolves; only a path
+    // with nothing at it is absent, and only a present path can be judged
+    // for being a non-regular file or for resolving outside the root.
+    const bool unsafe = asset.isSymLink() ||
+        (asset.exists() && (!asset.isFile() ||
+            !asset.canonicalFilePath().startsWith(
+                canonicalRoot + QLatin1Char('/'))));
+    if (unsafe) {
+        *error = noun + QStringLiteral(
+            " is unsafe (symlink, non-regular or outside the directory): ")
+            + relative;
+        return false;
+    }
+    if (!asset.exists()) {
+        *error = noun + QStringLiteral(" is absent: ") + relative;
+        return false;
+    }
+    QFile file(asset.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = noun + QStringLiteral(" is unreadable: ") + relative;
+        return false;
+    }
+    // Read one byte past the limit so the ceiling is enforced on returned
+    // bytes and an over-limit file is never handed on as a truncated prefix.
+    const QByteArray data = file.read(kOwnerIconMaxBytes + 1);
+    file.close();
+    if (data.size() > kOwnerIconMaxBytes) {
+        *error = noun + QStringLiteral(" exceeds the 4000000-byte limit: ")
+            + relative;
+        return false;
+    }
+    *bytes = data;
+    return true;
+}
+
 static const char kOwnerIconsZipSha256[] =
     "d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d";
 static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
@@ -1568,19 +4653,10 @@ static bool verifyOwnerIconsPreview(const QString &dirPath, QString *error) {
         checkedPaths.insert(relative);
         checkedNames.insert(name);
         const QFileInfo asset(root.filePath(relative));
-        if (!asset.exists() || !asset.isFile() || asset.isSymLink() ||
-            asset.size() > 4'000'000 ||
-            !asset.canonicalFilePath().startsWith(
-                canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon is missing, unsafe or outside the directory: ") + relative;
+        QByteArray bytes;
+        if (!readBoundedOwnerIcon(canonicalRoot, asset, relative,
+                                  QStringLiteral("owner icon"), &bytes, error))
             return false;
-        }
-        QFile file(asset.absoluteFilePath());
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("cannot read owner icon: ") + relative;
-            return false;
-        }
-        const QByteArray bytes = file.readAll();
         const QByteArray digest = QCryptographicHash::hash(
             bytes, QCryptographicHash::Sha256).toHex();
         if (digest != sha.toLatin1()) {
@@ -1694,21 +4770,13 @@ OwnerIconsPreviewProvider::OwnerIconsPreviewProvider(
         names.insert(name);
         const QString path = QDir(canonicalRoot).filePath(relative);
         const QFileInfo info(path);
-        if (!info.exists() || !info.isFile() || info.isSymLink() ||
-            info.size() > 4'000'000 ||
-            !info.canonicalFilePath().startsWith(
-                canonicalRoot + QLatin1Char('/'))) {
-            *error = QStringLiteral("owner icon file is missing or unsafe");
+        QByteArray bytes;
+        if (!readBoundedOwnerIcon(canonicalRoot, info, relative,
+                                  QStringLiteral("owner icon file"), &bytes,
+                                  error)) {
             m_images.clear();
             return;
         }
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = QStringLiteral("owner icon file is unreadable");
-            m_images.clear();
-            return;
-        }
-        const QByteArray bytes = file.readAll();
         if (QString::fromLatin1(QCryptographicHash::hash(
                 bytes, QCryptographicHash::Sha256).toHex()).toLower() !=
             digest.toLower()) {
@@ -1979,6 +5047,8 @@ private:
         if (token == QStringLiteral("unmuted")) return QStringLiteral("Sound on");
         if (token == QStringLiteral("charging")) return QStringLiteral("Charging");
         if (token == QStringLiteral("discharging")) return QStringLiteral("On battery");
+        if (token == QStringLiteral("full")) return QStringLiteral("Fully charged");
+        if (token == QStringLiteral("not_charging")) return QStringLiteral("Plugged in, not charging");
         return QStringLiteral("Unknown — no host status");
     }
 
@@ -2014,20 +5084,654 @@ private:
     QString m_source = QStringLiteral("host-events");
 };
 
+// BEGIN CANOPY_STATUS_PROBE_DOCUMENT
+// `canopy-status probe` emits one document: the members of
+// `StatusSnapshot.to_dict()` from
+// canopy_features/quick_controls/status_contracts.py, preceded by the contract
+// version that produced it:
+//
+//   {"schema":1,
+//    "domains":{"audio":{...},"network":{...},"power":{...}},
+//    "source":"host-status-file"}
+//
+// `schema` is the one sanctioned top-level member beside `domains` and
+// `source`, and it is a gate, not an opening: only the version this reader
+// implements is admitted, and absence, an older version and a newer version
+// are refused under three different names, because they are three different
+// things an operator can be told to do something about. A document written
+// before versioning is not "version 1 by default" -- an unknown row cannot be
+// told from an old one.
+//
+// Six keys per row -- detail_kind, detail_value, domain, observed, status,
+// status_label -- and nothing else. A field the contract lacks is refused by
+// name, never ignored: it would be a wire field no row reads. That strictness
+// is unchanged and is the reason `schema` is enumerated here rather than
+// tolerated as an extra: an unexpected member still means a contract this
+// reader does not understand.
+//
+// This block is deliberately Qt-free, I/O-free and allocation-free (fixed
+// buffers only), so a hostile document cannot make the shell grow and so the
+// regression test can compile these exact bytes and drive every refusal
+// (tests/test_c100_probe_consumption.py). Do not add a Qt type, a read, a
+// clock or an allocation inside the markers.
+static const int CANOPY_STATUS_MAX_BYTES = 4096;  // status_contracts.MAX_JSON_BYTES
+static const int CANOPY_STATUS_TEXT_BYTES = 64;   // one bounded wire string
+static const int CANOPY_PROBE_TIMEOUT_MS = 250;   // hard deadline for the whole child
+static const char *const CANOPY_STATUS_SOURCE = "host-status-file";
+// The contract version this reader implements, and the only value it admits.
+// The crate source is the authority (`pub const SCHEMA_VERSION: u8` in
+// rust/canopy-status/src/snapshot.rs); a test reads both so they cannot drift.
+static const int CANOPY_STATUS_SCHEMA_VERSION = 1;
+
+// Every outcome a child run can have. `CANOPY_PROBE_OK` means the bytes were
+// the contract document; a row inside it may still be unobserved, which is the
+// probe's own refusal and not a process failure.
+//
+// The three `SCHEMA_*` outcomes are refusals of the document as a whole,
+// before any row is applied. They are separate outcomes rather than one
+// "mismatch" because each names a different condition with a different
+// remedy: a document with no version was written before versioning, an older
+// version means the binary is behind this panel, a newer one means the panel
+// is behind the binary.
+enum CanopyProbeOutcome {
+    CANOPY_PROBE_OK = 0,
+    CANOPY_PROBE_BINARY_ABSENT,
+    CANOPY_PROBE_NONZERO_EXIT,
+    CANOPY_PROBE_TIMED_OUT,
+    CANOPY_PROBE_OVERSIZED,
+    CANOPY_PROBE_UNPARSABLE,
+    CANOPY_PROBE_CONTRACT_MISMATCH,
+    CANOPY_PROBE_SCHEMA_ABSENT,
+    CANOPY_PROBE_SCHEMA_OLDER,
+    CANOPY_PROBE_SCHEMA_NEWER
+};
+
+static const char *canopy_probe_outcome_token(CanopyProbeOutcome outcome) {
+    switch (outcome) {
+    case CANOPY_PROBE_OK: return "probe-ok";
+    case CANOPY_PROBE_BINARY_ABSENT: return "probe-absent";
+    case CANOPY_PROBE_NONZERO_EXIT: return "probe-exit";
+    case CANOPY_PROBE_TIMED_OUT: return "probe-timeout";
+    case CANOPY_PROBE_OVERSIZED: return "probe-oversized";
+    case CANOPY_PROBE_UNPARSABLE: return "probe-unparsable";
+    case CANOPY_PROBE_CONTRACT_MISMATCH: return "probe-contract";
+    case CANOPY_PROBE_SCHEMA_ABSENT: return "probe-schema-absent";
+    case CANOPY_PROBE_SCHEMA_OLDER: return "probe-schema-older";
+    case CANOPY_PROBE_SCHEMA_NEWER: return "probe-schema-newer";
+    }
+    return "probe-contract";
+}
+
+// One row as the document carries it. `status` is a validated token, so the
+// shell never maps text it did not check.
+struct CanopyStatusRow {
+    char domain[8];
+    char status[16];
+    char detail_kind[16];
+    int detail_value;  // -1 when the row carries no detail
+    bool observed;
+};
+
+struct CanopyStatusDocument {
+    CanopyStatusRow audio;
+    CanopyStatusRow network;
+    CanopyStatusRow power;
+    char source[32];
+};
+
+// Raw facts of one child run, as the Qt caller observed them.
+struct CanopyProbeRun {
+    bool started;      // the child was created and began executing
+    bool timed_out;    // killed at the hard deadline
+    bool over_cap;     // stdout crossed the byte cap and was stopped
+    bool normal_exit;  // exited, rather than crashed by a signal
+    int exit_code;     // meaningful only when normal_exit
+};
+
+// Order matters: a run killed for time or size is named by the reason it was
+// stopped, not by whatever exit status the kill produced.
+static CanopyProbeOutcome canopy_classify_probe_run(const CanopyProbeRun *run) {
+    if (run == 0 || !run->started) return CANOPY_PROBE_BINARY_ABSENT;
+    if (run->timed_out) return CANOPY_PROBE_TIMED_OUT;
+    if (run->over_cap) return CANOPY_PROBE_OVERSIZED;
+    if (!run->normal_exit || run->exit_code != 0) return CANOPY_PROBE_NONZERO_EXIT;
+    return CANOPY_PROBE_OK;
+}
+
+static bool canopy_text_equal(const char *left, const char *right) {
+    if (left == 0 || right == 0) return false;
+    while (*left != '\0' && *right != '\0') {
+        if (*left != *right) return false;
+        ++left;
+        ++right;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+// Copy a validated field into its fixed slot. The sources are already bounded
+// by the parse buffers, so this can only ever copy whole text.
+static void canopy_copy_text(char *out, int cap, const char *text) {
+    int used = 0;
+    while (text[used] != '\0' && used < cap - 1) {
+        out[used] = text[used];
+        ++used;
+    }
+    out[used] = '\0';
+}
+
+struct CanopyCursor {
+    const char *at;
+    const char *end;
+};
+
+static void canopy_skip_space(CanopyCursor *cursor) {
+    while (cursor->at < cursor->end
+           && (*cursor->at == ' ' || *cursor->at == '\t'
+               || *cursor->at == '\n' || *cursor->at == '\r'))
+        ++cursor->at;
+}
+
+static bool canopy_take(CanopyCursor *cursor, char expected) {
+    canopy_skip_space(cursor);
+    if (cursor->at >= cursor->end || *cursor->at != expected) return false;
+    ++cursor->at;
+    return true;
+}
+
+// A literal token: true, false, null.
+static bool canopy_literal(CanopyCursor *cursor, const char *literal) {
+    canopy_skip_space(cursor);
+    const char *at = cursor->at;
+    const char *want = literal;
+    while (*want != '\0') {
+        if (at >= cursor->end || *at != *want) return false;
+        ++at;
+        ++want;
+    }
+    cursor->at = at;
+    return true;
+}
+
+// One JSON string into a fixed buffer. Over-long input is refused, never cut:
+// a truncated field presented as the real one is the defect this exists for.
+static bool canopy_read_string(CanopyCursor *cursor, char *out, int cap) {
+    canopy_skip_space(cursor);
+    if (cursor->at >= cursor->end || *cursor->at != '"') return false;
+    ++cursor->at;
+    int used = 0;
+    while (cursor->at < cursor->end) {
+        const unsigned char byte = static_cast<unsigned char>(*cursor->at);
+        ++cursor->at;
+        if (byte == '"') {
+            out[used] = '\0';
+            return true;
+        }
+        if (byte < 0x20) return false;
+        if (byte != '\\') {
+            if (used + 1 > cap - 1) return false;
+            out[used++] = static_cast<char>(byte);
+            continue;
+        }
+        if (cursor->at >= cursor->end) return false;
+        const char escape = *cursor->at;
+        ++cursor->at;
+        char decoded[4];
+        int length = 1;
+        switch (escape) {
+        case '"': decoded[0] = '"'; break;
+        case '\\': decoded[0] = '\\'; break;
+        case '/': decoded[0] = '/'; break;
+        case 'b': decoded[0] = '\b'; break;
+        case 'f': decoded[0] = '\f'; break;
+        case 'n': decoded[0] = '\n'; break;
+        case 'r': decoded[0] = '\r'; break;
+        case 't': decoded[0] = '\t'; break;
+        case 'u': {
+            unsigned code = 0;
+            if (cursor->end - cursor->at < 4) return false;
+            for (int index = 0; index < 4; ++index) {
+                const char digit = cursor->at[index];
+                unsigned value = 0;
+                if (digit >= '0' && digit <= '9') value = static_cast<unsigned>(digit - '0');
+                else if (digit >= 'a' && digit <= 'f') value = static_cast<unsigned>(digit - 'a' + 10);
+                else if (digit >= 'A' && digit <= 'F') value = static_cast<unsigned>(digit - 'A' + 10);
+                else return false;
+                code = code * 16 + value;
+            }
+            cursor->at += 4;
+            // No NUL smuggling and no lone surrogate: both would produce text
+            // no panel can render.
+            if (code == 0 || (code >= 0xD800 && code <= 0xDFFF)) return false;
+            if (code < 0x80) {
+                decoded[0] = static_cast<char>(code);
+            } else if (code < 0x800) {
+                decoded[0] = static_cast<char>(0xC0 | (code >> 6));
+                decoded[1] = static_cast<char>(0x80 | (code & 0x3F));
+                length = 2;
+            } else {
+                decoded[0] = static_cast<char>(0xE0 | (code >> 12));
+                decoded[1] = static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                decoded[2] = static_cast<char>(0x80 | (code & 0x3F));
+                length = 3;
+            }
+            break;
+        }
+        default:
+            return false;
+        }
+        if (used + length > cap - 1) return false;
+        for (int index = 0; index < length; ++index)
+            out[used++] = decoded[index];
+    }
+    return false;
+}
+
+// A decimal integer in 0..100, the only detail bound the contract has today.
+static bool canopy_read_bounded_int(CanopyCursor *cursor, int *out) {
+    canopy_skip_space(cursor);
+    int value = 0;
+    int digits = 0;
+    while (cursor->at < cursor->end && *cursor->at >= '0' && *cursor->at <= '9') {
+        if (digits == 3) return false;
+        value = value * 10 + (*cursor->at - '0');
+        ++digits;
+        ++cursor->at;
+    }
+    if (digits == 0) return false;
+    if (digits > 1 && value < 10) return false;  // no leading zeros
+    if (value > 100) return false;
+    *out = value;
+    return true;
+}
+
+// The document's contract version: a small non-negative integer with no sign
+// and no leading zeros, which is the only shape `SCHEMA_VERSION: u8` can
+// serialize. A member that is not that shape is not a version, so the caller
+// names it a contract failure rather than gate on a number it did not read.
+static bool canopy_read_schema_version(CanopyCursor *cursor, int *out) {
+    canopy_skip_space(cursor);
+    int value = 0;
+    int digits = 0;
+    while (cursor->at < cursor->end && *cursor->at >= '0' && *cursor->at <= '9') {
+        if (digits == 3) return false;
+        value = value * 10 + (*cursor->at - '0');
+        ++digits;
+        ++cursor->at;
+    }
+    if (digits == 0) return false;
+    if (digits > 1 && value < 10) return false;  // no leading zeros
+    if (value > 255) return false;               // the version is a `u8`
+    *out = value;
+    return true;
+}
+
+static const char *canopy_status_label(const char *status) {
+    if (canopy_text_equal(status, "connected")) return "Connected";
+    if (canopy_text_equal(status, "disconnected")) return "Not connected";
+    if (canopy_text_equal(status, "muted")) return "Muted";
+    if (canopy_text_equal(status, "unmuted")) return "Sound on";
+    if (canopy_text_equal(status, "charging")) return "Charging";
+    if (canopy_text_equal(status, "discharging")) return "On battery";
+    // `STATUS_LABELS["unknown"]`, UTF-8 em dash escaped on the wire.
+    if (canopy_text_equal(status, "unknown"))
+        return "Unknown \xE2\x80\x94 no host status";
+    return 0;
+}
+
+// `status_contracts.KNOWN_STATUSES` per domain, plus `unknown`.
+static bool canopy_domain_allows(const char *domain, const char *status) {
+    if (canopy_text_equal(domain, "audio"))
+        return canopy_text_equal(status, "muted")
+            || canopy_text_equal(status, "unmuted")
+            || canopy_text_equal(status, "unknown");
+    if (canopy_text_equal(domain, "network"))
+        return canopy_text_equal(status, "connected")
+            || canopy_text_equal(status, "disconnected")
+            || canopy_text_equal(status, "unknown");
+    if (canopy_text_equal(domain, "power"))
+        return canopy_text_equal(status, "charging")
+            || canopy_text_equal(status, "discharging")
+            || canopy_text_equal(status, "unknown");
+    return false;
+}
+
+static const int CANOPY_SCAN_OK = 0;
+static const int CANOPY_SCAN_SYNTAX = 1;    // not JSON
+static const int CANOPY_SCAN_CONTRACT = 2;  // JSON, but not this document
+
+static int canopy_parse_row(CanopyCursor *cursor, const char *domain,
+                            CanopyStatusRow *row) {
+    char status[16] = {0};
+    char label[CANOPY_STATUS_TEXT_BYTES] = {0};
+    char kind[16] = {0};
+    int value = -1;
+    int observed = -1;
+    bool have_domain = false;
+    unsigned seen = 0;
+    const unsigned required = 0x3Fu;  // six keys
+
+    if (!canopy_take(cursor, '{')) return CANOPY_SCAN_SYNTAX;
+    for (;;) {
+        char key[24];
+        if (!canopy_read_string(cursor, key, static_cast<int>(sizeof(key))))
+            return CANOPY_SCAN_SYNTAX;
+        if (!canopy_take(cursor, ':')) return CANOPY_SCAN_SYNTAX;
+        unsigned bit = 0;
+        if (canopy_text_equal(key, "detail_kind")) bit = 1u << 0;
+        else if (canopy_text_equal(key, "detail_value")) bit = 1u << 1;
+        else if (canopy_text_equal(key, "domain")) bit = 1u << 2;
+        else if (canopy_text_equal(key, "observed")) bit = 1u << 3;
+        else if (canopy_text_equal(key, "status")) bit = 1u << 4;
+        else if (canopy_text_equal(key, "status_label")) bit = 1u << 5;
+        else return CANOPY_SCAN_CONTRACT;  // a field the contract lacks
+        if ((seen & bit) != 0) return CANOPY_SCAN_CONTRACT;
+        seen |= bit;
+        switch (bit) {
+        case 1u << 0:
+            if (!canopy_literal(cursor, "null")
+                    && !canopy_read_string(cursor, kind, static_cast<int>(sizeof(kind))))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 1:
+            if (!canopy_literal(cursor, "null") && !canopy_read_bounded_int(cursor, &value))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 2: {
+            char name[8];
+            if (!canopy_read_string(cursor, name, static_cast<int>(sizeof(name))))
+                return CANOPY_SCAN_SYNTAX;
+            if (!canopy_text_equal(name, domain)) return CANOPY_SCAN_CONTRACT;
+            have_domain = true;
+            break;
+        }
+        case 1u << 3:
+            if (canopy_literal(cursor, "true")) observed = 1;
+            else if (canopy_literal(cursor, "false")) observed = 0;
+            else return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 4:
+            if (!canopy_read_string(cursor, status, static_cast<int>(sizeof(status))))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        case 1u << 5:
+            if (!canopy_read_string(cursor, label, static_cast<int>(sizeof(label))))
+                return CANOPY_SCAN_SYNTAX;
+            break;
+        default:
+            return CANOPY_SCAN_CONTRACT;
+        }
+        canopy_skip_space(cursor);
+        if (cursor->at < cursor->end && *cursor->at == ',') {
+            ++cursor->at;
+            continue;
+        }
+        break;
+    }
+    if (!canopy_take(cursor, '}')) return CANOPY_SCAN_SYNTAX;
+
+    if (seen != required || !have_domain || observed < 0) return CANOPY_SCAN_CONTRACT;
+    if (!canopy_domain_allows(domain, status)) return CANOPY_SCAN_CONTRACT;
+    const char *expected = canopy_status_label(status);
+    if (expected == 0 || !canopy_text_equal(label, expected))
+        return CANOPY_SCAN_CONTRACT;
+    // `observed` is derived by the contract, never supplied independently.
+    if (observed != (canopy_text_equal(status, "unknown") ? 0 : 1))
+        return CANOPY_SCAN_CONTRACT;
+    if (kind[0] == '\0') {
+        if (value != -1) return CANOPY_SCAN_CONTRACT;  // a value without a kind
+    } else {
+        // `StatusRecord` permits exactly one detail: bounded volume on audio.
+        if (!canopy_text_equal(kind, "volume")) return CANOPY_SCAN_CONTRACT;
+        if (!canopy_text_equal(domain, "audio")) return CANOPY_SCAN_CONTRACT;
+        if (value < 0) return CANOPY_SCAN_CONTRACT;
+    }
+
+    canopy_copy_text(row->domain, static_cast<int>(sizeof(row->domain)), domain);
+    canopy_copy_text(row->status, static_cast<int>(sizeof(row->status)), status);
+    canopy_copy_text(row->detail_kind, static_cast<int>(sizeof(row->detail_kind)), kind);
+    row->detail_value = value;
+    row->observed = observed == 1;
+    return CANOPY_SCAN_OK;
+}
+
+// Parse one document. The caller names the run with the returned outcome: a
+// refused document is never parsed as a prefix or partially applied.
+static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::size_t size,
+                                                       CanopyStatusDocument *out) {
+    if (data == 0 || out == 0) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    if (size > static_cast<std::size_t>(CANOPY_STATUS_MAX_BYTES))
+        return CANOPY_PROBE_OVERSIZED;
+    if (size == 0) return CANOPY_PROBE_UNPARSABLE;
+    for (std::size_t index = 0; index < size; ++index)
+        if (data[index] == '\0') return CANOPY_PROBE_UNPARSABLE;
+
+    CanopyStatusDocument parsed;
+    CanopyStatusRow *rows[3] = {&parsed.audio, &parsed.network, &parsed.power};
+    const char *names[3] = {"audio", "network", "power"};
+    bool seen_row[3] = {false, false, false};
+    bool have_domains = false;
+    bool have_source = false;
+    bool have_schema = false;
+
+    CanopyCursor cursor;
+    cursor.at = data;
+    cursor.end = data + size;
+    if (!canopy_take(&cursor, '{')) return CANOPY_PROBE_UNPARSABLE;
+    for (;;) {
+        char key[16];
+        if (!canopy_read_string(&cursor, key, static_cast<int>(sizeof(key))))
+            return CANOPY_PROBE_UNPARSABLE;
+        if (!canopy_take(&cursor, ':')) return CANOPY_PROBE_UNPARSABLE;
+        if (canopy_text_equal(key, "domains")) {
+            if (have_domains) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_domains = true;
+            if (!canopy_take(&cursor, '{')) return CANOPY_PROBE_UNPARSABLE;
+            for (;;) {
+                char domain[16];
+                if (!canopy_read_string(&cursor, domain, static_cast<int>(sizeof(domain))))
+                    return CANOPY_PROBE_UNPARSABLE;
+                if (!canopy_take(&cursor, ':')) return CANOPY_PROBE_UNPARSABLE;
+                int slot = -1;
+                for (int index = 0; index < 3; ++index)
+                    if (canopy_text_equal(domain, names[index])) slot = index;
+                if (slot < 0) return CANOPY_PROBE_CONTRACT_MISMATCH;
+                if (seen_row[slot]) return CANOPY_PROBE_CONTRACT_MISMATCH;
+                seen_row[slot] = true;
+                const int scan = canopy_parse_row(&cursor, names[slot], rows[slot]);
+                if (scan != CANOPY_SCAN_OK)
+                    return scan == CANOPY_SCAN_CONTRACT ? CANOPY_PROBE_CONTRACT_MISMATCH
+                                                        : CANOPY_PROBE_UNPARSABLE;
+                canopy_skip_space(&cursor);
+                if (cursor.at < cursor.end && *cursor.at == ',') {
+                    ++cursor.at;
+                    continue;
+                }
+                break;
+            }
+            if (!canopy_take(&cursor, '}')) return CANOPY_PROBE_UNPARSABLE;
+        } else if (canopy_text_equal(key, "source")) {
+            if (have_source) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_source = true;
+            if (!canopy_read_string(&cursor, parsed.source,
+                                    static_cast<int>(sizeof(parsed.source))))
+                return CANOPY_PROBE_UNPARSABLE;
+        } else if (canopy_text_equal(key, "schema")) {
+            // The one sanctioned member beside `domains`/`source`, and a gate:
+            // the version is read before any row is applied below, so a
+            // document this reader does not implement is refused whole. The
+            // three refusals are named separately because they are three
+            // different conditions, not one mismatch.
+            if (have_schema) return CANOPY_PROBE_CONTRACT_MISMATCH;
+            have_schema = true;
+            int version = 0;
+            // A `schema` whose value is not a non-negative integer is not a
+            // version at all: it is a member whose shape the contract lacks.
+            if (!canopy_read_schema_version(&cursor, &version))
+                return CANOPY_PROBE_CONTRACT_MISMATCH;
+            if (version != CANOPY_STATUS_SCHEMA_VERSION)
+                return version < CANOPY_STATUS_SCHEMA_VERSION
+                        ? CANOPY_PROBE_SCHEMA_OLDER : CANOPY_PROBE_SCHEMA_NEWER;
+        } else {
+            return CANOPY_PROBE_CONTRACT_MISMATCH;  // a field the contract lacks
+        }
+        canopy_skip_space(&cursor);
+        if (cursor.at < cursor.end && *cursor.at == ',') {
+            ++cursor.at;
+            continue;
+        }
+        break;
+    }
+    if (!canopy_take(&cursor, '}')) return CANOPY_PROBE_UNPARSABLE;
+    canopy_skip_space(&cursor);
+    if (cursor.at != cursor.end) return CANOPY_PROBE_UNPARSABLE;  // trailing bytes
+
+    if (!have_domains || !have_source) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    // A complete document with no `schema` member was written before
+    // versioning. It is not admitted as "version 1 by default": its row
+    // vocabulary predates the one this reader applies, and an unknown row
+    // cannot be told from an old one. This sits after the member-set check so
+    // a document missing `domains` or `source` is still named malformed rather
+    // than old -- the two are different conditions.
+    if (!have_schema) return CANOPY_PROBE_SCHEMA_ABSENT;
+    for (int index = 0; index < 3; ++index)
+        if (!seen_row[index]) return CANOPY_PROBE_CONTRACT_MISMATCH;
+    // The document must name the producer that wrote it. A token the probe
+    // cannot emit is a different producer's claim, not this row's provenance.
+    if (!canopy_text_equal(parsed.source, CANOPY_STATUS_SOURCE))
+        return CANOPY_PROBE_CONTRACT_MISMATCH;
+
+    *out = parsed;
+    return CANOPY_PROBE_OK;
+}
+// END CANOPY_STATUS_PROBE_DOCUMENT
+
+// The program the shell asks the OS for, and the one place it names a binary.
+// Both spellings are `tools/ci/status_probe.py`'s: `binary_name()` is the
+// program, `ENV_OVERRIDE` is the variable that names an explicit binary. The
+// shell does not search a build tree of its own -- "which binary is evidence"
+// is answered once per tree by that resolver, and a GUI resolving a second time
+// would be the duplicate policy this change exists to remove. An operator (or a
+// test) that points `CANOPY_STATUS_BIN` at the binary the contract measured gets
+// exactly that binary in the panel; with no override the installed program is
+// the subject, and if it is absent the run is named `probe-absent`.
+static QString canopyStatusProgram() {
+    const QByteArray override_path = qgetenv("CANOPY_STATUS_BIN");
+    if (override_path.isEmpty())
+        return QStringLiteral("canopy-status");
+    if (!QFileInfo(QString::fromLocal8Bit(override_path)).isFile())
+        // The authority calls an override that names nothing a defect, not a
+        // skip. The child still cannot start, so the row keeps its fallback;
+        // this one line is the whole difference between "the operator pointed
+        // at a missing file" and "this host has no probe".
+        qWarning() << "CANOPY_STATUS_PROBE: CANOPY_STATUS_BIN names a file that "
+                      "does not exist:" << override_path;
+    return QString::fromLocal8Bit(override_path);
+}
+
+// Runs `canopy-status probe` once and parses its document. The child is
+// addressed by argv, never by a shell string, and is read under one fixed byte
+// cap and one hard deadline: a runaway or hostile child is killed and named,
+// never drained. Its stderr is discarded -- the probe's own refusal names are
+// guest-log diagnostics, and no child text may reach a row.
+//
+// Cost, measured on the development host (Windows, release build): 32 ms
+// median per call, process creation included. The guest target is Linux, where
+// exec of the same binary is materially cheaper; refresh() runs once per
+// overlay open and on an explicit refresh, never per frame and never on a
+// timer, so this is a per-gesture cost and not a steady-state load. If the
+// guest measurement ever reaches a visible stall, the answer is one short-lived
+// single-flight cache beside this call -- not a faster refresh.
+static CanopyProbeOutcome readCanopyStatusDocument(CanopyStatusDocument *document) {
+    QProcess probe;
+    probe.setProgram(canopyStatusProgram());
+    probe.setArguments({QStringLiteral("probe")});
+    probe.setProcessChannelMode(QProcess::SeparateChannels);
+    probe.setStandardErrorFile(QProcess::nullDevice());
+
+    QElapsedTimer clock;
+    clock.start();
+    probe.start();
+    CanopyProbeRun run;
+    run.started = probe.waitForStarted(CANOPY_PROBE_TIMEOUT_MS);
+    run.timed_out = false;
+    run.over_cap = false;
+    run.normal_exit = false;
+    run.exit_code = -1;
+    if (!run.started) {
+        // Absent, not executable, or refused by the loader: the same named
+        // outcome, because none of them produced a document.
+        probe.kill();
+        return canopy_classify_probe_run(&run);
+    }
+
+    QByteArray output;
+    for (;;) {
+        const qint64 left = CANOPY_PROBE_TIMEOUT_MS - clock.elapsed();
+        if (left <= 0) {
+            run.timed_out = true;
+            break;
+        }
+        if (!probe.waitForReadyRead(static_cast<int>(left))) {
+            if (probe.state() == QProcess::NotRunning)
+                break;
+            continue;
+        }
+        output += probe.readAllStandardOutput();
+        if (output.size() > CANOPY_STATUS_MAX_BYTES) {
+            run.over_cap = true;
+            break;
+        }
+    }
+    if (run.timed_out || run.over_cap) {
+        // The reap is charged to the same deadline: kill() is immediate, but a
+        // child that ignores it must not hold the GUI thread past the one clock
+        // the run is promised. Worst case stays 250 ms, not 450.
+        probe.kill();
+        const qint64 reap = CANOPY_PROBE_TIMEOUT_MS - clock.elapsed();
+        probe.waitForFinished(static_cast<int>(reap > 0 ? reap : 0));
+        return canopy_classify_probe_run(&run);
+    }
+    output += probe.readAllStandardOutput();
+    if (output.size() > CANOPY_STATUS_MAX_BYTES) {
+        run.over_cap = true;
+        return canopy_classify_probe_run(&run);
+    }
+    run.normal_exit = probe.exitStatus() == QProcess::NormalExit;
+    run.exit_code = probe.exitCode();
+    const CanopyProbeOutcome outcome = canopy_classify_probe_run(&run);
+    if (outcome != CANOPY_PROBE_OK)
+        return outcome;
+    return canopy_parse_status_document(output.constData(),
+                                        static_cast<std::size_t>(output.size()),
+                                        document);
+}
+
 // Read-only host status backend for Classic quick controls. It is the compiled
 // consumer of canopy_features/quick_controls/host_status_provider.py: one
 // bounded snapshot of the facts Linux already exposes without root -- the
-// kernel default route (or an operstate fallback), the ALSA card list, a
-// battery's capacity/status and the session environment. Each domain is either
-// a bounded fact or one closed reason token; one domain never hides another.
+// kernel default route, the ALSA card list, a battery's capacity/status and the
+// session environment. The operstate fallback named in that provider's contract
+// is the provider's own reader, not this class's: `_network_from_operstate()`
+// in host_status_provider.py reads /sys/class/net/*/operstate, while
+// probeNetwork() below reads /proc/net/route alone. Each domain is either a
+// bounded fact or one closed reason token; one domain never hides another.
 //
-// It is read-only by construction: every input is opened read-only with a byte
-// cap, nothing is written, and there is no shell, no process spawn, no
-// socket, thread, daemon or timer. The probe does not run on every frame:
-// view(domain) returns the cached snapshot, refresh() performs exactly one pass
-// and is called when the overlay opens plus on an explicit refresh. The
-// buttons stay exactly as they are -- control is always denied with the
-// existing disclosure reasons.
+// The facts now come from `canopy-status probe` (#1092), the Rust binary that
+// serializes `StatusSnapshot.to_dict()`: one argv exec per refresh, one hard
+// deadline, one byte cap, and a document that is refused by name rather than
+// partially applied. Only when that child cannot be used (absent binary,
+// non-zero exit, timeout, oversized or unparsable output, a field outside the
+// contract) does this class fall back to the in-process readers below, which
+// are kept unchanged and are the only /proc reader left here. Provenance
+// follows the row: a probe row says `host-status-file`, a fallback row says
+// `host-status`, and no row claims a path that did not produce it.
+//
+// Every input is opened read-only with a byte cap, nothing is written, and
+// there is no shell string, socket, thread, daemon or timer. The probe does not
+// run on every frame: view(domain) returns the cached snapshot, refresh()
+// performs exactly one pass and is called when the overlay opens plus on an
+// explicit refresh. The buttons stay exactly as they are -- control is always
+// denied with the existing disclosure reasons.
 class QuickControlsHostStatusBackend final : public QObject {
     Q_OBJECT
 public:
@@ -2036,15 +5740,35 @@ public:
 
     void setSettingsBridge(bool ready) { m_settingsBridge = ready; }
 
-    // One bounded pass. Every domain is probed independently and a failure
-    // downgrades only that domain to a closed reason.
+    // One bounded pass: one child probe, then the in-process readers only for
+    // what it did not answer. A refusal downgrades that row to `unknown` and
+    // never turns into a confident answer or a silent switch of producer.
     Q_INVOKABLE void refresh() {
-        m_network = probeNetwork();
-        m_audio = probeAudio();
-        m_power = probePower();
-        m_session = probeSession();
+        CanopyStatusDocument document;
+        const CanopyProbeOutcome outcome = readCanopyStatusDocument(&document);
+        m_probeOutcome = QString::fromLatin1(canopy_probe_outcome_token(outcome));
+        if (outcome == CANOPY_PROBE_OK) {
+            m_network = rowFromDocument(document.network, document.source);
+            m_audio = rowFromDocument(document.audio, document.source);
+            m_power = rowFromDocument(document.power, document.source);
+        } else {
+            m_network = inProcessRow(probeNetwork());
+            m_audio = inProcessRow(probeAudio());
+            m_power = inProcessRow(probePower());
+        }
+        // `status_contracts.DOMAINS` is audio, network and power: the document
+        // has no session row, so this one keeps the in-process environment
+        // read (it touches no /proc file) and its own provenance rather than
+        // borrowing the probe's.
+        m_session = inProcessRow(probeSession());
+        qInfo() << "CANOPY_STATUS_PROBE:" << qPrintable(m_probeOutcome);
         emit viewChanged();
     }
+
+    // Named outcome of the last child probe, one of the closed `probe-*`
+    // tokens. Diagnostic only: no row text is derived from it and it is never
+    // composed from child output. Empty before the first refresh.
+    Q_INVOKABLE QString probeOutcome() const { return m_probeOutcome; }
 
     // The same single read-only view() surface the host-state controller
     // implements, so QuickControlsOverlay.qml keeps one bounded contract.
@@ -2079,9 +5803,7 @@ public:
         result.insert(QStringLiteral("status_label"),
                       labelFor(reading.available ? reading.status
                                                  : QStringLiteral("unknown")));
-        result.insert(QStringLiteral("source"),
-                      reading.available ? QStringLiteral("host-status")
-                                        : QStringLiteral("none"));
+        result.insert(QStringLiteral("source"), reading.source);
         result.insert(QStringLiteral("observed"), reading.available);
         const bool privileged = domain == QStringLiteral("power")
                              || domain == QStringLiteral("session");
@@ -2114,12 +5836,44 @@ private:
         QString status = QStringLiteral("unknown");
         QString detailKind;
         QVariant detailValue;
+        // Provenance of this exact row: `none` until a producer answers, then
+        // the token of the producer that did (`host-status-file` for the Rust
+        // probe, `host-status` for the in-process readers).
+        QString source = QStringLiteral("none");
     };
 
     static Reading unavailable() {
         // The closed reason is diagnostic only; QML keeps its existing
         // disclosure and never renders provider text.
         return Reading();
+    }
+
+    // One row of the probe document. `available` is the document's own
+    // `observed`, so an unobserved row stays `unknown` with its provenance
+    // intact instead of being filled in from a weaker source.
+    static Reading rowFromDocument(const CanopyStatusRow &row, const char *source) {
+        Reading reading;
+        reading.available = row.observed;
+        reading.status = QString::fromLatin1(row.status);
+        reading.source = QString::fromLatin1(source);
+        // The contract permits one detail (bounded audio volume). It is mapped
+        // only alongside an observation: a detail without one would have to
+        // claim `observed` it does not have.
+        if (row.observed && row.detail_kind[0] != '\0') {
+            reading.detailKind = QString::fromLatin1(row.detail_kind);
+            reading.detailValue = row.detail_value;
+        }
+        return reading;
+    }
+
+    // The existing producer's provenance token, unchanged: a fallback row says
+    // `host-status` exactly as it did before the probe existed. Nothing else
+    // about the row is touched, so the fallback keeps today's rows byte for
+    // byte.
+    static Reading inProcessRow(Reading reading) {
+        if (reading.available)
+            reading.source = QStringLiteral("host-status");
+        return reading;
     }
 
     const Reading &readingFor(const QString &domain) const {
@@ -2235,46 +5989,6 @@ private:
         return reading;
     }
 
-    Reading networkFromOperstate() const {
-        QString reason;
-        const QStringList names = listBounded(
-            QStringLiteral("/sys/class/net"), &reason);
-        if (!reason.isEmpty())
-            return unavailable();
-        static const QRegularExpression interfaceName(
-            QStringLiteral("\\A[A-Za-z0-9_.:-]{1,15}\\z"));
-        int interfaceCount = 0;
-        for (const QString &name : names) {
-            if (interfaceCount >= 32)
-                break;
-            if (name == QStringLiteral("lo")
-                    || !interfaceName.match(name).hasMatch())
-                continue;
-            QString stateReason;
-            const QString state = readBounded(
-                QStringLiteral("/sys/class/net/") + name
-                    + QStringLiteral("/operstate"),
-                32, &stateReason);
-            if (!stateReason.isEmpty())
-                continue;
-            ++interfaceCount;
-            if (state.trimmed() == QStringLiteral("up")) {
-                Reading reading;
-                reading.available = true;
-                reading.status = QStringLiteral("connected");
-                reading.detailKind = QStringLiteral("interface");
-                reading.detailValue = name;
-                return reading;
-            }
-        }
-        if (interfaceCount == 0)
-            return unavailable();
-        Reading reading;
-        reading.available = true;
-        reading.status = QStringLiteral("disconnected");
-        return reading;
-    }
-
     Reading probeAudio() const {
         QString reason;
         const QString cards = readBounded(
@@ -2356,10 +6070,19 @@ private:
                 base + QStringLiteral("/status"), 32,
                 &statusReason).trimmed().toLower().replace(
                     QLatin1Char(' '), QLatin1Char('-'));
-            if (statusReason.isEmpty()
-                    && (rawStatus == QStringLiteral("charging")
-                        || rawStatus == QStringLiteral("discharging")))
-                status = rawStatus;
+            // The kernel names five battery states. "full" and "not-charging"
+            // are observations the vocabulary and both panels now carry; only
+            // a word nobody has classified stays "unknown".
+            if (statusReason.isEmpty()) {
+                if (rawStatus == QStringLiteral("charging"))
+                    status = QStringLiteral("charging");
+                else if (rawStatus == QStringLiteral("discharging"))
+                    status = QStringLiteral("discharging");
+                else if (rawStatus == QStringLiteral("full"))
+                    status = QStringLiteral("full");
+                else if (rawStatus == QStringLiteral("not-charging"))
+                    status = QStringLiteral("not_charging");
+            }
             Reading reading;
             reading.available = true;
             reading.status = status;
@@ -2421,6 +6144,8 @@ private:
         if (token == QStringLiteral("unmuted")) return QStringLiteral("Sound on");
         if (token == QStringLiteral("charging")) return QStringLiteral("Charging");
         if (token == QStringLiteral("discharging")) return QStringLiteral("On battery");
+        if (token == QStringLiteral("full")) return QStringLiteral("Fully charged");
+        if (token == QStringLiteral("not_charging")) return QStringLiteral("Plugged in, not charging");
         if (token == QStringLiteral("active")) return QStringLiteral("Active");
         if (token == QStringLiteral("locked")) return QStringLiteral("Locked");
         if (token == QStringLiteral("suspended")) return QStringLiteral("Suspended");
@@ -2451,6 +6176,8 @@ private:
     Reading m_audio;
     Reading m_power;
     Reading m_session;
+    // Closed `probe-*` token of the last refresh; empty until the first one.
+    QString m_probeOutcome;
     bool m_settingsBridge = false;
 };
 
@@ -2500,8 +6227,6 @@ public:
         m_wired = true;
         qInfo() << "CANOPY_NATIVE_DISPLAY_WIRED: qt screen signals only";
     }
-
-    bool isWired() const { return m_wired; }
 
     Q_INVOKABLE QVariantMap snapshot() const {
         QVariantMap out;
@@ -3073,6 +6798,18 @@ public slots:
 // rank the QML focus stack reads both come from classicOverlayOrder(). It
 // refuses to run a scene where the two could disagree, and wires the
 // observable open/close/focus handoff events.
+//
+// The two host-registered panels are built on first open, so they are absent
+// from the scene when this runs at startup. Absence of exactly those two is
+// expected, not a refusal: the arithmetic below is still computed and checked
+// for every entry in the table, and each panel applies its own rank and z from
+// the same table when it is created. A missing launcher or notification centre
+// is still a hard failure.
+static bool classicOverlayBuiltOnFirstOpen(const QString &overlayId) {
+    return overlayId == QStringLiteral("quick_controls")
+        || overlayId == QStringLiteral("settings");
+}
+
 static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     if (!window) {
         *reason = QStringLiteral("no window");
@@ -3085,11 +6822,6 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     int previousZ = classicOverlayZ(QStringLiteral("menu"));
     for (const ClassicOverlayEntry &entry : kClassicOverlayItems) {
         const QString id = QString::fromLatin1(entry.overlayId);
-        auto *item = findVisualItem(content, QString::fromLatin1(entry.objectName));
-        if (!item) {
-            *reason = QStringLiteral("missing overlay ") + id;
-            return false;
-        }
         const int rank = classicOverlayRank(id);
         const int z = classicOverlayZ(id);
         if (rank != previousRank + 1 || z >= previousZ) {
@@ -3099,6 +6831,16 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
         }
         previousRank = rank;
         previousZ = z;
+        auto *item = findVisualItem(content, QString::fromLatin1(entry.objectName));
+        if (!item) {
+            if (classicOverlayBuiltOnFirstOpen(id)) {
+                qInfo().noquote() << "CLASSIC_OVERLAY_DEFERRED" << id
+                                  << "rank" << rank << "z" << z;
+                continue;
+            }
+            *reason = QStringLiteral("missing overlay ") + id;
+            return false;
+        }
         item->setZ(z);
         item->setProperty("overlayPriority", rank);
         // Only the owned overlays declare the event signal; the launcher and
@@ -3110,7 +6852,8 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
             QObject::connect(item,
                              SIGNAL(overlayStackEvent(QString,QString,QString)),
                              &eventLogger,
-                             SLOT(onOverlayEvent(QString,QString,QString)));
+                             SLOT(onOverlayEvent(QString,QString,QString)),
+                             Qt::UniqueConnection);
         }
         qInfo().noquote() << "CLASSIC_OVERLAY_ORDER" << id << "rank" << rank
                           << "z" << z;
@@ -3118,8 +6861,544 @@ static bool applyClassicOverlayOrder(QQuickWindow *window, QString *reason) {
     return true;
 }
 
+// A host panel built on its first open instead of before app.exec().
+//
+// QuickControlsOverlay.qml (1239 lines) and SettingsPanel.qml (1083) are the
+// two largest documents in the shell and neither can be visible before the
+// first frame: both are `visible: opened` with `opened: false`. Constructing
+// them eagerly cost ~19 ms and ~21 ms of the first-frame budget (measured
+// 2026-12-06), so the factory runs when the first open asks for the panel and
+// every later caller gets the same instance.
+//
+// A construction failure must stay a hard error. The eager path ended the
+// process before the window was shown; the lazy path prints the same
+// *_FAIL diagnostic the factory produced, prints the panel's own tag, and
+// asks the event loop to end with a non-zero status. It never falls back to a
+// shortcut that silently does nothing. get() returns nullptr only so the
+// caller can stop doing work in a process that is already exiting; the
+// self-test fixtures treat a nullptr as a named failure and return non-zero.
+class LazyHostPanel final {
+public:
+    using Factory = std::function<QQuickItem *()>;
+
+    LazyHostPanel() = default;
+
+    void setFactory(const char *failureTag, Factory factory)
+    {
+        m_failureTag = failureTag;
+        m_factory = std::move(factory);
+    }
+
+    QQuickItem *get()
+    {
+        if (!m_item && m_factory) {
+            Factory factory = std::move(m_factory);
+            // One shot: a failed build is reported, not silently retried on
+            // the next keypress.
+            m_factory = nullptr;
+            m_item = factory();
+            if (!m_item) {
+                qCritical().noquote() << m_failureTag
+                    << "panel could not be built on first open; the shell "
+                       "cannot continue without it";
+                QCoreApplication::exit(EXIT_FAILURE);
+            }
+        }
+        return m_item;
+    }
+
+    // True once the factory produced an item. The compiled fixtures read this
+    // before pressing an entry point, so a panel that was built too early is a
+    // named failure instead of a silently untested lazy path.
+    bool built() const { return !m_item.isNull(); }
+
+private:
+    const char *m_failureTag = "";
+    Factory m_factory;
+    QPointer<QQuickItem> m_item;
+};
+
+// Narrow host bridge for the quick-controls pointer affordance in Main.qml.
+// The panel is created here and parented to the window's content item, which is
+// a sibling of the item Main.qml reaches as root.contentItem, so QML cannot
+// find it by walking its own subtree. The bridge is the only pointer opener and
+// it ends in the same overlay methods the Ctrl+Alt+Q shortcut uses; it declares
+// no rank, no stacking value and no second panel.
+//
+// The panel is now built on first open, so the bridge holds the provider
+// instead of the item: both entry points ask for it, and the first ask builds.
+class QuickControlsBridge final : public QObject {
+    Q_OBJECT
+public:
+    explicit QuickControlsBridge(QObject *parent = nullptr)
+        : QObject(parent) {}
+
+    void setProvider(std::function<QQuickItem *()> provider)
+    {
+        m_provider = std::move(provider);
+    }
+
+    void attach(QQuickItem *overlay) { m_overlay = overlay; }
+
+    // Pointer entry point: open, never toggle, so a click cannot close a panel
+    // the user just asked for.
+    Q_INVOKABLE bool open()
+    {
+        ensureOverlay();
+        if (!m_overlay)
+            return false;
+        return QMetaObject::invokeMethod(m_overlay, "openControls",
+                                         Qt::DirectConnection);
+    }
+
+    // Keyboard entry point: the shortcut keeps its existing toggle semantics.
+    Q_INVOKABLE bool toggle()
+    {
+        ensureOverlay();
+        if (!m_overlay)
+            return false;
+        return QMetaObject::invokeMethod(m_overlay, "toggleControls",
+                                         Qt::DirectConnection);
+    }
+
+private:
+    void ensureOverlay()
+    {
+        if (!m_overlay && m_provider)
+            m_overlay = m_provider();
+    }
+
+    std::function<QQuickItem *()> m_provider;
+    QPointer<QQuickItem> m_overlay;
+};
+
+// Fault injection, self-test path only: CANOPY_SELFTEST_ROW_FAULT=<index>
+// writes `text` into the <index>th item carrying `objectName` before the rows
+// are verified. It exists so the non-zero exit these fixtures promise is
+// observable by a test (run the binary with the variable set and watch it
+// fail) instead of being a claim in a comment. Nothing on the desktop path
+// reads the variable, and an absent or unusable value changes nothing.
+static void applySelfTestRowFault(QQuickItem *root, const QString &objectName,
+                                  const QString &text)
+{
+    const QString value = qEnvironmentVariable("CANOPY_SELFTEST_ROW_FAULT");
+    if (value.isEmpty())
+        return;
+    bool numeric = false;
+    const int index = value.toInt(&numeric);
+    QVector<QQuickItem *> rows;
+    collectVisualItems(root, objectName, &rows);
+    if (!numeric || index < 0 || index >= rows.size()) {
+        qWarning() << "CANOPY_SELFTEST_ROW_FAULT: no row" << value << "to poison";
+        return;
+    }
+    rows.at(index)->setProperty("text", text);
+    qWarning() << "CANOPY_SELFTEST_ROW_FAULT: row" << index << objectName
+               << "poisoned with" << text;
+}
+
+// ---- Host self-tests: one verifier per panel, both fact-derived -----------
+// A row is honest when its rendered sentence is the fact its own producer
+// holds. These verifiers therefore ask the panel how many rows it declares and
+// ask the adapter what it observed, instead of comparing against the row texts
+// one panel revision happened to render. The census (rows, disclosures,
+// controls) is read from the panel's declared properties; a literal 4 or 8 in
+// an assertion is a snapshot, not a contract, and it goes stale without the
+// panel changing at all.
+
+// Quick controls: the fixture delivers a capabilities.report for network,
+// audio and power, so those three rows are the payload rendered. The session
+// row has no delivered fact -- the payload carries none -- so its truth is the
+// read-only probe's own answer. A control's disclosure ("privileged host
+// changes are not performed") is never a status line, and this verifier does
+// not accept one in place of the observation the probe reported.
+static bool verifyQuickControlsHostRows(QQuickItem *overlay,
+                                        const QuickControlsHostStatusBackend &probe,
+                                        QString *reason, QStringList *rows = nullptr)
+{
+    if (!overlay) {
+        *reason = QStringLiteral("overlay missing from scene");
+        return false;
+    }
+    const QStringList domains = overlay->property("domains").toStringList();
+    if (domains.isEmpty() || overlay->property("domainCount").toInt()
+            != domains.size()) {
+        *reason = QStringLiteral("panel declares no row list");
+        return false;
+    }
+    QVector<QQuickItem *> statuses;
+    QVector<QQuickItem *> disclosures;
+    QVector<QQuickItem *> controlButtons;
+    collectVisualItems(overlay, QStringLiteral("canopyQuickStatus"), &statuses);
+    collectVisualItems(overlay, QStringLiteral("canopyQuickDisclosure"),
+                       &disclosures);
+    collectVisualItems(overlay, QStringLiteral("canopyQuickControlButton"),
+                       &controlButtons);
+    if (statuses.size() != domains.size()
+            || disclosures.size() != domains.size()
+            || controlButtons.size() != domains.size()) {
+        *reason = QStringLiteral(
+            "row census: declared=%1 status=%2 disclosures=%3 controls=%4")
+                .arg(domains.size()).arg(statuses.size())
+                .arg(disclosures.size()).arg(controlButtons.size());
+        return false;
+    }
+    // The three rows the delivered payload decides. Each string is the fact
+    // itself rendered -- the payload says connected, unmuted at 42%, on
+    // battery at 68% -- so an exact comparison is a statement about the
+    // fixture, not about the host.
+    static const QStringList delivered = {
+        QStringLiteral("Connected"),
+        QStringLiteral("Sound on · Volume 42%"),
+        QStringLiteral("On battery · Brightness 68%"),
+    };
+    // The session row's fact: whatever the probe actually observed. On a host
+    // with no XDG session environment that is "nothing", which is an honest
+    // answer and is named as such, not as a failure.
+    const QVariantMap session = probe.view(QStringLiteral("session"));
+    const bool sessionObserved = session.value(QStringLiteral("observed")).toBool();
+    const QString sessionLabel =
+        session.value(QStringLiteral("status_label")).toString();
+    static const QString noObservation =
+        QStringLiteral("Unavailable — no session status was observed");
+    static const QString noSource =
+        QStringLiteral("Unavailable — no host status source is connected");
+
+    for (int i = 0; i < domains.size(); ++i) {
+        const QString text = statuses.at(i)->property("text").toString();
+        if (rows)
+            *rows << QStringLiteral("%1=\"%2\"").arg(domains.at(i), text);
+        bool honest = false;
+        QString fact;
+        if (i < delivered.size()) {
+            honest = text == delivered.at(i);
+            fact = QStringLiteral("the delivered capabilities.report payload");
+        } else if (sessionObserved) {
+            honest = !sessionLabel.isEmpty() && text.startsWith(sessionLabel);
+            fact = QStringLiteral("the probe observed \"%1\"").arg(sessionLabel);
+        } else {
+            honest = text == noObservation || text == noSource;
+            fact = QStringLiteral("the probe observed no session at all on this"
+                                  " host (no XDG_SESSION_TYPE/"
+                                  "XDG_CURRENT_DESKTOP)");
+        }
+        if (!honest) {
+            *reason = QStringLiteral("row %1 (%2) rendered \"%3\" but %4")
+                          .arg(i).arg(domains.at(i), text, fact);
+            return false;
+        }
+        if (!disclosures.at(i)->property("text").toString().startsWith(
+                QStringLiteral("Unavailable — "))) {
+            *reason = QStringLiteral("row %1 (%2) lost its control disclosure")
+                          .arg(i).arg(domains.at(i));
+            return false;
+        }
+        if (controlButtons.at(i)->property("enabled").toBool()) {
+            *reason = QStringLiteral("row %1 (%2) offers a privileged or direct"
+                                     " control").arg(i).arg(domains.at(i));
+            return false;
+        }
+    }
+    return true;
+}
+
+// Settings: the panel has one persisted preference row and the rest are
+// disclosed placeholders, but which row can carry choices is the adapter's
+// answer, not a count. The invariant is structural: a row shows either its
+// placeholder badge or at least one choice it can actually set -- never dead
+// controls, and never a badge that hides behind them.
+static bool verifySettingsRows(QQuickItem *overlay, QString *reason,
+                               QStringList *rows = nullptr)
+{
+    if (!overlay) {
+        *reason = QStringLiteral("panel missing from scene");
+        return false;
+    }
+    const int declared = overlay->property("rowCount").toInt();
+    QVector<QQuickItem *> rendered;
+    collectVisualItems(overlay, QStringLiteral("canopySettingsRow"), &rendered);
+    if (declared <= 0 || rendered.size() != declared) {
+        *reason = QStringLiteral("row census: declared=%1 rendered=%2")
+                      .arg(declared).arg(rendered.size());
+        return false;
+    }
+    // Every value token a row could offer, so a choice rendered as its raw
+    // internal token ("system") is caught as a sentence that was never written
+    // for a reader.
+    QStringList tokens;
+    const QStringList keys = overlay->property("keys").toStringList();
+    for (const QString &key : keys) {
+        QVariant values;
+        if (QMetaObject::invokeMethod(overlay, "allowedValues",
+                                      Q_RETURN_ARG(QVariant, values),
+                                      Q_ARG(QVariant, QVariant(key)))) {
+            const QVariantList list = values.toList();
+            for (const QVariant &token : list)
+                tokens << token.toString();
+        }
+    }
+    QStringList titles;
+    for (int i = 0; i < rendered.size(); ++i) {
+        auto *row = rendered.at(i);
+        auto *title = findVisualItem(row, QStringLiteral("canopySettingsTitle"));
+        auto *disclosure =
+            findVisualItem(row, QStringLiteral("canopySettingsDisclosure"));
+        QVector<QQuickItem *> options;
+        QVector<QQuickItem *> badges;
+        collectVisualItems(row, QStringLiteral("canopySettingsOptionButton"),
+                           &options);
+        collectVisualItems(row,
+                           QStringLiteral("canopySettingsUnavailableButton"),
+                           &badges);
+        const QString name = title ? title->property("text").toString() : QString();
+        const QString sentence =
+            disclosure ? disclosure->property("text").toString() : QString();
+        if (name.isEmpty()) {
+            *reason = QStringLiteral("row %1 has no title").arg(i);
+            return false;
+        }
+        if (titles.contains(name)) {
+            *reason = QStringLiteral("row %1 names itself \"%2\", which row %3"
+                                     " already names")
+                          .arg(i).arg(name).arg(titles.indexOf(name));
+            return false;
+        }
+        titles << name;
+        if (!sentence.startsWith(QStringLiteral("Unavailable — "))
+                && !sentence.startsWith(QStringLiteral("Saved for the host"))) {
+            *reason = QStringLiteral("row %1 (%2) states \"%3\", which is"
+                                     " neither a refusal nor a save")
+                          .arg(i).arg(name, sentence);
+            return false;
+        }
+        if (badges.size() != 1) {
+            *reason = QStringLiteral("row %1 (%2) has %3 badges")
+                          .arg(i).arg(name).arg(badges.size());
+            return false;
+        }
+        auto *badge = badges.first();
+        const QString badgeText = badge->property("text").toString();
+        if (badgeText != QStringLiteral("Read-only")
+                && badgeText != QStringLiteral("Editable")
+                && badgeText != QStringLiteral("Unavailable")) {
+            *reason = QStringLiteral("row %1 (%2) is badged \"%3\"")
+                          .arg(i).arg(name, badgeText);
+            return false;
+        }
+        int enabledOptions = 0;
+        for (QQuickItem *option : options) {
+            const QString label = option->property("text").toString();
+            if (option->property("enabled").toBool())
+                ++enabledOptions;
+            if (label.isEmpty()) {
+                *reason = QStringLiteral("row %1 (%2) offers a nameless choice")
+                              .arg(i).arg(name);
+                return false;
+            }
+            if (tokens.contains(label)) {
+                *reason = QStringLiteral("row %1 (%2) offers the raw token"
+                                         " \"%3\" as a choice label")
+                              .arg(i).arg(name, label);
+                return false;
+            }
+        }
+        if (rows)
+            *rows << QStringLiteral("%1 badge=%2 visible=%3 choices=%4 enabled=%5"
+                                    " sentence=\"%6\"")
+                         .arg(name, badgeText,
+                              badge->isVisible() ? QStringLiteral("yes")
+                                                 : QStringLiteral("no"))
+                         .arg(options.size()).arg(enabledOptions).arg(sentence);
+        if (options.isEmpty()) {
+            if (!badge->isVisible()) {
+                *reason = QStringLiteral("row %1 (%2) shows no choice and no"
+                                         " badge").arg(i).arg(name);
+                return false;
+            }
+        } else if (enabledOptions == 0) {
+            *reason = QStringLiteral("row %1 (%2) offers %3 choices and none of"
+                                     " them can be set")
+                          .arg(i).arg(name).arg(options.size());
+            return false;
+        } else if (badge->isVisible()) {
+            *reason = QStringLiteral("row %1 (%2) offers settable choices and a"
+                                     " badge at once").arg(i).arg(name);
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace canopy_startup {
+// Opt-in stage clock. With CANOPY_STARTUP_TIMING in the environment it prints
+// one "CANOPY_STARTUP_STAGE <stage> <ms>" line per stage on stderr; with the
+// variable absent every mark() is a single bool test and nothing is printed.
+// The clock starts at entry to main, so a stage value is "milliseconds since
+// this process began running main", not wall clock and not the loader's own
+// work. It is measurement only: no stage changes control flow.
+//
+// The same object is published to QML as canopyStartupClock so a child's own
+// completion instant is stamped on this one monotonic clock instead of a
+// second JavaScript Date.now() clock with different resolution. QML reads
+// enabled and skips the call entirely when the variable is absent.
+class StageClock final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool enabled READ enabled CONSTANT)
+public:
+    explicit StageClock(QObject *parent = nullptr) : QObject(parent) {
+        m_timer.start();
+    }
+    bool enabled() const { return m_enabled; }
+    Q_INVOKABLE void mark(const QString &stage) const {
+        mark(stage.toUtf8().constData());
+    }
+    // One bounded integer for a stage that produces a count (entries parsed).
+    // Same opt-in guard and same stderr path as mark(), so a reader sees the
+    // number in the same log as the timing.
+    Q_INVOKABLE void count(const QString &name, int value) const {
+        if (!m_enabled)
+            return;
+        std::fprintf(stderr, "CANOPY_STARTUP_COUNT %s %d\n",
+                     name.toUtf8().constData(), value);
+        std::fflush(stderr);
+    }
+    void mark(const char *stage) const {
+        if (!m_enabled)
+            return;
+        std::fprintf(stderr, "CANOPY_STARTUP_STAGE %s %lld\n", stage,
+                     static_cast<long long>(m_timer.elapsed()));
+        std::fflush(stderr);
+    }
+private:
+    QElapsedTimer m_timer;
+    const bool m_enabled = qEnvironmentVariableIsSet(
+        "CANOPY_STARTUP_TIMING");
+};
+}  // namespace canopy_startup
+
+// Deferred warm-up for the two hidden host panels.
+//
+// Both panels are `visible: opened` with `opened: false`, so neither can be
+// seen before the first frame. Building them before `app.exec()` put that work
+// on the first frame; building them on the first open instead moved it into the
+// keystroke: a live build costs +25.5 ms (settings) and +38 ms (quick controls)
+// against the same binary with this schedule off, 8/8 and 6/8 paired runs
+// (2026-12-06, medians). This is the third option: the first presented frame is
+// not delayed, the build happens while nothing is on screen, and the open only
+// has to open - 4.5 ms instead of 30.5 ms for a Settings click 200 ms after the
+// first frame.
+//
+// It is one block of work per panel, not a 16 ms slice: a QQmlEngine is not
+// thread-safe, so the build cannot be moved off the GUI thread, and it cannot
+// be interrupted half-way. Measured on this host, one build is 23-31 ms of GUI
+// thread (settings 26.5-31 ms, quick controls 23-26.5 ms), so it is 2 frames,
+// not 1. The two consequences are handled here, not hidden:
+//
+//  * order: the cheaper panel goes first, so a click in the first second meets
+//    that one already built;
+//  * yielding: any key, click, wheel or touch after the first frame postpones
+//    the next build once, and a second check that still sees an active user
+//    leaves the panel lazy instead of freezing an active window.
+//
+// `LazyHostPanel::get()` stays the only build site, so an open that arrives
+// before this timer builds once and this then finds the item built - it never
+// constructs a second panel.
+class HostPanelWarmer final : public QObject
+{
+public:
+    HostPanelWarmer(QQuickWindow *window, const canopy_startup::StageClock *stage,
+                    QObject *parent)
+        : QObject(parent), m_window(window), m_stage(stage)
+    {
+        m_window->installEventFilter(this);
+    }
+
+    void add(LazyHostPanel *panel, const char *name,
+             const char *beginMark, const char *endMark)
+    {
+        m_queue.append(Entry{panel, name, beginMark, endMark});
+    }
+
+    // Arms the schedule. Nothing is built here: the first frame is presented
+    // first (frameSwapped), then one delay of quiet, then one panel per step.
+    void arm(int firstDelayMs, int gapMs)
+    {
+        m_gapMs = gapMs;
+        QObject::connect(m_window, &QQuickWindow::frameSwapped, this,
+                         [this, firstDelayMs]() {
+            m_userActive = false;  // input before the window was up is not late
+            schedule(firstDelayMs, false);
+        }, Qt::SingleShotConnection);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonPress:
+        case QEvent::Wheel:
+        case QEvent::TouchBegin:
+            m_userActive = true;
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    struct Entry {
+        LazyHostPanel *panel;
+        const char *name;
+        const char *beginMark;
+        const char *endMark;
+    };
+
+    void schedule(int delayMs, bool postponed)
+    {
+        QTimer::singleShot(delayMs, this,
+                           [this, postponed]() { step(postponed); });
+    }
+
+    // postponed == this entry was already pushed back once by user input.
+    void step(bool postponed)
+    {
+        if (m_queue.isEmpty())
+            return;
+        const Entry entry = m_queue.first();
+        if (entry.panel->built()) {
+            // An open won the race, or an earlier warm-up built it. get() is
+            // the only build site, so this must not construct a second item.
+            qInfo().noquote() << "CANOPY_HOST_PANEL_ALREADY_BUILT:" << entry.name;
+        } else if (m_userActive && !postponed) {
+            m_userActive = false;
+            qInfo().noquote() << "CANOPY_HOST_PANEL_WARM_POSTPONED:" << entry.name;
+            schedule(m_gapMs, true);
+            return;
+        } else if (m_userActive) {
+            // Still busy: leave it lazy rather than block an active window.
+            qInfo().noquote() << "CANOPY_HOST_PANEL_WARM_LEFT_LAZY:" << entry.name;
+        } else {
+            m_stage->mark(entry.beginMark);
+            entry.panel->get();
+            m_stage->mark(entry.endMark);
+        }
+        m_queue.removeFirst();
+        schedule(m_gapMs, false);
+    }
+
+    QQuickWindow *m_window;
+    const canopy_startup::StageClock *m_stage;
+    QList<Entry> m_queue;
+    int m_gapMs = 0;
+    bool m_userActive = false;
+};
+
 int main(int argc, char *argv[]) {
+    canopy_startup::StageClock startupStage;
     QGuiApplication app(argc, argv);
+    startupStage.mark("gui_app_constructed");
     // Validate Qt-filtered arguments before any window, QML load or event
     // loop. Unknown/malformed options used to be ignored and the app hung in
     // app.exec(); now they exit promptly with a stable stderr diagnostic.
@@ -3141,6 +7420,8 @@ int main(int argc, char *argv[]) {
     }
     if (args.contains(QStringLiteral("--self-test-native-host-events")))
         return NativeHostEventSource::selfTest();
+    if (args.contains(QStringLiteral("--self-test-launch-window-fixture")))
+        return launchWindowSelfTest();
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Canopy Classic Spike"));
     // The native display bridge is opt-in: no signal connection, window
     // geometry change or new context property in any default/fixture run.
@@ -3171,6 +7452,10 @@ int main(int argc, char *argv[]) {
     // geometry and screenshot contracts are unchanged when the flag is absent.
     const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));
     SystemAppLauncher systemLauncher(enableSystemApps);
+    // The one argv-shaped launch entry: allowlisted program, at most one KCM
+    // module. Same opt-in flag as the dock-label launcher, so a default preview
+    // launches nothing through either path.
+    SettingsTargetLaunch settingsTargetLaunch(enableSystemApps);
     // Ordered fallback probe for a real file-manager backend. It covers the
     // sessions where the GIO desktop-entry allowlist resolves nothing (Plasma 6
     // Dolphin) without inventing availability: it starts no process while
@@ -3512,7 +7797,13 @@ int main(int argc, char *argv[]) {
     }
     canopy_single_instance::ScopedInstanceLock singleInstanceLock(
         singleInstance, QCoreApplication::applicationPid());
+    startupStage.mark("instance_guard");
+    // Declared before the engine so the context property never outlives it.
+    QuickControlsBridge quickControlsBridge;
     QQmlApplicationEngine engine;
+    startupStage.mark("engine_created");
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyQuickControls"), &quickControlsBridge);
     if (approvedMode) {
         if (ownerIconsMode) {
             // Exact source bytes only. The approved renderer below is left
@@ -3673,14 +7964,46 @@ int main(int argc, char *argv[]) {
             approvedWallpaperFile;
     }
     engine.rootContext()->setContextProperty(QStringLiteral("canopyApprovedMode"), approvedMode);
+    // Measurement only: publishing the clock (not just a boolean) lets Main.qml
+    // and LauncherOverlay.qml stamp their own completion instants on this one
+    // monotonic clock. Absent the environment variable QML sees enabled=false
+    // and every mark is skipped; no behaviour depends on this object.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyStartupClock"), &startupStage);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyOwnerIconsPreview"), ownerIconsMode);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLaunchEnabled"), enableSystemApps);
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySystemLauncher"), &systemLauncher);
+    // The argv-shaped settings entry, beside the dock-label launcher. QML reaches
+    // it only through launchProgram()/launchControlCentre(), both allowlisted.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopySettingsTargetLauncher"), &settingsTargetLaunch);
+    // The producer for that entry: the resolved SettingsTarget as plain data,
+    // registered beside the launcher and before engine.load(). No launch,
+    // spawn or open happens here: registration is data only. The panel document
+    // is constructed later with this map as its `settingsTarget` initial
+    // property, so every opener receives the same value and none of them
+    // assigns it. An unknown or unreadable row is a `refused` map with an empty
+    // argv, which the panel refuses visibly; it is never null or an empty
+    // string.
+    const QVariantMap resolvedSettingsTarget =
+        canopy_settings_target::publishedTarget();
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopySettingsTarget"), resolvedSettingsTarget);
+    qInfo() << "CANOPY_SETTINGS_TARGET_PUBLISHED:"
+            << resolvedSettingsTarget.value(QStringLiteral("status")).toString()
+            << resolvedSettingsTarget.value(QStringLiteral("reason")).toString();
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
+    // The Files sidebar's Trash row and the (legacy) Trash dock tile resolve
+    // one location, so the two surfaces cannot name different folders. QML
+    // derives no path of its own; an empty value is a fact the row refuses on
+    // rather than a reason to show some other folder.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyTrashLocation"),
+        TrashDockLaunchBridge::trashLocation());
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsPreferences"), &settingsPreferences);
     // Non-visual policy for QML animation durations; no visual input changes.
@@ -3711,6 +8034,14 @@ int main(int argc, char *argv[]) {
     NotificationHostSource notificationSource;
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyNotificationSource"), &notificationSource);
+    // The panel model is registered on the same root context before Main.qml
+    // is loaded (#1078's ordering rule: registration precedes component
+    // creation). The panel therefore resolves render()/dismiss() from the
+    // moment it exists, not only after a host injects one.
+    NotificationPanelModelBridge notificationPanelModel;
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyNotificationPanelModel"),
+        &notificationPanelModel);
     // Host-injected per-application unread badge view for the dock. The
     // projection itself - one `status` plus `counts` keyed by dock app id - is
     // produced outside C++ by the Python/Rust badge model; this only publishes
@@ -3783,13 +8114,50 @@ int main(int argc, char *argv[]) {
         engine.rootContext()->setContextProperty(
             QStringLiteral("canopyNativeDisplay"), &nativeDisplay);
     }
+    startupStage.mark("engine_context_ready");
     engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));
+    startupStage.mark("main_qml_loaded");
     if (engine.rootObjects().isEmpty())
         return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     if (!window || !window->isVisible()) {
         qCritical() << "Canopy Classic: QML root did not create a visible window";
         return 1;
+    }
+    startupStage.mark("window_visible");
+    // First presented frame, not merely a created window: one shot, so the
+    // stage is the first swap and never a per-frame cost afterwards.
+    QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                     [&startupStage]() { startupStage.mark("frame.first"); },
+                     Qt::SingleShotConnection);
+    // Measurement only: the frame the warm-up could disturb first. With the
+    // deferred schedule it should be a normal interval after frame.first; a
+    // build placed on the startup path would show up here as a long gap.
+    QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                     [&startupStage]() { startupStage.mark("frame.second"); },
+                     Qt::SingleShotConnection);
+    // Measurement-only probe, off by default: with CANOPY_STARTUP_TIMING and
+    // CANOPY_STARTUP_OPEN_LAUNCHER both set, the application launcher is
+    // opened once the first frame is presented. That lets one run time the
+    // catalogue scan where it now happens (on open) on the same clock and
+    // prove the deferred scan still populates, without a second timeline.
+    // The process exits by itself after a bounded wait.
+    if (startupStage.enabled()
+        && qEnvironmentVariableIsSet("CANOPY_STARTUP_OPEN_LAUNCHER")) {
+        QObject::connect(
+            window, &QQuickWindow::frameSwapped, window,
+            [window]() {
+                QQuickItem *launcherItem = window->findChild<QQuickItem *>(
+                    QStringLiteral("canopyApplicationLauncher"));
+                if (launcherItem != nullptr
+                    && !QMetaObject::invokeMethod(
+                        launcherItem, "openLauncher")) {
+                    qWarning() << "CANOPY_STARTUP_LAUNCHER_OPEN_FAILED";
+                }
+                QTimer::singleShot(1000, qApp,
+                                   []() { QCoreApplication::quit(); });
+            },
+            Qt::SingleShotConnection);
     }
     if (enableNativeDisplayHost) {
         // Only a relayout plan touches the existing window; no window is
@@ -3815,6 +8183,28 @@ int main(int argc, char *argv[]) {
         });
     }
     qInfo() << "CANOPY_CLASSIC_WINDOW_READY";
+    // The observer is the trusted producer the dock's FOCUS decision was
+    // missing: on xcb it publishes _NET_CLIENT_LIST as owners + windowRefs.
+    // An explicit host snapshot file is authoritative; it is never overridden.
+    const bool windowObserverFixture = args.contains(
+        QStringLiteral("--self-test-window-observer-fixture"));
+    WindowObservationFeed *windowObserver = nullptr;
+    if (windowObserverFixture) {
+        // The self-test drives the fold directly; no timer starts.
+    } else if (args.contains(QStringLiteral("--window-activation-snapshot"))) {
+        qInfo() << "CANOPY_WINDOW_OBSERVER_DEFERRED: explicit host snapshot";
+    } else {
+        windowObserver = new WindowObservationFeed(
+            activationState, systemLauncher, activationBackend, &app);
+        windowObserver->start(window);
+        if (!windowObserver->isActive()) {
+            // No timer means no readable client list on this backend. Keep the
+            // source null so a launch says launch_window=unsupported at once
+            // instead of waiting out a poll that cannot succeed.
+            delete windowObserver;
+            windowObserver = nullptr;
+        }
+    }
     if (ownerIconsMode) {
         // Dark frosted slate dock from the owner's scratch preview:
         // rgba(31,42,51,.64) face and rgba(198,216,228,.20) edge. Applied
@@ -3848,19 +8238,18 @@ int main(int argc, char *argv[]) {
         window->contentItem(), activationState, activationAdapter);
 
     // Register the PR #582 overlay in the compiled shell without changing
-    // Main.qml or any approved QML/asset bytes. It is created hidden, filled
-    // to the window and raised above the existing chrome; the only opener is
-    // a local host shortcut, mirroring the existing host-side dock bridges.
+    // Main.qml or any approved QML/asset bytes. The panel is built on its
+    // first open, not before app.exec(): it is hidden until requested, so its
+    // construction was first-frame budget spent on nothing the user could see
+    // (the two panels together cost 25 ms median, 19-43 ms, between
+    // main_qml_loaded and event_loop_enter in 16/16 paired runs, 2026-12-06).
+    // The shortcut is registered now, so the keyboard path
+    // exists from the first frame; the factory below runs once, on that first
+    // open. A build failure is printed and ends the process, exactly as the
+    // eager path did.
     QShortcut *quickControlsShortcut = nullptr;
-    QQuickItem *quickControlsOverlay = nullptr;
+    LazyHostPanel quickControlsPanel;
     {
-        QQmlComponent component(&engine,
-            QUrl(QStringLiteral("qrc:/Canopy/Classic/QuickControlsOverlay.qml")));
-        if (!component.isReady() || component.isError()) {
-            qCritical().noquote() << "QUICK_CONTROLS_FAIL: QML component:"
-                                  << component.errorString();
-            return 1;
-        }
         QVariantMap initial;
         initial.insert(QStringLiteral("width"), window->contentItem()->width());
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
@@ -3872,101 +8261,174 @@ int main(int argc, char *argv[]) {
         // from this number and declares none of its own.
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("quick_controls")));
-        quickControlsOverlay = qobject_cast<QQuickItem *>(
-            component.createWithInitialProperties(initial, engine.rootContext()));
-        if (!quickControlsOverlay) {
-            qCritical().noquote() << "QUICK_CONTROLS_FAIL: could not instantiate overlay:"
-                                  << component.errorString();
-            return 1;
-        }
-        auto *content = window->contentItem();
-        quickControlsOverlay->setParent(content);
-        quickControlsOverlay->setParentItem(content);
-        // Stacking value from the same order as the focus rank (was z=100).
-        quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
-        const auto syncGeometry = [quickControlsOverlay, content]() {
-            quickControlsOverlay->setWidth(content->width());
-            quickControlsOverlay->setHeight(content->height());
-        };
-        QObject::connect(content, &QQuickItem::widthChanged,
-                         quickControlsOverlay, syncGeometry);
-        QObject::connect(content, &QQuickItem::heightChanged,
-                         quickControlsOverlay, syncGeometry);
-        // A trusted host update invalidates the live view() bindings without
-        // touching any visual QML: rebind the same controller on the overlay.
-        // The connection is scoped to the overlay, which is owned by the QML
-        // engine; the controller is declared before the engine and outlives it.
-        QObject::connect(&hostStateController,
-                         &QuickControlsHostStateController::viewChanged,
-                         quickControlsOverlay,
-                         [quickControlsOverlay, &hostStateController]() {
-            quickControlsOverlay->setProperty("hostState", QVariant());
-            quickControlsOverlay->setProperty("hostState",
-                QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
-        });
-        // The read-only probe returns one bounded snapshot per refresh. Rebind
-        // the same object so the four view() bindings re-read it; no timer and
-        // no second model is involved.
-        QObject::connect(&hostStatusBackend,
-                         &QuickControlsHostStatusBackend::viewChanged,
-                         quickControlsOverlay,
-                         [quickControlsOverlay, &hostStatusBackend]() {
-            quickControlsOverlay->setProperty("hostStatus", QVariant());
-            quickControlsOverlay->setProperty("hostStatus",
-                QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+        quickControlsPanel.setFactory("QUICK_CONTROLS_FAIL:",
+            [&engine, &startupStage, window, &hostStateController,
+             &hostStatusBackend, &quickControlsBridge, initial]() -> QQuickItem * {
+                QQmlComponent component(&engine,
+                    QUrl(QStringLiteral("qrc:/Canopy/Classic/QuickControlsOverlay.qml")));
+                if (!component.isReady() || component.isError()) {
+                    qCritical().noquote() << "QUICK_CONTROLS_FAIL: QML component:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                // The window may have been resized while the panel waited.
+                QVariantMap properties = initial;
+                properties.insert(QStringLiteral("width"),
+                                  window->contentItem()->width());
+                properties.insert(QStringLiteral("height"),
+                                  window->contentItem()->height());
+                QQuickItem *quickControlsOverlay = qobject_cast<QQuickItem *>(
+                    component.createWithInitialProperties(properties,
+                                                          engine.rootContext()));
+                if (!quickControlsOverlay) {
+                    qCritical().noquote() << "QUICK_CONTROLS_FAIL: could not instantiate overlay:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                auto *content = window->contentItem();
+                quickControlsOverlay->setParent(content);
+                quickControlsOverlay->setParentItem(content);
+                // QML cannot reach this item by walking the tree; the bridge is the
+                // only pointer path, and it holds the same instance the shortcut owns.
+                quickControlsBridge.attach(quickControlsOverlay);
+                // Stacking value from the same order as the focus rank (was z=100).
+                quickControlsOverlay->setZ(classicOverlayZ(QStringLiteral("quick_controls")));
+                const auto syncGeometry = [quickControlsOverlay, content]() {
+                    quickControlsOverlay->setWidth(content->width());
+                    quickControlsOverlay->setHeight(content->height());
+                };
+                syncGeometry();
+                QObject::connect(content, &QQuickItem::widthChanged,
+                                 quickControlsOverlay, syncGeometry);
+                QObject::connect(content, &QQuickItem::heightChanged,
+                                 quickControlsOverlay, syncGeometry);
+                // A trusted host update invalidates the live view() bindings without
+                // touching any visual QML: rebind the same controller on the overlay.
+                // The connection is scoped to the overlay, which is owned by the QML
+                // engine; the controller is declared before the engine and outlives it.
+                QObject::connect(&hostStateController,
+                                 &QuickControlsHostStateController::viewChanged,
+                                 quickControlsOverlay,
+                                 [quickControlsOverlay, &hostStateController]() {
+                    quickControlsOverlay->setProperty("hostState", QVariant());
+                    quickControlsOverlay->setProperty("hostState",
+                        QVariant::fromValue(static_cast<QObject *>(&hostStateController)));
+                });
+                // The read-only probe returns one bounded snapshot per refresh. Rebind
+                // the same object so the four view() bindings re-read it; no timer and
+                // no second model is involved.
+                QObject::connect(&hostStatusBackend,
+                                 &QuickControlsHostStatusBackend::viewChanged,
+                                 quickControlsOverlay,
+                                 [quickControlsOverlay, &hostStatusBackend]() {
+                    quickControlsOverlay->setProperty("hostStatus", QVariant());
+                    quickControlsOverlay->setProperty("hostStatus",
+                        QVariant::fromValue(static_cast<QObject *>(&hostStatusBackend)));
+                });
+                // The startup pass skipped this panel because it did not exist
+                // yet. Run the same pass now so the created item takes its rank,
+                // z and the open/close/focus logger from the one table; the
+                // logger connect is Qt::UniqueConnection, so the overlays that
+                // were already present are not connected twice.
+                QString orderReason;
+                const bool ordered = applyClassicOverlayOrder(window, &orderReason);
+                if (!ordered) {
+                    qCritical().noquote() << "QUICK_CONTROLS_FAIL: overlay order:"
+                                          << orderReason;
+                    return nullptr;
+                }
+                // The stage now dates the build, not the registration: a
+                // startup run legitimately has no such mark at all, which is
+                // what "built on first open" means on this clock.
+                startupStage.mark("quick_controls_created");
+                return quickControlsOverlay;
+            });
+        quickControlsBridge.setProvider([&quickControlsPanel]() {
+            return quickControlsPanel.get();
         });
         quickControlsShortcut = new QShortcut(
             QKeySequence(QStringLiteral("Ctrl+Alt+Q")), window);
+        // One bridge, two entry points: the shortcut toggles, the pointer
+        // affordance in Main.qml opens. Both end in the same overlay methods.
         QObject::connect(quickControlsShortcut, &QShortcut::activated,
-                         quickControlsOverlay, [quickControlsOverlay]() {
-            QMetaObject::invokeMethod(quickControlsOverlay, "toggleControls",
-                                      Qt::DirectConnection);
+                         &quickControlsBridge, [&quickControlsBridge]() {
+            quickControlsBridge.toggle();
         });
         qInfo() << "CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, "
-                   "no host control bridge, no visual asset changes";
+                   "one narrow pointer bridge, no visual asset changes";
     }
 
     // Classic settings panel: host-side registration without editing any
     // approved QML or artwork. Only the trusted preference bridge is injected;
     // the panel starts hidden and every unimplemented setting stays disclosed.
+    // Like quick controls it is built on its first open, while the Ctrl+Alt+S
+    // registration is up from the first frame.
     QAction *settingsOpener = nullptr;
     QShortcut *settingsShortcut = nullptr;
-    QQuickItem *settingsOverlay = nullptr;
+    LazyHostPanel settingsPanel;
     {
-        QQmlComponent component(&engine,
-            QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml")));
-        if (!component.isReady() || component.isError()) {
-            qCritical().noquote() << "SETTINGS_PANEL_FAIL: QML component:"
-                                  << component.errorString();
-            return 1;
-        }
         QVariantMap initial;
         initial.insert(QStringLiteral("width"), window->contentItem()->width());
         initial.insert(QStringLiteral("height"), window->contentItem()->height());
         initial.insert(QStringLiteral("controller"),
                        QVariant::fromValue<QObject *>(&settingsPreferences));
+        // The published target is a construction input, never an open-time
+        // mutation: the panel document is created with this map applied, so
+        // every opener (dock tile, Ctrl+Alt+S, a QML caller of openPanel())
+        // gets a panel that already carries the page the host resolved. #1110
+        // wrote the map from the dock bridge only, which made the keyboard
+        // path depend on the dock having run first in the same process.
+        initial.insert(QStringLiteral("settingsTarget"), resolvedSettingsTarget);
         initial.insert(QStringLiteral("overlayPriority"),
                        classicOverlayRank(QStringLiteral("settings")));
-        settingsOverlay = qobject_cast<QQuickItem *>(
-            component.createWithInitialProperties(initial, engine.rootContext()));
-        if (!settingsOverlay) {
-            qCritical().noquote() << "SETTINGS_PANEL_FAIL: could not instantiate:"
-                                  << component.errorString();
-            return 1;
-        }
-        auto *content = window->contentItem();
-        settingsOverlay->setParent(content);
-        settingsOverlay->setParentItem(content);
-        // Stacking value from the same order as the focus rank (was z=101).
-        settingsOverlay->setZ(classicOverlayZ(QStringLiteral("settings")));
-        const auto syncSettingsGeometry = [settingsOverlay, content]() {
-            settingsOverlay->setWidth(content->width());
-            settingsOverlay->setHeight(content->height());
-        };
-        QObject::connect(content, &QQuickItem::widthChanged,
-                         settingsOverlay, syncSettingsGeometry);
-        QObject::connect(content, &QQuickItem::heightChanged,
-                         settingsOverlay, syncSettingsGeometry);
+        settingsPanel.setFactory("SETTINGS_PANEL_FAIL:",
+            [&engine, &startupStage, window, initial]() -> QQuickItem * {
+                QQmlComponent component(&engine,
+                    QUrl(QStringLiteral("qrc:/Canopy/Classic/SettingsPanel.qml")));
+                if (!component.isReady() || component.isError()) {
+                    qCritical().noquote() << "SETTINGS_PANEL_FAIL: QML component:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                QVariantMap properties = initial;
+                properties.insert(QStringLiteral("width"),
+                                  window->contentItem()->width());
+                properties.insert(QStringLiteral("height"),
+                                  window->contentItem()->height());
+                QQuickItem *settingsOverlay = qobject_cast<QQuickItem *>(
+                    component.createWithInitialProperties(properties,
+                                                          engine.rootContext()));
+                if (!settingsOverlay) {
+                    qCritical().noquote() << "SETTINGS_PANEL_FAIL: could not instantiate:"
+                                          << component.errorString();
+                    return nullptr;
+                }
+                auto *content = window->contentItem();
+                settingsOverlay->setParent(content);
+                settingsOverlay->setParentItem(content);
+                // Stacking value from the same order as the focus rank (was z=101).
+                settingsOverlay->setZ(classicOverlayZ(QStringLiteral("settings")));
+                const auto syncSettingsGeometry = [settingsOverlay, content]() {
+                    settingsOverlay->setWidth(content->width());
+                    settingsOverlay->setHeight(content->height());
+                };
+                syncSettingsGeometry();
+                QObject::connect(content, &QQuickItem::widthChanged,
+                                 settingsOverlay, syncSettingsGeometry);
+                QObject::connect(content, &QQuickItem::heightChanged,
+                                 settingsOverlay, syncSettingsGeometry);
+                // Re-run the one ordering pass for the same reason the quick
+                // controls factory does: this panel was absent at startup.
+                QString orderReason;
+                const bool ordered = applyClassicOverlayOrder(window, &orderReason);
+                if (!ordered) {
+                    qCritical().noquote() << "SETTINGS_PANEL_FAIL: overlay order:"
+                                          << orderReason;
+                    return nullptr;
+                }
+                startupStage.mark("settings_created");
+                return settingsOverlay;
+            });
         // Ctrl+Alt+S. An action shortcut is only dispatched when the action is
         // in a widget action list, and a Qt Quick window has none: neither
         // QWindow nor QQuickWindow exposes addAction, which is exactly why the
@@ -3980,7 +8442,17 @@ int main(int argc, char *argv[]) {
         settingsOpener->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
         settingsOpener->setShortcutContext(Qt::WindowShortcut);
         QObject::connect(settingsOpener, &QAction::triggered,
-                         settingsOverlay, [settingsOverlay]() {
+                         window, [&settingsPanel]() {
+            // The one open entry. This is the panel's first open when it has
+            // not been asked for yet, so the build happens here; a failed
+            // build has already reported the reason and asked the process to
+            // stop, so there is no panel to fall back to and nothing to open.
+            // No target is assigned here: the panel document is constructed
+            // with the published map, which is what the dock path, this key and
+            // a QML caller of openPanel() all receive.
+            QQuickItem *settingsOverlay = settingsPanel.get();
+            if (!settingsOverlay)
+                return;
             QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                       Qt::DirectConnection);
         });
@@ -3992,7 +8464,118 @@ int main(int argc, char *argv[]) {
                    "one contract-backed preference, no approved visual changes";
     }
 
-    // One ordering for stacking, focus and Escape. The launcher and the
+    // Both panels are registered and absent. Build each one after the first
+    // presented frame, while the window is quiet, so the first open finds it
+    // ready: the first frame keeps the lazy win and the keystroke stops paying
+    // for a build. See HostPanelWarmer for why this is not a 16 ms slice and
+    // what it does when the user is faster than it is.
+    //
+    // Cheaper panel first (settings, the smaller document), so a click in the
+    // first second meets that one built. Both entries end in
+    // LazyHostPanel::get(), the only build site, so an open that arrives first
+    // wins and nothing is ever constructed twice.
+    //
+    // CANOPY_STARTUP_WARM_OFF is measurement plumbing, not a product switch: it
+    // is honoured only when CANOPY_STARTUP_TIMING is set (which no normal launch
+    // sets), so one binary can carry both arms of a paired measurement.
+    HostPanelWarmer panelWarmer(window, &startupStage, &app);
+    panelWarmer.add(&settingsPanel, "settings",
+                    "settings_warm_begin", "settings_warm_end");
+    panelWarmer.add(&quickControlsPanel, "quick_controls",
+                    "quick_controls_warm_begin", "quick_controls_warm_end");
+    const bool warmUp = !(startupStage.enabled()
+                          && qEnvironmentVariableIsSet("CANOPY_STARTUP_WARM_OFF"));
+    if (warmUp)
+        panelWarmer.arm(120, 180);
+
+    // CANOPY_PANEL_PROBE_BEGIN -- measurement only, never in a normal launch.
+    // With CANOPY_STARTUP_TIMING and CANOPY_STARTUP_OPEN_PANEL both set, one
+    // host panel is opened once through its real keyboard entry point, a
+    // configurable delay after the first presented frame, so the first open is
+    // timed where a user performs it and the wait it caused is visible. The
+    // process exits by itself afterwards so the stage lines are flushed.
+    if (startupStage.enabled()
+        && qEnvironmentVariableIsSet("CANOPY_STARTUP_OPEN_PANEL")) {
+        const QString panelToOpen =
+            qEnvironmentVariable("CANOPY_STARTUP_OPEN_PANEL");
+        const int openDelayMs =
+            qEnvironmentVariableIntValue("CANOPY_STARTUP_OPEN_DELAY_MS");
+        // "settings_dock" is the pointer path a user takes (the dock tile's
+        // activated signal), not the keyboard shortcut: same panel, same
+        // get(), but the click is the case this fix has to answer for.
+        const bool dockClick = panelToOpen == QLatin1String("settings_dock");
+        QObject::connect(
+            window, &QQuickWindow::frameSwapped, window,
+            [&startupStage, window, panelToOpen, openDelayMs, dockClick,
+             quickControlsShortcut, settingsShortcut]() {
+                QTimer::singleShot(openDelayMs, qApp,
+                    [&startupStage, window, panelToOpen, dockClick,
+                     quickControlsShortcut, settingsShortcut]() {
+                        QShortcut *entry = panelToOpen == QLatin1String("settings")
+                            ? settingsShortcut : quickControlsShortcut;
+                        QQuickItem *dockTile = dockClick
+                            ? findDockTile(window->contentItem(),
+                                           QStringLiteral("Settings"))
+                            : nullptr;
+                        if (dockClick && !dockTile)
+                            startupStage.mark("panel_probe_no_dock_tile");
+                        const auto press = [entry, dockTile]() {
+                            if (dockTile)
+                                QMetaObject::invokeMethod(
+                                    dockTile, "activated", Qt::DirectConnection,
+                                    Q_ARG(QString, QStringLiteral("Settings")));
+                            else
+                                QMetaObject::invokeMethod(entry, "activated",
+                                                          Qt::DirectConnection);
+                        };
+                        startupStage.mark("panel_open_begin");
+                        press();
+                        // The first frame that can contain the new panel: the
+                        // user-visible cost of an open, not just the build.
+                        QObject::connect(
+                            window, &QQuickWindow::frameSwapped, window,
+                            [&startupStage]() {
+                                startupStage.mark("panel_open_frame");
+                            }, Qt::SingleShotConnection);
+                        startupStage.mark("panel_open_end");
+                        press();
+                        startupStage.mark("panel_open_close_end");
+                        startupStage.mark("panel_reopen_begin");
+                        press();
+                        startupStage.mark("panel_reopen_end");
+                        QTimer::singleShot(1500, qApp,
+                                           []() { QCoreApplication::quit(); });
+                    });
+            },
+            Qt::SingleShotConnection);
+    }
+    // CANOPY_PANEL_PROBE_END
+
+    // Measurement only: CANOPY_STARTUP_PROBE_KEYS="50,220" posts harmless key
+    // presses that many ms after the first presented frame, so the warm-up's
+    // yield-to-input path is observed instead of asserted. Shift matches no
+    // shortcut in this shell, so the noise opens nothing.
+    if (startupStage.enabled()
+        && qEnvironmentVariableIsSet("CANOPY_STARTUP_PROBE_KEYS")) {
+        const QStringList keyTimes = qEnvironmentVariable("CANOPY_STARTUP_PROBE_KEYS")
+                                         .split(QLatin1Char(','), Qt::SkipEmptyParts);
+        QObject::connect(
+            window, &QQuickWindow::frameSwapped, window,
+            [keyTimes, window]() {
+                for (const QString &ms : keyTimes) {
+                    QTimer::singleShot(ms.toInt(), window, [window]() {
+                        QCoreApplication::postEvent(
+                            window, new QKeyEvent(QEvent::KeyPress, Qt::Key_Shift,
+                                                  Qt::NoModifier));
+                    });
+                }
+                QTimer::singleShot(1500, qApp,
+                                   []() { QCoreApplication::quit(); });
+            },
+            Qt::SingleShotConnection);
+    }
+
+    // One ordering for stacking, focus and Escape.
     // notification centre are declared by Main.qml, so their QML z values are
     // creation-order defaults only: the shipped shell always overwrites both
     // items (and the two host-registered overlays above) from this table.
@@ -4005,6 +8588,61 @@ int main(int argc, char *argv[]) {
         }
         qInfo() << "CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank";
     }
+
+    // The dock's status line. Declared before the opt-in gate because both the
+    // system-application bridges and the tiles that need no desktop entry
+    // (Files preview, Settings panel, Trash) report refusals on this one
+    // surface. The card is created on first use, so the resting composition is
+    // untouched.
+    DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
+
+    // One raiser for every approved application tile: an app window belongs to
+    // another process (see ForeignWindowRaiser above), so a click on a running
+    // app requests `_NET_ACTIVE_WINDOW` instead of starting a second instance.
+    auto *windowRaiser = new X11ForeignWindowRaiser(&app);
+
+    // The in-window files view is a local surface, not a system application:
+    // it is resolved once here and shared by the Files relay and Trash.
+    auto *filesView = findVisualItem(window->contentItem(),
+                                     QStringLiteral("canopyPreviewWindow"));
+
+    // Files: the frozen delegate owns the toggle (its branch is inside the
+    // byte-pinned approved dock block). The relay only proves the view exists
+    // and logs the activation, so Files has one action and one log line.
+    if (auto *filesRelayTile = findDockTile(window->contentItem(),
+                                            QStringLiteral("Files"))) {
+        if (filesView) {
+            auto *filesRelay = new FilesPreviewDockRelay(filesView,
+                                                         &dockDisclosure, &app);
+            QObject::connect(filesRelayTile, SIGNAL(activated(QString)),
+                             filesRelay, SLOT(activate(QString)));
+            qInfo() << "CANOPY_FILES_DOCK_PREVIEW_CONNECTED: toggle owned by the dock delegate";
+        }
+    }
+
+    // Trash: a location in the files view, never a desktop entry. It needs no
+    // GIO, so it is wired here in both configurations - inside the opt-in gate
+    // with its own bridge when the flag is present (below), and here when it is
+    // absent. The two are exclusive so the tile is never connected twice.
+    if (!enableSystemApps) {
+        if (auto *trashTile = findDockTile(window->contentItem(),
+                                           QStringLiteral("Trash"))) {
+            if (filesView) {
+                auto *trashBridge = new TrashDockLaunchBridge(filesView,
+                                                              &dockDisclosure, &app);
+                QObject::connect(trashTile, SIGNAL(activated(QString)),
+                                 trashBridge, SLOT(activate(QString)));
+                qInfo() << "CANOPY_TRASH_DOCK_FILES_VIEW_CONNECTED";
+            } else {
+                QObject::connect(trashTile, SIGNAL(activated(QString)),
+                                 &systemLauncher, SLOT(launch(QString)));
+            }
+        }
+    }
+
+    // Settings is wired with the approved-name loops below (the in-process
+    // panel needs no desktop entry, and those loops run regardless of the
+    // native-launch opt-in), so there is exactly one connection.
 
     if (enableSystemApps) {
         // Dock integration without editing the frozen dock QML bytes: wire the
@@ -4026,26 +8664,38 @@ int main(int argc, char *argv[]) {
                 continue;
             if (name != QStringLiteral("Trash"))
                 continue;  // approved names use the intent gate below
-            if (auto *tile = findDockTile(window->contentItem(), name))
+            auto *tile = findDockTile(window->contentItem(), name);
+            if (!tile)
+                continue;
+            if (filesView) {
+                // Trash is a location, not a desktop entry: the files view is
+                // the target, and no app-launch request is made at all.
+                auto *trashBridge = new TrashDockLaunchBridge(filesView,
+                                                              &dockDisclosure, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
-                                 &systemLauncher, SLOT(launch(QString)));
+                                 trashBridge, SLOT(activate(QString)));
+                qInfo() << "CANOPY_TRASH_DOCK_FILES_VIEW_CONNECTED";
+                continue;
+            }
+            QObject::connect(tile, SIGNAL(activated(QString)),
+                             &systemLauncher, SLOT(launch(QString)));
         }
         qInfo() << "CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only";
     }
 
 
-        // Connect the EXISTING Files dock interaction (its frozen QML
-        // `activated("Files")` signal) to real desktop behavior. No QML,
-        // artwork, dock geometry or color is changed: this is a host-side
-        // adapter over the single SystemAppLauncher service.
+        // The frozen Files interaction (`activated("Files")`) is owned by the
+        // dock delegate, which toggles the in-window preview. That is the single
+        // action, so the GIO adapter is connected only when that view is
+        // missing: then it is the fallback target and its refusal is visible.
+        // The relay above and this branch are mutually exclusive, which is what
+        // keeps one click to one action and one log line.
         auto *filesLaunchTile = findDockTile(window->contentItem(),
                                               QStringLiteral("Files"));
-        auto *filesStatusOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
-        if (filesLaunchTile) {
+        if (filesLaunchTile && !filesView) {
             auto *filesBridge = new FilesDockLaunchBridge(
-                systemLauncher, activationState,
-                filesStatusOverlay, &app);
+                systemLauncher, activationState, windowRaiser, windowObserver,
+                &dockDisclosure, &app);
             QObject::connect(filesLaunchTile, SIGNAL(activated(QString)),
                              filesBridge, SLOT(activate(QString)));
             qInfo() << "CANOPY_FILES_DOCK_NATIVE_LAUNCH_CONNECTED";
@@ -4054,14 +8704,14 @@ int main(int argc, char *argv[]) {
         // Same host-side adapter for the existing Browser dock interaction.
         // No QML/asset edits: the frozen `activated("Browser")` signal alone is
         // connected, and Browser is removed from the direct-connect loop above.
+        // The same catalogue overlay stays Browser's fallback target; only the
+        // refusal surface moves to the dock card.
         auto *browserLaunchTile = findDockTile(window->contentItem(),
                                                 QStringLiteral("Browser"));
-        auto *browserStatusOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         if (browserLaunchTile) {
             auto *browserBridge = new BrowserDockLaunchBridge(
-                systemLauncher, activationState,
-                browserStatusOverlay, &app);
+                systemLauncher, activationState, windowRaiser, windowObserver,
+                &dockDisclosure, &app);
             QObject::connect(browserLaunchTile, SIGNAL(activated(QString)),
                              browserBridge, SLOT(activate(QString)));
             qInfo() << "CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED";
@@ -4073,28 +8723,24 @@ int main(int argc, char *argv[]) {
         // from the direct-connect loop above. No QML or asset bytes change.
         auto *mailLaunchTile = findDockTile(window->contentItem(),
                                             QStringLiteral("Mail"));
-        auto *mailStatusOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         if (mailLaunchTile) {
             auto *mailBridge = new MailDockLaunchBridge(
-                systemLauncher, activationState,
-                mailStatusOverlay, &app);
+                systemLauncher, activationState, windowRaiser, windowObserver,
+                &dockDisclosure, &app);
             QObject::connect(mailLaunchTile, SIGNAL(activated(QString)),
                              mailBridge, SLOT(activate(QString)));
             qInfo() << "CANOPY_MAIL_DOCK_NATIVE_LAUNCH_CONNECTED";
         }
 
-        auto *intentStatusOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
         auto *intentBridge = new IntentDockBridge(
-            systemLauncher, activationState, intentStatusOverlay, &app);
-        // Terminal has its own backend and its own disclosure. The card is
-        // created on first use, so startup composition is untouched.
-        DockDisclosure dockDisclosure(engine, window->contentItem(), &app);
+            systemLauncher, activationState, windowRaiser, windowObserver,
+            &dockDisclosure, &app);
+        // Terminal has its own backend. It reports on the dock status line
+        // declared above, so the card is shared with Files and Trash and is
+        // still created on first use: startup composition is untouched.
         auto *terminalDockBridge = new TerminalDockLaunchBridge(
-            systemLauncher, terminalBackend, &dockDisclosure, &app);
-        auto *remainingStatusOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
+            systemLauncher, terminalBackend, activationState, windowRaiser,
+            windowObserver, &dockDisclosure, &app);
         static const QStringList remainingDockNames = {
             QStringLiteral("Calendar"), QStringLiteral("Photos"),
             QStringLiteral("Terminal")
@@ -4110,7 +8756,8 @@ int main(int argc, char *argv[]) {
                     continue;
                 }
                 auto *bridge = new RemainingDockLaunchBridge(
-                    systemLauncher, remainingStatusOverlay, name, &app);
+                    systemLauncher, activationState, windowRaiser, windowObserver,
+                    &dockDisclosure, name, &app);
                 QObject::connect(tile, SIGNAL(activated(QString)),
                                  bridge, SLOT(activate(QString)));
                 qInfo() << "CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED" << name;
@@ -4123,9 +8770,17 @@ int main(int argc, char *argv[]) {
             if (auto *tile = findDockTile(window->contentItem(), name)) {
                 if (name == QStringLiteral("Settings")) {
                     // Settings is the in-process panel, not a GIO app: the
-                    // intent gate would answer REJECT here every time.
+                    // intent gate would answer REJECT here every time. The
+                    // panel is the target; the application launch is the
+                    // #1063 fallback only when the panel cannot open.
+                    auto *settingsFallback = new SettingsAppLaunchFallback(
+                        systemLauncher, &app);
+                    auto settingsPanelProvider = [&settingsPanel]() -> QObject * {
+                        return static_cast<QObject *>(settingsPanel.get());
+                    };
                     auto *settingsBridge = new SettingsDockLaunchBridge(
-                        settingsOverlay, &app);
+                        settingsPanelProvider, settingsFallback,
+                        &dockDisclosure, &app);
                     QObject::connect(tile, SIGNAL(activated(QString)),
                                      settingsBridge, SLOT(activate(QString)));
                     qInfo() << "CANOPY_SETTINGS_DOCK_PANEL_CONNECTED";
@@ -4136,6 +8791,295 @@ int main(int argc, char *argv[]) {
                 qInfo() << "CANOPY_INTENT_DOCK_CONNECTED" << name;
             }
         }
+    // The published target must reach the panel's one action from every entry
+    // point, and each mode below runs in its own process. That is the shape the
+    // defect required: the dock tile wrote the target and Ctrl+Alt+S did not, so
+    // a process that used only the keyboard opened an untargeted panel. One
+    // process per entry point makes the old order-dependence impossible to
+    // observe, and comparing the panel's settingsTarget with the map published
+    // before engine.load() makes a re-introduced assignment fail here.
+    if (args.contains(QStringLiteral("--self-test-settings-entrypoint"))) {
+        const int entryPointIndex = args.indexOf(
+            QStringLiteral("--self-test-settings-entrypoint"));
+        if (entryPointIndex + 1 >= args.size()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: mode missing";
+            return 2;
+        }
+        const QString mode = args.at(entryPointIndex + 1);
+        const bool qmlEntry = mode == QStringLiteral("qml");
+        if (mode == QStringLiteral("dock")) {
+            // The QML pointer: the frozen tile's own activated signal, the
+            // same one a mouse press emits.
+            auto *tile = findDockTile(window->contentItem(),
+                                      QStringLiteral("Settings"));
+            if (!tile) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: dock tile missing";
+                return 1;
+            }
+            if (!QMetaObject::invokeMethod(
+                    tile, "activated", Qt::DirectConnection,
+                    Q_ARG(QString, QStringLiteral("Settings")))) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: dock signal not invokable";
+                return 1;
+            }
+        } else if (mode == QStringLiteral("keyboard")) {
+            // The real Ctrl+Alt+S dispatcher: the window-scoped QShortcut
+            // calls the QAction, exactly as a key press does.
+            if (!settingsShortcut
+                || !QMetaObject::invokeMethod(
+                    settingsShortcut, "activated", Qt::DirectConnection)) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: Ctrl+Alt+S not invokable";
+                return 1;
+            }
+        } else if (!qmlEntry) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: unknown mode" << mode;
+            return 2;
+        }
+        // One accessor read for all three modes. The dock and keyboard routes
+        // built the panel on the way here; the QML mode builds it now and opens
+        // it through its own slot, with no host opener in front. A panel built
+        // without the published target fails that mode even when both host
+        // openers are correct.
+        QQuickItem *settingsOverlay = settingsPanel.get();
+        if (qmlEntry
+            && (!settingsOverlay
+                || !QMetaObject::invokeMethod(settingsOverlay, "openPanel",
+                                              Qt::DirectConnection))) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL: QML open not invokable";
+            return 1;
+        }
+        if (!settingsOverlay || !settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "panel did not open";
+            return 1;
+        }
+        const QVariantMap received =
+            settingsOverlay->property("settingsTarget").toMap();
+        // Every field the panel's action can read, not just the module: a
+        // second assignment with the same module but a different title or
+        // argv would still be a different target than the host published.
+        for (const QString &key : {QStringLiteral("status"),
+                                   QStringLiteral("module"),
+                                   QStringLiteral("title"),
+                                   QStringLiteral("reason"),
+                                   QStringLiteral("requested")}) {
+            if (received.value(key) != resolvedSettingsTarget.value(key)) {
+                qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                            << "panel target field differs:" << key;
+                return 1;
+            }
+        }
+        if (received.value(QStringLiteral("argv")).toStringList()
+            != resolvedSettingsTarget.value(QStringLiteral("argv")).toStringList()) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "panel target argv differs";
+            return 1;
+        }
+        // This fixture is run with a page requested; a home or refused map
+        // means the producer, not the panel, is being tested.
+        if (resolvedSettingsTarget.value(QStringLiteral("status")).toString()
+                != QStringLiteral("module")
+            || resolvedSettingsTarget.value(QStringLiteral("argv"))
+                   .toStringList().size() != 2) {
+            qCritical() << "SETTINGS_ENTRYPOINT_FIXTURE_FAIL:" << mode
+                        << "no page was published for this run";
+            return 1;
+        }
+        qInfo().noquote()
+            << QStringLiteral("SETTINGS_ENTRYPOINT_FIXTURE_PASS: %1 target=%2 %3")
+                   .arg(mode,
+                        received.value(QStringLiteral("status")).toString(),
+                        received.value(QStringLiteral("module")).toString());
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    // Compiled evidence for the owner's directive: every dock tile must lead
+    // where it says it leads and must say so in one log line. This drives the
+    // real click path for each rendered tile and fails on a silent or
+    // double-acting tile.
+    if (args.contains(QStringLiteral("--self-test-dock-activation"))) {
+        if (!runDockActivationFixture(window, &dockDisclosure)) {
+            qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL";
+            return 1;
+        }
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    // The sidebar's Trash row is the only Trash affordance the approved dock
+    // renders, so its click is driven here as well as the tiles'.
+    if (args.contains(QStringLiteral("--self-test-files-trash-row"))) {
+        if (!runFilesTrashRowFixture(window)) {
+            qCritical() << "TRASH_ROW_FIXTURE_FAIL";
+            return 1;
+        }
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (args.contains(QStringLiteral("--self-test-dock-disclosure-queue"))) {
+        if (!runDockDisclosureQueueFixture(&dockDisclosure)) {
+            qCritical() << "DOCK_DISCLOSURE_QUEUE_FAIL";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: the dock card keeps every message it owes";
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (windowObserverFixture) {
+        const QString nautilus = QString::fromLatin1("Nautilus\0Nautilus\0", 18);
+        QVector<ObservedWindow> synthetic;
+        synthetic.append(ObservedWindow{7, 4242,
+                                        QStringLiteral("/usr/bin/nemo"), nautilus});
+        synthetic.append(ObservedWindow{8, 5000,
+                                        QStringLiteral("/usr/bin/wrapper"),
+                                        QStringLiteral("thunar")});
+        synthetic.append(ObservedWindow{9, 6000,
+                                        QStringLiteral("/usr/bin/firefox"), nautilus});
+        synthetic.append(ObservedWindow{10, 0, QString(), nautilus});
+        synthetic.append(ObservedWindow{11, 7000,
+                                        QStringLiteral("/usr/bin/evolution"),
+                                        QStringLiteral("Evolution")});
+        // The guest's measured Elisa window: WM_CLASS instance and class are
+        // both `elisa`, and /usr/bin/elisa is the executable. It is a real,
+        // visible window that used to fold to nothing and read `not_found`.
+        const QString elisaClass = QString::fromLatin1("elisa\0elisa\0", 12);
+        const QString musicTile = QStringLiteral("Music");
+        synthetic.append(ObservedWindow{12, 8000,
+                                        QStringLiteral("/usr/bin/elisa"),
+                                        elisaClass});
+
+        const WindowAttribution byPid = attributeObservedWindow(synthetic.at(0));
+        const WindowAttribution byClass = attributeObservedWindow(synthetic.at(1));
+        const WindowAttribution disagree = attributeObservedWindow(synthetic.at(2));
+        const WindowAttribution ambiguous = attributeObservedWindow(synthetic.at(4));
+        const WindowAttribution elisaByPid = attributeObservedWindow(synthetic.at(5));
+        const WindowAttribution elisaByClass = attributeObservedWindow(
+            ObservedWindow{12, 8000, QString(), elisaClass});
+        if (byPid.appId != QStringLiteral("Files")
+                || byPid.via != QStringLiteral("pid")
+                || byClass.appId != QStringLiteral("Files")
+                || byClass.via != QStringLiteral("class")
+                // A disagreement is a conflict with no app: the window
+                // is unattributed, never silently assigned a side.
+                || !disagree.conflict || !disagree.appId.isEmpty()
+                || !ambiguous.appId.isEmpty()
+                // Elisa reaches Music by either route; before the token fix
+                // both were empty and the window was unattributable.
+                || elisaByPid.appId != QStringLiteral("Music")
+                || elisaByPid.via != QStringLiteral("pid")
+                || elisaByClass.appId != QStringLiteral("Music")
+                || elisaByClass.via != QStringLiteral("class")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: attribution rule";
+            return 1;
+        }
+
+        const WindowObservation folded = foldObservedWindows(synthetic, {}, 1);
+        const auto serialFor = [](const WindowObservation &observation, int id) {
+            for (const QVariant &value : observation.windowRefs) {
+                const QVariantMap ref = value.toMap();
+                if (ref.value(QStringLiteral("window_id")).toInt() == id)
+                    return ref.value(QStringLiteral("serial")).toInt();
+            }
+            return 0;
+        };
+        // Window 9 disagrees (firefox pid, Nautilus class): it earns no
+        // ref and no serial, but its pid still makes Browser running.
+        // Window 12 is Elisa and must earn a Music ref and serial 3.
+        if (folded.observed != 6 || folded.owners.size() != 4
+                || folded.windowRefs.size() != 3 || folded.grants.size() != 3
+                || folded.attributed != 3
+                || folded.missingPid != 1 || folded.conflicts != 1
+                || serialFor(folded, 7) != 1 || serialFor(folded, 8) != 2
+                || serialFor(folded, 9) != 0 || serialFor(folded, 12) != 3) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: fold bounds"
+                        << folded.observed << folded.owners.size()
+                        << folded.windowRefs.size() << folded.grants.size()
+                        << folded.missingPid << folded.conflicts
+                        << folded.attributed << folded.unknown
+                        << folded.overLimit
+                        << "owners" << folded.owners
+                        << "grants" << folded.grants;
+            return 1;
+        }
+
+        // The folded output must satisfy the compiled state component and
+        // make FOCUS reachable for the attributed app.
+        QVariantMap snapshot;
+        snapshot.insert(QStringLiteral("schema"), WindowActivationState::kSchema);
+        snapshot.insert(QStringLiteral("backend"), QStringLiteral("x11"));
+        snapshot.insert(QStringLiteral("negotiation"), QStringLiteral("SUPPORTED"));
+        snapshot.insert(QStringLiteral("sequence"), 1);
+        snapshot.insert(QStringLiteral("launcherEnabled"), true);
+        snapshot.insert(QStringLiteral("installed"),
+                        QVariantList{QStringLiteral("Files"), musicTile});
+        snapshot.insert(QStringLiteral("owners"), folded.owners);
+        snapshot.insert(QStringLiteral("grants"), folded.grants);
+        snapshot.insert(QStringLiteral("windowRefs"), folded.windowRefs);
+        WindowActivationState fixtureState;
+        if (!fixtureState.applySnapshot(snapshot)
+                || fixtureState.status() != QStringLiteral("READY")
+                || fixtureState.resolveActivation(
+                       QStringLiteral("Files"), QStringLiteral("Canopy"))
+                       != QStringLiteral("FOCUS")
+                || fixtureState.referenceStatus(7, serialFor(folded, 7),
+                                                QStringLiteral("Files"))
+                       != QStringLiteral("LIVE")
+                // The contested pid is live evidence for Browser, but it
+                // addresses no window: FOCUS with nothing to raise.
+                || fixtureState.resolveActivation(
+                       QStringLiteral("Browser"), QStringLiteral("Canopy"))
+                       != QStringLiteral("FOCUS")
+                // The measured defect, end to end: a running Elisa makes
+                // Music addressable, its window LIVE and the click a FOCUS.
+                || fixtureState.liveWindowFor(musicTile) != 12
+                || fixtureState.resolveActivationWithReference(
+                       musicTile, QStringLiteral("Canopy"), 12,
+                       serialFor(folded, 12), musicTile)
+                       != QStringLiteral("FOCUS")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: focus not reachable";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: client list fold makes FOCUS reachable";
+
+        // Shrinking list: 8 leaves and returns; its retired serial is never
+        // reissued, so an old reference cannot revive a recycled X id.
+        QVector<ObservedWindow> twoWindows{synthetic.at(0), synthetic.at(1)};
+        const WindowObservation broad = foldObservedWindows(twoWindows, {}, 1);
+        const WindowObservation shrunk = foldObservedWindows(
+            QVector<ObservedWindow>{synthetic.at(0)},
+            broad.serials, broad.nextSerial);
+        const WindowObservation regrown = foldObservedWindows(
+            QVector<ObservedWindow>{synthetic.at(1)},
+            shrunk.serials, shrunk.nextSerial);
+        if (serialFor(shrunk, 8) != 0
+                || serialFor(regrown, 8) <= serialFor(broad, 8)) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: serial reuse";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: shrink/regrow mints a new generation";
+
+        // Negative control: an empty list must NOT reach FOCUS. If it did,
+        // this test would pass for a reader that invents windows.
+        const WindowObservation none = foldObservedWindows({}, {}, 1);
+        QVariantMap emptySnapshot = snapshot;
+        emptySnapshot.insert(QStringLiteral("sequence"), 2);
+        emptySnapshot.insert(QStringLiteral("owners"), none.owners);
+        emptySnapshot.insert(QStringLiteral("grants"), none.grants);
+        emptySnapshot.insert(QStringLiteral("windowRefs"), none.windowRefs);
+        if (!fixtureState.applySnapshot(emptySnapshot)
+                || fixtureState.resolveActivation(
+                       QStringLiteral("Files"), QStringLiteral("Canopy"))
+                       != QStringLiteral("LAUNCH")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: negative control";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: empty client list cannot reach FOCUS";
+
+        if (windowObserverRefusalReason()
+                != QStringLiteral("activation unsupported on this platform")) {
+            qCritical() << "WINDOW_OBSERVER_FIXTURE_FAIL: refusal sentence";
+            return 1;
+        }
+        qInfo() << "WINDOW_OBSERVER_SELF_TEST_PASS"
+                << "attribution=ok focus=reachable shrink=ok negative=ok";
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
     const bool activationFixture = args.contains(
         QStringLiteral("--self-test-window-activation-fixture"));
     if (activationFixture) {
@@ -4185,8 +9129,12 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         QCoreApplication::processEvents();
-        if (!status->property("text").toString().contains(
-                    QStringLiteral("focus is unavailable"))) {
+        // The dock's own card is the one refusal surface, including an intent
+        // the host cannot honour. The launcher footer is not read here: it is
+        // not an error surface any more.
+        if (!dockDisclosure.isOpen()
+                || !dockDisclosure.message().contains(
+                       QStringLiteral("focus is unavailable"))) {
             qCritical() << "WINDOW_ACTIVATION_HOST_FIXTURE_FAIL: focus disclosed";
             return 1;
         }
@@ -4240,13 +9188,198 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: untrusted snapshot clears all indicators";
+        // Dock focus actuation seam. A recording raiser proves which window id
+        // a click on a running app targets, that an uninstalled app and an
+        // untrusted id never raise anything, and that a refused request keeps
+        // the disclosure sentence on the dock card. No display and no window
+        // are touched: the raiser records the id it was handed instead of
+        // sending EWMH.
+        class RecordingRaiser final : public ForeignWindowRaiser {
+        public:
+            using ForeignWindowRaiser::ForeignWindowRaiser;
+            int calls = 0;
+            int lastWindowId = 0;
+            bool succeed = true;
+            bool available = true;
+            bool supported() const override { return available; }
+            bool requestRaise(int windowId) override
+            {
+                ++calls;
+                lastWindowId = windowId;
+                return succeed;
+            }
+        };
+        RecordingRaiser recording;
+        auto *focusBridge = new IntentDockBridge(
+            systemLauncher, activationState, &recording, nullptr,
+            &dockDisclosure, &app);
+
+        // 1. Running app with a live, owned window: the click raises THAT id
+        //    and opens no card, because the window coming forward is the reply.
+        const QByteArray runningWithWindow = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 13, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]],
+          "windowRefs": [{"window_id": 7, "serial": 1, "owner": "Files"}]
+        })JSON";
+        dockDisclosure.dismiss();
+        if (!applyActivationJson(activationState, runningWithWindow)
+                || activationState.liveWindowFor(QStringLiteral("Files")) != 7) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: live window ref not published";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != 1 || recording.lastWindowId != 7) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: running app did not raise"
+                        << recording.calls << recording.lastWindowId;
+            return 1;
+        }
+        if (dockDisclosure.isOpen()) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: successful raise disclosed";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: running dock app raises its live window id";
+
+        // 2. Running app, but no live window in the trusted snapshot: no send,
+        //    and the intent disclosure is shown on the dock card.
+        const QByteArray runningNoWindow = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 14, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]]
+        })JSON";
+        dockDisclosure.dismiss();
+        if (!applyActivationJson(activationState, runningNoWindow)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: no-window snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != 1
+                || !dockDisclosure.isOpen()
+                || !dockDisclosure.message().contains(
+                       QStringLiteral("is running; focus is unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: unaddressable window not disclosed";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: no live window keeps the focus disclosure";
+
+        // 3. The raiser refused the request: report the failure, never silence.
+        const QByteArray runningAgain = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 15, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]],
+          "windowRefs": [{"window_id": 9, "serial": 2, "owner": "Files"}]
+        })JSON";
+        recording.succeed = false;
+        dockDisclosure.dismiss();
+        if (!applyActivationJson(activationState, runningAgain)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: refused-raise snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.lastWindowId != 9
+                || !dockDisclosure.isOpen()
+                || !dockDisclosure.message().contains(
+                       QStringLiteral("is running; focus is unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: raise failure not reported";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: refused raise reports the disclosure";
+        recording.succeed = true;
+
+        // 4. Uninstalled: REJECT, and the raiser is never reached.
+        const QByteArray uninstalled = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 16, "launcherEnabled": true,
+          "installed": [], "owners": [], "grants": []
+        })JSON";
+        const int callsBeforeUninstalled = recording.calls;
+        dockDisclosure.dismiss();
+        if (!applyActivationJson(activationState, uninstalled)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: uninstalled snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != callsBeforeUninstalled) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: uninstalled app raised";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: uninstalled app never raises";
+
+        // 5. Untrusted id: REJECT, and the raiser is never reached.
+        if (applyActivationJson(activationState, QByteArray("{not json"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: hostile snapshot accepted";
+            return 1;
+        }
+        const int callsBeforeUntrusted = recording.calls;
+        dockDisclosure.dismiss();
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != callsBeforeUntrusted
+                || !dockDisclosure.isOpen()
+                || !dockDisclosure.message().contains(
+                       QStringLiteral("window activation state unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: untrusted app raised";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: untrusted id never raises";
+
+        // 6. A backend that cannot address another client's surface (Wayland):
+        //    refused by name, and still no request sent.
+        const QByteArray unsupportedBackend = R"JSON({
+          "schema": 1, "backend": "x11", "negotiation": "SUPPORTED",
+          "sequence": 17, "launcherEnabled": true,
+          "installed": ["Files"],
+          "owners": [{"pid": 4242, "app_id": "Files"}],
+          "grants": [["Canopy", "Files"]],
+          "windowRefs": [{"window_id": 11, "serial": 3, "owner": "Files"}]
+        })JSON";
+        recording.available = false;
+        const int callsBeforeUnsupported = recording.calls;
+        dockDisclosure.dismiss();
+        if (!applyActivationJson(activationState, unsupportedBackend)) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: unsupported-backend snapshot";
+            return 1;
+        }
+        QMetaObject::invokeMethod(focusBridge, "activate", Qt::DirectConnection,
+                                  Q_ARG(QString, QStringLiteral("Files")));
+        QCoreApplication::processEvents();
+        if (recording.calls != callsBeforeUnsupported
+                || !dockDisclosure.isOpen()
+                || !dockDisclosure.message().contains(
+                       QStringLiteral("is running; focus is unavailable"))) {
+            qCritical() << "DOCK_FOCUS_FIXTURE_FAIL: unsupported backend raised";
+            return 1;
+        }
+        qInfo() << "SELF_TEST_PASS: unsupported backend refuses by name";
+        recording.available = true;
+
         qInfo() << "WINDOW_ACTIVATION_HOST_SELF_TEST_PASS"
-                << "running=ok active=ok closed=ok fail_closed=ok";
+                << "running=ok active=ok closed=ok fail_closed=ok"
+                << "focus=raised no_window=disclosed refused=disclosed"
+                << "uninstalled=no_raise untrusted=no_raise";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-quick-controls"))) {
         const bool settingsExpected =
             enableSystemApps && systemLauncher.canLaunch(QStringLiteral("Settings"));
+        // Built on first open: the fixture builds it here, before it reads any
+        // property, and names a null instead of dereferencing it.
+        QQuickItem *quickControlsOverlay = quickControlsPanel.get();
         if (!quickControlsShortcut || !quickControlsOverlay) {
             qCritical() << "QUICK_CONTROLS_FIXTURE_FAIL: overlay or opener missing";
             return 1;
@@ -4286,10 +9419,30 @@ int main(int argc, char *argv[]) {
         // the injected controller and the live QML scene renders bounded real
         // values, while privileged controls stay denied and hostile input is
         // rejected atomically. No bus, socket, process or host change is used.
-        if (!quickControlsOverlay || !quickControlsShortcut) {
-            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay/opener missing";
+        //
+        // The panel is built on first open, so this fixture presses the real
+        // shortcut before it reads any pointer: that press is what proves the
+        // registered keyboard path builds the panel. Reading the pointer first
+        // would test a null and pass for the wrong reason.
+        if (!quickControlsShortcut) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener missing";
             return 1;
         }
+        if (quickControlsPanel.built()) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: panel built before its first open";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",
+                                       Qt::DirectConnection)) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";
+            return 1;
+        }
+        QQuickItem *quickControlsOverlay = quickControlsPanel.get();
+        if (!quickControlsOverlay) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay missing after first open";
+            return 1;
+        }
+        QCoreApplication::processEvents();
         QObject *wired = quickControlsOverlay->property("hostState").value<QObject *>();
         if (wired != &hostStateController) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: controller not wired";
@@ -4315,68 +9468,40 @@ int main(int argc, char *argv[]) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: bounded event rejected";
             return 1;
         }
-        if (!QMetaObject::invokeMethod(quickControlsShortcut, "activated",
-                                       Qt::DirectConnection)) {
-            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: opener not invokable";
-            return 1;
-        }
         QCoreApplication::processEvents();
         if (!quickControlsOverlay->property("opened").toBool()) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay did not open";
             return 1;
         }
-        auto *content = window->contentItem();
-        QVector<QQuickItem *> statuses;
-        QVector<QQuickItem *> disclosures;
-        QVector<QQuickItem *> controlButtons;
-        collectVisualItems(content, QStringLiteral("canopyQuickStatus"), &statuses);
-        collectVisualItems(content, QStringLiteral("canopyQuickDisclosure"), &disclosures);
-        collectVisualItems(content, QStringLiteral("canopyQuickControlButton"),
-                           &controlButtons);
-        const QStringList expected = {
-            QStringLiteral("Connected"),
-            QStringLiteral("Sound on · Volume 42%"),
-            QStringLiteral("On battery · Brightness 68%"),
-            // Session has no delivered host observation in this fixture. On a
-            // host with a session environment the read-only probe supplies the
-            // running-session fact instead, which is equally bounded; both
-            // honest outcomes are accepted and nothing else is.
-            QStringLiteral("Unavailable — privileged host changes are not performed"),
-        };
-        const auto rowMatches = [&expected](int index, const QString &text) {
-            if (index != 3)
-                return text == expected.at(index);
-            return text == expected.at(3)
-                    || text.startsWith(QStringLiteral("Active"))
-                    || text.startsWith(QStringLiteral("Locked"))
-                    || text.startsWith(QStringLiteral("Suspended"));
-        };
-        if (statuses.size() != expected.size() || disclosures.size() != 4
-                || controlButtons.size() != 4) {
-            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: incomplete row scene";
+        QString reason;
+        QStringList renderedRows;
+        applySelfTestRowFault(quickControlsOverlay,
+                              QStringLiteral("canopyQuickStatus"),
+                              QStringLiteral("Unavailable"));
+        if (!verifyQuickControlsHostRows(quickControlsOverlay, hostStatusBackend,
+                                         &reason, &renderedRows)) {
+            qCritical().noquote() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL:" << reason;
             return 1;
         }
-        for (int i = 0; i < expected.size(); ++i) {
-            const QString text = statuses.at(i)->property("text").toString();
-            if (!rowMatches(i, text)) {
-                qCritical().noquote() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: row"
-                                      << i << text;
-                return 1;
-            }
-        }
-        for (QQuickItem *label : disclosures) {
-            if (!label->property("text").toString().startsWith(
-                    QStringLiteral("Unavailable — "))) {
-                qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: disclosure lost";
-                return 1;
-            }
-        }
-        for (QQuickItem *button : controlButtons) {
-            if (button->property("enabled").toBool()) {
-                qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: privileged/direct control enabled";
-                return 1;
-            }
-        }
+        qInfo().noquote() << "QUICK_CONTROLS_HOST_ROW:"
+                          << renderedRows.join(QStringLiteral(" "));
+        // Host-dependent, named rather than hidden: the session row has no
+        // delivered observation, so it reports the probe's answer. A host
+        // without XDG_SESSION_TYPE/XDG_CURRENT_DESKTOP has no session fact to
+        // report and says exactly that; a host with one reports it.
+        const QVariantMap sessionView =
+            hostStatusBackend.view(QStringLiteral("session"));
+        qInfo().noquote()
+            << "QUICK_CONTROLS_HOST_SESSION:"
+            << (sessionView.value(QStringLiteral("observed")).toBool()
+                    ? QStringLiteral("observed as %1 — this host exports a"
+                                     " session environment")
+                          .arg(sessionView.value(
+                                   QStringLiteral("status_label")).toString())
+                    : QStringLiteral("unobserved — this host exports no"
+                                     " XDG_SESSION_TYPE/XDG_CURRENT_DESKTOP, so"
+                                     " \"no session status was observed\" is the"
+                                     " honest sentence"));
         // Atomic rejection: malformed value or unlisted topic must leave the
         // rendered observations byte-for-byte unchanged.
         QVariantMap hostile;
@@ -4390,13 +9515,50 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         QCoreApplication::processEvents();
-        for (int i = 0; i < expected.size(); ++i) {
-            const QString text = statuses.at(i)->property("text").toString();
-            if (!rowMatches(i, text)) {
-                qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated view";
-                return 1;
-            }
+        QStringList afterHostile;
+        if (!verifyQuickControlsHostRows(quickControlsOverlay, hostStatusBackend,
+                                         &reason, &afterHostile)) {
+            qCritical().noquote()
+                << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated the"
+                   " view:" << reason;
+            return 1;
         }
+        if (afterHostile != renderedRows) {
+            qCritical().noquote()
+                << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: hostile event mutated the"
+                   " rows:" << afterHostile.join(QStringLiteral(" "));
+            return 1;
+        }
+        // Negative control, run by the fixture itself: the check above must
+        // reject a row whose sentence is not the fact. The string written here
+        // is the exact one the old fixture demanded -- a control's disclosure
+        // standing in for the host's status -- so a verifier that accepted it
+        // would let that defect through while reporting a pass. Writing the
+        // text detaches the label's binding, which is why the healthy state is
+        // verified before this runs; the overlay closes immediately after.
+        QVector<QQuickItem *> probeRows;
+        collectVisualItems(quickControlsOverlay,
+                           QStringLiteral("canopyQuickStatus"), &probeRows);
+        if (probeRows.size() != 4) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: negative control"
+                           " could not find the rows";
+            return 1;
+        }
+        const QString honestSession = probeRows.at(3)->property("text").toString();
+        probeRows.at(3)->setProperty(
+            "text",
+            QStringLiteral("Unavailable — privileged host changes are not performed"));
+        QString controlReason;
+        const bool controlRejected = !verifyQuickControlsHostRows(
+            quickControlsOverlay, hostStatusBackend, &controlReason);
+        probeRows.at(3)->setProperty("text", honestSession);
+        if (!controlRejected) {
+            qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: a dishonest row"
+                           " passed the check";
+            return 1;
+        }
+        qInfo().noquote() << "QUICK_CONTROLS_HOST_NEGATIVE_CONTROL: rejected a"
+                             " dishonest session row —" << controlReason;
         if (!QMetaObject::invokeMethod(quickControlsOverlay, "closeControls",
                                        Qt::DirectConnection)) {
             qCritical() << "QUICK_CONTROLS_HOST_FIXTURE_FAIL: overlay close failed";
@@ -4450,19 +9612,69 @@ int main(int argc, char *argv[]) {
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-settings"))) {
-        if (!settingsOpener || !settingsOverlay) {
+        if (!settingsOpener || !settingsShortcut) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: panel or opener missing";
             return 1;
         }
-        if (settingsOverlay->property("opened").toBool()
-            || settingsOverlay->isVisible()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: panel must start hidden";
+        // The panel is built on first open, so the old "panel must start
+        // hidden" check becomes the stronger one: nothing has built it yet, so
+        // it cannot have been opened, and the dock tile below is the first
+        // entry point that can build it. That ordering is also the only way to
+        // prove the dock route builds the panel instead of falling back to the
+        // application launch.
+        if (settingsPanel.built()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel built before its first open";
             return 1;
         }
+        // Dock intent first: the tile must open the same panel directly, and it
+        // must never use the application launcher as an error surface.
+        auto *settingsTile = findDockTile(window->contentItem(),
+                                          QStringLiteral("Settings"));
+        auto *launcherOverlay = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
+        if (!settingsTile || !launcherOverlay) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: Settings tile or launcher missing";
+            return 1;
+        }
+        if (!QMetaObject::invokeMethod(settingsTile, "activated",
+                                       Qt::DirectConnection,
+                                       Q_ARG(QString, QStringLiteral("Settings")))) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock activation not invokable";
+            return 1;
+        }
+        // The panel exists only because that click built it: a null here is a
+        // named failure, never a skipped check.
+        QQuickItem *settingsOverlay = settingsPanel.get();
+        if (!settingsOverlay) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel missing after first open";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        if (!settingsOverlay->property("opened").toBool()
+            || !settingsOverlay->isVisible()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings intent did not open panel";
+            return 1;
+        }
+        if (launcherOverlay->property("opened").toBool()) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings used the launcher";
+            return 1;
+        }
+        qInfo() << "SETTINGS_DOCK_FIXTURE_PASS: dock Settings intent opens the panel";
         if (settingsOverlay->property("rowCount").toInt() != 8) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: expected eight setting rows";
             return 1;
         }
+        // Close it again so every path below proves its own open from closed.
+        if (!QMetaObject::invokeMethod(settingsOverlay, "closePanel",
+                                       Qt::DirectConnection)) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: panel cannot close";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        // The row count is the panel's own declaration (keys.length); the
+        // verifier run once the panel is open compares it with the rows
+        // actually instantiated, so the fixture never restates a number the
+        // panel owns.
         // The dead-shortcut defect: the QAction existed but nothing dispatched
         // it. Prove the window-scoped dispatcher is registered on this window,
         // and that activating it (the real Ctrl+Alt+S path) opens the panel.
@@ -4505,51 +9717,80 @@ int main(int argc, char *argv[]) {
             qCritical() << "SETTINGS_FIXTURE_FAIL: opener did not open panel";
             return 1;
         }
-        QVector<QQuickItem *> rows;
-        QVector<QQuickItem *> disclosures;
-        QVector<QQuickItem *> disabledButtons;
-        QVector<QQuickItem *> optionButtons;
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsRow"), &rows);
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsDisclosure"), &disclosures);
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsUnavailableButton"),
-                           &disabledButtons);
-        collectVisualItems(window->contentItem(),
-                           QStringLiteral("canopySettingsOptionButton"),
-                           &optionButtons);
-        int visibleDisabled = 0;
-        for (QQuickItem *button : disabledButtons) {
-            if (button->property("enabled").toBool()) {
-                qCritical() << "SETTINGS_FIXTURE_FAIL: unavailable setting enabled";
-                return 1;
-            }
-            if (button->isVisible())
-                ++visibleDisabled;
-        }
-        if (rows.size() != 8 || disclosures.size() != 8
-            || disabledButtons.size() != 8 || visibleDisabled != 7
-            || optionButtons.size() != 3) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: incomplete instantiated rows"
-                        << rows.size() << disclosures.size()
-                        << disabledButtons.size() << visibleDisabled
-                        << optionButtons.size();
+        QString reason;
+        QStringList renderedRows;
+        applySelfTestRowFault(settingsOverlay,
+                              QStringLiteral("canopySettingsDisclosure"),
+                              QStringLiteral("Fine."));
+        if (!verifySettingsRows(settingsOverlay, &reason, &renderedRows)) {
+            qCritical().noquote() << "SETTINGS_FIXTURE_FAIL:" << reason;
             return 1;
         }
-        for (QQuickItem *label : disclosures) {
-            if (!label->property("text").toString().startsWith(
-                    QStringLiteral("Unavailable — "))
-                && !label->property("text").toString().startsWith(
-                    QStringLiteral("Saved for the host"))) {
-                qCritical() << "SETTINGS_FIXTURE_FAIL: missing honest disclosure";
-                return 1;
-            }
+        for (const QString &line : renderedRows)
+            qInfo().noquote() << "SETTINGS_ROW:" << line;
+        // Negative control: the Appearance row's old shape was a row with no
+        // placeholder badge and three choices it could never set -- a control
+        // that said nothing. Reproduce the silent half on the first row that
+        // has a badge and no choices; the check must reject it, or the check
+        // is only echoing the panel back at itself.
+        QVector<QQuickItem *> shapedRows;
+        collectVisualItems(settingsOverlay, QStringLiteral("canopySettingsRow"),
+                           &shapedRows);
+        QQuickItem *silentBadge = nullptr;
+        QString silentTitle;
+        for (QQuickItem *row : shapedRows) {
+            QVector<QQuickItem *> choices;
+            collectVisualItems(row, QStringLiteral("canopySettingsOptionButton"),
+                               &choices);
+            auto *badge = findVisualItem(
+                row, QStringLiteral("canopySettingsUnavailableButton"));
+            if (!choices.isEmpty() || !badge || !badge->isVisible())
+                continue;
+            auto *title = findVisualItem(row, QStringLiteral("canopySettingsTitle"));
+            silentBadge = badge;
+            silentTitle = title ? title->property("text").toString() : QString();
+            break;
         }
+        if (!silentBadge) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: negative control found no"
+                           " disclosed placeholder row";
+            return 1;
+        }
+        silentBadge->setProperty("visible", false);
+        QString controlReason;
+        const bool controlRejected =
+            !verifySettingsRows(settingsOverlay, &controlReason);
+        silentBadge->setProperty("visible", true);
+        if (!controlRejected) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: a row with no badge and no"
+                           " choice passed the check";
+            return 1;
+        }
+        qInfo().noquote()
+            << "SETTINGS_NEGATIVE_CONTROL: rejected a silent row ("
+               + silentTitle
+               + QStringLiteral(") —")
+            << controlReason;
+        // The system button's gate is the host's, not this fixture's: the panel
+        // enables it only when `canopySystemLaunchEnabled` is true and an entry
+        // for it exists. #1110 publishes that entry -- the allowlisted argv
+        // `canopySettingsTargetLauncher` -- unconditionally, so on a run with
+        // --enable-system-apps the button is enabled by design and a refusal
+        // comes from the entry itself (a `refused` target opens nothing and says
+        // so). The check is therefore against the flag this run was given, not
+        // the pre-#1063 "always closed" shape: that only held while this host
+        // had no Settings entry at all, which is no longer what the tree
+        // publishes. An enabled button without an entry behind it is still a
+        // failure, and so is a closed one on a run that enabled system apps.
         auto *systemButton = findVisualItem(window->contentItem(),
             QStringLiteral("canopySettingsOpenSystem"));
-        if (!systemButton || systemButton->property("enabled").toBool()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: system bridge must fail closed by default";
+        if (!systemButton) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: system bridge button missing";
+            return 1;
+        }
+        if (systemButton->property("enabled").toBool() != enableSystemApps) {
+            qCritical() << "SETTINGS_FIXTURE_FAIL: system bridge does not follow"
+                           " the host's system-app decision";
             return 1;
         }
         // Persist only the contract-backed value; refusal must not write.
@@ -4574,35 +9815,21 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         qInfo() << "SELF_TEST_PASS: Classic settings panel fail closed in compiled shell";
-        qInfo() << "SETTINGS_FIXTURE_PASS: one persisted preference, seven disclosed,"
-                   " approved visuals unchanged";
-        // Dock intent: the tile must open the same panel directly, and it must
-        // never use the application launcher as an error surface.
-        auto *settingsTile = findDockTile(window->contentItem(),
-                                          QStringLiteral("Settings"));
-        auto *launcherOverlay = findVisualItem(
-            window->contentItem(), QStringLiteral("canopyApplicationLauncher"));
-        if (!settingsTile || !launcherOverlay) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: Settings tile or launcher missing";
-            return 1;
+        // The census in the pass line is counted from the scene that was just
+        // verified, so it cannot disagree with the rows above it.
+        int choiceRows = 0;
+        for (QQuickItem *row : shapedRows) {
+            QVector<QQuickItem *> choices;
+            collectVisualItems(row, QStringLiteral("canopySettingsOptionButton"),
+                               &choices);
+            if (!choices.isEmpty())
+                ++choiceRows;
         }
-        if (!QMetaObject::invokeMethod(settingsTile, "activated",
-                                       Qt::DirectConnection,
-                                       Q_ARG(QString, QStringLiteral("Settings")))) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: dock activation not invokable";
-            return 1;
-        }
-        QCoreApplication::processEvents();
-        if (!settingsOverlay->property("opened").toBool()
-            || !settingsOverlay->isVisible()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings intent did not open panel";
-            return 1;
-        }
-        if (launcherOverlay->property("opened").toBool()) {
-            qCritical() << "SETTINGS_FIXTURE_FAIL: dock Settings used the launcher";
-            return 1;
-        }
-        qInfo() << "SETTINGS_DOCK_FIXTURE_PASS: dock Settings intent opens the panel";
+        qInfo().noquote() << QStringLiteral(
+            "SETTINGS_FIXTURE_PASS: %1 rows, %2 with settable choices, %3"
+            " disclosed placeholders, approved visuals unchanged")
+            .arg(shapedRows.size()).arg(choiceRows)
+            .arg(shapedRows.size() - choiceRows);
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (launcherFixture) {
@@ -4655,6 +9882,7 @@ int main(int argc, char *argv[]) {
             return 1;
         }
         const QString initialStatus = filesStatus->property("text").toString();
+        const bool previewWasVisible = filesView && filesView->isVisible();
         // A hostile lookalike label must change neither launcher nor status.
         if (!QMetaObject::invokeMethod(
                 filesTile, "activated", Qt::DirectConnection,
@@ -4676,21 +9904,45 @@ int main(int argc, char *argv[]) {
         }
         QCoreApplication::processEvents();
         if (filesDockStatusFixture) {
-            const QString shown = filesStatus->property("text").toString();
-            if (!filesOverlay->property("opened").toBool()
-                || !shown.contains(QStringLiteral("Files could not be launched"))) {
+            const bool launcherOpened = filesOverlay->property("opened").toBool();
+            if (launcherOpened || !dockDisclosure.isOpen()
+                    || !dockDisclosure.message().contains(
+                           QStringLiteral("Files"))) {
                 qCritical() << "FILES_DOCK_FIXTURE_FAIL: refusal not visible to user";
                 return 1;
             }
-            qInfo() << "FILES_DOCK_STATUS_FIXTURE_PASS: refusal visible in launcher footer";
+            qInfo() << "FILES_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock status card";
         } else {
+            // Files leads to the in-window preview: the frozen delegate owns
+            // the toggle and the host only logs it. Nothing is launched, so
+            // the old GIO marker assertion was measuring the wrong outcome.
             if (filesOverlay->property("opened").toBool()
                 || filesStatus->property("text").toString() != initialStatus) {
                 qCritical() << "FILES_DOCK_FIXTURE_FAIL: native launch reported a refusal";
                 return 1;
             }
-            qInfo() << "SELF_TEST_PASS: Files dock activated native GIO launch";
-            qInfo() << "FILES_DOCK_LAUNCH_FIXTURE_PASS: dock signal reached GIO service";
+            // The Files window is the desktop's own window, so it may already
+            // be open. The click must flip it, and when the flip closed it the
+            // next click must open it again: the dock tile owns the toggle.
+            const bool previewBefore = previewWasVisible;
+            if (filesView->isVisible() == previewBefore) {
+                qCritical() << "FILES_DOCK_FIXTURE_FAIL: preview did not toggle";
+                return 1;
+            }
+            if (!filesView->isVisible()
+                && !QMetaObject::invokeMethod(
+                       filesTile, "activated", Qt::DirectConnection,
+                       Q_ARG(QString, QStringLiteral("Files")))) {
+                qCritical() << "FILES_DOCK_FIXTURE_FAIL: dock activation failed";
+                return 1;
+            }
+            QCoreApplication::processEvents();
+            if (!filesView->isVisible()) {
+                qCritical() << "FILES_DOCK_FIXTURE_FAIL: preview did not open";
+                return 1;
+            }
+            qInfo() << "SELF_TEST_PASS: Files dock leads to the in-window preview";
+            qInfo() << "FILES_DOCK_PREVIEW_FIXTURE_PASS: preview opened, no process spawned";
         }
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
@@ -4745,13 +9997,22 @@ int main(int argc, char *argv[]) {
         }
         QCoreApplication::processEvents();
         if (browserDockStatusFixture) {
-            const QString shown = browserStatus->property("text").toString();
-            if (!browserOverlay->property("opened").toBool()
-                || !shown.contains(QStringLiteral("Browser could not be launched"))) {
+            const bool launcherOpened = browserOverlay->property("opened").toBool();
+            if (launcherOpened || !dockDisclosure.isOpen()
+                    || !dockDisclosure.message().contains(
+                           QStringLiteral("Browser"))) {
                 qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: refusal not visible to user";
                 return 1;
             }
-            qInfo() << "BROWSER_DOCK_STATUS_FIXTURE_PASS: refusal visible in launcher footer";
+            // This fixture only runs where no browser program exists, so the
+            // card must state that fact. "could not be launched" or an intent
+            // rejection would read as a policy opinion about a missing app.
+            if (dockDisclosure.message() != QStringLiteral(
+                    "Browser is not installed on this system")) {
+                qCritical() << "BROWSER_DOCK_FIXTURE_FAIL: refusal does not name the missing program";
+                return 1;
+            }
+            qInfo() << "BROWSER_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock status card";
         } else {
             if (browserOverlay->property("opened").toBool()
                 || browserStatus->property("text").toString() != initialStatus) {
@@ -4819,13 +10080,14 @@ int main(int argc, char *argv[]) {
         }
         QCoreApplication::processEvents();
         if (mailDockStatusFixture) {
-            const QString shown = mailStatus->property("text").toString();
-            if (!mailOverlay->property("opened").toBool()
-                || !shown.contains(QStringLiteral("Mail could not be launched"))) {
+            const bool launcherOpened = mailOverlay->property("opened").toBool();
+            if (launcherOpened || !dockDisclosure.isOpen()
+                    || !dockDisclosure.message().contains(
+                           QStringLiteral("Mail"))) {
                 qCritical() << "MAIL_DOCK_FIXTURE_FAIL: refusal not visible to user";
                 return 1;
             }
-            qInfo() << "MAIL_DOCK_STATUS_FIXTURE_PASS: refusal visible in launcher footer";
+            qInfo() << "MAIL_DOCK_STATUS_FIXTURE_PASS: refusal named on the dock status card";
         } else {
             if (mailOverlay->property("opened").toBool()
                 || mailStatus->property("text").toString() != initialStatus) {
@@ -4858,11 +10120,13 @@ int main(int argc, char *argv[]) {
         }
         if ((calendarDockStatusFixture || calendarDockLaunchFixture)
                 && !runRemainingDockFixture(window, systemLauncher,
+                                            &dockDisclosure,
                                             QStringLiteral("Calendar"),
                                             calendarDockStatusFixture))
             return 1;
         if ((photosDockStatusFixture || photosDockLaunchFixture)
                 && !runRemainingDockFixture(window, systemLauncher,
+                                            &dockDisclosure,
                                             QStringLiteral("Photos"),
                                             photosDockStatusFixture))
             return 1;
@@ -4932,7 +10196,8 @@ int main(int argc, char *argv[]) {
             [window, screenshotPath, launcherScreenshotPath, approvedMode,
              ownerIconsMode, landscapeMode,
              launcherCatalogActive, expectedLauncherCount, expectedLauncherTitles,
-             framingReviewMode, quickSettingsExpected, settingsOverlay,
+             framingReviewMode, quickSettingsExpected, &quickControlsPanel,
+             &settingsPanel,
              settingsOpen = args.contains(QStringLiteral("--self-test-settings-open")),
              terminalCandidateMode = !terminalCandidatePath.isEmpty()]() {
             auto *bar = window->findChild<QQuickItem *>(QStringLiteral("canopyTopBar"));
@@ -4946,7 +10211,16 @@ int main(int argc, char *argv[]) {
                 QCoreApplication::exit(1);
                 return;
             }
-            if (settingsOpen && settingsOverlay
+            // The panel is built on first open, and this capture is one: the
+            // same accessor the shortcuts use, so a build failure is the same
+            // named failure instead of a silently empty screenshot.
+            QQuickItem *settingsOverlay = settingsOpen ? settingsPanel.get() : nullptr;
+            if (settingsOpen && !settingsOverlay) {
+                qCritical() << "SELF_TEST_FAIL: settings panel could not be built for capture";
+                QCoreApplication::exit(1);
+                return;
+            }
+            if (settingsOpen
                 && !QMetaObject::invokeMethod(settingsOverlay, "openPanel",
                                               Qt::DirectConnection)) {
                 qCritical() << "SELF_TEST_FAIL: settings panel could not open for capture";
@@ -4986,6 +10260,23 @@ int main(int argc, char *argv[]) {
             // Exercise the registered quick-controls overlay on the real
             // compiled scene, then leave it closed so the captured desktop
             // remains the approved resting composition at every resolution.
+            //
+            // Both host panels are built on first open, so this self-test has
+            // to open them itself. Reading the accessor is not enough on its
+            // own either: a null here is a panel that could not be built, and
+            // the check below must fail for that reason rather than pass on an
+            // absent overlay (which is how a lazy panel would hide a fixture
+            // that never proves anything).
+            if (quickControlsPanel.get() == nullptr) {
+                qCritical() << "SELF_TEST_FAIL: quick controls panel could not be built";
+                QCoreApplication::exit(1);
+                return;
+            }
+            if (quickSettingsExpected && settingsPanel.get() == nullptr) {
+                qCritical() << "SELF_TEST_FAIL: settings panel could not be built";
+                QCoreApplication::exit(1);
+                return;
+            }
             QString quickReason;
             if (!verifyQuickControlsScene(window->contentItem(),
                                           quickSettingsExpected, &quickReason)) {
@@ -5484,6 +10775,7 @@ int main(int argc, char *argv[]) {
             QCoreApplication::quit();
         });
     }
+    startupStage.mark("event_loop_enter");
     return app.exec();
 }
 

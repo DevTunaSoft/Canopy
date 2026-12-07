@@ -117,13 +117,24 @@ class ClassicShellMenuContracts(unittest.TestCase):
         self.assertIn('Accessible.name: "Canopy penguin launcher"', MAIN)
         self.assertIn('Accessible.name: "Search available preview applications"', LAUNCHER)
         self.assertIn('Accessible.name: "Select " + modelData.title', LAUNCHER)
-        self.assertIn("Accessible.description: launcher.isInstalled(modelData.title)", LAUNCHER)
+        self.assertIn(
+            "Accessible.description: launcher.launchRefusalDescription(modelData.title)",
+            LAUNCHER)
 
     def test_launcher_uses_existing_host_bridge_only(self):
         self.assertIn("canopySystemLaunchEnabled", LAUNCHER)
-        self.assertIn("canopySystemLauncher.canLaunch(", LAUNCHER)
         self.assertIn("canopySystemLauncher.launch(", LAUNCHER)
-        self.assertIn("function isInstalled(name)", LAUNCHER)
+        # `canLaunch(` is deliberately not read here any more: it is false for
+        # three different facts, so the launcher asks for the refusal itself.
+        self.assertIn("canopySystemLauncher.refusal(", LAUNCHER)
+        self.assertNotIn("canopySystemLauncher.canLaunch(", LAUNCHER)
+        # The sentence comes from the launcher's own refusal, not from the
+        # canLaunch() boolean: that boolean is false for three different
+        # conditions and a sentence built from it can only guess.
+        self.assertIn("function refusalToken(name)", LAUNCHER)
+        self.assertIn("function launchRefusalLine(name)", LAUNCHER)
+        self.assertIn("canopySystemLauncher.refusal(", LAUNCHER)
+        self.assertNotIn("function isInstalled(name)", LAUNCHER)
         self.assertIn("applicationSelected(name)", LAUNCHER)
         self.assertIn("Files opens the in-preview window", LAUNCHER)
         self.assertIn("could not be launched", LAUNCHER)

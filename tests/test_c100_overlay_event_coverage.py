@@ -160,6 +160,7 @@ def close_reasons(code: str) -> set[str]:
 
 
 def default_reason(code: str) -> str | None:
+
     # Scoped to the dismiss function: NotificationCenter also carries an
     # unrelated `reason` property for its host-source state.
     for body in dismiss_bodies(code).values():
@@ -338,19 +339,20 @@ class OverlayEventCoverage(unittest.TestCase):
             with self.subTest(panel=name):
                 self.assertEqual(overlay_id(self.codes[name]), expected)
 
-    def test_every_panel_emits_open_with_its_id(self) -> None:
-        for name, expected in PANELS.items():
-            with self.subTest(panel=name):
-                self.assertEqual(overlay_id(self.codes[name]), expected)
-                self.assertIn(("open", "overlayId", '""'),
-                              event_calls(self.codes[name]))
+    # One row per former sibling method; the label is that method's name.
+    EVERY_PANEL_EMITS_EVENTS_ROWS_CASES = (
+        # label, v0, v1, v2
+        ('test_every_panel_emits_open_with_its_id', 'open', 'overlayId', '""'),
+        ('test_every_panel_emits_close_with_its_id_and_reason', 'close', 'overlayId', 'reason'),
+    )
 
-    def test_every_panel_emits_close_with_its_id_and_reason(self) -> None:
-        for name, expected in PANELS.items():
-            with self.subTest(panel=name):
-                self.assertEqual(overlay_id(self.codes[name]), expected)
-                self.assertIn(("close", "overlayId", "reason"),
-                              event_calls(self.codes[name]))
+    def test_every_panel_emits_events_rows(self):
+        for label, v0, v1, v2 in self.EVERY_PANEL_EMITS_EVENTS_ROWS_CASES:
+            with self.subTest(label):
+                for name, expected in PANELS.items():
+                    with self.subTest(panel=name):
+                        self.assertEqual(overlay_id(self.codes[name]), expected)
+                        self.assertIn((v0, v1, v2), event_calls(self.codes[name]))
 
     def test_open_and_close_are_never_emitted_alone(self) -> None:
         for name in PANELS:
@@ -471,19 +473,18 @@ class OverlayEventCoverage(unittest.TestCase):
                 self.assertRegex(line, r"^CLASSIC_OVERLAY_EVENT open overlay=\w+ "
                                        r"target= rank= \d+$")
 
-    def test_launcher_grep_line_is_exact(self) -> None:
-        self.assertEqual(rank_of(self.order, "launcher"), 2)
-        self.assertEqual(
-            "%s open overlay=launcher target= rank= %d"
-            % (EVENT_LINE, rank_of(self.order, "launcher")),
-            "CLASSIC_OVERLAY_EVENT open overlay=launcher target= rank= 2")
+    # One row per former sibling method; the label is that method's name.
+    OVERLAY_EVENT_COVERAGE_ROWS_CASES = (
+        # label, expected, v1, expected2, v3, v4
+        ('test_launcher_grep_line_is_exact', 2, 'launcher', 'CLASSIC_OVERLAY_EVENT open overlay=launcher target= rank= 2', '%s open overlay=launcher target= rank= %d', 'launcher'),
+        ('test_notification_centre_grep_line_is_exact', 5, 'notifications', 'CLASSIC_OVERLAY_EVENT open overlay=notifications target= rank= 5', '%s open overlay=notifications target= rank= %d', 'notifications'),
+    )
 
-    def test_notification_centre_grep_line_is_exact(self) -> None:
-        self.assertEqual(rank_of(self.order, "notifications"), 5)
-        self.assertEqual(
-            "%s open overlay=notifications target= rank= %d"
-            % (EVENT_LINE, rank_of(self.order, "notifications")),
-            "CLASSIC_OVERLAY_EVENT open overlay=notifications target= rank= 5")
+    def test_overlay_event_coverage_rows(self):
+        for label, expected, v1, expected2, v3, v4 in self.OVERLAY_EVENT_COVERAGE_ROWS_CASES:
+            with self.subTest(label):
+                self.assertEqual(rank_of(self.order, v1), expected)
+                self.assertEqual(v3 % (EVENT_LINE, rank_of(self.order, v4)), expected2)
 
     def test_audit_is_clean_on_the_four_panels(self) -> None:
         self.assertEqual(audit(self.sources), [])
@@ -495,29 +496,22 @@ class OverlayEventCoverage(unittest.TestCase):
         sources[name] = sources[name].replace(old, new, 1)
         return sources
 
-    def test_negative_control_missing_signal_in_launcher(self) -> None:
-        sources = self.mutated(
-            "LauncherOverlay.qml",
-            "signal overlayStackEvent(string action, string overlay, string target)", "")
-        problems = audit(sources)
-        self.assertTrue(any("LauncherOverlay.qml" in p and "signal" in p
-                            for p in problems), problems)
+    # One row per former sibling method; the label is that method's name.
+    NEGATIVE_CONTROL_ROWS_CASES = (
+        # label, name, old, new, actual, actual2
+        ('test_negative_control_missing_signal_in_launcher', 'LauncherOverlay.qml', 'signal overlayStackEvent(string action, string overlay, string target)', '', 'LauncherOverlay.qml', 'signal'),
+        ('test_negative_control_missing_open_in_notification_centre', 'NotificationCenter.qml', 'overlayStackEvent("open", overlayId, "")', '', 'NotificationCenter.qml', 'open event'),
+        ('test_negative_control_missing_close_in_launcher', 'LauncherOverlay.qml', 'overlayStackEvent("close", overlayId, reason)', '', 'LauncherOverlay.qml', 'close event'),
+        # The scan covers all four, not only the two the issue named.
+        ('test_negative_control_dropped_signal_in_a_reference_panel', 'SettingsPanel.qml', 'signal overlayStackEvent(string action, string overlay, string target)', '', 'SettingsPanel.qml', 'signal'),
+    )
 
-    def test_negative_control_missing_open_in_notification_centre(self) -> None:
-        sources = self.mutated(
-            "NotificationCenter.qml",
-            'overlayStackEvent("open", overlayId, "")', "")
-        problems = audit(sources)
-        self.assertTrue(any("NotificationCenter.qml" in p and "open event" in p
-                            for p in problems), problems)
-
-    def test_negative_control_missing_close_in_launcher(self) -> None:
-        sources = self.mutated(
-            "LauncherOverlay.qml",
-            'overlayStackEvent("close", overlayId, reason)', "")
-        problems = audit(sources)
-        self.assertTrue(any("LauncherOverlay.qml" in p and "close event" in p
-                            for p in problems), problems)
+    def test_negative_control_rows(self):
+        for label, name, old, new, actual, actual2 in self.NEGATIVE_CONTROL_ROWS_CASES:
+            with self.subTest(label):
+                sources = self.mutated(name, old, new)
+                problems = audit(sources)
+                self.assertTrue(any((actual in p and actual2 in p for p in problems)), problems)
 
     def test_negative_control_literal_rank_is_rejected(self) -> None:
         sources = self.mutated(
@@ -533,14 +527,6 @@ class OverlayEventCoverage(unittest.TestCase):
         problems = vocabulary_problems(sources)
         self.assertTrue(any("escape" in p for p in problems), problems)
 
-    def test_negative_control_dropped_signal_in_a_reference_panel(self) -> None:
-        # The scan covers all four, not only the two the issue named.
-        sources = self.mutated(
-            "SettingsPanel.qml",
-            "signal overlayStackEvent(string action, string overlay, string target)", "")
-        problems = audit(sources)
-        self.assertTrue(any("SettingsPanel.qml" in p and "signal" in p
-                            for p in problems), problems)
 
 
 if __name__ == "__main__":

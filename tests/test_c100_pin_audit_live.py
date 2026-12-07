@@ -175,6 +175,40 @@ _GAP = (
     # cannot disagree about the merged bytes.
     Gap("tests/test_c100_settings_launch_wiring.py", "RENDERED_VISUAL_SHA256", "",
         "rendered-half-sha256:prototype/classic/SettingsPanel.qml"),
+    # tests/test_classic_build_gate_split.py: the split's fidelity table freezes
+    # one digest per preserved case -- the SHA-256 of that case's canonical
+    # source as defined in tools/build/tests/test_classic_build_gate.py.  The
+    # audit recomputes each one through the census that froze it
+    # (``_inventory``), so these are projected rather than rostered unverified:
+    # a digest table the audit cannot see is the MAIN_CPP_SHA256 failure again.
+    *(
+        Gap("tests/test_classic_build_gate_split.py", "BEFORE_SOURCE_SHA256",
+            name, pin_audit.SPLIT_FIDELITY
+            + ":tests/test_classic_build_gate_split.py#" + name)
+        for name in (
+            "GreenTests.test_full_gate_selftest_covers_all_negative_controls",
+            "GreenTests.test_png_generator_and_strict_parser",
+            "GreenTests.test_synthetic_bundle_is_green",
+            "NegativeControlTests.test_binary_manifest_hash_mismatch",
+            "NegativeControlTests.test_capability_marker_missing",
+            "NegativeControlTests.test_manifest_path_traversal",
+            "NegativeControlTests.test_missing_selftest_marker",
+            "NegativeControlTests.test_reproducibility_hash_mismatch",
+            "NegativeControlTests.test_uniform_screenshot",
+            "NegativeControlTests.test_untouched_log_hash_mismatch",
+            "NegativeControlTests.test_wrong_screenshot_resolution",
+            "NegativeControlTests.test_wrong_source_sha",
+            "NegativeControlTests.test_wrong_toolchain_record",
+            "PinContractTests.test_build_rejects_stale_pin_before_any_build",
+            "PinContractTests.test_correct_pin_passes",
+            "PinContractTests.test_gate_cli_requires_explicit_source_pin",
+            "PinContractTests.test_malformed_pin_fails_closed",
+            "PinContractTests.test_no_hardcoded_integration_sha_in_build_script",
+            "PinContractTests.test_no_hardcoded_integration_sha_in_gate",
+            "PinContractTests.test_stale_pin_fails_closed",
+            "RealEvidenceTests.test_real_evidence_if_supplied",
+        )
+    ),
 )
 
 GAP: dict[tuple[str, str, str], Gap] = {gap.key: gap for gap in _GAP}

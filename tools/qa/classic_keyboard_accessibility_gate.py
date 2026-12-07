@@ -176,27 +176,36 @@ STEP_KEYS = frozenset({"id", "key", "status", "detail"})
 # Real markers emitted by the pinned compiled Classic binary in offscreen
 # self-test mode. Each step is tied to a marker the binary actually printed;
 # the step's detail fields remain the frozen source-contract values above.
+# The map must be injective -- one marker per step -- because a marker is
+# matched by prefix: a shared marker lets one printed line stand in for
+# several steps, which is what let `files_escape` be repointed at the
+# dock-centring marker (#1207) with all 21 tests still green.
 # (step_id, invocation, marker prefix)
 COMPILED_STEP_EVIDENCE = (
-    ("overlay_open", "launcher", "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"),
+    ("overlay_open", "launcher", "SELF_TEST_PASS: launcher overlay opens with the search field present"),
     ("overlay_tab_grid", "launcher", "SELF_TEST_PASS: actual launcher button image geometry centered"),
-    ("grid_arrow_first", "launcher", "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"),
-    ("overlay_escape", "launcher", "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"),
-    ("overlay_reopen", "launcher", "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"),
+    ("grid_arrow_first", "launcher", "SELF_TEST_PASS: launcher grid selection starts at the first tile"),
+    ("overlay_escape", "launcher", "SELF_TEST_PASS: launcher dismissal leaves the overlay closed"),
+    ("overlay_reopen", "launcher", "SELF_TEST_PASS: launcher reopens after the dismissal"),
     ("grid_enter_files", "launcher", "SELF_TEST_PASS: Files dock hide/restore and activity indicator"),
     ("files_tab_search", "launcher", "SELF_TEST_PASS: Files close control and dock reopen"),
     ("files_escape", "launcher", "SELF_TEST_PASS: Files keyboard close and reopen bindings"),
     ("dock_tab_focus", "launcher", "SELF_TEST_PASS: dock icons horizontally/vertically centred"),
-    ("dock_arrow_next", "launcher", "SELF_TEST_PASS: dock icons horizontally/vertically centred"),
+    ("dock_arrow_next", "launcher", "SELF_TEST_PASS: dock Browser tile takes keyboard focus"),
     ("dock_return_activate", "activation", "SELF_TEST_PASS: dock activation intent reaches host gate without false focus"),
 )
 COMPILED_LAUNCHER_MARKERS = (
     "SELF_TEST_PASS: quick controls registered and fail closed",
     "SELF_TEST_PASS: actual launcher image component count",
     "SELF_TEST_PASS: actual Qt launcher opens, searches and closes",
+    "SELF_TEST_PASS: launcher overlay opens with the search field present",
+    "SELF_TEST_PASS: launcher grid selection starts at the first tile",
+    "SELF_TEST_PASS: launcher dismissal leaves the overlay closed",
+    "SELF_TEST_PASS: launcher reopens after the dismissal",
     "SELF_TEST_PASS: Files dock hide/restore and activity indicator",
     "SELF_TEST_PASS: Files close control and dock reopen",
     "SELF_TEST_PASS: Files keyboard close and reopen bindings",
+    "SELF_TEST_PASS: dock Browser tile takes keyboard focus",
     "SELF_TEST_PASS: nonuniform window screenshot captured",
     "SELF_TEST_PASS: actual launcher overlay screenshot captured",
 )
@@ -513,6 +522,35 @@ def _filter_markers(lines):
                 or "HOST_SELF_TEST_PASS" in line)][:64]
 
 
+def _assert_injective_step_markers():
+    """Refuse a step map in which one marker can satisfy two steps.
+
+    ``_marker_present`` matches by prefix, so a shared prefix -- or one marker
+    that prefixes another -- makes a single printed line evidence for several
+    steps.  #1207 repointed ``files_escape`` at the dock-centring marker and all
+    21 tests stayed green: the step list was a lookup table keyed by "some
+    marker exists", not a record of eleven key presses.
+    """
+    owners = {}
+    for step_id, _, prefix in COMPILED_STEP_EVIDENCE:
+        if prefix in owners:
+            raise GateError(
+                "compiled step markers are not injective: %s and %s share one "
+                "marker" % (owners[prefix], step_id))
+        owners[prefix] = step_id
+    prefixes = list(owners)
+    for index, first in enumerate(prefixes):
+        for second in prefixes[index + 1:]:
+            if first.startswith(second) or second.startswith(first):
+                raise GateError(
+                    "compiled step markers are not injective: one marker "
+                    "prefixes another (%s, %s)"
+                    % (owners[first], owners[second]))
+    if len(owners) != len(STEPS):
+        raise GateError("compiled step map has %d markers for %d steps"
+                        % (len(owners), len(STEPS)))
+
+
 def _compiled_step_lines(markers, source):
     """Map verified compiled markers onto the pinned eleven-step protocol.
 
@@ -526,6 +564,7 @@ def _compiled_step_lines(markers, source):
     if tuple(item[0] for item in COMPILED_STEP_EVIDENCE) != tuple(
             step[0] for step in STEPS):
         raise GateError("compiled step map drifted from pinned steps")
+    _assert_injective_step_markers()
     contracts = {step[0]: step for step in STEPS}
     lines = []
     for step_id, invocation, prefix in COMPILED_STEP_EVIDENCE:

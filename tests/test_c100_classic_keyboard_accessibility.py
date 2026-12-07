@@ -329,10 +329,15 @@ REAL_LAUNCHER_MARKERS = (
     "SELF_TEST_PASS: actual launcher image component count 8",
     "SELF_TEST_PASS: actual launcher button image geometry centered 8",
     "SELF_TEST_PASS: actual Qt launcher opens, searches and closes",
+    "SELF_TEST_PASS: launcher overlay opens with the search field present",
+    "SELF_TEST_PASS: launcher grid selection starts at the first tile",
+    "SELF_TEST_PASS: launcher dismissal leaves the overlay closed",
+    "SELF_TEST_PASS: launcher reopens after the dismissal",
     "SELF_TEST_PASS: Files dock hide/restore and activity indicator",
     "SELF_TEST_PASS: Files close control and dock reopen",
     "SELF_TEST_PASS: Files keyboard close and reopen bindings",
     "SELF_TEST_PASS: dock icons horizontally/vertically centred count 8 with equal 54px art slots and 7px minimum dock insets",
+    "SELF_TEST_PASS: dock Browser tile takes keyboard focus",
     "SELF_TEST_PASS: nonuniform window screenshot captured QSize(1200, 750) sampled colors 75",
     "SELF_TEST_PASS: actual launcher overlay screenshot captured QSize(1200, 750)",
 )
@@ -413,7 +418,7 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
         self.assertIn("source contracts", verdict["scope"])
 
     def test_missing_duplicate_and_source_drift_fail_closed(self):
-        key_marker = "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"
+        key_marker = "SELF_TEST_PASS: launcher reopens after the dismissal"
         without = tuple(line for line in REAL_LAUNCHER_MARKERS
                         if line != key_marker)
         with self.assertRaisesRegex(gate.GateError, "missing compiled marker"):
@@ -432,6 +437,28 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
                         for step_id, key, detail in gate.STEPS)
         with mock.patch.object(gate, "STEPS", drifted):
             with self.assertRaisesRegex(gate.GateError, "drifted"):
+                gate._compiled_step_lines(self.markers, {"status": "PASS"})
+
+    def test_every_pinned_step_owns_a_distinct_marker(self):
+        # Eleven steps, eleven prefixes: the map is a one-to-one record, so no
+        # step can borrow another's evidence (the #1207 repoint is now red).
+        prefixes = [prefix for _, _, prefix in gate.COMPILED_STEP_EVIDENCE]
+        self.assertEqual(len(gate.STEPS), 11)
+        self.assertEqual(len(set(prefixes)), len(gate.STEPS))
+        gate._assert_injective_step_markers()
+
+    def test_a_shared_or_prefixing_marker_map_is_refused(self):
+        import unittest.mock as mock
+        shared = tuple((step_id, invocation,
+                        "SELF_TEST_PASS: dock icons horizontally/vertically centred")
+                       for step_id, invocation, _ in gate.COMPILED_STEP_EVIDENCE)
+        with mock.patch.object(gate, "COMPILED_STEP_EVIDENCE", shared):
+            with self.assertRaisesRegex(gate.GateError, "share one marker"):
+                gate._compiled_step_lines(self.markers, {"status": "PASS"})
+        table = list(gate.COMPILED_STEP_EVIDENCE)
+        table[1] = (table[1][0], table[1][1], table[0][2] + " and closes")
+        with mock.patch.object(gate, "COMPILED_STEP_EVIDENCE", tuple(table)):
+            with self.assertRaisesRegex(gate.GateError, "prefixes another"):
                 gate._compiled_step_lines(self.markers, {"status": "PASS"})
 
     def test_harness_executes_two_bounded_offscreen_invocations(self):

@@ -640,6 +640,22 @@ class SourceMarkerTests(unittest.TestCase):
         names = set(re.findall(r'QStringLiteral\("([^"]+)"\)', body))
         self.assertEqual(names, set(APPROVED_DOCK_NAMES))
 
+    def test_every_launcher_bridge_can_answer_a_present_but_hidden_entry(self):
+        # #1217 fixed the launcher but not the tiles: the launcher could answer
+        # HiddenEntry while every bridge still logged refused:unavailable,
+        # refused:no_terminal or refused:intent_* for the same click, because
+        # none of them asked it. A launcher bridge that can reach a dead end now
+        # reads the launcher's own answer first and keeps the hidden token, so a
+        # `.desktop` file that exists is never reported through an absence one.
+        for bridge in GATED_BRIDGES:
+            with self.subTest(bridge=bridge):
+                block = _class_block(bridge)
+                self.assertIn("SystemAppLauncher::Refusal::HiddenEntry", block)
+                self.assertIn("refused:hidden", block)
+                self.assertLess(
+                    block.index("SystemAppLauncher::Refusal::HiddenEntry"),
+                    block.index("refused:hidden"))
+
     def test_resolver_is_reached_from_main_cpp_exactly_ten_times(self):
         # Six bridges (once per click), one read-only tile-property refresh, and
         # three comparisons inside the window-observer self-test (#1115), which

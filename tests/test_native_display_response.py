@@ -164,6 +164,10 @@ MERGED_SHA256 = {
     # resolves: main.cpp gains the derived observation bound, the
     # found/late/not_found vocabulary and the observer-cadence watcher instead
     # of a permanent pending
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -319,7 +323,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "6a1997c584385e5fd4b9d236cfa3496121e946d4ec084c7e225466c7f06d93b8",
+        "d18ffc3a1b7f3625a67144c0bf65b1bd3fae66a7f920c6e97bbc6a8a00726123",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

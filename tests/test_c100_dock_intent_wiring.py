@@ -212,8 +212,16 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the launch-observation line: the launch detail reports
 # launch_window=pending (with its bound) or launch_window=unattributable
 # instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888"
-MAIN_CPP_GIT_BLOB = "b11e694a4cfcb31875298174d70a1659aeaa3f71"
+# Re-pinned by hand for the launch-window resolution: this branch deliberately
+# edits main.cpp, so the "behaviour unchanged" premise of the two constants
+# below is false for the launch path only. The tile->intent records, the five
+# production centres and every handler assertion in this module still hold; the
+# bytes moved to add the derived observation bound, the found/late/not_found
+# vocabulary and the observer-cadence watcher. tools/qa/pin_refresh.py does not
+# own this Gap pin (it rewrites the three flat tables only), which is why the
+# digest is written here with the change as its proof.
+MAIN_CPP_SHA256 = "6a1997c584385e5fd4b9d236cfa3496121e946d4ec084c7e225466c7f06d93b8"
+MAIN_CPP_GIT_BLOB = "63c6d61c5ff0bd920d86cfe419f4d20eb709f743"
 
 
 @dataclass(frozen=True)

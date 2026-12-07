@@ -38,9 +38,8 @@ from pathlib import Path
 import re
 import unittest
 
-from tests.qml_source_support import block_body, strip_comments
+from tests.qml_source_support import ROOT, block_body, strip_comments
 
-ROOT = Path(__file__).resolve().parents[1]
 POPUP_SET = ROOT / "prototype" / "classic" / "ShellMenuPopupSet.qml"
 
 MENU_TITLES = ("File", "Edit", "View", "Go", "Window", "Help")

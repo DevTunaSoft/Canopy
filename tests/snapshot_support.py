@@ -37,3 +37,26 @@ def switcher_snapshot():
     state.begin()
     state.next()
     return state.snapshot()
+
+
+def close_lifecycle_module():
+    """The close-lifecycle snapshot module, imported where it is first used."""
+    from canopy_features.windows import close_lifecycle_snapshot as module
+
+    return module
+
+
+def close_intent_model():
+    """A close-intent model with the one window the close tests register."""
+    from canopy_features.windows import window_close_intents as close
+
+    model = close.CloseIntentModel()
+    model.register("files.win", "shell.owner", state={"page": "home"})
+    return model
+
+
+def quiet_focus_broker():
+    """A focus broker that grants every request; the close tests' double."""
+    from canopy_features.windows import focus_intents as focus
+
+    return focus.FocusBroker(lambda *_: True)

@@ -222,11 +222,17 @@ UNGATED_BRIDGES = {
 #
 #     python tools/qa/pin_refresh.py refresh --reason "<what moved, why>"
 MAIN_CPP_SHA256 = {
+    # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
+    # the launch-window resolution in main.cpp, so both main.cpp pins describe
+    # the merged bytes
     "prototype/classic/main.cpp":
-        "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888",
+        "6a1997c584385e5fd4b9d236cfa3496121e946d4ec084c7e225466c7f06d93b8",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
-    "prototype/classic/main.cpp": "b11e694a4cfcb31875298174d70a1659aeaa3f71",
+    # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
+    # the launch-window resolution in main.cpp, so both main.cpp pins describe
+    # the merged bytes
+    "prototype/classic/main.cpp": "63c6d61c5ff0bd920d86cfe419f4d20eb709f743",
 }
 
 

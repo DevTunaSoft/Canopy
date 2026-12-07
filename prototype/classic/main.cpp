@@ -40,6 +40,7 @@
 #include <QTimer>
 #include <QEventLoop>
 #include <QDateTime>
+#include <QKeyEvent>
 #include <QCursor>
 #include <QCoreApplication>
 #include <QImage>
@@ -9609,6 +9610,67 @@ int main(int argc, char *argv[]) {
         qInfo() << "SELF_TEST_PASS: notification centre registered in compiled shell";
         qInfo() << "NOTIFICATION_CENTER_FIXTURE_PASS: opener wired, zero host rows,"
                    " disclosure visible, refresh disabled, close works";
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    // Cold Escape at home for the Files window.
+    //
+    // The close key used to hang on the file list, which is visible only after
+    // a folder is entered: at home Escape did nothing and Ctrl+W was the only
+    // close. This fixture starts where the shell starts -- Files visible at
+    // home -- asserts the root owns the focus claim, and delivers a real
+    // QKeyEvent to the window, so the whole path (window -> focus item ->
+    // Keys handler) is exercised instead of a meta-invoked slot.
+    if (args.contains(QStringLiteral("--self-test-files-escape-at-home"))) {
+        auto *filesWindow = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyPreviewWindow"));
+        if (!filesWindow) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Files window missing";
+            return 1;
+        }
+        if (!filesWindow->isVisible()) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Files window is not visible";
+            return 1;
+        }
+        const QString currentPath = filesWindow->property("currentPath").toString();
+        const QString homePath = filesWindow->property("homePath").toString();
+        if (homePath.isEmpty() || currentPath != homePath) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: window is not at home"
+                        << currentPath << homePath;
+            return 1;
+        }
+        if (!filesWindow->property("focus").toBool()) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: root does not claim focus";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        // The offscreen platform may never activate the window, and then no
+        // item holds active focus. Focus the root exactly as Tab would, so the
+        // keys below still travel through the window's own delivery path.
+        if (window->activeFocusItem() != filesWindow)
+            filesWindow->forceActiveFocus();
+        QCoreApplication::processEvents();
+        // Backspace at home has nothing to go up to: it must neither navigate
+        // nor close. This is the half of the old handler that has to stay
+        // path-dependent, and it is the reason the guard is on the root.
+        QKeyEvent backspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &backspace);
+        QCoreApplication::processEvents();
+        if (!filesWindow->isVisible()
+            || filesWindow->property("currentPath").toString() != homePath) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Backspace at home changed state";
+            return 1;
+        }
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &release);
+        QCoreApplication::processEvents();
+        if (filesWindow->isVisible()) {
+            qCritical().noquote()
+                << "FILES_ESCAPE_FIXTURE_FAIL: Escape did not close Files at home";
+            return 1;
+        }
+        qInfo() << "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-settings"))) {

@@ -128,7 +128,7 @@ stated. `FAIL` = the gate fails when its subject is broken.
 | 31 | yes | yes | n/a | — | eight states and eight triggers match the script byte for byte |
 | 32 | yes | yes | n/a | — | every named field, including the two menu `click_*` fields, is written |
 | 33 | yes | yes | n/a | — | `complete` is `rc==0 && states==declared` |
-| 34 | yes | yes | proven | 35 | eight forged manifests: `screenshot_sha256_mismatch`, `screenshot_missing`, `state_count_mismatch`, `screenshot_path_unsafe`, `manifest_empty`, `manifest_missing`, `screenshot_dimension_mismatch`, `screenshot_size_mismatch`, `screenshot_not_png` all fire by name. It exits `2` on failure (not 1) — unstated. It never compares `capture_script_sha256` |
+| 34 | yes | yes | proven | 35 | ten forged manifests; nine reasons fire by name: `screenshot_sha256_mismatch`, `screenshot_missing`, `state_count_mismatch`, `screenshot_path_unsafe`, `manifest_empty`, `manifest_missing`, `screenshot_dimension_mismatch`, `screenshot_size_mismatch`, `screenshot_not_png` all fire by name. It exits `2` on failure (not 1) — unstated. It never compares `capture_script_sha256` |
 | 35 | yes | partial | proven | 30 | 9 checks, not the four claimed; neutering the empty-output guard makes it `FAILED checks=1`, exit 2 |
 | 35a | yes | yes | n/a | — | `CLASSIC_OVERLAY_EVENT <action> overlay=… target=… rank= N` is the emitted shape |
 | 35b | — | **no** | n/a | 17 | `Main.qml:32` is `function startupMark(name)`; `Wallpaper { anchors.fill: parent }` is line 43. `Wallpaper.qml:29-30/52-53/87` are right. The snippet cannot run: `guest-03.png` and `guest-08-trunk-desktop.png` exist nowhere in the tree |
@@ -165,8 +165,9 @@ stated. `FAIL` = the gate fails when its subject is broken.
 | 58 | — | yes | n/a | — | advisory |
 
 Row counts: 68 total. 17 rows carry a measured time — executed against real tool
-output, including 15 deliberate breaks (8 forged manifests, 6 bundle fixtures, 1
-neutered dispatcher). 13 rows are guest-side and were not executable here. The
+output, including deliberate breaks in scratch copies (ten forged manifests, ten
+bundle fixtures, a neutered dispatcher, a bogus VM name, an impossible disk
+minimum). 13 rows are guest-side and were not executable here. The
 remaining 38 were checked against the tool source at this head or are advisory
 text. 11 rows assert output that is false; 8 more are partly true. Three gates
 would pass with their subject broken: the lock row (10), the self-check's
@@ -233,7 +234,7 @@ coverage assertion (35), and the harness-digest claim shared by 34, 39 and 45.
 - `tools/doctor.py` table and `--json` (21 checks, 7 FAIL, exit 1)
 - `vm_preflight.py`: literal-command run (BLOCKED), native-path run (BLOCKED on
   a live lock), bogus VM (exit 1), impossible disk minimum
-- `capture_classic_acceptance.sh --verify`: 8 forged manifests, each reason
+- `capture_classic_acceptance.sh --verify`: 10 forged manifests, each reason
   reproduced by name; the `deadbeef` harness digest accepted
 - `capture_classic_acceptance.sh --self-check`: pass, and `FAILED checks=1`
   after neutering the empty-output guard

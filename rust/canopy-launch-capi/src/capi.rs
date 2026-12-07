@@ -179,10 +179,15 @@ pub extern "C" fn canopy_launch_last_error() -> *const c_char {
 /// * `label` — UTF-8 dock label (`"Browser"`, `"Music"`, ...), NUL-terminated.
 /// * `enabled` — non-zero when the process opted in to launching.
 /// * `supported` — non-zero when the build can see desktop entries.
-/// * `installed` — newline-separated desktop ids the caller's resolver accepts.
-///   This stands in for the GIO lookup so this function stays pure and the
-///   probe needs no desktop database: the caller answers "would GIO resolve
-///   this id", exactly as `decide()`'s closure does.
+/// * `installed` — newline-separated desktop ids the caller's resolver accepts
+///   AND this session shows. This stands in for the visible half of the GIO
+///   lookup so this function stays pure and the probe needs no desktop
+///   database.
+/// * `hidden` — newline-separated desktop ids whose entry exists on this
+///   machine but that this session does not show (`Hidden=true`, `NoDisplay`,
+///   an excluding `OnlyShowIn`). It is the same fact `Presence::Hidden`
+///   carries: presence the session excludes, which is not absence. An id in
+///   both lists is visible, because that is the answer `decide()` acts on.
 /// * `out` — filled with the refusal code and its token.
 /// * `id_out`/`id_cap` — receives the first resolvable allowlisted id, NUL
 ///   terminated, when one fits; untouched when the answer has no id.
@@ -194,15 +199,17 @@ pub extern "C" fn canopy_launch_last_error() -> *const c_char {
 ///
 /// # Safety
 ///
-/// Every pointer must be valid for the length its contract states: `label` and
-/// `installed` NUL-terminated, `out` writable for one `CanopyLaunchRefusal`,
-/// and `id_out` writable for `id_cap` bytes when it is non-null.
+/// Every pointer must be valid for the length its contract states: `label`,
+/// `installed` and `hidden` NUL-terminated, `out` writable for one
+/// `CanopyLaunchRefusal`, and `id_out` writable for `id_cap` bytes when it is
+/// non-null.
 #[no_mangle]
 pub unsafe extern "C" fn canopy_launch_decide(
     label: *const c_char,
     enabled: c_int,
     supported: c_int,
     installed: *const c_char,
+    hidden: *const c_char,
     out: *mut CanopyLaunchRefusal,
     id_out: *mut c_char,
     id_cap: usize,
@@ -212,7 +219,7 @@ pub unsafe extern "C" fn canopy_launch_decide(
     // the two out-parameters, and `fail_closed` overwrites both before the
     // caller can read them.
     match catch_unwind(AssertUnwindSafe(|| {
-        decide_body(label, enabled, supported, installed, out, id_out, id_cap)
+        decide_body(label, enabled, supported, installed, hidden, out, id_out, id_cap)
     })) {
         Ok(code) => code,
         Err(payload) => fail_closed(&*payload, out, id_out, id_cap),
@@ -228,6 +235,7 @@ fn decide_body(
     enabled: c_int,
     supported: c_int,
     installed: *const c_char,
+    hidden: *const c_char,
     out: *mut CanopyLaunchRefusal,
     id_out: *mut c_char,
     id_cap: usize,
@@ -242,17 +250,18 @@ fn decide_body(
     // one `CanopyLaunchRefusal`.
     unsafe { *out = invalid_refusal() };
 
-    if label.is_null() || installed.is_null() {
+    if label.is_null() || installed.is_null() || hidden.is_null() {
         return -1;
     }
-    // SAFETY: both pointers are non-null and NUL-terminated by contract.
+    // SAFETY: all three pointers are non-null and NUL-terminated by contract.
     let parsed = unsafe {
         (
             CStr::from_ptr(label).to_str(),
             CStr::from_ptr(installed).to_str(),
+            CStr::from_ptr(hidden).to_str(),
         )
     };
-    let (Ok(label), Ok(installed)) = parsed else {
+    let (Ok(label), Ok(installed), Ok(hidden)) = parsed else {
         return -1;
     };
 
@@ -264,8 +273,13 @@ fn decide_body(
         Availability::Enabled
     };
     let decision = crate::decide::decide(label, availability, |id| {
+        // Visible wins when a caller lists an id in both: `decide()` acts on
+        // the first visible id it meets, so that is the answer it must be
+        // given, not one this closure silently reorders.
         if installed.lines().any(|line| line.trim() == id) {
             Presence::Visible
+        } else if hidden.lines().any(|line| line.trim() == id) {
+            Presence::Hidden
         } else {
             Presence::Absent
         }
@@ -274,11 +288,9 @@ fn decide_body(
     let (code, token) = match decision.refusal {
         Refusal::None => (0, AVAILABLE),
         Refusal::NotInstalled => (1, NOT_INSTALLED),
-        // Reachable only when a caller supplies the hidden channel. This
-        // probe's single `installed` list answers "would the session show this
-        // id", so it cannot ask the hidden question; the arm exists so the
-        // enum and the C codes stay in one-to-one correspondence instead of
-        // folding a new fact into "not-installed".
+        // An id is in the `hidden` list: the entry exists and the session does
+        // not show it. Four is a decision, not a reserved hole - the caller
+        // supplies the fact on the same boundary it supplies visibility.
         Refusal::HiddenEntry => (4, HIDDEN),
         Refusal::Disabled => (2, DISABLED),
         Refusal::Unsupported => (3, UNSUPPORTED),
@@ -472,6 +484,7 @@ mod tests {
             1,
             1,
             c"firefox.desktop".as_ptr(),
+            c"".as_ptr(),
             &mut out,
             std::ptr::null_mut(),
             0,
@@ -499,6 +512,7 @@ mod tests {
         enabled: c_int,
         supported: c_int,
         installed: &[u8],
+        hidden: &[u8],
         out: &mut CanopyLaunchRefusal,
         id: &mut [u8],
     ) -> c_int {
@@ -510,6 +524,7 @@ mod tests {
                 enabled,
                 supported,
                 installed.as_ptr().cast(),
+                hidden.as_ptr().cast(),
                 out,
                 id.as_mut_ptr().cast(),
                 id.len(),
@@ -679,7 +694,7 @@ mod tests {
         injected::arm(injected::BEFORE_DECISION);
         let mut out = refusal();
         let mut id = [0u8; 8];
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
         injected::disarm();
 
         assert_eq!(rc, -1, "a caught panic must not report success");
@@ -696,7 +711,7 @@ mod tests {
         injected::arm(injected::AFTER_SUCCESS);
         let mut out = refusal();
         let mut id = [0u8; 64];
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
         injected::disarm();
 
         assert_eq!(rc, -1, "the return code must not stay 0");
@@ -715,6 +730,7 @@ mod tests {
             1,
             1,
             b"org.kde.elisa.desktop\0",
+            b"\0",
             &mut out,
             &mut id,
         );
@@ -728,11 +744,11 @@ mod tests {
         injected::arm(injected::BEFORE_DECISION);
         let mut out = refusal();
         let mut id = [0u8; 64];
-        let _ = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let _ = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
         injected::disarm();
         assert!(last_error().is_some());
 
-        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", &mut out, &mut id);
+        let rc = call(b"Browser\0", 1, 1, b"firefox.desktop\0", b"\0", &mut out, &mut id);
 
         assert_eq!(rc, 0);
         assert_eq!(out.refusal, 0);
@@ -741,6 +757,116 @@ mod tests {
             None,
             "a stale reason must not outlive the call"
         );
+    }
+
+    #[test]
+    fn a_hidden_entry_answers_code_four_and_never_absence() {
+        // The claim #1217 was named after, on the C face: a desktop file that
+        // exists with Hidden=true is presence the session excludes. It is not
+        // absence, so neither the code nor the token may be `not-installed`.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(
+            b"Photos\0",
+            1,
+            1,
+            b"\0",
+            b"pix.desktop\0",
+            &mut out,
+            &mut id,
+        );
+
+        assert_eq!(rc, 0, "a hidden entry is a decision, not a failure");
+        assert_eq!(
+            out.refusal, 4,
+            "CANOPY_LAUNCH_HIDDEN must be reachable, not reserved"
+        );
+        assert_eq!(token_text(out.token), "hidden");
+        assert_eq!(id[0], 0, "a hidden entry starts nothing, so it has no id");
+        assert_eq!(last_error(), None);
+    }
+
+    #[test]
+    fn the_hidden_list_does_not_make_an_absent_entry_present() {
+        // Negative control: the same label with an empty hidden list is the
+        // machine with no such file, and that one fact still answers absence.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(b"Photos\0", 1, 1, b"\0", b"\0", &mut out, &mut id);
+
+        assert_eq!(rc, 0);
+        assert_eq!(out.refusal, 1);
+        assert_eq!(token_text(out.token), "not-installed");
+    }
+
+    #[test]
+    fn a_visible_id_outranks_the_same_id_in_the_hidden_list() {
+        // A caller that lists one id twice must still get the answer `decide()`
+        // acts on, otherwise a visible entry could be reported as hidden.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(
+            b"Photos\0",
+            1,
+            1,
+            b"pix.desktop\0",
+            b"pix.desktop\0",
+            &mut out,
+            &mut id,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(out.refusal, 0);
+        assert_eq!(token_text(out.token), "available");
+        assert_eq!(&id[..11], b"pix.desktop");
+        assert_eq!(id[11], 0, "the id crosses NUL-terminated");
+    }
+
+    #[test]
+    fn a_hidden_entry_is_still_refused_when_the_launcher_is_disabled() {
+        // Order is part of the contract: "disabled" does not depend on what is
+        // installed, so it outranks a hidden entry exactly as it outranks a
+        // visible one.
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let rc = call(
+            b"Photos\0",
+            0,
+            1,
+            b"\0",
+            b"pix.desktop\0",
+            &mut out,
+            &mut id,
+        );
+
+        assert_eq!(rc, 0);
+        assert_eq!(out.refusal, 2);
+        assert_eq!(token_text(out.token), "disabled");
+    }
+
+    #[test]
+    fn a_null_hidden_list_is_a_failure_not_an_empty_one() {
+        let mut out = refusal();
+        let mut id = [0u8; 64];
+        let label = b"Photos\0";
+        let installed = b"\0";
+        // SAFETY: the two non-null pointers are NUL-terminated; `hidden` is
+        // null on purpose, which is the contract violation under test.
+        let rc = unsafe {
+            canopy_launch_decide(
+                label.as_ptr().cast(),
+                1,
+                1,
+                installed.as_ptr().cast(),
+                std::ptr::null(),
+                &mut out,
+                id.as_mut_ptr().cast(),
+                id.len(),
+            )
+        };
+        assert_eq!(rc, -1, "a null list must not read as an empty list");
+        assert_eq!(out.refusal, -1);
+        assert_eq!(token_text(out.token), "invalid");
     }
 
     /// The old behaviour, proved where it can be proved: a panic that leaves an

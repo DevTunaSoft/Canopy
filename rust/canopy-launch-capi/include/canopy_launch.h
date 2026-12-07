@@ -28,9 +28,11 @@ enum {
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
     CANOPY_LAUNCH_DISABLED = 2,
     CANOPY_LAUNCH_UNSUPPORTED = 3,
-    /* Reserved for a caller that can report "an entry exists and the session
-     * does not show it". This probe's single `installed` list answers the
-     * visible question, so it never produces this code today. */
+    /* An allowlisted desktop entry exists on this machine but this session
+     * does not show it: Hidden=true, NoDisplay=true, or an OnlyShowIn that
+     * excludes the session. The program is present; this is not absence. A
+     * caller produces it by naming the id in `hidden`, the same way it names a
+     * visible id in `installed`. */
     CANOPY_LAUNCH_HIDDEN = 4,
     CANOPY_LAUNCH_INVALID = -1
 };
@@ -47,8 +49,13 @@ typedef struct canopy_launch_refusal {
  *   label       UTF-8 dock label, NUL-terminated ("Browser", "Music", ...).
  *   enabled     non-zero when the process opted in to launching.
  *   supported   non-zero when the build can see desktop entries.
- *   installed   newline-separated desktop ids the caller's resolver accepts;
- *               stands in for GIO in this probe so the call stays pure.
+ *   installed   newline-separated desktop ids the caller's resolver accepts
+ *               AND this session shows; stands in for the visible half of GIO
+ *               in this probe so the call stays pure.
+ *   hidden      newline-separated desktop ids whose entry exists on this
+ *               machine but that this session does not show (Hidden=true,
+ *               NoDisplay, an excluding OnlyShowIn). An id named in both lists
+ *               is visible: that is the answer decide() acts on. Never NULL.
  *   out         receives the refusal code and its token.
  *   id_out      receives the first resolvable allowlisted id, NUL-terminated.
  *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.
@@ -57,7 +64,8 @@ typedef struct canopy_launch_refusal {
  * argument, or a panic caught at the Rust boundary - the reason is then in
  * canopy_launch_last_error(). */
 int canopy_launch_decide(const char *label, int enabled, int supported,
-                         const char *installed, canopy_launch_refusal *out,
+                         const char *installed, const char *hidden,
+                         canopy_launch_refusal *out,
                          char *id_out, size_t id_cap);
 
 /* The ids the table may start for one label, in launch order.

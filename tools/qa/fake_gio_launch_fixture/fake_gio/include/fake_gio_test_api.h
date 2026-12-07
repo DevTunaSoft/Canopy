@@ -6,7 +6,7 @@ extern "C" {
 #endif
 
 /* available_csv / launch_fail_csv are comma-separated desktop IDs. */
-void fake_gio_configure(const char *available_csv,
+void fake_gio_configure(const char *data_home_dir,
                         const char *launch_fail_csv,
                         const char *log_path);
 void fake_gio_reset_log(void);

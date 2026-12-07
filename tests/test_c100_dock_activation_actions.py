@@ -863,20 +863,49 @@ class LauncherRefusalReasonTests(HostSourceContract):
             self.source.index(
                 "SystemAppLauncher::Refusal SystemAppLauncher::refusalFor"))
         # One unconditional way to answer NotInstalled: a label the table does
-        # not name. The loop's answer is conditional, because an entry that
-        # resolved and was not shown is presence - HiddenEntry - and guessing
-        # absence for it is the conflation this arm exists to end. A failed
-        # launch is not a way to answer NotInstalled at all.
+        # not name. The loop's answer is conditional, because a desktop file
+        # that exists but that this session does not show is presence -
+        # HiddenEntry - and guessing absence for it is the conflation this arm
+        # exists to end. A failed launch is not a way to answer NotInstalled at
+        # all.
         self.assertEqual(body.count("return Refusal::NotInstalled;"), 1)
         self.assertIn(
-            "return entryPresent ? Refusal::HiddenEntry : Refusal::NotInstalled;",
+            "return sawEntry ? Refusal::HiddenEntry : Refusal::NotInstalled;",
             body)
-        # Opt-in is decided before the desktop database is touched, so a
-        # disabled launcher makes no GIO call and still says "disabled".
+        # Every id is classified by presenceFor(), not by whether GIO happened
+        # to hand back an object: GLib returns NULL for Hidden=true, so a NULL
+        # test cannot tell a hidden entry from a machine with no entry.
+        self.assertIn("switch (presenceFor(id))", body)
+        self.assertIn("case Presence::Hidden:", body)
+        self.assertNotIn("g_desktop_app_info_new", body)
+        # Opt-in is decided before the desktop files are touched, so a
+        # disabled launcher reads nothing and still says "disabled".
         self.assertLess(body.index("return Refusal::Disabled;"),
-                        body.index("g_desktop_app_info_new"))
+                        body.index("presenceFor(id)"))
         # A build without GIO says so instead of claiming the program is gone.
         self.assertIn("return Refusal::Unsupported;", body[body.index("#else"):])
+
+    def test_presence_is_read_from_the_desktop_file_not_from_gio_null(self):
+        # The claim #1217 was named after. The file's `[Desktop Entry]` group
+        # is the evidence: g_desktop_app_info_new() returns NULL for a
+        # Hidden=true entry, so an entry that exists can never be reported as
+        # Absent on the strength of that NULL.
+        body = balanced_body(
+            self.source,
+            self.source.index("SystemAppLauncher::Presence SystemAppLauncher::presenceFor"))
+        self.assertIn("g_key_file_load_from_file", body)
+        self.assertIn('desktopEntryBoolean(file, "Hidden")', body)
+        self.assertIn('desktopEntryBoolean(file, "NoDisplay")', body)
+        self.assertIn("desktopEntryExcludedBySession(file)", body)
+        # Absence is a fact about the filesystem, stated before any GIO call.
+        self.assertLess(body.index("return Presence::Absent;"),
+                        body.index("g_desktop_app_info_new(desktopId.toUtf8()"))
+        # And the header exports the fact the fixture and truth table read.
+        header = (CLASSIC / "SystemAppLauncher.h").read_text(encoding="utf-8")
+        self.assertIn(
+            "enum class Presence { Absent, Hidden, Visible };", header)
+        self.assertIn("static Presence presenceFor(const QString &desktopId);",
+                      header)
 
     def test_each_condition_gets_its_own_sentence(self):
         # The arms live in one pure table (DockRefusalText.cpp) that both the

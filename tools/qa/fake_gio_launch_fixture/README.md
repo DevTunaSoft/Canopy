@@ -6,6 +6,13 @@ deterministic fake GIO static library and asserts exact desktop-ID mapping and
 refusal behaviour. No GLib/GIO dev package, desktop database, X server, real
 application process, production source, QML, asset or visual change is involved.
 
+The fixture is **file-backed**. Each case writes the `.desktop` entry it
+describes into a throwaway XDG data home, and the shim reads that file: its
+`g_desktop_app_info_new()` returns NULL for `Hidden=true` exactly as GLib does,
+and its `g_app_info_should_show()` applies the `NoDisplay` / `OnlyShowIn` /
+`NotShowIn` rule instead of returning TRUE. A case therefore cannot pass by
+agreeing with a CSV that has no `Hidden` key.
+
 The separate workflow `.github/workflows/classic-launch-fixture.yml` runs this
 on `ubuntu-24.04` with `build-essential cmake ninja-build qt6-base-dev`. It
 never touches `classic-qt.yml` or the active icon-gate fix.
@@ -18,7 +25,7 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
 | `expected-source-sha256.txt` | Pinned unmodified production source hashes |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 11 mapping/refusal cases + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 12 mapping/refusal cases + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
 
@@ -38,10 +45,12 @@ Positive mapping (one enabled desktop ID per case; exact call sequence checked):
 Plus Browser fallback order (`firefox.desktop` → `org.mozilla.firefox.desktop`)
 and refusals: opt-in disabled (zero GIO calls), unknown free-form action
 (`CANOPY_APP_LAUNCH_REJECTED`, zero GIO calls), no desktop entry
-(`CANOPY_APP_LAUNCH_UNAVAILABLE`, zero `should_show`/`launch` calls), launch
-failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no fallback) and a
-second binary compiled without `CANOPY_HAVE_GIO` where all seven probed labels
-return false from both `canLaunch` and `launch`.
+(`CANOPY_APP_LAUNCH_UNAVAILABLE`, zero `should_show`/`launch` calls), **a
+desktop file that exists with `Hidden=true`** (refusal token `hidden`, zero
+`should_show`/`launch` calls - it is present and excluded, never "not
+installed"), launch failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no
+fallback) and a second binary compiled without `CANOPY_HAVE_GIO` where all seven
+probed labels return false from both `canLaunch` and `launch`.
 
 ## Evidence labels
 

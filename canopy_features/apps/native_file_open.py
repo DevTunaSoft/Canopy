@@ -70,8 +70,13 @@ _FEEDBACK = {
 }
 
 # Host-side spawn failures use the same fixed, path-free message vocabulary.
+# 'handler_missing' is a checked fact about the exec lookup ("the program the
+# host tried to start was not found"), not a package-state claim: "is not
+# installed" was a guess, since a handler can also be missing from PATH or
+# named by a stale default entry.
 _RUNTIME_FEEDBACK = {
-    "handler_missing": "The default application handler is not installed.",
+    "handler_missing":
+        "The default application handler could not be found on this system.",
     "no_default_app": "No default application is configured for this item.",
     "permission_denied": "Permission was denied; nothing was opened.",
     "open_failed": "The system could not open this item.",

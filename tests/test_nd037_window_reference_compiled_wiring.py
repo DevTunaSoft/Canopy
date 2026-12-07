@@ -100,12 +100,11 @@ class ND037CompiledWiringTests(unittest.TestCase):
 
     def test_qml_face_stays_nonvisual(self):
         adapter = self.adapter
-        for marker in (
-                "readonly property int liveWindowCount",
-                "function referenceStatus(windowId, serial, owner)",
-                "function activationForWindow(appId, originApp, windowId, serial, owner)",
-                'return "UNVALIDATED"', 'return "REJECT"',
-                "resolveActivationWithReference("):
+        # The two surfaces the compiled host reads by string
+        # (main.cpp:3799-3800).  The host derives running/active/intent from
+        # WindowActivationState itself; the adapter is a data projection.
+        for marker in ("readonly property bool indicatorsAvailable",
+                       "readonly property int sequence"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, adapter)
         for forbidden in ("Rectangle", "Image", "Timer", "Animation", "Item {",

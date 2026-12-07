@@ -99,11 +99,19 @@ class ClassicFilesFileManagerLaunchSourceTests(unittest.TestCase):
 
     def test_fail_closed_status_never_claims_false_success(self):
         for status in ('File manager not opened — invalid target',
-                       'File manager not opened — bridge unavailable',
-                       'File manager could not be launched',
-                       'File manager unavailable'):
+                       'File manager could not be launched'):
             with self.subTest(status=status):
                 self.assertIn('"' + status + '"', self.window)
+        # The unavailable line is derived from the host's answer. The two old
+        # constants named a cause the footer never checked: "bridge unavailable"
+        # was printed with a working bridge and a missing file manager, and
+        # "File manager unavailable" was printed for a disabled launcher too.
+        # Pin the quoted *sentences*, not the words: the explanation above
+        # names the old text on purpose.
+        self.assertIn("preview.fileManagerUnavailableLine", self.window)
+        self.assertNotIn('"File manager not opened — bridge unavailable"',
+                         self.window)
+        self.assertNotIn('"File manager unavailable"', self.window)
         self.assertIn('objectName: "canopyFileManagerStatus"', self.window)
         self.assertIn(DYNAMIC_STATUS_NAME, self.window)
         self.assertNotIn(LEGACY_STATUS_NAME, self.window)

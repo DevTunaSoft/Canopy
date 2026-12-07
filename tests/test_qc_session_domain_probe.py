@@ -203,7 +203,9 @@ class SessionDomainProbeTests(unittest.TestCase):
         reading = self.reading(
             {"XDG_SESSION_TYPE": "wayland\n", "XDG_CURRENT_DESKTOP": "KDE"})
         self.assertTrue(reading.available)
-        self.assertEqual(reading.value.session_type, "")
+        # Trunk never reports an empty type: an unrecognised value is the
+        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+        self.assertEqual(reading.value.session_type, "unspecified")
         self.assertIn("control-characters", reading.notes)
         self.assertEqual(
             provider.describe_session(reading),
@@ -222,7 +224,9 @@ class SessionDomainProbeTests(unittest.TestCase):
         reading = self.reading(
             {"XDG_SESSION_TYPE": "w\u00e4yland", "XDG_CURRENT_DESKTOP": "KDE"})
         self.assertTrue(reading.available)
-        self.assertEqual(reading.value.session_type, "")
+        # Trunk never reports an empty type: an unrecognised value is the
+        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+        self.assertEqual(reading.value.session_type, "unspecified")
         self.assertIn("non-ascii", reading.notes)
         self.assertNotIn("w\u00e4yland",
                          provider.describe_session(reading))
@@ -239,14 +243,18 @@ class SessionDomainProbeTests(unittest.TestCase):
         reading = self.reading(
             {"XDG_SESSION_TYPE": "plasma", "XDG_CURRENT_DESKTOP": "KDE"})
         self.assertTrue(reading.available)
-        self.assertEqual(reading.value.session_type, "")
+        # Trunk never reports an empty type: an unrecognised value is the
+        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+        self.assertEqual(reading.value.session_type, "unspecified")
         self.assertIn("malformed-content", reading.notes)
 
     def test_empty_variable_counts_as_absent(self):
         reading = self.reading(
             {"XDG_SESSION_TYPE": "", "XDG_SEAT": "", "DISPLAY": ":0"})
         self.assertTrue(reading.available)
-        self.assertEqual(reading.value.session_type, "")
+        # Trunk never reports an empty type: an unrecognised value is the
+        # explicit ``unspecified`` token so a consumer cannot fall back to tty.
+        self.assertEqual(reading.value.session_type, "unspecified")
         self.assertEqual(reading.value.seat, "")
         self.assertIn("session-unset", reading.notes)
         self.assertIn("seat-unset", reading.notes)

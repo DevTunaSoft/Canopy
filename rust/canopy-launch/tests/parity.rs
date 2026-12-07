@@ -175,6 +175,7 @@ fn every_launch_sentence_is_the_text_in_dock_refusal_text() {
 
     for refusal in [
         canopy_launch::Refusal::NotInstalled,
+        canopy_launch::Refusal::HiddenEntry,
         canopy_launch::Refusal::Disabled,
         canopy_launch::Refusal::Unsupported,
         canopy_launch::Refusal::None,
@@ -229,6 +230,7 @@ fn the_refusal_tokens_are_the_cpp_switch_arms() {
     for refusal in [
         canopy_launch::Refusal::None,
         canopy_launch::Refusal::NotInstalled,
+        canopy_launch::Refusal::HiddenEntry,
         canopy_launch::Refusal::Disabled,
         canopy_launch::Refusal::Unsupported,
     ] {

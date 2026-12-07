@@ -258,6 +258,10 @@ FocusScope {
         switch (refusalToken(name)) {
         case "not-installed":
             return name + " is not installed on this system"
+        case "hidden":
+            // The entry exists; the session excludes it. Claiming absence here
+            // would be false about the machine.
+            return name + " is present but hidden from this session"
         case "disabled":
             return name + " cannot be launched: system app launching is off in this session"
         case "unsupported":
@@ -276,6 +280,8 @@ FocusScope {
             return "Launches with the system application bridge"
         case "not-installed":
             return "Not installed on this system"
+        case "hidden":
+            return "Present but hidden from this session"
         case "disabled":
             return "Cannot launch: system app launching is off in this session"
         case "unsupported":

@@ -472,6 +472,20 @@ def classify(**facts):
 class ProbeDocumentTests(unittest.TestCase):
     """The compiled reader, one assertion per named failure."""
 
+    def parsed(self, **rows):
+        """``(outcome, rows, source)`` for the healthy document with overrides."""
+        return parse_document(document(dict(healthy_rows(), **rows)))
+
+    def refusal(self, **rows):
+        """Outcome when the healthy document's named domains are replaced."""
+        return self.parsed(**rows)[0]
+
+    def refusal_with(self, domain, **fields):
+        """Outcome after setting ``fields`` on one row of the healthy document."""
+        payload = healthy_rows()
+        payload[domain].update(fields)
+        return parse_document(document(payload))[0]
+
     def test_healthy_document_yields_three_rows_and_the_probe_source(self):
         outcome, rows, source = parse_document(document())
         self.assertEqual(outcome, "probe-ok")
@@ -482,10 +496,7 @@ class ProbeDocumentTests(unittest.TestCase):
         self.assertEqual(source, "host-status-file")
 
     def test_a_refused_row_stays_unknown_with_its_provenance(self):
-        # A desktop with no battery: the probe's own refusal, not a failure.
-        rows = healthy_rows()
-        rows["power"] = row("power", "unknown", False)
-        outcome, parsed, source = parse_document(document(rows))
+        outcome, parsed, source = self.parsed(power=row("power", "unknown", False))
         self.assertEqual(outcome, "probe-ok")
         self.assertEqual(parsed["power"], ("unknown", False, "", -1))
         self.assertEqual(source, "host-status-file")
@@ -512,22 +523,15 @@ class ProbeDocumentTests(unittest.TestCase):
                 self.assertEqual(rows, {})
 
     def test_a_field_outside_the_status_vocabulary_is_refused(self):
-        payload = healthy_rows()
-        payload["power"]["status"] = "full"
-        payload["power"]["status_label"] = "Full"
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal_with("power", status="full", status_label="Full")
         self.assertEqual(outcome, "probe-contract")
 
     def test_a_label_that_does_not_name_the_status_is_refused(self):
-        payload = healthy_rows()
-        payload["network"]["status_label"] = "On battery"
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal_with("network", status_label="On battery")
         self.assertEqual(outcome, "probe-contract")
 
     def test_observed_must_agree_with_status(self):
-        payload = healthy_rows()
-        payload["network"]["observed"] = False
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal_with("network", observed=False)
         self.assertEqual(outcome, "probe-contract")
 
     def test_a_duplicate_key_is_refused(self):
@@ -537,30 +541,23 @@ class ProbeDocumentTests(unittest.TestCase):
         self.assertEqual(outcome, "probe-contract")
 
     def test_a_detail_value_without_a_kind_is_refused(self):
-        payload = healthy_rows()
-        payload["audio"]["detail_value"] = 40
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal_with("audio", detail_value=40)
         self.assertEqual(outcome, "probe-contract")
 
     def test_bounded_audio_volume_is_accepted(self):
         # `StatusRecord`'s only detail; the reader maps it, so a future probe
         # that measures volume needs no consumer change.
-        payload = healthy_rows()
-        payload["audio"] = row("audio", "muted", True, "volume", 40)
-        outcome, rows, _ = parse_document(document(payload))
+        volume = row("audio", "muted", True, "volume", 40)
+        outcome, rows, _ = self.parsed(audio=volume)
         self.assertEqual(outcome, "probe-ok")
         self.assertEqual(rows["audio"], ("muted", True, "volume", 40))
 
     def test_volume_outside_audio_is_refused(self):
-        payload = healthy_rows()
-        payload["power"] = row("power", "charging", True, "volume", 40)
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal(power=row("power", "charging", True, "volume", 40))
         self.assertEqual(outcome, "probe-contract")
 
     def test_volume_outside_its_bound_is_refused(self):
-        payload = healthy_rows()
-        payload["audio"] = row("audio", "muted", True, "volume", 101)
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal(audio=row("audio", "muted", True, "volume", 101))
         self.assertIn(outcome, ("probe-contract", "probe-unparsable"))
 
     def test_a_foreign_source_token_is_refused(self):
@@ -570,15 +567,13 @@ class ProbeDocumentTests(unittest.TestCase):
                 self.assertEqual(outcome, "probe-contract")
 
     def test_a_missing_domain_is_refused(self):
-        payload = healthy_rows()
-        del payload["audio"]
-        outcome, _, _ = parse_document(document(payload))
+        without_audio = dict(healthy_rows())
+        del without_audio["audio"]
+        outcome, _, _ = parse_document(document(without_audio))
         self.assertEqual(outcome, "probe-contract")
 
     def test_a_domain_outside_the_contract_is_refused(self):
-        payload = healthy_rows()
-        payload["session"] = row("network", "connected", True)
-        outcome, _, _ = parse_document(document(payload))
+        outcome = self.refusal(session=row("network", "connected", True))
         self.assertEqual(outcome, "probe-contract")
 
     def test_trailing_bytes_are_unparsable(self):
@@ -687,7 +682,10 @@ class ProbeDocumentTests(unittest.TestCase):
 class ProbeRunTests(unittest.TestCase):
     """The compiled classifier: each named outcome, and its precedence."""
 
-    def test_an_absent_binary_is_named(self):
+    def test_a_binary_that_never_started_is_named(self):
+        # started=False is "the child never began executing": absent, not
+        # executable, or refused by the loader. The token names that whole
+        # class at this boundary; the sentence may not narrow it to absence.
         self.assertEqual(classify(started=False), "probe-absent")
 
     def test_a_non_zero_exit_is_named(self):
@@ -893,15 +891,21 @@ class ThePanelNamesTheReaderThatAnswered(unittest.TestCase):
                 self.assertTrue(sentences[token],
                                 token + " must have a user-visible sentence")
 
-    def test_an_absent_probe_names_itself_and_not_the_host(self):
+    def test_a_probe_that_did_not_start_names_itself_and_not_the_host(self):
+        # `probe-absent` is any run whose child never began executing, so the
+        # sentence may not claim the package is not installed: a binary on
+        # PATH that is not executable, or one the loader refuses, produces the
+        # same token. "could not be started" is the fact the run holds.
         sentence = self.sentences()["probe-absent"]
         self.assertEqual(
             sentence,
-            "canopy-status is not installed — these rows come from the "
+            "canopy-status could not be started — these rows come from the "
             "built-in reader")
         self.assertIn("canopy-status", sentence)
+        self.assertNotIn("not installed", sentence)
         self.assertNotIn("host", sentence.lower(),
-                         "the absent binary is the subject, not the host")
+                         "the binary that did not start is the subject, not "
+                         "the host")
 
     def test_a_neighbouring_failure_names_what_the_child_did(self):
         sentences = self.sentences()

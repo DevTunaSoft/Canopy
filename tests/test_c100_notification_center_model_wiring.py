@@ -31,9 +31,8 @@ from canopy_features.notifications.panel_model import (
     PanelView,
 )
 from tests.notification_support import FakeStore
-from tests.qml_source_support import function_body
+from tests.qml_source_support import ROOT, function_body
 
-ROOT = Path(__file__).resolve().parents[1]
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
 

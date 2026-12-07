@@ -45,7 +45,7 @@ SOURCE_SHA256 = {
     # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
     # resolved and answers Refusal::HiddenEntry instead of folding it into
     # NotInstalled. The GIO call sequence is unchanged (one new / should_show
-    # per id, in the same order), so the eleven case assertions and their call
+    # per id, in the same order), so the mapping case assertions and their call
     # counts still describe the binary the fixture builds; the bytes moved, and
     # both copies of this pin move with them.
     #

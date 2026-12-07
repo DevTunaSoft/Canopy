@@ -246,8 +246,12 @@ MAIN_CPP_SHA256 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
+    # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
+    # answer a present-but-hidden entry on its own refused:hidden line instead
+    # of the absence or gate token
     "prototype/classic/main.cpp":
-        "2f29d215d3b1e195dda1b884b91134e2c8d35442abd34d5e96a5a44e3c49ab80",
+        "f46f66fa0cca2afb352901438bab74cf1da12be2a583beeddd9afbdb7acfa28b",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -273,7 +277,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    "prototype/classic/main.cpp": "db42330530b3e66847f25bf24eec8d8c19bdf52a",
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
+    # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
+    # answer a present-but-hidden entry on its own refused:hidden line instead
+    # of the absence or gate token
+    "prototype/classic/main.cpp": "4cac0e1f47ea25be130f611200be8f6db1bdbbec",
 }
 
 

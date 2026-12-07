@@ -195,9 +195,11 @@ class ReadBoundedSourceContract(unittest.TestCase):
     def test_every_read_call_site_handles_truncation_deliberately(self):
         calls = re.findall(
             r"readBounded\(\s*[^;]*?&(\w+)\)", self.code, re.DOTALL)
-        # Six reads, plus the two one-shot re-reads of the whole-file tables
-        # (route and ALSA cards) that a truncated prefix made necessary.
-        self.assertEqual(len(calls), 8)
+        # Seven reads: five single tokens, plus the two one-shot re-reads of
+        # the whole-file tables (route and ALSA cards) that a truncated prefix
+        # made necessary. The eighth site this test used to count lived in
+        # networkFromOperstate(), which trunk 6a2acfd0 deleted as dead code.
+        self.assertEqual(len(calls), 7)
         for variable in calls:
             # A single token may use the prefix: readFailed() accepts
             # truncation. A structured whole-file table may not: it must gate
@@ -205,9 +207,11 @@ class ReadBoundedSourceContract(unittest.TestCase):
             guarded = (f"readFailed({variable})" in self.code
                        or f"!{variable}.isEmpty()" in self.code)
             self.assertTrue(guarded, variable)
-        for stale in ("typeReason", "capacityReason", "statusReason",
-                      "stateReason"):
+        for stale in ("typeReason", "capacityReason", "statusReason"):
             self.assertNotIn(f"!{stale}.isEmpty()", self.code)
+        # The deleted reader's local is gone with it; nobody may reintroduce a
+        # pre-read size refusal under that name.
+        self.assertNotIn("stateReason", self.code)
 
     def test_host_status_vocabulary_is_unchanged(self):
         tokens = set(re.findall(

@@ -49,17 +49,20 @@ for 2000 ms and no longer.
 | `launch_window=found window=<id> raise=accepted` | the tile's window appeared inside the bound and the raise was handed to the window system |
 | `launch_window=found window=<id> raise=failed` | the window appeared; the raise was refused and a card says so |
 | `launch_window=pending poll_ms=2000` | the launcher accepted and nothing was attributed to this tile inside the bound -- the window may still be starting |
-| `launch_window=unattributable` | the compiled token tables carry no token for this app, so no observation will ever attribute it |
 | `launch_window=unsupported` | this backend has no observer, so the question cannot be asked |
 
 ``pending`` replaced ``not_found``, which asserted an absence the shell never
 observed: Mail reported it on every cold start and has always opened, which is
-the control that proved the word wrong. ``unattributable`` is the other
-terminal shape and must not be folded into ``pending`` -- an app with no token
-(kcalc) produces no observer attribution at all, and a promise that never
-resolves would blur it forever. Only a reader that observes outside the click
-bound can call a launch empty-handed; the round harness does exactly that,
-with ``PRODUCT_NO_WINDOW`` over a window poll longer than the product's.
+the control that proved the word wrong. There is no ``unattributable`` detail:
+a dock click always names one of the eight labels, and every label carries a
+token in both compiled tables (the token-parity test holds ``main.cpp`` to
+them), so no click can ever be unobservable. A launch with no tile -- kcalc
+started outside the shell -- is not a click at all and writes no activation
+line; its silence is the contract, recorded in
+``docs/decisions/ADR-0009-unmanaged-launch-silence.md``. Only a reader that
+observes outside the click bound can call a launch empty-handed; the round
+harness does exactly that, with ``PRODUCT_NO_WINDOW`` over a window poll longer
+than the product's.
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->

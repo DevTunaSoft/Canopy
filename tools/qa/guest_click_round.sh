@@ -52,10 +52,11 @@
 #     and a launch that never produces a window is PRODUCT_NO_WINDOW. That
 #     pair is where "really nothing" is decided: the product cannot decide it
 #     inside its click bound, and this round's longer observation can.
-#   * `launch_window=unattributable` means the product has no token for the
-#     app at all, so no observation will ever name its window: it is terminal,
-#     not pending, and a window this round sees for it is still a pass with
-#     product_claim=unattributable.
+#   * `launch_window=pending` names the product's observation bound (2 s). A
+#     window this round sees after that bound is still a pass with
+#     product_claim=pending. Every dock tile's label has a compiled token, so
+#     the product has no "cannot attribute" outcome; a launch no tile performed
+#     (kcalc started outside the shell) is not a click and writes no line.
 #   * a refusal is reported with its reason token AND checked against the
 #     session where the claim is mechanical: `no_trash_location` against the
 #     Trash directory, and the "app cannot be reached" family against the
@@ -735,7 +736,6 @@ run_round() {
                             # comparison apart instead of two vocabularies.
                             case "$SLICE_DETAIL" in
                                 *launch_window=not_found*) claim=not_found ;;
-                                *launch_window=unattributable*) claim=unattributable ;;
                                 *launch_window=pending*) claim=pending ;;
                                 *launch_window=found*) claim=found ;;
                                 *) claim=none ;;

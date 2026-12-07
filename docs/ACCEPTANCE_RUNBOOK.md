@@ -580,12 +580,14 @@ cannot state either has nothing to compare against.
      `product_claim=not_found` keeps the product's word beside it so that
      neither line is read as the other.
 
-     In review at this head, #1193 renames the suffix without changing what it
-     says: `launch_window=pending poll_ms=2000` for an app that can be
-     attributed but is slow, `launch_window=unattributable` for an app the
-     compiled token tables can never name. Both are still observations. The
-     bound is not extended: covering Mail means holding the GUI thread for 24 s,
-     the stall class the same round disproved at 250-350 ms.
+     At this head the suffix is `launch_window=pending poll_ms=2000`: the
+     observation ran out of bound, never an absence claim. Every dock tile's
+     label has a compiled token (the parity test holds both tables to the
+     launch table), so there is no "cannot attribute" outcome for a tile. A
+     launch no tile performed — an app started outside the shell — is not a
+     click and writes no activation line at all. The bound is not extended:
+     covering Mail means holding the GUI thread for 24 s, the stall class the
+     same round disproved at 250-350 ms.
 
 #### What an attribution failure does look like
 
@@ -613,11 +615,11 @@ cannot state either has nothing to compare against.
      `owners 1 refs 1`. Both token tables are now derived from the compiled
      launch table, and `tests/test_c100_window_token_table_parity.py` holds
      `main.cpp` to them, so an id that gains a desktop entry without a matching
-     window token fails before a guest can. A slow launch and a missing token
-     still need different words — `not_found` answers the poll, and #1193's
-     `unattributable` answers the tables — because a reader who cannot tell them
-     apart files the second as a slow start and waits for a resolution that will
-     never come.
+     window token fails before a guest can. A slow launch and an unmanaged one
+     still need different words — `pending` answers the poll, and a launch no
+     tile performed answers with silence because there is no click to report —
+     because a reader who conflates them files the second as a slow start and
+     waits for a resolution that will never come.
 
 #### The keyboard path, in a fresh process
 

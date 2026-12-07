@@ -1,0 +1,87 @@
+# ADR-0009: A launch no tile performed is silent, and there is no third outcome
+
+Status: accepted, 2026-12-07. Base: `06b0880a`.
+
+## Context
+
+The guest round on 2026-12-06 measured two facts about the dock launch line:
+
+1. `kcalc`, started by direct exec outside the shell, put its window on screen
+   and produced **no** shell feedback: the observer's applied-line count stayed
+   at 15 and the activation-line count stayed at 10. No attribution, no
+   refusal, nothing.
+2. `launch_window=unattributable` was in the compiled binary and could not be
+   produced by any user. `finishDockLaunch` asked
+   `DockWindowSource::canAttribute(name)` about the *tile label*; all eight
+   approved labels carry a token in both compiled tables, so the false arm was
+   dead code in the shipped UI.
+
+The question is what the shell owes a launch it does not manage. Three
+candidates: (a) nothing, by design; (b) a line saying the app is not managed
+by Canopy; (c) an `unattributable` record a person can see somewhere.
+
+## Decision
+
+**The shell writes one activation line per dock click, and no line for a
+launch it did not perform. `unattributable` is deleted, not documented as an
+arm.**
+
+A direct exec of an app with no tile is not a dock click. The dock's grammar
+is `CANOPY_DOCK_ACTIVATED "<tile>" <outcome>`: the tile is the subject and the
+click is the event. With no tile there is no subject, and with no click there
+is no event. Silence is the whole and correct record.
+
+## Why (b) and (c) lose
+
+**(b) "not managed by Canopy" has no emitter.** The shell's launcher is a
+closed allowlist: `SystemAppLauncher::candidatesFor` names exactly the eight
+labels, and `launch()` returns false on an empty candidate list before any GIO
+call. The application catalogue can list every installed desktop entry, but
+choosing a non-tile title reaches that early return and produces a visible
+refusal, never a launch. So the only unmanaged launch a user can create starts
+outside the shell, where the shell has no click, no argv and no process
+identity to describe. A "not managed" line would have to be invented at the
+observer from a window it merely saw; that would turn an observation into a
+claim about who started a process the shell never started.
+
+**(c) a visible `unattributable` record would describe an event that did not
+happen.** The token is a *dock activation outcome*, so it must name a tile.
+Every tile is attributable — `tests/test_c100_window_token_table_parity.py`
+derives both tables from the compiled launch table and holds `main.cpp` to
+them — so a tile click can never produce it. Attaching it to a non-tile window
+would invent a click to carry a record.
+
+## What changed
+
+* `DockWindowSource::canAttribute()` and the `WindowObservationFeed` override
+  are removed; a reader can no longer mistake a predicate that is always true
+  for a live branch.
+* `finishDockLaunch` writes exactly one detail when its bound expires:
+  `launch_window=pending poll_ms=2000`. There is no second detail to choose
+  between.
+* `tools/qa/guest_click_round.sh` no longer maps
+  `product_claim=unattributable`, and `docs/ACCEPTANCE_RUNBOOK.md` describes
+  the one remaining detail.
+
+## What the tests pin
+
+`tests/test_c100_window_observer.py:LaunchWindowTests`:
+
+* `test_a_launch_without_a_tile_has_no_line_to_write` — the token and the
+  predicate are absent, `WindowObservationFeed` contains no
+  `logDockActivated` call, and the complete `launch_window=` detail vocabulary
+  is `{unsupported, pending, found}`. Re-adding (c) fails here.
+* `test_the_shell_can_only_launch_a_tile` — the launcher's label set is
+  exactly `APPROVED_DOCK_NAMES`, `launch()` refuses an empty candidate list
+  before GIO, and every literal activation outcome is in the documented
+  grammar. (b) has nowhere to be printed.
+
+The token-parity module keeps `pending` honest: if a tile label ever lost its
+token, the parity test fails before the removed arm would be needed.
+
+## What is not proven
+
+No Qt build, desktop session, VM or guest run was performed for this change.
+The two measured facts above are from the guest round; this record re-read
+them in the source and the tests, and claims no new runtime measurement.
+Visual acceptance and a post-merge clock round remain separate steps.

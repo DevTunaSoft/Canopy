@@ -32,15 +32,23 @@ void check(const Case &c) {
     char id[128] = {0};
     const int rc = canopy_launch_decide(c.label, c.enabled, c.supported,
                                         c.installed, &out, id, sizeof id);
+    // The boundary's separate failure channel: a decision - including a
+    // refusal, and including bad input - never leaves a reason behind, so a
+    // non-null answer here would mean a panic was swallowed into a result that
+    // otherwise looks normal.
+    const char *reason = canopy_launch_last_error();
     const bool ok = rc == c.want_rc && out.refusal == c.want_refusal &&
                     std::strcmp(out.token, c.want_token) == 0 &&
-                    std::strcmp(id, c.want_id) == 0;
+                    std::strcmp(id, c.want_id) == 0 && reason == nullptr;
     std::printf("%s %-9s rc=%d refusal=%d token=%-13s id=%s\n",
                 ok ? "PASS" : "FAIL", c.label ? c.label : "(null)", rc,
                 out.refusal, out.token, id[0] ? id : "-");
     if (!ok) {
         std::printf("     want rc=%d refusal=%d token=%s id=%s\n", c.want_rc,
                     c.want_refusal, c.want_token, c.want_id[0] ? c.want_id : "-");
+        if (reason != nullptr) {
+            std::printf("     last_error=%s\n", reason);
+        }
         ++failures;
     }
 }

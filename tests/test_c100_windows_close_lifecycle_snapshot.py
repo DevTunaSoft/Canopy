@@ -17,28 +17,21 @@ from types import MappingProxyType
 from canopy_features.windows import focus_intents as focus
 from canopy_features.windows import switcher_state as switcher
 from canopy_features.windows import window_close_intents as close
-from tests.snapshot_support import encode as _encode, plain as _plain
-from tests.snapshot_support import switcher_snapshot
-
-
-def _m():
-    from canopy_features.windows import close_lifecycle_snapshot as module
-    return module
-
-
-def _close_model():
-    model = close.CloseIntentModel()
-    model.register("files.win", "shell.owner", state={"page": "home"})
-    return model
+from tests.snapshot_support import (
+    close_intent_model as _close_model,
+    close_lifecycle_module as _m,
+    encode as _encode,
+    plain as _plain,
+    quiet_focus_broker as _quiet_focus)
+from tests.snapshot_support import (
+    close_intent_model as _close_model,
+    close_lifecycle_module as _m,
+    quiet_focus_broker as _quiet_focus,
+    switcher_snapshot)
 
 
 def _close_decisions():
     return (_close_model().request_close("files.win", "shell.owner"),)
-
-
-
-def _quiet_focus():
-    return focus.FocusBroker(lambda *_: True)
 
 
 def _focus_with_history():

@@ -176,10 +176,13 @@ def dock_block(source: str) -> str:
 # The two refusal tables main.cpp delegates to (DockRefusalText.cpp).  Read
 # once: every contract below asserts against the same arm text, so a second
 # read would only invite two of them to drift apart.
+_COMPOSER_SOURCE = composer_cpp()
 LAUNCH_REFUSAL_ARM = balanced_body(
-    composer_cpp(), composer_cpp().index("QString launchRefusal(const QString &name,"))
+    _COMPOSER_SOURCE,
+    _COMPOSER_SOURCE.index("QString launchRefusal(const QString &name,"))
 ACTIVATION_REFUSAL_ARM = balanced_body(
-    composer_cpp(), composer_cpp().index("QString activationRefusal(const QString &name,"))
+    _COMPOSER_SOURCE,
+    _COMPOSER_SOURCE.index("QString activationRefusal(const QString &name,"))
 
 
 class HostSourceContract(unittest.TestCase):
@@ -618,11 +621,11 @@ class BrowserMissingProgramTests(HostSourceContract):
             r"refusalFor\(name\)\s*==\s*SystemAppLauncher::Refusal::NotInstalled")
         self.assertLess(guard, branch.index('"refused:intent_"'))
         missing = balanced_body(branch, guard)
-        self.assertIn(
+        self.assert_text_contains(
+            missing,
             'logDockActivated(name, QStringLiteral("refused:unavailable"))',
-            missing)
-        self.assertNotIn("refused:no_grant", missing)
-        self.assertIn("launchRefusalSentence(m_launcher, name)", missing)
+            "launchRefusalSentence(m_launcher, name)")
+        self.assert_text_excludes(missing, "refused:no_grant")
 
     def test_the_machine_answer_is_the_sentence_photos_already_uses(self):
         remaining = class_body(
@@ -1084,9 +1087,7 @@ class UnchangedSafetyBoundaryTests(HostSourceContract):
             cpp,
             "startDetached",
             "QProcess::startDetached",
-            "QProcess::execute")
-        self.assert_text_excludes(
-            cpp,
+            "QProcess::execute",
             "system(",
             "_popen(",
             "popen(",
@@ -1326,15 +1327,17 @@ class GioMarkerJobTests(HostSourceContract):
 
     def test_files_asserts_the_preview_and_no_process(self):
         step = self._step("Verify the Files dock leads to the preview")
-        self.assertIn('CANOPY_DOCK_ACTIVATED "Files" preview', step)
-        self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", step)
         # Qt logs to stderr and a failed fixture must show its reason, so the
-        # run is captured to a file and echoed before the assertions.
-        self.assertIn("2>&1", step)
-        self.assertIn("cat test-artifacts/files-dock-fixture.log", step)
-        self.assertIn('test "$fixture_rc" -eq 0', step)
-        # The desktop entry would create the marker if anything spawned it.
-        self.assertIn('test ! -f "$dock_marker"', step)
+        # run is captured to a file and echoed before the assertions. The
+        # desktop entry would create the marker if anything spawned it.
+        self.assert_text_contains(
+            step,
+            'CANOPY_DOCK_ACTIVATED "Files" preview',
+            "FILES_DOCK_PREVIEW_FIXTURE_PASS",
+            "2>&1",
+            "cat test-artifacts/files-dock-fixture.log",
+            'test "$fixture_rc" -eq 0',
+            'test ! -f "$dock_marker"')
         self.assertNotIn('test -f "$dock_marker"', step)
 
     def test_browser_asserts_a_real_launch(self):
@@ -1347,14 +1350,16 @@ class GioMarkerJobTests(HostSourceContract):
             'test -f "$browser_marker"')
 
     def test_the_files_fixture_proves_the_preview_opened(self):
-        self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", self.cpp)
-        self.assertIn("FILES_DOCK_FIXTURE_FAIL: preview did not open", self.cpp)
-        self.assertNotIn("FILES_DOCK_LAUNCH_FIXTURE_PASS", self.cpp)
         # The Files window is the desktop's own window and may already be open,
         # so the fixture asserts the toggle flips it and that a closing flip is
         # followed by an opening one - not that it starts hidden.
-        self.assertIn("const bool previewWasVisible = filesView && filesView->isVisible();", self.cpp)
-        self.assertIn("FILES_DOCK_FIXTURE_FAIL: preview did not toggle", self.cpp)
+        self.assert_text_contains(
+            self.cpp,
+            "FILES_DOCK_PREVIEW_FIXTURE_PASS",
+            "FILES_DOCK_FIXTURE_FAIL: preview did not open",
+            "const bool previewWasVisible = filesView && filesView->isVisible();",
+            "FILES_DOCK_FIXTURE_FAIL: preview did not toggle")
+        self.assertNotIn("FILES_DOCK_LAUNCH_FIXTURE_PASS", self.cpp)
 
     def test_the_queue_fixture_has_a_ci_step(self):
         self.assertIn("--self-test-dock-disclosure-queue", self.workflow)

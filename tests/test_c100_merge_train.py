@@ -209,17 +209,9 @@ class FakeGitHub:
         pull.pending_polls = pull.clean_after_polls
         return SyncResult("MERGED", pull.head)
 
-    def pull_with_lag(self, number: int) -> PullRequest:
-        """Return a pull whose merge is not yet visible, as GitHub briefly does."""
-        pull = self.pulls[number]
-        self.reads[number] = self.reads.get(number, 0) + 1
-        if pull.state == "MERGED" and self.reads[number] <= self.merge_visibility_delay:
-            return PullRequest(
-                number=pull.number, state="OPEN", draft=pull.draft, base=pull.base,
-                head=pull.head, head_ref=pull.head_ref, mergeable=pull.mergeable,
-                merge_state="clean",
-            )
-        return pull
+    # ``pull`` above already models the replication lag, so a second reader for
+    # it was dead code: no train call reaches this fake through it and no test
+    # names it.
 
     def merge(self, number: int, *, expected_head: str) -> MergeResult:
         pull = self.pulls[number]
@@ -294,67 +286,112 @@ def fake_with(number: int, **pull) -> FakeGitHub:
     return fake
 
 
+def run_over(fake: FakeGitHub, *numbers: int, **kwargs):
+    """The fake plus ``(harness, result, events)`` of one run over it.
+
+    One statement instead of an arrange pair at every call site; the fake is
+    returned so the test can still read the calls the train made.
+    """
+    return (fake,) + run_train(fake, *numbers, **kwargs)
+
+
+def run_one(number: int, **pull):
+    """A one-pull fake built from ``pull``, already run once."""
+    return run_over(fake_with(number, **pull), number)
+
+
+def assert_rows(case, *rows):
+    """Assert ``(label, reading, expected)`` rows as one table.
+
+    Every row keeps its own ``subTest`` label and its own ``assertEqual``, and
+    the reading is evaluated *inside* the row, so a row that raises or disagrees
+    fails that row alone.  The expected values are literals written here, never
+    a recomputation of the code under test.
+    """
+    for label, reading, expected in rows:
+        with case.subTest(reading=label):
+            case.assertEqual(reading(), expected)
+
+
 class CleanMergeTests(unittest.TestCase):
     def test_clean_pr_merges(self):
-        fake = fake_github(101)
-        harness, result, events = run_train(fake, 101)
-
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(result.stop_reason, "CLEARED")
-        self.assertEqual(fake.merge_calls, [(101, sha("head", 101, 0))])
-        self.assertEqual(
-            harness.transitions(events, 101),
-            ["pr_uptodate", "pr_ready", "merge_attempt", "pr_merged"],
-        )
+        fake, harness, result, events = run_one(101)
         merged = harness.named(events, "pr_merged")[0]
-        self.assertEqual(merged["head"], sha("head", 101, 0))
-        self.assertEqual(merged["trunk_sha"], fake.trunk_sha)
-        self.assertEqual(merged["merges"], 1)
+
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+            ("merge_calls", lambda: fake.merge_calls,
+             [(101, sha("head", 101, 0))]),
+            ("transitions", lambda: harness.transitions(events, 101),
+             ["pr_uptodate", "pr_ready", "merge_attempt", "pr_merged"]),
+            ("merged_head", lambda: merged["head"], sha("head", 101, 0)),
+            ("merged_trunk", lambda: merged["trunk_sha"], fake.trunk_sha),
+            ("merged_count", lambda: merged["merges"], 1),
+        )
 
     def test_two_clean_prs_merge_in_order(self):
-        fake = fake_github(101, 102)
-        harness, result, events = run_train(fake, 101, 102)
+        fake, harness, result, events = run_over(fake_github(101, 102), 101, 102)
 
-        self.assertEqual(merged_numbers(result), [101, 102])
-        self.assertEqual([call[0] for call in fake.merge_calls], [101, 102])
-        self.assertEqual(harness.transitions(events, 102)[0], "pr_uptodate")
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101, 102]),
+            ("merge_order", lambda: [call[0] for call in fake.merge_calls],
+             [101, 102]),
+            ("second_first_event", lambda: harness.transitions(events, 102)[0],
+             "pr_uptodate"),
+        )
         self.assertLess(
             events.index(harness.named(events, "pr_merged")[0]),
             events.index([e for e in events if e["event"] == "pr_merged" and e["pr"] == 102][0]),
         )
 
     def test_second_pr_goes_behind_and_is_reevaluated_after_first_merge(self):
-        fake = fake_github(101, 102)
-        harness, result, events = run_train(fake, 101, 102)
+        fake, harness, result, events = run_over(fake_github(101, 102), 101, 102)
 
         behind = [e for e in events if e["event"] == "pr_behind" and e["pr"] == 102]
-        self.assertEqual(len(behind), 1)
         resyncs = [e for e in events if e["event"] == "pr_synced" and e["pr"] == 102]
-        self.assertEqual(len(resyncs), 1)
-        self.assertEqual(resyncs[0]["attempt"], 1)
-        self.assertEqual(resyncs[0]["from_head"], sha("head", 102, 0))
-        self.assertNotEqual(resyncs[0]["to_head"], resyncs[0]["from_head"])
         first_merge = [e for e in events if e["event"] == "pr_merged" and e["pr"] == 101][0]
-        self.assertEqual(resyncs[0]["trunk_sha"], first_merge["trunk_sha"])
+        assert_rows(
+            self,
+            ("behind_count", lambda: len(behind), 1),
+            ("resync_count", lambda: len(resyncs), 1),
+            ("resync_attempt", lambda: resyncs[0]["attempt"], 1),
+            ("resync_from_head", lambda: resyncs[0]["from_head"],
+             sha("head", 102, 0)),
+            ("resync_trunk", lambda: resyncs[0]["trunk_sha"],
+             first_merge["trunk_sha"]),
+        )
+        self.assertNotEqual(resyncs[0]["to_head"], resyncs[0]["from_head"])
 
         # Ordering: merge of 101, then BEHIND detection, then resync, then merge.
         index = {id(event): position for position, event in enumerate(events)}
         second_merge = [e for e in events if e["event"] == "pr_merged" and e["pr"] == 102][0]
-        self.assertLess(index[id(first_merge)], index[id(behind[0])])
-        self.assertLess(index[id(behind[0])], index[id(resyncs[0])])
-        self.assertLess(index[id(resyncs[0])], index[id(second_merge)])
+        for earlier, later in ((first_merge, behind[0]), (behind[0], resyncs[0]),
+                               (resyncs[0], second_merge)):
+            with self.subTest(order=(earlier["event"], later["event"])):
+                self.assertLess(index[id(earlier)], index[id(later)])
 
         # The second PR is merged only at the SHA CI re-evaluated.
-        self.assertEqual(fake.merge_calls[1], (102, resyncs[0]["to_head"]))
-        self.assertEqual(merged_numbers(result), [101, 102])
+        assert_rows(
+            self,
+            ("second_merge_head", lambda: fake.merge_calls[1],
+             (102, resyncs[0]["to_head"])),
+            ("merged", lambda: merged_numbers(result), [101, 102]),
+        )
 
     def test_max_concurrent_bounds_branches_in_flight(self):
-        fake = fake_github(101, 102, 103)
-        harness, result, events = run_train(
-            fake, 101, 102, 103, limits=TrainLimits(max_concurrent=1, max_merges=10))
+        fake, harness, result, events = run_over(
+            fake_github(101, 102, 103), 101, 102, 103,
+            limits=TrainLimits(max_concurrent=1, max_merges=10))
 
-        self.assertEqual(merged_numbers(result), [101, 102, 103])
-        self.assertEqual([call[0] for call in fake.merge_calls], [101, 102, 103])
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101, 102, 103]),
+            ("merge_order", lambda: [call[0] for call in fake.merge_calls],
+             [101, 102, 103]),
+        )
 
         admitted = 0
         for event in events:
@@ -380,13 +417,18 @@ class HeadIdentityTests(unittest.TestCase):
         fake.on_pull = mutate
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(merged_numbers(result), [])
-        self.assertEqual(fake.merge_calls, [])
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "HEAD_CHANGED")
-        self.assertEqual(refusal["expected_head"], sha("head", 101, 0))
-        self.assertEqual(refusal["observed_head"], sha("head", 101, "moved"))
-        self.assertEqual(result.stop_reason, "CLEARED")
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("refusal_reason", lambda: refusal["reason"], "HEAD_CHANGED"),
+            ("refusal_expected", lambda: refusal["expected_head"],
+             sha("head", 101, 0)),
+            ("refusal_observed", lambda: refusal["observed_head"],
+             sha("head", 101, "moved")),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+        )
 
     def test_head_change_during_evaluation_refuses_and_never_merges(self):
         fake = fake_github(101)
@@ -398,19 +440,30 @@ class HeadIdentityTests(unittest.TestCase):
         fake.on_pull = mutate
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(merged_numbers(result), [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "HEAD_CHANGED")
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"],
+             "HEAD_CHANGED"),
+        )
 
     def test_merge_api_head_mismatch_refuses(self):
         fake = fake_github(101)
         fake.merge_head_mismatch = True
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(merged_numbers(result), [])
-        self.assertEqual(fake.merge_calls, [(101, sha("head", 101, 0))])
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "HEAD_CHANGED")
-        self.assertEqual(result.refused[0]["reason"], "HEAD_CHANGED")
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), []),
+            ("merge_calls", lambda: fake.merge_calls,
+             [(101, sha("head", 101, 0))]),
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"],
+             "HEAD_CHANGED"),
+            ("result_reason", lambda: result.refused[0]["reason"], "HEAD_CHANGED"),
+        )
 
     def test_sync_race_reports_head_changed_without_writing(self):
         fake = fake_github(101)
@@ -418,10 +471,14 @@ class HeadIdentityTests(unittest.TestCase):
         harness, result, events = run_train(fake, 101)
 
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "HEAD_CHANGED")
-        self.assertEqual(refusal["observed_head"], sha("head", 101, "race"))
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(result.stop_reason, "CLEARED")
+        assert_rows(
+            self,
+            ("refusal_reason", lambda: refusal["reason"], "HEAD_CHANGED"),
+            ("refusal_observed", lambda: refusal["observed_head"],
+             sha("head", 101, "race")),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+        )
 
 
 class GateTests(unittest.TestCase):
@@ -429,11 +486,16 @@ class GateTests(unittest.TestCase):
         fake = fake_with(DRAFT_PR, draft=True)
         harness, result, events = run_train(fake, DRAFT_PR)
 
-        self.assertEqual(result.refused, [{"pr": DRAFT_PR, "reason": "DRAFT"}])
-        self.assertEqual(fake.paths_calls, [])
-        self.assertEqual(fake.sync_calls, [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "DRAFT")
+        assert_rows(
+            self,
+            ("result_refused", lambda: result.refused,
+             [{"pr": DRAFT_PR, "reason": "DRAFT"}]),
+            ("paths_calls", lambda: fake.paths_calls, []),
+            ("sync_calls", lambda: fake.sync_calls, []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"], "DRAFT"),
+        )
 
     def test_protected_asset_refuses_and_names_the_file(self):
         fake = fake_with(PROTECTED_PR)
@@ -443,12 +505,17 @@ class GateTests(unittest.TestCase):
         )
         harness, result, events = run_train(fake, PROTECTED_PR)
 
-        self.assertEqual(fake.sync_calls, [])
-        self.assertEqual(fake.merge_calls, [])
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "PROTECTED_ASSET")
-        self.assertEqual(refusal["file"], "prototype/classic/Theme.qml")
-        self.assertEqual(result.refused[0]["file"], "prototype/classic/Theme.qml")
+        assert_rows(
+            self,
+            ("sync_calls", lambda: fake.sync_calls, []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("refusal_reason", lambda: refusal["reason"], "PROTECTED_ASSET"),
+            ("refusal_file", lambda: refusal["file"],
+             "prototype/classic/Theme.qml"),
+            ("result_file", lambda: result.refused[0]["file"],
+             "prototype/classic/Theme.qml"),
+        )
 
     def test_new_member_of_protected_directory_refuses(self):
         fake = fake_with(PROTECTED_PR)
@@ -458,38 +525,52 @@ class GateTests(unittest.TestCase):
         harness, result, events = run_train(fake, PROTECTED_PR)
 
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "PROTECTED_ASSET")
-        self.assertEqual(
-            refusal["file"],
-            "prototype/classic/assets/owner_icons_20261126/icons/Replacement.png",
+        assert_rows(
+            self,
+            ("refusal_reason", lambda: refusal["reason"], "PROTECTED_ASSET"),
+            ("refusal_file", lambda: refusal["file"],
+             "prototype/classic/assets/owner_icons_20261126/icons/Replacement.png"),
+            ("sync_calls", lambda: fake.sync_calls, []),
         )
-        self.assertEqual(fake.sync_calls, [])
 
     def test_wrong_base_refuses_and_reports_base(self):
         fake = fake_with(WRONG_BASE_PR, base="main")
         harness, result, events = run_train(fake, WRONG_BASE_PR)
 
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "WRONG_BASE")
-        self.assertEqual(refusal["base"], "main")
-        self.assertEqual(fake.sync_calls, [])
-        self.assertEqual(fake.paths_calls, [])
+        assert_rows(
+            self,
+            ("refusal_reason", lambda: refusal["reason"], "WRONG_BASE"),
+            ("refusal_base", lambda: refusal["base"], "main"),
+            ("sync_calls", lambda: fake.sync_calls, []),
+            ("paths_calls", lambda: fake.paths_calls, []),
+        )
 
     def test_closed_pr_refuses_not_open(self):
         fake = fake_with(CLOSED_PR, state="CLOSED")
         harness, result, events = run_train(fake, CLOSED_PR)
 
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "NOT_OPEN")
-        self.assertEqual(fake.sync_calls, [])
-        self.assertEqual(result.stop_reason, "CLEARED")
+        assert_rows(
+            self,
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"], "NOT_OPEN"),
+            ("sync_calls", lambda: fake.sync_calls, []),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+        )
 
     def test_sync_conflict_refuses_with_sync_conflict(self):
         fake = fake_with(CONFLICT_PR, conflict=True)
         harness, result, events = run_train(fake, CONFLICT_PR)
 
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "SYNC_CONFLICT")
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(result.refused, [{"pr": CONFLICT_PR, "reason": "SYNC_CONFLICT"}])
+        assert_rows(
+            self,
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"],
+             "SYNC_CONFLICT"),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("result_refused", lambda: result.refused,
+             [{"pr": CONFLICT_PR, "reason": "SYNC_CONFLICT"}]),
+        )
 
     def test_dirty_during_evaluation_refuses_merge_conflict(self):
         fake = FakeGitHub()
@@ -497,8 +578,13 @@ class GateTests(unittest.TestCase):
         pull.state_override = "dirty"
         harness, result, events = run_train(fake, CONFLICT_PR)
 
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "MERGE_CONFLICT")
-        self.assertEqual(fake.merge_calls, [])
+        assert_rows(
+            self,
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"],
+             "MERGE_CONFLICT"),
+            ("merge_calls", lambda: fake.merge_calls, []),
+        )
 
 
 class BoundTests(unittest.TestCase):
@@ -511,12 +597,16 @@ class BoundTests(unittest.TestCase):
             ))
 
         timeout = harness.named(events, "pr_timeout")[0]
-        self.assertEqual(timeout["reason"], "PER_PR_DEADLINE")
-        self.assertEqual(timeout["pr"], 101)
-        self.assertEqual(result.timed_out[0]["reason"], "PER_PR_DEADLINE")
+        assert_rows(
+            self,
+            ("timeout_reason", lambda: timeout["reason"], "PER_PR_DEADLINE"),
+            ("timeout_pr", lambda: timeout["pr"], 101),
+            ("result_reason", lambda: result.timed_out[0]["reason"],
+             "PER_PR_DEADLINE"),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+            ("merge_calls", lambda: fake.merge_calls, []),
+        )
         self.assertGreaterEqual(result.timed_out[0]["waited_s"], 60)
-        self.assertEqual(result.stop_reason, "CLEARED")
-        self.assertEqual(fake.merge_calls, [])
 
     def test_global_deadline_stops_the_run(self):
         fake = fake_with(101, checks="failure")
@@ -527,26 +617,30 @@ class BoundTests(unittest.TestCase):
                 per_pr_deadline_s=600, global_deadline_s=30, poll_interval_s=15,
             ))
 
-        self.assertEqual(result.stop_reason, "GLOBAL_DEADLINE")
-        self.assertEqual(
-            [e["reason"] for e in harness.named(events, "pr_timeout")],
-            ["GLOBAL_DEADLINE", "GLOBAL_DEADLINE"],
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "GLOBAL_DEADLINE"),
+            ("timeout_reasons",
+             lambda: [e["reason"] for e in harness.named(events, "pr_timeout")],
+             ["GLOBAL_DEADLINE", "GLOBAL_DEADLINE"]),
+            ("merge_calls", lambda: fake.merge_calls, []),
         )
-        self.assertEqual(fake.merge_calls, [])
 
     def test_merge_cap_stops_the_run(self):
         fake = fake_github(101, 102, 103)
         harness, result, events = run_train(
             fake, 101, 102, 103, limits=TrainLimits(max_concurrent=4, max_merges=1))
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(result.stop_reason, "MERGE_CAP")
-        self.assertEqual([row["pr"] for row in result.skipped], [102, 103])
-        self.assertEqual(
-            [e["reason"] for e in harness.named(events, "pr_skipped")],
-            ["MERGE_CAP", "MERGE_CAP"],
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("stop_reason", lambda: result.stop_reason, "MERGE_CAP"),
+            ("skipped", lambda: [row["pr"] for row in result.skipped], [102, 103]),
+            ("skip_reasons",
+             lambda: [e["reason"] for e in harness.named(events, "pr_skipped")],
+             ["MERGE_CAP", "MERGE_CAP"]),
+            ("merge_count", lambda: len(fake.merge_calls), 1),
         )
-        self.assertEqual(len(fake.merge_calls), 1)
 
     def test_poll_budget_stops_the_run(self):
         fake = fake_with(101, checks="failure")
@@ -556,28 +650,39 @@ class BoundTests(unittest.TestCase):
                 per_pr_deadline_s=600, global_deadline_s=3600, poll_interval_s=1,
             ))
 
-        self.assertEqual(result.stop_reason, "POLL_BUDGET")
-        self.assertEqual(harness.named(events, "pr_skipped")[0]["reason"], "POLL_BUDGET")
-        self.assertEqual(fake.merge_calls, [])
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "POLL_BUDGET"),
+            ("skip_reason",
+             lambda: harness.named(events, "pr_skipped")[0]["reason"],
+             "POLL_BUDGET"),
+            ("merge_calls", lambda: fake.merge_calls, []),
+        )
 
     def test_zero_merge_cap_refuses_to_merge_anything(self):
         fake = fake_github(101)
         harness, result, events = run_train(
             fake, 101, limits=TrainLimits(max_concurrent=4, max_merges=0))
 
-        self.assertEqual(result.stop_reason, "MERGE_CAP")
-        self.assertEqual(result.merged, [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(fake.sync_calls, [])
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "MERGE_CAP"),
+            ("merged", lambda: result.merged, []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("sync_calls", lambda: fake.sync_calls, []),
+        )
 
     def test_cap_reached_exactly_with_nothing_pending_reports_cleared(self):
         fake = fake_github(101)
         harness, result, events = run_train(
             fake, 101, limits=TrainLimits(max_concurrent=4, max_merges=1))
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(result.stop_reason, "CLEARED")
-        self.assertEqual(result.skipped, [])
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+            ("skipped", lambda: result.skipped, []),
+        )
 
 
 class AmbiguityTests(unittest.TestCase):
@@ -587,18 +692,28 @@ class AmbiguityTests(unittest.TestCase):
         pull.state_override = "teleported"
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(result.stop_reason, "AMBIGUOUS_STATE")
-        self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "AMBIGUOUS_STATE")
-        self.assertEqual(fake.merge_calls, [])
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "AMBIGUOUS_STATE"),
+            ("halt_reason",
+             lambda: harness.named(events, "run_halted")[0]["reason"],
+             "AMBIGUOUS_STATE"),
+            ("merge_calls", lambda: fake.merge_calls, []),
+        )
 
     def test_merge_unconfirmed_halts(self):
         fake = fake_github(101)
         fake.ok_but_not_merged = True
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(result.stop_reason, "MERGE_UNCONFIRMED")
-        self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "MERGE_UNCONFIRMED")
-        self.assertEqual(result.merged, [])
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "MERGE_UNCONFIRMED"),
+            ("halt_reason",
+             lambda: harness.named(events, "run_halted")[0]["reason"],
+             "MERGE_UNCONFIRMED"),
+            ("merged", lambda: result.merged, []),
+        )
 
     def test_sync_merge_with_unchanged_head_is_up_to_date(self):
         """GitHub answers a no-op sync merge with the same head; that is not ambiguity."""
@@ -606,16 +721,23 @@ class AmbiguityTests(unittest.TestCase):
         fake.force_sync = lambda pull, expected, trunk: SyncResult("MERGED", pull.head)
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(harness.named(events, "pr_uptodate")[0]["pr"], 101)
-        self.assertEqual(merged_numbers(result), [101])
+        assert_rows(
+            self,
+            ("uptodate_pr", lambda: harness.named(events, "pr_uptodate")[0]["pr"],
+             101),
+            ("merged", lambda: merged_numbers(result), [101]),
+        )
 
     def test_merge_visible_after_replication_lag_is_confirmed(self):
         fake = fake_github(101)
         fake.merge_visibility_delay = 3
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(harness.named(events, "pr_merged")[0]["pr"], 101)
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("merged_pr", lambda: harness.named(events, "pr_merged")[0]["pr"], 101),
+        )
         self.assertNotEqual(result.stop_reason, "MERGE_UNCONFIRMED")
 
     def test_client_error_halts_without_merging(self):
@@ -627,29 +749,42 @@ class AmbiguityTests(unittest.TestCase):
         fake.on_pull = boom
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(result.stop_reason, "CLIENT_ERROR")
-        self.assertEqual(result.merged, [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(harness.named(events, "run_halted")[0]["detail"], "HTTP_502")
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "CLIENT_ERROR"),
+            ("merged", lambda: result.merged, []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("halt_detail",
+             lambda: harness.named(events, "run_halted")[0]["detail"], "HTTP_502"),
+        )
 
     def test_client_error_during_admission_is_reported_as_skipped(self):
         fake = fake_github(101)
         fake.changed_paths_error = GitHubError("HTTP_500")
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(result.stop_reason, "CLIENT_ERROR")
-        self.assertEqual(fake.sync_calls, [])
-        self.assertEqual(result.skipped, [{"pr": 101, "reason": "CLIENT_ERROR"}])
-        self.assertEqual(harness.named(events, "run_halted")[0]["reason"], "CLIENT_ERROR")
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "CLIENT_ERROR"),
+            ("sync_calls", lambda: fake.sync_calls, []),
+            ("skipped", lambda: result.skipped,
+             [{"pr": 101, "reason": "CLIENT_ERROR"}]),
+            ("halt_reason",
+             lambda: harness.named(events, "run_halted")[0]["reason"],
+             "CLIENT_ERROR"),
+        )
 
     def test_malformed_trunk_sha_halts_before_admission(self):
         fake = fake_github(101)
         fake.trunk_head = lambda: "not-a-sha"
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(result.stop_reason, "AMBIGUOUS_STATE")
-        self.assertEqual(fake.reads, {})
-        self.assertEqual(fake.merge_calls, [])
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "AMBIGUOUS_STATE"),
+            ("reads", lambda: fake.reads, {}),
+            ("merge_calls", lambda: fake.merge_calls, []),
+        )
 
     def test_external_merge_is_skipped_not_counted(self):
         fake = FakeGitHub()
@@ -662,10 +797,16 @@ class AmbiguityTests(unittest.TestCase):
         fake.on_pull = vanish
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(result.merged, [])
-        self.assertEqual(result.skipped, [{"pr": 101, "reason": "ALREADY_MERGED"}])
-        self.assertEqual(harness.named(events, "pr_skipped")[0]["reason"], "ALREADY_MERGED")
-        self.assertEqual(fake.merge_calls, [])
+        assert_rows(
+            self,
+            ("merged", lambda: result.merged, []),
+            ("skipped", lambda: result.skipped,
+             [{"pr": 101, "reason": "ALREADY_MERGED"}]),
+            ("skip_reason",
+             lambda: harness.named(events, "pr_skipped")[0]["reason"],
+             "ALREADY_MERGED"),
+            ("merge_calls", lambda: fake.merge_calls, []),
+        )
 
 
 class DryRunTests(unittest.TestCase):
@@ -674,20 +815,28 @@ class DryRunTests(unittest.TestCase):
         fake.add(102, synced_trunk=sha("trunk", "old"))
         harness, result, events = run_train(fake, 101, 102, dry_run=True)
 
-        self.assertEqual(result.stop_reason, "DRY_RUN")
-        self.assertEqual(fake.sync_calls, [])
-        self.assertEqual(fake.merge_calls, [])
         planned = {e["pr"]: e["action"] for e in harness.named(events, "pr_planned")}
-        self.assertEqual(planned, {101: "WOULD_MERGE", 102: "WOULD_SYNC"})
-        self.assertEqual(result.merged, [])
+        assert_rows(
+            self,
+            ("stop_reason", lambda: result.stop_reason, "DRY_RUN"),
+            ("sync_calls", lambda: fake.sync_calls, []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("planned", lambda: planned, {101: "WOULD_MERGE", 102: "WOULD_SYNC"}),
+            ("merged", lambda: result.merged, []),
+        )
 
     def test_dry_run_still_refuses_protected_asset(self):
         fake = fake_github(101)
         fake.paths[101] = ("prototype/classic/DockTile.qml",)
         harness, result, events = run_train(fake, 101, dry_run=True)
 
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "PROTECTED_ASSET")
-        self.assertEqual(fake.sync_calls, [])
+        assert_rows(
+            self,
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"],
+             "PROTECTED_ASSET"),
+            ("sync_calls", lambda: fake.sync_calls, []),
+        )
 
 
 class ReportingTests(unittest.TestCase):
@@ -700,13 +849,19 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(len(lines), len(result.events))
         for index, line in enumerate(lines):
             self.assertIsInstance(line, dict)
-            self.assertEqual(line["schema"], 1)
-            self.assertEqual(line["seq"], index)
-            self.assertEqual(line["ts"], FIXED_TS)
+            assert_rows(
+                self,
+                ("schema", lambda: line["schema"], 1),
+                ("seq", lambda: line["seq"], index),
+                ("ts", lambda: line["ts"], FIXED_TS),
+            )
             self.assertIn("event", line)
-        self.assertEqual(lines[-1]["event"], "run_summary")
-        self.assertEqual(lines[-2]["event"], "run_stop")
-        self.assertEqual(lines[-2]["reason"], "CLEARED")
+        assert_rows(
+            self,
+            ("last_event", lambda: lines[-1]["event"], "run_summary"),
+            ("stop_event", lambda: lines[-2]["event"], "run_stop"),
+            ("stop_reason", lambda: lines[-2]["reason"], "CLEARED"),
+        )
         reasons = [line.get("reason") for line in lines if line["event"] == "pr_refused"]
         self.assertIn("PROTECTED_ASSET", reasons)
 
@@ -720,17 +875,20 @@ class ReportingTests(unittest.TestCase):
                 per_pr_deadline_s=60, global_deadline_s=600, poll_interval_s=15,
             ))
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(result.stop_reason, "MERGE_CAP")
-        self.assertEqual(refused_numbers(result), [PROTECTED_PR])
-        self.assertEqual([row["pr"] for row in result.skipped], [102, 104, 105])
-
         summary = harness.named(events, "run_summary")[0]
-        self.assertEqual(summary["stop_reason"], "MERGE_CAP")
-        self.assertEqual(summary["merged"][0]["pr"], 101)
-        self.assertEqual(summary["refused"][0]["file"], "prototype/classic/Theme.qml")
-        self.assertEqual(
-            [row["pr"] for row in summary["skipped"]], [102, 104, 105],
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("stop_reason", lambda: result.stop_reason, "MERGE_CAP"),
+            ("refused", lambda: refused_numbers(result), [PROTECTED_PR]),
+            ("skipped", lambda: [row["pr"] for row in result.skipped],
+             [102, 104, 105]),
+            ("summary_stop", lambda: summary["stop_reason"], "MERGE_CAP"),
+            ("summary_merged", lambda: summary["merged"][0]["pr"], 101),
+            ("summary_refusal_file", lambda: summary["refused"][0]["file"],
+             "prototype/classic/Theme.qml"),
+            ("summary_skipped", lambda: [row["pr"] for row in summary["skipped"]],
+             [102, 104, 105]),
         )
 
         text = format_report(result, TRUNK)
@@ -763,14 +921,10 @@ class ReportingTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_duplicate_pull_numbers_are_rejected(self):
-        with self.assertRaises(TrainConfigError):
-            validate_pull_numbers([101, 101])
-        with self.assertRaises(TrainConfigError):
-            validate_pull_numbers([])
-        with self.assertRaises(TrainConfigError):
-            validate_pull_numbers([0])
-        with self.assertRaises(TrainConfigError):
-            validate_pull_numbers([True])
+        for numbers in ([101, 101], [], [0], [True]):
+            with self.subTest(numbers=numbers), \
+                    self.assertRaises(TrainConfigError):
+                validate_pull_numbers(numbers)
 
     def test_invalid_limits_are_rejected_before_any_client_call(self):
         for limits in (
@@ -798,11 +952,10 @@ class ConfigTests(unittest.TestCase):
 class ProtectedPinIntegrityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = ROOT / "tools" / "protected_asset_guard.py"
-        spec = importlib.util.spec_from_file_location("protected_asset_guard", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        cls.guard = module
+        spec = importlib.util.spec_from_file_location(
+            "protected_asset_guard", ROOT / "tools" / "protected_asset_guard.py")
+        cls.guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.guard)
 
     def test_pinned_paths_match_the_guard_exactly(self):
         self.assertEqual(
@@ -921,8 +1074,7 @@ class TrainLockTests(unittest.TestCase):
         """The sync response and the branch index disagree for a moment."""
         fake = fake_github(101)
         harness = Harness(fake)
-        sequence = ["aaaa", "aaaa", "bbbb", "bbbb"]
-        reads = iter(sequence)
+        reads = iter(["aaaa", "aaaa", "bbbb", "bbbb"])
         harness.train._read = lambda number: PullRequest(
             number=number, state="OPEN", draft=False, base=TRUNK,
             head=next(reads), head_ref="feat/example", mergeable=True,
@@ -966,8 +1118,11 @@ class TrainLockTests(unittest.TestCase):
         pull.head = sha("head", 101, "second-sync")
         result, events = harness.run(101)
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual([refused["pr"] for refused in result.refused], [])
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("refused", lambda: [refused["pr"] for refused in result.refused], []),
+        )
 
 class GhClientRetryTests(unittest.TestCase):
     """A gh exit 1 with no HTTP status is a hiccup, not a verdict on the pull."""
@@ -995,8 +1150,11 @@ class GhClientRetryTests(unittest.TestCase):
 
     def test_a_single_hiccup_is_retried_then_succeeds(self):
         result, calls = self._run_with([(1, "", ""), (1, "", ""), (0, "ok", "")])
-        self.assertEqual(result, (0, "ok", ""))
-        self.assertEqual(len(calls), 3)
+        assert_rows(
+            self,
+            ("result", lambda: result, (0, "ok", "")),
+            ("attempts", lambda: len(calls), 3),
+        )
 
     def test_persistent_failure_raises_after_the_last_attempt(self):
         with self.assertRaises(GitHubError) as caught:
@@ -1005,9 +1163,13 @@ class GhClientRetryTests(unittest.TestCase):
         self.assertTrue(getattr(caught.exception, "transient", False))
 
     def test_a_server_error_is_retried(self):
-        result, calls = self._run_with([(1, "", "gh: Server Error (HTTP 502)"), (0, "ok", "")])
-        self.assertEqual(result, (0, "ok", ""))
-        self.assertEqual(len(calls), 2)
+        result, calls = self._run_with(
+            [(1, "", "gh: Server Error (HTTP 502)"), (0, "ok", "")])
+        assert_rows(
+            self,
+            ("result", lambda: result, (0, "ok", "")),
+            ("attempts", lambda: len(calls), 2),
+        )
 
     def test_a_not_found_is_not_retried(self):
         with self.assertRaises(GitHubError) as caught:
@@ -1017,8 +1179,11 @@ class GhClientRetryTests(unittest.TestCase):
 
     def test_a_transport_failure_is_retried(self):
         result, calls = self._run_with([OSError("boom"), (0, "ok", "")])
-        self.assertEqual(result, (0, "ok", ""))
-        self.assertEqual(len(calls), 2)
+        assert_rows(
+            self,
+            ("result", lambda: result, (0, "ok", "")),
+            ("attempts", lambda: len(calls), 2),
+        )
 
 class VerdictNotHaltTests(unittest.TestCase):
     """A 409 about one pull request must refuse it, not stop the batch."""
@@ -1048,7 +1213,11 @@ class VerdictNotHaltTests(unittest.TestCase):
         outcome = train._call(self._raise("HTTP_404"), pr=893, result=result)
 
         self.assertIsNone(outcome)
-        self.assertEqual(result.refused, [{"pr": 893, "reason": "NOT_OPEN"}])
+        assert_rows(
+            self,
+            ("refused", lambda: result.refused,
+             [{"pr": 893, "reason": "NOT_OPEN"}]),
+        )
 
     def test_without_a_result_the_old_halting_behaviour_remains(self):
         train = self._train()
@@ -1099,24 +1268,30 @@ class ReadmissionTests(unittest.TestCase):
         synced = sha("head", 101, "second-sync")
         fake, harness, result, events = self.sync_run(101, {synced}, {3: synced})
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(result.refused, [])
-        self.assertEqual(fake.merge_calls, [(101, synced)])
         readmitted = harness.named(events, "pr_readmitted")
-        self.assertEqual(len(readmitted), 1)
-        self.assertEqual(readmitted[0]["old_head"], sha("head", 101, 0))
-        self.assertEqual(readmitted[0]["new_head"], synced)
-        self.assertEqual(readmitted[0]["attempt"], 1)
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("refused", lambda: result.refused, []),
+            ("merge_calls", lambda: fake.merge_calls, [(101, synced)]),
+            ("readmit_count", lambda: len(readmitted), 1),
+            ("old_head", lambda: readmitted[0]["old_head"], sha("head", 101, 0)),
+            ("new_head", lambda: readmitted[0]["new_head"], synced),
+            ("attempt", lambda: readmitted[0]["attempt"], 1),
+        )
 
     def test_synced_head_during_evaluation_is_readmitted_and_merges(self):
         synced = sha("head", 101, "behind-sync")
         fake, harness, result, events = self.sync_run(101, {synced}, {2: synced})
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(fake.merge_calls, [(101, synced)])
-        self.assertEqual(
-            [(e["old_head"], e["new_head"]) for e in harness.named(events, "pr_readmitted")],
-            [(sha("head", 101, 0), synced)],
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("merge_calls", lambda: fake.merge_calls, [(101, synced)]),
+            ("readmitted_heads",
+             lambda: [(e["old_head"], e["new_head"])
+                      for e in harness.named(events, "pr_readmitted")],
+             [(sha("head", 101, 0), synced)]),
         )
 
     def test_readmission_event_carries_both_heads_and_its_attempt_number(self):
@@ -1125,13 +1300,15 @@ class ReadmissionTests(unittest.TestCase):
         fake, harness, result, events = self.sync_run(
             101, {first, second}, {2: first, 3: second})
 
-        self.assertEqual(
-            [(e["old_head"], e["new_head"], e["attempt"])
-             for e in harness.named(events, "pr_readmitted")],
-            [(sha("head", 101, 0), first, 1), (first, second, 2)],
+        assert_rows(
+            self,
+            ("readmitted_rows",
+             lambda: [(e["old_head"], e["new_head"], e["attempt"])
+                      for e in harness.named(events, "pr_readmitted")],
+             [(sha("head", 101, 0), first, 1), (first, second, 2)]),
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("merge_calls", lambda: fake.merge_calls, [(101, second)]),
         )
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(fake.merge_calls, [(101, second)])
 
         # The run log explains itself in JSONL too, before the merge.
         written = [json.loads(line) for line in harness.stream.getvalue().splitlines()]
@@ -1145,16 +1322,22 @@ class ReadmissionTests(unittest.TestCase):
         fake, harness, result, events = self.sync_run(
             101, heads, {2: heads[0], 3: heads[1], 4: heads[2]})
 
-        self.assertEqual([e["attempt"] for e in harness.named(events, "pr_readmitted")], [1, 2])
-        self.assertEqual(merged_numbers(result), [])
-        self.assertEqual(fake.merge_calls, [])
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "HEAD_KEPT_MOVING")
-        self.assertEqual(refusal["expected_head"], heads[1])
-        self.assertEqual(refusal["observed_head"], heads[2])
-        self.assertEqual(refusal["attempts"], 3)
-        self.assertEqual(result.refused[0]["reason"], "HEAD_KEPT_MOVING")
-        self.assertEqual(result.stop_reason, "CLEARED")
+        assert_rows(
+            self,
+            ("readmit_attempts",
+             lambda: [e["attempt"] for e in harness.named(events, "pr_readmitted")],
+             [1, 2]),
+            ("merged", lambda: merged_numbers(result), []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("refusal_reason", lambda: refusal["reason"], "HEAD_KEPT_MOVING"),
+            ("expected_head", lambda: refusal["expected_head"], heads[1]),
+            ("observed_head", lambda: refusal["observed_head"], heads[2]),
+            ("attempts", lambda: refusal["attempts"], 3),
+            ("result_reason", lambda: result.refused[0]["reason"],
+             "HEAD_KEPT_MOVING"),
+            ("stop_reason", lambda: result.stop_reason, "CLEARED"),
+        )
 
     def test_readmission_budget_is_counted_per_pull(self):
         fake = FakeGitHub()
@@ -1182,11 +1365,13 @@ class ReadmissionTests(unittest.TestCase):
 
         # Four re-admissions across two pulls: a shared budget would have
         # refused the third, so each pull carries its own count.
-        self.assertEqual(result.refused, [])
-        self.assertEqual(
-            [(e["pr"], e["attempt"]) for e in harness.events.records
-             if e["event"] == "pr_readmitted"],
-            [(101, 1), (101, 2), (102, 1), (102, 2)],
+        assert_rows(
+            self,
+            ("refused", lambda: result.refused, []),
+            ("readmitted",
+             lambda: [(e["pr"], e["attempt"]) for e in harness.events.records
+                      if e["event"] == "pr_readmitted"],
+             [(101, 1), (101, 2), (102, 1), (102, 2)]),
         )
 
     def test_readmission_that_then_fails_ci_never_merges(self):
@@ -1197,32 +1382,46 @@ class ReadmissionTests(unittest.TestCase):
                 per_pr_deadline_s=60, global_deadline_s=3600, poll_interval_s=15,
             ), checks="failure")
 
-        self.assertEqual(len(harness.named(events, "pr_readmitted")), 1)
-        self.assertEqual(result.merged, [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(harness.named(events, "pr_refused"), [])
-        self.assertEqual(result.timed_out[0]["reason"], "PER_PR_DEADLINE")
+        assert_rows(
+            self,
+            ("readmit_count",
+             lambda: len(harness.named(events, "pr_readmitted")), 1),
+            ("merged", lambda: result.merged, []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("refused", lambda: harness.named(events, "pr_refused"), []),
+            ("timeout_reason", lambda: result.timed_out[0]["reason"],
+             "PER_PR_DEADLINE"),
+        )
 
     def test_foreign_head_at_merge_is_still_refused_head_changed(self):
         foreign = sha("head", 101, "author-push")
         fake, harness, result, events = self.sync_run(101, (), {3: foreign})
 
-        self.assertEqual(merged_numbers(result), [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(harness.named(events, "pr_readmitted"), [])
         refusal = harness.named(events, "pr_refused")[0]
-        self.assertEqual(refusal["reason"], "HEAD_CHANGED")
-        self.assertEqual(refusal["expected_head"], sha("head", 101, 0))
-        self.assertEqual(refusal["observed_head"], foreign)
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("readmitted", lambda: harness.named(events, "pr_readmitted"), []),
+            ("refusal_reason", lambda: refusal["reason"], "HEAD_CHANGED"),
+            ("expected_head", lambda: refusal["expected_head"],
+             sha("head", 101, 0)),
+            ("observed_head", lambda: refusal["observed_head"], foreign),
+        )
 
     def test_foreign_head_during_evaluation_is_still_refused_head_changed(self):
         foreign = sha("head", 101, "author-push")
         fake, harness, result, events = self.sync_run(101, (), {2: foreign})
 
-        self.assertEqual(merged_numbers(result), [])
-        self.assertEqual(fake.merge_calls, [])
-        self.assertEqual(harness.named(events, "pr_readmitted"), [])
-        self.assertEqual(harness.named(events, "pr_refused")[0]["reason"], "HEAD_CHANGED")
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), []),
+            ("merge_calls", lambda: fake.merge_calls, []),
+            ("readmitted", lambda: harness.named(events, "pr_readmitted"), []),
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[0]["reason"],
+             "HEAD_CHANGED"),
+        )
 
     def test_sync_branch_reports_the_merge_commit_as_the_new_head(self):
         """The published head is what SYNC records, not a lagging index read."""
@@ -1250,7 +1449,10 @@ class ReadmissionTests(unittest.TestCase):
                 101, expected_head=old_head, trunk_sha=sha("trunk", 0),
             )
 
-        self.assertEqual(outcome, SyncResult("MERGED", merge_commit))
+        assert_rows(
+            self,
+            ("outcome", lambda: outcome, SyncResult("MERGED", merge_commit)),
+        )
         self.assertNotEqual(outcome.head, old_head)
 
 
@@ -1302,10 +1504,13 @@ class StaleSyncedTrunkTests(unittest.TestCase):
         fake, harness, order = self._scenario()
         result, events = harness.run(101, 102)
 
-        self.assertEqual(merged_numbers(result), [101, 102])
-        self.assertEqual(refused_numbers(result), [])
         stale = [entry for entry in order if entry[0] == "merge" and entry[2] != entry[3]]
-        self.assertEqual(stale, [])
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101, 102]),
+            ("refused", lambda: refused_numbers(result), []),
+            ("stale_merges", lambda: stale, []),
+        )
         self.assertTrue(
             any(e[0] == "sync" and e[1] == 102 and e[2] == sha("trunk", 1) for e in order)
         )
@@ -1315,27 +1520,37 @@ class StaleSyncedTrunkTests(unittest.TestCase):
         _result, events = harness.run(101, 102)
 
         stale_events = harness.named(events, "pr_stale_sync")
-        self.assertEqual(len(stale_events), 1)
-        self.assertEqual(stale_events[0]["pr"], 102)
-        self.assertEqual(stale_events[0]["synced_trunk"], sha("trunk", 0))
-        self.assertEqual(stale_events[0]["trunk_sha"], sha("trunk", 1))
+        assert_rows(
+            self,
+            ("count", lambda: len(stale_events), 1),
+            ("pr", lambda: stale_events[0]["pr"], 102),
+            ("synced_trunk", lambda: stale_events[0]["synced_trunk"],
+             sha("trunk", 0)),
+            ("trunk_sha", lambda: stale_events[0]["trunk_sha"], sha("trunk", 1)),
+        )
 
     def test_current_synced_trunk_does_not_re_sync(self):
         fake = fake_github(101)
         harness, result, events = run_train(fake, 101)
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(harness.named(events, "pr_stale_sync"), [])
-        self.assertEqual(len(fake.sync_calls), 1)
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("stale_syncs", lambda: harness.named(events, "pr_stale_sync"), []),
+            ("sync_count", lambda: len(fake.sync_calls), 1),
+        )
 
     def test_failed_stale_resync_refuses_instead_of_merging(self):
         fake, harness, _order = self._scenario(guard_sync_conflicts=True)
         result, events = harness.run(101, 102)
 
-        self.assertEqual(merged_numbers(result), [101])
-        self.assertEqual(refused_numbers(result), [102])
-        self.assertEqual(
-            harness.named(events, "pr_refused")[-1]["reason"], "SYNC_CONFLICT"
+        assert_rows(
+            self,
+            ("merged", lambda: merged_numbers(result), [101]),
+            ("refused", lambda: refused_numbers(result), [102]),
+            ("refusal_reason",
+             lambda: harness.named(events, "pr_refused")[-1]["reason"],
+             "SYNC_CONFLICT"),
         )
         self.assertNotIn(102, [number for number, _head in fake.merge_calls])
 

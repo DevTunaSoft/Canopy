@@ -749,10 +749,11 @@ cannot state either has nothing to compare against.
     quick controls, notification centre): the Escape and stacking states depend
     on which overlay holds focus.
 45. Repeat after any change to `tools/qa/capture_classic_acceptance.sh`,
-    `tools/qa/guest_launch.sh` or either contract test: `--verify` compares the
-    manifest's `capture_script_sha256` with the script, so an old capture fails
-    with `reason=capture_script_digest_stale` instead of passing quietly, and a
-    launch that skipped the marker rule is not the current launch.
+    `tools/qa/guest_launch.sh` or either contract test: the verification in
+    step 34 compares the manifest's `capture_script_sha256` with the script, so
+    an old capture fails with `reason=capture_script_digest_stale` instead of
+    passing quietly, and a launch that skipped the marker rule is not the
+    current launch.
 46. Repeat after any change to the pinned package or the binary pin: the
     manifest `binary_sha256` and `git_sha` must match the package under test.
     No tool checks this at verify time — the binary and the checkout are on the

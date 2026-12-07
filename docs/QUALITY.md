@@ -66,6 +66,24 @@ green check will see it, and the report is written to
 for a later audit. A required check that verified none of the body's claims must
 not be indistinguishable from one that verified them.
 
+That verdict only means something if the job actually looked, and the CI job
+did not: `foundation.yml` grants `contents: read` only and exports no token to a
+step, so every `gh api` call the checker can make is uncalled. What a job inside
+its own run can observe is bounded, and the gate now says which case it is in:
+
+* a **named** check's verdict, once that check has finished (`checks: read`);
+* the suite count, which CI prints only as the sharded runner's `N tests run`
+  line in a finished job's log (`actions: read`) — never as `Ran N tests`;
+* **not** the aggregate `all checks pass`: the gate's own check run is still in
+  flight and the other workflows' checks do not exist yet, so that claim is
+  `UNVERIFIABLE` with the number of unsettled checks, never `CONTRADICTED`.
+
+`docs/evidence/claim-gate-ci-observables.patch` is the owner-gated workflow
+change (permissions, `GITHUB_TOKEN`, and a `claims` job after the suite that
+runs `--claims-only`); it is not applied. Until it is, the gate prints the
+refusal it got — no token, no `gh`, or `HTTP 403` — rather than implying the
+head has no checks.
+
 * `--shape-only` prints `SHAPE PASS (suite not run)` and never `PASS`.
 * The gate holds `tools/qa/integrator_lock.py` -- the merge train's lock -- for
   its whole run, and refuses to start beside another gate, naming the holder.

@@ -55,6 +55,30 @@ derives both tables from the compiled launch table and holds `main.cpp` to
 them — so a tile click can never produce it. Attaching it to a non-tile window
 would invent a click to carry a record.
 
+## The rule does not cover a clickable row that does nothing
+
+Silence is defensible only where the shell was **never asked to act**. The
+2026-12-06 guest round found two Trash shapes that must not borrow this
+decision:
+
+* the shipped approved dock has **no Trash tile at all**: `Main.qml` draws
+  eight labels, none of them Trash (`prototype/classic/Main.qml:596-610`);
+  only the unapproved six-tile preview lists one. `TrashDockLaunchBridge` is
+  therefore dead in the shipped composition.
+* the Files preview still draws a `Trash` row in its sidebar (accessible name
+  `Preview Trash`, `prototype/classic/PreviewWindow.qml:351-370`), and
+  `navigateHomeFolder("Trash")` maps it to `homePath`
+  (`prototype/classic/PreviewWindow.qml:205-207`). The row looks actionable
+  and silently shows Home.
+
+The distinction is the event, not the app: **a launch the shell was never
+asked to manage may be silent; a row the user can click that appears to do
+something and does nothing is not covered by that rule.** The first has no
+click and therefore no record; the second has a click and owes an outcome —
+do the thing, say it cannot, or do not draw the control. The Trash tile and
+the Trash row are a separate unit's fix; this ADR records only that
+silence-by-design cannot be cited to excuse them.
+
 ## What changed
 
 * `DockWindowSource::canAttribute()` and the `WindowObservationFeed` override

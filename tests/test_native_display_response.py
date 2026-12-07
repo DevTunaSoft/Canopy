@@ -153,6 +153,11 @@ MERGED_SHA256 = {
     # launch_window=pending with its 2000 ms bound (or unattributable for a
     # token-less app) instead of claiming launch_window=not_found; no QML,
     # geometry, colour, artwork or launcher bytes change
+    # Pin refreshed by tools/qa/pin_refresh.py: Quick Controls first-open
+    # measurement: main.cpp gains an opt-in open-panel probe and four build
+    # marks (off unless CANOPY_STARTUP_TIMING); QuickControlsOverlay.qml gains
+    # two clock marks in openControls, above visible: opened. No colour,
+    # geometry, font, elision or visible string moved.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -308,7 +313,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa",
+        "a1b5ab4ba5b4143357f60bdb363103137984724d2323612589d0649141b7dc5f",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

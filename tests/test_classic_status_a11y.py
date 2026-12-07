@@ -143,6 +143,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: Quick Controls first-open
+    # measurement: main.cpp gains an opt-in open-panel probe and four build
+    # marks (off unless CANOPY_STARTUP_TIMING); QuickControlsOverlay.qml gains
+    # two clock marks in openControls, above visible: opened. No colour,
+    # geometry, font, elision or visible string moved.
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -186,7 +191,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # a choice announces its own row's title
         # Old pin (HEAD): a6c8ecbf6efed8fde075c875f14abbaa95bce9a399beea411f1abd4156187d26
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
-        "38ce9e7e8fce1234cd812299524ad7ce6c52b3db5c9922233069ba72d7ff4617",
+        "07aaa38704263a0f4fec4f1901901521585f4980d9e275ef70b5a93bcc4bad74",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

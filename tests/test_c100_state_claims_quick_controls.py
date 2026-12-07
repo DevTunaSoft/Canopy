@@ -135,15 +135,6 @@ def probe_source() -> str:
 
 def _toolchain():
     """Return (g++, include dir, lib dir) or None when Qt 6 is absent."""
-    gpp = os.environ.get("CANOPY_QT_GPP")
-    if not gpp:
-        for candidate in (shutil.which("g++"), "C:/msys64/ucrt64/bin/g++.exe",
-                          "/usr/bin/g++"):
-            if candidate and Path(candidate).is_file():
-                gpp = candidate
-                break
-    if not gpp or not Path(gpp).is_file():
-        return None
     qmake = os.environ.get("CANOPY_QT_QMAKE")
     if not qmake:
         for candidate in (shutil.which("qmake6"),
@@ -151,6 +142,27 @@ def _toolchain():
             if candidate and Path(candidate).is_file():
                 qmake = candidate
                 break
+    if qmake and not Path(qmake).is_file():
+        qmake = None
+    gpp = os.environ.get("CANOPY_QT_GPP")
+    if not gpp:
+        candidates = []
+        if qmake:
+            # The compiler has to be the one this Qt was built with.  A g++
+            # from another mingw distribution links a different C runtime and
+            # fails on startup symbols this probe never calls (measured on
+            # Windows: WinLibs g++ resolved first from PATH, an MSYS2 Qt 6
+            # installed beside it).
+            candidates.extend([str(Path(qmake).parent / "g++.exe"),
+                               str(Path(qmake).parent / "g++")])
+        candidates.extend([shutil.which("g++"),
+                           "C:/msys64/ucrt64/bin/g++.exe", "/usr/bin/g++"])
+        for candidate in candidates:
+            if candidate and Path(candidate).is_file():
+                gpp = candidate
+                break
+    if not gpp or not Path(gpp).is_file():
+        return None
     if qmake:
         def query(flag):
             result = subprocess.run([qmake, "-query", flag],

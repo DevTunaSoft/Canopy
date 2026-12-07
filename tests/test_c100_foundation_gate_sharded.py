@@ -171,7 +171,7 @@ class StateMatrixTests(GateCase):
              "elapsed": 1.0},
             discovered=["t.A.test_b"],
             steps=(suite_step(),),
-            patched_state=([], "1280 total, 524 reachable, 756 impossible, 1 covered, 523 missing"),
+            patched_state=([], "1280 total, 524 reachable, 756 impossible, 6 covered, 518 missing"),
         )
         self.assertEqual(code, 0, output)
         self.assertIn("STEP state-matrix: ok — 1280 total", output)

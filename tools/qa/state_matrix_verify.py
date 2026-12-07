@@ -42,7 +42,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, Mapping, Optional, Sequence, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
@@ -65,6 +65,10 @@ TEST_ID_RE = re.compile(
     r"(?:::([A-Za-z_][A-Za-z0-9_]*))?$"
 )
 CLAIM_FIELDS = ("test", "drives", "assert", "verified")
+# A claim whose cited test can skip must name the prerequisite it needs here.
+# The suite-outcome guard accepts a SKIP only when this token appears in the
+# reason the test printed; a claim without it may never count a skip.
+SKIP_FIELD = "skip"
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 
 # Claims that were (or would have been) counted as verified and are not.
@@ -154,6 +158,19 @@ def _method_text(node: ast.AST, source: str) -> str:
         return ""
 
 
+def _skip_decorator(node: ast.AST) -> bool:
+    """True when the method is decorated to skip on any condition."""
+    for decorator in getattr(node, "decorator_list", ()):
+        name = ""
+        if isinstance(decorator, ast.Attribute):
+            name = decorator.attr
+        elif isinstance(decorator, ast.Name):
+            name = decorator.id
+        if name in ("skip", "skipIf", "skipUnless"):
+            return True
+    return False
+
+
 def _unconditional_skip(node: ast.AST) -> bool:
     for decorator in getattr(node, "decorator_list", ()):
         name = ""
@@ -213,6 +230,24 @@ def audit_claim(state_id: str, claim: str, root: Path = REPO_ROOT) -> ClaimAudit
     verified = fields.get("verified", "")
     if verified and not DATE_RE.match(verified):
         problems.append("verified is not YYYY-MM-DD: " + verified)
+    declared_skip = fields.get(SKIP_FIELD, "")
+    conditional_skip = (
+        "skipTest" in body
+        or "SkipTest" in body
+        or "skipUnless" in body
+        or "skipIf" in body
+        or _skip_decorator(node)
+    )
+    if conditional_skip and not declared_skip:
+        problems.append(
+            "cited test can skip and the claim does not declare {}=".format(SKIP_FIELD)
+        )
+    if declared_skip and declared_skip not in source:
+        problems.append(
+            "declared {} prerequisite is absent from the test module: {}".format(
+                SKIP_FIELD, declared_skip
+            )
+        )
     return ClaimAudit(
         state_id=state_id,
         test=test_id,
@@ -221,9 +256,76 @@ def audit_claim(state_id: str, claim: str, root: Path = REPO_ROOT) -> ClaimAudit
         asserts=asserts,
         post_transition=post_transition,
         unconditionally_skipped=_unconditional_skip(node),
-        conditional_skip=("skipTest" in body or "skipUnless" in body or "skipIf" in body),
+        conditional_skip=conditional_skip,
         problems=tuple(problems),
     )
+
+
+def unittest_id(test_id: str) -> str:
+    """``tests/x.py::Class::method`` -> the id a unittest report carries.
+
+    ``tools/run_tests.py`` discovers with ``tests`` as the top-level directory,
+    so the report id is ``test_x.Class.method`` (no ``tests.`` prefix).  The
+    ``tests.`` form is accepted too, for a runner that discovers from the root.
+    """
+    match = TEST_ID_RE.match(test_id)
+    if not match:
+        return ""
+    relative, first, second = match.groups()
+    module = relative[:-3].replace("/", ".")
+    if module.startswith("tests."):
+        module = module[len("tests."):]
+    parts = [module, first]
+    if second:
+        parts.append(second)
+    return ".".join(parts)
+
+
+def _outcome_for(outcomes, dotted: str):
+    if dotted in outcomes:
+        return outcomes[dotted]
+    return outcomes.get("tests." + dotted)
+
+
+def execution_problems(
+    claims: Dict[str, str], records: Sequence[Mapping]
+) -> Tuple[str, ...]:
+    """Name every claim the suite did not prove by a passing test.
+
+    A missing record means the cited test never ran.  ``success`` is the only
+    outcome that counts.  A ``skip`` counts only when the claim declared the
+    prerequisite in ``skip=`` and the test's own printed reason names it; any
+    other skip, failure or error is a claim with no passing test behind it.
+    """
+    outcomes = {}
+    for record in records:
+        if isinstance(record, Mapping) and "id" in record:
+            outcomes[str(record["id"])] = record
+    problems = []
+    for state_id in sorted(claims):
+        fields = _split_claim(claims[state_id])
+        dotted = unittest_id(fields.get("test", ""))
+        record = _outcome_for(outcomes, dotted)
+        if record is None:
+            problems.append(
+                "{}: the cited test never ran in the suite: {}".format(
+                    state_id, dotted or fields.get("test", "")
+                )
+            )
+            continue
+        outcome = record.get("outcome")
+        if outcome == "success":
+            continue
+        declared = fields.get(SKIP_FIELD, "")
+        reason = str(record.get("message") or "")
+        if outcome == "skip" and declared and declared in reason:
+            continue
+        problems.append(
+            "{}: the cited test ended {} and does not prove the state: {}".format(
+                state_id, outcome, dotted
+            )
+        )
+    return tuple(problems)
 
 
 def measured_counts(matrix: Matrix) -> Dict[str, int]:
@@ -529,6 +631,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print("  executed: {} pass, {} skip, {} fail".format(passes, skips, fails))
 
     rejected = [a for a in claims_audit if not a.honest]
+    unproven = []
+    for verdict, state_id, detail in execution:
+        if verdict == "PASS":
+            continue
+        fields = _split_claim(matrix.claims[state_id])
+        declared = fields.get(SKIP_FIELD, "")
+        if verdict == "SKIP" and declared and declared in detail:
+            continue
+        unproven.append((state_id, verdict, detail))
+    if arguments.execute and unproven:
+        for state_id, verdict, detail in unproven:
+            print(
+                "FAIL: {} was {} and does not prove the state ({})".format(
+                    state_id, verdict.lower(), detail
+                ),
+                file=sys.stderr,
+            )
+        print(
+            "FAIL: {} claim(s) have no passing test behind them".format(len(unproven)),
+            file=sys.stderr,
+        )
+        return 1
     if arguments.fail_on == "false-verified" and rejected:
         print(
             "FAIL: {} claim(s) are not transition-dependent".format(len(rejected)),

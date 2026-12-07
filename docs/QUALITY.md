@@ -73,17 +73,26 @@ when the table below disagrees with the tool.
 
 | total | reachable | impossible | covered | missing | command |
 |---:|---:|---:|---:|---:|---|
-| 1280 | 524 | 756 | 1 | 523 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
+| 1280 | 524 | 756 | 6 | 518 | `python tools/qa/state_matrix_verify.py --claims tools/qa/state_claims.json` |
 
-The one covered state is `settings/none/idle/overlays/unlocked/none`. The
+The six covered states are `settings/none/idle/overlays/unlocked/none` and the
+five input-method states closed by `tests/test_c100_classic_ime_facility.py`:
+`launcher/none/{idle,hover-dock,hover-panel}/overlays/unlocked/active` and
+`closed/none/{idle,hover-dock}/window-content/unlocked/active`. Their ledger
+entries cite a real `QPlatformInputContext` QPA plugin loaded through
+`QT_IM_MODULE`, an offscreen `QQuickView` and a real pixel grab. The
 quick-controls state `quick-controls/none/idle/overlays/unlocked/none` is **not**
 covered at this trunk: #1009's claim cites a test against a
 `QuickControlsBridge` class that `prototype/classic/main.cpp` no longer
 declares, so the claim is rejected and the state stays missing. #1066 measured
 2 covered / 522 missing on its older base; on this trunk the honest reading is
-1 / 523.
+6 / 518.
 
-The cited test needs a compiled artifact; `--execute` reports `SKIP` with the
+A claim counts only when the suite ran its cited test and it passed: a cited
+test that does not exist, never runs or skips fails
+`tools/check_foundation.py` instead of counting. A claim that declares a
+`skip=` prerequisite (the settings entry names `CANOPY_CLASSIC_BINARY`) is the
+only case where a named skip is accepted. `--execute` reports `SKIP` with the
 missing artifact named and never reports `PASS` for a skipped run.
 
 ## The visual regression gate: what its thresholds miss

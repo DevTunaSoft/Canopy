@@ -79,8 +79,14 @@ ESTIMATED_SECONDS_PER_TEST = 0.26
 #
 # Prior values, for the record: 2026-12-03 55_557 code lines / 6_372 methods
 # at allowance 1.5 (ceiling 83_335).
+#
+# 2026-12-06: +35 code lines / +6 methods on test/classic-ime-claims-20261206
+# (the state-claims execution guard and its negative controls).  The branch
+# measured 91_640 code lines / 10_150 methods, i.e. 20 over the old 91_620
+# ceiling with only 15 lines of headroom.  Baseline moves by exactly the
+# measured delta so the 10% allowance is unchanged; no allowance increase.
 BASELINE_TEST_METHODS = 9_307
-BASELINE_CODE_LINES = 83_291
+BASELINE_CODE_LINES = 83_326
 GROWTH_ALLOWANCE = 1.10
 
 MAX_TEST_METHODS = int(BASELINE_TEST_METHODS * GROWTH_ALLOWANCE)

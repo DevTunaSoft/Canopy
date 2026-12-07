@@ -322,6 +322,15 @@ cannot state either has nothing to compare against.
     `screenshot_dimension_mismatch` and `screenshot_not_png`. It never reaches
     the guest, SSH or the VM.
 
+    It also compares the manifest's `capture_script_sha256` with the script
+    running the verify, and fails with both digests named on
+    `capture_script_digest_missing` (no digest recorded),
+    `capture_script_digest_mismatch` (a value that is not a sha256, so it was
+    never computed from a file) and `capture_script_digest_stale` (a real digest
+    of a different harness, so the capture is older than the script). A printed
+    `capture_script_sha256=` line is not a check: this comparison is what makes
+    step 45's "repeat after any change" a gate rather than a habit.
+
 35. Check the harness itself before trusting it:
     `bash tools/qa/capture_classic_acceptance.sh --self-check`. It proves the
     dispatch table covers every `cmd_*` verb, that an unknown verb exits `2`,
@@ -744,12 +753,17 @@ cannot state either has nothing to compare against.
     quick controls, notification centre): the Escape and stacking states depend
     on which overlay holds focus.
 45. Repeat after any change to `tools/qa/capture_classic_acceptance.sh`,
-    `tools/qa/guest_launch.sh` or either contract test: the manifest names the
-    capture script digest, so an old capture no longer describes the current
-    harness, and a launch that skipped the marker rule is not the current
-    launch.
+    `tools/qa/guest_launch.sh` or either contract test: the verification in
+    step 34 compares the manifest's `capture_script_sha256` with the script, so
+    an old capture fails with `reason=capture_script_digest_stale` instead of
+    passing quietly, and a launch that skipped the marker rule is not the
+    current launch.
 46. Repeat after any change to the pinned package or the binary pin: the
     manifest `binary_sha256` and `git_sha` must match the package under test.
+    No tool checks this at verify time — the binary and the checkout are on the
+    guest, so `acceptance_bundle.py` can only compare the manifest's value with
+    the startup log's and with `--build-sha`. Read both against the package you
+    meant to test; they are recorded, not verified.
 46a. Repeat the dock click round after any change to the dock action table or
     to either window token table: the round's expected outcomes and its
     attribution both come from them, so an old round is evidence for neither.

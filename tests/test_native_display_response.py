@@ -160,6 +160,8 @@ MERGED_SHA256 = {
     # location context property and its compiled click fixture;
     # PreviewWindow.qml gained the row's status line and heading binding. No
     # other measured input moved.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head
     # Pin refreshed by tools/qa/pin_refresh.py: the launch window now
     # resolves: main.cpp gains the derived observation bound, the
     # found/late/not_found vocabulary and the observer-cadence watcher instead
@@ -176,6 +178,10 @@ MERGED_SHA256 = {
     # onto integration 375aa505: main.cpp gains the Settings, Files-preview
     # and Trash refusal sentences while #1220 removed the canAttribute and
     # unattributable arm from the same file
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head: the launcher
+    # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
+    # markers now emit at the state each keyboard step asserts
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -331,7 +337,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "324fc6eb0c7cc16814757f627643216770adbca6a209588e7f8e094c933c7d8f",
+        "27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

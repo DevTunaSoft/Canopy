@@ -343,10 +343,15 @@ REAL_LAUNCHER_MARKERS = (
     "SELF_TEST_PASS: actual launcher image component count 8",
     "SELF_TEST_PASS: actual launcher button image geometry centered 8",
     "SELF_TEST_PASS: actual Qt launcher opens, searches and closes",
+    "SELF_TEST_PASS: launcher overlay opens with the search field present",
+    "SELF_TEST_PASS: launcher grid selection starts at the first tile",
+    "SELF_TEST_PASS: launcher dismissal leaves the overlay closed",
+    "SELF_TEST_PASS: launcher reopens after the dismissal",
     "SELF_TEST_PASS: Files dock hide/restore and activity indicator",
     "SELF_TEST_PASS: Files close control and dock reopen",
     "SELF_TEST_PASS: Files keyboard close and reopen bindings",
     "SELF_TEST_PASS: dock icons horizontally/vertically centred count 8 with equal 54px art slots and 7px minimum dock insets",
+    "SELF_TEST_PASS: dock Browser tile takes keyboard focus",
     "SELF_TEST_PASS: nonuniform window screenshot captured QSize(1200, 750) sampled colors 75",
     "SELF_TEST_PASS: actual launcher overlay screenshot captured QSize(1200, 750)",
 )
@@ -439,38 +444,51 @@ class CompiledSelfTestHarnessTests(unittest.TestCase):
         self.assertIn("source contracts", verdict["scope"])
 
     def test_missing_duplicate_and_source_drift_fail_closed(self):
-        key_marker = "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"
-        without = tuple(line for line in REAL_LAUNCHER_MARKERS
-                        if line != key_marker)
-        with self.assertRaisesRegex(gate.GateError, "missing compiled marker"):
-            gate._compiled_step_lines(
-                {"launcher": without, "activation": REAL_ACTIVATION_MARKERS,
-                 "escape": REAL_ESCAPE_MARKERS},
-                {"status": "PASS"})
-        with self.assertRaisesRegex(gate.GateError, "duplicate compiled marker"):
-            gate._compiled_step_lines(
-                {"launcher": REAL_LAUNCHER_MARKERS + (key_marker,),
-                 "activation": REAL_ACTIVATION_MARKERS,
-                 "escape": REAL_ESCAPE_MARKERS},
-                {"status": "PASS"})
-        # The escape marker is not interchangeable with the launcher's
-        # "Files keyboard close and reopen bindings": that one proves Ctrl+W,
-        # not Escape reaching a file list that is hidden at home.
-        with self.assertRaisesRegex(gate.GateError,
-                                    "missing compiled marker for files_escape"):
-            gate._compiled_step_lines(
-                {"launcher": REAL_LAUNCHER_MARKERS,
-                 "activation": REAL_ACTIVATION_MARKERS,
-                 "escape": ()},
-                {"status": "PASS"})
-        with self.assertRaisesRegex(gate.GateError, "source contract must pass"):
-            gate._compiled_step_lines(self.markers, {"status": "FAIL"})
+        key = "SELF_TEST_PASS: launcher reopens after the dismissal"
+        cases = (
+            ({**self.markers, "launcher": tuple(
+                m for m in REAL_LAUNCHER_MARKERS if m != key)},
+             "missing compiled marker", "PASS"),
+            ({**self.markers, "launcher": REAL_LAUNCHER_MARKERS + (key,)},
+             "duplicate compiled marker", "PASS"),
+            # The escape marker is not interchangeable with the launcher's
+            # "Files keyboard close and reopen bindings": that one proves
+            # Ctrl+W, not Escape reaching a file list hidden at home.
+            ({**self.markers, "escape": ()},
+             "missing compiled marker for files_escape", "PASS"),
+            (self.markers, "source contract must pass", "FAIL"),
+        )
+        for markers, pattern, status in cases:
+            with self.subTest(pattern=pattern):
+                with self.assertRaisesRegex(gate.GateError, pattern):
+                    gate._compiled_step_lines(markers, {"status": status})
         import unittest.mock as mock
         drifted = tuple((step_id + "_x", key, detail)
                         for step_id, key, detail in gate.STEPS)
         with mock.patch.object(gate, "STEPS", drifted):
             with self.assertRaisesRegex(gate.GateError, "drifted"):
                 gate._compiled_step_lines(self.markers, {"status": "PASS"})
+
+    def test_every_pinned_step_owns_a_distinct_marker(self):
+        # Eleven steps, eleven prefixes: the map is a one-to-one record, so no
+        # step can borrow another's evidence (the #1207 repoint is now red).
+        gate._assert_injective_step_markers()
+        prefixes = [prefix for _, _, prefix in gate.COMPILED_STEP_EVIDENCE]
+        self.assertEqual((len(gate.STEPS), len(set(prefixes))), (11, 11))
+
+    def test_a_shared_or_prefixing_marker_map_is_refused(self):
+        import unittest.mock as mock
+        shared = tuple((step_id, invocation,
+                        "SELF_TEST_PASS: dock icons horizontally/vertically centred")
+                       for step_id, invocation, _ in gate.COMPILED_STEP_EVIDENCE)
+        prefixed = list(gate.COMPILED_STEP_EVIDENCE)
+        prefixed[1] = (prefixed[1][0], prefixed[1][1],
+                       prefixed[0][2] + " and closes")
+        for table, pattern in ((shared, "share one marker"),
+                               (tuple(prefixed), "prefixes another")):
+            with mock.patch.object(gate, "COMPILED_STEP_EVIDENCE", table):
+                with self.assertRaisesRegex(gate.GateError, pattern):
+                    gate._compiled_step_lines(self.markers, {"status": "PASS"})
 
     def test_harness_executes_three_bounded_offscreen_invocations(self):
         calls = []

@@ -530,6 +530,54 @@ class MergeClaimTests(unittest.TestCase):
         claim = claims_of(out, pcc.KIND_MERGE)[0]
         self.assertEqual(claim["verdict"], pcc.UNVERIFIABLE)
 
+    # #1205: "merged" is a claim only when the PR is the subject of the merge.
+    # The heading below is accurate prose -- there ``merged`` modifies
+    # "vocabulary", so there is no predicate -- and it failed foundation twice,
+    # two ~8 minute runs, before the grammar required a subject.  Both
+    # directions in one table, each row a (text, [(claim text, verdict)]):
+    # no claim for the adjective or for another verb's object, and a
+    # contradiction on an open PR for every copula or merge verb these bodies
+    # use.  The text is pinned so the claim keeps its predicate, not the
+    # neighbourhood the words happen to share.
+    def test_merge_claim_needs_the_pr_as_the_subject_of_the_merge(self):
+        for body, expected in (
+                ("## Every sentence this PR introduces, re-derived against "
+                 "the merged vocabulary", []),
+                ("This PR adds a check for merged symbols in the table.", []),
+                ("This PR's merged vocabulary is re-derived at the head.", []),
+                ("This PR describes the merged-at column.", []),
+                ("This PR merges the two tables into one file.", []),
+                ("This PR merged the two tables into one file.", []),
+                ("The merged vocabulary this PR introduces is derived again.",
+                 []),
+                ("This PR is merged.",
+                 [("This PR is merged", pcc.CONTRADICTED)]),
+                ("This PR has been merged.",
+                 [("This PR has been merged", pcc.CONTRADICTED)]),
+                ("This PR was merged into "
+                 "`integration/canopy-plasma6-20261127`.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("This PR has now been merged.",
+                 [("This PR has now been merged", pcc.CONTRADICTED)]),
+                ("This PR had been merged before the cut.",
+                 [("This PR had been merged", pcc.CONTRADICTED)]),
+                ("This pull request is now merged.",
+                 [("This pull request is now merged", pcc.CONTRADICTED)]),
+                ("This PR merged into main at 21:54Z.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR merged with 3/3 checks and zero reviews.",
+                 [("This PR merged", pcc.CONTRADICTED)]),
+                ("This PR was merged at 2026-12-07.",
+                 [("This PR was merged", pcc.CONTRADICTED)]),
+                ("The dependency bump has now been merged.",
+                 [("has now been merged", pcc.CONTRADICTED)]),
+                ("Merged at 2026-12-07.",
+                 [("Merged at 2026-12-07", pcc.CONTRADICTED)])):
+            out, _ = report(body, good_checks(), state="OPEN")
+            self.assertEqual(
+                [(c["text"], c["verdict"])
+                 for c in claims_of(out, pcc.KIND_MERGE)], expected, body)
+
 
 class BoundsAndReadOnlyTests(unittest.TestCase):
     def test_only_read_calls_are_made(self):

@@ -28,7 +28,7 @@ THE CENTRE IS ON SCREEN (the claim)
     * the injected panel model's ``render()`` was called.
 
     Measured: ``OPENED 1``, ``EFFECTIVE_VISIBLE 1``, ``STACK_OWNER
-    notifications``, ``STACK_PRIORITY 5``, ``MODEL_CALLS 1``.
+    notifications``, ``STACK_TOPMOST notifications``, ``MODEL_CALLS 1``.
 
 The distinction is not academic.  A child label's visibility is downstream of
 the root's ``visible: opened`` binding and says nothing new; and it is not even
@@ -73,7 +73,13 @@ import subprocess
 import tempfile
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+from tests.qt_toolchain_support import build_failure_report
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
+from tests.qt_toolchain_support import undefined_references
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -91,7 +97,7 @@ OPEN_EVIDENCE_KEYS = (
     "OPENED",
     "EFFECTIVE_VISIBLE",
     "STACK_OWNER",
-    "STACK_PRIORITY",
+    "STACK_TOPMOST",
     "STACK_OPEN",
     "MODEL_CALLS",
 )
@@ -171,10 +177,8 @@ static void report(QObject *centre, QQuickItem *item, const QString &prefix)
         + evalOn(centre, QStringLiteral("String(itemCount)")).toString());
     out(prefix + QStringLiteral("STACK_OWNER ")
         + evalOn(centre, QStringLiteral("String(focusStackCarrier.owner)")).toString());
-    out(prefix + QStringLiteral("STACK_PRIORITY ")
-        + evalOn(centre, QStringLiteral(
-            "focusStackCarrier.meta && focusStackCarrier.meta['notifications']"
-            " ? String(focusStackCarrier.meta['notifications'].priority) : '-1'")).toString());
+    out(prefix + QStringLiteral("STACK_TOPMOST ")
+        + evalOn(centre, QStringLiteral("String(topmostOverlay())")).toString());
     out(prefix + QStringLiteral("STACK_OPEN ")
         + evalOn(centre, QStringLiteral(
             "focusStackCarrier.meta && focusStackCarrier.meta['notifications']"
@@ -333,12 +337,19 @@ def compile_probe(folder: Path) -> Path:
         "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
         "-o", str(binary),
     ]
-    built = subprocess.run(command, cwd=str(folder), env=_tool_env(gpp),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=300, check=False)
+    built = run_required(command, 300, cwd=str(folder), env=_tool_env(gpp),
+                         text=False, label="g++ notification state probe")
+    output = ((built.stdout or b"") + (built.stderr or b"")).decode(
+        "utf-8", "replace")
     if built.returncode != 0:
-        message = built.stdout.decode("utf-8", "replace")[-4000:]
-        raise AssertionError("notification probe compile failed:\n" + message)
+        # A link failure here means the gate cannot run on this host at all, so
+        # the message has to name the symbol and the line: the toolchain is
+        # present (it edited a source and invoked the driver), which is a FAIL
+        # and not a skip -- and the undefined symbol is what says which of the
+        # two it is.
+        raise AssertionError(build_failure_report(
+            command, output, compiler=gpp, libs=libs,
+            context="the notification state probe did not build"))
     return binary
 
 
@@ -350,6 +361,65 @@ def parse_scalars(output: str) -> dict:
         if sep and key.isupper() and key.replace("_", "").isalnum():
             values[key] = value
     return values
+
+
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def require_values(case, view, rows):
+    """Assert ``view[key]`` equals each table value (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertEqual(view[key], value)
+
+
+class BuildFailureMessageTests(unittest.TestCase):
+    """A link failure must read as a diagnosis: symbol, line, cause.
+
+    The defect this pins is legibility, and it is the one that costs the most
+    time: a probe that will not link leaves the gate unrun, and the report a
+    reader gets must say which symbol was missing and which line asked for it.
+    A bare ``CalledProcessError`` or a truncated ``ld`` dump does not.
+    """
+
+    def test_a_link_failure_names_the_undefined_symbol_and_the_link_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            libs = Path(folder)
+            (libs / "libmingw32.a").write_bytes(b"")
+            command = [r"C:\msys64\ucrt64\bin\g++.exe", "-std=c++17",
+                       "-L" + str(libs), "-lQt6Core", "-o", "probe.exe"]
+            output = (
+                "ld.exe: crt2.o:crtexe.c:(.xdata+0x54): undefined reference to"
+                " `_gnu_exception_handler'\n"
+                "collect2.exe: error: ld returned 1 exit status\n")
+            message = build_failure_report(
+                command, output, compiler=command[0], libs=str(libs),
+                context="the notification state probe did not build")
+        require_each(self, message, (
+            "_gnu_exception_handler", "link line:", "-lQt6Core", "g++.exe",
+            "libmingw32.a", "not define", "different prefixes",
+        ))
+        # The cause, not only the symptom: the archive ld actually picked is
+        # named, and it is the one that does not define the symbol.
+
+    def test_every_undefined_symbol_is_named_once(self):
+        output = ("undefined reference to `b'\n"
+                  "undefined reference to `a'\n"
+                  "undefined reference to `a'\n")
+        self.assertEqual(undefined_references(output), ["b", "a"])
+        message = build_failure_report(["g++"], output, context="x")
+        self.assertIn("undefined symbols (2): b, a", message)
+
+    def test_a_failure_before_the_link_stage_says_so(self):
+        message = build_failure_report(
+            ["g++", "probe.cpp"], "probe.cpp:3:1: error: expected ';'",
+            context="the probe did not build")
+        require_each(self, message, ("undefined symbol: none", "expected ';'"))
+        self.assertNotIn("libmingw32", message)
 
 
 class CentreSourceContractTests(unittest.TestCase):
@@ -373,19 +443,18 @@ class CentreSourceContractTests(unittest.TestCase):
         claim = _function_source(self.qml, "claimOverlayFocus")
         self.assertIn("opened = true", claim)
         opened = _function_source(self.qml, "openCenter")
-        self.assertIn("claimOverlayFocus()", opened)
-        self.assertIn("reload()", opened)
+        require_each(self, opened, ("claimOverlayFocus()", "reload()"))
         toggle = _function_source(self.qml, "toggleCenter")
-        self.assertIn("openCenter()", toggle)
-        self.assertIn("closeCenter()", toggle)
+        require_each(self, toggle, ("openCenter()", "closeCenter()"))
 
     def test_disclosure_visibility_is_a_text_predicate_not_an_open_predicate(self):
         block = _section(self.qml, "id: disclosure", "id: emptyState")
         self.assertIn('visible: text !== ""', block)
         self.assertNotIn("opened", block)
         message = _function_source(self.qml, "emptyMessage")
-        self.assertIn("reason === \"no-host-notification-source\"", message)
-        self.assertIn("return noSourceDisclosure", message)
+        require_each(self, message, (
+            "reason === \"no-host-notification-source\"", "return noSourceDisclosure",
+        ))
 
     def test_default_reason_makes_the_sentence_present_before_any_open(self):
         self.assertIn('property string reason: "no-host-notification-source"',
@@ -409,21 +478,21 @@ class CentreSourceContractTests(unittest.TestCase):
                       self.qml)
         self.assertIn("readonly property int escapePrecedence: 5", self.qml)
         claim = _function_source(self.qml, "claimOverlayFocus")
-        self.assertIn("stack.meta[overlayId] = { priority: escapePrecedence,"
-                      " open: true }", claim)
-        self.assertIn("stack.owner = overlayId", claim)
+        require_each(self, claim, ("stack.meta[overlayId] = { open: true }", "stack.owner = overlayId"))
 
     def test_close_removes_the_name_and_rank_again(self):
         release = _function_source(self.qml, "releaseOverlayFocus")
-        self.assertIn("delete stack.handlers[overlayId]", release)
-        self.assertIn("delete stack.meta[overlayId]", release)
-        self.assertIn('stack.owner = ""', release)
+        require_each(self, release, (
+            "delete stack.handlers[overlayId]", "delete stack.meta[overlayId]",
+            'stack.owner = ""',
+        ))
 
     def test_the_panel_model_is_queried_only_from_reload(self):
         load = _function_source(self.qml, "reload")
-        self.assertIn("panelModel.render(accepted)", load)
-        self.assertIn("if (!panelModelPresent)", load)
-        self.assertIn("panelModel.render", load)
+        require_each(self, load, (
+            "panelModel.render(accepted)", "if (!panelModelPresent)",
+            "panelModel.render",
+        ))
         # reload() is reachable from the open path and from dismissal only.
         self.assertIn("notificationCenter.reload()",
                       _function_source(self.qml, "dismissNotification"))
@@ -443,8 +512,10 @@ class CentreSourceContractTests(unittest.TestCase):
             self.main_qml.index('objectName: "canopyNotificationCenterShortcut"'):]
         shortcut = shortcut[:shortcut.index("\n    }\n")]
         self.assertIn("onActivated: notificationCenter.toggleCenter()", shortcut)
-        self.assertIn('invokeMethod(center, "openCenter"', self.main_cpp)
-        self.assertIn('opened\").toBool() || !center->isVisible()', self.main_cpp)
+        require_each(self, self.main_cpp, (
+            'invokeMethod(center, "openCenter"',
+            'opened\").toBool() || !center->isVisible()',
+        ))
 
 
 @unittest.skipUnless(_toolchain(), "Qt 6 C++ toolchain not available")
@@ -471,6 +542,9 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         env.pop("DISPLAY", None)
         env["PATH"] = (str(Path(self.gpp).parent) + os.pathsep
                        + env.get("PATH", ""))
+        # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+        # this module; that source has no QProcess, std::system or popen, and the
+        # test drives one pure computation, so it cannot spawn.
         result = subprocess.run(
             [str(self.binary), str(CENTRE_QML), mode],
             env=env, cwd=str(Path(self.binary).parent),
@@ -483,68 +557,88 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         self.assertNotIn("EXPR_ERROR", output, output[-4000:])
         return output, parse_scalars(output)
 
+    def assert_scalars(self, scalars, expected):
+        """One equality assertion per expected scalar in a probe's map."""
+        for key, value in expected.items():
+            self.assertEqual(scalars[key], value)
+
     # -- the claim -------------------------------------------------------
     def test_open_moves_opened_and_effective_visibility_false_to_true(self):
-        _, scalars = self.run_probe("open")
         # drives=openCenter(); the claim cites assert=AFTER_OPENED 1 and
-        # assert=AFTER_EFFECTIVE_VISIBLE 1, both read after the drive.
-        self.assertEqual(scalars["BEFORE_OPENED"], "0")
-        self.assertEqual(scalars["BEFORE_EFFECTIVE_VISIBLE"], "0")
-        self.assertEqual(scalars["OPEN_CALLED"], "1")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "1")
-        # The centre's own state, not a descendant's.
-        self.assertEqual(scalars["AFTER_EXPLICIT_VISIBLE"], "1")
+        # assert=AFTER_EFFECTIVE_VISIBLE 1, both read after the drive.  The
+        # centre's own state is asserted, not a descendant's.
+        _, scalars = self.run_probe("open")
+        self.assert_scalars(scalars, {
+            "BEFORE_OPENED": "0",
+            "BEFORE_EFFECTIVE_VISIBLE": "0",
+            "OPEN_CALLED": "1",
+            "AFTER_OPENED": "1",
+            "AFTER_EFFECTIVE_VISIBLE": "1",
+            "AFTER_EXPLICIT_VISIBLE": "1",
+        })
 
     def test_open_records_the_event_with_the_centre_name_and_rank(self):
         _, scalars = self.run_probe("open")
         self.assertEqual(scalars.get("BEFORE_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["BEFORE_STACK_PRIORITY"], "-1")
-        self.assertEqual(scalars["AFTER_STACK_OWNER"], "notifications")
-        self.assertEqual(scalars["AFTER_STACK_PRIORITY"], "5")
-        self.assertEqual(scalars["AFTER_STACK_OPEN"], "1")
-        self.assertEqual(scalars["AFTER_STACK_KEYS"], "notifications")
+        # #1067: the stack's own top answer is the owner it recorded.
+        self.assert_scalars(scalars, {
+            "BEFORE_STACK_TOPMOST": "",
+            "AFTER_STACK_OWNER": "notifications",
+            "AFTER_STACK_TOPMOST": "notifications",
+            "AFTER_STACK_OPEN": "1",
+            "AFTER_STACK_KEYS": "notifications",
+        })
 
     def test_open_queries_the_panel_model_exactly_once(self):
         _, scalars = self.run_probe("open-empty")
-        self.assertEqual(scalars["BEFORE_MODEL_CALLS"], "0")
-        self.assertEqual(scalars["AFTER_MODEL_CALLS"], "1")
-        self.assertEqual(scalars["OPEN_CALLED"], "1")
+        self.assert_scalars(scalars, {
+            "BEFORE_MODEL_CALLS": "0",
+            "AFTER_MODEL_CALLS": "1",
+            "OPEN_CALLED": "1",
+        })
 
     # -- negative controls ----------------------------------------------
     def test_toggle_removed_never_opens(self):
         _, scalars = self.run_probe("no-open")
-        self.assertEqual(scalars["OPEN_CALLED"], "0")
-        self.assertEqual(scalars["AFTER_OPENED"], "0")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "0")
+        require_values(self, scalars, (
+            ("OPEN_CALLED", "0"),
+            ("AFTER_OPENED", "0"),
+            ("AFTER_EFFECTIVE_VISIBLE", "0"),
+            ("AFTER_STACK_OPEN", "0"),
+            ("AFTER_MODEL_CALLS", "-1"),
+        ))
         self.assertEqual(scalars.get("AFTER_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["AFTER_STACK_OPEN"], "0")
-        self.assertEqual(scalars["AFTER_MODEL_CALLS"], "-1")
 
     def test_empty_rows_open_still_opens_and_queries_the_model(self):
         _, scalars = self.run_probe("open-empty")
-        self.assertEqual(scalars["OPEN_CALLED"], "1")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "1")
-        self.assertEqual(scalars["AFTER_STACK_OWNER"], "notifications")
-        self.assertEqual(scalars["AFTER_MODEL_CALLS"], "1")
-        self.assertEqual(scalars["AFTER_ITEM_COUNT"], "0")
-        self.assertEqual(scalars["AFTER_STATE"], "empty")
+        self.assert_scalars(scalars, {
+            "OPEN_CALLED": "1",
+            "AFTER_OPENED": "1",
+            "AFTER_EFFECTIVE_VISIBLE": "1",
+            "AFTER_STACK_OWNER": "notifications",
+            "AFTER_MODEL_CALLS": "1",
+            "AFTER_ITEM_COUNT": "0",
+            "AFTER_STATE": "empty",
+        })
 
     def test_empty_rows_without_the_toggle_never_opens(self):
         _, scalars = self.run_probe("no-open-empty")
-        self.assertEqual(scalars["OPEN_CALLED"], "0")
-        self.assertEqual(scalars["AFTER_OPENED"], "0")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "0")
+        require_values(self, scalars, (
+            ("OPEN_CALLED", "0"),
+            ("AFTER_OPENED", "0"),
+            ("AFTER_EFFECTIVE_VISIBLE", "0"),
+            ("AFTER_MODEL_CALLS", "0"),
+        ))
         self.assertEqual(scalars.get("AFTER_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["AFTER_MODEL_CALLS"], "0")
 
     def test_reload_without_the_toggle_produces_the_sentence_but_not_open(self):
         _, scalars = self.run_probe("reload-only")
-        self.assertEqual(scalars["OPEN_CALLED"], "0")
-        self.assertEqual(scalars["AFTER_OPENED"], "0")
-        self.assertEqual(scalars["AFTER_DISCLOSURE_TEXT"], NO_SOURCE_SENTENCE)
-        self.assertEqual(scalars["AFTER_EMPTY_MESSAGE_PRESENT"], "1")
+        self.assert_scalars(scalars, {
+            "OPEN_CALLED": "0",
+            "AFTER_OPENED": "0",
+            "AFTER_DISCLOSURE_TEXT": NO_SOURCE_SENTENCE,
+            "AFTER_EMPTY_MESSAGE_PRESENT": "1",
+        })
 
     # -- the demotion case, as an explicit regression control ------------
     def test_regression_control_disclosure_visible_while_closed(self):
@@ -556,10 +650,12 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         the sentence and is provably not open.
         """
         _, closed = self.run_probe("no-open")
-        self.assertEqual(closed["AFTER_OPENED"], "0")
-        self.assertEqual(closed["AFTER_EFFECTIVE_VISIBLE"], "0")
-        self.assertEqual(closed["AFTER_EMPTY_MESSAGE_PRESENT"], "1")
-        self.assertEqual(closed["AFTER_DISCLOSURE_TEXT_PRESENT"], "1")
+        require_values(self, closed, (
+            ("AFTER_OPENED", "0"),
+            ("AFTER_EFFECTIVE_VISIBLE", "0"),
+            ("AFTER_EMPTY_MESSAGE_PRESENT", "1"),
+            ("AFTER_DISCLOSURE_TEXT_PRESENT", "1"),
+        ))
         self.assertEqual(closed["AFTER_DISCLOSURE_TEXT"], NO_SOURCE_SENTENCE)
 
         _, opened = self.run_probe("open")
@@ -576,26 +672,32 @@ class NotificationCentreCompiledTests(unittest.TestCase):
         # the disclosure, exactly like a closed centre does.  The child label
         # is therefore neither necessary nor sufficient for "on screen".
         _, scalars = self.run_probe("open-empty")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["AFTER_EFFECTIVE_VISIBLE"], "1")
-        self.assertEqual(scalars["AFTER_DISCLOSURE_VISIBLE_PROPERTY"], "0")
-        self.assertEqual(scalars["AFTER_DISCLOSURE_EFFECTIVE_VISIBLE"], "0")
-        self.assertEqual(scalars["AFTER_EMPTY_MESSAGE_PRESENT"], "0")
+        self.assert_scalars(scalars, {
+            "AFTER_OPENED": "1",
+            "AFTER_EFFECTIVE_VISIBLE": "1",
+            "AFTER_DISCLOSURE_VISIBLE_PROPERTY": "0",
+            "AFTER_DISCLOSURE_EFFECTIVE_VISIBLE": "0",
+            "AFTER_EMPTY_MESSAGE_PRESENT": "0",
+        })
 
     def test_close_returns_the_centre_to_closed_and_clears_the_stack(self):
         _, scalars = self.run_probe("open")
-        self.assertEqual(scalars["CLOSE_CALLED"], "1")
-        self.assertEqual(scalars["CLOSED_OPENED"], "0")
-        self.assertEqual(scalars["CLOSED_EFFECTIVE_VISIBLE"], "0")
+        require_values(self, scalars, (
+            ("CLOSE_CALLED", "1"),
+            ("CLOSED_OPENED", "0"),
+            ("CLOSED_EFFECTIVE_VISIBLE", "0"),
+            ("CLOSED_STACK_TOPMOST", ""),
+            ("CLOSED_STACK_OPEN", "0"),
+        ))
         self.assertEqual(scalars.get("CLOSED_STACK_OWNER", ""), "")
-        self.assertEqual(scalars["CLOSED_STACK_PRIORITY"], "-1")
-        self.assertEqual(scalars["CLOSED_STACK_OPEN"], "0")
 
     def test_forcing_opened_back_to_false_fails_the_open_assertion(self):
         _, scalars = self.run_probe("forced-closed")
-        self.assertEqual(scalars["AFTER_OPENED"], "1")
-        self.assertEqual(scalars["FORCED_OPENED"], "0")
-        self.assertEqual(scalars["FORCED_EFFECTIVE_VISIBLE"], "0")
+        require_values(self, scalars, (
+            ("AFTER_OPENED", "1"),
+            ("FORCED_OPENED", "0"),
+            ("FORCED_EFFECTIVE_VISIBLE", "0"),
+        ))
         # The assertion used above (AFTER_OPENED == "1") is load-bearing:
         # the same key reads 0 once the open is undone.
         self.assertNotEqual(scalars["FORCED_OPENED"],

@@ -46,10 +46,9 @@ def complete_facts(**overrides):
         "overlay_id": "launcher",
         "overlay_rank": 2,
         "stack_owner": "launcher",
-        "stack_priority": 2,
+        "stack_topmost": "launcher",
         "stack_handler": True,
         "stack_meta_open": True,
-        "stack_meta_priority": 2,
         "toggle_opened": True,
         "toggle_effective_visible": True,
         "toggle_stack_open": True,
@@ -76,13 +75,40 @@ def bare_facts(**overrides):
         "overlay_id": "launcher",
         "overlay_rank": 2,
         "stack_owner": "",
-        "stack_priority": 99,
+        "stack_topmost": "",
         "stack_handler": False,
         "stack_meta_open": False,
-        "stack_meta_priority": -1,
     }
     facts.update(overrides)
     return facts
+
+
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
+def require_values(case, view, rows):
+    """Assert ``view[key]`` equals each table value (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertEqual(view[key], value)
+
+
+def require_flags(case, view, rows):
+    """Assert ``view[key]`` is the table's bool (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertIs(view[key], value)
 
 
 class LauncherEntryPointTests(unittest.TestCase):
@@ -103,9 +129,10 @@ class LauncherEntryPointTests(unittest.TestCase):
 
     def test_shortcut_and_both_menus_reach_the_same_method(self):
         mechanisms = self.entry.mechanisms()
-        self.assertIn("shortcut:Ctrl+Space", mechanisms)
-        self.assertIn("menu:tux-browse-applications", mechanisms)
-        self.assertIn("menu:help-browse-applications", mechanisms)
+        require_each(self, mechanisms, (
+            "shortcut:Ctrl+Space", "menu:tux-browse-applications",
+            "menu:help-browse-applications",
+        ))
         by_mechanism = {caller.mechanism: caller for caller in self.entry.callers}
         # The shortcut wraps the same method; the menus call it directly.
         self.assertEqual(by_mechanism["shortcut:Ctrl+Space"].method,
@@ -150,8 +177,7 @@ class LauncherEntryPointTests(unittest.TestCase):
     def test_open_is_the_only_writer_of_opened_and_visibility(self):
         self.assertEqual(self.source.count("opened = true"), 1)
         self.assertEqual(self.source.count("opened = false"), 1)
-        self.assertIn("visible: opened", self.source)
-        self.assertIn("focus: opened", self.source)
+        require_each(self, self.source, ("visible: opened", "focus: opened"))
         # The grid surface is layout, not state: its visibility is driven by
         # the catalogue and never by `opened`.
         start = self.source.index('objectName: "canopyLauncherGridSurface"')
@@ -162,15 +188,13 @@ class LauncherEntryPointTests(unittest.TestCase):
     def test_open_event_is_recorded_on_the_shared_stack(self):
         body = probe.function_body(self.source,
                                     "function claimOverlayFocus()")
-        self.assertIn("stack.meta[overlayId] = { priority: escapePrecedence, "
-                      "open: true }", body)
-        self.assertIn("stack.owner = overlayId", body)
-        self.assertIn("stack.handlers[overlayId] = function()", body)
-        self.assertIn("opened = true", body)
+        require_each(self, body, (
+            "stack.meta[overlayId] = { open: true }", "stack.owner = overlayId",
+            "stack.handlers[overlayId] = function()", "opened = true",
+        ))
         release = probe.function_body(self.source,
                                        "function releaseOverlayFocus()")
-        self.assertIn("delete stack.handlers[overlayId]", release)
-        self.assertIn("delete stack.meta[overlayId]", release)
+        require_each(self, release, ("delete stack.handlers[overlayId]", "delete stack.meta[overlayId]"))
 
 
 class LauncherVerdictTests(unittest.TestCase):
@@ -218,16 +242,15 @@ class LauncherVerdictTests(unittest.TestCase):
             opened_after=True, effective_visible_after=True,
             surface_effective_visible_after=True))
         self.assertEqual(verdict.state, probe.REJECTED_STATE)
-        self.assertIn("open-event-missing", verdict.reasons)
-        self.assertIn("open-event-owner-mismatch", verdict.reasons)
-        self.assertIn("open-event-rank-mismatch", verdict.reasons)
-        self.assertIn("open-event-handler-missing", verdict.reasons)
+        require_each(self, verdict.reasons, (
+            "open-event-missing", "open-event-owner-mismatch",
+            "open-event-topmost-mismatch", "open-event-handler-missing",
+        ))
 
     def test_classifier_refuses_the_stack_event_without_effective_visibility(self):
         verdict = probe.classify(bare_facts(
-            opened_after=True, stack_owner="launcher", stack_priority=2,
-            stack_handler=True, stack_meta_open=True,
-            stack_meta_priority=2))
+            opened_after=True, stack_owner="launcher", stack_topmost="launcher",
+            stack_handler=True, stack_meta_open=True))
         self.assertEqual(verdict.state, probe.REJECTED_STATE)
         self.assertIn("opened-but-not-effectively-visible", verdict.reasons)
         self.assertIn("grid-surface-not-effectively-visible",
@@ -243,16 +266,18 @@ class LauncherVerdictTests(unittest.TestCase):
         self.assertEqual(verdict.state, probe.REJECTED_STATE)
         self.assertIn("overlay-not-attached", verdict.reasons)
 
-    def test_classifier_refuses_a_foreign_name_or_rank(self):
+    def test_classifier_refuses_a_foreign_name_or_a_second_top(self):
         foreign_name = probe.classify(complete_facts(
-            stack_owner="quick_controls", stack_priority=3))
+            stack_owner="quick_controls", stack_topmost="quick_controls"))
         self.assertEqual(foreign_name.state, probe.REJECTED_STATE)
         self.assertIn("open-event-owner-mismatch", foreign_name.reasons)
 
-        foreign_rank = probe.classify(complete_facts(
-            stack_meta_priority=3, stack_priority=3))
-        self.assertEqual(foreign_rank.state, probe.REJECTED_STATE)
-        self.assertIn("open-event-rank-mismatch", foreign_rank.reasons)
+        # #1067: the stack must not answer "who is on top" with anything but
+        # the owner. A second answer is the defect this gate now catches.
+        second_top = probe.classify(complete_facts(
+            stack_owner="launcher", stack_topmost="settings"))
+        self.assertEqual(second_top.state, probe.REJECTED_STATE)
+        self.assertIn("open-event-topmost-mismatch", second_top.reasons)
 
     def test_open_verdict_never_reads_the_three_demoted_signals(self):
         demoted = {"surface_raw_visible_after", "catalog_count",
@@ -275,13 +300,9 @@ class LauncherVerdictTests(unittest.TestCase):
             "MODE open\nOPENED_AFTER 1\nOPENED_BEFORE 0\n"
             "CATALOG_COUNT 6\nSTACK_OWNER launcher\nOVERLAY_ID launcher\n"
             "EXPR_ERROR boom\nNOT_A_FACT 1\nOPENED_AFTER maybe\n")
-        self.assertEqual(facts["mode"], "open")
-        self.assertIs(facts["opened_after"], True)
-        self.assertIs(facts["opened_before"], False)
-        self.assertEqual(facts["catalog_count"], 6)
-        self.assertEqual(facts["stack_owner"], "launcher")
-        self.assertNotIn("not_a_fact", facts)
-        self.assertNotIn("expr_error", facts)
+        require_values(self, facts, (("mode", "open"), ("catalog_count", 6), ("stack_owner", "launcher")))
+        require_flags(self, facts, (("opened_after", True), ("opened_before", False)))
+        forbid_each(self, facts, ("not_a_fact", "expr_error"))
         # A malformed boolean is dropped, never coerced to True.
         self.assertNotIn("opened_after",
                          probe.parse_facts("OPENED_AFTER maybe\n"))
@@ -313,40 +334,46 @@ class LauncherProbeCompiledTests(unittest.TestCase):
         self.assertTrue(run.verdict.is_open,
                         (run.verdict.to_dict(), run.output[-2000:]))
         facts = run.facts
-        self.assertIs(facts["window_attached"], True)
-        self.assertIs(facts["window_mapped"], True)
-        self.assertEqual(facts["catalog_count"], 6)
-        self.assertIs(facts["opened_before"], False)
-        self.assertIs(facts["opened_after"], True)
-        self.assertIs(facts["effective_visible_before"], False)
-        self.assertIs(facts["effective_visible_after"], True)
-        self.assertIs(facts["surface_effective_visible_after"], True)
-        self.assertEqual(facts["overlay_id"], "launcher")
-        self.assertEqual(facts["overlay_rank"], 2)
-        self.assertEqual(facts["stack_owner"], "launcher")
-        self.assertEqual(facts["stack_priority"], 2)
-        self.assertIs(facts["stack_handler"], True)
-        self.assertIs(facts["stack_meta_open"], True)
-        self.assertEqual(facts["stack_meta_priority"], 2)
+        require_flags(self, facts, (
+            ("window_attached", True),
+            ("window_mapped", True),
+            ("opened_before", False),
+            ("opened_after", True),
+            ("effective_visible_before", False),
+            ("effective_visible_after", True),
+            ("surface_effective_visible_after", True),
+            ("stack_handler", True),
+            ("stack_meta_open", True),
+            ("toggle_opened", True),
+            ("toggle_effective_visible", True),
+            ("toggle_stack_open", True),
+        ))
+        require_values(self, facts, (
+            ("catalog_count", 6),
+            ("overlay_id", "launcher"),
+            ("overlay_rank", 2),
+            ("stack_owner", "launcher"),
+            ("stack_topmost", "launcher"),
+        ))
+        # #1067's invariant, measured on a running Qt scene: the stack's own
+        # answer to "who is on top" is the owner, not a rank scan.
         # The shortcut path (toggleLauncher) opens the same state.
-        self.assertIs(facts["toggle_opened"], True)
-        self.assertIs(facts["toggle_effective_visible"], True)
-        self.assertIs(facts["toggle_stack_open"], True)
 
     def test_negative_control_without_the_open_call_fails(self):
         run = self.runs["no-open"]
         self.assertEqual(run.returncode, 0, run.output[-2000:])
         self.assertEqual(run.verdict.state, probe.CLOSED_STATE)
         self.assertIn("open-call-did-not-change-state", run.verdict.reasons)
-        self.assertIs(run.facts["invoked"], False)
-        self.assertIs(run.facts["opened_after"], False)
-        self.assertIs(run.facts["effective_visible_after"], False)
-        self.assertIs(run.facts["stack_meta_open"], False)
+        require_flags(self, run.facts, (
+            ("invoked", False),
+            ("opened_after", False),
+            ("effective_visible_after", False),
+            ("stack_meta_open", False),
+            ("window_mapped", True),
+        ))
         # The catalogue and the mapped window were real, and changed nothing.
         self.assertEqual(run.facts["catalog_count"], 6)
-        self.assertIs(run.facts["window_mapped"], True)
-        self.assertIn("catalogue-non-empty", run.verdict.refused_signals)
-        self.assertIn("window-mapped", run.verdict.refused_signals)
+        require_each(self, run.verdict.refused_signals, ("catalogue-non-empty", "window-mapped"))
 
     def test_negative_control_with_a_visible_grid_and_closed_launcher(self):
         # This is the demoted claim's error reproduced: everything the old
@@ -354,13 +381,15 @@ class LauncherProbeCompiledTests(unittest.TestCase):
         run = self.runs["shown-closed"]
         self.assertEqual(run.returncode, 0, run.output[-2000:])
         self.assertEqual(run.verdict.state, probe.CLOSED_STATE)
-        self.assertIs(run.facts["opened_before"], False)
-        self.assertIs(run.facts["opened_after"], False)
-        self.assertIs(run.facts["surface_raw_visible_after"], True)
-        self.assertIs(run.facts["surface_effective_visible_before"], True)
+        require_flags(self, run.facts, (
+            ("opened_before", False),
+            ("opened_after", False),
+            ("surface_raw_visible_after", True),
+            ("surface_effective_visible_before", True),
+            ("window_mapped", True),
+            ("stack_meta_open", False),
+        ))
         self.assertEqual(run.facts["catalog_count"], 6)
-        self.assertIs(run.facts["window_mapped"], True)
-        self.assertIs(run.facts["stack_meta_open"], False)
         self.assertEqual(run.verdict.refused_signals,
                          probe.FALSE_POSITIVE_SIGNALS)
 
@@ -370,11 +399,13 @@ class LauncherProbeCompiledTests(unittest.TestCase):
         self.assertEqual(run.verdict.state, probe.REJECTED_STATE)
         self.assertIn("overlay-not-attached", run.verdict.reasons)
         # It did open, and the stack did record it: only a window is missing.
-        self.assertIs(run.facts["invoked"], True)
-        self.assertIs(run.facts["opened_after"], True)
-        self.assertIs(run.facts["stack_meta_open"], True)
-        self.assertIs(run.facts["window_attached"], False)
-        self.assertIs(run.facts["effective_visible_after"], False)
+        require_flags(self, run.facts, (
+            ("invoked", True),
+            ("opened_after", True),
+            ("stack_meta_open", True),
+            ("window_attached", False),
+            ("effective_visible_after", False),
+        ))
 
     def test_cli_reports_the_entry_point_without_compiling(self):
         self.assertEqual(probe.main(["--root", str(ROOT),

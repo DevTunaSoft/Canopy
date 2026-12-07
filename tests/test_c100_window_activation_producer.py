@@ -15,8 +15,8 @@ from unittest.mock import patch
 
 from canopy_features.apps import window_activation_producer as producer
 from canopy_features.windows import focus_intents as focus
-from canopy_features.windows import switcher_state as switcher
 from canopy_features.windows import workspace_inventory as inventory
+from tests.snapshot_support import switcher_snapshot
 
 SOURCE = Path(producer.__file__)
 
@@ -54,19 +54,13 @@ def _focus_activation_failed():
     return broker, policy
 
 
-def _switcher():
-    state = switcher.SwitcherState([10, 20, 30], current=10)
-    state.begin()
-    state.next()
-    return state.snapshot()
-
 
 def _compose(**overrides):
     broker, policy = _focus()
     kwargs = dict(backend="x11", sequence=7, launcher_enabled=True,
                   installed=("Files", "Mail"))
     kwargs.update(overrides)
-    return producer.compose(_inventory(), broker, _switcher(),
+    return producer.compose(_inventory(), broker, switcher_snapshot(),
                             policy=policy, **kwargs)
 
 
@@ -136,14 +130,14 @@ class TrustedSchemaTests(unittest.TestCase):
     def test_blocked_focus_decision_is_not_republished(self):
         broker, policy = _focus(grant=False)
         with self.assertRaises(producer.ProducerError):
-            producer.compose(_inventory(), broker, _switcher(),
+            producer.compose(_inventory(), broker, switcher_snapshot(),
                              backend="x11", sequence=1, launcher_enabled=True,
                              installed=("Files",), policy=policy)
 
     def test_activation_failed_decision_is_not_republished(self):
         broker, policy = _focus_activation_failed()
         with self.assertRaises(producer.ProducerError):
-            producer.compose(_inventory(), broker, _switcher(),
+            producer.compose(_inventory(), broker, switcher_snapshot(),
                              backend="x11", sequence=1, launcher_enabled=True,
                              installed=("Files",), policy=policy)
 
@@ -188,14 +182,14 @@ class HostileInputTests(unittest.TestCase):
     def test_hostile_contract_objects_fail_closed(self):
         broker, policy = _focus()
         cases = (
-            (None, broker, _switcher(), policy),
-            ({}, broker, _switcher(), policy),
-            ("workspace", broker, _switcher(), policy),
-            (_inventory(), None, _switcher(), policy),
-            (_inventory(), {}, _switcher(), policy),
+            (None, broker, switcher_snapshot(), policy),
+            ({}, broker, switcher_snapshot(), policy),
+            ("workspace", broker, switcher_snapshot(), policy),
+            (_inventory(), None, switcher_snapshot(), policy),
+            (_inventory(), {}, switcher_snapshot(), policy),
             (_inventory(), broker, None, policy),
             (_inventory(), broker, [], policy),
-            (_inventory(), broker, _switcher(), "policy"),
+            (_inventory(), broker, switcher_snapshot(), "policy"),
         )
         for workspace, focus_broker, switcher_state, pol in cases:
             with self.subTest(workspace=type(workspace).__name__,

@@ -166,6 +166,15 @@ _GAP = (
         "sha256:prototype/classic/assets/approved/wallpaper/"
         "Canopy_Classic_Master_Wallpaper_1920x1080.png",
         declared=True),
+    # tests/test_c100_settings_launch_wiring.py: the settings-target route pins
+    # the rendered half of SettingsPanel.qml with the same projection and the
+    # same boundary ("visible: opened") as the PinKind table
+    # RENDERED_VISUAL_SHA256 in tests/test_nd041_native_settings_controls_wiring.py.
+    # The audit recomputes that table once, for its owning module; this copy is
+    # rostered here and recomputed through the same owned function, so the two
+    # cannot disagree about the merged bytes.
+    Gap("tests/test_c100_settings_launch_wiring.py", "RENDERED_VISUAL_SHA256", "",
+        "rendered-half-sha256:prototype/classic/SettingsPanel.qml"),
 )
 
 GAP: dict[tuple[str, str, str], Gap] = {gap.key: gap for gap in _GAP}
@@ -491,20 +500,43 @@ class InventoryTests(unittest.TestCase):
         """
 
         self.assertEqual(len(self.mine), len(self.theirs) + len(self.roster))
-        self.assertGreaterEqual(len(self.mine), 71)
-        self.assertGreaterEqual(len(self.theirs), 48)
-        self.assertGreaterEqual(len(self.roster), 23)
+        self.assertGreaterEqual(len(self.mine), 72)
+        self.assertGreaterEqual(len(self.theirs), 50)
+        # The floor moved down by exactly one because one gap became a pin this
+        # audit recomputes: MAIN_CPP_SHA256 left the roster, and the committed
+        # blob id beside it (MAIN_CPP_GIT_BLOB_SHA1, previously not even
+        # discovered) became a recomputed pin too.  Total pins rose by one, so
+        # the identity above still holds and no pin was dropped.
+        self.assertGreaterEqual(len(self.roster), 22)
         # One table per (module, table) key: no table is half-reported.
         self.assertEqual(len(self.pins),
                          len({(module, table) for (module, table, _)
                               in self.mine}))
-        self.assertGreaterEqual(len(self.pins), 19)
+        self.assertGreaterEqual(len(self.pins), 20)
         self.assertGreaterEqual(len({module for module, _ in self.pins}), 15)
 
     def test_gap_is_exactly_what_the_audit_does_not_recompute(self):
         missed = set(self.mine) - set(self.theirs)
         self.assertEqual(sorted(missed), sorted(self.roster))
         self.assertEqual(len(missed), len(self.roster))
+
+    def test_main_cpp_whole_file_pins_are_audited_not_rostered(self):
+        """A pin the audit skips is a pin that can go stale silently.
+
+        ``test_c100_dock_intent_wiring`` was red in CI on one assertion while
+        ``pin_audit.py check`` printed 48/48, because its main.cpp digest sat
+        in ``GAP``: rostered, recomputed by this census, invisible to the gate
+        the merge reads.  Both halves are checked here, so re-rostering either
+        one fails this line instead of a PR author's afternoon.
+        """
+
+        for table in ("MAIN_CPP_SHA256", "MAIN_CPP_GIT_BLOB_SHA1"):
+            key = ("tests/test_c100_dock_intent_wiring.py", table,
+                   "prototype/classic/main.cpp")
+            with self.subTest(table=table):
+                self.assertIn(key, self.mine)
+                self.assertIn(key, self.theirs)
+                self.assertNotIn(key, self.roster)
 
     def test_gap_entries_carry_a_reason_or_a_projection(self):
         for gap in GAP.values():

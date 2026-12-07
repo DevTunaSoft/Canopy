@@ -17,9 +17,13 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import (
+    CLASSIC,
+    ROOT,
+    code_without_comment_lines,
+    function_body_named,
+    normalized)
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 
 ESCAPE_ORDER = (
     "menu",
@@ -71,22 +75,12 @@ LAUNCHER_APPROVED_COLORS = {
 }
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop full-line comments so a comment cannot satisfy a code assertion."""
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
 MAIN_SOURCE = CLASSIC / "main.cpp"
 
 
 def host_overlay_order() -> list[str]:
     """The one ordering, read from main.cpp, never re-declared in a test."""
-    source = code_only(MAIN_SOURCE.read_text(encoding="utf-8"))
+    source = code_without_comment_lines(MAIN_SOURCE.read_text(encoding="utf-8"))
     match = re.search(
         r"static\s+const\s+QStringList\s*&\s*classicOverlayOrder\(\)\s*\{(.*?)\}",
         source, re.S)
@@ -99,32 +93,16 @@ def host_overlay_order() -> list[str]:
     return order
 
 
-def function_body(source: str, name: str) -> str:
-    """Return the balanced-brace body of one QML function declaration."""
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
-    if not match:
-        raise AssertionError("missing function " + name)
-    brace = source.index("{", match.end())
-    depth = 0
-    for index in range(brace, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function " + name)
-
-
 class OverlaySources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.text = {name: normalized((CLASSIC / name).read_text(encoding="utf-8"))
                     for name in OVERLAYS}
-        cls.code = {name: code_only(text) for name, text in cls.text.items()}
+        cls.code = {name: code_without_comment_lines(text)
+                    for name, text in cls.text.items()}
 
     def body(self, name: str, function: str) -> str:
-        return function_body(self.code[name], function)
+        return function_body_named(self.code[name], function)
 
 
 class EscapePrecedenceTests(OverlaySources):
@@ -150,7 +128,8 @@ class EscapePrecedenceTests(OverlaySources):
                                   self.code[name])
                     self.assertIn(
                         'classicOverlayRank(QStringLiteral("settings"))',
-                        code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                        code_without_comment_lines(
+                            MAIN_SOURCE.read_text(encoding="utf-8")))
                 else:
                     self.assertEqual(derived, [])
                     self.assertEqual(literals, [str(rank)])
@@ -185,12 +164,16 @@ class EscapePrecedenceTests(OverlaySources):
             with self.subTest(file=name):
                 self.assertEqual(order.index(spec["id"]) + 1, spec["rank"])
 
-    def test_every_overlay_uses_the_documented_rank_in_its_stack(self):
-        for name, spec in OVERLAYS.items():
+    def test_every_overlay_records_the_open_entry_without_a_rank(self):
+        # #1067: the meta entry records openness only. It carried a priority
+        # the launcher, notification centre and settings initialised to 99 and
+        # quick controls to 1000, which topmostOverlay() then scanned; the
+        # owner is the single top authority now, so no rank is stored.
+        for name in OVERLAYS:
             with self.subTest(file=name):
                 claim = self.body(name, "claimOverlayFocus")
-                self.assertIn("{ priority: escapePrecedence, open: true }", claim)
-                self.assertIn("stack.priority = escapePrecedence", claim)
+                self.assertIn("stack.meta[overlayId] = { open: true }", claim)
+                self.assertNotIn("stack.priority", self.code[name])
 
 
 class FocusOwnershipTests(OverlaySources):
@@ -267,23 +250,18 @@ class EscapeActionTests(OverlaySources):
                 close = self.body(name, spec["close"])
                 self.assertIn("closeTopmostOverlay()", close)
 
-    def test_topmost_selection_walks_the_documented_priority(self):
-        order = host_overlay_order()
+    def test_topmost_selection_reads_the_owner_only(self):
         for name in OVERLAYS:
             with self.subTest(file=name):
                 top = self.body(name, "topmostOverlay")
-                self.assertIn("meta.priority < bestPriority", top)
-                if name == "SettingsPanel.qml":
-                    # The rank is read from the shared meta table, never
-                    # repeated as a number or as a special case.
-                    self.assertNotIn('"quick_controls"', top)
-                    self.assertNotRegex(top, r"\d+\s*<\s*bestPriority")
-                else:
-                    # These two files are owned elsewhere; their literal must
-                    # still equal the one ordering rather than drift from it.
-                    rank = order.index("quick_controls") + 1
-                    self.assertIn(
-                        "quick.opened === true && %d < bestPriority" % rank, top)
+                # #1067: the owner is the top, and a missing or closed entry
+                # makes the answer empty. The rank scan and the literal
+                # quick-controls override are gone from all four files.
+                self.assertIn("stack.owner", top)
+                self.assertIn("stack.meta[stack.owner]", top)
+                self.assertNotIn("bestPriority", top)
+                self.assertNotIn('"quick_controls"', top)
+                self.assertNotRegex(top, r"\d+\s*<")
                 close = self.body(name, "closeTopmostOverlay")
                 # Menu is a Popup: it owns Escape first when anything is open.
                 menu = close.index("closeShellMenus()")

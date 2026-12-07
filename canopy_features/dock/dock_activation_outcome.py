@@ -26,6 +26,7 @@ The table (one row per click)
 | state | facts | intent | token | what the person sees |
 |---|---|---|---|---|
 | not installed | installed=false | REJECT | `refused:unavailable` | "Photos is not installed on this system" |
+| present but hidden | installed=true, hidden=true | REJECT | `refused:hidden` | "Photos is present but hidden from this session" |
 | stopped | installed=true, no liveness evidence | LAUNCH | `launched` | the application starts |
 | stopped, launch refused | launcher launch returned false | LAUNCH | `refused:unavailable` | "Mail could not be launched" |
 | running, attributed | owner row for the tile, xcb, grant, window id | FOCUS | `focused` | the app's window comes forward |
@@ -34,11 +35,53 @@ The table (one row per click)
 | Wayland | running=true, backend=wayland | FOCUS | `refused:unsupported` | "Terminal is running; focus is unavailable" |
 | xcb, no grant | running=true, no ("Canopy", tile) grant | REJECT | `refused:no_grant` | "Terminal is running; focus is unavailable" |
 | launcher off | running=true, launcher_enabled=false | IGNORE | `refused:intent_ignore` | "Browser activation ignored: launcher disabled" |
+| launcher off, stopped | running=false, launcher_enabled=false | REJECT | `refused:intent_reject` | "Mail cannot be launched: system app launching is off in this session" |
+
+A ``launched`` detail is an observation, never a verdict
+--------------------------------------------------------
+A launch cannot report a window that has not mapped yet, so the detail after
+``launched`` names what the shell saw and how long it watched. The 2026-12-07
+round on the real Plasma 6 guest measured the first window of all five apps
+that open one at 6.9-55.9 s cold; the earlier round's warm medians were kcalc
+1.28 s, Music 3.80 s and Mail 12.53 s. The click may hold the GUI thread for
+2000 ms and no longer, so a launch it cannot resolve then is handed to the
+window observer's existing 2 s cadence for a derived 60 s (55.9 s slowest
+measurement + one 2 s observation tick, rounded up to whole ten seconds). The
+line is written when the question is answered, and it is still one line.
+
+| detail | what it claims |
+|---|---|
+| `launch_window=found window=<id> raise=<a\|f> latency_ms=<n>` | the tile's window appeared inside the 2000 ms click bound |
+| `launch_window=late window=<id> raise=<a\|f> latency_ms=<n>` | the window appeared after the click bound but inside the observation bound; the latency is the one observed |
+| `launch_window=not_found waited_ms=<n>` | the observation bound elapsed and no window was ever attributed to this tile -- the only token that asserts an absence, now earned by watching the whole bound |
+| `launch_window=unsupported` | this backend has no observer, so the question cannot be asked |
+
+``pending`` is gone. It meant "we stopped looking" and was the permanent state
+of every successful cold launch, which made it a promise that never resolved.
+``not_found`` now means the shell looked for the whole measured bound and saw
+nothing. There is no ``unattributable`` arm either: a dock click always names
+one of the eight approved labels, and every label carries a token in both
+compiled tables (the token-parity test holds ``main.cpp`` to them), so no click
+can ever be unobservable -- the predicate that decided it was always true, and
+a branch a reader cannot reach reads like a live one. A launch with no tile --
+kcalc started outside the shell -- is not a click at all and writes no
+activation line; its silence is the contract, recorded in
+``docs/decisions/ADR-0009-unmanaged-launch-silence.md``. The round harness reads
+all three window tokens and keeps the product's own word on the row
+(``product_claim=found|late|not_found``).
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
 ``panel`` (or ``refused:no_target``), ``Trash`` -> ``preview`` of the Trash
 folder (or ``refused:no_trash_location``).
+
+A ``preview`` outcome names the state the view is in after the click:
+``preview opened`` or ``preview closed``. Files is a toggle, and one
+directionless token told the reader the opposite of the screen on half its
+clicks (the click round measured the panel closing while the line said
+``preview``). ``decide()`` therefore refuses to fold a preview without the
+observed ``preview_visible`` fact, and the word is derived from that boolean
+by ``preview_state()`` rather than chosen by a caller.
 
 The ordering rule between ``launched`` and ``focused``
 ------------------------------------------------------
@@ -95,6 +138,7 @@ __all__ = [
     "OUTCOMES",
     "REASONS",
     "REFUSAL_PREFIX",
+    "PREVIEW_STATES",
     "SURFACES",
     "TILES",
     "VERIFICATION_NONE",
@@ -107,6 +151,7 @@ __all__ = [
     "addressable_window",
     "decide",
     "is_running",
+    "preview_state",
     "resolve_intent",
 ]
 
@@ -116,6 +161,12 @@ __all__ = [
 BARE_OUTCOMES = ("launched", "focused", "preview", "panel")
 OUTCOMES = frozenset(BARE_OUTCOMES)
 REFUSAL_PREFIX = "refused:"
+
+# A `preview` outcome names the state the view is in *after* the click. The
+# Files tile is a toggle, so one directionless token reported the opposite of
+# the screen on half its clicks; ``preview opened`` and ``preview closed`` is
+# the state a person can compare with what they are looking at.
+PREVIEW_STATES = ("opened", "closed")
 
 # Every reason the table can carry inside `refused:<reason>`. The first three
 # already exist in #1114; the focus reasons are new values under the existing
@@ -131,6 +182,7 @@ REASONS = frozenset({
     "unsupported",       # the backend cannot carry an activation request
     "no_window",         # no addressable window owned by the tile
     "raise_failed",      # xcb and addressable, but the request was not accepted
+    "hidden",            # an entry exists; this session's desktop does not show it
 })
 
 # #1114's tile order. `Trash` is a location, not an approved application.
@@ -164,6 +216,17 @@ def _check_bool(value: object, name: str) -> bool:
     if type(value) is not bool:
         raise TypeError(name + " must be a bool")
     return value
+
+
+def preview_state(visible: bool) -> str:
+    """The one word a preview click reports for the state it produced.
+
+    This is the whole contract: the word is computed from the observed boolean
+    the caller read off the view, never chosen by the caller. A line that says
+    ``opened`` therefore means the view was visible when the click finished.
+    """
+    _check_bool(visible, "preview visible")
+    return "opened" if visible else "closed"
 
 
 @dataclass(frozen=True)
@@ -209,6 +272,11 @@ class ClickFacts:
 
     tile: str
     installed: bool = False
+    # An allowlisted desktop entry exists but this session's desktop is told
+    # not to show it (NoDisplay, Hidden, or an OnlyShowIn that excludes it).
+    # It is the opposite of absence and may not be reported as one, so it is a
+    # fact of its own rather than a second meaning for ``installed=False``.
+    hidden: bool = False
     running: bool = False
     backend: str = "xcb"
     authorised: bool = False
@@ -218,15 +286,24 @@ class ClickFacts:
     read_back: Optional[bool] = None
     launch_accepted: Optional[bool] = None
     surface_available: bool = True
+    # For the in-window preview tiles: the visible state the click produced,
+    # read from the view afterwards. None is "the caller did not observe", and
+    # a preview outcome may not be reported without it.
+    preview_visible: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if type(self.tile) is not str:
             raise TypeError("tile must be a string")
         if self.tile not in TILES:
             raise OutcomeError("unknown dock tile: " + self.tile)
-        for name in ("installed", "running", "authorised", "launcher_enabled",
+        for name in ("installed", "hidden", "running", "authorised", "launcher_enabled",
                      "surface_available"):
             _check_bool(getattr(self, name), name)
+        if self.hidden and not self.installed:
+            # The entry exists, so "installed" is what the table means by it.
+            # Letting both be false would re-create the conflation this field
+            # was added to separate.
+            raise OutcomeError("a hidden entry is present: installed must be true")
         if type(self.backend) is not str:
             raise TypeError("backend must be a string")
         if self.backend not in BACKENDS:
@@ -244,7 +321,8 @@ class ClickFacts:
             seen.add(window.window_id)
         for name, value in (("raise_accepted", self.raise_accepted),
                             ("read_back", self.read_back),
-                            ("launch_accepted", self.launch_accepted)):
+                            ("launch_accepted", self.launch_accepted),
+                            ("preview_visible", self.preview_visible)):
             if value is not None:
                 _check_bool(value, name)
 
@@ -261,6 +339,10 @@ class Outcome:
     verification: str = VERIFICATION_NONE
     message: str = ""
     focus_log: str = ""
+    # The observed direction of a `preview` click: "opened" or "closed", read
+    # from the view after the click. Empty only for outcomes that are not the
+    # preview toggle.
+    detail: str = ""
 
     def __post_init__(self) -> None:
         if self.intent not in INTENTS:
@@ -300,11 +382,19 @@ class Outcome:
             raise OutcomeError("window id must not be negative")
         if self.focus_log.startswith("CANOPY_DOCK_ACTIVATED"):
             raise OutcomeError("a click writes exactly one activation line")
+        if self.detail:
+            if self.token != "preview":
+                raise OutcomeError("only a preview names a view state")
+            if self.detail not in PREVIEW_STATES:
+                raise OutcomeError("unknown preview state: " + self.detail)
 
     @property
     def line(self) -> str:
-        """The exact #1114 line: quoted tile, one bare token."""
-        return 'CANOPY_DOCK_ACTIVATED "%s" %s' % (self.tile, self.token)
+        """The exact #1114 line: quoted tile, one bare token, optional state."""
+        line = 'CANOPY_DOCK_ACTIVATED "%s" %s' % (self.tile, self.token)
+        if self.detail:
+            line += " " + self.detail
+        return line
 
     @property
     def refused(self) -> bool:
@@ -347,7 +437,7 @@ def resolve_intent(facts: ClickFacts) -> str:
         if not facts.launcher_enabled:
             return "IGNORE"
         return "FOCUS" if facts.authorised else "REJECT"
-    if facts.installed and facts.launcher_enabled:
+    if facts.installed and facts.launcher_enabled and not facts.hidden:
         return "LAUNCH"
     return "REJECT"
 
@@ -365,20 +455,32 @@ def _focus_log(tile: str, cause: str) -> str:
 def _decide_surface(facts: ClickFacts, surface: str) -> Outcome:
     if surface == "panel":
         if not facts.surface_available:
+            # The one fact this table holds is that the panel target is not
+            # usable; "unavailable" alone named neither the surface nor why.
             return _refusal(facts, "PANEL", "no_target",
-                            facts.tile + " unavailable")
+                            facts.tile + " could not be opened: no usable "
+                            "panel target")
         return Outcome(facts.tile, "PANEL", "panel")
     if surface == "location":
         if not facts.surface_available:
             return _refusal(facts, "PREVIEW", "no_trash_location",
                             facts.tile + " \u2014 no Trash folder on this system")
-        return Outcome(facts.tile, "PREVIEW", "preview")
+        if facts.preview_visible is None:
+            raise OutcomeError(
+                "a preview must report the state it produced")
+        return Outcome(facts.tile, "PREVIEW", "preview",
+                       detail=preview_state(facts.preview_visible))
     # Files: the frozen delegate has exactly one action, so a running Files app
     # still previews and never raises. `focused` is not this tile's outcome.
     if not facts.surface_available:
         return _refusal(facts, "PREVIEW", "no_preview",
-                        facts.tile + " preview is unavailable")
-    return Outcome(facts.tile, "PREVIEW", "preview")
+                        facts.tile + " preview was not created in this session")
+    # The tile is a toggle. Its line names the direction the click produced, so
+    # `preview opened` can never be read as the panel closing.
+    if facts.preview_visible is None:
+        raise OutcomeError("a preview must report the state it produced")
+    return Outcome(facts.tile, "PREVIEW", "preview",
+                   detail=preview_state(facts.preview_visible))
 
 
 def decide(facts: ClickFacts) -> Outcome:
@@ -410,9 +512,18 @@ def decide(facts: ClickFacts) -> Outcome:
     if intent == "REJECT":
         if not facts.launcher_enabled:
             # Installed but the launcher is off: nothing may start and nothing
-            # may be raised. resolveActivation calls this REJECT, not IGNORE.
+            # may be raised. "Activation ignored" describes a running app; a
+            # stopped one was never activated at all, so the sentence names the
+            # condition that actually stopped it.
             return _refusal(facts, intent, "intent_reject",
-                            facts.tile + " activation ignored: launcher disabled")
+                            facts.tile + " cannot be launched: system app "
+                            "launching is off in this session")
+        if facts.hidden:
+            # An entry exists and this session does not show it. Absence is a
+            # different fact and saying it here would be false about the
+            # machine.
+            return _refusal(facts, intent, "hidden",
+                            facts.tile + " is present but hidden from this session")
         return _refusal(facts, intent, "unavailable",
                         facts.tile + " is not installed on this system")
 

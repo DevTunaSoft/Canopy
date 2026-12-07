@@ -58,9 +58,14 @@ import re
 import unittest
 from pathlib import Path
 
-from tests.qml_source_support import block_body, block_containing, strip_comments
+from tests.qml_source_support import (
+    ROOT,
+    block_body,
+    block_containing,
+    instances,
+    mutate_once,
+    strip_comments)
 
-ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
 DOMAINS = ("network", "audio", "power", "session")
@@ -91,15 +96,6 @@ def overlay_text() -> str:
     # autocrlf must not turn every negative control into a missing needle.
     return (OVERLAY.read_text(encoding="utf-8")
             .replace("\r\n", "\n").replace("\r", "\n"))
-
-
-def instances(body: str, pattern):
-    found = []
-    for match in pattern.finditer(body):
-        open_brace = body.index("{", match.start())
-        child, _ = block_body(body, open_brace)
-        found.append(child)
-    return found
 
 
 def sub_block(body: str, key: str, kind: str = "Rectangle") -> str:
@@ -440,15 +436,6 @@ def check_read_only(source_text: str) -> dict:
     return parsed
 
 
-def _mutate(text: str, old: str, new: str) -> str:
-    if text.count(old) != 1:
-        raise AssertionError("negative control needle is not unique: %r" % old)
-    mutated = text.replace(old, new, 1)
-    if mutated == text:
-        raise AssertionError("negative control mutated nothing")
-    return mutated
-
-
 class QuickControlsA11yTests(unittest.TestCase):
     def setUp(self):
         self.text = overlay_text()
@@ -599,7 +586,7 @@ class QuickControlsA11yTests(unittest.TestCase):
 
     # --- negative controls ------------------------------------------------
     def test_missing_badge_name_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             '                                Accessible.name: text + " — "\n'
             '                                        '
@@ -609,7 +596,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_paraphrased_control_name_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             "                                Accessible.name: text\n"
             "                                Accessible.description: "
@@ -621,7 +608,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_status_text_in_the_row_name_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             "                    Accessible.name: "
             "quickControls.titleFor(modelData)\n"
@@ -634,7 +621,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_duplicated_status_announcement_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             "                                text: "
             "quickControls.statusFor(modelData)\n",
@@ -645,7 +632,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_disclosure_as_a_status_sentence_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             'return "Pending — waiting for the host to report a status"',
             'return "Unavailable — no host control interface"')
@@ -653,7 +640,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_new_fifth_row_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             'readonly property var domains: ["network", "audio", "power", '
             '"session"]',
@@ -663,7 +650,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_unannotated_extra_button_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             "                            Button {\n"
             "                                id: controlButton",
@@ -674,7 +661,7 @@ class QuickControlsA11yTests(unittest.TestCase):
             check_a11y(hostile)
 
     def test_announced_scrim_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             'objectName: "canopyQuickControlsScrim"',
             'objectName: "canopyQuickControlsScrim"\n            Accessible.name: "Dismiss"')

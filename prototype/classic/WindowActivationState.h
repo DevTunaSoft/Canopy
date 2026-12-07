@@ -65,8 +65,13 @@ public:
     Q_INVOKABLE bool applySnapshot(const QVariantMap &snapshot);
 
     Q_INVOKABLE bool isRunning(const QString &appId) const;
-    Q_INVOKABLE int runningPidCount(const QString &appId) const;
     Q_INVOKABLE bool isActive(const QString &appId) const;
+
+    // The launcher opt-in the activation resolver already reads. Exposed
+    // read-only so a caller naming a refusal cause does not have to infer it
+    // from an intent name: REJECT alone cannot tell "no entry on this machine"
+    // from "launching is switched off".
+    Q_INVOKABLE bool launcherEnabled() const;
 
     // Resolve one dock activation to FOCUS, LAUNCH, REJECT or IGNORE.
     // Returns an intent only; this class never actuates it.

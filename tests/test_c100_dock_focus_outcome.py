@@ -97,6 +97,11 @@ def window(window_id=11, owner="Browser", pid_app=None, class_app=None):
 
 def facts(tile, **kwargs):
     kwargs.setdefault("installed", True)
+    if table.SURFACES[tile] in ("preview", "location"):
+        # A preview click reports the state it produced. The default is the
+        # open view every existing case models; a test that cares passes its
+        # own observed boolean.
+        kwargs.setdefault("preview_visible", True)
     return table.ClickFacts(tile, **kwargs)
 
 
@@ -106,6 +111,8 @@ def attributed(tile, **kwargs):
     kwargs.setdefault("authorised", True)
     kwargs.setdefault("windows", (window(11, tile),))
     kwargs.setdefault("raise_accepted", True)
+    if table.SURFACES[tile] in ("preview", "location"):
+        kwargs.setdefault("preview_visible", True)
     return table.ClickFacts(tile, **kwargs)
 
 
@@ -117,6 +124,9 @@ STATE_TABLE = (
     ("not installed",
      lambda: facts("Photos", installed=False, launch_accepted=False),
      "REJECT", "refused:unavailable"),
+    ("present but hidden",
+     lambda: facts("Photos", installed=True, hidden=True),
+     "REJECT", "refused:hidden"),
     ("installed, stopped",
      lambda: facts("Mail", launch_accepted=True),
      "LAUNCH", "launched"),
@@ -212,6 +222,29 @@ class StateTests(unittest.TestCase):
         self.assertEqual(outcome.token, "refused:unavailable")
         self.assertIn("Photos", outcome.message)
         self.assertIn("not installed", outcome.message)
+
+    def test_a_hidden_entry_is_present_and_never_called_absent(self):
+        # The conflation: one boolean answered two questions. An entry that
+        # exists and this session does not show is presence; the sentence must
+        # name the exclusion and may not deny the program.
+        hidden = table.decide(facts("Photos", installed=True, hidden=True))
+        self.assertEqual(hidden.intent, "REJECT")
+        self.assertEqual(hidden.token, "refused:hidden")
+        self.assertEqual(hidden.reason, "hidden")
+        self.assertIn("hidden from this session", hidden.message)
+        # Negative control: the same tile with no entry at all still says so,
+        # and the two answers are different tokens, not one word for both.
+        absent = table.decide(facts("Photos", installed=False))
+        self.assertEqual(absent.token, "refused:unavailable")
+        self.assertIn("not installed", absent.message)
+        self.assertNotIn("not installed", hidden.message)
+        self.assertNotEqual(hidden.token, absent.token)
+
+    def test_a_hidden_entry_may_not_also_be_absent(self):
+        # "present but hidden" and "installed=false" contradict each other;
+        # accepting both would let the conflation back in as a valid state.
+        with self.assertRaises(table.OutcomeError):
+            facts("Photos", installed=False, hidden=True)
 
     def test_installed_and_stopped_launches(self):
         outcome = table.decide(facts("Mail", launch_accepted=True))
@@ -487,16 +520,60 @@ class SurfaceTests(unittest.TestCase):
         self.assertNotEqual(outcome.token, "focused")
         self.assertEqual(table.resolve_intent(fact), "PREVIEW")
 
-    def test_files_preview_unavailable_is_named(self):
+    def test_a_preview_names_the_state_the_view_is_in(self):
+        # The measured defect: one directionless token for both directions of
+        # a toggle, so the line contradicted the screen on half the clicks.
+        opened = table.decide(facts("Files", preview_visible=True))
+        closed = table.decide(facts("Files", preview_visible=False))
+        self.assertEqual(opened.token, "preview")
+        self.assertEqual(closed.token, "preview")
+        self.assertEqual(opened.detail, "opened")
+        self.assertEqual(closed.detail, "closed")
+        self.assertEqual(opened.line, 'CANOPY_DOCK_ACTIVATED "Files" preview opened')
+        self.assertEqual(closed.line, 'CANOPY_DOCK_ACTIVATED "Files" preview closed')
+
+    def test_the_reported_state_is_derived_from_the_observed_boolean(self):
+        # Not a word the caller chooses: preview_state() is the only mapping,
+        # and it refuses a non-boolean instead of truth-testing it.
+        self.assertEqual(table.preview_state(True), "opened")
+        self.assertEqual(table.preview_state(False), "closed")
+        for value in (1, 0, "opened", None):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    table.preview_state(value)
+
+    def test_a_preview_without_the_observed_state_is_unrepresentable(self):
+        for tile in ("Files", "Trash"):
+            with self.subTest(tile=tile):
+                with self.assertRaises(table.OutcomeError):
+                    table.decide(table.ClickFacts(tile, installed=True))
+
+    def test_a_directionless_or_unknown_preview_detail_is_unrepresentable(self):
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Files", "PREVIEW", "preview", detail="maybe")
+        # Only a preview carries a view state.
+        with self.assertRaises(table.OutcomeError):
+            table.Outcome("Mail", "LAUNCH", "launched", detail="opened")
+        self.assertEqual(
+            table.Outcome("Files", "PREVIEW", "preview", detail="opened").line,
+            'CANOPY_DOCK_ACTIVATED "Files" preview opened')
+
+    def test_files_preview_missing_is_named(self):
+        # The sentence names the surface that is missing, not a generic
+        # "unavailable": the only fact the table holds is that no preview was
+        # created for this session.
         outcome = table.decide(facts("Files", surface_available=False))
         self.assertEqual(outcome.token, "refused:no_preview")
-        self.assertIn("preview is unavailable", outcome.message)
+        self.assertIn("preview was not created in this session",
+                      outcome.message)
+        self.assertNotIn("unavailable", outcome.message)
 
     def test_settings_opens_the_panel_or_names_its_absence(self):
         self.assertEqual(table.decide(facts("Settings")).token, "panel")
         missing = table.decide(facts("Settings", surface_available=False))
         self.assertEqual(missing.token, "refused:no_target")
-        self.assertIn("Settings", missing.message)
+        self.assertIn("no usable panel target", missing.message)
+        self.assertNotIn("unavailable", missing.message)
 
     def test_trash_previews_the_location_or_names_its_absence(self):
         self.assertEqual(table.decide(facts("Trash")).token, "preview")
@@ -598,11 +675,23 @@ class MergedSurfaceTests(unittest.TestCase):
 
     def test_refusals_go_through_the_card_and_the_shared_sentence(self):
         # The same DockDisclosure and the same activationRefusal() composer
-        # #1114 uses; no parallel surface and no invented sentence.
-        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
-                      self.focus)
+        # #1114 uses; no parallel surface and no invented sentence. The
+        # composer now receives the launcher's own answer, so a refusal cannot
+        # name a cause the launcher never reported.
+        self.assertIn(
+            "disclosure->show(activationRefusal(state, launcher, name, intent))",
+            self.focus)
+        # The static helper is the only place that consults the launcher, and
+        # it delegates the sentence table rather than composing its own arms.
+        helper = function_body(
+            self.cpp,
+            "static QString activationRefusal(const WindowActivationState &state,")
+        self.assertIn("launcher.refusalFor(name)", helper)
+        self.assertIn("DockRefusalText::activationRefusal", helper)
+        composer = (
+            CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
         refusal = function_body(
-            self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
+            composer, "QString activationRefusal(const QString &name,")
         self.assertIn("is running; focus is unavailable", refusal)
 
     def test_no_app_bridge_is_left_on_the_deleted_surface(self):

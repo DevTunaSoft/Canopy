@@ -23,6 +23,11 @@ from tests.qt_toolchain_support import qt_toolchain
 
 _toolchain = partial(qt_toolchain, require_qmake=True)
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
 HEADER = PROTO / "LauncherModel.h"
@@ -246,14 +251,16 @@ class Nd038CompiledTests(unittest.TestCase):
                     "-I" + str(Path(includes) / "QtCore"), "-I" + str(PROTO),
                     str(probe), str(SOURCE), "-L" + libs, "-lQt6Core",
                     "-o", str(binary)]
-            built = subprocess.run(args, cwd=str(work), env=env,
-                                   stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, timeout=180,
-                                   check=False)
+            built = run_required(args, 180, cwd=str(work), env=env, text=False,
+                                 label="g++ compiled catalogue refresh probe")
+            built.stdout = (built.stdout or b"") + (built.stderr or b"")
             self.assertEqual(built.returncode, 0,
                              built.stdout.decode("utf-8", "replace")[-4000:])
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.pop("DISPLAY", None)
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a
+            # constant in this module; that source has no QProcess, std::system or popen,
+            # and the test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary)], env=env, cwd=str(work),
                                  stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, timeout=60,

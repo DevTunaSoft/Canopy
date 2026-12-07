@@ -28,10 +28,15 @@ import importlib.util
 import json
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+try:
+    from tests.qt_toolchain_support import node_engine
+except ImportError:
+    from qt_toolchain_support import node_engine
+
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -134,17 +139,9 @@ process.stdin.on("end", () => {
 """
 
 
-def engine_path():
-    for name in ("node", "nodejs"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
 def run_engine(sequences, counts=()):
     """Fold each document sequence through the shipped functions."""
-    engine = engine_path()
+    engine = node_engine()
     if engine is None:
         raise unittest.SkipTest("no JavaScript engine (node) available")
     payload = {
@@ -155,9 +152,8 @@ def run_engine(sequences, counts=()):
     with tempfile.TemporaryDirectory() as scratch:
         harness = Path(scratch) / "dock_badge_harness.js"
         harness.write_text(HARNESS, encoding="utf-8")
-        result = subprocess.run([engine, str(harness)], input=json.dumps(payload),
-                                capture_output=True, text=True, timeout=60,
-                                check=False)
+        result = run_required([engine, str(harness)], 60, input=json.dumps(payload),
+            label="node dock badge harness")
     if result.returncode != 0:
         raise AssertionError("JS engine failed: " + result.stderr.strip()[:400])
     return json.loads(result.stdout)

@@ -49,16 +49,29 @@ class ClassicBrowserDockIntegrationTests(unittest.TestCase):
             cpp,
         )
         # No second launch path: no shell, argv builder or new GIO code.
-        for forbidden in ("QProcess", "build_launch_argv", "gio launch",
+        # One child exists in the shell, and it is the argv-only status probe
+        # (tests/test_c100_probe_consumption.py); the Browser dock still has no
+        # second launch path of its own.
+        for forbidden in ("build_launch_argv", "gio launch",
                           "g_app_info_launch"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, cpp)
+        self.assertEqual(cpp.count("QProcess probe;"), 1)
+        self.assertNotIn("startDetached", cpp,
+                         "the one probe child is never detached")
 
     def test_fail_closed_user_visible_refusal(self):
         cpp = self.cpp
         self.assertIn("CANOPY_BROWSER_DOCK_LAUNCH_REFUSED", cpp)
         self.assertIn("CANOPY_BROWSER_DOCK_STATUS_UNAVAILABLE", cpp)
-        self.assertIn('QStringLiteral("Browser could not be launched")', cpp)
+        # The failure sentence is composed once, from the tile's own label, by
+        # the launcher's answer (see tests/test_c100_dock_activation_actions).
+        # The bridge must answer through it rather than hardcode a sentence
+        # that cannot distinguish "failed" from "absent" from "not opted in".
+        self.assertIn("launchRefusalSentence(m_launcher, name)", cpp)
+        composer = (SOURCE / "DockRefusalText.cpp").read_text(encoding="utf-8")
+        self.assertIn('return name + QStringLiteral(" could not be launched")',
+                      composer)
         # One surface: the dock card, never the launcher footer.
         body = cpp[cpp.index("class BrowserDockLaunchBridge final : public QObject"):]
         body = body[:body.index("\n};")]

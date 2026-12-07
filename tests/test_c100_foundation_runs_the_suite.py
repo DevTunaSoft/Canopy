@@ -21,7 +21,6 @@ real and whose other CI steps are stubs that pass, so argv wiring and the
 working directory are exercised without the multi-minute repository suite.
 """
 import io
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -29,6 +28,11 @@ import unittest
 from pathlib import Path
 
 from tools import check_foundation as cf
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
 
 TAGLINE = "The Familiar Feel. The Freedom of Linux."
 TOOL = Path(cf.__file__).resolve()
@@ -91,6 +95,13 @@ def _steps(*names: str) -> tuple[cf.Step, ...]:
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
 class FakeRunner:
     """Stand-in for subprocess execution: canned output per step name."""
 
@@ -134,16 +145,14 @@ class GateAggregationTests(unittest.TestCase):
     def test_shape_pass_and_suite_fail_is_overall_fail(self):
         code, text, _ = self._gate({"suite": FAILING_SUITE}, {"suite": 1})
         self.assertEqual(code, 1)
-        self.assertIn("FAILED (failures=1)", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, ("FAILED (failures=1)", "FAIL: foundation gate is RED"))
         self.assertNotIn("PASS:", text)
 
     def test_shape_fail_and_suite_pass_is_overall_fail(self):
         (self.root / "AGENTS.md").unlink()
         code, text, runner = self._gate({"suite": PASSING_SUITE})
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: Missing required file: AGENTS.md", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, ("FAIL: Missing required file: AGENTS.md", "FAIL: foundation gate is RED"))
         self.assertNotIn("PASS:", text)
         self.assertEqual(runner.calls, [], "the suite must not be reported on when shape failed")
 
@@ -162,9 +171,10 @@ class GateAggregationTests(unittest.TestCase):
             {"asset-pins": 1},
         )
         self.assertEqual(code, 1)
-        self.assertIn("STEP asset-pins: FAILED", text)
-        self.assertIn("FAIL: asset-pins exited 1", text)
-        self.assertIn("PROTECTED ASSET GUARD FAIL", text)
+        require_each(self, text, (
+            "STEP asset-pins: FAILED", "FAIL: asset-pins exited 1",
+            "PROTECTED ASSET GUARD FAIL",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_unittest_exit_zero_with_failed_summary_is_still_fail(self):
@@ -198,9 +208,10 @@ class FailureNamingTests(unittest.TestCase):
     def test_failing_test_is_named_with_its_traceback(self):
         code, text = self._run(FAILING_SUITE)
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo.test_red", text)
-        self.assertIn('File "tests/test_demo.py", line 9, in test_red', text)
-        self.assertIn("AssertionError: 1 != 2", text)
+        require_each(self, text, (
+            "FAIL: suite: test_demo.Demo.test_red",
+            'File "tests/test_demo.py", line 9, in test_red', "AssertionError: 1 != 2",
+        ))
 
     def test_error_in_setup_is_named_as_an_error(self):
         output = textwrap.dedent(
@@ -223,9 +234,10 @@ class FailureNamingTests(unittest.TestCase):
         )
         code, text = self._run(output)
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo", text)
-        self.assertIn("ERROR: setUpClass (test_demo.Demo)", text)
-        self.assertIn("RuntimeError: no display", text)
+        require_each(self, text, (
+            "FAIL: suite: test_demo.Demo", "ERROR: setUpClass (test_demo.Demo)",
+            "RuntimeError: no display",
+        ))
 
     def test_named_skip_keeps_its_reason(self):
         code, text = self._run(SKIPPED_SUITE, code=0)
@@ -266,8 +278,10 @@ class NotGreenTests(unittest.TestCase):
         )
         code, text = self._run(output)
         self.assertEqual(code, 1)
-        self.assertIn("a suite that skips every test is not a pass", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, (
+            "a suite that skips every test is not a pass",
+            "FAIL: foundation gate is RED",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_zero_tests_is_not_a_pass(self):
@@ -293,14 +307,13 @@ class ShapeOnlyTests(unittest.TestCase):
         _write_shape_files(self.root)
 
     def _cli(self, *args):
-        return subprocess.run(
+        return run_required(
             [sys.executable, str(TOOL), "--lock-path", str(self.root / "gate.lock"), *args],
-            capture_output=True,
-            text=True,
+            timeout=120,
             encoding="utf-8",
             errors="replace",
             cwd=str(self.root),
-            timeout=120,
+            label="check_foundation.py " + " ".join(str(arg) for arg in args),
         )
 
     def test_shape_only_wording_in_process(self):
@@ -370,6 +383,11 @@ class EndToEndTests(unittest.TestCase):
             )
         tools = self.root / "tools"
         tools.mkdir()
+        # The status-probe build is a gate step; a throwaway tree has no
+        # crate, so it gets a stub like the FOSS and asset tools (an empty
+        # script exits 0).
+        (tools / "ci").mkdir()
+        (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(
@@ -385,26 +403,25 @@ class EndToEndTests(unittest.TestCase):
         )
 
     def _cli(self, *args):
-        return subprocess.run(
+        return run_required(
             [sys.executable, str(TOOL), "--root", str(self.root),
              "--lock-path", str(self.root / "gate.lock"), *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
             timeout=120,
+            encoding="utf-8",
             errors="replace",
             cwd=str(self.root),
+            label="check_foundation.py " + " ".join(str(arg) for arg in args),
         )
 
     def test_green_tree_prints_pass_and_runs_the_suite_from_the_root(self):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, combined)
-        self.assertIn("STEP suite: ok", combined)
+        require_each(self, combined, (
+            "STEP suite: ok", "PASS: foundation files, tagline, local Markdown links",
+            "and the full unittest suite (", "4 tests run)",
+        ))
         # 2 real tests plus one stub test from each of the two pattern steps.
-        self.assertIn("PASS: foundation files, tagline, local Markdown links", combined)
-        self.assertIn("and the full unittest suite (", combined)
-        self.assertIn("4 tests run)", combined)
 
     def test_red_tree_exits_non_zero_and_names_the_failing_test(self):
         (self.root / "tests" / "test_red.py").write_text(
@@ -417,9 +434,10 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("FAIL: suite: test_red.RedTests.test_red", combined)
-        self.assertIn("AssertionError: 1 != 2", combined)
-        self.assertIn("FAIL: foundation gate is RED", combined)
+        require_each(self, combined, (
+            "FAIL: suite: test_red.RedTests.test_red", "AssertionError: 1 != 2",
+            "FAIL: foundation gate is RED",
+        ))
         self.assertNotIn("PASS: foundation files, tagline", combined)
 
     def test_shape_only_on_the_real_cli_never_runs_the_suite(self):

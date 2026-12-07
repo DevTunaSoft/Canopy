@@ -12,6 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
 class ClassicFilesBrowserSourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -26,48 +33,41 @@ class ClassicFilesBrowserSourceTests(unittest.TestCase):
         )
 
     def test_model_is_a_qml_element_in_the_embedded_module(self):
-        self.assertIn("class FileModel : public QAbstractListModel", self.header)
-        self.assertIn("QML_ELEMENT", self.header)
-        self.assertIn("Q_PROPERTY(QString currentPath", self.header)
-        self.assertIn("Q_PROPERTY(QString searchQuery", self.header)
-        self.assertIn("Q_PROPERTY(bool canGoBack", self.header)
-        self.assertIn("Q_PROPERTY(bool canGoUp", self.header)
-        self.assertIn("Q_INVOKABLE bool navigate(", self.header)
-        self.assertIn("Q_INVOKABLE bool goBack(", self.header)
-        self.assertIn("Q_INVOKABLE bool goUp(", self.header)
-        self.assertIn("Q_INVOKABLE void setSearch(", self.header)
+        require_each(self, self.header, (
+            "class FileModel : public QAbstractListModel", "QML_ELEMENT",
+            "Q_PROPERTY(QString currentPath", "Q_PROPERTY(QString searchQuery",
+            "Q_PROPERTY(bool canGoBack", "Q_PROPERTY(bool canGoUp",
+            "Q_INVOKABLE bool navigate(", "Q_INVOKABLE bool goBack(",
+            "Q_INVOKABLE bool goUp(", "Q_INVOKABLE void setSearch(",
+        ))
         self.assertIn("SOURCES FileModel.cpp FileModel.h", self.cmake)
-        self.assertIn("import Canopy.Classic", self.window)
-        self.assertIn("FileModel { id: fileModel }", self.window)
+        require_each(self, self.window, ("import Canopy.Classic", "FileModel { id: fileModel }"))
 
     def test_listing_is_lazy_and_bounded(self):
-        self.assertIn("kMaxEntries = 500", self.header)
-        self.assertIn("m_all.size() < kMaxEntries", self.model)
-        self.assertIn("QDirIterator it(", self.model)
-        self.assertIn("QDirIterator::NoIteratorFlags", self.model)
+        require_each(self, self.header, (
+            "kMaxEntries = 500", "int entryCount() const { return m_visible.size(); }",
+            "int maxEntries() const { return kMaxEntries; }",
+        ))
+        require_each(self, self.model, (
+            "m_all.size() < kMaxEntries", "QDirIterator it(",
+            "QDirIterator::NoIteratorFlags", "beginResetModel();", "endResetModel();",
+            "FileModel::rowCount(", "return parent.isValid() ? 0 : m_visible.size();",
+        ))
         self.assertNotIn("QDir::entryInfoList", self.model)
-        self.assertIn("beginResetModel();", self.model)
-        self.assertIn("endResetModel();", self.model)
-        self.assertIn("FileModel::rowCount(", self.model)
-        self.assertIn("return parent.isValid() ? 0 : m_visible.size();", self.model)
-        self.assertIn("int entryCount() const { return m_visible.size(); }", self.header)
-        self.assertIn("int maxEntries() const { return kMaxEntries; }", self.header)
         # Listing only runs from an explicit state change, never a tick.
         for tick in ("QTimer", "setInterval", "Timer {", "Qt.callLater"):
             self.assertNotIn(tick, self.model)
             self.assertNotIn(tick, self.window)
 
     def test_path_containment_refuses_outside_home(self):
-        self.assertIn("QDir::homePath()", self.model)
-        self.assertIn("canonicalFilePath()", self.model)
-        self.assertIn("resolveUnderHome(", self.model)
-        self.assertIn("startsWith(prefix, kCase)", self.model)
-        self.assertIn("return QString();", self.model)
+        require_each(self, self.model, (
+            "QDir::homePath()", "canonicalFilePath()", "resolveUnderHome(",
+            "startsWith(prefix, kCase)", "return QString();",
+            'navigationRejected(QStringLiteral("path outside home"))',
+            "QFileInfo(target).isDir()", "parent.cdUp()",
+        ))
         self.assertIn('navigationRejected(QStringLiteral("path outside home or unreadable"))',
                       self.model)
-        self.assertIn('navigationRejected(QStringLiteral("path outside home"))', self.model)
-        self.assertIn("QFileInfo(target).isDir()", self.model)
-        self.assertIn("parent.cdUp()", self.model)
         # No process execution or network access anywhere in the browser.
         for forbidden in ("QProcess", "QNetworkAccessManager", "QUdpSocket",
                           "popen(", "std::system", "::system("):
@@ -83,14 +83,12 @@ class ClassicFilesBrowserSourceTests(unittest.TestCase):
             )
         for function in ("navigate", "goBack", "goUp", "setSearch", "requestClose"):
             self.assertRegex(self.window, r"function " + function + r"\(")
-        self.assertIn("signal closed()", self.window)
-        self.assertIn("onVisibleChanged: if (!visible) preview.closed()", self.window)
-        self.assertIn("preview.goBack()", self.window)
-        self.assertIn("preview.goUp()", self.window)
-        self.assertIn("preview.navigate(", self.window)
-        self.assertIn("preview.setSearch(text)", self.window)
-        self.assertIn("onTextChanged: preview.setSearch(text)", self.window)
-        self.assertIn("Keys.onPressed", self.window)
+        require_each(self, self.window, (
+            "signal closed()", "onVisibleChanged: if (!visible) preview.closed()",
+            "preview.goBack()", "preview.goUp()", "preview.navigate(",
+            "preview.setSearch(text)", "onTextChanged: preview.setSearch(text)",
+            "Keys.onPressed",
+        ))
         self.assertIn("Accessible.name: name + (isDir ? \" folder\" : \" file\")",
                       self.window)
 
@@ -110,24 +108,19 @@ class ClassicFilesBrowserSourceTests(unittest.TestCase):
                 self.assertRegex(self.qml_all, r"\b" + re.escape(prop) + r"\b")
 
     def test_home_grid_and_approved_visual_contract_unchanged(self):
-        self.assertIn('objectName: "canopyPreviewWindow"', self.window)
-        self.assertIn('objectName: "canopyPreviewClose"', self.window)
-        self.assertIn('Accessible.name: "Close Files preview"', self.window)
-        self.assertIn("onClicked: preview.visible = false", self.window)
-        self.assertIn('objectName: "canopyPreviewSearch"', self.window)
-        self.assertIn('objectName: "canopyFolderScroller"', self.window)
-        self.assertIn('objectName: "canopyFolderFlow"', self.window)
-        self.assertIn('objectName: "canopySidebarScroller"', self.window)
+        require_each(self, self.window, (
+            'objectName: "canopyPreviewWindow"', 'objectName: "canopyPreviewClose"',
+            'Accessible.name: "Close Files preview"',
+            "onClicked: preview.visible = false", 'objectName: "canopyPreviewSearch"',
+            'objectName: "canopyFolderScroller"', 'objectName: "canopyFolderFlow"',
+            'objectName: "canopySidebarScroller"', "compact: preview.condensed",
+            "onClicked: preview.selectedFolder = folderName", 'name: "Templates"',
+            'name: "Public"', 'contentHeight: Math.max(height, folders.height + 10)',
+            "height: childrenRect.height", "width: Math.min(folderScroller.width - 13",
+            "4 * 108 + 3 * (preview.condensed ? 6 : 10)",
+        ))
         self.assertIn('objectName: "canopyFolderTile"',
                       (SOURCE / "FolderTile.qml").read_text(encoding="utf-8"))
-        self.assertIn("compact: preview.condensed", self.window)
-        self.assertIn("onClicked: preview.selectedFolder = folderName", self.window)
-        self.assertIn('name: "Templates"', self.window)
-        self.assertIn('name: "Public"', self.window)
-        self.assertIn('contentHeight: Math.max(height, folders.height + 10)', self.window)
-        self.assertIn("height: childrenRect.height", self.window)
-        self.assertIn("width: Math.min(folderScroller.width - 13", self.window)
-        self.assertIn("4 * 108 + 3 * (preview.condensed ? 6 : 10)", self.window)
         self.assertIn("assets/ui/folder-blue.svg", self.cmake)
         self.assertNotIn("NumberAnimation", self.window)
         self.assertEqual(len(re.findall(r'\{ name: "[A-Za-z]+", tone:', self.window)), 8)

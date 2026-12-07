@@ -16,6 +16,11 @@ import tempfile
 import time
 import unittest
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+from tests.qt_toolchain_support import build_failure_report, toolchain_env
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -267,23 +272,33 @@ class LauncherSearchCompiledTests(unittest.TestCase):
                            "-I" + str(MODEL.parent), str(source_file),
                            "-L" + libs, *extra_sources, "-o", str(binary)]
             def compile_once():
-                return subprocess.run(compile_cmd, cwd=str(work), stdout=subprocess.PIPE,
-                                      stderr=subprocess.STDOUT, timeout=180, check=False)
+                built = run_required(compile_cmd, 180, cwd=str(work), text=False,
+                                     label="g++ compiled launcher search probe",
+                                     env=toolchain_env(gpp))
+                built.stdout = (built.stdout or b"") + (built.stderr or b"")
+                return built
             built = compile_once()
             if built.returncode != 0 and not built.stdout.strip():
                 # A compiler that emits no diagnostic under a loaded suite is
-                # not a toolchain failure claim; retry, then report NOT_RUN.
+                # not a toolchain failure claim; retry once, then fail by name.
                 time.sleep(2)
                 built = compile_once()
             if built.returncode != 0:
-                message = built.stdout.decode("utf-8", "replace")[-4000:]
-                if not message.strip():
-                    self.skipTest("Qt compiler produced no diagnostics under suite load")
-                self.fail("Qt probe compile failed:\n" + message)
-            env = os.environ.copy()
+                # Not a skip.  The toolchain is present -- this module is only
+                # reached because qt_toolchain() returned one -- so a compile
+                # that fails is a failure, and one that fails silently is the
+                # driver failing to start, which the report names.
+                self.fail(build_failure_report(
+                    compile_cmd, built.stdout.decode("utf-8", "replace"),
+                    compiler=gpp, libs=libs, returncode=built.returncode,
+                    context="the compiled launcher search probe did not build"))
+            env = toolchain_env(gpp)
             env["QT_QPA_PLATFORM"] = "offscreen"
             env["QT_FORCE_STDERR_LOGGING"] = "1"
             env.pop("DISPLAY", None)
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+            # this module; that source has no QProcess, std::system or popen, and the
+            # test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary)] + ([qml_path] if qml_path else []),
                                  env=env, cwd=str(work), stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, timeout=60, check=False)

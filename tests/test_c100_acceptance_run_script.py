@@ -13,24 +13,14 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
-    from tests.test_c100_subprocess_bounds import run_required
     from tests import load_safety
 except ImportError:  # pragma: no cover - only the direct-script path
-    from test_c100_subprocess_bounds import run_required
     import load_safety
-
-# Measured per site over three runs of this module at this tip (2026-12-04,
-# loaded host): the slowest child took 0.27 s, the median child
-# 0.18 s.  The bound is six times the median, never less than twice the
-# slowest observation, rounded up to a 30 s multiple; the per-site table is
-# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
-CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "qa" / "acceptance_run.sh"
@@ -173,8 +163,8 @@ class ScriptShapeTests(SandboxCase):
         # produce output while it thinks, so exit status -- not a schedule --
         # is the thing to wait on.  A wall clock here would fail the suite for
         # being slow on a loaded host, which is the class of false failure this
-        # module exists to catch.  The runs that *do* spawn a tree keep the
-        # wall-clock bound.
+        # module exists to catch.  The runs that spawn a tree wait the same
+        # way: their exit status is the signal and only silence is bounded.
         result = load_safety.run_guarded([BASH, "-n", str(SCRIPT)])
         self.assertEqual(result.returncode, 0, result.stderr)
 

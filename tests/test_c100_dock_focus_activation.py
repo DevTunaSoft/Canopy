@@ -156,6 +156,26 @@ class DockFocusActuationTests(unittest.TestCase):
         self.assertIn("if (!foreign)", self.raiser)
         self.assertIn("return false;  // no display", self.raiser)
 
+    def test_the_activation_request_is_pager_sourced(self):
+        # Qt's requestActivate() sends _NET_ACTIVE_WINDOW with source
+        # indication 1 (application), which KWin's focus-stealing prevention
+        # may decline for a window the requestor does not own. The click is a
+        # user action, so the message is sent with source 2 (pager).
+        self.assertIn("canopyActivateWindowPaged(quint32(windowId))",
+                      self.raiser)
+        start = self.cpp.index(
+            "static bool canopyActivateWindowPaged(quint32 windowId)\n{",
+            self.cpp.index("}  // namespace canopy_x11"))
+        body = self.cpp[start:self.cpp.index("\n}\n", start)]
+        self.assertIn('"_NET_ACTIVE_WINDOW"', body)
+        self.assertIn("event.data32[0] = 2;", body)
+        self.assertIn("canopy_x11::kClientMessage", body)
+        self.assertIn("xcb_send_event", body)
+        # The send is a request on Qt's own connection: no second X
+        # connection and no helper process is opened for it.
+        self.assertIn("QX11Application", body)
+        self.assertNotIn("QProcess", body)
+
     def test_success_is_logged_as_requested_never_observed(self):
         self.assertIn('"CANOPY_DOCK_FOCUS_RAISE_REQUESTED', self.report)
         for overclaim in ("focus granted", "window raised:", "FOCUS_CONFIRMED"):
@@ -229,8 +249,10 @@ class DockFocusActuationTests(unittest.TestCase):
         for bridge in FOCUS_BRIDGES:
             with self.subTest(bridge=bridge):
                 body = class_body(self.cpp, bridge)
+                # reportDockFocus now also carries the launcher, so the card can
+                # name the launcher's own answer instead of a boolean guess.
                 self.assertIn(
-                    "reportDockFocus(m_state, m_raiser, m_disclosure, name, intent)",
+                    "reportDockFocus(m_state, m_launcher, m_raiser, m_disclosure, name, intent)",
                     body)
         for tag in ("CANOPY_FILES_DOCK_INTENT_REFUSED",
                     "CANOPY_BROWSER_DOCK_INTENT_REFUSED",
@@ -270,17 +292,23 @@ class DockFocusActuationTests(unittest.TestCase):
     # -- disclosure --------------------------------------------------------
 
     def test_original_disclosure_sentence_is_retained(self):
+        # The sentence is still shown; it now lives in the one pure table the
+        # shell delegates to, so the compiled arms and the offline truth table
+        # cannot drift.
         refusal = function_body(
             self.cpp, "static QString activationRefusal(const WindowActivationState &state,")
-        self.assertIn("is running; focus is unavailable", refusal)
+        self.assertIn("DockRefusalText::activationRefusal", refusal)
+        composer = (CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
+        self.assertIn("is running; focus is unavailable", composer)
 
     def test_unactuated_focus_still_discloses_on_the_one_card(self):
         for cause in ("unsupported-backend", "no-live-window", "request-refused"):
             with self.subTest(cause=cause):
                 self.assertIn('QStringLiteral("%s")' % cause, self.report)
         # Each failure branch shows the same pre-existing sentence and returns.
-        self.assertIn("disclosure->show(activationRefusal(state, name, intent))",
-                      self.report)
+        self.assertIn(
+            "disclosure->show(activationRefusal(state, launcher, name, intent))",
+            self.report)
         self.assertEqual(self.report.count("return true;"), 4)
 
     def test_a_sent_request_opens_no_card(self):
@@ -338,9 +366,20 @@ class DockFocusActuationTests(unittest.TestCase):
     # -- no new helper process, no new dependency --------------------------
 
     def test_no_helper_binary_is_spawned(self):
-        for forbidden in ("QProcess", "xdotool", "wmctrl", "system(", "popen("):
+        # The activation path starts no process. `main.cpp` has held one child
+        # since #1104 -- the read-only `canopy-status probe` -- so the file-wide
+        # claim is stated exactly: every `QProcess` token belongs to that one
+        # reader, and no spawn primitive appears anywhere in the file.
+        for forbidden in ("xdotool", "wmctrl", "system(", "popen(",
+                          "startDetached", "startCommand"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, self.cpp)
+        start = self.cpp.index("static CanopyProbeOutcome readCanopyStatusDocument")
+        end = self.cpp.index("// Read-only host status backend", start)
+        outside = (self.cpp[:start] + self.cpp[end:]).replace(
+            "#include <QProcess>", "", 1)
+        self.assertNotIn("QProcess", outside,
+                         "the status probe child is the only QProcess in main.cpp")
 
     # -- compiled fixture (runs where Qt and a display exist) --------------
 

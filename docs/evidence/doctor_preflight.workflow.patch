@@ -1,0 +1,11 @@
+--- a/.github/workflows/foundation.yml
++++ b/.github/workflows/foundation.yml
+@@ -15,6 +15,8 @@
+       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+         with:
+           python-version: '3.12'
++      - name: Preflight the trunk before the merge train
++        run: python tools/qa/doctor_preflight.py
+       - name: Check engineering contract
+         run: python tools/check_foundation.py
+       - name: Verify FOSS license, NOTICE and SBOM evidence

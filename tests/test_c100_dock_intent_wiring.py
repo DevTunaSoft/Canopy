@@ -225,14 +225,22 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
     # the launch-window resolution in main.cpp, so both main.cpp pins describe
     # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
     "prototype/classic/main.cpp":
-        "6a1997c584385e5fd4b9d236cfa3496121e946d4ec084c7e225466c7f06d93b8",
+        "d18ffc3a1b7f3625a67144c0bf65b1bd3fae66a7f920c6e97bbc6a8a00726123",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
     # the launch-window resolution in main.cpp, so both main.cpp pins describe
     # the merged bytes
-    "prototype/classic/main.cpp": "63c6d61c5ff0bd920d86cfe419f4d20eb709f743",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    "prototype/classic/main.cpp": "4cbcf42b8343d8ea2736cecb9508c7acbb5ad9a3",
 }
 
 

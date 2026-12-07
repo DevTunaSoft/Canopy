@@ -101,6 +101,11 @@ STEPS = (
         "focus": "canopyPreviewSearch",
         "accessible_name": "Filter files in current folder",
     }),
+    # This step is only honest while the window root owns the close key. Files
+    # opens at home here (the file list is hidden until a folder is entered),
+    # so a handler nested under that list can never run: the step would pass
+    # against a shell where Escape does nothing. The contract below pins the
+    # placement, not just the presence of the call.
     ("files_escape", "Escape", {"files_window": "closed"}),
     ("dock_tab_focus", "Tab", {
         "focus": "canopyDockTile", "accessible_name": "Files preview",
@@ -136,7 +141,13 @@ SOURCE_CONTRACTS = (
     ("prototype/classic/PreviewWindow.qml", (
         'objectName: "canopyPreviewSearch"',
         'Accessible.name: "Filter files in current folder"',
-        "event.key === Qt.Key_Escape", "preview.requestClose()",
+        # One block, root indentation (four spaces), handler directly after the
+        # focus claim: this is the whole reachability contract for
+        # `files_escape`. Re-nesting it under `fileList` changes the
+        # indentation and breaks this match, which is the point -- a handler
+        # that only exists inside a hidden list cannot satisfy the step.
+        "    focus: visible\n"
+        "    Keys.onEscapePressed: preview.requestClose()",
         'Accessible.name: "Files — bounded browser for your home folder"',
     )),
     ("prototype/classic/DockTile.qml", (
@@ -185,7 +196,7 @@ COMPILED_STEP_EVIDENCE = (
     ("overlay_reopen", "launcher", "SELF_TEST_PASS: actual Qt launcher opens, searches and closes"),
     ("grid_enter_files", "launcher", "SELF_TEST_PASS: Files dock hide/restore and activity indicator"),
     ("files_tab_search", "launcher", "SELF_TEST_PASS: Files close control and dock reopen"),
-    ("files_escape", "launcher", "SELF_TEST_PASS: Files keyboard close and reopen bindings"),
+    ("files_escape", "escape", "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home"),
     ("dock_tab_focus", "launcher", "SELF_TEST_PASS: dock icons horizontally/vertically centred"),
     ("dock_arrow_next", "launcher", "SELF_TEST_PASS: dock icons horizontally/vertically centred"),
     ("dock_return_activate", "activation", "SELF_TEST_PASS: dock activation intent reaches host gate without false focus"),
@@ -208,6 +219,12 @@ COMPILED_ACTIVATION_MARKERS = (
     "WINDOW_ACTIVATION_HOST_SELF_TEST_PASS",
     "SELF_TEST_PASS: quick controls registered in compiled shell",
     "QUICK_CONTROLS_FIXTURE_PASS: opener wired, four domains fail closed",
+)
+# The Files close key, observed from a process that never enters a folder.
+# This is the only marker that can back the `files_escape` step: the launcher
+# markers prove the Ctrl+W binding, not Escape reaching a closed file list.
+COMPILED_ESCAPE_MARKERS = (
+    "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home",
 )
 
 
@@ -519,7 +536,7 @@ def _compiled_step_lines(markers, source):
     Step details are emitted only when the frozen source contracts pass: they
     are source facts read at run time, not invented runtime observations.
     """
-    if type(markers) is not dict or set(markers) != {"launcher", "activation"}:
+    if type(markers) is not dict or set(markers) != {"launcher", "activation", "escape"}:
         raise GateError("invalid compiled marker set")
     if type(source) is not dict or source.get("status") != "PASS":
         raise GateError("source contract must pass before compiled steps")
@@ -567,9 +584,10 @@ def run_compiled_self_test(*, binary, approved_art_dir, source_root,
                            artifact_dir=None):
     """Execute the pinned compiled Classic binary offscreen, bounded.
 
-    Two invocations exercise the binary's own self-test hooks: launcher open /
+    Three invocations exercise the binary's own self-test hooks: launcher open /
     search / close plus keyboard bindings and screenshots, then the window
-    activation and quick-controls fixtures. Every required marker must be
+    activation and quick-controls fixtures, then the Files close key in a
+    process that never enters a folder. Every required marker must be
     observed; a missing or duplicated marker is a FAIL, never a PASS.
     """
     if type(timeout_seconds) is not int or not MIN_TIMEOUT <= timeout_seconds <= MAX_TIMEOUT:
@@ -608,19 +626,32 @@ def run_compiled_self_test(*, binary, approved_art_dir, source_root,
             "--approved-art-dir", str(art), "--self-test-approved",
             "--self-test-window-activation-fixture", "--self-test-quick-controls",
         )
+        # Its own process: the close key must work without a dock click, a
+        # folder, or any other fixture having warmed the window first.
+        escape_args = (
+            "--approved-art-dir", str(art), "--self-test-approved",
+            "--self-test-files-escape-at-home",
+        )
         launcher_lines = _run_binary(
             binary_path, launcher_args, timeout_seconds,
             "compiled launcher self-test")
         activation_lines = _run_binary(
             binary_path, activation_args, timeout_seconds,
             "compiled activation self-test")
+        escape_lines = _run_binary(
+            binary_path, escape_args, timeout_seconds,
+            "compiled files escape self-test")
         for prefix in COMPILED_LAUNCHER_MARKERS:
             if not _marker_present(launcher_lines, prefix):
                 raise GateError("missing compiled launcher marker: " + prefix[:64])
         for prefix in COMPILED_ACTIVATION_MARKERS:
             if not _marker_present(activation_lines, prefix):
                 raise GateError("missing compiled activation marker: " + prefix[:64])
-        markers = {"launcher": launcher_lines, "activation": activation_lines}
+        for prefix in COMPILED_ESCAPE_MARKERS:
+            if not _marker_present(escape_lines, prefix):
+                raise GateError("missing compiled escape marker: " + prefix[:64])
+        markers = {"launcher": launcher_lines, "activation": activation_lines,
+                   "escape": escape_lines}
         step_lines = _compiled_step_lines(markers, source)
         artifacts = {}
         for name, path in (("desktop", desktop_shot), ("launcher", launcher_shot)):
@@ -660,12 +691,14 @@ def run_compiled_self_test(*, binary, approved_art_dir, source_root,
         "binary_sha256": _sha256_bytes(binary_data),
         "size": size,
         "timeout_seconds": timeout_seconds,
-        "invocations": 2,
+        "invocations": 3,
         "observed_launcher_markers": list(COMPILED_LAUNCHER_MARKERS),
         "observed_activation_markers": list(COMPILED_ACTIVATION_MARKERS),
+        "observed_escape_markers": list(COMPILED_ESCAPE_MARKERS),
         "observed_marker_lines": {
             "launcher": _filter_markers(launcher_lines),
             "activation": _filter_markers(activation_lines),
+            "escape": _filter_markers(escape_lines),
         },
         "step_markers": {step_id: prefix
                          for step_id, _, prefix in COMPILED_STEP_EVIDENCE},

@@ -71,10 +71,12 @@ not be indistinguishable from one that verified them.
   its whole run, and refuses to start beside another gate, naming the holder.
   Nine suite modules use a machine-wide resource (a fixed temp path, a bound
   port, the git state), so two gates on one host would collide.
-* Two modules and one class fixture carry fixed internal timeouts and change
-  outcome between an idle and a busy host. The gate names them on every run and
-  reports such a failure as `LOAD_SENSITIVE`: neither a pass nor a product
-  failure.
+* A unit whose outcome depends on host load is named by the gate and reported
+  as `LOAD_SENSITIVE`: neither a pass nor a product failure. The list is
+  currently empty. The two modules and one class fixture that used to carry
+  fixed internal timeouts now wait for a child's exit or output under a stated
+  deadline (`tests/load_safety.py`), which a slow host reaches and a wedged
+  child does not, so a failure in them is a product failure.
 
 The gate's own wall clock and shard count are printed on the `STEP suite` line,
 so a slow host is visible in the output rather than inferred from a timeout.

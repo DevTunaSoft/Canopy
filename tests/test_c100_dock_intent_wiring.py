@@ -191,16 +191,15 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the trunk-dbae33e4 merge: main.cpp gains #1110's
 # published settings target registration and this branch removes ADR-0007's
 # retired emitter-less signals (settingsLaunchFailed/controlRequested), so the
-# merged bytes are neither side's. No pin kind covers these two constants: this
-# module's own byte check is the only thing that reads them, which is why the
-# value is written by hand with the merge as its proof.
+# merged bytes are neither side's.  At the time no PinKind covered these two
+# constants and the value was written by hand; they are ordinary pins now (see
+# the note under the tables below).
 # Old sha256: d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
 # Old git blob: 46f9e2afd37f084cf5484ada390ab6c3861412cb
 # Merged bytes of the settings-target one-path branch over trunk 3755eb49
 # (this branch is the panel construction input; #1160 added the refusal text
-# and its card tests). No pin kind covers these two constants: this module's
-# own byte check is the only reader, so the value is written by hand with the
-# merge as its proof.
+# and its card tests).  No pin kind covered these two constants at the time, so
+# the value was written by hand with the merge as its proof.
 # Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
 # Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
 # Old sha256: e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
@@ -209,11 +208,49 @@ UNGATED_BRIDGES = {
 # settings-target one-path input and the derived window token tables.
 # Old sha256: 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
 # Old git blob: 235421f3bb97aca179da23aaca978e6e5e9965a4
-# Re-pinned by hand for the launch-observation line: the launch detail reports
-# launch_window=pending (with its bound) or launch_window=unattributable
-# instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "50a0266c819dbc37b2c1474970b045d2fbcd88ee58c358853f005fc4b813724a"
-MAIN_CPP_GIT_BLOB = "35aa7a274530a46d2c2672f4577efe838d344c86"
+# The launch detail no longer has a "cannot attribute" arm: every approved dock
+# label carries a compiled token, so the window detail is the observation's own
+# ending (found / late / not_found), and a launch no tile performed writes no
+# line at all.  See docs/decisions/ADR-0009-unmanaged-launch-silence.md.
+#
+# These two tables are keyed by the source path the digest covers, which is how
+# ``tools/qa/pin_audit.py`` binds them: kind ``file_sha256`` recomputes the
+# whole-file digest and kind ``git_blob_sha1`` the committed blob id.  They
+# used to be two scalars in this module's private namespace, so the audit
+# reported 48/48 green while this module was red and ``pin_refresh.py`` refused
+# to touch them.  A stale one now fails ``pin_audit.py check`` by name, and a
+# refresh is one command in its own commit:
+#
+#     python tools/qa/pin_refresh.py refresh --reason "<what moved, why>"
+MAIN_CPP_SHA256 = {
+    # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
+    # the launch-window resolution in main.cpp, so both main.cpp pins describe
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
+    "prototype/classic/main.cpp":
+        "584339471b5d9e943ecf2b53692baa74f92210d8bae9cb3b9956e6e650f9263f",
+}
+MAIN_CPP_GIT_BLOB_SHA1 = {
+    # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
+    # the launch-window resolution in main.cpp, so both main.cpp pins describe
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
+    "prototype/classic/main.cpp": "25085ad814d4f129b12d5d28531a415c5b2172c5",
+}
 
 
 @dataclass(frozen=True)
@@ -503,12 +540,18 @@ class SingleConsultTests(unittest.TestCase):
 class UnchangedBehaviourTests(unittest.TestCase):
     def test_main_cpp_bytes_are_the_base_bytes(self):
         import hashlib as _hashlib
+        # The tables are keyed by the path the audit recomputes, so this module
+        # and ``tools/qa/pin_audit.py`` read one recorded value, not two.
+        relative = MAIN_CPP.relative_to(ROOT).as_posix()
+        self.assertIn(relative, MAIN_CPP_SHA256)
+        self.assertIn(relative, MAIN_CPP_GIT_BLOB_SHA1)
         payload = MAIN_CPP.read_bytes()
-        self.assertEqual(_hashlib.sha256(payload).hexdigest(), MAIN_CPP_SHA256)
+        self.assertEqual(_hashlib.sha256(payload).hexdigest(),
+                         MAIN_CPP_SHA256[relative])
         # git blob id: sha1("blob <len>\\0" + bytes)
         header = b"blob %d\0" % len(payload)
         self.assertEqual(_hashlib.sha1(header + payload).hexdigest(),
-                         MAIN_CPP_GIT_BLOB)
+                         MAIN_CPP_GIT_BLOB_SHA1[relative])
 
     def test_the_five_production_tiles_resolve_as_before(self):
         state = ShellState()

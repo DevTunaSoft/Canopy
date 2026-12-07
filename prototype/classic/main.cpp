@@ -40,6 +40,7 @@
 #include <QTimer>
 #include <QEventLoop>
 #include <QDateTime>
+#include <QKeyEvent>
 #include <QCursor>
 #include <QCoreApplication>
 #include <QImage>
@@ -674,9 +675,14 @@ static void reportRunningDockRefusal(WindowActivationState &state,
 // one refusal surface every dock tile uses.
 // The dock's launch path needs three answers from the observer: which windows
 // exist before a launch, which window belonged to the app that just started,
-// and whether this app could ever be attributed at all. A source that cannot
-// answer (non-xcb, explicit host snapshot, self-test) is null, and the click
-// says launch_window=unsupported rather than pretending.
+// and whether the observation can keep watching once the click bound expires.
+// A source that cannot answer (non-xcb, explicit host snapshot, self-test) is
+// null, and the click says launch_window=unsupported rather than pretending.
+// There is deliberately no fourth question here -- "could this app ever be
+// attributed at all". Every caller is a dock tile, every tile label carries a
+// token in both compiled tables
+// (tests/test_c100_window_token_table_parity.py), so the answer is always yes
+// and a predicate that is always true reads to a reviewer like a live branch.
 class DockWindowSource {
 public:
     virtual ~DockWindowSource() = default;
@@ -685,27 +691,107 @@ public:
     virtual quint32 awaitWindowForTile(const QString &appId,
                                        const QSet<quint32> &before,
                                        int budgetMs) = 0;
-    // False when the compiled token tables carry no token for this tile, so no
-    // observation will ever attribute its window. A launch of such an app is
-    // resolvable only by saying it cannot be resolved.
-    virtual bool canAttribute(const QString &appId) const = 0;
+    // Keep watching a launch the click bound did not resolve. The source owns
+    // the observation from here and calls `resolved` exactly once, with window
+    // 0 when the resolve bound elapsed with nothing attributed. Returns false
+    // when no observation can follow (the source has no timer), so the caller
+    // writes the terminal line instead of waiting for one that cannot come.
+    virtual bool watchLaunch(const QString &appId, const QSet<quint32> &before,
+                             qint64 alreadyWaitedMs,
+                             const std::function<void(quint32, qint64)> &resolved) = 0;
 };
 
-// The one bound on how long a click may hold the UI thread after the launcher
-// accepts, while it watches for the window. It is an observation bound, never
-// an assertion of absence: measured cold starts on the Mint guest take Music
-// 4.85-5.22 s and Mail 23.6 s, and warm opens take 250-350 ms. Covering Mail
-// would mean holding the GUI thread for 24 s, which is the stall class this
-// same round disproved, and covering Music alone would still miss Mail while
-// adding 3 s to every click that finds nothing. So the bound stays at the warm
-// case and the line below reports what the bound actually produced.
+// Two bounds, because they answer two different questions.
+//
+// kLaunchWindowObservationMs is how long one click may hold the GUI thread
+// while it watches for the window. It is the warm case: on the Mint guest the
+// medians were kcalc 1.28 s, Music 3.80 s and Mail 12.53 s, and warm opens were
+// measured at 250-350 ms. Holding the thread through a cold start is the stall
+// class this shell already refuses.
 static constexpr int kLaunchWindowObservationMs = 2000;
 
-// A launch is still one activation line. After the launcher accepts, resolve
-// the window that appeared and bring it forward through the same raiser the
-// focus path uses. A pid is not a window, and -- measured on the guest -- a
-// slow window is not a missing one: the line names the observation, never a
-// verdict the shell could not reach inside its bound.
+// kLaunchWindowResolveMs is how long the launch stays worth watching after the
+// click has returned. It is derived from the one cold-start round on the real
+// Plasma 6 guest (2026-12-07, all five apps that open a window): the first
+// window took 6.9 s to 55.9 s, and every one stayed `pending` because the click
+// stopped looking at 2 s. The observer can only attribute a window on its own
+// 2000 ms tick, so the slowest measured start is observable at
+// 55_900 + 2_000 = 57_900 ms; the bound is that sum rounded up to the next
+// whole ten seconds. Nothing longer is invented, and nothing shorter claims an
+// absence this round did not measure.
+static constexpr int kLaunchWindowResolveMs = 60000;
+
+// How one launch observation ends. A window that lands inside the click bound
+// is `found`; the same window seen afterwards is `late`; the resolve bound
+// elapsing with no window is `not_found` -- the only token that asserts an
+// absence, and now one that is earned by watching the whole derived bound.
+// There is no third "cannot attribute this app" outcome to sit beside these:
+// every dock label has a token, so that arm was unreachable and is gone. A
+// shell that exits mid-watch writes no line, which is also just true.
+enum class LaunchWindowEnd { Watching, Found, Late, NotFound };
+
+static LaunchWindowEnd launchWindowEnd(quint32 window, qint64 latencyMs)
+{
+    // A window the observer can see is never reported absent, even when the
+    // tick that saw it ran past the bound: the bound limits how long we watch,
+    // not what we are willing to see.
+    if (window != 0)
+        return latencyMs > kLaunchWindowObservationMs
+                ? LaunchWindowEnd::Late : LaunchWindowEnd::Found;
+    return latencyMs >= kLaunchWindowResolveMs
+            ? LaunchWindowEnd::NotFound : LaunchWindowEnd::Watching;
+}
+
+static QString launchWindowDetail(LaunchWindowEnd end, quint32 window,
+                                  bool raised, qint64 latencyMs)
+{
+    switch (end) {
+    case LaunchWindowEnd::Found:
+    case LaunchWindowEnd::Late:
+        return QStringLiteral(
+                    "launch_window=%1 window=%2 raise=%3 latency_ms=%4")
+                .arg(end == LaunchWindowEnd::Late ? QStringLiteral("late")
+                                                  : QStringLiteral("found"))
+                .arg(window)
+                .arg(raised ? QStringLiteral("accepted")
+                            : QStringLiteral("failed"))
+                .arg(latencyMs);
+    case LaunchWindowEnd::NotFound:
+        return QStringLiteral("launch_window=not_found waited_ms=%1")
+                .arg(latencyMs);
+    case LaunchWindowEnd::Watching:
+        break;
+    }
+    return QString();
+}
+
+// The one place a launch line is written once the window question is answered.
+// The click's own poll and the watcher after it both end here, so the
+// vocabulary cannot drift between the fast path and the slow one.
+static void finishDockLaunchObservation(const QString &name,
+                                        LaunchWindowEnd end, quint32 window,
+                                        qint64 latencyMs,
+                                        ForeignWindowRaiser *raiser,
+                                        DockDisclosure *disclosure)
+{
+    const bool raised = window != 0 && raiser && raiser->supported()
+            && raiser->requestRaise(int(window));
+    logDockActivated(name, QStringLiteral("launched"),
+                     launchWindowDetail(end, window, raised, latencyMs));
+    if (window != 0 && !raised && disclosure)
+        disclosure->show(name + QStringLiteral(
+            " opened behind Canopy — focus it from the dock"));
+}
+
+// A launch is still one activation line, and it is written when the question
+// is actually answered. A pid is not a window, and -- measured on the guest --
+// a slow window is not a missing one: a cold start takes 6.9-55.9 s, so the
+// click watches for the warm case, then hands the launch to the observer's own
+// 2 s cadence. That costs no new timer and no extra client-list read, and it
+// never holds the GUI thread for a cold start. The line then says `found`
+// (inside the click bound), `late` (seen afterwards, with the observed
+// latency) or `not_found` (the derived 60 s bound elapsed with no window) --
+// three different facts, never one word for two of them.
 static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
                              DockWindowSource *windows,
                              DockDisclosure *disclosure,
@@ -716,33 +802,36 @@ static void finishDockLaunch(const QString &name, ForeignWindowRaiser *raiser,
                          QStringLiteral("launch_window=unsupported"));
         return;
     }
+    // Every caller here is a dock tile, so there is no "this app has no token"
+    // arm left to write: the approved label set and the compiled token tables
+    // are held equal by tests/test_c100_window_token_table_parity.py. A launch
+    // no tile performed never reaches this function at all -- there is no
+    // click, so there is no subject and no event -- and writes no activation
+    // line. That silence is the contract, not a missing branch
+    // (docs/decisions/ADR-0009-unmanaged-launch-silence.md).
+    QElapsedTimer clock;
+    clock.start();
     const quint32 launched = windows->awaitWindowForTile(
         name, before, kLaunchWindowObservationMs);
-    if (launched == 0) {
-        // Nothing was attributed inside the bound. `not_found` used to be
-        // written here, and it was false for every cold start on the guest:
-        // Mail reported it and has always opened. Two different facts remain,
-        // and they are not the same word. An app with no token can never be
-        // attributed, so its launch is terminal and says why; anything else
-        // was merely still starting, and the bound is named so a reader can
-        // tell "we stopped looking" from "there was nothing to see".
-        logDockActivated(name, QStringLiteral("launched"),
-                         windows->canAttribute(name)
-                             ? QStringLiteral("launch_window=pending poll_ms=%1")
-                                   .arg(kLaunchWindowObservationMs)
-                             : QStringLiteral("launch_window=unattributable"));
+    const qint64 waitedMs = clock.elapsed();
+    const LaunchWindowEnd end = launchWindowEnd(launched, waitedMs);
+    if (end != LaunchWindowEnd::Watching) {
+        finishDockLaunchObservation(name, end, launched, waitedMs, raiser,
+                                    disclosure);
         return;
     }
-    const bool raised = raiser && raiser->supported()
-            && raiser->requestRaise(int(launched));
-    logDockActivated(name, QStringLiteral("launched"),
-                     QStringLiteral("launch_window=found window=%1 raise=%2")
-                         .arg(launched)
-                         .arg(raised ? QStringLiteral("accepted")
-                                     : QStringLiteral("failed")));
-    if (!raised && disclosure)
-        disclosure->show(name + QStringLiteral(
-            " opened behind Canopy — focus it from the dock"));
+    if (!windows->watchLaunch(
+                name, before, waitedMs,
+                [name, raiser, disclosure](quint32 window, qint64 latencyMs) {
+                    finishDockLaunchObservation(
+                        name, launchWindowEnd(window, latencyMs), window,
+                        latencyMs, raiser, disclosure);
+                })) {
+        // The source cannot watch (no timer). Say what was observed instead of
+        // promising a resolution that has nowhere to come from.
+        finishDockLaunchObservation(name, LaunchWindowEnd::NotFound, 0,
+                                    waitedMs, raiser, disclosure);
+    }
 }
 
 class FilesDockLaunchBridge final : public QObject {
@@ -2905,7 +2994,17 @@ public:
     }
 
 private slots:
+    // One tick: read what exists, then answer any launch the click bound left
+    // open. Launch records ride this cadence, so a cold start costs no second
+    // timer and no extra client-list read.
     void refresh()
+    {
+        readObservation();
+        resolvePendingLaunches();
+    }
+
+private:
+    void readObservation()
     {
 #if defined(Q_OS_LINUX)
         QVector<ObservedWindow> windows;
@@ -2954,12 +3053,47 @@ private slots:
 #endif
     }
 
+    // The launches the click bound did not resolve. One record per accepted
+    // launch, so every click still writes exactly one line even if two clicks
+    // on the same tile arrive before its first window maps.
+    struct PendingLaunch {
+        QString tile;
+        QSet<quint32> before;
+        qint64 spentMs = 0;
+        QElapsedTimer clock;
+        std::function<void(quint32, qint64)> resolve;
+    };
+
+    void resolvePendingLaunches()
+    {
+        for (int index = m_launches.size() - 1; index >= 0; --index) {
+            const PendingLaunch watch = m_launches.at(index);
+            const qint64 latencyMs = watch.spentMs + watch.clock.elapsed();
+            quint32 window = 0;
+            for (const QVariant &value : m_lastRefs) {
+                const QVariantMap ref = value.toMap();
+                const int id = ref.value(QStringLiteral("window_id")).toInt();
+                if (id > 0
+                        && ref.value(QStringLiteral("owner")).toString()
+                               == watch.tile
+                        && !watch.before.contains(quint32(id))) {
+                    window = quint32(id);
+                }
+            }
+            if (launchWindowEnd(window, latencyMs) == LaunchWindowEnd::Watching)
+                continue;
+            // Remove before calling out: the callback logs and may show a
+            // card, and neither may re-enter a record that is already ended.
+            m_launches.removeAt(index);
+            watch.resolve(window, latencyMs);
+        }
+    }
+
 public:
     // DockWindowSource: the launch path's questions, plus the liveness query
     // the host asks once at startup to decide whether a source exists at all.
-    // The first four are reads of the last applied observation and the fifth
-    // reads the token tables; none mutates state, so they are public rather
-    // than reached through a slot.
+    // Every one is a read of the last applied observation and none mutates
+    // state, so they are public rather than reached through a slot.
     bool isActive() const { return m_timer.isActive(); }
 
     QSet<quint32> windowIds() const override
@@ -2986,19 +3120,24 @@ public:
         return found;
     }
 
-    // The token tables are the whole attribution vocabulary, so "this app has
-    // no token" is decidable here and nowhere else in the shell.
-    bool canAttribute(const QString &appId) const override
+    // The source can keep watching after the click bound: that is the only
+    // question the launch path asks beyond the observation itself.
+    bool watchLaunch(const QString &appId, const QSet<quint32> &before,
+                     qint64 alreadyWaitedMs,
+                     const std::function<void(quint32, qint64)> &resolved) override
     {
-        for (const AppToken &token : kClassTokens) {
-            if (appId == QLatin1String(token.app))
-                return true;
-        }
-        for (const AppToken &token : kExecutableTokens) {
-            if (appId == QLatin1String(token.app))
-                return true;
-        }
-        return false;
+        // No timer means no further observation: the caller must write the
+        // terminal line rather than wait for a tick that will never run.
+        if (!m_timer.isActive())
+            return false;
+        PendingLaunch watch;
+        watch.tile = appId;
+        watch.before = before;
+        watch.spentMs = alreadyWaitedMs;
+        watch.resolve = resolved;
+        watch.clock.start();
+        m_launches.append(watch);
+        return true;
     }
 
     quint32 awaitWindowForTile(const QString &appId,
@@ -3043,7 +3182,99 @@ private:
     QVariantList m_lastOwners;
     QVariantList m_lastRefs;
     QVariantList m_lastGrants;
+    QVector<PendingLaunch> m_launches;
 };
+
+// The launch-observation self-test: the two functions the shell uses, driven
+// with a synthetic clock and a synthetic window at the latencies the guest
+// round produced. It is the real decision code, not a copy of it, and it needs
+// no X server, no timer and no window.
+//
+// Three outcomes a reader must be able to tell apart: `found` inside the click
+// bound, `late` after it (with the observed latency), and `not_found` only when
+// the derived bound elapsed with nothing attributed. The deadline rows are the
+// boundary control: nothing one millisecond before the bound is still watching,
+// nothing at the bound is `not_found`, and a window seen at the bound is
+// `late`, never absent.
+static int launchWindowSelfTest()
+{
+    struct Case {
+        const char *name;
+        quint32 window;
+        qint64 latencyMs;
+        LaunchWindowEnd expectEnd;
+        const char *expectDetail;
+    };
+    static const Case cases[] = {
+        {"warm window inside the click bound", 7, 1500,
+         LaunchWindowEnd::Found,
+         "launch_window=found window=7 raise=accepted latency_ms=1500"},
+        {"last millisecond of the click bound", 5, 2000,
+         LaunchWindowEnd::Found,
+         "launch_window=found window=5 raise=accepted latency_ms=2000"},
+        {"first millisecond after the click bound", 5, 2001,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=5 raise=accepted latency_ms=2001"},
+        {"cold window after the click bound", 7, 12000,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=7 raise=accepted latency_ms=12000"},
+        {"slowest measured cold start, observed", 9, 57900,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=9 raise=accepted latency_ms=57900"},
+        {"nothing one millisecond before the bound", 0, 59999,
+         LaunchWindowEnd::Watching, ""},
+        {"nothing at the resolve bound", 0, 60000,
+         LaunchWindowEnd::NotFound,
+         "launch_window=not_found waited_ms=60000"},
+        {"a window seen at the deadline is not absent", 11, 60000,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=11 raise=accepted latency_ms=60000"},
+        {"a window seen on a late tick is still reported", 13, 61234,
+         LaunchWindowEnd::Late,
+         "launch_window=late window=13 raise=accepted latency_ms=61234"},
+    };
+    for (const Case &one : cases) {
+        const LaunchWindowEnd end = launchWindowEnd(one.window, one.latencyMs);
+        const QString detail = launchWindowDetail(end, one.window, true,
+                                                  one.latencyMs);
+        if (end != one.expectEnd
+                || detail != QString::fromLatin1(one.expectDetail)) {
+            qCritical().noquote()
+                << "LAUNCH_WINDOW_FIXTURE_FAIL:" << one.name
+                << "end=" << int(end) << "detail=" << detail;
+            return 1;
+        }
+        qInfo().noquote() << "LAUNCH_WINDOW_FIXTURE_ROW" << one.name
+                          << "detail=" << detail;
+    }
+    // The three outcomes are three different strings, not one word in three
+    // spellings.
+    const QString found = launchWindowDetail(
+        launchWindowEnd(7, 1500), 7, true, 1500);
+    const QString late = launchWindowDetail(
+        launchWindowEnd(7, 12000), 7, true, 12000);
+    const QString absent = launchWindowDetail(
+        launchWindowEnd(0, kLaunchWindowResolveMs), 0, false,
+        kLaunchWindowResolveMs);
+    if (found == late || late == absent || found == absent) {
+        qCritical() << "LAUNCH_WINDOW_FIXTURE_FAIL: outcomes are not distinct";
+        return 1;
+    }
+    // The bound is derived from the guest round, not chosen: the slowest
+    // measured first window plus one observer tick must fit inside it.
+    static constexpr int kWorstMeasuredColdStartMs = 55900;  // 2026-12-07
+    if (kLaunchWindowResolveMs
+            < kWorstMeasuredColdStartMs + kWindowObserverIntervalMs) {
+        qCritical() << "LAUNCH_WINDOW_FIXTURE_FAIL: bound below the measurement";
+        return 1;
+    }
+    qInfo().noquote()
+        << "LAUNCH_WINDOW_SELF_TEST_PASS"
+        << "found=ok late=ok not_found=ok"
+        << "click_ms=" << kLaunchWindowObservationMs
+        << "resolve_ms=" << kLaunchWindowResolveMs;
+    return 0;
+}
 
 static bool applyActivationJson(WindowActivationState &state,
                                 const QByteArray &json)
@@ -7178,6 +7409,8 @@ int main(int argc, char *argv[]) {
     }
     if (args.contains(QStringLiteral("--self-test-native-host-events")))
         return NativeHostEventSource::selfTest();
+    if (args.contains(QStringLiteral("--self-test-launch-window-fixture")))
+        return launchWindowSelfTest();
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Canopy Classic Spike"));
     // The native display bridge is opt-in: no signal connection, window
     // geometry change or new context property in any default/fixture run.
@@ -9365,6 +9598,67 @@ int main(int argc, char *argv[]) {
         qInfo() << "SELF_TEST_PASS: notification centre registered in compiled shell";
         qInfo() << "NOTIFICATION_CENTER_FIXTURE_PASS: opener wired, zero host rows,"
                    " disclosure visible, refresh disabled, close works";
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    // Cold Escape at home for the Files window.
+    //
+    // The close key used to hang on the file list, which is visible only after
+    // a folder is entered: at home Escape did nothing and Ctrl+W was the only
+    // close. This fixture starts where the shell starts -- Files visible at
+    // home -- asserts the root owns the focus claim, and delivers a real
+    // QKeyEvent to the window, so the whole path (window -> focus item ->
+    // Keys handler) is exercised instead of a meta-invoked slot.
+    if (args.contains(QStringLiteral("--self-test-files-escape-at-home"))) {
+        auto *filesWindow = findVisualItem(
+            window->contentItem(), QStringLiteral("canopyPreviewWindow"));
+        if (!filesWindow) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Files window missing";
+            return 1;
+        }
+        if (!filesWindow->isVisible()) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Files window is not visible";
+            return 1;
+        }
+        const QString currentPath = filesWindow->property("currentPath").toString();
+        const QString homePath = filesWindow->property("homePath").toString();
+        if (homePath.isEmpty() || currentPath != homePath) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: window is not at home"
+                        << currentPath << homePath;
+            return 1;
+        }
+        if (!filesWindow->property("focus").toBool()) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: root does not claim focus";
+            return 1;
+        }
+        QCoreApplication::processEvents();
+        // The offscreen platform may never activate the window, and then no
+        // item holds active focus. Focus the root exactly as Tab would, so the
+        // keys below still travel through the window's own delivery path.
+        if (window->activeFocusItem() != filesWindow)
+            filesWindow->forceActiveFocus();
+        QCoreApplication::processEvents();
+        // Backspace at home has nothing to go up to: it must neither navigate
+        // nor close. This is the half of the old handler that has to stay
+        // path-dependent, and it is the reason the guard is on the root.
+        QKeyEvent backspace(QEvent::KeyPress, Qt::Key_Backspace, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &backspace);
+        QCoreApplication::processEvents();
+        if (!filesWindow->isVisible()
+            || filesWindow->property("currentPath").toString() != homePath) {
+            qCritical() << "FILES_ESCAPE_FIXTURE_FAIL: Backspace at home changed state";
+            return 1;
+        }
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &release);
+        QCoreApplication::processEvents();
+        if (filesWindow->isVisible()) {
+            qCritical().noquote()
+                << "FILES_ESCAPE_FIXTURE_FAIL: Escape did not close Files at home";
+            return 1;
+        }
+        qInfo() << "FILES_ESCAPE_AT_HOME_PASS: root Escape closed Files at home";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
     }
     if (args.contains(QStringLiteral("--self-test-settings"))) {

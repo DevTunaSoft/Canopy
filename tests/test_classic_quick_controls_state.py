@@ -50,6 +50,25 @@ def _backend_class(cpp):
 HOST_STATUS_BACKEND = _backend_class(MAIN)
 
 
+def assert_each_in(case, values, haystack, label="marker"):
+    """Assert every marker appears in ``haystack``, one subtest per marker.
+
+    The subtest keyword is ``label`` so each caller keeps the identifier its
+    row used before (``marker``, ``text`` or ``kind``): a failure still names
+    the exact string and still fails that row alone.
+    """
+    for value in values:
+        with case.subTest(**{label: value}):
+            case.assertIn(value, haystack)
+
+
+def assert_none_in(case, values, haystack, label="forbidden"):
+    """Assert no marker appears in ``haystack``, one subtest per marker."""
+    for value in values:
+        with case.subTest(**{label: value}):
+            case.assertNotIn(value, haystack)
+
+
 class DefaultFailClosedTests(unittest.TestCase):
     def test_empty_state_has_four_known_domains(self):
         self.assertEqual(DOMAINS, ("network", "audio", "power", "session"))
@@ -245,17 +264,15 @@ class GrantAndBridgeTests(unittest.TestCase):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".")[0])
-        for forbidden in ("subprocess", "socket", "os", "shutil", "asyncio",
-                          "threading", "multiprocessing", "signal", "ctypes"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, imported)
+        assert_none_in(self, ("subprocess", "socket", "os", "shutil", "asyncio",
+                              "threading", "multiprocessing", "signal", "ctypes"),
+                             imported, label="forbidden")
         code_only = "\n".join(
             line for line in MODEL_SOURCE.splitlines()
             if not line.lstrip().startswith("#")
         )
-        for forbidden in ("QProcess", "pkexec", "sudo ", "systemctl"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code_only)
+        assert_none_in(self, ("QProcess", "pkexec", "sudo ", "systemctl"),
+                             code_only, label="forbidden")
         self.assertEqual(ACTIONS, frozenset({
             "open_settings", "toggle_wifi", "toggle_mute", "suspend", "lock"}))
 
@@ -285,11 +302,10 @@ class QmlOverlayContractTests(unittest.TestCase):
         self.assertIn('typeof canopySystemLauncher !== "undefined"', QML)
         self.assertIn('canopySystemLauncher.canLaunch(settingsApp)', QML)
         self.assertIn('canopySystemLauncher.launch(settingsApp)', QML)
-        for forbidden in ("Qt.createQmlObject", "Process {", "QProcess",
-                          "NetworkRequest", "Timer {", "XmlHttp",
-                          "Qt.openUrlExternally"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, QML)
+        assert_none_in(self, ("Qt.createQmlObject", "Process {", "QProcess",
+                              "NetworkRequest", "Timer {", "XmlHttp",
+                              "Qt.openUrlExternally"),
+                             QML, label="forbidden")
 
     def test_every_visible_control_has_a_named_action_or_disclosure(self):
         for name in ("canopyQuickControlRow", "canopyQuickStatus",
@@ -431,21 +447,19 @@ class ControlStateMappingTests(unittest.TestCase):
                               % ("state" + state.capitalize(), label), QML)
 
     def test_qml_mapping_is_the_same_pure_function(self):
-        for marker in (
-                "readonly property string stateAvailable: \"available\"",
-                "readonly property string statePending: \"pending\"",
-                "readonly property string stateUnavailable: \"unavailable\"",
-                "function controlState(observed, reason, hasAdapter)",
-                'if (reason === "ok")',
-                "return observed === true ? stateAvailable : statePending",
-                'if (hasAdapter && observed !== true '
-                '&& reason === "no-host-observation")',
-                "var mapped = stateByReason[reason]",
-                "return mapped === undefined ? stateUnavailable : mapped",
-                "function stateFor(domain)",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, QML)
+        assert_each_in(self, (
+            "readonly property string stateAvailable: \"available\"",
+            "readonly property string statePending: \"pending\"",
+            "readonly property string stateUnavailable: \"unavailable\"",
+            "function controlState(observed, reason, hasAdapter)",
+            'if (reason === "ok")',
+            "return observed === true ? stateAvailable : statePending",
+            'if (hasAdapter && observed !== true '
+            '&& reason === "no-host-observation")',
+            "var mapped = stateByReason[reason]",
+            "return mapped === undefined ? stateUnavailable : mapped",
+            "function stateFor(domain)",
+        ), QML, label="marker")
         # A control can only be enabled with a real host backend.
         self.assertIn("&& actionBridge && typeof actionBridge.request "
                       '=== "function"', QML)
@@ -584,33 +598,31 @@ class WallpaperGeometryTests(unittest.TestCase):
                           geometry["revealedHeight"]), (1920, 1080))
 
     def test_qml_uses_the_window_global_position_not_the_window_origin(self):
-        for marker in (
-                "import QtQuick.Window",
-                "readonly property var hostWindow: Window.window",
-                "readonly property int windowGlobalX: hostWindow "
-                "? Math.round(hostWindow.x) : 0",
-                "readonly property int windowGlobalY: hostWindow "
-                "? Math.round(hostWindow.y) : 0",
-                "readonly property int screenWidth: Math.max(1, "
-                "Math.round(Screen.width))",
-                "function artworkGeometry(windowX, windowY, windowWidth, "
-                "windowHeight,",
-                "var originX = Math.max(0, Math.min(windowX, artworkWidth))",
-                "var endX = Math.min(windowX + Math.max(0, windowWidth), "
-                "artworkWidth)",
-                "x: -windowX,",
-                "y: -windowY,",
-                "x: wallpaper.artwork.x",
-                "y: wallpaper.artwork.y",
-                "clip: true",
-                "readonly property bool screenFramed: width <= screenWidth",
-                "readonly property int artworkOriginX: screenFramed ? 0 "
-                ": windowGlobalX",
-                "windowGlobalX - artworkOriginX, windowGlobalY - "
-                "artworkOriginY,",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, self.wallpaper)
+        assert_each_in(self, (
+            "import QtQuick.Window",
+            "readonly property var hostWindow: Window.window",
+            "readonly property int windowGlobalX: hostWindow "
+            "? Math.round(hostWindow.x) : 0",
+            "readonly property int windowGlobalY: hostWindow "
+            "? Math.round(hostWindow.y) : 0",
+            "readonly property int screenWidth: Math.max(1, "
+            "Math.round(Screen.width))",
+            "function artworkGeometry(windowX, windowY, windowWidth, "
+            "windowHeight,",
+            "var originX = Math.max(0, Math.min(windowX, artworkWidth))",
+            "var endX = Math.min(windowX + Math.max(0, windowWidth), "
+            "artworkWidth)",
+            "x: -windowX,",
+            "y: -windowY,",
+            "x: wallpaper.artwork.x",
+            "y: wallpaper.artwork.y",
+            "clip: true",
+            "readonly property bool screenFramed: width <= screenWidth",
+            "readonly property int artworkOriginX: screenFramed ? 0 "
+            ": windowGlobalX",
+            "windowGlobalX - artworkOriginX, windowGlobalY - "
+            "artworkOriginY,",
+        ), self.wallpaper, label="marker")
 
     def test_image_is_a_direct_child_so_the_host_binding_still_finds_it(self):
         # Main.qml rebinds the source on a *direct* child named
@@ -638,17 +650,15 @@ class WallpaperGeometryTests(unittest.TestCase):
         self.assertIn("fillMode: Image.PreserveAspectCrop", block)
 
     def test_qrc_and_approved_fallbacks_are_unchanged(self):
-        for marker in (
-                'objectName: "canopyWallpaper"',
-                "canopyApprovedMode ? canopyApprovedWallpaperUrl",
-                '"qrc:/Canopy/Classic/assets/wallpapers/blue-current.svg"',
-                "readonly property bool imageReady: blueCurrent.status "
-                "=== Image.Ready",
-                "readonly property bool landscapeActive: "
-                "canopyLandscapeWallpaperUrl.length > 0",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, self.wallpaper)
+        assert_each_in(self, (
+            'objectName: "canopyWallpaper"',
+            "canopyApprovedMode ? canopyApprovedWallpaperUrl",
+            '"qrc:/Canopy/Classic/assets/wallpapers/blue-current.svg"',
+            "readonly property bool imageReady: blueCurrent.status "
+            "=== Image.Ready",
+            "readonly property bool landscapeActive: "
+            "canopyLandscapeWallpaperUrl.length > 0",
+        ), self.wallpaper, label="marker")
         self.assertNotIn("ShaderEffect", self.wallpaper)
         self.assertNotIn("Canvas {", self.wallpaper)
 
@@ -1434,22 +1444,19 @@ class RowTextAgreesWithBadgeTests(unittest.TestCase):
 class HostStatusWiringTests(unittest.TestCase):
     def test_backend_is_a_bounded_read_only_probe(self):
         backend = HOST_STATUS_BACKEND
-        for marker in (
-                "class QuickControlsHostStatusBackend final : public QObject",
-                "Q_OBJECT",
-                "Q_INVOKABLE void refresh()",
-                "Q_INVOKABLE QVariantMap view(const QString &domain) const",
-                "void setSettingsBridge(bool ready)",
-                "void viewChanged();",
-                "readingFor(domain)",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, backend)
-        for forbidden in ("QProcess", "QNetworkAccessManager", "QTcpSocket",
-                          "QTimer", "QThread", "system(", "popen",
-                          "QFile::WriteOnly", "WriteOnly"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, backend)
+        assert_each_in(self, (
+            "class QuickControlsHostStatusBackend final : public QObject",
+            "Q_OBJECT",
+            "Q_INVOKABLE void refresh()",
+            "Q_INVOKABLE QVariantMap view(const QString &domain) const",
+            "void setSettingsBridge(bool ready)",
+            "void viewChanged();",
+            "readingFor(domain)",
+        ), backend, label="marker")
+        assert_none_in(self, ("QProcess", "QNetworkAccessManager", "QTcpSocket",
+                              "QTimer", "QThread", "system(", "popen",
+                              "QFile::WriteOnly", "WriteOnly"),
+                             backend, label="forbidden")
 
     def test_backend_reads_the_declared_absolute_paths_with_caps(self):
         backend = HOST_STATUS_BACKEND
@@ -1462,16 +1469,14 @@ class HostStatusWiringTests(unittest.TestCase):
         # is not dead: it lives in the Python provider
         # (canopy_features/quick_controls/host_status_provider.py:780,788,
         # `_network_from_operstate`), which this backend does not call.
-        for path in ("/proc/net/route",
-                     "/proc/asound/cards", "/sys/class/power_supply",
-                     "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"):
-            with self.subTest(path=path):
-                self.assertIn(path, backend)
+        assert_each_in(self, ("/proc/net/route",
+                              "/proc/asound/cards", "/sys/class/power_supply",
+                              "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"),
+                             backend, label="path")
         # Every read goes through one byte-capped helper.
         self.assertIn("readBounded(", backend)
-        for cap in ("8192", "4096", "32", "16", "64"):
-            with self.subTest(cap=cap):
-                self.assertIn(cap, backend)
+        assert_each_in(self, ("8192", "4096", "32", "16", "64"),
+                             backend, label="cap")
         self.assertIn("QIODevice::ReadOnly", backend)
 
     def test_refresh_is_manual_and_single_pass(self):
@@ -1497,33 +1502,29 @@ class HostStatusWiringTests(unittest.TestCase):
                 self.assertIn("class " + value, provider)
 
     def test_main_registers_the_probe_and_rebinds_on_refresh(self):
-        for marker in (
-                "QuickControlsHostStatusBackend hostStatusBackend;",
-                'QStringLiteral("canopyHostStatus"), &hostStatusBackend)',
-                'initial.insert(QStringLiteral("hostStatus")',
-                "&QuickControlsHostStatusBackend::viewChanged,",
-                'setProperty("hostStatus", QVariant())',
-                "canopy_features/quick_controls/host_status_provider.py",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, MAIN)
+        assert_each_in(self, (
+            "QuickControlsHostStatusBackend hostStatusBackend;",
+            'QStringLiteral("canopyHostStatus"), &hostStatusBackend)',
+            'initial.insert(QStringLiteral("hostStatus")',
+            "&QuickControlsHostStatusBackend::viewChanged,",
+            'setProperty("hostStatus", QVariant())',
+            "canopy_features/quick_controls/host_status_provider.py",
+        ), MAIN, label="marker")
         # Declared before the engine so the context property outlives QML.
         self.assertLess(
             MAIN.index("QuickControlsHostStatusBackend hostStatusBackend;"),
             MAIN.index("QQmlApplicationEngine engine;"))
 
     def test_qml_prefers_an_observed_adapter_and_refreshes_on_open(self):
-        for marker in (
-                "property var hostStatus: null",
-                "function refreshHostStatus()",
-                "probe.refresh()",
-                "refreshHostStatus()\n        opened = true",
-                "trustedView(domain, hostStatus)",
-                "trustedView(domain, canopyHostStatus)",
-                "probe.observed === true",
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, QML)
+        assert_each_in(self, (
+            "property var hostStatus: null",
+            "function refreshHostStatus()",
+            "probe.refresh()",
+            "refreshHostStatus()\n        opened = true",
+            "trustedView(domain, hostStatus)",
+            "trustedView(domain, canopyHostStatus)",
+            "probe.observed === true",
+        ), QML, label="marker")
         self.assertNotIn("Timer {", QML)
 
     def test_observed_values_reach_the_row_without_enabling_controls(self):
@@ -1537,28 +1538,24 @@ class HostStatusWiringTests(unittest.TestCase):
         self.assertNotIn('QStringLiteral("control"), true', view)
         # The provider's facts map onto the bounded detail kinds the row
         # sentence accepts, and unavailable domains keep the existing badge.
-        for marker in (
-                'QStringLiteral("interface")',
-                'QStringLiteral("audio_card")',
-                'QStringLiteral("battery")',
-                'QStringLiteral("desktop")',
-                'QStringLiteral("session_type")',
-                'QStringLiteral("connected")',
-                'QStringLiteral("disconnected")',
-                'QStringLiteral("active")',
-                'QStringLiteral("host-status")',
-        ):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, backend)
+        assert_each_in(self, (
+            'QStringLiteral("interface")',
+            'QStringLiteral("audio_card")',
+            'QStringLiteral("battery")',
+            'QStringLiteral("desktop")',
+            'QStringLiteral("session_type")',
+            'QStringLiteral("connected")',
+            'QStringLiteral("disconnected")',
+            'QStringLiteral("active")',
+            'QStringLiteral("host-status")',
+        ), backend, label="marker")
         # QML renders those four facts with fixed, bounded text.
-        for text in ("Sound card present · ", "Battery present · "):
-            with self.subTest(text=text):
-                self.assertIn(text, QML)
-        for kind in ('kind === "battery"', 'kind === "interface"',
-                     'kind === "audio_card"', 'kind === "desktop"',
-                     'kind === "session_type"'):
-            with self.subTest(kind=kind):
-                self.assertIn(kind, QML)
+        assert_each_in(self, ("Sound card present · ", "Battery present · "),
+                             QML, label="text")
+        assert_each_in(self, ('kind === "battery"', 'kind === "interface"',
+                              'kind === "audio_card"', 'kind === "desktop"',
+                              'kind === "session_type"'),
+                             QML, label="kind")
 
 
 # ---------------------------------------------------------------------------

@@ -44,6 +44,7 @@ import re
 import unittest
 from pathlib import Path
 
+from canopy_features.dock.click_intents import APPROVED_DOCK_NAMES
 from canopy_features.windows import x11_client_list as observer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -545,43 +546,88 @@ class LaunchWindowTests(unittest.TestCase):
         launch = body.index("m_launcher.launch(name)")
         self.assertLess(snapshot, launch)
 
-    def test_a_window_still_starting_is_pending_not_absent(self):
-        # Measured on the Mint guest: cold starts take Music 4.85-5.22 s and
-        # Mail 23.6 s, both outside the click's bound, and Mail has always
-        # opened. `not_found` asserted an absence the shell never observed;
-        # the line now names the observation and the bound it ran out of.
-        self.assertIn("launch_window=pending poll_ms=%1", self.cpp)
-        self.assertIn("launch_window=found window=%1 raise=%2", self.cpp)
-        self.assertIn("launch_window=unsupported", self.cpp)
-        self.assertNotIn("launch_window=not_found", self.cpp)
-        self.assertNotIn("launch_window=seen", self.cpp)
+    def test_a_launch_names_three_different_outcomes(self):
+        # The 2026-12-07 round on the real Plasma 6 guest measured the first
+        # window at 6.9-55.9 s for all five windowed apps, and every line stayed
+        # `pending` because the click stopped looking at 2 s. `pending` is gone:
+        # a launch now ends `found` (inside the click bound), `late` (seen
+        # afterwards, carrying the observed latency) or `not_found` (the derived
+        # bound elapsed with no window). Three facts, three words, one line.
+        for token in ("launch_window=found", "launch_window=late",
+                      "launch_window=not_found waited_ms="):
+            with self.subTest(token=token):
+                self.assertIn(token, self.cpp)
+        self.assertNotIn("launch_window=pending", self.cpp)
 
-    def test_an_app_with_no_token_is_terminal_not_pending(self):
-        # The kcalc shape: no token in either compiled table means no
-        # observation can ever attribute its window, so `pending` would be a
-        # promise that never resolves. That launch says it cannot be
-        # attributed, and says it once.
-        self.assertIn("launch_window=unattributable", self.cpp)
-        self.assertIn("bool canAttribute(const QString &appId) const override",
-                      self.cpp)
+    def test_the_resolve_bound_is_derived_from_the_measured_round(self):
+        # 55 900 ms is the slowest first window in the 2026-12-07 round and the
+        # observer attributes only on its own 2 000 ms tick, so 57 900 ms is the
+        # earliest it can be seen; 60 s is that sum rounded up to whole ten
+        # seconds. The compiled fixture asserts the arithmetic; these two
+        # numbers are the measurement it is derived from, pinned by source.
+        self.assertIn("kLaunchWindowResolveMs = 60000;", self.cpp)
+        self.assertIn("kWorstMeasuredColdStartMs = 55900;", self.cpp)
+
+    def test_the_record_resolves_on_the_observer_cadence(self):
+        # No second timer and no extra client-list read: the watcher rides the
+        # 2 s WindowObservationFeed tick that already runs. The click still
+        # holds the GUI thread only for the warm bound.
+        self.assertIn("virtual bool watchLaunch(const QString &appId,", self.cpp)
+        self.assertIn("resolvePendingLaunches();", self.cpp)
+        self.assertIn("--self-test-launch-window-fixture", self.cpp)
+
+    def test_a_launch_without_a_tile_has_no_line_to_write(self):
+        # The kcalc shape, measured on the guest: started outside the shell,
+        # its window was on screen and the shell wrote nothing. That is the
+        # contract, not an omission -- no tile asked for it, so there is no
+        # click to report. The old third outcome said "cannot attribute"; it
+        # is gone, and the window detail left is the observation's own ending.
+        self.assertNotIn("launch_window=unattributable", self.cpp)
+        self.assertNotIn("canAttribute", self.cpp)
+        self.assertNotIn("logDockActivated",
+                         self._body(self.cpp, "class WindowObservationFeed"))
+        self.assertEqual(set(re.findall(r"launch_window=([a-z_]+)", self.cpp)),
+                         {"unsupported", "found", "late", "not_found"})
+
+    def test_the_shell_can_only_launch_a_tile(self):
+        # The catalogue lists every desktop entry, but SystemAppLauncher is a
+        # closed allowlist: a non-tile title reaches no GIO call, so it cannot
+        # become a launch, a window claim, or a line saying it is unmanaged.
+        launcher = (ROOT / "prototype" / "classic" /
+                    "SystemAppLauncher.cpp").read_text(encoding="utf-8")
+        labels = re.findall(r'\{\s*QStringLiteral\("([A-Za-z]+)"\),\s*\{',
+                            launcher)
+        self.assertEqual(set(labels), set(APPROVED_DOCK_NAMES))
+        body = _function(launcher, "bool SystemAppLauncher::launch(")
+        self.assertLess(body.index("choices.isEmpty()"),
+                        body.index("g_app_info_launch("))
+        tokens = set(re.findall(
+            r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',
+            self.cpp))
+        self.assertTrue(tokens)
+        for token in tokens:
+            with self.subTest(token=token):
+                self.assertTrue(token in ("launched", "focused", "preview",
+                                          "panel")
+                                or token.startswith("refused:"))
 
     def test_the_click_bound_is_one_constant_and_is_not_extended(self):
-        # The bound is the whole click-to-line latency: the poll holds the GUI
-        # thread, so it stays at the measured warm open and never at a cold
-        # start. Every bridge reaches it through the same constant.
+        # The bound is the click-to-line latency: the poll holds the GUI thread,
+        # so it stays at the warm case and never at a cold start, which the
+        # watcher covers asynchronously instead.
         self.assertIn("static constexpr int kLaunchWindowObservationMs = 2000;",
                       self.cpp)
         self.assertIn("name, before, kLaunchWindowObservationMs)", self.cpp)
         self.assertNotIn("awaitWindowForTile(name, before, 2000)", self.cpp)
 
     def test_the_raise_uses_the_same_raiser_as_focus(self):
-        start = self.cpp.index("static void finishDockLaunch")
+        start = self.cpp.index("static void finishDockLaunchObservation")
         body = self.cpp[start:self.cpp.index("\n}\n", start)]
-        self.assertIn("raiser->requestRaise(int(launched))", body)
+        self.assertIn("raiser->requestRaise(int(window))", body)
         self.assertIn("raiser->supported()", body)
 
     def test_a_failed_raise_is_disclosed_not_claimed(self):
-        start = self.cpp.index("static void finishDockLaunch")
+        start = self.cpp.index("static void finishDockLaunchObservation")
         body = self.cpp[start:self.cpp.index("\n}\n", start)]
         self.assertIn("opened behind Canopy", body)
 
@@ -592,6 +638,7 @@ class LaunchWindowTests(unittest.TestCase):
         self.assertIn("quint32 windowForTile(const QString &appId) const "
                       "override", self.cpp)
         self.assertIn("quint32 awaitWindowForTile(const QString &appId,", self.cpp)
+        self.assertIn("bool watchLaunch(const QString &appId,", self.cpp)
 
     def test_the_poll_is_bounded_and_re_reads(self):
         feed = self.cpp.index("class WindowObservationFeed")

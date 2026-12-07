@@ -83,6 +83,17 @@ class FrameTestCase(unittest.TestCase):
     def report(self, before, after, **kwargs):
         return fm.measure(before, after, **kwargs)
 
+    def refused(self, before, after, reason, **options):
+        """Measure one pair and require the refusal named by ``reason``.
+
+        A refusal is two facts -- the measurement raises, and the raised
+        exception carries the reason this case is about -- so they are written
+        once. Each test still builds its own pair and names its own reason.
+        """
+        with self.assertRaises(fm.MeasurementRefused) as caught:
+            self.report(before, after, **options)
+        self.assertEqual(caught.exception.reason, reason)
+
 
 class IdenticalFrames(FrameTestCase):
     def test_identical_frames_report_zero_differences(self):
@@ -250,37 +261,28 @@ class ExplicitRegion(FrameTestCase):
     def test_region_beyond_frame_is_refused(self):
         before = self.write("before.png", 20, 20, rgb(20, 20))
         after = self.write("after.png", 20, 20, rgb(20, 20))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(15, 15, 10, 10))
-        self.assertEqual(caught.exception.reason, fm.REGION_OUT_OF_BOUNDS)
+        self.refused(before, after, fm.REGION_OUT_OF_BOUNDS, region=(15, 15, 10, 10))
 
     def test_zero_width_region_is_refused(self):
         before = self.write("before.png", 20, 20, rgb(20, 20))
         after = self.write("after.png", 20, 20, rgb(20, 20))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 0, 5))
-        self.assertEqual(caught.exception.reason, fm.INVALID_REGION)
+        self.refused(before, after, fm.INVALID_REGION, region=(0, 0, 0, 5))
 
     def test_negative_origin_is_refused(self):
         before = self.write("before.png", 20, 20, rgb(20, 20))
         after = self.write("after.png", 20, 20, rgb(20, 20))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(-1, 0, 5, 5))
-        self.assertEqual(caught.exception.reason, fm.INVALID_REGION)
+        self.refused(before, after, fm.INVALID_REGION, region=(-1, 0, 5, 5))
 
     def test_region_is_required(self):
         before = self.write("before.png", 8, 8, rgb(8, 8))
         after = self.write("after.png", 8, 8, rgb(8, 8))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after)
-        self.assertEqual(caught.exception.reason, fm.REGION_REQUIRED)
+        self.refused(before, after, fm.REGION_REQUIRED)
 
     def test_region_and_auto_region_conflict(self):
         before = self.write("before.png", 8, 8, rgb(8, 8))
         after = self.write("after.png", 8, 8, rgb(8, 8))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 4, 4), auto_region=True)
-        self.assertEqual(caught.exception.reason, fm.REGION_CONFLICT)
+        self.refused(before, after, fm.REGION_CONFLICT,
+                     region=(0, 0, 4, 4), auto_region=True)
 
 
 class MeanMath(FrameTestCase):
@@ -309,52 +311,39 @@ class SizeAndFormatRefusals(FrameTestCase):
     def test_differing_sizes_are_refused(self):
         before = self.write("before.png", 10, 10, rgb(10, 10))
         after = self.write("after.png", 10, 11, rgb(10, 11))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 5, 5))
-        self.assertEqual(caught.exception.reason, fm.SIZE_MISMATCH)
+        self.refused(before, after, fm.SIZE_MISMATCH, region=(0, 0, 5, 5))
 
     def test_truncated_png_is_refused(self):
         data = encode_png(10, 10, "RGB", rgb(10, 10))
         before = self.write("before.png", 10, 10, rgb(10, 10))
         after = self.write_bytes("after.png", data[:-12])  # drop IEND
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 5, 5))
-        self.assertEqual(caught.exception.reason, fm.TRUNCATED)
+        self.refused(before, after, fm.TRUNCATED, region=(0, 0, 5, 5))
 
     def test_truncated_idat_is_refused(self):
         data = encode_png(16, 16, "RGB", rgb(16, 16))
         before = self.write("before.png", 16, 16, rgb(16, 16))
         after = self.write_bytes("after.png", data[:-40])
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 5, 5))
-        self.assertEqual(caught.exception.reason, fm.TRUNCATED)
+        self.refused(before, after, fm.TRUNCATED, region=(0, 0, 5, 5))
 
     def test_non_png_is_refused(self):
         before = self.write("before.png", 10, 10, rgb(10, 10))
         after = self.write_bytes("after.png", b"GIF89a not a png, honestly")
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 5, 5))
-        self.assertEqual(caught.exception.reason, fm.NOT_PNG)
+        self.refused(before, after, fm.NOT_PNG, region=(0, 0, 5, 5))
 
     def test_missing_file_is_refused(self):
         before = self.write("before.png", 10, 10, rgb(10, 10))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, self.root / "absent.png", region=(0, 0, 5, 5))
-        self.assertEqual(caught.exception.reason, fm.MISSING_FILE)
+        self.refused(before, self.root / "absent.png", fm.MISSING_FILE,
+                     region=(0, 0, 5, 5))
 
     def test_oversize_width_is_refused(self):
         before = self.write("before.png", 4, 4, rgb(4, 4))
         after = self.write("after.png", 4097, 1, rgb(4097, 1))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 1, 1))
-        self.assertEqual(caught.exception.reason, fm.OVERSIZE)
+        self.refused(before, after, fm.OVERSIZE, region=(0, 0, 1, 1))
 
     def test_oversize_height_is_refused(self):
         before = self.write("before.png", 4, 4, rgb(4, 4))
         after = self.write("after.png", 1, 4097, rgb(1, 4097))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 1, 1))
-        self.assertEqual(caught.exception.reason, fm.OVERSIZE)
+        self.refused(before, after, fm.OVERSIZE, region=(0, 0, 1, 1))
 
     def test_max_dimension_itself_is_accepted(self):
         before = self.write("before.png", 4096, 1, rgb(4096, 1))
@@ -368,9 +357,7 @@ class SizeAndFormatRefusals(FrameTestCase):
         struct.pack_into(">I", data, 29, zlib.crc32(bytes(data[12:29])) & 0xFFFFFFFF)
         before = self.write("before.png", 8, 8, rgb(8, 8))
         after = self.write_bytes("after.png", bytes(data))
-        with self.assertRaises(fm.MeasurementRefused) as caught:
-            self.report(before, after, region=(0, 0, 2, 2))
-        self.assertEqual(caught.exception.reason, fm.UNSUPPORTED_PNG)
+        self.refused(before, after, fm.UNSUPPORTED_PNG, region=(0, 0, 2, 2))
 
 
 class ColourModes(FrameTestCase):

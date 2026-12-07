@@ -117,7 +117,7 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test |
 | `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | **none** |
 | `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** |
-| `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample | job: `classic-qt` |
+| `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample compared with a recorded CI baseline (gross-regression verdict, else `NO_BASELINE`) | job: `classic-qt` |
 | `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | test |
 | `tools/mint_classic_qt_smoke.py` | Non-destructive Classic Qt screenshots in a real Mint guest | test |
 | `tools/mint_guest_preflight.py` | Mint guest readiness, read-only; explicitly not acceptance | test |

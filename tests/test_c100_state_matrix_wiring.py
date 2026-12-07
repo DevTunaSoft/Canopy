@@ -30,6 +30,14 @@ from tools.qa.state_matrix import build_matrix, load_claims  # noqa: E402
 
 QUICK_CONTROLS = "quick-controls/none/idle/overlays/unlocked/none"
 SETTINGS = "settings/none/idle/overlays/unlocked/none"
+IME_STATES = (
+    "closed/none/hover-dock/window-content/unlocked/active",
+    "closed/none/idle/window-content/unlocked/active",
+    "launcher/none/hover-dock/overlays/unlocked/active",
+    "launcher/none/hover-panel/overlays/unlocked/active",
+    "launcher/none/idle/overlays/unlocked/active",
+)
+COVERED_STATES = frozenset((SETTINGS,) + IME_STATES)
 
 
 def run_cli(*argv):
@@ -49,8 +57,8 @@ class CountTests(unittest.TestCase):
         self.assertEqual(matrix.total, 1280)
         self.assertEqual(matrix.reachable, 524)
         self.assertEqual(matrix.impossible, 756)
-        self.assertEqual(matrix.covered, 1)
-        self.assertEqual(matrix.missing, 523)
+        self.assertEqual(matrix.covered, 6)
+        self.assertEqual(matrix.missing, 518)
 
     def test_reachable_plus_impossible_is_the_whole_product(self):
         matrix = shipped_matrix()
@@ -58,11 +66,13 @@ class CountTests(unittest.TestCase):
         self.assertEqual(sum(matrix.impossible_by_rule.values()), matrix.impossible)
         self.assertEqual(matrix.covered + matrix.missing, matrix.reachable)
 
-    def test_covered_set_is_exactly_the_settings_state(self):
+    def test_covered_set_is_exactly_the_six_claimed_states(self):
         matrix = shipped_matrix()
         covered = dict(verify.covered_states(matrix))
-        self.assertEqual(set(covered), {SETTINGS})
+        self.assertEqual(set(covered), set(COVERED_STATES))
         self.assertIn("test_classic_settings_reachability.py", covered[SETTINGS])
+        for state_id in IME_STATES:
+            self.assertIn("test_c100_classic_ime_facility.py", covered[state_id])
 
     def test_every_covered_claim_is_honest(self):
         matrix = shipped_matrix()
@@ -96,7 +106,7 @@ class DocsAgreementTests(unittest.TestCase):
             shutil.copyfile(verify.QUALITY_PATH, copy)
             original = copy.read_text(encoding="utf-8")
             inflated = original.replace(
-                "| 1280 | 524 | 756 | 1 | 523 |",
+                "| 1280 | 524 | 756 | 6 | 518 |",
                 "| 1280 | 524 | 756 | 10 | 514 |",
             )
             self.assertNotEqual(inflated, original)
@@ -109,8 +119,8 @@ class DocsAgreementTests(unittest.TestCase):
         errors, summary = check_foundation.validate_state_matrix()
         self.assertEqual(errors, [])
         self.assertIn("1280 total", summary)
-        self.assertIn("1 covered", summary)
-        self.assertIn("523 missing", summary)
+        self.assertIn("6 covered", summary)
+        self.assertIn("518 missing", summary)
 
 
 class SkipPathTests(unittest.TestCase):
@@ -160,7 +170,7 @@ class NegativeControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="canopy-claims-") as directory:
             path = self._ledger_with_one_extra_claim(directory)
             matrix = build_matrix(load_claims(path))
-            self.assertEqual(matrix.covered, 2)
+            self.assertEqual(matrix.covered, 7)
             audit = verify.audit_claim(QUICK_CONTROLS, matrix.claims[QUICK_CONTROLS])
             self.assertFalse(audit.honest)
             self.assertTrue(any("test method not found" in p for p in audit.problems))
@@ -183,6 +193,52 @@ class NegativeControlTests(unittest.TestCase):
         self.assertIn("not measured", summary)
 
 
+class ClaimExecutionTests(unittest.TestCase):
+    """A claim counts only when its cited test ran and passed."""
+
+    def claim(self):
+        return load_claims(verify.CLAIMS_PATH)[SETTINGS]
+
+    def records(self, outcome, message=""):
+        test = self.claim().split("|")[0].partition("=")[2].strip()
+        return [{"id": verify.unittest_id(test), "outcome": outcome, "message": message}]
+
+    def test_a_passing_cited_test_proves_the_claim(self):
+        self.assertEqual(verify.execution_problems({SETTINGS: self.claim()}, self.records("success")), ())
+
+    def test_a_skipped_test_without_a_declared_prerequisite_fails(self):
+        claims = {SETTINGS: self.claim().replace(" | skip=CANOPY_CLASSIC_BINARY", "")}
+        problems = verify.execution_problems(claims, self.records("skip", "no artifact"))
+        self.assertTrue(any("ended skip" in problem for problem in problems), problems)
+
+    def test_a_declared_prerequisite_accepts_only_that_skip_reason(self):
+        claims = {SETTINGS: self.claim()}
+        self.assertEqual(
+            verify.execution_problems(claims, self.records("skip", "set CANOPY_CLASSIC_BINARY first")), ())
+        self.assertTrue(verify.execution_problems(claims, self.records("skip", "something else")))
+
+    def test_a_cited_test_that_never_ran_fails(self):
+        problems = verify.execution_problems({SETTINGS: self.claim()}, [])
+        self.assertTrue(any("never ran" in problem for problem in problems), problems)
+
+    def test_a_cited_test_that_can_skip_must_declare_the_prerequisite(self):
+        audit = verify.audit_claim(
+            SETTINGS, self.claim().replace(" | skip=CANOPY_CLASSIC_BINARY", ""))
+        self.assertFalse(audit.honest)
+        self.assertTrue(any("can skip" in problem for problem in audit.problems), audit.problems)
+
+    def test_the_foundation_guard_judges_the_suite_report(self):
+        claims = load_claims(verify.CLAIMS_PATH)
+        passed = [
+            {"id": verify.unittest_id(claim.split("|")[0].split("=", 1)[1].strip()),
+             "outcome": "success"}
+            for claim in claims.values()
+        ]
+        self.assertEqual(check_foundation.claim_execution_errors(passed), ())
+        skipped = [dict(record, outcome="skip", message="no artifact") for record in passed]
+        self.assertTrue(check_foundation.claim_execution_errors(skipped))
+
+
 class MachineReadableTests(unittest.TestCase):
     def test_json_report_carries_the_same_counts(self):
         code, out, err = run_cli("--format", "json")
@@ -191,11 +247,11 @@ class MachineReadableTests(unittest.TestCase):
         self.assertEqual(document["matrix"]["total"], 1280)
         self.assertEqual(document["matrix"]["reachable"], 524)
         self.assertEqual(document["matrix"]["impossible"], 756)
-        self.assertEqual(document["matrix"]["covered"], 1)
-        self.assertEqual(document["matrix"]["missing"], 523)
+        self.assertEqual(document["matrix"]["covered"], 6)
+        self.assertEqual(document["matrix"]["missing"], 518)
         self.assertTrue(document["docs"]["agree"])
         self.assertEqual(
-            {entry["state"] for entry in document["covered"]}, {SETTINGS}
+            {entry["state"] for entry in document["covered"]}, set(COVERED_STATES)
         )
 
 

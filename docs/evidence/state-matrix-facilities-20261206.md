@@ -138,10 +138,12 @@ satisfied by an inert change; this one is not.
   contradictions — 2 need a closed overlay to own focus (a), 2 need an open
   menu to report overlay focus (b). No test can close them without changing the
   shell so that the state becomes real.
-* No claims-ledger entry is added by this change: the matrix still reports 523
-  `MISSING` states, exactly as it did before `#1208`. Flipping these five to
-  `COVERED` changes the counted total that several modules and documents assert,
-  which is a separate, numbered change.
+* The claims-ledger entry is a separate change on this branch
+  (`test/classic-ime-claims-20261206`): it registers these five against
+  `tests/test_c100_classic_ime_facility.py`, so the matrix reports 6 `COVERED` /
+  518 `MISSING` instead of 1 / 523. This note did not flip them itself because
+  the counted total lives in modules and documents this evidence change does
+  not own.
 
 ## Budget
 
@@ -155,6 +157,11 @@ satisfied by an inert change; this one is not.
 * Runtime: 139 s for the module in one process (one probe build, five scenes).
   That is the honest price of compiling the probe, the real `FileModel` and the
   input-method plugin; it is not hidden by the per-test timing estimate.
+* The ledger registration adds 3 counted lines (the preview case now asserts
+  the probe reported facts, plus one guard assertion): 44 lines in the module,
+  10,150 methods / **91,640 code lines**, 18 lines of headroom under the moved
+  91,658 ceiling. `BASELINE_CODE_LINES` moves by the measured +35 so the 10%
+  allowance is unchanged and no allowance was raised.
 
 ## Reproduce
 

@@ -79,7 +79,9 @@ class PreviewSearchComposing(unittest.TestCase):
     def test_preedit_never_reaches_the_file_search_and_the_commit_does(self):
         # searchQuery is the exact string PreviewWindow hands to setSearch();
         # the offscreen home lists no files, so the entry count proves nothing.
-        assert_passes(self, probe.PREVIEW_IDLE)
+        run = assert_passes(self, probe.PREVIEW_IDLE)
+        self.assertGreaterEqual(len(run.facts), 1,
+                                "the probe must report the facts it measured")
 
 
 class PreviewHoverDockComposing(unittest.TestCase):

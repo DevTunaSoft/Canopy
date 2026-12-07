@@ -1184,6 +1184,21 @@ def _describe(report: SuiteReport) -> str:
     return " — ".join(parts)
 
 
+def claim_execution_errors(records) -> tuple[str, ...]:
+    """Ledger claims the suite did not prove with a passing test.
+
+    Called after the suite report is read: a cited test that never ran, skipped
+    without its declared prerequisite, or failed is not coverage.
+    """
+    from tools.qa import state_matrix_verify
+
+    try:
+        claims = state_matrix_verify.load_claims(state_matrix_verify.CLAIMS_PATH)
+    except state_matrix_verify.ClaimsError as error:
+        return ("claims ledger cannot be read: {}".format(error),)
+    return state_matrix_verify.execution_problems(claims, records)
+
+
 def run_gate(
     root=ROOT,
     *,
@@ -1279,6 +1294,7 @@ def run_gate(
     suite_ran: int | None = None
     suite_shards: int | None = None
     suite_verdict: ShardVerdict | None = None
+    suite_records: list | None = None
     try:
         with _Heartbeat(lock_handle):
             for step in steps:
@@ -1299,6 +1315,7 @@ def run_gate(
                             summary="no report file",
                         )
                     else:
+                        suite_records = payload.get("tests") or []
                         discovered_ids, discovery_error, discovery_seconds = discover(root)
                         current = evaluate_shards(payload, discovered_ids, discovery_error)
                         say(
@@ -1358,6 +1375,17 @@ def run_gate(
 
     for dotted, reason in named_skips:
         say(f"SKIP: {dotted} — {reason or 'no reason recorded'}")
+
+    # A claim is coverage only when the suite actually ran its test and the
+    # test passed.  This is the ledger's whole point: a cited test that does
+    # not exist, never runs, skips or fails must fail the gate, not count.
+    if suite_records is not None and not shape_only and root.resolve() == ROOT.resolve():
+        claim_problems = claim_execution_errors(suite_records)
+        if claim_problems:
+            for problem in claim_problems:
+                say("FAIL: state-matrix claims: " + problem)
+            say("FAIL: foundation gate is RED")
+            return 1
 
     if failed:
         say("")

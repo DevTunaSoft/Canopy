@@ -1,6 +1,11 @@
 {
   "schema": 1,
   "claims": {
-    "settings/none/idle/overlays/unlocked/none": "test=tests/test_classic_settings_reachability.py::CompiledFixtureTests::test_compiled_settings_shortcut_and_dock_paths | drives=--self-test-settings | assert=SETTINGS_SHORTCUT_FIXTURE_PASS | verified=2026-12-04"
+    "settings/none/idle/overlays/unlocked/none": "test=tests/test_classic_settings_reachability.py::CompiledFixtureTests::test_compiled_settings_shortcut_and_dock_paths | drives=--self-test-settings | assert=SETTINGS_SHORTCUT_FIXTURE_PASS | skip=CANOPY_CLASSIC_BINARY | verified=2026-12-04",
+    "launcher/none/idle/overlays/unlocked/active": "test=tests/test_c100_classic_ime_facility.py::LauncherSearchComposing::test_preedit_stays_out_of_the_query_and_the_commit_filters | drives=probe.LAUNCHER_IDLE | assert=pixels_during | mechanism=QPA IME plugin via QT_IM_MODULE, offscreen QQuickView, pixels_during grab | verified=2026-12-06",
+    "launcher/none/hover-dock/overlays/unlocked/active": "test=tests/test_c100_classic_ime_facility.py::LauncherHoverDockComposing::test_hovering_the_dock_keeps_the_composition_and_its_focus | drives=probe.LAUNCHER_HOVER_DOCK | assert=dock_hovered | mechanism=QPA IME plugin via QT_IM_MODULE, offscreen QQuickView, dock_hovered fact | verified=2026-12-06",
+    "launcher/none/hover-panel/overlays/unlocked/active": "test=tests/test_c100_classic_ime_facility.py::LauncherHoverPanelComposing::test_hovering_inside_the_panel_neither_dismisses_nor_recomposes | drives=probe.LAUNCHER_HOVER_PANEL | assert=dock_hovered | mechanism=QPA IME plugin via QT_IM_MODULE, offscreen QQuickView, dock_hovered | verified=2026-12-06",
+    "closed/none/idle/window-content/unlocked/active": "test=tests/test_c100_classic_ime_facility.py::PreviewSearchComposing::test_preedit_never_reaches_the_file_search_and_the_commit_does | drives=probe.PREVIEW_IDLE | assert=run.facts | mechanism=QPA IME plugin via QT_IM_MODULE, offscreen QQuickView, searchQuery/setSearch facts | verified=2026-12-06",
+    "closed/none/hover-dock/window-content/unlocked/active": "test=tests/test_c100_classic_ime_facility.py::PreviewHoverDockComposing::test_dock_hover_keeps_the_file_search_composition | drives=probe.PREVIEW_HOVER_DOCK | assert=dock_hovered | mechanism=QPA IME plugin via QT_IM_MODULE, offscreen QQuickView, dock_hovered fact | verified=2026-12-06"
   }
 }

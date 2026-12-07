@@ -43,15 +43,19 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
-    from tests.qml_source_support import function_block
+    from tests.qml_source_support import CLASSIC, ROOT, function_block, normalized
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
-    from qml_source_support import function_block
+    from qml_source_support import CLASSIC, ROOT, function_block, normalized
 
 from canopy_features.system import settings_targets
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
+try:
+    from tests.qt_toolchain_support import default_compiler
+except ImportError:
+    from qt_toolchain_support import default_compiler
+
+
 MAIN_CPP = CLASSIC / "main.cpp"
 PANEL = CLASSIC / "SettingsPanel.qml"
 PIN_FILE = ROOT / "tests" / "test_native_display_response.py"
@@ -65,10 +69,6 @@ REGISTRATION = (
     'QStringLiteral("canopySettingsTarget"), resolvedSettingsTarget);'
 )
 NODE = shutil.which("node")
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
 
 
 def main_source() -> str:
@@ -137,20 +137,10 @@ def cpp_string(name: str) -> str:
     return match.group(1)
 
 
-def _compiler():
-    for name in (os.environ.get("CXX"), "g++", "clang++", "c++"):
-        if not name:
-            continue
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
-
-
 def _toolchain_env():
     """Windows toolchains need their own bin dir on PATH for cc1plus/DLLs."""
     env = os.environ.copy()
-    compiler = _compiler()
+    compiler = default_compiler()
     if compiler:
         env["PATH"] = str(Path(compiler).parent) + os.pathsep + env.get("PATH", "")
     return env
@@ -202,13 +192,13 @@ int main(int argc, char **argv)
 ''').replace("\x1f", "\\x1f")
 
 
-@unittest.skipIf(_compiler() is None, "no C++ compiler available on this host")
+@unittest.skipIf(default_compiler() is None, "no C++ compiler available on this host")
 class CompiledResolverTests(unittest.TestCase):
     """The shipped C++ resolver, compiled from main.cpp and executed."""
 
     @classmethod
     def setUpClass(cls):
-        compiler = _compiler()
+        compiler = default_compiler()
         assert compiler is not None
         cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-settings-target-")
         source = Path(cls.tmp.name) / "settings_target_harness.cpp"
@@ -504,7 +494,6 @@ def cpp_rows_from(block: str):
     if rows != python_rows():
         raise AssertionError("table diverged from settings_targets")
     return rows
-
 
 
 def run_node(script: str):

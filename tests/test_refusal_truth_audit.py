@@ -40,13 +40,11 @@ from pathlib import Path
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import qml_function
+    from tests.qml_source_support import CLASSIC, ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import qml_function
+    from qml_source_support import CLASSIC, ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 MAIN_CPP = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
 COMPOSER_H = (CLASSIC / "DockRefusalText.h").read_text(encoding="utf-8")
 COMPOSER_CPP = (CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
@@ -66,7 +64,6 @@ NO_ENTRY = "no desktop entry support"
 # --------------------------------------------------------------------------
 # QML slicing helpers (the text is executed, so it must be the real text)
 # --------------------------------------------------------------------------
-
 
 
 def qml_string_property(source: str, name: str) -> str:

@@ -65,10 +65,13 @@ from pathlib import Path
 from typing import Callable
 import re
 import unittest
-from tests.qml_source_support import function_body_named
+from tests.qml_source_support import (
+    CLASSIC,
+    ROOT,
+    code_without_comment_lines,
+    function_body_named,
+    normalized)
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 MAIN = CLASSIC / "main.cpp"
 
 OVERLAY_FILES = {
@@ -148,17 +151,6 @@ def read(name: str) -> str:
     return (CLASSIC / name).read_text(encoding="utf-8")
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop full-line comments so a comment cannot satisfy a code assertion."""
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
-
 def line_of(source: str, needle: str, nth: int = 0) -> int:
     """1-based line of the nth occurrence, for failure messages."""
     index = -1
@@ -171,7 +163,7 @@ def line_of(source: str, needle: str, nth: int = 0) -> int:
 
 def parse_order(main_source: str) -> list[str]:
     """The one order, read from main.cpp, never re-declared by this test."""
-    source = code_only(main_source)
+    source = code_without_comment_lines(main_source)
     match = re.search(
         r"static\s+const\s+QStringList\s*&\s*classicOverlayOrder\(\)\s*\{(.*?)\}",
         source, re.S)
@@ -191,7 +183,7 @@ class Contract:
         self.file = OVERLAY_FILES[overlay_id]
         self.root = ROOTS[overlay_id]
         self.text = normalized(read(self.file))
-        self.code = code_only(self.text)
+        self.code = code_without_comment_lines(self.text)
         self.order = order
         self.rank = order.index(overlay_id) + 1
         self.open = function_body_named(
@@ -748,7 +740,7 @@ class Rule3FocusDownTests(ArbitrationSource):
                                 release.index("var dock = dockTile()"))
                 self.assertIn('overlayStackEvent("focus", overlayId, "dock")',
                               release)
-        dock_tile = code_only(read("DockTile.qml"))
+        dock_tile = code_without_comment_lines(read("DockTile.qml"))
         self.assertTrue(dock_tile.lstrip().startswith("import"))
         self.assertIn("Button {", dock_tile)
         self.assertIn('objectName: "canopyDockTile"', dock_tile)

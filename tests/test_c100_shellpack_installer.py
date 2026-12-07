@@ -138,6 +138,13 @@ class InstallerTestCase(unittest.TestCase):
             self.assertTrue(installed.is_file(), relative)
             self.assertEqual(installed.read_bytes(), data)
 
+    def install_ok(self):
+        """Write the declared pack, then assert the install succeeded."""
+        self.write_pack()
+        result = install(self.request())
+        self.assertTrue(result.ok)
+        return result
+
     # -- happy path ------------------------------------------------------
 
     def test_install_writes_declared_files_and_leaves_no_staging(self):
@@ -185,8 +192,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertLessEqual(self.journal().stat().st_size, installer_module.MAX_JOURNAL_BYTES)
 
     def test_second_install_of_the_same_pack_is_a_no_op(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         again = install(self.request())
         self.assertTrue(again.ok, again.message)
         self.assertIs(again.outcome, Outcome.ALREADY_INSTALLED)
@@ -389,8 +395,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertFalse(self.target().exists())
 
     def test_a_crash_between_rename_and_journal_write_is_recovered(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         document = json.loads(self.journal().read_text(encoding="utf-8"))
         document["state"] = "commit"
         self.journal().write_text(json.dumps(document), encoding="utf-8")
@@ -402,8 +407,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertEqual(read_journal(str(self.journal())).state, JournalState.COMMITTED)
 
     def test_recovery_refuses_a_tree_that_changed_in_that_window(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         document = json.loads(self.journal().read_text(encoding="utf-8"))
         document["state"] = "commit"
         self.journal().write_text(json.dumps(document), encoding="utf-8")
@@ -417,8 +421,7 @@ class InstallerTestCase(unittest.TestCase):
         )
 
     def test_commit_journal_with_a_verified_staging_tree_is_published(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         staging = Path(str(self.target()) + ".staging")
         os.rename(self.target(), staging)
         document = json.loads(self.journal().read_text(encoding="utf-8"))
@@ -432,8 +435,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertFalse(staging.exists())
 
     def test_install_settles_a_half_finished_removal_before_installing(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         document = json.loads(self.journal().read_text(encoding="utf-8"))
         document["state"] = "removing"
         self.journal().write_text(json.dumps(document), encoding="utf-8")
@@ -452,8 +454,7 @@ class InstallerTestCase(unittest.TestCase):
         self.journal().write_text(json.dumps(document), encoding="utf-8")
 
     def test_journal_from_another_pack_version_is_refused(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
 
         def bump(document):
             document["version"] = "2.0.0"
@@ -465,8 +466,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertInstalledTree()
 
     def test_journal_from_another_pack_id_is_refused(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
 
         def rename(document):
             document["pack_id"] = "org.example.shell.other"
@@ -478,8 +478,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertInstalledTree()
 
     def test_journal_written_against_another_manifest_is_refused(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
 
         def swap_digest(document):
             document["manifest"]["files"][0]["sha256"] = digest(b"something else")
@@ -490,31 +489,27 @@ class InstallerTestCase(unittest.TestCase):
         self.assertInstalledTree()
 
     def test_journal_that_claims_another_location_is_refused(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         self._tamper(lambda document: document.__setitem__("journal_path", "/elsewhere"))
         result = rollback(self.request())
         self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
 
     def test_journal_recording_an_uncontained_path_is_refused(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         self._tamper(lambda document: document.__setitem__("applied", ["../escape"]))
         result = rollback(self.request())
         self.assertRefused(result, InstallFailure.JOURNAL_MALFORMED)
         self.assertInstalledTree()
 
     def test_oversized_journal_is_refused_without_reading_it_all(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         self.journal().write_bytes(b"{" + b" " * (installer_module.MAX_JOURNAL_BYTES + 8))
         result = rollback(self.request())
         self.assertRefused(result, InstallFailure.JOURNAL_TOO_LARGE)
         self.assertInstalledTree()
 
     def test_journal_replacement_is_atomic_when_the_swap_fails(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         before = self.journal().read_bytes()
         with mock.patch.object(
             installer_module, "_replace_path", side_effect=OSError(errno.EIO, "boom")
@@ -528,8 +523,7 @@ class InstallerTestCase(unittest.TestCase):
     # -- rollback --------------------------------------------------------
 
     def test_rollback_removes_the_installed_tree_and_marks_the_journal(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         result = rollback(self.request())
         self.assertTrue(result.ok, result.message)
         self.assertIs(result.outcome, Outcome.ROLLED_BACK)
@@ -537,8 +531,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertEqual(read_journal(str(self.journal())).state, JournalState.REMOVED)
 
     def test_rollback_refuses_a_file_modified_after_install(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         (self.target() / "ui/Main.qml").write_bytes(b"edited by the user\n")
         result = rollback(self.request())
         self.assertRefused(result, InstallFailure.LOADER_REFUSED)
@@ -550,8 +543,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertEqual(read_journal(str(self.journal())).state, JournalState.COMMITTED)
 
     def test_rollback_refuses_a_path_the_manifest_does_not_own(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         self._tamper(
             lambda document: document["applied"].append("notes.txt")
         )
@@ -561,8 +553,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertInstalledTree()
 
     def test_rollback_keeps_a_foreign_file_inside_an_owned_directory(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         foreign = self.target() / "ui/extra.txt"
         foreign.write_bytes(b"mine")
         result = rollback(self.request())
@@ -577,8 +568,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertRefused(result, InstallFailure.JOURNAL_MISSING)
 
     def test_rollback_after_a_completed_rollback_is_a_no_op(self):
-        self.write_pack()
-        self.assertTrue(install(self.request()).ok)
+        self.install_ok()
         self.assertTrue(rollback(self.request()).ok)
         again = rollback(self.request())
         self.assertTrue(again.ok, again.message)

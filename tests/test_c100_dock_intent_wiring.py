@@ -207,8 +207,13 @@ UNGATED_BRIDGES = {
 # Old git blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
 # Re-pinned by hand for the window-token fix: the merged bytes carry the
 # settings-target one-path input and the derived window token tables.
-MAIN_CPP_SHA256 = "724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad"
-MAIN_CPP_GIT_BLOB = "235421f3bb97aca179da23aaca978e6e5e9965a4"
+# Old sha256: 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
+# Old git blob: 235421f3bb97aca179da23aaca978e6e5e9965a4
+# Re-pinned by hand for the launch-observation line: the launch detail reports
+# launch_window=pending (with its bound) or launch_window=unattributable
+# instead of claiming not_found; no other byte of the launch path moved.
+MAIN_CPP_SHA256 = "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa"
+MAIN_CPP_GIT_BLOB = "48224cce63ce60a10aee326ad0d896e41f05e2e7"
 
 
 @dataclass(frozen=True)

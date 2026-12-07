@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKIP_PREFIX = "SKIP: pr-claim-check: reason="
 PASS_PREFIX = "PASS: pr-claim-check: "
 FAIL_PREFIX = "FAIL: pr-claim-check: "
+UNVERIFIABLE_PREFIX = "UNVERIFIABLE: pr-claim-check: "
 INPUT_FAIL = "FAIL: pr-claim-check: the checker did not run: "
 GATE_HOST = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}
 
@@ -157,12 +158,46 @@ class ClaimGateTests(unittest.TestCase):
         self.assertEqual(result["outcome"], "SKIP")
         self.assertNotEqual(result["outcome"], "FAIL")
 
-    def test_only_unverifiable_claims_is_a_skip_not_a_pass(self):
+    def test_a_claim_with_no_observation_is_unverifiable_not_a_pass(self):
+        # The defect this replaces: `claims=1 but none could be checked` was a
+        # SKIP, so a required check that verified nothing stayed green and could
+        # not be told apart from one that had verified the body.
         result = self.check(self.event_env("All checks pass."))
-        self.assertEqual(result["outcome"], "SKIP")
-        self.assertIn("none could be checked", result["line"])
-        self.assertIn("unverifiable", result["line"])
+        self.assertEqual(result["outcome"], "UNVERIFIABLE")
+        self.assertEqual(
+            result["line"],
+            "UNVERIFIABLE: pr-claim-check: claims=1 checked=0 unverifiable=1; "
+            "claim 1 CHECK_GREEN claimed='all checks green' unobserved: no "
+            "checks recorded at the head commit")
         self.assertFalse(result["line"].startswith(PASS_PREFIX))
+        self.assertFalse(result["line"].startswith(SKIP_PREFIX))
+        self.assertTrue(result["line"].startswith(UNVERIFIABLE_PREFIX))
+        # Actionable: the hint names the two ways to make the claim observable.
+        self.assertIn("Commit tested", result["hint"])
+        self.assertIn("tools/qa/pr_claim_check.py", result["hint"])
+        self.assertIn(str(PR_NUMBER), result["hint"])
+
+    def test_unverifiable_claims_are_listed_bounded(self):
+        result = self.check(self.event_env(
+            "7 tests passed, 8 tests passed, 9 tests passed, all checks pass, "
+            "12 test cases passed, and guest verification ran on the vm."))
+        self.assertEqual(result["outcome"], "UNVERIFIABLE")
+        self.assertIn("checked=0", result["line"])
+        self.assertEqual(result["line"].count("claim "), 3, result["line"])
+        self.assertIn("more unverifiable claim(s)", result["line"])
+
+    def test_a_contradicted_claim_still_fails_beside_an_unverifiable_one(self):
+        # The contradicted path is untouched: one claim this job can compare
+        # fails the gate, and the claim it cannot compare neither rescues it nor
+        # rewrites the fixed FAIL line.
+        result = self.check(self.event_env(
+            "Commit tested: `%s`\n\nAll checks pass." % OTHER))
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertEqual(
+            result["line"],
+            "FAIL: pr-claim-check: claims=2 contradicted=1; claim 2 "
+            "COMMIT_SHA claimed='%s' observed='%s'" % (OTHER, HEAD))
+        self.assertNotIn("UNVERIFIABLE", result["line"])
 
     def test_merge_sentence_about_another_pull_request_is_not_a_failure(self):
         result = self.check(self.event_env(
@@ -308,6 +343,27 @@ class GateHostTests(unittest.TestCase):
         result = cf.check_pr_claims(environ=environ)
         self.assertEqual(result["outcome"], "PASS")
 
+    def test_strict_mode_fails_an_unverifiable_claim(self):
+        # The escape hatch for a job that *can* observe: without it this body is
+        # UNVERIFIABLE, and an owner may decide that is not good enough.
+        environ = dict(GATE_HOST)
+        environ[cf.CLAIM_REQUIRE_OBSERVABLE_ENV] = "1"
+        environ.update(self.event_env("All checks pass."))
+        result = cf.check_pr_claims(environ=environ)
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertTrue(result["line"].startswith(FAIL_PREFIX))
+        self.assertIn("checked=0", result["line"])
+        self.assertIn(cf.CLAIM_REQUIRE_OBSERVABLE_ENV + "=1", result["line"])
+        self.assertNotIn("contradicted=1", result["line"])
+
+    def test_the_demand_for_an_observable_claim_is_off_by_default(self):
+        self.assertFalse(cf.claim_observable_required({}))
+        self.assertFalse(cf.claim_observable_required(dict(GATE_HOST)))
+        self.assertTrue(cf.claim_observable_required(
+            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "1"}))
+        self.assertFalse(cf.claim_observable_required(
+            {cf.CLAIM_REQUIRE_OBSERVABLE_ENV: "yes"}))
+
     def test_a_developer_host_still_skips(self):
         self.assertEqual(cf.check_pr_claims(environ={})["outcome"], "SKIP")
         self.assertFalse(cf.claim_required({}))
@@ -352,6 +408,71 @@ class GateWiringTests(unittest.TestCase):
         self.assertIn(SKIP_PREFIX, text)
         self.assertNotIn(PASS_PREFIX, text)
         self.assertIn("PASS: foundation files", text)
+        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+
+    def test_an_unverifiable_claim_is_loud_and_the_suite_still_runs(self):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event("All checks pass.")),
+                        encoding="utf-8")
+        code, text, runner = self._run({"GITHUB_EVENT_PATH": str(path)})
+        self.assertEqual(code, 0, text)
+        self.assertIn(UNVERIFIABLE_PREFIX + "claims=1 checked=0 unverifiable=1",
+                      text)
+        self.assertNotIn(PASS_PREFIX, text)
+        self.assertNotIn(SKIP_PREFIX, text)
+        # The last line -- what `tail` and a reviewer see -- carries the fact
+        # that this green run checked none of the body's claims.
+        tail = text.strip().splitlines()[-1]
+        self.assertIn("PASS: foundation files", tail)
+        self.assertIn("pr-claim-check UNVERIFIABLE: none of the 1 claim(s)", tail)
+        self.assertEqual(runner.calls, [cf.SUITE_STEP])
+
+    def test_the_unverifiable_claim_reaches_the_run_page_and_the_record(self):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event("All checks pass.")),
+                        encoding="utf-8")
+        record = self.root / "out" / "pr-claim-report.json"
+        summary = self.root / "summary.md"
+        summary.write_text("", encoding="utf-8")
+        environ = dict(GATE_HOST)
+        environ.update({
+            "GITHUB_EVENT_PATH": str(path),
+            "GITHUB_STEP_SUMMARY": str(summary),
+            cf.CLAIM_RECORD_ENV: str(record),
+        })
+        code, text, _ = self._run(environ)
+        self.assertEqual(code, 0, text)
+        self.assertIn("::warning title=pr-claim-check: no claim was checked::",
+                      text)
+        payload = json.loads(record.read_text(encoding="utf-8"))
+        self.assertEqual(payload["outcome"], "UNVERIFIABLE")
+        self.assertEqual(payload["counts"]["checked"], 0)
+        self.assertEqual(payload["counts"]["unverifiable"], 1)
+        self.assertEqual(payload["claims"][0]["verdict"], "UNVERIFIABLE")
+        self.assertEqual(payload["head_sha"], HEAD)
+        self.assertIn("pr-claim-check: UNVERIFIABLE",
+                      summary.read_text(encoding="utf-8"))
+
+    def test_the_record_defaults_to_the_runner_temp_directory(self):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event("All checks pass.")),
+                        encoding="utf-8")
+        environ = {"GITHUB_EVENT_PATH": str(path),
+                   cf.CLAIM_RECORD_TEMP_ENV: str(self.root / "runner-temp")}
+        code, text, _ = self._run(environ)
+        self.assertEqual(code, 0, text)
+        self.assertTrue(
+            (self.root / "runner-temp" / cf.CLAIM_RECORD_NAME).is_file())
+
+    def test_a_claim_free_body_still_says_no_claims(self):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(
+            pull_event("Renames a constant. No behaviour change.")),
+            encoding="utf-8")
+        code, text, runner = self._run({"GITHUB_EVENT_PATH": str(path)})
+        self.assertEqual(code, 0, text)
+        self.assertIn("NO_CLAIMS", text)
+        self.assertNotIn("UNVERIFIABLE", text)
         self.assertEqual(runner.calls, [cf.SUITE_STEP])
 
     def test_a_truthful_claim_prints_pass_and_runs_the_suite(self):

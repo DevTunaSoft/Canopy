@@ -132,7 +132,39 @@ read, and the #1207 shape (one marker satisfying several steps) is now a gate
 error rather than a green run. `qt-evidence` is the step that exercises the
 binary; `DockTile.qml` was not touched.
 
-`prototype/classic/main.cpp` is byte-pinned in
-`tests/test_native_display_response.py:MERGED_SHA256`; the digest is refreshed by
-`tools/qa/pin_refresh.py` in the commit after the source change, because that
-tool refuses to write a pin over an uncommitted change (48/48 after the refresh).
+`prototype/classic/main.cpp` is byte-pinned twice
+(`tests/test_native_display_response.py:MERGED_SHA256` and
+`tests/test_c100_dock_intent_wiring.py:MAIN_CPP_SHA256/_GIT_BLOB`); both digests
+are refreshed in commits separate from the source change, because
+`tools/qa/pin_refresh.py` refuses to write a pin over an uncommitted change
+(48/48 after the refresh).
+
+## The full gate on this host
+
+`python tools/check_foundation.py`, one run on this branch before the rebase
+onto `5632be7a` (the last source change; later commits only move pin digests
+and read the grid selection back):
+
+```
+STEP shape: ok
+STEP state-matrix: ok — 1280 total, 524 reachable, 756 impossible, 1 covered, 523 missing
+STEP foss-evidence: ok (0.4s) — exit 0
+STEP foss-evidence-tests: ok (1.0s) — OK
+STEP asset-pins: ok (0.3s) — exit 0
+STEP asset-pin-selftest: ok (1.3s) — exit 0
+STEP fault-injection: ok (2.3s) — OK
+STEP status-probe-build: ok (34.8s) — exit 0
+STEP suite: FAILED (2700.2s) — 8 shard(s), 10567 tests run, 12 failed, 83 skipped
+```
+
+Twelve failures, none of them in a module this change touches: six are
+`test_c100_notification_row_end_to_end.BusHarnessTests`, which need a private
+DBus unix socket and a C helper this Windows host cannot link
+(`HarnessError: fake notification service compile failed` — the same six fail
+on the base checkout, verified), and six are shard-only ids that pass on a
+serial rerun (`serial confirmation: 6 of 12 … did not reproduce without
+shards`). The step also reports 13 discovered ids never executed in
+`test_c100_classic_startup_timing` and `test_c100_launcher_state_probe`, both of
+which build the Qt binary that does not exist on this host. This is the same
+wall the inventory hit: the local full suite was killed after 23 minutes there.
+

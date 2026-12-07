@@ -33,7 +33,7 @@ inline constexpr std::array<std::string_view, 11> kValueOptions = {
     "--self-test-settings-entrypoint",
 };
 
-inline constexpr std::array<std::string_view, 43> kFlagOptions = {
+inline constexpr std::array<std::string_view, 44> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",
@@ -57,6 +57,7 @@ inline constexpr std::array<std::string_view, 43> kFlagOptions = {
     "--require-five-production-icons",
     "--self-test-window-activation-fixture",
     "--self-test-window-observer-fixture",
+    "--self-test-launch-window-fixture",
     "--self-test-quick-controls",
     "--self-test-quick-controls-host",
     "--self-test-notification-center",

@@ -146,17 +146,20 @@ class WallpaperViewportTests(unittest.TestCase):
     """The body is a viewport into a screen-sized, position-offset artwork."""
 
     def test_first_full_size_child_is_the_wallpaper(self):
-        # Main.qml:32 - the only child covering the whole client area, declared
+        # Main.qml:43 - the only child covering the whole client area, declared
         # before the top bar, the preview window, the overlays and the dock.
-        self.assertEqual(cited(MAIN_QML, 32, "Wallpaper { anchors.fill: parent }").strip(),
-                         "Wallpaper { anchors.fill: parent }")
+        # Trunk added the startup mark on the same line; the anchors are the
+        # contract, the trailing completion handler is not.
+        self.assertEqual(
+            cited(MAIN_QML, 43, "Wallpaper { anchors.fill: parent;").strip(),
+            'Wallpaper { anchors.fill: parent; Component.onCompleted: root.startupMark("wallpaper") }')
 
     def test_wallpaper_identity_matches_the_runtime_lookup(self):
-        # Wallpaper.qml:16 names the item; Main.qml:54 finds it by that name to
+        # Wallpaper.qml:16 names the item; Main.qml:66 finds it by that name to
         # bind the source. Two sides of one contract.
         self.assertEqual(cited(WALLPAPER_QML, 16, 'objectName: "canopyWallpaper"').strip(),
                          'objectName: "canopyWallpaper"')
-        self.assertTrue(cited(MAIN_QML, 54, '=== "canopyWallpaper"').strip())
+        self.assertTrue(cited(MAIN_QML, 66, '=== "canopyWallpaper"').strip())
 
     def test_wallpaper_clips_its_artwork_to_the_window(self):
         # Wallpaper.qml:17 - without clip the oversized artwork would paint
@@ -270,8 +273,8 @@ class NoAlphaWindowAttributeTests(unittest.TestCase):
         self.assertEqual(
             [(path.name, n) for path in self._native_sources()
              for n in line_numbers(path, "Qt::transparent")],
-            [("RoundedDockIconProvider.cpp", 152),
-             ("RoundedDockIconProvider.cpp", 324)])
+            [("RoundedDockIconProvider.cpp", 281),
+             ("RoundedDockIconProvider.cpp", 469)])
 
     def test_qml_sets_no_window_flags_or_transparent_root_colour(self):
         for path in sorted(CLASSIC.glob("*.qml")):
@@ -288,22 +291,22 @@ class StartupPathTests(unittest.TestCase):
     """Startup flags cannot change what the window body paints."""
 
     def test_engine_loads_main_qml_and_requires_a_visible_root(self):
-        # main.cpp:3773 loads the single QML root; :3776-3777 refuse to run if
+        # main.cpp:8152 loads the single QML root; :8156-8157 refuse to run if
         # it is not a visible QQuickWindow. No host code calls show().
         self.assertEqual(
-            cited(MAIN_CPP, 3773,
+            cited(MAIN_CPP, 8152,
                   'engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));').strip(),
             'engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));')
-        self.assertTrue(cited(MAIN_CPP, 3776,
+        self.assertTrue(cited(MAIN_CPP, 8156,
                               "qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())"))
-        self.assertTrue(cited(MAIN_CPP, 3777, "if (!window || !window->isVisible())"))
+        self.assertTrue(cited(MAIN_CPP, 8157, "if (!window || !window->isVisible())"))
 
     def test_enable_system_apps_cannot_touch_the_window(self):
-        # main.cpp:3172 reads the opt-in flag once. Every use of it is a
+        # main.cpp:7487 reads the opt-in flag once. Every use of it is a
         # launcher/probe/context-property decision; none is a window or colour
         # decision, so the flag cannot explain a transparent body.
         self.assertEqual(
-            cited(MAIN_CPP, 3172,
+            cited(MAIN_CPP, 7487,
                   'const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));').strip(),
             'const bool enableSystemApps = args.contains(QStringLiteral("--enable-system-apps"));')
         self.assertEqual(len(line_numbers(MAIN_CPP, '"--enable-system-apps"')), 1)
@@ -315,8 +318,8 @@ class StartupPathTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_self_tests_return_before_the_engine_exists(self):
-        # The engine is created at main.cpp:3515. The launch/catalogue
-        # self-tests return earlier, so no self-test flag reaches the scene.
+        # main.cpp:7837 creates the engine; the launch/catalogue self-tests
+        # return earlier, so no self-test flag reaches the scene.
         engine_line = line_numbers(MAIN_CPP, "QQmlApplicationEngine engine;")[0]
         for flag in ("--self-test-native-host-events",
                      "--self-test-launcher-catalog-model",
@@ -327,11 +330,11 @@ class StartupPathTests(unittest.TestCase):
                             f"{flag} must return before the QML engine is created")
 
     def test_self_test_capture_reads_the_window_not_the_screen(self):
-        # main.cpp:5379 grabs the window's own framebuffer. A capture taken this
+        # main.cpp:10837 grabs the window's own framebuffer. A capture taken this
         # way cannot contain desktop pixels, which is why it is the frame that
         # settles "transparent or painting" (see the evidence record, section 3).
         self.assertEqual(
-            cited(MAIN_CPP, 5379, "const QImage frame = window->grabWindow();").strip(),
+            cited(MAIN_CPP, 10837, "const QImage frame = window->grabWindow();").strip(),
             "const QImage frame = window->grabWindow();")
 
 
@@ -339,13 +342,13 @@ class OpaqueSurfaceTests(unittest.TestCase):
     """Every other top-level surface declares its own opaque colour."""
 
     def test_files_preview_panel_is_an_opaque_rectangle(self):
-        # PreviewWindow.qml:9 is a Rectangle (not a window) and :191 declares
+        # PreviewWindow.qml:9 is a Rectangle (not a window) and :294 declares
         # its opaque face.
         self.assertEqual(cited(CLASSIC / "PreviewWindow.qml", 9, "Rectangle {").strip(),
                          "Rectangle {")
         self.assertEqual(
-            opaque_hex(colour_value(CLASSIC / "PreviewWindow.qml", 191),
-                       "PreviewWindow.qml:191"),
+            opaque_hex(colour_value(CLASSIC / "PreviewWindow.qml", 294),
+                       "PreviewWindow.qml:294"),
             "#f9fbff")
 
     def test_overlay_surfaces_declare_an_opaque_panel_and_an_explicit_scrim(self):
@@ -353,10 +356,10 @@ class OpaqueSurfaceTests(unittest.TestCase):
         # each paints an opaque panel card and a scrim whose alpha is written
         # down, so "transparent" is never the surface's own colour.
         overlays = (
-            ("LauncherOverlay.qml", 6, 485, 499),
-            ("NotificationCenter.qml", 29, 705, 719),
-            ("SettingsPanel.qml", 12, 589, 603),
-            ("QuickControlsOverlay.qml", 11, 836, 865),
+            ("LauncherOverlay.qml", 6, 586, 600),
+            ("NotificationCenter.qml", 45, 909, 923),
+            ("SettingsPanel.qml", 12, 938, 952),
+            ("QuickControlsOverlay.qml", 11, 1043, 1072),
         )
         for name, root_line, scrim_line, panel_line in overlays:
             path = CLASSIC / name
@@ -373,7 +376,7 @@ class OpaqueSurfaceTests(unittest.TestCase):
     def test_evidence_record_cites_the_same_anchors(self):
         # The record and this contract must not drift apart.
         record = EVIDENCE.read_text(encoding="utf-8")
-        for anchor in ("Main.qml:32", "Wallpaper.qml:26", "Wallpaper.qml:52",
+        for anchor in ("Main.qml:43", "Wallpaper.qml:26", "Wallpaper.qml:52",
                        "Main.qml:13"):
             self.assertIn(anchor, record, f"evidence record lost the {anchor} citation")
 

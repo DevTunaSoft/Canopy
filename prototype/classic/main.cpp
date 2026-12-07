@@ -73,6 +73,8 @@
 #include <QAccessible>
 #include <QStandardPaths>
 #include <QThread>
+#include <QEvent>
+#include <QKeyEvent>
 #include <QElapsedTimer>
 
 #if defined(Q_OS_LINUX)
@@ -3519,6 +3521,92 @@ static bool runDockActivationFixture(QQuickWindow *window,
     return true;
 }
 
+// Compiled fixture for the Files sidebar's Trash row. It drives the row's own
+// `clicked` handler, so the delegate branch, the model gate and the status
+// line all run as they do for a pointer click. Before the real click it
+// manufactures the outcome this replaced - the row highlighted and the heading
+// naming Trash while the listing is still the home folder - and proves this
+// fixture's own check rejects it. A check that cannot fail proves nothing.
+static bool runFilesTrashRowFixture(QQuickWindow *window)
+{
+    if (!window)
+        return false;
+    QQuickItem *preview = findVisualItem(window->contentItem(),
+                                         QStringLiteral("canopyPreviewWindow"));
+    QQuickItem *row = findVisualItem(window->contentItem(),
+                                     QStringLiteral("canopySidebarRow_Trash"));
+    QQuickItem *heading = findVisualItem(window->contentItem(),
+                                         QStringLiteral("canopyPreviewHeading"));
+    QQuickItem *status = findVisualItem(window->contentItem(),
+                                        QStringLiteral("canopyPreviewStatus"));
+    if (!preview || !row || !heading || !status) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: row, heading or status missing";
+        return false;
+    }
+    preview->setProperty("visible", true);
+    if (!QMetaObject::invokeMethod(preview, "navigateSection",
+                                   Qt::DirectConnection,
+                                   Q_ARG(QVariant, QStringLiteral("Home")))) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: section entry point missing";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    const QString homePath = preview->property("homePath").toString();
+    if (preview->property("currentPath").toString() != homePath) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: could not start at home";
+        return false;
+    }
+    const QString trashPath = preview->property("trashPath").toString();
+
+    // One predicate for the control and the real click: after a Trash click
+    // the user is either inside the trash folder under a heading that says so,
+    // or still where they were with a sentence that names Trash. A row that
+    // says Trash over a different folder is the defect being closed.
+    auto honestOutcome = [&]() {
+        const QString path = preview->property("currentPath").toString();
+        const QString title = heading->property("text").toString();
+        const QString line = status->property("text").toString();
+        if (!trashPath.isEmpty() && path.startsWith(trashPath))
+            return title == QStringLiteral("Trash");
+        return path == homePath
+            && title != QStringLiteral("Trash")
+            && line.startsWith(QStringLiteral("Trash — "));
+    };
+
+    preview->setProperty("currentSection", QStringLiteral("Trash"));
+    QCoreApplication::processEvents();
+    const bool controlRejected = !honestOutcome();
+    preview->setProperty("currentSection", QStringLiteral("Home"));
+    preview->setProperty("sectionStatus", QString());
+    QCoreApplication::processEvents();
+    if (!controlRejected) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: check accepts the old lie";
+        return false;
+    }
+
+    if (!QMetaObject::invokeMethod(row, "clicked", Qt::DirectConnection)) {
+        qCritical() << "TRASH_ROW_FIXTURE_FAIL: sidebar row not clickable";
+        return false;
+    }
+    QCoreApplication::processEvents();
+    if (!honestOutcome()) {
+        qCritical().noquote()
+            << "TRASH_ROW_FIXTURE_FAIL: heading"
+            << heading->property("text").toString()
+            << "over" << preview->property("currentPath").toString()
+            << "saying" << status->property("text").toString();
+        return false;
+    }
+    qInfo().noquote()
+        << "SELF_TEST_PASS: Trash row leads to"
+        << ((!trashPath.isEmpty()
+             && preview->property("currentPath").toString().startsWith(trashPath))
+                ? QStringLiteral("the trash folder")
+                : QStringLiteral("a refusal that names the missing trash folder"));
+    qInfo() << "TRASH_ROW_FIXTURE_PASS: one click, one honest outcome";
+    return true;
+}
+
 // Compiled fixture for the dock card's queue. Two refusals inside one dwell
 // window are the case that used to erase a message: before the queue, a second
 // show() painted over the first and the leftover 9s timer then hid whatever
@@ -6946,6 +7034,125 @@ private:
 };
 }  // namespace canopy_startup
 
+// Deferred warm-up for the two hidden host panels.
+//
+// Both panels are `visible: opened` with `opened: false`, so neither can be
+// seen before the first frame. Building them before `app.exec()` put that work
+// on the first frame; building them on the first open instead moved it into the
+// keystroke: a live build costs +25.5 ms (settings) and +38 ms (quick controls)
+// against the same binary with this schedule off, 8/8 and 6/8 paired runs
+// (2026-12-06, medians). This is the third option: the first presented frame is
+// not delayed, the build happens while nothing is on screen, and the open only
+// has to open - 4.5 ms instead of 30.5 ms for a Settings click 200 ms after the
+// first frame.
+//
+// It is one block of work per panel, not a 16 ms slice: a QQmlEngine is not
+// thread-safe, so the build cannot be moved off the GUI thread, and it cannot
+// be interrupted half-way. Measured on this host, one build is 23-31 ms of GUI
+// thread (settings 26.5-31 ms, quick controls 23-26.5 ms), so it is 2 frames,
+// not 1. The two consequences are handled here, not hidden:
+//
+//  * order: the cheaper panel goes first, so a click in the first second meets
+//    that one already built;
+//  * yielding: any key, click, wheel or touch after the first frame postpones
+//    the next build once, and a second check that still sees an active user
+//    leaves the panel lazy instead of freezing an active window.
+//
+// `LazyHostPanel::get()` stays the only build site, so an open that arrives
+// before this timer builds once and this then finds the item built - it never
+// constructs a second panel.
+class HostPanelWarmer final : public QObject
+{
+public:
+    HostPanelWarmer(QQuickWindow *window, const canopy_startup::StageClock *stage,
+                    QObject *parent)
+        : QObject(parent), m_window(window), m_stage(stage)
+    {
+        m_window->installEventFilter(this);
+    }
+
+    void add(LazyHostPanel *panel, const char *name,
+             const char *beginMark, const char *endMark)
+    {
+        m_queue.append(Entry{panel, name, beginMark, endMark});
+    }
+
+    // Arms the schedule. Nothing is built here: the first frame is presented
+    // first (frameSwapped), then one delay of quiet, then one panel per step.
+    void arm(int firstDelayMs, int gapMs)
+    {
+        m_gapMs = gapMs;
+        QObject::connect(m_window, &QQuickWindow::frameSwapped, this,
+                         [this, firstDelayMs]() {
+            m_userActive = false;  // input before the window was up is not late
+            schedule(firstDelayMs, false);
+        }, Qt::SingleShotConnection);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::KeyPress:
+        case QEvent::MouseButtonPress:
+        case QEvent::Wheel:
+        case QEvent::TouchBegin:
+            m_userActive = true;
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    struct Entry {
+        LazyHostPanel *panel;
+        const char *name;
+        const char *beginMark;
+        const char *endMark;
+    };
+
+    void schedule(int delayMs, bool postponed)
+    {
+        QTimer::singleShot(delayMs, this,
+                           [this, postponed]() { step(postponed); });
+    }
+
+    // postponed == this entry was already pushed back once by user input.
+    void step(bool postponed)
+    {
+        if (m_queue.isEmpty())
+            return;
+        const Entry entry = m_queue.first();
+        if (entry.panel->built()) {
+            // An open won the race, or an earlier warm-up built it. get() is
+            // the only build site, so this must not construct a second item.
+            qInfo().noquote() << "CANOPY_HOST_PANEL_ALREADY_BUILT:" << entry.name;
+        } else if (m_userActive && !postponed) {
+            m_userActive = false;
+            qInfo().noquote() << "CANOPY_HOST_PANEL_WARM_POSTPONED:" << entry.name;
+            schedule(m_gapMs, true);
+            return;
+        } else if (m_userActive) {
+            // Still busy: leave it lazy rather than block an active window.
+            qInfo().noquote() << "CANOPY_HOST_PANEL_WARM_LEFT_LAZY:" << entry.name;
+        } else {
+            m_stage->mark(entry.beginMark);
+            entry.panel->get();
+            m_stage->mark(entry.endMark);
+        }
+        m_queue.removeFirst();
+        schedule(m_gapMs, false);
+    }
+
+    QQuickWindow *m_window;
+    const canopy_startup::StageClock *m_stage;
+    QList<Entry> m_queue;
+    int m_gapMs = 0;
+    bool m_userActive = false;
+};
+
 int main(int argc, char *argv[]) {
     canopy_startup::StageClock startupStage;
     QGuiApplication app(argc, argv);
@@ -7546,6 +7753,13 @@ int main(int argc, char *argv[]) {
             << resolvedSettingsTarget.value(QStringLiteral("reason")).toString();
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);
+    // The Files sidebar's Trash row and the (legacy) Trash dock tile resolve
+    // one location, so the two surfaces cannot name different folders. QML
+    // derives no path of its own; an empty value is a fact the row refuses on
+    // rather than a reason to show some other folder.
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("canopyTrashLocation"),
+        TrashDockLaunchBridge::trashLocation());
     engine.rootContext()->setContextProperty(
         QStringLiteral("canopySettingsPreferences"), &settingsPreferences);
     // Non-visual policy for QML animation durations; no visual input changes.
@@ -7671,6 +7885,12 @@ int main(int argc, char *argv[]) {
     // stage is the first swap and never a per-frame cost afterwards.
     QObject::connect(window, &QQuickWindow::frameSwapped, window,
                      [&startupStage]() { startupStage.mark("frame.first"); },
+                     Qt::SingleShotConnection);
+    // Measurement only: the frame the warm-up could disturb first. With the
+    // deferred schedule it should be a normal interval after frame.first; a
+    // build placed on the startup path would show up here as a long gap.
+    QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                     [&startupStage]() { startupStage.mark("frame.second"); },
                      Qt::SingleShotConnection);
     // Measurement-only probe, off by default: with CANOPY_STARTUP_TIMING and
     // CANOPY_STARTUP_OPEN_LAUNCHER both set, the application launcher is
@@ -8000,6 +8220,117 @@ int main(int argc, char *argv[]) {
                    "one contract-backed preference, no approved visual changes";
     }
 
+    // Both panels are registered and absent. Build each one after the first
+    // presented frame, while the window is quiet, so the first open finds it
+    // ready: the first frame keeps the lazy win and the keystroke stops paying
+    // for a build. See HostPanelWarmer for why this is not a 16 ms slice and
+    // what it does when the user is faster than it is.
+    //
+    // Cheaper panel first (settings, the smaller document), so a click in the
+    // first second meets that one built. Both entries end in
+    // LazyHostPanel::get(), the only build site, so an open that arrives first
+    // wins and nothing is ever constructed twice.
+    //
+    // CANOPY_STARTUP_WARM_OFF is measurement plumbing, not a product switch: it
+    // is honoured only when CANOPY_STARTUP_TIMING is set (which no normal launch
+    // sets), so one binary can carry both arms of a paired measurement.
+    HostPanelWarmer panelWarmer(window, &startupStage, &app);
+    panelWarmer.add(&settingsPanel, "settings",
+                    "settings_warm_begin", "settings_warm_end");
+    panelWarmer.add(&quickControlsPanel, "quick_controls",
+                    "quick_controls_warm_begin", "quick_controls_warm_end");
+    const bool warmUp = !(startupStage.enabled()
+                          && qEnvironmentVariableIsSet("CANOPY_STARTUP_WARM_OFF"));
+    if (warmUp)
+        panelWarmer.arm(120, 180);
+
+    // CANOPY_PANEL_PROBE_BEGIN -- measurement only, never in a normal launch.
+    // With CANOPY_STARTUP_TIMING and CANOPY_STARTUP_OPEN_PANEL both set, one
+    // host panel is opened once through its real keyboard entry point, a
+    // configurable delay after the first presented frame, so the first open is
+    // timed where a user performs it and the wait it caused is visible. The
+    // process exits by itself afterwards so the stage lines are flushed.
+    if (startupStage.enabled()
+        && qEnvironmentVariableIsSet("CANOPY_STARTUP_OPEN_PANEL")) {
+        const QString panelToOpen =
+            qEnvironmentVariable("CANOPY_STARTUP_OPEN_PANEL");
+        const int openDelayMs =
+            qEnvironmentVariableIntValue("CANOPY_STARTUP_OPEN_DELAY_MS");
+        // "settings_dock" is the pointer path a user takes (the dock tile's
+        // activated signal), not the keyboard shortcut: same panel, same
+        // get(), but the click is the case this fix has to answer for.
+        const bool dockClick = panelToOpen == QLatin1String("settings_dock");
+        QObject::connect(
+            window, &QQuickWindow::frameSwapped, window,
+            [&startupStage, window, panelToOpen, openDelayMs, dockClick,
+             quickControlsShortcut, settingsShortcut]() {
+                QTimer::singleShot(openDelayMs, qApp,
+                    [&startupStage, window, panelToOpen, dockClick,
+                     quickControlsShortcut, settingsShortcut]() {
+                        QShortcut *entry = panelToOpen == QLatin1String("settings")
+                            ? settingsShortcut : quickControlsShortcut;
+                        QQuickItem *dockTile = dockClick
+                            ? findDockTile(window->contentItem(),
+                                           QStringLiteral("Settings"))
+                            : nullptr;
+                        if (dockClick && !dockTile)
+                            startupStage.mark("panel_probe_no_dock_tile");
+                        const auto press = [entry, dockTile]() {
+                            if (dockTile)
+                                QMetaObject::invokeMethod(
+                                    dockTile, "activated", Qt::DirectConnection,
+                                    Q_ARG(QString, QStringLiteral("Settings")));
+                            else
+                                QMetaObject::invokeMethod(entry, "activated",
+                                                          Qt::DirectConnection);
+                        };
+                        startupStage.mark("panel_open_begin");
+                        press();
+                        // The first frame that can contain the new panel: the
+                        // user-visible cost of an open, not just the build.
+                        QObject::connect(
+                            window, &QQuickWindow::frameSwapped, window,
+                            [&startupStage]() {
+                                startupStage.mark("panel_open_frame");
+                            }, Qt::SingleShotConnection);
+                        startupStage.mark("panel_open_end");
+                        press();
+                        startupStage.mark("panel_open_close_end");
+                        startupStage.mark("panel_reopen_begin");
+                        press();
+                        startupStage.mark("panel_reopen_end");
+                        QTimer::singleShot(1500, qApp,
+                                           []() { QCoreApplication::quit(); });
+                    });
+            },
+            Qt::SingleShotConnection);
+    }
+    // CANOPY_PANEL_PROBE_END
+
+    // Measurement only: CANOPY_STARTUP_PROBE_KEYS="50,220" posts harmless key
+    // presses that many ms after the first presented frame, so the warm-up's
+    // yield-to-input path is observed instead of asserted. Shift matches no
+    // shortcut in this shell, so the noise opens nothing.
+    if (startupStage.enabled()
+        && qEnvironmentVariableIsSet("CANOPY_STARTUP_PROBE_KEYS")) {
+        const QStringList keyTimes = qEnvironmentVariable("CANOPY_STARTUP_PROBE_KEYS")
+                                         .split(QLatin1Char(','), Qt::SkipEmptyParts);
+        QObject::connect(
+            window, &QQuickWindow::frameSwapped, window,
+            [keyTimes, window]() {
+                for (const QString &ms : keyTimes) {
+                    QTimer::singleShot(ms.toInt(), window, [window]() {
+                        QCoreApplication::postEvent(
+                            window, new QKeyEvent(QEvent::KeyPress, Qt::Key_Shift,
+                                                  Qt::NoModifier));
+                    });
+                }
+                QTimer::singleShot(1500, qApp,
+                                   []() { QCoreApplication::quit(); });
+            },
+            Qt::SingleShotConnection);
+    }
+
     // One ordering for stacking, focus and Escape.
     // notification centre are declared by Main.qml, so their QML z values are
     // creation-order defaults only: the shipped shell always overwrites both
@@ -8325,6 +8656,15 @@ int main(int argc, char *argv[]) {
     if (args.contains(QStringLiteral("--self-test-dock-activation"))) {
         if (!runDockActivationFixture(window, &dockDisclosure)) {
             qCritical() << "DOCK_ACTIVATION_FIXTURE_FAIL";
+            return 1;
+        }
+        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    // The sidebar's Trash row is the only Trash affordance the approved dock
+    // renders, so its click is driven here as well as the tiles'.
+    if (args.contains(QStringLiteral("--self-test-files-trash-row"))) {
+        if (!runFilesTrashRowFixture(window)) {
+            qCritical() << "TRASH_ROW_FIXTURE_FAIL";
             return 1;
         }
         QTimer::singleShot(0, &app, &QCoreApplication::quit);

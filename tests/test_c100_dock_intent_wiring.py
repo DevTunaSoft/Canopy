@@ -212,8 +212,8 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the launch-observation line: the launch detail reports
 # launch_window=pending (with its bound) or launch_window=unattributable
 # instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "33863ca31c1ec44e0abf65e747d15196ad4a1c68f909f5ff08a74785b13bf4fa"
-MAIN_CPP_GIT_BLOB = "48224cce63ce60a10aee326ad0d896e41f05e2e7"
+MAIN_CPP_SHA256 = "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888"
+MAIN_CPP_GIT_BLOB = "b11e694a4cfcb31875298174d70a1659aeaa3f71"
 
 
 @dataclass(frozen=True)

@@ -38,7 +38,8 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.qml_source_support import ROOT, block_body, strip_comments
+
 POPUP_SET = ROOT / "prototype" / "classic" / "ShellMenuPopupSet.qml"
 
 MENU_TITLES = ("File", "Edit", "View", "Go", "Window", "Help")
@@ -86,66 +87,6 @@ COMPONENT_CONTRACT = (
 TARGET_RE = re.compile(r"shellMenus(?:\.\w+)+")
 ITEM_DECL_RE = re.compile(r"(?m)^[ \t]*PremiumMenuItem\s*\{")
 MENU_DECL_RE = re.compile(r"(?m)^[ \t]*PremiumMenu\s*\{")
-
-
-def strip_comments(text):
-    """Drop // and /* */ comments without touching string contents."""
-    out = []
-    i = 0
-    quote = None
-    while i < len(text):
-        char = text[i]
-        if quote:
-            out.append(char)
-            if char == "\\" and i + 1 < len(text):
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if char == quote:
-                quote = None
-            i += 1
-            continue
-        if char in "\"'":
-            quote = char
-            out.append(char)
-            i += 1
-            continue
-        if text.startswith("//", i):
-            while i < len(text) and text[i] != "\n":
-                i += 1
-            continue
-        if text.startswith("/*", i):
-            close = text.find("*/", i + 2)
-            i = len(text) if close < 0 else close + 2
-            continue
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def block_body(text, open_brace):
-    """Return the text between a balanced pair of braces and its end index."""
-    depth = 0
-    i = open_brace
-    while i < len(text):
-        char = text[i]
-        if char == '"':
-            i += 1
-            while i < len(text):
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text[i] == '"':
-                    break
-                i += 1
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return text[open_brace + 1:i], i
-        i += 1
-    raise AssertionError("unbalanced braces at offset %d" % open_brace)
 
 
 def _string_property(body, name):
@@ -421,11 +362,22 @@ class ClassicMenuActionTests(unittest.TestCase):
                   for menu in self.menus for item in menu["items"]]
         self.assertEqual(actual, expected)
         # The four approved separators stay where they were.
-        self.assertEqual(self.text.count("MenuSeparator {}"), 4)
+        self.assertEqual(self.text.count("MenuRule {}"), 4)
+
+    def rejected(self, old, new, needle):
+        """Replace ``old`` with ``new``: check_menus() must refuse, naming why.
+
+        Every case's subject is one textual mutation, so each test passes its
+        own triple and a gate that stops catching that mutation fails exactly
+        that test. The two assertions stay together because they are one
+        proof: the parse fails *and* it fails with the named rule.
+        """
+        with self.assertRaises(AssertionError) as raised:
+            check_menus(_replace_once(self.text, old, new))
+        self.assertIn(needle, str(raised.exception))
 
     def test_new_unclassified_item_is_rejected(self):
-        hostile = _replace_once(
-            self.text,
+        self.rejected(
             '        id: fileMenu\n        objectName: "canopyMenuFile"\n'
             '        title: "File"\n',
             '        id: fileMenu\n        objectName: "canopyMenuFile"\n'
@@ -433,80 +385,52 @@ class ClassicMenuActionTests(unittest.TestCase):
             '            objectName: "canopyMenuFileNew"\n'
             '            text: "New"\n'
             '            onTriggered: shellMenus.filesWindow.visible = true\n'
-            "        }\n")
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("unclassified", str(raised.exception))
+            "        }\n",
+            "unclassified")
 
     def test_unknown_outcome_value_is_rejected(self):
-        hostile = _replace_once(
-            self.text,
+        self.rejected(
             'outcome: "discloses"\n            disclosure: "Status only',
-            'outcome: "maybe"\n            disclosure: "Status only')
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("unclassified", str(raised.exception))
+            'outcome: "maybe"\n            disclosure: "Status only',
+            "unclassified")
 
     def test_missing_disclosure_reason_is_rejected(self):
-        hostile = _replace_once(
-            self.text,
+        self.rejected(
             '            disclosure: "The search field cannot take focus from a menu"\n'
             '            text: "Find"',
-            '            text: "Find"')
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("no readable reason", str(raised.exception))
+            '            text: "Find"',
+            "no readable reason")
 
     def test_unknown_capability_is_rejected(self):
-        hostile = _replace_once(self.text, 'capability: "files.back"',
-                                'capability: "files.jump"')
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("not in the inventory", str(raised.exception))
+        self.rejected('capability: "files.back"', 'capability: "files.jump"',
+                      "not in the inventory")
 
     def test_capability_that_the_trigger_does_not_perform_is_rejected(self):
-        hostile = _replace_once(self.text, 'capability: "files.up"',
-                                'capability: "files.back"')
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("never performs", str(raised.exception))
+        self.rejected('capability: "files.up"', 'capability: "files.back"',
+                      "never performs")
 
     def test_acts_item_without_trigger_is_rejected(self):
-        hostile = _replace_once(
-            self.text,
-            "            onTriggered: shellMenus.filesWindow.goUp()\n", "")
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("no trigger", str(raised.exception))
+        self.rejected("            onTriggered: shellMenus.filesWindow.goUp()\n",
+                      "", "no trigger")
 
     def test_discloses_item_with_a_trigger_is_rejected(self):
-        hostile = _replace_once(
-            self.text,
+        self.rejected(
             '            disclosure: "Status only, showing the open folder"\n',
             '            disclosure: "Status only, showing the open folder"\n'
             "            onTriggered: shellMenus.filesWindow.navigate("
-            "shellMenus.homePath)\n")
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("still has a trigger", str(raised.exception))
+            "shellMenus.homePath)\n",
+            "still has a trigger")
 
     def test_statically_disabled_acts_item_is_rejected(self):
-        hostile = _replace_once(
-            self.text,
+        self.rejected(
             "            capability: \"shell.about\"\n",
-            "            capability: \"shell.about\"\n            enabled: false\n")
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("statically disabled", str(raised.exception))
+            "            capability: \"shell.about\"\n            enabled: false\n",
+            "statically disabled")
 
     def test_disclosure_line_cannot_be_dropped_from_the_component(self):
-        hostile = _replace_once(
-            self.text,
+        self.rejected(
             "visible: !premiumItem.enabled && premiumItem.disclosure.length > 0",
-            "visible: false")
-        with self.assertRaises(AssertionError) as raised:
-            check_menus(hostile)
-        self.assertIn("contract", str(raised.exception))
+            "visible: false", "contract")
 
 
 if __name__ == "__main__":

@@ -104,7 +104,7 @@ def check_menus(text):
     for name in MENU_OBJECT_NAMES:
         if 'objectName: "%s"' % name not in text:
             raise AssertionError("menu identity lost " + name)
-    if text.count("MenuSeparator {}") != 4:
+    if text.count("MenuRule {}") != 4:
         raise AssertionError("approved menu separators changed")
     for menu_name in ("File", "Edit", "View", "Go", "Window", "Help"):
         if 'case "%s": return %sMenu' % (menu_name, menu_name.lower()) not in text:

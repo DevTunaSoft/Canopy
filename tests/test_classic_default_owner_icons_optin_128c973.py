@@ -122,6 +122,27 @@ def transparent_square(path, manifest):
                for actual, expected in zip(observed, entry["alpha_bbox"]))
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
+def require_values(case, view, rows):
+    """Assert ``view[key]`` equals each table value (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertEqual(view[key], value)
+
+
 class OwnerIconsOptInTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -137,14 +158,15 @@ class OwnerIconsOptInTests(unittest.TestCase):
 
     def test_manifest_pins_exact_provenance_and_canvas(self):
         manifest = self.manifest
-        self.assertEqual(manifest["schema_version"], 1)
+        require_values(self, manifest, (("schema_version", 1), ("kind", "owner-icons-preview-not-approved")))
         self.assertEqual(manifest["source_zip_sha256"], SOURCE_ZIP_SHA256)
-        self.assertEqual(manifest["kind"], "owner-icons-preview-not-approved")
-        self.assertEqual(manifest["canvas"]["width"], 1254)
-        self.assertEqual(manifest["canvas"]["height"], 1254)
-        self.assertEqual(manifest["canvas"]["alpha_threshold"], 8)
-        self.assertEqual(manifest["canvas"]["corner_alpha_max"], 8)
-        self.assertEqual(manifest["canvas"]["bbox_tolerance"], 2)
+        require_values(self, manifest["canvas"], (
+            ("width", 1254),
+            ("height", 1254),
+            ("alpha_threshold", 8),
+            ("corner_alpha_max", 8),
+            ("bbox_tolerance", 2),
+        ))
         icons = manifest["icons"]
         self.assertEqual(len(icons), 8)
         self.assertEqual([i["name"] for i in icons], list(EXPECTED_HASHES))
@@ -202,19 +224,19 @@ class OwnerIconsOptInTests(unittest.TestCase):
             self.assertFalse(transparent_square(path, self.manifest))
 
     def test_flag_is_explicit_fail_closed_and_requires_approved_art(self):
-        self.assertIn('QStringLiteral("--owner-icons-preview")', self.cpp)
-        self.assertIn("if (ownerIconsMode && !approvedMode)", self.cpp)
+        require_each(self, self.cpp, (
+            'QStringLiteral("--owner-icons-preview")',
+            "if (ownerIconsMode && !approvedMode)",
+            "OWNER_ICON_SHA256_MISMATCH refusing substitute",
+            "owner icon corners are not transparent",
+            "owner icon transparent square bbox mismatch",
+            "CANOPY_OWNER_ICONS_VERIFIED", "CANOPY_APPROVED_ART_VERIFIED",
+            "CANOPY_ROUNDED_DOCK_VERIFIED", "kOwnerIconsZipSha256",
+        ))
         self.assertIn("OWNER_ICONS_PREVIEW_FAIL: --owner-icons-preview requires "
                       "--approved-art-dir", self.cpp)
         self.assertIn("verifyOwnerIconsPreview(args.at(ownerIconsIndex + 1), "
                       "&ownerError)", self.cpp)
-        self.assertIn("OWNER_ICON_SHA256_MISMATCH refusing substitute", self.cpp)
-        self.assertIn("owner icon corners are not transparent", self.cpp)
-        self.assertIn("owner icon transparent square bbox mismatch", self.cpp)
-        self.assertIn("CANOPY_OWNER_ICONS_VERIFIED", self.cpp)
-        self.assertIn("CANOPY_APPROVED_ART_VERIFIED", self.cpp)
-        self.assertIn("CANOPY_ROUNDED_DOCK_VERIFIED", self.cpp)
-        self.assertIn("kOwnerIconsZipSha256", self.cpp)
         self.assertIn(SOURCE_ZIP_SHA256, self.cpp)
         self.assertIn('":/Canopy/Classic/assets/owner_icons_20261126/manifest.json"',
                       self.cpp)
@@ -228,13 +250,14 @@ class OwnerIconsOptInTests(unittest.TestCase):
             self.cpp, re.DOTALL)
         self.assertIsNotNone(match, "approved/opt-in provider branches missing")
         owner_branch, approved_branch = match.group(1), match.group(2)
-        self.assertIn("OwnerIconsPreviewProvider", owner_branch)
-        self.assertIn("CANOPY_OWNER_ICONS_VERIFIED", owner_branch)
-        self.assertIn("RoundedDockIconProvider", approved_branch)
-        self.assertIn('QStringLiteral("canopy-dock"), roundedIcons', approved_branch)
-        self.assertIn('"image://canopy-dock/" + iconName.toLowerCase()', self.tile)
-        self.assertIn("width: 54", self.tile)
-        self.assertIn("height: 54", self.tile)
+        require_each(self, owner_branch, ("OwnerIconsPreviewProvider", "CANOPY_OWNER_ICONS_VERIFIED"))
+        require_each(self, approved_branch, (
+            "RoundedDockIconProvider", 'QStringLiteral("canopy-dock"), roundedIcons',
+        ))
+        require_each(self, self.tile, (
+            '"image://canopy-dock/" + iconName.toLowerCase()', "width: 54",
+            "height: 54",
+        ))
         self.assertIn('color: canopyApprovedMode ? "#b0d6e8f6" : '
                       'canopyTheme.dockSurface', self.main_qml)
         self.assertIn('readonly property bool ownerIconsPreviewActive',
@@ -244,14 +267,11 @@ class OwnerIconsOptInTests(unittest.TestCase):
         start = self.cpp.index(
             "OwnerIconsPreviewProvider::OwnerIconsPreviewProvider")
         owner_impl = self.cpp[start:]
-        self.assertIn("return exact; // Exact decoded PNG bytes", owner_impl)
-        self.assertNotIn("QPainter", owner_impl)
-        self.assertNotIn("drawImage", owner_impl)
-        self.assertNotIn("scaled(", owner_impl)
-        self.assertNotIn("fillPath", owner_impl)
-        self.assertNotIn("addRoundedRect", owner_impl)
-        self.assertIn("QImageReader reader(path)", owner_impl)
-        self.assertIn("m_images.insert(name.toLower(), image)", owner_impl)
+        require_each(self, owner_impl, (
+            "return exact; // Exact decoded PNG bytes", "QImageReader reader(path)",
+            "m_images.insert(name.toLower(), image)",
+        ))
+        forbid_each(self, owner_impl, ("QPainter", "drawImage", "scaled(", "fillPath", "addRoundedRect"))
         self.assertIn("class OwnerIconsPreviewProvider", self.provider_h)
         self.assertIn("bool isValid() const { return m_images.size() == 8; }",
                       self.provider_h)
@@ -259,19 +279,18 @@ class OwnerIconsOptInTests(unittest.TestCase):
     def test_dark_frosted_dock_is_injected_only_in_owner_mode(self):
         block = self.cpp[self.cpp.index("if (ownerIconsMode) {"):
                          self.cpp.index("QObject::connect(&activationState")]
-        self.assertIn("#a31f2a33", block)
-        self.assertIn("#33c6d8e4", block)
-        self.assertIn('QStringLiteral("border.color")', block)
-        self.assertIn("CANOPY_OWNER_DOCK_FROST_ACTIVE", block)
+        require_each(self, block, (
+            "#a31f2a33", "#33c6d8e4", 'QStringLiteral("border.color")',
+            "CANOPY_OWNER_DOCK_FROST_ACTIVE",
+        ))
         self.assertIn("SELF_TEST_PASS: owner exact-PNG icons and dark frosted dock "
                       "at frozen 54px slots", self.cpp)
 
     def test_docs_disclose_preview_only_and_evidence_labels(self):
-        self.assertIn("AWAITING_CHATGPT_VISUAL_APPROVAL", self.docs)
-        self.assertIn("SYNTHETIC", self.docs)
-        self.assertIn("NOT_RUN", self.docs)
-        self.assertIn("CANOPY_OWNER_ICONS_VERIFIED", self.docs)
-        self.assertIn("screen-reader", self.docs)
+        require_each(self, self.docs, (
+            "AWAITING_CHATGPT_VISUAL_APPROVAL", "SYNTHETIC", "NOT_RUN",
+            "CANOPY_OWNER_ICONS_VERIFIED", "screen-reader",
+        ))
 
 
 if __name__ == "__main__":

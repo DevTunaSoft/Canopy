@@ -41,6 +41,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -89,7 +90,19 @@ APPLET_QML_REQUIRED = (
     "../bin/canopy-classic-spike",
     "../approved/brand/penguin-launcher.svg",
     'engine: "executable"',
+    # The honest running state: an explicit flag, a visible in-panel state,
+    # a second-click no-op, a one-second single-shot readiness tick, and the
+    # sentence that admits the applet cannot see processes it did not start.
+    "property bool appRunning: false",
+    "canopy-launcher: already running; click ignored",
+    "interval: 1000",
+    "repeat: false",
+    "it cannot see processes it did not start",
 )
+# The QML body must not reach for the process table or poll faster than 1 Hz.
+# Only comments may mention /proc; code that reads it is rejected.
+APPLET_QML_FORBIDDEN_CODE = ("/proc/", "ps -e", "pgrep", "pidof")
+APPLET_TIMER_MIN_INTERVAL_MS = 1000
 
 # FOSS delivery documents are pinned to the exact bytes at the builder tip.
 # They are taken from the tool's own worktree: the older pinned source snapshot
@@ -497,11 +510,30 @@ def verify_applet_launcher(root: Path) -> int:
     missing = [token for token in APPLET_QML_REQUIRED if token not in qml]
     if missing:
         raise BuildError("applet QML lost its launcher wiring: %s" % missing)
+    # Comments may explain why the process table is not read; code must not
+    # read it. Only the executable engine's own exit callback may drive state.
+    code = qml.split("*/", 1)[-1]
+    # Whole-line comments only: a '//' inside a URL or regex string is code.
+    code = "\n".join(line for line in code.splitlines()
+                     if not line.strip().startswith("//"))
+    forbidden = [token for token in APPLET_QML_FORBIDDEN_CODE if token in code]
+    if forbidden:
+        raise BuildError("applet QML reaches for the process table: %s" % forbidden)
+    fast = sorted({int(value) for value in re.findall(r"\binterval\s*:\s*(\d+)", code)
+                   if int(value) < APPLET_TIMER_MIN_INTERVAL_MS})
+    if fast:
+        raise BuildError("applet QML timers poll faster than 1 Hz: %s" % fast)
     metadata = json.loads((Path(root) / "metadata.json").read_text(encoding="utf-8"))
     if metadata.get("X-Canopy-Role") != "PANEL_LAUNCHER_APPLET":
         raise BuildError("metadata does not declare the launcher-applet role")
     if "X-Plasma-ContainmentType" in metadata:
         raise BuildError("metadata still claims a containment type")
+    if metadata.get("X-Canopy-Running-Signal") != "LAUNCHED_CHILD_EXIT_CALLBACK":
+        raise BuildError("metadata does not declare the in-session running signal")
+    if "OWN_CHILD_ONLY" not in metadata.get("X-Canopy-Process-Visibility", ""):
+        raise BuildError("metadata does not limit running state to the applet's own child")
+    if metadata.get("X-Canopy-Running-Poll-Max-Hz") != "1":
+        raise BuildError("metadata does not cap running-state polling at 1 Hz")
     return len(APPLET_QML_REQUIRED)
 
 
@@ -790,6 +822,15 @@ def package_artifact(*, source: Path, tools: Path, out: Path, binary: Path,
         "launch_argv": ["contents/bin/canopy-classic-spike"],
         "launch_mechanism": ("Plasma5Support executable data engine "
                              "(KProcess::setShellCommand)"),
+        "running": {
+            "signal": "launched_child_exit_callback",
+            "visibility": "OWN_CHILD_ONLY;SESSION_LOCAL",
+            "poll_max_hz": 1,
+            "timer": "single_shot_readiness_tick",
+            "note": ("No process-table access. The applet reports Running only "
+                     "for a launch it started in this session, and the running "
+                     "tooltip says it cannot see processes it did not start."),
+        },
     }
     manifest = build_manifest(
         commit=checkout["commit"], tree=checkout["tree"],

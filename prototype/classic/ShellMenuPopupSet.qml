@@ -85,12 +85,16 @@ Item {
     // Popup size for the clamp. The popup's own implicit size is only
     // populated once its window has been laid out, which can be after open(),
     // so the size is derived from the item metrics the menu is built from.
+    // A Menu also keeps every entry hidden until the popup is mapped, so the
+    // measurement must not filter on entry.visible: doing that measured all
+    // entries as zero before the first open, sized the popup to its 2 px
+    // frame, and made a click look like a no-op.
     function menuPopupSize(menu) {
         let width = 0
         let height = 0
         for (let i = 0; i < menu.count; ++i) {
             const entry = menu.itemAt(i)
-            if (!entry || !entry.visible)
+            if (!entry)
                 continue
             width = Math.max(width, entry.implicitWidth)
             height += entry.implicitHeight
@@ -128,20 +132,32 @@ Item {
         const screen = { x: Screen.virtualX - spaceOrigin.x, y: Screen.virtualY - spaceOrigin.y, width: Screen.width, height: Screen.height }
         let size = menuPopupSize(menu)
         let position = menuPopupPosition(anchor, size, screen)
+        // A Menu's own implicit width stays at its frame width until the
+        // content item is laid out, and that layout happens after the popup
+        // window is mapped. Give the popup the measured width first, so the
+        // first painted frame is the real menu rather than a 2 px sliver.
+        // The height is left to the popup: a disclosure line's height depends
+        // on the width it is laid out at, so it is settled below instead.
+        menu.width = size.width
         if (space)
             menu.popup(space, Qt.point(position.x, position.y))
         else
             menu.popup(Qt.point(position.x, position.y))
         // Menu content is instantiated on open, so the first size can be a
-        // placeholder. Re-apply the rule with the settled size: on a screen
-        // edge this is the difference between a clamped and an off-screen
-        // popup, and it happens before the popup is painted.
-        const settled = menuPopupSize(menu)
-        if (settled.width !== size.width || settled.height !== size.height) {
+        // placeholder: a disclosure line's height only settles once the
+        // popup's width is laid out. Re-apply the rule with the settled size;
+        // on a screen edge this is the difference between a clamped and an
+        // off-screen popup, and it happens on the next event-loop turn, before
+        // the popup is painted.
+        Qt.callLater(function() {
+            const settled = menuPopupSize(menu)
+            if (!menu.visible)
+                return
             position = menuPopupPosition(anchor, settled, screen)
+            menu.height = settled.height
             menu.x = position.x
             menu.y = position.y
-        }
+        })
         return true
     }
 
@@ -155,6 +171,14 @@ Item {
     }
 
 
+
+    // A separator is a reachable stop in a screen reader's browse order, so it
+    // declares its role and a spoken name like every other element. One shared
+    // component means a divider added later cannot skip the annotation.
+    component MenuRule: MenuSeparator {
+        Accessible.role: Accessible.Separator
+        Accessible.name: "Menu separator"
+    }
 
     component PremiumMenuItem: MenuItem {
         id: premiumItem
@@ -175,6 +199,15 @@ Item {
         // to clear, ...). Disabled entries can never be triggered.
         property bool available: true
         enabled: outcome === "acts" && available
+        // Role and name are shared so every entry, present or future, is
+        // announced. The name is the visible label byte for byte, including
+        // the "(unavailable)" suffix the label itself shows when disabled;
+        // the reason a DISCLOSES entry cannot act travels in the description
+        // so it is read out, not merely painted.
+        Accessible.role: Accessible.MenuItem
+        Accessible.name: premiumItem.enabled
+                         ? premiumItem.text
+                         : premiumItem.text + " (unavailable)"
         leftPadding: menuPresentation.leftPadding
         rightPadding: menuPresentation.rightPadding
         topPadding: menuPresentation.topPadding
@@ -182,9 +215,10 @@ Item {
         font.pixelSize: menuPresentation.labelPixelSize
         font.weight: menuPresentation.labelWeight
         hoverEnabled: true
-        // Disabled entries disclose unavailability to assistive technology,
-        // and show the same hint in the folded-down label.
-        Accessible.description: enabled ? "Activate " + text : text + " (unavailable)"
+        // Disabled entries disclose unavailability to assistive technology and
+        // read the same reason the second line renders; the label suffix alone
+        // is not an explanation.
+        Accessible.description: enabled ? "Activate " + text : text + " (unavailable)" + (disclosure.length > 0 ? ". " + disclosure : "")
         background: Rectangle {
             radius: menuPresentation.cornerSize
             color: {
@@ -287,7 +321,6 @@ Item {
             capability: "files.open"
             available: shellMenus.filesWindow !== null
             text: "Open Files"
-            Accessible.name: "Open Files window"
             onTriggered: {
                 if (!shellMenus.filesWindow)
                     return
@@ -300,18 +333,16 @@ Item {
             outcome: "acts"
             capability: "files.close"
             text: "Close Files"
-            Accessible.name: "Close Files window"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible
             onTriggered: shellMenus.filesWindow.requestClose()
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuFileHome"
             outcome: "acts"
             capability: "files.home"
             available: shellMenus.filesWindow !== null
             text: "Go Home"
-            Accessible.name: "Go to Files home"
             onTriggered: shellMenus.filesWindow.navigate(shellMenus.homePath)
         }
     }
@@ -325,7 +356,6 @@ Item {
             outcome: "discloses"
             disclosure: "The search field cannot take focus from a menu"
             text: "Find"
-            Accessible.name: "Find in Files"
         }
         PremiumMenuItem {
             objectName: "canopyMenuEditClear"
@@ -334,7 +364,6 @@ Item {
             available: shellMenus.filesWindow !== null
                        && shellMenus.filesWindow.searchQuery.length > 0
             text: "Clear Search"
-            Accessible.name: "Clear Files search"
             onTriggered: shellMenus.filesWindow.setSearch("")
         }
     }
@@ -350,7 +379,6 @@ Item {
             available: shellMenus.filesWindow !== null
             text: shellMenus.filesWindow && shellMenus.filesWindow.visible
                   ? "Hide Files" : "Show Files"
-            Accessible.name: "Toggle Files window"
             onTriggered: {
                 if (!shellMenus.filesWindow)
                     return
@@ -370,9 +398,8 @@ Item {
             // nothing real to call here yet.
             disclosure: "The search field cannot take focus from a menu"
             text: "Focus Search"
-            Accessible.name: "Focus Files search field"
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuViewPath"
             outcome: "discloses"
@@ -381,7 +408,6 @@ Item {
             text: shellMenus.filesWindow
                   ? "Location: " + shellMenus.filesWindow.currentPath
                   : "Location: unavailable"
-            Accessible.name: "Current Files location"
         }
     }
 
@@ -394,7 +420,6 @@ Item {
             outcome: "acts"
             capability: "files.back"
             text: "Back"
-            Accessible.name: "Go back in Files"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoBack
             onTriggered: shellMenus.filesWindow.goBack()
         }
@@ -403,18 +428,16 @@ Item {
             outcome: "acts"
             capability: "files.up"
             text: "Up"
-            Accessible.name: "Go up in Files"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoUp
             onTriggered: shellMenus.filesWindow.goUp()
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuGoHome"
             outcome: "acts"
             capability: "files.home"
             available: shellMenus.filesWindow !== null
             text: "Home"
-            Accessible.name: "Go to Files home folder"
             onTriggered: shellMenus.filesWindow.navigate(shellMenus.homePath)
         }
     }
@@ -429,18 +452,16 @@ Item {
             capability: "files.toggle"
             available: shellMenus.filesWindow !== null
             text: "Files"
-            Accessible.name: "Bring Files window to front"
             checkable: true
             checked: shellMenus.filesWindow && shellMenus.filesWindow.visible
             onTriggered: shellMenus.filesWindow.visible = checked
         }
-        MenuSeparator {}
+        MenuRule {}
         PremiumMenuItem {
             objectName: "canopyMenuWindowClose"
             outcome: "acts"
             capability: "files.close"
             text: "Close Files"
-            Accessible.name: "Close Files window from Window menu"
             enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible
             onTriggered: shellMenus.filesWindow.requestClose()
         }
@@ -455,7 +476,6 @@ Item {
             outcome: "acts"
             capability: "shell.launcher"
             text: "Browse Applications"
-            Accessible.name: "Browse installed applications"
             onTriggered: shellMenus.showLauncherRequested()
         }
         PremiumMenuItem {
@@ -463,7 +483,6 @@ Item {
             outcome: "acts"
             capability: "shell.about"
             text: "About Canopy Classic"
-            Accessible.name: "About Canopy Classic"
             onTriggered: shellMenus.aboutRequested()
         }
     }

@@ -22,6 +22,15 @@ symbols crt2.o references are not in the archive ld picked.  The driver has to
 match the Qt install.  ``tests/test_safe_uri_open_gate_matrix.py`` already
 derived its compiler from the Qt prefix for the same reason; this function now
 does too, so the seven modules that share it cannot reach the mismatch.
+
+The probe waits for qmake's answer, never for a duration.  ``qmake -query``
+prints once, on exit, so a working child is silent for its whole (normally
+~50 ms) run: the exit status is the signal and the bound in
+``QMAKE_DEADLINE_SECONDS`` is a wedge detector, not a schedule.  The fixed
+thirty-second bound this used to carry was a schedule -- a saturated host that
+made the query take longer raised ``TimeoutExpired`` from inside a
+``skipUnless`` decorator, so every module that probes the toolchain errored at
+import instead of running.
 """
 from __future__ import annotations
 
@@ -30,7 +39,29 @@ from pathlib import Path
 import re
 import shlex
 import shutil
-import subprocess
+
+from tests.load_safety import HANG_GUARD_SECONDS, ChildWentSilent, run_guarded
+
+#: How long ``qmake -query`` may stay silent before it is called wedged.  Ten
+#: minutes is four orders of magnitude above the idle cost, so a loaded host
+#: that is still working finishes and only a real hang is killed.  The window
+#: is named in the failure, so the verdict says what was waited for and how
+#: long it got -- it is not a claim about how long the work "should" take.
+QMAKE_DEADLINE_SECONDS = HANG_GUARD_SECONDS
+
+
+class QmakeDidNotAnswer(RuntimeError):
+    """``qmake -query <flag>`` produced no answer inside its stated deadline."""
+
+    def __init__(self, qmake, flag, deadline_seconds):
+        self.qmake = str(qmake)
+        self.flag = flag
+        self.deadline_seconds = deadline_seconds
+        super().__init__(
+            "waited %g s for `%s -query %s` and got nothing; the Qt 6 "
+            "toolchain probe is wedged, not slow (an idle answer takes ~0.05 s)"
+            % (deadline_seconds, self.qmake, flag))
+
 
 #: Driver filenames, in preference order, inside a Qt install's ``bin/``.
 DRIVER_NAMES = ("g++.exe", "g++")
@@ -71,6 +102,20 @@ def _driver_beside(qmake):
     return None
 
 
+def _qmake_query(qmake, flag, *, silence_seconds=QMAKE_DEADLINE_SECONDS):
+    """Ask qmake one question and wait for its answer, not a clock.
+
+    A queued host delays the answer; a wedged qmake never gives one, and the
+    two are told apart by the silence window rather than by a wall-clock guess.
+    """
+    try:
+        result = run_guarded([qmake, "-query", flag],
+                             silence_seconds=silence_seconds)
+    except ChildWentSilent:
+        raise QmakeDidNotAnswer(qmake, flag, silence_seconds) from None
+    return result.stdout.strip()
+
+
 def qt_toolchain(require_qmake: bool = False):
     """Return ``(g++, include dir, lib dir)``, or None when Qt 6 is absent."""
     qmake = os.environ.get("CANOPY_QT_QMAKE")
@@ -99,14 +144,8 @@ def qt_toolchain(require_qmake: bool = False):
         return None
 
     if qmake:
-        def query(flag):
-            result = subprocess.run([qmake, "-query", flag],
-                                    stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, timeout=30,
-                                    check=False)
-            return result.stdout.decode("utf-8", "replace").strip()
-
-        includes, libs = query("QT_INSTALL_HEADERS"), query("QT_INSTALL_LIBS")
+        includes = _qmake_query(qmake, "QT_INSTALL_HEADERS")
+        libs = _qmake_query(qmake, "QT_INSTALL_LIBS")
     else:
         base = Path(gpp).resolve().parent.parent
         includes, libs = str(base / "include" / "qt6"), str(base / "lib")

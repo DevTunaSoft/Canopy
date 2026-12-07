@@ -163,8 +163,8 @@ class ScriptShapeTests(SandboxCase):
         # produce output while it thinks, so exit status -- not a schedule --
         # is the thing to wait on.  A wall clock here would fail the suite for
         # being slow on a loaded host, which is the class of false failure this
-        # module exists to catch.  The runs that *do* spawn a tree keep the
-        # wall-clock bound.
+        # module exists to catch.  The runs that spawn a tree wait the same
+        # way: their exit status is the signal and only silence is bounded.
         result = load_safety.run_guarded([BASH, "-n", str(SCRIPT)])
         self.assertEqual(result.returncode, 0, result.stderr)
 

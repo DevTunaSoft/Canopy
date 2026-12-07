@@ -223,10 +223,10 @@ UNGATED_BRIDGES = {
 #     python tools/qa/pin_refresh.py refresh --reason "<what moved, why>"
 MAIN_CPP_SHA256 = {
     "prototype/classic/main.cpp":
-        "c390ed87c978cfa00dc25583d2bf1f4657d047550509cc2cc6778ed187922bac",
+        "22f590496186bed285bc8abbc76eb33c2ba5747d27d1d4a7a7947cf4a97ac888",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
-    "prototype/classic/main.cpp": "ef0471f1fd4b147557962f371bfb5f41a341d3dd",
+    "prototype/classic/main.cpp": "b11e694a4cfcb31875298174d70a1659aeaa3f71",
 }
 
 

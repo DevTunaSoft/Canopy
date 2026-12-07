@@ -57,6 +57,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # dead-QML sweep: four unused ids and one write-only property removed from
     # PreviewWindow/LauncherOverlay/QuickControlsOverlay; no colour, geometry,
     # font, elision or visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the Trash
+    # location context property and its compiled click fixture;
+    # PreviewWindow.qml gained the row's status line and heading binding. No
+    # other measured input moved.
     "PreviewWindow.qml":
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
@@ -66,7 +70,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # emitter-less signals and the carriers' meta[overlayId] = { open: true };
     # no colour, geometry, font, elision, asset or visible string changed
         # Old pin (origin/integration/canopy-plasma6-20261127): 1fc3c95ec53bc0b1a7a4978c771ec998f0000b425a8f4f219e9ea0d5364826bb
-        "2ba2f65e566b4eeb8bb4d5e52fbfe3d2e320132da9d917dc4d667e22f6736583",
+        "5d3c5424b387112b18e6bf02d3381598ab21281576bc71cf8a163d1be7b9be26",
     # Pin refreshed by tools/qa/pin_refresh.py: the launcher now carries both
     # changes -- #1080's overlayStackEvent declaration and open/close emits,
     # and #1067's topmostOverlay() reading stack.owner with the carrier's

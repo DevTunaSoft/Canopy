@@ -39,12 +39,11 @@ from canopy_features.system import quick_controls_state as state
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import qml_function
+    from tests.qml_source_support import ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import qml_function
+    from qml_source_support import ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
     encoding="utf-8")
 PANEL = (ROOT / "prototype" / "classic" / "SettingsPanel.qml").read_text(
@@ -56,7 +55,6 @@ NOT_CHARGING = "not_charging"
 FULL_LABEL = "Fully charged"
 NOT_CHARGING_LABEL = "Plugged in, not charging"
 UNKNOWN_LABEL = "Unknown — no host status"
-
 
 
 def run_js(program: str):

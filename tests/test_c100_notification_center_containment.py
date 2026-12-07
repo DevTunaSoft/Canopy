@@ -73,12 +73,11 @@ from pathlib import Path
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import qml_function
+    from tests.qml_source_support import ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import qml_function
+    from qml_source_support import ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
 FREEZE_PATH = ROOT / "tests" / "test_c100_notification_center_model_wiring.py"
@@ -577,7 +576,6 @@ var results = [];
 
 console.log(JSON.stringify(results));
 """
-
 
 
 def escape_precedence(source: str) -> int:

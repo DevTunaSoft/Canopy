@@ -51,15 +51,22 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
-    from tests.qml_source_support import function_block
+    from tests.qml_source_support import (
+        ROOT,
+        function_block,
+        normalized,
+        rendered_visual_half)
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
-    from qml_source_support import function_block
+    from qml_source_support import (
+        ROOT,
+        function_block,
+        normalized,
+        rendered_visual_half)
 
 from canopy_features.quick_controls import launcher_capability as capability
 from canopy_features.system import app_launcher
 
-ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "prototype" / "classic" / "SettingsPanel.qml"
 CAPABILITY_SOURCE = Path(capability.__file__)
 NODE = shutil.which("node")
@@ -89,19 +96,6 @@ PANEL_FUNCTIONS = (
 RENDERED_VISUAL_SHA256 = (
     "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010"
 )
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def rendered_visual_half(source: str) -> str:
-    lines = normalized(source).split("\n")
-    for index, line in enumerate(lines):
-        if line.strip() == "visible: opened":
-            return "\n".join(lines[index:])
-    raise AssertionError("no rendered visual boundary")
-
 
 
 def panel_functions() -> str:

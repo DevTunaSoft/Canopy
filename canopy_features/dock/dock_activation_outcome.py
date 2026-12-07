@@ -39,30 +39,35 @@ The table (one row per click)
 A ``launched`` detail is an observation, never a verdict
 --------------------------------------------------------
 A launch cannot report a window that has not mapped yet, so the detail after
-``launched`` names what the shell saw and when it stopped looking. Measured on
-the Mint guest (2026-12-06), a cold start takes Music 4.85-5.22 s and Mail
-23.6 s, while a warm open takes 250-350 ms; the click may hold the GUI thread
-for 2000 ms and no longer.
+``launched`` names what the shell saw and how long it watched. The 2026-12-07
+round on the real Plasma 6 guest measured the first window of all five apps
+that open one at 6.9-55.9 s cold; the earlier round's warm medians were kcalc
+1.28 s, Music 3.80 s and Mail 12.53 s. The click may hold the GUI thread for
+2000 ms and no longer, so a launch it cannot resolve then is handed to the
+window observer's existing 2 s cadence for a derived 60 s (55.9 s slowest
+measurement + one 2 s observation tick, rounded up to whole ten seconds). The
+line is written when the question is answered, and it is still one line.
 
 | detail | what it claims |
 |---|---|
-| `launch_window=found window=<id> raise=accepted` | the tile's window appeared inside the bound and the raise was handed to the window system |
-| `launch_window=found window=<id> raise=failed` | the window appeared; the raise was refused and a card says so |
-| `launch_window=pending poll_ms=2000` | the launcher accepted and nothing was attributed to this tile inside the bound -- the window may still be starting |
+| `launch_window=found window=<id> raise=<a\|f> latency_ms=<n>` | the tile's window appeared inside the 2000 ms click bound |
+| `launch_window=late window=<id> raise=<a\|f> latency_ms=<n>` | the window appeared after the click bound but inside the observation bound; the latency is the one observed |
+| `launch_window=not_found waited_ms=<n>` | the observation bound elapsed and no window was ever attributed to this tile -- the only token that asserts an absence, now earned by watching the whole bound |
 | `launch_window=unsupported` | this backend has no observer, so the question cannot be asked |
 
-``pending`` replaced ``not_found``, which asserted an absence the shell never
-observed: Mail reported it on every cold start and has always opened, which is
-the control that proved the word wrong. There is no ``unattributable`` detail:
-a dock click always names one of the eight labels, and every label carries a
-token in both compiled tables (the token-parity test holds ``main.cpp`` to
-them), so no click can ever be unobservable. A launch with no tile -- kcalc
-started outside the shell -- is not a click at all and writes no activation
-line; its silence is the contract, recorded in
-``docs/decisions/ADR-0009-unmanaged-launch-silence.md``. Only a reader that
-observes outside the click bound can call a launch empty-handed; the round
-harness does exactly that, with ``PRODUCT_NO_WINDOW`` over a window poll longer
-than the product's.
+``pending`` is gone. It meant "we stopped looking" and was the permanent state
+of every successful cold launch, which made it a promise that never resolved.
+``not_found`` now means the shell looked for the whole measured bound and saw
+nothing. There is no ``unattributable`` arm either: a dock click always names
+one of the eight approved labels, and every label carries a token in both
+compiled tables (the token-parity test holds ``main.cpp`` to them), so no click
+can ever be unobservable -- the predicate that decided it was always true, and
+a branch a reader cannot reach reads like a live one. A launch with no tile --
+kcalc started outside the shell -- is not a click at all and writes no
+activation line; its silence is the contract, recorded in
+``docs/decisions/ADR-0009-unmanaged-launch-silence.md``. The round harness reads
+all three window tokens and keeps the product's own word on the row
+(``product_claim=found|late|not_found``).
 
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->

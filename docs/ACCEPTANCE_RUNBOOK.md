@@ -572,22 +572,24 @@ cannot state either has nothing to compare against.
      The round keeps the two claims apart on purpose:
 
      ```text
-     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=not_found
+     TILE Mail index=2 at=797,832 status=PASS tile=Mail outcome=launched window=<id> title=<title> class=<class> product_claim=late
      ```
 
      `status=PASS` and `window=<id>` are the round's own proof that a new
      managed window appeared inside a bound that covers a cold snap start;
-     `product_claim=not_found` keeps the product's word beside it so that
-     neither line is read as the other.
+     `product_claim=late` keeps the product's word beside it so that neither
+     line is read as the other.
 
-     At this head the suffix is `launch_window=pending poll_ms=2000`: the
-     observation ran out of bound, never an absence claim. Every dock tile's
-     label has a compiled token (the parity test holds both tables to the
-     launch table), so there is no "cannot attribute" outcome for a tile. A
-     launch no tile performed — an app started outside the shell — is not a
-     click and writes no activation line at all. The bound is not extended:
-     covering Mail means holding the GUI thread for 24 s, the stall class the
-     same round disproved at 250-350 ms.
+     The product's suffix is the fact it observed, not a verdict: `found` is a
+     window inside the 2000 ms click bound, `late` is the same window seen
+     afterwards with its observed `latency_ms`, and `not_found waited_ms=60000`
+     is the derived observation bound expiring with nothing attributed (55.9 s
+     slowest cold start + one 2 s observer tick, rounded up to whole ten
+     seconds). There is no `unattributable` suffix: every dock tile's label has
+     a compiled token (the parity test holds both tables to the launch table),
+     so no click can ever be unobservable, and a launch no tile performed — an
+     app started outside the shell — is not a click and writes no activation
+     line at all. The click itself never holds the GUI thread past 2000 ms.
 
 #### What an attribution failure does look like
 
@@ -616,10 +618,10 @@ cannot state either has nothing to compare against.
      launch table, and `tests/test_c100_window_token_table_parity.py` holds
      `main.cpp` to them, so an id that gains a desktop entry without a matching
      window token fails before a guest can. A slow launch and an unmanaged one
-     still need different words — `pending` answers the poll, and a launch no
-     tile performed answers with silence because there is no click to report —
-     because a reader who conflates them files the second as a slow start and
-     waits for a resolution that will never come.
+     still need different words — `not_found` answers the observation bound, and
+     a launch no tile performed answers with silence because there is no click
+     to report — because a reader who conflates them files the second as a slow
+     start and waits for a resolution that will never come.
 
 #### The keyboard path, in a fresh process
 

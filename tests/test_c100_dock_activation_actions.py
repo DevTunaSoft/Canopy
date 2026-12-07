@@ -173,6 +173,65 @@ def dock_block(source: str) -> str:
     return source[source.index("    Rectangle {\n        id: dock"):-1]
 
 
+# The two refusal tables main.cpp delegates to (DockRefusalText.cpp).  Read
+# once: every contract below asserts against the same arm text, so a second
+# read would only invite two of them to drift apart.
+LAUNCH_REFUSAL_ARM = balanced_body(
+    composer_cpp(), composer_cpp().index("QString launchRefusal(const QString &name,"))
+ACTIVATION_REFUSAL_ARM = balanced_body(
+    composer_cpp(), composer_cpp().index("QString activationRefusal(const QString &name,"))
+
+
+class HostSourceContract(unittest.TestCase):
+    """A source contract: read one host class body, then check its text.
+
+    The body is parsed once per assertion group instead of once per needle, so
+    a tile's contract is a list of sentences rather than a list of reads.  A
+    missing needle still names itself and its class, so every row fails on its
+    own: this is a table, not a weaker assertion.
+    """
+
+    cpp: str
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cpp = main_cpp()
+
+    def assert_body_contains(self, declaration: str, *needles: str) -> str:
+        """Every needle must appear in the declared class's source body."""
+        body = class_body(self.cpp, declaration)
+        for needle in needles:
+            with self.subTest(needle=needle):
+                self.assertIn(needle, body,
+                              needle + " is missing from " + declaration)
+        return body
+
+    def assert_body_excludes(self, declaration: str, *needles: str) -> None:
+        """No needle may appear in the declared class's source body."""
+        body = class_body(self.cpp, declaration)
+        for needle in needles:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, body,
+                                 needle + " appears in " + declaration)
+
+    def assert_fixture_passed(self, output: str) -> None:
+        """The fixture reported a pass, no failure, and a zero exit code."""
+        self.assert_text_contains(output, "DOCK_ACTIVATION_FIXTURE_PASS", "rc=0")
+        self.assert_text_excludes(output, "DOCK_ACTIVATION_FIXTURE_FAIL")
+
+    def assert_text_contains(self, text: str, *needles: str) -> None:
+        """Every needle must appear in ``text``; each row reported by name."""
+        for needle in needles:
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+    def assert_text_excludes(self, text: str, *needles: str) -> None:
+        """No needle may appear in ``text``; each row reported by name."""
+        for needle in needles:
+            with self.subTest(needle=needle):
+                self.assertNotIn(needle, text)
+
+
 def run_dock_fixture(*extra: str) -> str:
     """Run the compiled fixture and return its combined output."""
     if not BINARY or not Path(BINARY).is_file():
@@ -276,7 +335,7 @@ def approved_fixture_output() -> str:
 # ---------------------------------------------------------------------------
 # Column 1: behaviour proven by driving the real path.
 # ---------------------------------------------------------------------------
-class CompiledDockActivationTests(unittest.TestCase):
+class CompiledDockActivationTests(HostSourceContract):
     """Compiled evidence: real QML click -> real host bridge -> real log line."""
 
     @classmethod
@@ -288,14 +347,10 @@ class CompiledDockActivationTests(unittest.TestCase):
         cls.six = run_dock_fixture("--enable-system-apps")
 
     def test_fixture_passes_on_the_eight_tile_dock(self):
-        self.assertIn("DOCK_ACTIVATION_FIXTURE_PASS", self.approved)
-        self.assertNotIn("DOCK_ACTIVATION_FIXTURE_FAIL", self.approved)
-        self.assertIn("rc=0", self.approved)
+        self.assert_fixture_passed(self.approved)
 
     def test_fixture_passes_on_the_six_tile_dock(self):
-        self.assertIn("DOCK_ACTIVATION_FIXTURE_PASS", self.six)
-        self.assertNotIn("DOCK_ACTIVATION_FIXTURE_FAIL", self.six)
-        self.assertIn("rc=0", self.six)
+        self.assert_fixture_passed(self.six)
 
     def test_exactly_one_activation_line_per_click(self):
         # The fixture fails on a tile that logs twice, so a pass plus one
@@ -337,8 +392,10 @@ class CompiledDockActivationTests(unittest.TestCase):
         # The measured defect: the Files tile answered REJECT because no
         # file-manager desktop entry was installed, even though the in-window
         # file view exists.
-        self.assertNotIn("CANOPY_FILES_DOCK_INTENT_REFUSED", self.six)
-        self.assertNotIn("CANOPY_FILES_DOCK_LAUNCH_REFUSED", self.six)
+        self.assert_text_excludes(
+            self.six,
+            "CANOPY_FILES_DOCK_INTENT_REFUSED",
+            "CANOPY_FILES_DOCK_LAUNCH_REFUSED")
 
     def test_browser_never_goes_through_the_intent_gate(self):
         self.assertNotIn("CANOPY_BROWSER_DOCK_INTENT_REFUSED", self.six)
@@ -356,8 +413,10 @@ class CompiledDockActivationTests(unittest.TestCase):
             self.skipTest("this host has a launchable Photos entry")
         # The fixture itself fails when a refusal reaches no named surface; a
         # pass therefore proves the card or footer carried the tile name.
-        self.assertIn("CANOPY_DOCK_DISCLOSURE_SHOWN", self.six)
-        self.assertIn("DOCK_ACTIVATION_TILE_OK Photos", self.six)
+        self.assert_text_contains(
+            self.six,
+            "CANOPY_DOCK_DISCLOSURE_SHOWN",
+            "DOCK_ACTIVATION_TILE_OK Photos")
 
     def test_activation_line_format_is_stable(self):
         lines = activation_lines(self.six)
@@ -386,7 +445,7 @@ class CompiledDockActivationTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Column 2: source contracts. Static, not runtime evidence.
 # ---------------------------------------------------------------------------
-class DockFingerprintTests(unittest.TestCase):
+class DockFingerprintTests(HostSourceContract):
     """The approved dock bytes and DockTile must not move."""
 
     def test_approved_dock_fingerprint_is_unchanged(self):
@@ -402,115 +461,125 @@ class DockFingerprintTests(unittest.TestCase):
     def test_delegate_still_owns_only_the_files_preview(self):
         block = dock_block(main_qml())
         handler = block[block.index("onActivated: function(applicationName)"):]
-        self.assertIn('if (applicationName === "Files")', handler)
-        self.assertIn("filesPreview.visible = !filesPreview.visible", handler)
-        for other in ("Browser", "Settings", "Photos", "Trash", "Terminal"):
-            with self.subTest(tile=other):
-                self.assertNotIn('applicationName === "%s"' % other, handler)
+        self.assert_text_contains(
+            handler,
+            'if (applicationName === "Files")',
+            "filesPreview.visible = !filesPreview.visible")
+        self.assert_text_excludes(
+            handler,
+            'applicationName === "Browser"',
+            'applicationName === "Settings"',
+            'applicationName === "Photos"',
+            'applicationName === "Trash"',
+            'applicationName === "Terminal"')
 
 
-class PerTileActionSourceTests(unittest.TestCase):
+class PerTileActionSourceTests(HostSourceContract):
     """Each tile's host action exists, in one named adapter per tile."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.cpp = main_cpp()
-
-    def _bridge(self, declaration: str) -> str:
-        return class_body(self.cpp, declaration)
+    FILES_RELAY = "class FilesPreviewDockRelay final : public QObject"
+    BROWSER_BRIDGE = "class BrowserDockLaunchBridge final : public QObject"
 
     def test_files_tile_action_is_the_preview_relay(self):
-        body = self._bridge("class FilesPreviewDockRelay final : public QObject")
-        self.assertIn('name != QStringLiteral("Files")', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("preview"),', body)
-        # The reported word is read off the view after the delegate's toggle,
-        # not chosen here: one token for both directions told the reader the
-        # opposite of the screen on half the clicks.
-        self.assertIn('m_preview->property("visible").toBool()', body)
-        self.assertIn('QStringLiteral("opened")', body)
-        self.assertIn('QStringLiteral("closed")', body)
-        self.assertIn("refused:no_preview", body)
+        self.assert_body_contains(
+            self.FILES_RELAY,
+            'name != QStringLiteral("Files")',
+            'logDockActivated(name, QStringLiteral("preview"),',
+            # The reported word is read off the view after the delegate's
+            # toggle, not chosen here: one token for both directions told the
+            # reader the opposite of the screen on half the clicks.
+            'm_preview->property("visible").toBool()',
+            'QStringLiteral("opened")',
+            'QStringLiteral("closed")',
+            "refused:no_preview")
         # It never launches an app: the frozen delegate owns the toggle.
-        for forbidden in ("launch(", "openLauncher", "QProcess"):
-            self.assertNotIn(forbidden, body)
+        self.assert_body_excludes(self.FILES_RELAY, "launch(", "openLauncher",
+                                  "QProcess")
 
     def test_browser_tile_launches_or_refuses_where_the_user_can_see_it(self):
-        body = self._bridge("class BrowserDockLaunchBridge final : public QObject")
-        self.assertIn('if (name != QStringLiteral("Browser"))', body)
-        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
+        self.assert_body_contains(
+            self.BROWSER_BRIDGE,
+            'if (name != QStringLiteral("Browser"))',
+            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+            "m_disclosure->show(")
         # A missing browser is a refusal with a surface, not a substituted
         # destination. The catalogue fallback existed because a silent refusal
         # was the only alternative; the dock card removed that reason.
-        self.assertIn("m_disclosure->show(", body)
-        self.assertNotIn("openLauncher", body)
-        self.assertNotIn("CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK", body)
+        self.assert_body_excludes(self.BROWSER_BRIDGE, "openLauncher",
+                                  "CANOPY_BROWSER_DOCK_CATALOGUE_FALLBACK")
 
     def test_mail_tile_action_is_the_gio_launch(self):
-        body = self._bridge("class MailDockLaunchBridge final : public QObject")
-        self.assertIn('if (name != QStringLiteral("Mail"))', body)
-        self.assertIn("m_launcher.launch(name)", body)
-        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
+        self.assert_body_contains(
+            "class MailDockLaunchBridge final : public QObject",
+            'if (name != QStringLiteral("Mail"))',
+            "m_launcher.launch(name)",
+            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)")
 
     def test_calendar_and_photos_share_one_launch_adapter(self):
-        body = self._bridge(
-            "class RemainingDockLaunchBridge final : public QObject")
-        self.assertIn('QStringLiteral("Calendar")', body)
-        self.assertIn('QStringLiteral("Photos")', body)
-        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
-        self.assertIn("refused:unavailable", body)
-        # A refusal names the tile on the dock's own status card, and the
-        # launcher's own answer decides which fact the sentence states.
-        self.assertIn("launchRefusalSentence(m_launcher, name)", body)
+        self.assert_body_contains(
+            "class RemainingDockLaunchBridge final : public QObject",
+            'QStringLiteral("Calendar")',
+            'QStringLiteral("Photos")',
+            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+            "refused:unavailable",
+            # A refusal names the tile on the dock's own status card, and the
+            # launcher's own answer decides which fact the sentence states.
+            "launchRefusalSentence(m_launcher, name)")
 
     def test_music_tile_action_is_the_intent_gate(self):
-        body = self._bridge("class IntentDockBridge final : public QObject")
-        self.assertIn("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)", body)
-        self.assertIn('"refused:intent_"', body)
+        self.assert_body_contains(
+            "class IntentDockBridge final : public QObject",
+            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)",
+            '"refused:intent_"')
 
     def test_terminal_tile_action_tries_gio_then_the_probe(self):
-        body = self._bridge(
-            "class TerminalDockLaunchBridge final : public QObject")
-        self.assertIn("m_launcher.canLaunch(name) && m_launcher.launch(name)",
-                      body)
-        self.assertIn("m_backend.open()", body)
-        self.assertEqual(body.count("finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)"), 2)
-        self.assertIn("refused:no_terminal", body)
+        body = self.assert_body_contains(
+            "class TerminalDockLaunchBridge final : public QObject",
+            "m_launcher.canLaunch(name) && m_launcher.launch(name)",
+            "m_backend.open()", "refused:no_terminal")
+        self.assertEqual(body.count(
+            "finishDockLaunch(name, m_raiser, m_windows, m_disclosure, before)"), 2)
 
     def test_settings_tile_action_is_the_panel_with_a_launch_fallback(self):
-        body = self._bridge(
-            "class SettingsDockLaunchBridge final : public QObject")
-        self.assertIn('name != QStringLiteral("Settings")', body)
-        self.assertIn('QMetaObject::invokeMethod(m_panel, "openPanel"', body)
-        self.assertIn('logDockActivated(name, QStringLiteral("panel"))', body)
-        self.assertIn("m_fallback->activate()", body)
-        self.assertIn("refused:no_target", body)
-        fallback = self._bridge(
-            "class SettingsAppLaunchFallback final : public QObject")
-        self.assertIn('m_launcher.launch(QStringLiteral("Settings"))', fallback)
+        self.assert_body_contains(
+            "class SettingsDockLaunchBridge final : public QObject",
+            'name != QStringLiteral("Settings")',
+            'QMetaObject::invokeMethod(m_panel, "openPanel"',
+            'logDockActivated(name, QStringLiteral("panel"))',
+            "m_fallback->activate()", "refused:no_target")
+        self.assert_body_contains(
+            "class SettingsAppLaunchFallback final : public QObject",
+            'm_launcher.launch(QStringLiteral("Settings"))')
 
     def test_trash_tile_action_is_the_files_view_location(self):
-        body = self._bridge(
-            "class TrashDockLaunchBridge final : public QObject")
-        self.assertIn('name != QStringLiteral("Trash")', body)
-        self.assertIn('/Trash/files', body)
-        self.assertIn('invokeMethod(m_view, "navigate"', body)
-        self.assertIn("refused:no_trash_location", body)
-        self.assertIn('logDockActivated(name, QStringLiteral("preview"),', body)
-        self.assertIn('QStringLiteral("opened")', body)
+        self.assert_body_contains(
+            "class TrashDockLaunchBridge final : public QObject",
+            'name != QStringLiteral("Trash")', "/Trash/files",
+            'invokeMethod(m_view, "navigate"', "refused:no_trash_location",
+            'logDockActivated(name, QStringLiteral("preview"),',
+            'QStringLiteral("opened")')
         # A location target never becomes a process or a caller-supplied path.
-        for forbidden in ("QProcess", "launch(", "QUrl::fromUserInput"):
-            self.assertNotIn(forbidden, body)
+        self.assert_body_excludes(
+            "class TrashDockLaunchBridge final : public QObject",
+            "QProcess", "launch(", "QUrl::fromUserInput")
 
     def test_every_tile_logs_and_nothing_is_left_unmapped(self):
         cpp = self.cpp
-        for tile in ("Browser", "Mail", "Files", "Calendar", "Photos", "Music",
-                     "Terminal", "Settings", "Trash"):
-            with self.subTest(tile=tile):
-                self.assertIn('QStringLiteral("%s")' % tile, cpp)
+        self.assert_text_contains(
+            cpp,
+            'QStringLiteral("Browser")',
+            'QStringLiteral("Mail")',
+            'QStringLiteral("Files")',
+            'QStringLiteral("Calendar")',
+            'QStringLiteral("Photos")',
+            'QStringLiteral("Music")',
+            'QStringLiteral("Terminal")',
+            'QStringLiteral("Settings")',
+            'QStringLiteral("Trash")')
         self.assertGreaterEqual(cpp.count("logDockActivated("), 14)
 
 
-class BrowserMissingProgramTests(unittest.TestCase):
+class BrowserMissingProgramTests(HostSourceContract):
     """The Browser refusal must agree with the machine, not only with the gate.
 
     Measured on the guest (trunk ``f000eef7``): Browser answered
@@ -563,8 +632,7 @@ class BrowserMissingProgramTests(unittest.TestCase):
         for label, body in (("Remaining", remaining), ("Browser", self.body)):
             with self.subTest(tile=label):
                 self.assertIn("launchRefusalSentence(m_launcher, name)", body)
-        composer = balanced_body(
-            composer_cpp(), composer_cpp().index("QString launchRefusal(const QString &name,"))
+        composer = LAUNCH_REFUSAL_ARM
         self.assertIn(
             'name + QStringLiteral(" is not installed on this system")',
             composer)
@@ -572,9 +640,10 @@ class BrowserMissingProgramTests(unittest.TestCase):
     def test_the_intent_gate_still_audits_its_own_refusal(self):
         # The audit line is not swallowed: the gate did refuse, and the cause
         # is recorded beside the decision instead of replacing it.
-        self.assertIn('qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
-                      self.refusal)
-        self.assertIn('"CANOPY_BROWSER_DOCK_UNAVAILABLE:"', self.refusal)
+        self.assert_text_contains(
+            self.refusal,
+            'qWarning() << "CANOPY_BROWSER_DOCK_INTENT_REFUSED" << intent;',
+            '"CANOPY_BROWSER_DOCK_UNAVAILABLE:"')
 
     def test_the_card_text_follows_the_branch_that_produced_it(self):
         # A policy refusal keeps the gate's own sentence composer, now told the
@@ -585,11 +654,11 @@ class BrowserMissingProgramTests(unittest.TestCase):
         # failure, a missing program, or a session that never tried.
         launch = self.body[self.body.index("// Intent is authoritative"):]
         self.assertIn("launchRefusalSentence(m_launcher, name)", launch)
-        composer = balanced_body(
-            composer_cpp(), composer_cpp().index("QString launchRefusal(const QString &name,"))
-        self.assertIn("SystemAppLauncher::Refusal::NotInstalled", composer)
-        self.assertIn('return name + QStringLiteral(" could not be launched")',
-                      composer)
+        composer = LAUNCH_REFUSAL_ARM
+        self.assert_text_contains(
+            composer,
+            "SystemAppLauncher::Refusal::NotInstalled",
+            'return name + QStringLiteral(" could not be launched")')
 
     def test_the_old_unconditional_answer_is_gone(self):
         # Negative control: the pre-fix bridge wrote this line whatever the
@@ -605,7 +674,7 @@ class BrowserMissingProgramTests(unittest.TestCase):
         self.assertNotIn("m_launcher.launch(", branch)
 
 
-class BrowserLaunchAllowlistTests(unittest.TestCase):
+class BrowserLaunchAllowlistTests(HostSourceContract):
     """The fixed allowlist has to name the browser the target distro installs."""
 
     @classmethod
@@ -616,11 +685,13 @@ class BrowserLaunchAllowlistTests(unittest.TestCase):
     def test_the_browser_entries_include_the_ubuntu_snap_ids(self):
         block = self.launcher[self.launcher.index('{QStringLiteral("Browser"),'):]
         block = block[:block.index("}}")]
-        for desktop_id in ("firefox.desktop", "org.mozilla.firefox.desktop",
-                           "firefox_firefox.desktop", "chromium.desktop",
-                           "chromium_chromium.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                self.assertIn('QStringLiteral("%s")' % desktop_id, block)
+        self.assert_text_contains(
+            block,
+            'QStringLiteral("firefox.desktop")',
+            'QStringLiteral("org.mozilla.firefox.desktop")',
+            'QStringLiteral("firefox_firefox.desktop")',
+            'QStringLiteral("chromium.desktop")',
+            'QStringLiteral("chromium_chromium.desktop")')
 
     def test_the_mail_entries_include_the_ubuntu_snap_id(self):
         # Measured on the guest: /usr/share/applications has no
@@ -630,22 +701,25 @@ class BrowserLaunchAllowlistTests(unittest.TestCase):
         # nobody asked. The id is exact, not a search.
         block = self.launcher[self.launcher.index('{QStringLiteral("Mail"),'):]
         block = block[:block.index("}}")]
-        for desktop_id in ("thunderbird.desktop",
-                           "thunderbird_thunderbird.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                self.assertIn('QStringLiteral("%s")' % desktop_id, block)
+        self.assert_text_contains(
+            block,
+            'QStringLiteral("thunderbird.desktop")',
+            'QStringLiteral("thunderbird_thunderbird.desktop")')
 
     def test_the_allowlist_is_still_a_fixed_literal_table(self):
         # Adding exact ids does not turn the boundary into a search, a glob or
         # a shell. That is the property, not the number of entries.
         self.assertIn("candidates.value(dockName)", self.launcher)
-        for forbidden in ("QProcess", "QStandardPaths", "g_shell",
-                          "g_desktop_app_info_search", "QDir::entryList"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, self.launcher)
+        self.assert_text_excludes(
+            self.launcher,
+            "QProcess",
+            "QStandardPaths",
+            "g_shell",
+            "g_desktop_app_info_search",
+            "QDir::entryList")
 
 
-class LauncherAllowlistResolutionTests(unittest.TestCase):
+class LauncherAllowlistResolutionTests(HostSourceContract):
     """The allowlist must name the programs the guest actually has.
 
     Measured on the Plasma 6 guest (trunk ``862ca6e5``,
@@ -692,9 +766,8 @@ class LauncherAllowlistResolutionTests(unittest.TestCase):
         self.assertEqual(chosen, "thunderbird.desktop")
 
     def test_photos_names_gwenview(self):
-        for desktop_id in ("org.kde.gwenview.desktop", "gwenview.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                self.assertIn(desktop_id, self.table["Photos"])
+        self.assert_text_contains(
+            self.table["Photos"], "org.kde.gwenview.desktop", "gwenview.desktop")
 
     def test_gwenview_satisfies_photos(self):
         # The click round's machine: pix, loupe and gthumb absent, Gwenview
@@ -713,9 +786,8 @@ class LauncherAllowlistResolutionTests(unittest.TestCase):
         # the default handler and `/usr/bin/elisa` exists, while the tile said
         # "Music could not be launched" because the list named rhythmbox and
         # lollypop - two players that guest does not have.
-        for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
-            with self.subTest(desktop_id=desktop_id):
-                self.assertIn(desktop_id, self.table["Music"])
+        self.assert_text_contains(
+            self.table["Music"], "org.kde.elisa.desktop", "elisa.desktop")
 
     def test_elisa_satisfies_music(self):
         for desktop_id in ("org.kde.elisa.desktop", "elisa.desktop"):
@@ -757,11 +829,10 @@ class LauncherAllowlistResolutionTests(unittest.TestCase):
                 with self.subTest(label=label, desktop_id=desktop_id):
                     self.assertRegex(
                         desktop_id, r"^[A-Za-z0-9][A-Za-z0-9._-]*\.desktop$")
-                    self.assertNotIn("/", desktop_id)
-                    self.assertNotIn(" ", desktop_id)
+                    self.assert_text_excludes(desktop_id, "/", " ")
 
 
-class LauncherRefusalReasonTests(unittest.TestCase):
+class LauncherRefusalReasonTests(HostSourceContract):
     """A refusal names the condition that stopped it, in both directions.
 
     "Not installed" is a fact about the machine. It may not be printed for a
@@ -848,27 +919,20 @@ class LauncherRefusalReasonTests(unittest.TestCase):
                 self.assertIn("launchRefusalSentence(m_launcher, name)", body)
 
 
-class DockActivationLoggingTests(unittest.TestCase):
+class DockActivationLoggingTests(HostSourceContract):
     """The one-line-per-activation vocabulary and its exact shape."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.cpp = main_cpp()
-
     def test_line_format_is_the_documented_one(self):
-        body = balanced_body(self.cpp,
-                             self.cpp.index("static void logDockActivated"))
-        self.assertIn('CANOPY_DOCK_ACTIVATED \\"%1\\" %2', body)
-        # The tile is quoted by construction and the outcome is one bare token.
-        self.assertIn(".arg(tile, outcome)", body)
+        self.assert_body_contains(
+            "static void logDockActivated",
+            'CANOPY_DOCK_ACTIVATED \\"%1\\" %2',
+            # The tile is quoted by construction and the outcome is one bare token.
+            ".arg(tile, outcome)")
 
     def test_logger_is_pure_observation(self):
-        body = balanced_body(self.cpp,
-                             self.cpp.index("static void logDockActivated"))
-        for forbidden in ("QProcess", "startDetached", "QFile", "launch(",
-                          "invokeMethod"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, body)
+        self.assert_body_excludes(
+            "static void logDockActivated",
+            "QProcess", "startDetached", "QFile", "launch(", "invokeMethod")
 
     def test_outcome_vocabulary_is_the_five_documented_tokens(self):
         tokens = set(re.findall(r'logDockActivated\([^;]*?"(\w+)"\)', self.cpp))
@@ -901,38 +965,36 @@ class DockActivationLoggingTests(unittest.TestCase):
                 self.assertGreaterEqual(writes, minimum)
 
 
-class RefusalVisibilityTests(unittest.TestCase):
+class RefusalVisibilityTests(HostSourceContract):
     """A refusal must be visible to the user, on an existing surface."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.cpp = main_cpp()
-
     def test_the_dock_status_card_is_reused_not_invented(self):
-        body = class_body(self.cpp, "class DockDisclosure final : public QObject")
-        self.assertIn("void show(const QString &text)", body)
+        self.assert_body_contains(
+            "class DockDisclosure final : public QObject",
+            "void show(const QString &text)")
         card = self.cpp[self.cpp.index("kDockDisclosureQml"):]
         card = card[:card.index(')QML";')]
-        self.assertIn("Accessible.role: Accessible.AlertMessage", card)
-        self.assertIn("Accessible.ignored: !card.opened", card)
+        self.assert_text_contains(
+            card,
+            "Accessible.role: Accessible.AlertMessage",
+            "Accessible.ignored: !card.opened")
 
     def test_photos_and_calendar_name_themselves_on_the_card(self):
-        body = class_body(
-            self.cpp, "class RemainingDockLaunchBridge final : public QObject")
-        self.assertIn("m_disclosure->show(", body)
-        # The sentence names the tile it was composed for; the four conditions
-        # it can state are pinned on the composer itself.
-        self.assertIn("launchRefusalSentence(m_launcher, name)", body)
+        self.assert_body_contains(
+            "class RemainingDockLaunchBridge final : public QObject",
+            "m_disclosure->show(",
+            # The sentence names the tile it was composed for; the four
+            # conditions it can state are pinned on the composer itself.
+            "launchRefusalSentence(m_launcher, name)")
 
     def test_trash_and_settings_refusals_are_named_on_the_card(self):
-        trash = class_body(self.cpp,
-                           "class TrashDockLaunchBridge final : public QObject")
-        self.assertIn("Trash — no Trash folder on this system", trash)
-        self.assertIn("Trash — the files view is unavailable", trash)
-        settings = class_body(
-            self.cpp, "class SettingsDockLaunchBridge final : public QObject")
-        self.assertIn('m_disclosure->show(QStringLiteral("Settings unavailable"))',
-                      settings)
+        self.assert_body_contains(
+            "class TrashDockLaunchBridge final : public QObject",
+            "Trash — no Trash folder on this system",
+            "Trash — the files view is unavailable")
+        self.assert_body_contains(
+            "class SettingsDockLaunchBridge final : public QObject",
+            'm_disclosure->show(QStringLiteral("Settings unavailable"))')
 
     def test_no_refusal_path_ends_with_only_a_warning(self):
         # Each refusal branch either shows the card or sets the launcher footer.
@@ -942,12 +1004,10 @@ class RefusalVisibilityTests(unittest.TestCase):
                 "class SettingsDockLaunchBridge final : public QObject",
                 "class RemainingDockLaunchBridge final : public QObject"):
             with self.subTest(declaration=declaration):
-                body = class_body(self.cpp, declaration)
-                self.assertIn("refused:", body)
-                self.assertIn("show(", body)
+                self.assert_body_contains(declaration, "refused:", "show(")
 
 
-class NegativeControlTests(unittest.TestCase):
+class NegativeControlTests(HostSourceContract):
     """A silent dock must fail this module, at least six times.
 
     The control is a source model, not a second build: it applies the delegate's
@@ -990,7 +1050,7 @@ class NegativeControlTests(unittest.TestCase):
                          % tile)
 
 
-class UnchangedSafetyBoundaryTests(unittest.TestCase):
+class UnchangedSafetyBoundaryTests(HostSourceContract):
     """The new wiring must not widen any existing boundary."""
 
     def test_main_cpp_still_starts_no_process_of_its_own(self):
@@ -1009,13 +1069,20 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
         """
         cpp = main_cpp()
         # Nothing the dock can reach may spawn: no detach, no shell-out.
-        self.assertNotIn("startDetached", cpp)
-        self.assertNotIn("QProcess::startDetached", cpp)
-        self.assertNotIn("QProcess::execute", cpp)
-        for primitive in ("system(", "_popen(", "popen(", "posix_spawn",
-                          "fork(", "execv", "execl("):
-            with self.subTest(primitive=primitive):
-                self.assertNotIn(primitive, cpp)
+        self.assert_text_excludes(
+            cpp,
+            "startDetached",
+            "QProcess::startDetached",
+            "QProcess::execute")
+        self.assert_text_excludes(
+            cpp,
+            "system(",
+            "_popen(",
+            "popen(",
+            "posix_spawn",
+            "fork(",
+            "execv",
+            "execl(")
         # Exactly one child object, and only the canonical stack form, so a
         # second child cannot be smuggled in as `QProcess x;` or `new QProcess`.
         self.assertEqual(
@@ -1039,10 +1106,16 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
 
     def test_launcher_allowlist_is_not_widened(self):
         launcher = (CLASSIC / "SystemAppLauncher.cpp").read_text(encoding="utf-8")
-        for tile in ("Browser", "Mail", "Files", "Calendar", "Photos", "Music",
-                     "Terminal", "Settings"):
-            with self.subTest(tile=tile):
-                self.assertIn('QStringLiteral("%s")' % tile, launcher)
+        self.assert_text_contains(
+            launcher,
+            'QStringLiteral("Browser")',
+            'QStringLiteral("Mail")',
+            'QStringLiteral("Files")',
+            'QStringLiteral("Calendar")',
+            'QStringLiteral("Photos")',
+            'QStringLiteral("Music")',
+            'QStringLiteral("Terminal")',
+            'QStringLiteral("Settings")')
         # Trash is deliberately absent: it is a location, not an application,
         # and the dock now targets the files view instead of inventing an entry.
         self.assertNotIn('QStringLiteral("Trash")', launcher)
@@ -1053,7 +1126,7 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
         self.assertIn('"--self-test-dock-activation"', cli)
 
 
-class DockCardQueueTests(unittest.TestCase):
+class DockCardQueueTests(HostSourceContract):
     """A message owed display time is never erased by a later message.
 
     Source contract plus one compiled fixture (``CANOPY_CLASSIC_BINARY``). The
@@ -1070,8 +1143,10 @@ class DockCardQueueTests(unittest.TestCase):
     def test_a_second_message_is_queued_not_painted_over(self):
         body = self.body
         # show() appends first and returns while a message is on screen.
-        self.assertIn("m_queue.append(trimmed)", body)
-        self.assertIn('if (m_card && m_card->property("opened").toBool())', body)
+        self.assert_text_contains(
+            body,
+            "m_queue.append(trimmed)",
+            'if (m_card && m_card->property("opened").toBool())')
         show = balanced_body(body, body.index("void show(const QString &text)"))
         self.assertIn("return;", show)
         # The only paint point is presentNext(), which takes from the queue.
@@ -1081,10 +1156,12 @@ class DockCardQueueTests(unittest.TestCase):
 
     def test_each_presented_message_carries_a_token(self):
         present = balanced_body(self.body, self.body.index("void presentNext()"))
-        self.assertIn("const int token = ++m_token;", present)
-        self.assertIn("guard->m_token != token", present)
-        # A stale timer returns without touching the card.
-        self.assertIn("return;", present)
+        self.assert_text_contains(
+            present,
+            "const int token = ++m_token;",
+            "guard->m_token != token",
+            # A stale timer returns without touching the card.
+            "return;")
 
     def test_the_dismissal_timer_only_advances_its_own_message(self):
         present = balanced_body(self.body, self.body.index("void presentNext()"))
@@ -1096,8 +1173,10 @@ class DockCardQueueTests(unittest.TestCase):
 
     def test_dismiss_drops_the_queue_and_invalidates_timers(self):
         dismiss = balanced_body(self.body, self.body.index("void dismiss()"))
-        self.assertIn("m_queue.clear()", dismiss)
-        self.assertIn("++m_token", dismiss)
+        self.assert_text_contains(
+            dismiss,
+            "m_queue.clear()",
+            "++m_token")
 
     def test_the_dwell_is_still_the_approved_nine_seconds(self):
         self.assertIn("kDefaultDwellMs = 9000", self.body)
@@ -1105,15 +1184,18 @@ class DockCardQueueTests(unittest.TestCase):
     def test_two_refusals_in_a_row_are_both_shown_and_attributable(self):
         # Compiled evidence: the fixture drives two messages through the real
         # card, shortens the dwell, and reads the card between them.
-        self.assertIn('QStringLiteral("--self-test-dock-disclosure-queue")',
-                      self.cpp)
-        self.assertIn("runDockDisclosureQueueFixture", self.cpp)
-        self.assertIn("DOCK_DISCLOSURE_QUEUE_PASS", self.cpp)
+        self.assert_text_contains(
+            self.cpp,
+            'QStringLiteral("--self-test-dock-disclosure-queue")',
+            "runDockDisclosureQueueFixture",
+            "DOCK_DISCLOSURE_QUEUE_PASS")
         fixture = balanced_body(
             self.cpp, self.cpp.index("static bool runDockDisclosureQueueFixture"))
-        self.assertIn('disclosure->pending() != 1', fixture)
-        self.assertIn('QStringLiteral("Mail")', fixture)
-        self.assertIn('QStringLiteral("Terminal")', fixture)
+        self.assert_text_contains(
+            fixture,
+            'disclosure->pending() != 1',
+            'QStringLiteral("Mail")',
+            'QStringLiteral("Terminal")')
         if not BINARY or not Path(BINARY).is_file():
             raise unittest.SkipTest(
                 "set CANOPY_CLASSIC_BINARY to the built canopy-classic-spike")
@@ -1123,7 +1205,7 @@ class DockCardQueueTests(unittest.TestCase):
         self.assertNotIn("DOCK_DISCLOSURE_QUEUE_FAIL", output)
 
 
-class RefusalSurfaceTests(unittest.TestCase):
+class RefusalSurfaceTests(HostSourceContract):
     """One surface for every dock refusal: the card, naming the tile."""
 
     ADAPTERS = (
@@ -1138,15 +1220,11 @@ class RefusalSurfaceTests(unittest.TestCase):
         "class FilesPreviewDockRelay final : public QObject",
     )
 
-    @classmethod
-    def setUpClass(cls):
-        cls.cpp = main_cpp()
-
     def test_no_dock_adapter_writes_the_launcher_footer(self):
         for declaration in self.ADAPTERS:
             with self.subTest(adapter=declaration):
-                body = class_body(self.cpp, declaration)
-                self.assertNotIn('setProperty("selectionMessage"', body)
+                self.assert_body_excludes(declaration,
+                                          'setProperty("selectionMessage"')
         # Exactly one selectionMessage write is left in the host: the
         # launcher's own, and it belongs to no dock adapter.
         self.assertEqual(self.cpp.count('setProperty("selectionMessage"'), 1)
@@ -1154,12 +1232,10 @@ class RefusalSurfaceTests(unittest.TestCase):
     def test_every_adapter_reports_through_the_one_card(self):
         for declaration in self.ADAPTERS:
             with self.subTest(adapter=declaration):
-                body = class_body(self.cpp, declaration)
-                self.assertIn("m_disclosure->show(", body)
-                self.assertIn("refused:", body)
+                self.assert_body_contains(declaration, "m_disclosure->show(",
+                                          "refused:")
 
     def test_every_refusal_text_names_its_tile(self):
-        cpp = self.cpp
         named = {
             "SettingsDockLaunchBridge": "Settings unavailable",
             "TrashDockLaunchBridge": "Trash — ",
@@ -1168,9 +1244,8 @@ class RefusalSurfaceTests(unittest.TestCase):
         }
         for adapter, text in named.items():
             with self.subTest(adapter=adapter):
-                body = class_body(
-                    cpp, "class %s final : public QObject" % adapter)
-                self.assertIn(text, body)
+                self.assert_body_contains(
+                    "class %s final : public QObject" % adapter, text)
         # Browser, Mail, Calendar, Photos and Files answer through the one
         # composer, which prefixes whichever tile label it was handed. The
         # assertion moves onto the call and onto the composer's `name +`, so a
@@ -1179,52 +1254,50 @@ class RefusalSurfaceTests(unittest.TestCase):
         for adapter in ("BrowserDockLaunchBridge", "MailDockLaunchBridge",
                         "RemainingDockLaunchBridge", "FilesDockLaunchBridge"):
             with self.subTest(adapter=adapter):
-                body = class_body(
-                    cpp, "class %s final : public QObject" % adapter)
-                self.assertIn("launchRefusalSentence(m_launcher, name)", body)
+                self.assert_body_contains(
+                    "class %s final : public QObject" % adapter,
+                    "launchRefusalSentence(m_launcher, name)")
         # Negative control for the Files tile: the constant that could appear
         # while nothing had been launched is gone from every adapter.
-        self.assertNotIn('QStringLiteral("Files could not be launched")', cpp)
-        launch_composer = balanced_body(
-            composer_cpp(),
-            composer_cpp().index("QString launchRefusal(const QString &name,"))
-        for sentence in (
-                'name + QStringLiteral(" is not installed on this system")',
-                'return name + QStringLiteral(" could not be launched")'):
-            with self.subTest(sentence=sentence):
-                self.assertIn(sentence, launch_composer)
+        self.assertNotIn('QStringLiteral("Files could not be launched")', self.cpp)
+        self.assert_text_contains(
+            LAUNCH_REFUSAL_ARM,
+            'name + QStringLiteral(" is not installed on this system")',
+            'return name + QStringLiteral(" could not be launched")')
         # Music: the shared refusal composer prefixes the tile name, and the
         # stopped-app arm delegates to it instead of keeping a second copy of
         # the "could not be launched" sentence.
-        composer = balanced_body(
-            composer_cpp(),
-            composer_cpp().index("QString activationRefusal(const QString &name,"))
-        self.assertIn("return launchRefusal(name, refusal);", composer)
-        self.assertNotIn("could not be launched", composer)
+        self.assertIn("return launchRefusal(name, refusal);", ACTIVATION_REFUSAL_ARM)
+        self.assertNotIn("could not be launched", ACTIVATION_REFUSAL_ARM)
 
     def test_the_card_is_the_approved_disclosure_not_a_new_asset(self):
         card = self.cpp[self.cpp.index("static const char *const kDockDisclosureQml"):]
         card = card[:card.index(')QML";')]
-        self.assertIn("radius: 12", card)
-        self.assertIn("Accessible.role: Accessible.AlertMessage", card)
-        for forbidden in ("Image", "icon", ".png", ".svg", "MouseArea"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, card)
+        self.assert_text_contains(
+            card,
+            "radius: 12",
+            "Accessible.role: Accessible.AlertMessage")
+        self.assert_text_excludes(
+            card, "Image", "icon", ".png", ".svg", "MouseArea")
 
     def test_the_one_surface_and_its_reason_are_documented(self):
         header = self.cpp[self.cpp.index("// Host-owned disclosure for a dock intent"):]
         header = header[:header.index("static const char *const kDockDisclosureQml")]
-        self.assertIn("ONE refusal surface", header)
-        self.assertIn("launcher footer", header)
-        self.assertIn("beside the control that was clicked", header)
+        self.assert_text_contains(
+            header,
+            "ONE refusal surface",
+            "launcher footer",
+            "beside the control that was clicked")
 
     def test_a_refusal_never_opens_the_launcher_in_the_fixture(self):
         fixture = balanced_body(self.cpp, self.cpp.index("static bool runDockActivationFixture"))
-        self.assertIn("launcherOpened", fixture)
-        self.assertIn("!cardNamesTile || launcherOpened", fixture)
+        self.assert_text_contains(
+            fixture,
+            "launcherOpened",
+            "!cardNamesTile || launcherOpened")
 
 
-class GioMarkerJobTests(unittest.TestCase):
+class GioMarkerJobTests(HostSourceContract):
     """The GIO-marker job must assert the outcome each tile really produces."""
 
     @classmethod
@@ -1254,10 +1327,12 @@ class GioMarkerJobTests(unittest.TestCase):
 
     def test_browser_asserts_a_real_launch(self):
         step = self._step("Verify Browser dock reaches the real GIO launcher")
-        self.assertIn('CANOPY_DOCK_ACTIVATED "Browser" launched', step)
-        self.assertIn("2>&1", step)
-        self.assertIn("cat test-artifacts/browser-dock-fixture.log", step)
-        self.assertIn('test -f "$browser_marker"', step)
+        self.assert_text_contains(
+            step,
+            'CANOPY_DOCK_ACTIVATED "Browser" launched',
+            "2>&1",
+            "cat test-artifacts/browser-dock-fixture.log",
+            'test -f "$browser_marker"')
 
     def test_the_files_fixture_proves_the_preview_opened(self):
         self.assertIn("FILES_DOCK_PREVIEW_FIXTURE_PASS", self.cpp)
@@ -1277,7 +1352,7 @@ class GioMarkerJobTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # Column 3: the approved eight-tile arrangement, measured as its own dock.
 # ---------------------------------------------------------------------------
-class ApprovedDockArrangementTests(unittest.TestCase):
+class ApprovedDockArrangementTests(HostSourceContract):
     """The approved dock draws eight names; each must resolve to an action.
 
     Reading only. Runtime evidence for the same eight rows lives in
@@ -1339,9 +1414,7 @@ class ApprovedDockArrangementTests(unittest.TestCase):
         rows = fixture_expected_tiles(self.cpp)
         names = [name for name, _ in rows]
         self.assertEqual(set(names), set(APPROVED_TILES) | {"Trash"})
-        for tile in ("Mail", "Calendar", "Music"):
-            with self.subTest(tile=tile):
-                self.assertIn(tile, names)
+        self.assert_text_contains(names, "Mail", "Calendar", "Music")
 
     def test_mail_and_music_refusals_reach_the_dock_card(self):
         # Mail and Music take the intent-gate path. Their refusal text is
@@ -1367,47 +1440,43 @@ class ApprovedDockArrangementTests(unittest.TestCase):
         self.assertIn("DockRefusalText::activationRefusal(", refusal)
         # The table prefixes the tile name and delegates to launchRefusal
         # instead of keeping a second copy of the sentence.
-        table = balanced_body(
-            composer_cpp(), composer_cpp().index(
-                "QString activationRefusal(const QString &name,"))
+        table = ACTIVATION_REFUSAL_ARM
         self.assertIn("return launchRefusal(name, refusal);", table)
         # The "could not be launched" arm lives in the table main.cpp delegates
         # to, not in the shell: one home for the sentence.
-        composer = balanced_body(
-            composer_cpp(), composer_cpp().index(
-                "QString launchRefusal(const QString &name,"))
+        composer = LAUNCH_REFUSAL_ARM
         self.assertIn('return name + QStringLiteral(" could not be launched")',
                       composer)
         overlay = (CLASSIC / "LauncherOverlay.qml").read_text(
             encoding="utf-8")
-        self.assertIn("text: launcher.visibleStatus", overlay)
-        self.assertIn("Accessible.role: Accessible.AlertMessage", overlay)
-        self.assertIn("function feedback(message)", overlay)
-        self.assertIn('if (message.indexOf("Opened ") === 0)', overlay)
+        self.assert_text_contains(
+            overlay,
+            "text: launcher.visibleStatus",
+            "Accessible.role: Accessible.AlertMessage",
+            "function feedback(message)",
+            'if (message.indexOf("Opened ") === 0)')
 
     def test_calendar_refusal_reaches_the_dock_status_card(self):
         remaining = class_body(
             self.cpp, "class RemainingDockLaunchBridge final : public QObject")
-        self.assertIn("m_disclosure->show(", remaining)
         # Trunk composed every launcher refusal into one sentence
         # (launchRefusalSentence) after this bridge inlined the text, so the
         # bridge now names the tile and the composed answer carries the
         # machine fact. Assert the composition, not a stale copy of one of
         # its branches -- a log-only warning would still fail the first line.
-        self.assertIn(
-            "m_disclosure->show(launchRefusalSentence(m_launcher, name));",
-            remaining)
+        self.assert_text_contains(
+            remaining,
+            "m_disclosure->show(",
+            "m_disclosure->show(launchRefusalSentence(m_launcher, name));")
         # The absent arm lives in the table main.cpp delegates to (#1160), so a
         # second copy in the shell cannot drift from the launcher's answer.
-        composer = balanced_body(
-            composer_cpp(), composer_cpp().index(
-                "QString launchRefusal(const QString &name,"))
+        composer = LAUNCH_REFUSAL_ARM
         self.assertIn(
             'name + QStringLiteral(" is not installed on this system")',
             composer)
 
 
-class ApprovedDockActivationTests(unittest.TestCase):
+class ApprovedDockActivationTests(HostSourceContract):
     """Runtime evidence: the approved eight-tile dock, one line per tile."""
 
     @classmethod
@@ -1424,8 +1493,10 @@ class ApprovedDockActivationTests(unittest.TestCase):
         self.assertRegex(self.output,
                          r"DOCK_ACTIVATION_FIXTURE_PASS: one logged outcome "
                          r"for 8 dock tiles")
-        self.assertIn("rc=0", self.output)
-        self.assertIn("CANOPY_APPROVED_ART_VERIFIED", self.output)
+        self.assert_text_contains(
+            self.output,
+            "rc=0",
+            "CANOPY_APPROVED_ART_VERIFIED")
 
     def test_every_approved_tile_is_ok_and_never_skipped(self):
         ok = dict(re.findall(

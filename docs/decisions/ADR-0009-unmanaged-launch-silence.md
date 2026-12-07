@@ -84,12 +84,16 @@ silence-by-design cannot be cited to excuse them.
 * `DockWindowSource::canAttribute()` and the `WindowObservationFeed` override
   are removed; a reader can no longer mistake a predicate that is always true
   for a live branch.
-* `finishDockLaunch` writes exactly one detail when its bound expires:
-  `launch_window=pending poll_ms=2000`. There is no second detail to choose
-  between.
+* `finishDockLaunch` no longer chooses between two details. The window detail
+  is the observation's own ending -- `found` inside the 2000 ms click bound,
+  `late` with its observed `latency_ms`, or `not_found waited_ms=60000` when
+  the derived resolve bound elapsed -- and `unsupported` when there is no
+  observer at all. A launch that no tile performed reaches none of these,
+  because it never reaches `finishDockLaunch`.
 * `tools/qa/guest_click_round.sh` no longer maps
-  `product_claim=unattributable`, and `docs/ACCEPTANCE_RUNBOOK.md` describes
-  the one remaining detail.
+  `product_claim=unattributable` (nor the `pending` claim that the resolve
+  bound retired), and `docs/ACCEPTANCE_RUNBOOK.md` describes the remaining
+  window detail.
 
 ## What the tests pin
 
@@ -98,14 +102,14 @@ silence-by-design cannot be cited to excuse them.
 * `test_a_launch_without_a_tile_has_no_line_to_write` — the token and the
   predicate are absent, `WindowObservationFeed` contains no
   `logDockActivated` call, and the complete `launch_window=` detail vocabulary
-  is `{unsupported, pending, found}`. Re-adding (c) fails here.
+  is `{unsupported, found, late, not_found}`. Re-adding (c) fails here.
 * `test_the_shell_can_only_launch_a_tile` — the launcher's label set is
   exactly `APPROVED_DOCK_NAMES`, `launch()` refuses an empty candidate list
   before GIO, and every literal activation outcome is in the documented
   grammar. (b) has nowhere to be printed.
 
-The token-parity module keeps `pending` honest: if a tile label ever lost its
-token, the parity test fails before the removed arm would be needed.
+The token-parity module keeps the label set honest: if a tile label ever lost
+its token, the parity test fails before the removed arm would be needed.
 
 ## What is not proven
 

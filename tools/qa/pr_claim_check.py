@@ -29,7 +29,8 @@ compares each class against the observable state of the pull request:
                    word.  Each becomes its own claim.
   ``COMMIT_SHA``   a commit named by an explicit cue (``Commit tested:``,
                    ``Final head:``, ``Current head:``, ``Full head:``,
-                   ``Head:``, ``at commit``, ``verified at``) -- compared with
+                   ``Head:``, ``Commit:``, ``Commit SHA used for tests:``,
+                   ``at commit``, ``verified at``) -- compared with
                    the PR's ``headRefOid``; a 7-39 character prefix is a prefix
                    match.  A body that names a commit as its head and names one
                    that is not the head is ``CONTRADICTED``: the body is stale,
@@ -38,7 +39,13 @@ compares each class against the observable state of the pull request:
                    occurred.  GitHub cannot show this, so it is always
                    ``UNVERIFIABLE``; the tool never invents evidence for it.
   ``MERGE``        a statement that this pull request merged -- compared
-                   with ``state`` and ``mergedAt``.
+                   with ``state`` and ``mergedAt``.  The pull request has to
+                   be the subject of the merge: ``This PR is merged``,
+                   ``has been merged``, ``merged into integration/...``.  A
+                   phrase where ``merged`` modifies a following noun ("the
+                   merged vocabulary", "the merged-at column") states a
+                   property of the tree, not a merge of the PR, and is not
+                   a claim.
 
 Every claim is reported on its own line with the value it claimed and the
 value observed, as ``MATCH``, ``CONTRADICTED`` or ``UNVERIFIABLE``.  The tool
@@ -156,6 +163,7 @@ GREEN_NEAR = re.compile(
 _SHA_CUE = (
     r"(?:final\s+head|current\s+head|full\s+head"
     r"|head\s+commit|commit\s+tested|tested\s+commit"
+    r"|commit\s+sha\s+used\s+(?:for\s+)?tests?"
     r"|at\s+commit|verified\s+(?:at|on)\s+commit|commit\s+under\s+test"
     r"|head)")
 
@@ -167,6 +175,17 @@ SHA_CLAIM = re.compile(
     r"\b" + _SHA_CUE + r"\b[^0-9A-Za-z\n]{0,12}"
     r"(?=[0-9a-f]*[a-f])(?P<sha>[0-9a-f]{7,40})\b",
     re.IGNORECASE)
+
+# ``Commit: <sha>`` is the other label these bodies use.  A bare ``commit``
+# inside a sentence is how a body names a prerequisite, a base or a follow-up
+# commit ("the commit that fixed #1173"), so only a line-leading label counts
+# and it must carry a hex letter: a date or a run id after the colon is not a
+# commit.  No body in the last forty pull requests used this form; it is read
+# because authors do write it, not because the audit found it.
+SHA_LABEL_COMMIT = re.compile(
+    r"^[ \t>|*_~-]{0,6}(?:\*\*)?commit(?:\*\*)?[ \t]*:[ \t]*[`'\"]?"
+    r"(?=[0-9a-f]*[a-f])(?P<sha>[0-9a-f]{7,40})\b",
+    re.IGNORECASE | re.MULTILINE)
 
 GUEST_RUN = re.compile(
     r"(?:"
@@ -181,9 +200,30 @@ GUEST_RUN = re.compile(
     r")",
     re.IGNORECASE)
 
+# A merge claim is the pull request as the *subject* of a merge: a copula or
+# the merge verb attached to the PR noun phrase ("is merged", "has been
+# merged", "has now been merged", "merged into").  The words merely sitting
+# near each other are not a claim.  The looser shape -- ``this PR`` within
+# forty characters of ``merged`` -- read #1205's real heading, "## Every
+# sentence this PR introduces, re-derived against the merged vocabulary", as
+# an assertion that the PR had merged, and failed foundation twice on prose
+# that was accurate.  Here ``merged`` modifies the noun after it ("the merged
+# vocabulary", "the merged-at column"), so there is no predicate and no
+# claim.  The compound-noun forms are why the bare verb branch requires a
+# merge complement: ``merged into|in|to|at|on|with`` is a verb with an
+# adjunct ("merged with 3/3 checks", "merged at 21:54"), while ``merged
+# vocabulary`` is an adjective.  A transitive object (``merged the two
+# tables``) is the PR's content, not a merge event, so it is not read.  A
+# passive with no subject ("has now been merged") is still read, because
+# that is how these bodies state the fact.
 MERGE_ASSERTION = re.compile(
     r"(?:"
-    r"\bthis\s+(?:pr|pull\s+request)\b[^.\n]{0,40}\bmerged\b"
+    # The PR noun phrase, then a copula or the merge verb itself.
+    r"\bthis\s+(?:pr|pull\s+request)\b[ \t*_`]{0,6}"
+    r"(?:(?:is|was|got)\s+(?:now\s+|already\s+|finally\s+|fully\s+)*merged\b"
+    r"|(?:has|had)\s+(?:now\s+|already\s+|finally\s+)*(?:been\s+)?"
+    r"(?:now\s+|already\s+)?merged\b"
+    r"|merged\b(?=\s*(?:into|in|to|at|on|with)\b))"
     r"|\bhas\s+(?:now\s+)?been\s+merged\b"
     r"|\b(?:was|is)\s+merged\s+into\s+`?integration/"
     r"|\bmerge\s+(?:is\s+)?complete(?:d)?\b"
@@ -373,20 +413,69 @@ def _line_around(body, start, end):
     return body[left:right if right != -1 else len(body)]
 
 
+def _line_start(body, start):
+    return body.rfind("\n", 0, start) + 1
+
+
+def _cue_text(body, start):
+    """The label a marker sat behind (``Head``, ``Commit tested``), for reports."""
+    return _clip(re.sub(r"[^A-Za-z ]+", " ", body[_line_start(body, start):start])
+                 .strip(), 40)
+
+
+def tested_commit_markers(body, own_number=0):
+    """Every recognised tested-commit cue, with the span of its value.
+
+    The span bounds the SHA characters only, so a caller that rewrites the
+    value cannot touch any other number in the body: the claim is the hex
+    string, not the line it sits on.  A cue on a line that names a different
+    pull request is skipped, exactly as the claim extraction skips it, so a
+    body listing its dependencies above its own head line still reports one
+    marker.
+
+    One vocabulary, two consumers: ``_extract_sha`` turns these markers into
+    claims, and ``tools/qa/claim_refresh.py`` rewrites the value the marker
+    points at.  A cue added here is recognised by both in the same change.
+    """
+    if not isinstance(body, str):
+        raise ClaimCheckError("body must be text")
+    markers = []
+    for pattern in (SHA_CLAIM, SHA_LABEL_COMMIT):
+        for match in pattern.finditer(body):
+            sha = match.group("sha").lower()
+            if not SHA_PREFIX.fullmatch(sha):
+                continue
+            start, end = match.span("sha")
+            line = _line_around(body, match.start(), match.end())
+            if _names_other_pr(line, own_number):
+                continue
+            markers.append({
+                "sha": sha,
+                "start": start,
+                "end": end,
+                "cue": _cue_text(body, match.start("sha")),
+            })
+    markers.sort(key=lambda marker: marker["start"])
+    unique, seen = [], set()
+    for marker in markers:
+        key = (marker["start"], marker["end"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(marker)
+        if len(unique) >= MAX_CLAIMS:
+            break
+    return unique
+
+
 def _extract_sha(body, own_number=0):
     claims = []
-    for match in SHA_CLAIM.finditer(body):
-        sha = match.group("sha").lower()
-        if not SHA_PREFIX.fullmatch(sha):
-            continue
-        # "`#1173`'s final head: abc1234" is a statement about that pull
-        # request.  The guard reads the line the cue sits on, not a sentence
-        # window: a body may list its dependencies above its own head line.
-        if _names_other_pr(_line_around(body, match.start(), match.end()),
-                           own_number):
-            continue
-        claims.append(_claim(KIND_COMMIT_SHA, sha, claimed=sha))
+    for marker in tested_commit_markers(body, own_number):
+        # The value is the claim; the cue is only how the body introduced it.
+        claims.append(_claim(KIND_COMMIT_SHA, marker["sha"],
+                             claimed=marker["sha"]))
     return claims
+
 
 
 def _extract_guest(body):

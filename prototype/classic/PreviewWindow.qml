@@ -105,6 +105,10 @@ Rectangle {
         switch (preview.fileManagerRefusalToken) {
         case "not-installed":
             return "No file manager is installed"
+        case "hidden":
+            // An entry exists and the session does not show it: present, not
+            // absent, so this branch may not say "installed".
+            return "File manager is hidden from this session"
         case "disabled":
             return "File launching is off in this session"
         case "unsupported":
@@ -127,6 +131,29 @@ Rectangle {
             preview.navigate(fileModel.homePath + "/" + selectedFolder)
     }
     onVisibleChanged: if (!visible) preview.closed()
+
+    // The close key belongs to the window, not to one view of it.
+    //
+    // It used to hang on `fileList`, which is
+    // `visible: currentPath !== homePath`: at home that list is hidden, so
+    // Escape did nothing and only Ctrl+W closed the window. The handler now
+    // sits on the root and receives the event that bubbles up from whatever
+    // child has focus, so the in-folder behaviour is unchanged and the home
+    // state works too. `focus: visible` is the same claim every overlay in
+    // this shell makes; with no focused child the key still arrives here.
+    //
+    // The placement is a contract: tools/qa/classic_keyboard_accessibility_gate.py
+    // pins the two lines below as one block, because a handler that is nested
+    // under the list is unreachable in the state its `files_escape` step
+    // asserts. tests/test_classic_files_escape_at_home.py checks it here.
+    focus: visible
+    Keys.onEscapePressed: preview.requestClose()
+    Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Backspace && preview.canGoUp) {
+            preview.goUp()
+            event.accepted = true
+        }
+    }
 
     function navigate(path) {
         const accepted = fileModel.navigate(path)
@@ -628,15 +655,10 @@ Rectangle {
                 model: fileModel
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Backspace && preview.canGoUp) {
-                        preview.goUp()
-                        event.accepted = true
-                    } else if (event.key === Qt.Key_Escape) {
-                        preview.requestClose()
-                        event.accepted = true
-                    }
-                }
+                // Keys are handled once, on the root (see the top of this
+                // document): Escape and Backspace bubble up from this list,
+                // which is why there is no second handler here. The list still
+                // takes focus while it is visible so Up/Down keep navigating.
                 delegate: Item {
                     objectName: "canopyFileRow"
                     required property string name

@@ -72,6 +72,20 @@ def probe_order_from_cpp(source: str = BACKEND_CPP) -> list[str]:
     return re.findall(r'\{\s*QStringLiteral\("([^"]+)"\)', table)
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
 class OrderedProbeTests(unittest.TestCase):
     def test_probe_order_is_explicit_and_starts_with_dolphin(self):
         self.assertEqual(tuple(probe_order_from_cpp()), EXPECTED_ORDER)
@@ -80,15 +94,15 @@ class OrderedProbeTests(unittest.TestCase):
     def test_probe_names_every_candidate_in_its_reason(self):
         # The reason string is the whole point of the change: it must name what
         # was checked instead of asserting an unexplained dead end.
-        self.assertIn('"No file manager backend found; probed %1 on PATH"', BACKEND_CPP)
-        self.assertIn('"; %1 is present but not executable"', BACKEND_CPP)
-        self.assertIn('"File manager backend ready: %1"', BACKEND_CPP)
+        require_each(self, BACKEND_CPP, (
+            '"No file manager backend found; probed %1 on PATH"',
+            '"; %1 is present but not executable"', '"File manager backend ready: %1"',
+        ))
         reason_body = BACKEND_CPP[BACKEND_CPP.index("QString FileManagerBackend::reason"):
                                   BACKEND_CPP.index("bool FileManagerBackend::open")]
         self.assertIn("orderedProgramNames()", reason_body)
         # A name-level miss only: the resolved path is never echoed back.
-        self.assertNotIn(".arg(entry.path", reason_body)
-        self.assertNotIn("canonicalFilePath", reason_body)
+        forbid_each(self, reason_body, (".arg(entry.path", "canonicalFilePath"))
 
     def test_probe_is_read_only_and_never_searches_the_working_directory(self):
         probe_body = BACKEND_CPP[BACKEND_CPP.index("FileManagerBackend::probe()"):
@@ -98,43 +112,43 @@ class OrderedProbeTests(unittest.TestCase):
                 self.assertNotIn(spawn, probe_body)
         search = BACKEND_CPP[BACKEND_CPP.index("QStringList FileManagerBackend::searchDirectories"):
                              BACKEND_CPP.index("QStringList FileManagerBackend::fileNamesFor")]
-        self.assertIn('qEnvironmentVariable("PATH")', search)
+        require_each(self, search, (
+            'qEnvironmentVariable("PATH")', "!QDir::isAbsolutePath(trimmed)",
+            "trimmed.isEmpty()",
+        ))
         # Relative and empty PATH entries are refused, so "./dolphin" in the
         # process working directory can never be picked up.
-        self.assertIn("!QDir::isAbsolutePath(trimmed)", search)
-        self.assertIn("trimmed.isEmpty()", search)
 
 
 class ExecutableRequirementTests(unittest.TestCase):
     def test_only_real_executables_count(self):
         resolve = BACKEND_CPP[BACKEND_CPP.index("QString FileManagerBackend::resolveProgram"):
                               BACKEND_CPP.index("QList<FileManagerBackend::Probe>")]
-        self.assertIn("info.isExecutable()", resolve)
-        self.assertIn("info.isFile()", resolve)
-        self.assertIn("info.isDir()", resolve)
+        require_each(self, resolve, (
+            "info.isExecutable()", "info.isFile()", "info.isDir()",
+            "*presentButNotExecutable = true", "return QString();",
+        ))
         # A name that exists but cannot run is reported, never returned.
-        self.assertIn("*presentButNotExecutable = true", resolve)
-        self.assertIn("return QString();", resolve)
 
 
 class LaunchSafetyTests(unittest.TestCase):
     def test_open_takes_no_caller_input(self):
         # The QML side may only ask the host to open; it never passes text.
         self.assertRegex(BACKEND_H, r"Q_INVOKABLE bool open\(\);")
-        self.assertNotIn("open(const QString", BACKEND_H)
-        self.assertNotIn("open(const QUrl", BACKEND_H)
+        forbid_each(self, BACKEND_H, ("open(const QString", "open(const QUrl"))
         self.assertEqual(re.findall(r"canopyFileManagerBackend\.open\(([^)]*)\)", WINDOW), [""])
 
     def test_launch_uses_an_absolute_resolved_program_and_no_shell(self):
         open_body = BACKEND_CPP[BACKEND_CPP.index("bool FileManagerBackend::open()"):]
-        self.assertIn("QProcess::startDetached(program, arguments)", open_body)
-        self.assertIn("resolveProgram(searchDirectories()", open_body)
+        require_each(self, open_body, (
+            "QProcess::startDetached(program, arguments)",
+            "resolveProgram(searchDirectories()", 'QDir::homePath()',
+            "arguments.append(home.canonicalFilePath())",
+        ))
         for shell in ("/bin/sh", "sh -c", "cmd.exe", "std::system", "popen(", "system("):
             with self.subTest(shell=shell):
                 self.assertNotIn(shell, BACKEND_CPP)
         # Only the process's own home may be passed, and only as an argv item.
-        self.assertIn('QDir::homePath()', open_body)
-        self.assertIn("arguments.append(home.canonicalFilePath())", open_body)
         self.assertEqual(open_body.count("arguments.append("), 1)
 
     def test_success_is_reported_only_after_the_os_accepts_the_spawn(self):
@@ -147,8 +161,10 @@ class LaunchSafetyTests(unittest.TestCase):
         self.assertIn("return false;", open_body[failure:success])
 
     def test_backend_is_opt_in_with_the_existing_flag(self):
-        self.assertIn("FileManagerBackend fileManagerBackend(enableSystemApps);", MAIN)
-        self.assertIn('QStringLiteral("canopyFileManagerBackend")', MAIN)
+        require_each(self, MAIN, (
+            "FileManagerBackend fileManagerBackend(enableSystemApps);",
+            'QStringLiteral("canopyFileManagerBackend")',
+        ))
         declared = MAIN.index("FileManagerBackend fileManagerBackend(enableSystemApps);")
         used = MAIN.index('QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend')
         self.assertLess(declared, used)
@@ -159,9 +175,10 @@ class LaunchSafetyTests(unittest.TestCase):
 class AffordanceHonestyTests(unittest.TestCase):
     def test_action_is_enabled_by_either_real_backend(self):
         body = qml_function_body("canOpenInFileManager")
-        self.assertIn("preview.fileManagerBridgeReady === true", body)
-        self.assertIn("preview.fileManagerBackendAvailable === true", body)
-        self.assertIn("||", body)
+        require_each(self, body, (
+            "preview.fileManagerBridgeReady === true",
+            "preview.fileManagerBackendAvailable === true", "||",
+        ))
         self.assertNotIn("&&", body)
         self.assertIn("enabled: preview.canOpenInFileManager()", WINDOW)
 
@@ -184,8 +201,7 @@ class AffordanceHonestyTests(unittest.TestCase):
         for name in sorted(used):
             with self.subTest(method=name):
                 self.assertRegex(BACKEND_H, r"Q_INVOKABLE [\w:<>]+ %s\(" % name)
-        self.assertIn('QStringLiteral("canopyFileManagerBackend")', MAIN)
-        self.assertIn("FileManagerBackend.h", MAIN)
+        require_each(self, MAIN, ('QStringLiteral("canopyFileManagerBackend")', "FileManagerBackend.h"))
 
     def test_backend_availability_is_type_guarded_in_qml(self):
         for guard in ('typeof canopyFileManagerBackend !== "undefined"',
@@ -198,11 +214,13 @@ class AffordanceHonestyTests(unittest.TestCase):
                 self.assertIn(guard, WINDOW)
 
     def test_reason_reaches_assistive_tech_without_widening_the_footer(self):
-        self.assertIn("readonly property string fileManagerUnavailableReason:", WINDOW)
-        self.assertIn("Accessible.description: preview.canOpenInFileManager()", WINDOW)
+        require_each(self, WINDOW, (
+            "readonly property string fileManagerUnavailableReason:",
+            "Accessible.description: preview.canOpenInFileManager()",
+            '? "" : preview.fileManagerUnavailableLine',
+        ))
         # The drawn footer text keeps the small-window elision budget unchanged;
         # only its words are now derived from the host's own refusal answer.
-        self.assertIn('? "" : preview.fileManagerUnavailableLine', WINDOW)
 
     def test_fail_closed_statuses_are_unchanged(self):
         for status in ("File manager not opened — invalid target",
@@ -214,10 +232,11 @@ class AffordanceHonestyTests(unittest.TestCase):
         # "File manager unavailable" named a cause the footer never checked
         # (missing manager, disabled launcher, absent probe) and is replaced by
         # the host-derived sentence.
-        self.assertIn("preview.fileManagerUnavailableLine", WINDOW)
-        self.assertNotIn('"File manager unavailable"', WINDOW)
-        self.assertNotIn('"File manager not opened — bridge unavailable"', WINDOW)
-        self.assertIn("return preview.feedback(status)", WINDOW)
+        require_each(self, WINDOW, ("preview.fileManagerUnavailableLine", "return preview.feedback(status)"))
+        forbid_each(self, WINDOW, (
+            '"File manager unavailable"',
+            '"File manager not opened — bridge unavailable"',
+        ))
 
     def test_backend_success_text_is_composed_from_the_probe_label(self):
         self.assertIn('fileManagerStatus = "Opened " + preview.fileManagerBackendLabel', WINDOW)
@@ -237,17 +256,19 @@ class UnchangedSafetyBoundaryTests(unittest.TestCase):
                 self.assertIn(fragment, MODEL)
 
     def test_safe_uri_open_scheme_gate_is_untouched(self):
-        self.assertIn('QStringLiteral("http")', SAFE_URI)
-        self.assertIn('QStringLiteral("https")', SAFE_URI)
-        self.assertIn('QStringLiteral("mailto")', SAFE_URI)
+        require_each(self, SAFE_URI, (
+            'QStringLiteral("http")', 'QStringLiteral("https")',
+            'QStringLiteral("mailto")',
+        ))
         # The new backend never validates or forwards a URI: it opens a program.
         self.assertNotIn("SafeUriOpen", BACKEND_CPP)
         self.assertNotIn("launchUri", BACKEND_H)
 
     def test_build_membership_is_declared(self):
-        self.assertIn("FileManagerBackend.cpp", CMAKE)
-        self.assertIn("canopy-file-manager-backend-test", CMAKE)
-        self.assertIn("tests/FileManagerBackendTest.cpp", CMAKE)
+        require_each(self, CMAKE, (
+            "FileManagerBackend.cpp", "canopy-file-manager-backend-test",
+            "tests/FileManagerBackendTest.cpp",
+        ))
 
 
 class CompiledProbeTests(unittest.TestCase):

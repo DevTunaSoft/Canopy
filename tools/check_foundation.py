@@ -7,7 +7,9 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
 1. shape: the required documents exist, are non-empty, every local Markdown
    link resolves inside the repository, and the README keeps the tagline;
 2. FOSS evidence: ``tools/check_foss_evidence.py`` verifies LICENSE,
-   LICENSE.GPL-3.0, NOTICE and SBOM.json;
+   LICENSE.GPL-3.0, NOTICE and SBOM.json, and compares the SBOM's
+   ``generated_for.base_commit`` with this tree's ``git rev-parse HEAD`` (or
+   with a dated, recorded accepted base in ``SBOM.accepted-bases.json``);
 3. FOSS evidence tests: ``test_foss_evidence.py``;
 4. protected asset pins: ``tools/protected_asset_guard.py verify`` and
    ``selftest``;
@@ -35,8 +37,10 @@ of four lines: ``PASS: pr-claim-check``, ``UNVERIFIABLE: pr-claim-check``,
 ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
 On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
 ``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
-checker that never saw its input has not checked anything.  A push build has no
-pull request, so there the SKIP is the honest answer.
+checker that never saw its input has not checked anything.  A body that names
+no claim at all is the same case: ``NO_CLAIMS`` fails on a gate host, because
+deleting every claim must not be cheaper than writing a false one.  A push
+build has no pull request, so there the SKIP is the honest answer.
 
 ``UNVERIFIABLE`` is the fourth case, and it used to be a SKIP: the body made
 claims, this job observes no check runs, ``checked=0``, and the required check
@@ -245,6 +249,9 @@ CLAIM_SKIP_FORMAT = "SKIP: pr-claim-check: reason=%s"
 CLAIM_FAIL_FORMAT = (
     "FAIL: pr-claim-check: claims=%d contradicted=%d; %s")
 CLAIM_INPUT_FAIL_FORMAT = "FAIL: pr-claim-check: the checker did not run: %s"
+CLAIM_NO_CLAIMS_FIX = (
+    "a gate run must name something it can check, so write the head commit "
+    "(\"Commit tested: <40-hex>\") or a check/test count in the body")
 
 # A claim this job cannot observe gets its own line and its own outcome.  It is
 # deliberately neither the PASS line (which implies something was checked) nor
@@ -331,10 +338,10 @@ def _fail(report):
     return {"outcome": "FAIL", "line": line, "report": report}
 
 
-def _input_fail(reason):
+def _input_fail(reason, fix=CLAIM_FIX):
     return {"outcome": "FAIL",
             "line": CLAIM_INPUT_FAIL_FORMAT
-            % (_one_line(reason) + "; " + CLAIM_FIX),
+            % (_one_line(reason) + "; " + fix),
             "report": None}
 
 
@@ -678,8 +685,12 @@ def check_pr_claims(environ=None):
         return _input_fail(reason) if required else _skip(reason)
 
     if report["status"] == pcc.STATUS_NO_CLAIMS:
-        return _skip("NO_CLAIMS: the body makes no claim the checker "
-                     "recognises")
+        # A body that names nothing must not be cheaper than one that names
+        # something false: on a gate host "nothing to check" is not a pass.
+        # The interactive CLI still reports NO_CLAIMS; only this path fails.
+        reason = "NO_CLAIMS: the body makes no claim the checker recognises"
+        return (_input_fail(reason, fix=CLAIM_NO_CLAIMS_FIX) if required
+                else _skip(reason))
     if report["contradicted_ids"]:
         return _fail(report)
     if report["counts"]["match"] == 0:
@@ -721,12 +732,36 @@ class StepResult:
     log_path: Path | None = None
 
 
+def git_head(root: Path) -> str:
+    """The commit this tree is, or ``unavailable`` (the step then fails closed).
+
+    ``tools/check_foss_evidence.py`` is dependency-free and may not shell out
+    (its test forbids ``subprocess``), so the foundation step resolves HEAD
+    here and hands it to the checker.  A tree without a usable history cannot
+    prove what its SBOM describes, and says so instead of passing.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    text = completed.stdout.decode("ascii", "replace").strip()
+    return text if completed.returncode == 0 and SHA40.match(text) else "unavailable"
+
+
 def foundation_steps(root: Path, python: str | None = None, timings: Path | None = None) -> tuple[Step, ...]:
     """The foundation job after the shape step, in the order the workflow runs them."""
     py = python or sys.executable
     tools = root / "tools"
     return (
-        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".")),
+        # The SBOM must describe *this* tree, not a constant in another file:
+        # the checker compares generated_for.base_commit with the commit the
+        # step is running on (or with a dated, reasoned accepted base).
+        Step("foss-evidence", (py, str(tools / "check_foss_evidence.py"), "--root", ".",
+                                "--head-commit", git_head(root))),
         Step(
             "foss-evidence-tests",
             (py, "-m", "unittest", "discover", "-s", SUITE_DIR, "-p", "test_foss_evidence.py", "-v"),

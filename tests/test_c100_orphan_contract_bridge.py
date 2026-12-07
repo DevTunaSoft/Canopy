@@ -17,7 +17,6 @@ Cost is counted where the tests live: 20 + 33 + 32 bridged methods, plus 2 here.
 """
 from __future__ import annotations
 
-import sys
 import unittest
 from pathlib import Path
 
@@ -68,8 +67,10 @@ def load_tests(loader, tests, pattern):
     suite.addTests(tests)
     for relative in ORPHAN_SUITES:
         directory = ROOT / relative
-        if str(directory) not in sys.path:
-            sys.path.append(str(directory))
+        # ``discover(top_level_dir=...)`` puts the suite's own directory on
+        # ``sys.path`` while it imports, exactly as running the suite from that
+        # directory does. Adding it here as well would be a second dynamic
+        # entry: tests/test_c100_test_module_identity_isolation.py refuses one.
         loaded = loader.discover(str(directory), pattern="test_*.py",
                                  top_level_dir=str(directory))
         # A filesystem check, not a test count: ``-k`` filters test names, so a

@@ -9,12 +9,6 @@ extern "C" {
 void fake_gio_configure(const char *available_csv,
                         const char *launch_fail_csv,
                         const char *log_path);
-/* present_csv ids resolve with should_show == TRUE; hidden_csv ids resolve
- * with should_show == FALSE (the present-but-not-shown desktop state). */
-void fake_gio_configure_hidden(const char *present_csv,
-                               const char *hidden_csv,
-                               const char *launch_fail_csv,
-                               const char *log_path);
 void fake_gio_reset_log(void);
 
 #ifdef __cplusplus

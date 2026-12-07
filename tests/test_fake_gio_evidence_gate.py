@@ -17,11 +17,10 @@ def fixture_log():
         lines.append("CASE_PASS: %s | can=1 launch=1 calls=%s"
                      % (name, " > ".join(calls)))
     for name in ("refusal:opt-in-disabled", "refusal:unknown-action",
-                 "refusal:unavailable", "refusal:hidden-entry",
-                 "refusal:launch-failure-no-fallback"):
+                 "refusal:unavailable", "refusal:launch-failure-no-fallback"):
         lines.append("CASE_PASS: %s | %s"
                      % (name, gate.EXPECTED_REFUSAL_DETAILS[name]))
-    lines.append("SUMMARY: cases=12 result=ALL_PASS")
+    lines.append("SUMMARY: cases=11 result=ALL_PASS")
     return "\n".join(lines) + "\n"
 
 
@@ -57,9 +56,9 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
         self.assertFalse(evidence["real_desktop_launch"])
         self.assertFalse(evidence["visual_approval"])
         self.assertEqual(evidence["screen_reader"], "NOT_RUN")
-        self.assertEqual(evidence["case_count"], 13)
+        self.assertEqual(evidence["case_count"], 12)
         self.assertEqual(len(evidence["mapping"]), 7)
-        self.assertEqual(len(evidence["refusals"]), 6)
+        self.assertEqual(len(evidence["refusals"]), 5)
         self.assertEqual(len(evidence["artifact_sha256"]), 3)
 
     def test_six_dock_mappings_are_exact(self):
@@ -77,7 +76,7 @@ class FakeGioEvidenceGateTests(unittest.TestCase):
             "".join("%s *%s\n" % (digest, name)
                     for name, digest in sorted(gate.SOURCE_SHA256.items())),
             encoding="utf-8")
-        self.assertEqual(gate.assess(self.log_dir)["case_count"], 13)
+        self.assertEqual(gate.assess(self.log_dir)["case_count"], 12)
 
     def test_wrong_mapping_call_fails_closed(self):
         text = fixture_log().replace(

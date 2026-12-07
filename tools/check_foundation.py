@@ -339,13 +339,20 @@ def _skip(reason):
             "report": None}
 
 
-def _pass(report):
+def _pass(report, note=None):
     counts = report["counts"]
-    return {
+    result = {
         "outcome": "PASS",
         "line": CLAIM_PASS_FORMAT % (counts["total"], counts["unverifiable"]),
         "report": report,
     }
+    if note:
+        # A PASS can still leave claims open (a narrower count, a guest run).
+        # When the job *tried* to observe and could not, the reason is printed
+        # beside the verdict: the count says five were unverified, and this says
+        # why, instead of leaving a reader to guess whether it was permitted.
+        result["note"] = _one_line(note)
+    return result
 
 
 def _fail(report):
@@ -495,6 +502,7 @@ def write_claim_record(claim, environ=None):
         "tool": "pr-claim-check",
         "outcome": claim["outcome"],
         "line": claim["line"],
+        "note": claim.get("note") or "",
         "repository": report["repository"],
         "pull_request": report["pull_request"],
         "url": report.get("url"),
@@ -847,7 +855,7 @@ def check_pr_claims(environ=None):
         return _unverifiable(report,
                              strict=claim_observable_required(env),
                              why=why)
-    return _pass(report)
+    return _pass(report, note=why if attempted and why else None)
 
 
 # --------------------------------------------------------------------------
@@ -1566,6 +1574,8 @@ def _emit_claim(claim, env, say) -> bool:
     body: one line, one hint, one record, one annotation.
     """
     say(claim["line"])
+    if claim.get("note"):
+        say(f"NOTE: pr-claim-check: {claim['note']}")
     if claim.get("hint"):
         say(claim["hint"])
     record, record_problem = write_claim_record(claim, env)

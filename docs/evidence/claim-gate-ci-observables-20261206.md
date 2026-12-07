@@ -88,7 +88,9 @@ verdict at head, and the current attempt's own count.
   call is reported in the line and the hint as the reason — "no API token is in this
   job", "`gh` is not on PATH", "gh api returned 1 … (HTTP 403)" — instead of the old
   "no checks recorded at the head commit", which asserted something about the head the
-  job had not established.
+  job had not established. When the read was attempted and refused, the same reason is
+  printed as a `NOTE:` beside a `PASS` too, so a green check that verified two of six
+  claims says why the other four are open.
 - An observation read from inside the run is **provisional**: an unfinished check is
   reported `UNVERIFIABLE`, never `CONTRADICTED`. The CLI keeps its established reading
   (a pending check cannot support "all checks pass") because it reads a head it did not

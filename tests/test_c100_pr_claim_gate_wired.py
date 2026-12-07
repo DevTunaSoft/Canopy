@@ -678,6 +678,18 @@ class ObservedInCiTests(unittest.TestCase):
         self.assertIn("HTTP 403", result["hint"])
         self.assertFalse(result["outcome"] == "PASS")
 
+    def test_a_pass_says_why_the_remaining_claims_are_open(self):
+        # A PASS with claims=2 and unverifiable=1 is still a green check: the
+        # one claim it could not read was not refuted.  When the job tried to
+        # read and was refused, the reason is printed with the verdict rather
+        # than left to the reader.
+        environ = dict(GATE_HOST)
+        environ.update(self.event_env(
+            "Commit tested: `%s`\n\n10549 tests." % HEAD))
+        result = cf.check_pr_claims(environ=environ)
+        self.assertEqual(result["outcome"], "PASS", result["line"])
+        self.assertIn("no API token is in this job", result["note"])
+
     # ---- the CLI path is unchanged -------------------------------------
 
     def test_the_cli_path_reads_a_finished_head_without_provisional(self):

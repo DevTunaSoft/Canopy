@@ -443,8 +443,11 @@ def _focus_log(tile: str, cause: str) -> str:
 def _decide_surface(facts: ClickFacts, surface: str) -> Outcome:
     if surface == "panel":
         if not facts.surface_available:
+            # The one fact this table holds is that the panel target is not
+            # usable; "unavailable" alone named neither the surface nor why.
             return _refusal(facts, "PANEL", "no_target",
-                            facts.tile + " unavailable")
+                            facts.tile + " could not be opened: no usable "
+                            "panel target")
         return Outcome(facts.tile, "PANEL", "panel")
     if surface == "location":
         if not facts.surface_available:
@@ -459,7 +462,7 @@ def _decide_surface(facts: ClickFacts, surface: str) -> Outcome:
     # still previews and never raises. `focused` is not this tile's outcome.
     if not facts.surface_available:
         return _refusal(facts, "PREVIEW", "no_preview",
-                        facts.tile + " preview is unavailable")
+                        facts.tile + " preview was not created in this session")
     # The tile is a toggle. Its line names the direction the click produced, so
     # `preview opened` can never be read as the panel closing.
     if facts.preview_visible is None:

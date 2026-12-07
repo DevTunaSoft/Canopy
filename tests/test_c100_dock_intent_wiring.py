@@ -234,8 +234,12 @@ MAIN_CPP_SHA256 = {
     # launch_window=unattributable arm and canAttribute() are removed: every
     # dock tile has a token, so the window detail is the observation's own
     # ending and a launch no tile performed writes no activation line
+    # Pin refreshed by tools/qa/pin_refresh.py: the refusal-text sweep merged
+    # onto integration 375aa505: main.cpp gains the Settings, Files-preview
+    # and Trash refusal sentences while #1220 removed the canAttribute and
+    # unattributable arm from the same file
     "prototype/classic/main.cpp":
-        "584339471b5d9e943ecf2b53692baa74f92210d8bae9cb3b9956e6e650f9263f",
+        "324fc6eb0c7cc16814757f627643216770adbca6a209588e7f8e094c933c7d8f",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -249,7 +253,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # launch_window=unattributable arm and canAttribute() are removed: every
     # dock tile has a token, so the window detail is the observation's own
     # ending and a launch no tile performed writes no activation line
-    "prototype/classic/main.cpp": "25085ad814d4f129b12d5d28531a415c5b2172c5",
+    # Pin refreshed by tools/qa/pin_refresh.py: the refusal-text sweep merged
+    # onto integration 375aa505: main.cpp gains the Settings, Files-preview
+    # and Trash refusal sentences while #1220 removed the canAttribute and
+    # unattributable arm from the same file
+    "prototype/classic/main.cpp": "2a874041fa4962f431d03204fef98a83909a78d6",
 }
 
 

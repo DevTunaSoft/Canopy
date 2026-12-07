@@ -147,15 +147,13 @@ class BalanceReportsBraceLocations(unittest.TestCase):
         self.assertIn("      4 | }", context)
 
     def test_mismatched_bracket_names_both_positions(self):
-        source = "Item {\n    property var x: [1, 2}\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    property var x: [1, 2}\n}\n")
         self.assertEqual(len(report.errors), 1)
         self.assertIn("'}' closes '['", report.errors[0].message)
         self.assertEqual(report.errors[0].line, 2)
 
     def test_unclosed_parenthesis_reports_opener(self):
-        source = "int f() {\n    return (1 + 2;\n"
-        report = analyze(source, "sample.cpp")
+        report = analyze("int f() {\n    return (1 + 2;\n", "sample.cpp")
         self.assertEqual(len(report.errors), 1)
         self.assertEqual(report.errors[0].line, 2)
         self.assertIn("unclosed", report.errors[0].message)
@@ -165,22 +163,20 @@ class QmlIdStructure(unittest.TestCase):
     """Duplicate ids fail; delegate/Component shadowing only warns."""
 
     def test_duplicate_id_in_one_scope_fails(self):
-        source = "Item {\n    id: root\n    id: root\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    id: root\n    id: root\n}\n")
         self.assertEqual(len(report.errors), 1)
         self.assertEqual(report.errors[0].kind, "duplicate-id")
         self.assertEqual(report.errors[0].line, 3)
         self.assertIn("first declared at line 2", report.errors[0].message)
 
     def test_duplicate_id_in_sibling_objects_fails(self):
-        source = "Item {\n    id: root\n    Rectangle { id: root }\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    id: root\n    Rectangle { id: root }\n}\n")
         self.assertEqual(len(report.errors), 1)
         self.assertEqual(report.errors[0].kind, "duplicate-id")
         self.assertEqual(report.errors[0].line, 3)
 
     def test_delegate_id_shadow_is_warning_not_error(self):
-        source = (
+        report = analyze(
             "Item {\n"
             "    id: root\n"
             "    ListView {\n"
@@ -188,7 +184,6 @@ class QmlIdStructure(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        report = analyze(source)
         self.assertEqual(report.errors, [])
         self.assertEqual(len(report.warnings), 1)
         self.assertEqual(report.warnings[0].severity, "warning")
@@ -196,7 +191,7 @@ class QmlIdStructure(unittest.TestCase):
         self.assertEqual(report.warnings[0].line, 4)
 
     def test_component_id_shadow_is_warning_not_error(self):
-        source = (
+        report = analyze(
             "Item {\n"
             "    id: root\n"
             "    Component {\n"
@@ -204,25 +199,22 @@ class QmlIdStructure(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        report = analyze(source)
         self.assertEqual(report.errors, [])
         self.assertEqual(len(report.warnings), 1)
         self.assertIn("shadows outer id 'root'", report.warnings[0].message)
 
     def test_delegate_with_distinct_id_is_clean(self):
-        source = (
+        report = analyze(
             "Item {\n"
             "    id: root\n"
             "    ListView { delegate: Item { id: tile } }\n"
             "}\n"
         )
-        report = analyze(source)
         self.assertEqual(report.errors, [])
         self.assertEqual(report.warnings, [])
 
     def test_id_inside_comment_is_not_counted(self):
-        source = "Item {\n    id: root\n    // id: root\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    id: root\n    // id: root\n}\n")
         self.assertEqual(report.errors, [])
         self.assertEqual(report.warnings, [])
 

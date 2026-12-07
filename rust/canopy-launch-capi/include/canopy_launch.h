@@ -2,13 +2,18 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
- * One function. It answers "may this dock label launch, and why not" with the
- * table's own answer; it does not launch anything and no click path calls it.
+ * Four functions: decide one label, list the ids the table may start for it,
+ * explain the last failure, and count the table reads this thread made. They
+ * answer with the table's own answer; none of them launches anything, and a
+ * panic inside any of them is caught here and reported as -1 rather than
+ * allowed to abort the shell. The read counter is a diagnostic for the opt-in
+ * probe and changes no answer.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,10 +49,37 @@ typedef struct canopy_launch_refusal {
  *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.
  *
  * Returns 0 on success, -1 when no decision was produced: a null or non-UTF-8
- * argument, or a panic caught at the Rust boundary. */
+ * argument, or a panic caught at the Rust boundary - the reason is then in
+ * canopy_launch_last_error(). */
 int canopy_launch_decide(const char *label, int enabled, int supported,
                          const char *installed, canopy_launch_refusal *out,
                          char *id_out, size_t id_cap);
+
+/* The ids the table may start for one label, in launch order.
+ *
+ *   label       UTF-8 dock label, NUL-terminated.
+ *   out         receives each id followed by '\n', then one NUL; empty when the
+ *               label is not in the table.
+ *   out_cap     bytes writable at out.
+ *
+ * Returns the number of ids written (0 for an unlisted label), or -1 when no
+ * answer was produced: a null pointer, a non-UTF-8 label, a table that does not
+ * fit in out_cap, or a panic caught at the Rust boundary - the reason is then
+ * in canopy_launch_last_error(). -1 is never "no ids": on -1 the first byte of
+ * out is NUL, so a caller that ignores the return value sees no ids rather than
+ * half a table. This is the table SystemAppLauncher::candidatesFor() reads when
+ * the build defines CANOPY_RUST_LAUNCH. */
+int canopy_launch_candidates(const char *label, char *out, size_t out_cap);
+
+/* How many times *this thread* has called canopy_launch_candidates().
+ *
+ * Observability only: it changes no answer and nothing in the launch path reads
+ * it. Its purpose is the opt-in proof - the counter lives in Rust, so if the
+ * C++ launcher answers from its own literal the number cannot move. The table
+ * probe reads it around every SystemAppLauncher::candidatesFor() call and fails
+ * unless it advanced by exactly one, which is the difference between "the two
+ * tables agree" and "the ON build actually asked Rust". */
+uint64_t canopy_launch_candidates_reads(void);
 
 /* Why the last call on this thread produced no decision, or NULL when it
  * produced one.

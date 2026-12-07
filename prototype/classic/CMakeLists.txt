@@ -124,10 +124,11 @@ endif()
 
 # Opt-in Rust launch-allowlist boundary. DEFAULT OFF, and that is the point:
 # with the option off this block emits nothing at all - no cargo process, no
-# imported target, no link flags, no artifact - so the default build is the
-# build it was before this block existed. Nothing in the click path calls Rust;
-# the staticlib is linked only into the probe binary below, and
-# canopy-classic-spike does not link it.
+# imported target, no link flags, no compile definition, no artifact - so the
+# default build is the build it was before this block existed. With it ON the
+# shipped launcher's table IS rust/canopy-launch: SystemAppLauncher.cpp's Rust
+# branch reads it through the C face, the C++ literal below it is not compiled,
+# and canopy-rust-launch-table-probe is the behavioural witness.
 option(CANOPY_RUST_LAUNCH "Build rust/canopy-launch as a staticlib and its C++ probe" OFF)
 
 if(CANOPY_RUST_LAUNCH)
@@ -186,6 +187,33 @@ if(CANOPY_RUST_LAUNCH)
     set_target_properties(canopy-rust-launch-probe PROPERTIES WIN32_EXECUTABLE OFF)
     enable_testing()
     add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
+
+    # With the option ON the shipped launcher reads this table: the definition
+    # selects SystemAppLauncher.cpp's Rust branch and the archive supplies the
+    # one call it makes. Off, neither the definition nor the archive exists.
+    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_RUST_LAUNCH=1)
+    target_link_libraries(canopy-classic-spike PRIVATE canopy_rust_launch)
+
+    # The behavioural witness for the sentence above: it prints what the
+    # shipped launcher answers for every label and, on this side of the option,
+    # checks the table call and the launcher agree id for id. Compiled without
+    # the definition (see rust/canopy-launch/README.md) the same file prints the
+    # C++ literal; the two dumps must be byte-identical, which is what makes
+    # "the option only changes where the table is declared" a measurement.
+    add_executable(canopy-rust-launch-table-probe
+        tests/RustLaunchTableProbe.cpp
+        SystemAppLauncher.cpp SystemAppLauncher.h
+        SafeUriOpen.cpp SafeUriOpen.h)
+    target_include_directories(canopy-rust-launch-table-probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_RUST_LAUNCH=1)
+    target_link_libraries(canopy-rust-launch-table-probe PRIVATE Qt6::Core canopy_rust_launch)
+    if(TARGET PkgConfig::GIO_UNIX)
+        target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_HAVE_GIO=1)
+        target_link_libraries(canopy-rust-launch-table-probe PRIVATE PkgConfig::GIO_UNIX)
+    endif()
+    set_target_properties(canopy-rust-launch-table-probe PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-rust-launch-table-probe COMMAND canopy-rust-launch-table-probe)
 endif()
 
 # Offline truth table for every user-visible dock refusal sentence. These are

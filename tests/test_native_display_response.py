@@ -150,8 +150,8 @@ MERGED_SHA256 = {
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
     # Pin refreshed by tools/qa/pin_refresh.py: the launch line reports
-    # launch_window=pending with its 2000 ms bound (or unattributable for a
-    # token-less app) instead of claiming launch_window=not_found; no QML,
+    # launch_window=pending with its 2000 ms bound instead of claiming
+    # launch_window=not_found; no QML,
     # geometry, colour, artwork or launcher bytes change
     # Pin refreshed by tools/qa/pin_refresh.py: main.cpp merged: #1193 renamed
     # the launch-window outcomes while this branch added the host-panel
@@ -164,6 +164,14 @@ MERGED_SHA256 = {
     # resolves: main.cpp gains the derived observation bound, the
     # found/late/not_found vocabulary and the observer-cadence watcher instead
     # of a permanent pending
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -319,7 +327,7 @@ MERGED_SHA256 = {
         # The window-token fix adds derived WM_CLASS/executable tokens and an
         # Elisa window to the compiled observer fixture; the settings-target
         # one-path input from trunk 0f1827ca is already in these bytes.
-        "6a1997c584385e5fd4b9d236cfa3496121e946d4ec084c7e225466c7f06d93b8",
+        "584339471b5d9e943ecf2b53692baa74f92210d8bae9cb3b9956e6e650f9263f",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

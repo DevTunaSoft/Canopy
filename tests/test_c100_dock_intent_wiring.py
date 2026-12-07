@@ -208,9 +208,10 @@ UNGATED_BRIDGES = {
 # settings-target one-path input and the derived window token tables.
 # Old sha256: 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
 # Old git blob: 235421f3bb97aca179da23aaca978e6e5e9965a4
-# Re-pinned by hand for the launch-observation line: the launch detail reports
-# launch_window=pending (with its bound) or launch_window=unattributable
-# instead of claiming not_found; no other byte of the launch path moved.
+# The launch detail no longer has a "cannot attribute" arm: every approved dock
+# label carries a compiled token, so the window detail is the observation's own
+# ending (found / late / not_found), and a launch no tile performed writes no
+# line at all.  See docs/decisions/ADR-0009-unmanaged-launch-silence.md.
 #
 # These two tables are keyed by the source path the digest covers, which is how
 # ``tools/qa/pin_audit.py`` binds them: kind ``file_sha256`` recomputes the
@@ -225,14 +226,30 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
     # the launch-window resolution in main.cpp, so both main.cpp pins describe
     # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
     "prototype/classic/main.cpp":
-        "6a1997c584385e5fd4b9d236cfa3496121e946d4ec084c7e225466c7f06d93b8",
+        "584339471b5d9e943ecf2b53692baa74f92210d8bae9cb3b9956e6e650f9263f",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
     # the launch-window resolution in main.cpp, so both main.cpp pins describe
     # the merged bytes
-    "prototype/classic/main.cpp": "63c6d61c5ff0bd920d86cfe419f4d20eb709f743",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
+    "prototype/classic/main.cpp": "25085ad814d4f129b12d5d28531a415c5b2172c5",
 }
 
 

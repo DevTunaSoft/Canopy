@@ -15,8 +15,9 @@ extern "C" {
 #endif
 
 /* Stable refusal codes, matching SystemAppLauncher::Refusal and the tokens
- * SystemAppLauncher::refusalToken() prints. `-1` is bad input, never a
- * decision. */
+ * SystemAppLauncher::refusalToken() prints. `-1` means "no decision was
+ * produced" - a bad argument, or a panic caught at the Rust boundary - and is
+ * never a decision. */
 enum {
     CANOPY_LAUNCH_AVAILABLE = 0,
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
@@ -42,10 +43,21 @@ typedef struct canopy_launch_refusal {
  *   id_out      receives the first resolvable allowlisted id, NUL-terminated.
  *   id_cap      bytes writable at id_out; the id is dropped if it does not fit.
  *
- * Returns 0 on success, -1 on a null/non-UTF-8 argument. */
+ * Returns 0 on success, -1 when no decision was produced: a null or non-UTF-8
+ * argument, or a panic caught at the Rust boundary. */
 int canopy_launch_decide(const char *label, int enabled, int supported,
                          const char *installed, canopy_launch_refusal *out,
                          char *id_out, size_t id_cap);
+
+/* Why the last call on this thread produced no decision, or NULL when it
+ * produced one.
+ *
+ * A non-NULL answer is the panic's own text ("table row 3 is out of range"),
+ * and it means the failure was inside the Rust side rather than in the
+ * arguments - print it, don't guess. The bytes belong to the calling thread and
+ * stay valid only until that thread's next canopy_launch_* call, so copy them
+ * if you keep them. */
+const char *canopy_launch_last_error(void);
 
 #ifdef __cplusplus
 }

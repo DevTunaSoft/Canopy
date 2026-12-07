@@ -16,9 +16,10 @@ to every property the serial gate had, plus the two the sharded runner creates:
   the suite or takes the lock;
 * a second gate on the same host is refused, naming the holder, using the
   repository's existing lock primitive (``tools/qa/integrator_lock.py``);
-* the units measured to change outcome with host load are named in the output,
-  and when one of them is the only failure the verdict says ``LOAD_SENSITIVE``
-  -- neither a pass nor a product failure.
+* the load-sensitive verdict is driven by a table, and the production table is
+  empty because the units that used to flip now wait for a child signal; the
+  mechanism is exercised with an injected unit so it stays proved, and a
+  failure in a converted unit is a product failure, not "load".
 
 The end-to-end cases run the real CLI against the real ``tools/run_tests.py``
 in a throwaway tree whose other CI steps are stubs, so argv wiring, the JSON
@@ -45,8 +46,10 @@ TOOL = Path(cf.__file__).resolve()
 RUNNER = TOOL.parent / "run_tests.py"
 RUNNER_SOURCE = RUNNER.read_text(encoding="utf-8")
 
-LS_MODULE = "test_c100_launcher_runtime_catalog"
-LS_CLASS = "test_c100_acceptance_script_contract_capture.StubCaptureTests"
+LS_MODULE = "test_synthetic_load_module"
+LS_CLASS = "test_synthetic_load_module.SyntheticStubCaptureTests"
+LS_REASON = ("setUpClass drives a stubbed capture under a fixed internal timeout; "
+             "measured to flip between an idle and a busy host")
 
 
 def _write_shape_files(root: Path) -> None:
@@ -465,51 +468,101 @@ class RedTests(unittest.TestCase):
 class LoadSensitiveTests(GateCase):
     """A load-dependent outcome is neither a pass nor a product failure."""
 
-    def test_units_are_named_on_a_passing_run(self):
+    def listed_unit(self, module=LS_MODULE, cls=LS_CLASS):
+        """Install a measured load-sensitive unit for the duration of one test.
+
+        The production table is empty, so the mechanism needs a unit that still
+        flips: injecting a synthetic one keeps it proved without reintroducing a
+        name the gate would then use to excuse a real failure.
+        """
+        from unittest import mock
+
+        for table, entry in ((cf.LOAD_SENSITIVE_MODULES, {module: LS_REASON}),
+                             (cf.LOAD_SENSITIVE_CLASSES, {cls: LS_REASON})):
+            patcher = mock.patch.dict(table, entry)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return module, cls
+
+    def test_no_production_unit_is_listed_as_load_sensitive(self):
+        # The three units this table used to name carried fixed internal
+        # timeouts; they now wait for a child signal, so a busy host no longer
+        # flips them. A stale entry would report a real defect as the machine's
+        # load, which is the one thing this verdict must never do.
+        self.assertEqual(cf.LOAD_SENSITIVE_MODULES, {})
+        self.assertEqual(cf.LOAD_SENSITIVE_CLASSES, {})
+        report = payload([record("test_demo.Demo.test_a")])
+        code, text, _ = self.run_gate(report, discovered=["test_demo.Demo.test_a"])
+        self.assertEqual(code, 0, text)
+        self.assertIn("LOAD_SENSITIVE units: none", text)
+        for converted in ("test_c100_launcher_runtime_catalog",
+                          "test_c100_acceptance_run_script",
+                          "test_c100_acceptance_script_contract_capture"
+                          ".StubCaptureTests"):
+            self.assertNotIn(converted, text,
+                             "a converted unit must not be excused as load")
+
+    def test_a_listed_unit_is_named_on_a_passing_run(self):
+        module, cls = self.listed_unit()
         report = payload([record("test_demo.Demo.test_a")])
         code, text, _ = self.run_gate(report, discovered=["test_demo.Demo.test_a"])
         self.assertEqual(code, 0, text)
         self.assertIn("LOAD_SENSITIVE units", text)
-        self.assertIn("test_c100_launcher_runtime_catalog —", text)
-        self.assertIn("test_c100_acceptance_run_script —", text)
-        self.assertIn(LS_CLASS, text)
+        self.assertIn(f"{module} —", text)
+        self.assertIn(cls, text)
+        self.assertIn(LS_REASON, text)
 
     def test_only_failure_is_reported_as_load_sensitive_not_as_a_pass_or_product_failure(self):
-        report = payload([record(f"{LS_MODULE}.SomeTests.test_compile", "failure", "timed out")])
+        module, _cls = self.listed_unit()
+        report = payload([record(f"{module}.SomeTests.test_compile", "failure", "timed out")])
         code, text, _ = self.run_gate(
-            report, code=1, discovered=[f"{LS_MODULE}.SomeTests.test_compile"]
+            report, code=1, discovered=[f"{module}.SomeTests.test_compile"]
         )
         self.assertEqual(code, 1)
         self.assertIn("FAIL: suite: LOAD_SENSITIVE only", text)
         self.assertIn("neither a pass nor a product failure", text)
-        self.assertIn("LOAD_SENSITIVE: test_c100_launcher_runtime_catalog", text)
-        self.assertNotIn(f"FAIL: suite: {LS_MODULE}", text)
+        self.assertIn(f"LOAD_SENSITIVE: {module}", text)
+        self.assertNotIn(f"FAIL: suite: {module}", text)
         self.assertNotIn("PASS:", text)
 
     def test_class_fixture_failure_is_load_sensitive(self):
-        test_id = f"{LS_CLASS}.test_capture_manifest"
+        _module, cls = self.listed_unit()
+        test_id = f"{cls}.test_capture_manifest"
         report = payload([record(test_id, "error", "AssertionError: stub capture failed")])
         code, text, _ = self.run_gate(report, code=1, discovered=[test_id])
         self.assertEqual(code, 1)
         self.assertIn("FAIL: suite: LOAD_SENSITIVE only", text)
-        self.assertIn(LS_CLASS, text)
+        self.assertIn(cls, text)
 
     def test_product_failure_alongside_load_sensitivity_names_the_product_failure(self):
+        module, _cls = self.listed_unit()
         report = payload(
             [
-                record(f"{LS_MODULE}.SomeTests.test_compile", "failure", "timed out"),
+                record(f"{module}.SomeTests.test_compile", "failure", "timed out"),
                 record("test_demo.Demo.test_red", "failure", "AssertionError: 1 != 2"),
             ]
         )
         code, text, _ = self.run_gate(
             report,
             code=1,
-            discovered=[f"{LS_MODULE}.SomeTests.test_compile", "test_demo.Demo.test_red"],
+            discovered=[f"{module}.SomeTests.test_compile", "test_demo.Demo.test_red"],
         )
         self.assertEqual(code, 1)
         self.assertIn("FAIL: suite: test_demo.Demo.test_red", text)
-        self.assertIn("LOAD_SENSITIVE: test_c100_launcher_runtime_catalog", text)
+        self.assertIn(f"LOAD_SENSITIVE: {module}", text)
         self.assertNotIn("LOAD_SENSITIVE only", text)
+
+    def test_a_converted_unit_failure_is_a_product_failure(self):
+        # Not a style point: an entry that outlived its fixed timeout would
+        # relabel a real regression in the catalogue compile or the acceptance
+        # replay as the host's load, and the gate would not name it as a defect.
+        test_id = ("test_c100_launcher_runtime_catalog.RuntimeCatalogCompiledTests"
+                   ".test_compiled_model_consumes_python_snapshot_and_fails_closed")
+        report = payload([record(test_id, "failure", "ChildWentSilent: no output for 600s")])
+        code, text, _ = self.run_gate(report, code=1, discovered=[test_id])
+        self.assertEqual(code, 1)
+        self.assertIn(f"FAIL: suite: {test_id}", text)
+        self.assertNotIn(f"LOAD_SENSITIVE: {test_id}", text)
 
 
 class LockTests(GateCase):

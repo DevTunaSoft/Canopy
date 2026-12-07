@@ -1,0 +1,77 @@
+WINDOW_ACTIVATION_ADAPTER_LOADED
+CANOPY_QUICK_CONTROLS_HOST_INJECTED: in-process view() only
+CANOPY_QUICK_CONTROLS_STATUS_INJECTED: bounded read-only probe
+CANOPY_LAUNCHER_DISCOVERY_ENTRIES 58
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/report a problem....svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/install kubuntu 26.04 (oem mode).svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/install system.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/input method.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/wacom tablet finder.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kde system settings.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/install kubuntu 26.04.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/libreoffice calc.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/libreoffice draw.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/libreoffice impress.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/libreoffice math.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/libreoffice.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/libreoffice writer.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/ark.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/bluetooth file transfer.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/add bluetooth device.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/discover.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/dolphin.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/crashed processes viewer.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/elisa.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/gwenview.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/haruna.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kate.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kcalc.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kcharselect.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kde connect.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kde connect indicator.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kde connect sms.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/help center.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/info center.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kmahjongg.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/menu editor.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kmines.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/konsole.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kpatience.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/ksudoku.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/ksystemlog.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kwalletmanager.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/neochat.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/okular.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kde partition manager.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/system monitor.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/welcome center.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/emoji selector.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/qrca.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/skanpage.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/spectacle.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/how-to guides.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/driver manager.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/manage software.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/restore desktop links.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/kubuntu website.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/remmina.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/additional drivers.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/software sources.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/synaptic package manager.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/system settings.svg
+qrc:/Canopy/Classic/LauncherOverlay.qml:662:29: QML QQuickImage*: Cannot open: qrc:/Canopy/Classic/assets/icons/startup disk creator.svg
+CANOPY_CLASSIC_WINDOW_READY
+CANOPY_QUICK_CONTROLS_REGISTERED: hidden until requested, no host control bridge, no visual asset changes
+CANOPY_SETTINGS_PANEL_REGISTERED: hidden until requested, one contract-backed preference, no approved visual changes
+CLASSIC_OVERLAY_ORDER launcher rank 2 z 103
+CLASSIC_OVERLAY_ORDER quick_controls rank 3 z 102
+CLASSIC_OVERLAY_ORDER settings rank 4 z 101
+CLASSIC_OVERLAY_ORDER notifications rank 5 z 100
+CLASSIC_OVERLAY_ORDER_OK: one ordering drives z and focus rank
+CANOPY_SYSTEM_APP_DOCK_CONNECTED: opt-in, fixed allowlist only
+CANOPY_FILES_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_BROWSER_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_REMAINING_DOCK_NATIVE_LAUNCH_CONNECTED "Photos"
+CANOPY_TERMINAL_DOCK_NATIVE_LAUNCH_CONNECTED
+CANOPY_SETTINGS_DOCK_PANEL_CONNECTED
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4

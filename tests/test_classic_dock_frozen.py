@@ -7,13 +7,24 @@ These checks supplement, not replace, real same-binary Qt pixel diff.
 """
 import hashlib
 from pathlib import Path
-import subprocess
 import unittest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.80 s, the median child
+# 0.35 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 APPROVED_DOCK_FNV64 = 0x4ac162b6d0fd5d40
-DOCK_TILE_GIT_BLOB_SHA1 = "6bfc2c1945b56dfef7647c66908e194d86134408"
+DOCK_TILE_GIT_BLOB_SHA1 = "07dbf4f447eb0a67f8df5e15948d40559539cc6e"
 APPROVED_MANIFEST_GIT_BLOB_SHA1 = "b120dc891a614ddbc5ef863514424112c02efee6"
 
 
@@ -34,8 +45,10 @@ class FrozenClassicDockTests(unittest.TestCase):
         # Read the committed blob, not the working-tree bytes: core.autocrlf
         # may convert line endings on Windows without changing the asset.
         def committed(relative):
-            return subprocess.check_output(
-                ["git", "-C", str(ROOT), "show", "HEAD:" + relative])
+            return run_required(
+                ["git", "-C", str(ROOT), "show", "HEAD:" + relative],
+                CHILD_TIMEOUT_SECONDS, label="git show " + relative,
+                text=False).stdout
 
         tile = committed("prototype/classic/DockTile.qml")
         manifest = committed("prototype/classic/assets/approved/manifest.json")

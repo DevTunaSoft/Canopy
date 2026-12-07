@@ -1,8 +1,8 @@
 {
   "label": "SYNTHETIC",
   "task": "M3 Shell Pack initial eight library",
-  "base_sha": "ee6a6d9fef8c10df0a79cae412840a8dc1bc5348",
-  "head_sha": "cb1228552872f930602b77ea0a8d3e00e93fc60e",
+  "base_sha": "ec910d7a",
+  "head_sha": "40e063534437f4c7d84bb405e414e1528de17403",
   "initial_pack_ids": [
     "org.canopy.classic",
     "org.canopy.modern",
@@ -302,8 +302,7 @@
       "detail": {
         "changed_paths": [],
         "classic_paths_changed": 0,
-        "classic_diff": "EMPTY",
-        "base_sha": "ee6a6d9fef8c10df0a79cae412840a8dc1bc5348"
+        "classic_diff": "EMPTY"
       }
     },
     "no_paid_tiers_activation_telemetry_or_runtime_hooks": {

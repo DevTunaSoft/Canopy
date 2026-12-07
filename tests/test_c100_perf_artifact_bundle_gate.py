@@ -15,6 +15,11 @@ from tools.qa import perf_artifact_bundle_gate as gate
 from canopy_features.performance.frame_pacing import parse_frame_times
 from canopy_features.performance.performance_snapshot import compose_snapshot
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 SOURCE = "f" * 40
 BINARY = "e" * 64
 CLAIM_KEYS = (
@@ -411,10 +416,9 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "bundle.json"
             path.write_bytes(payload)
-            return subprocess.run(
-                [sys.executable, str(self.module), str(path)],
-                cwd=str(self.repo), capture_output=True, text=True, timeout=60,
-            )
+            return run_required(
+                [sys.executable, str(self.module), str(path)], 60,
+                cwd=str(self.repo), label="python " + Path(self.module).name)
 
     def test_cli_success(self):
         payload = json.dumps(_bundle(baselines=[_short()])).encode("utf-8")

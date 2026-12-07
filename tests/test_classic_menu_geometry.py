@@ -23,6 +23,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.qt_toolchain_support import node_engine
+except ImportError:
+    from qt_toolchain_support import node_engine
+
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
@@ -59,14 +65,6 @@ process.stdin.on("end", () => {
 """
 
 
-def engine_path() -> str | None:
-    for name in ("node", "nodejs"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
 def extract_rule() -> str:
     if BEGIN not in POPUPS or END not in POPUPS:
         raise AssertionError("ShellMenuPopupSet.qml lost its geometry markers")
@@ -78,7 +76,7 @@ def extract_rule() -> str:
 
 def place_all(cases: list[dict], rule: str | None = None) -> list[dict]:
     """Run the shipped rule over every case in one engine process."""
-    engine = engine_path()
+    engine = node_engine()
     if engine is None:
         raise unittest.SkipTest("no JavaScript engine (node) available")
     payload = {"rule": rule if rule is not None else extract_rule(), "cases": cases}

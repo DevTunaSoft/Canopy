@@ -46,9 +46,16 @@
 # launched" is a claim, not a destination:
 #   * `launched` is verified against a NEW managed window that appeared after
 #     the click, within a bound that covers a cold snap start. The product's
-#     own 2 s window poll can say not_found while Firefox is still starting; a
-#     window that does appear makes the tile pass, and a launch that never
-#     produces a window is PRODUCT_NO_WINDOW.
+#     own 2 s window poll says `launch_window=pending` -- not absent, just not
+#     seen yet -- while Firefox is still starting (measured cold starts: Music
+#     4.85-5.22 s, Mail 23.6 s); a window that does appear makes the tile pass,
+#     and a launch that never produces a window is PRODUCT_NO_WINDOW. That
+#     pair is where "really nothing" is decided: the product cannot decide it
+#     inside its click bound, and this round's longer observation can.
+#   * `launch_window=unattributable` means the product has no token for the
+#     app at all, so no observation will ever name its window: it is terminal,
+#     not pending, and a window this round sees for it is still a pass with
+#     product_claim=unattributable.
 #   * a refusal is reported with its reason token AND checked against the
 #     session where the claim is mechanical: `no_trash_location` against the
 #     Trash directory, and the "app cannot be reached" family against the
@@ -722,17 +729,24 @@ run_round() {
                 else
                     case "$outcome" in
                         launched)
+                            # The product's own claim rides on both verdicts,
+                            # so "pending and then the window arrived" and
+                            # "pending and nothing ever arrived" stay one
+                            # comparison apart instead of two vocabularies.
+                            case "$SLICE_DETAIL" in
+                                *launch_window=not_found*) claim=not_found ;;
+                                *launch_window=unattributable*) claim=unattributable ;;
+                                *launch_window=pending*) claim=pending ;;
+                                *launch_window=found*) claim=found ;;
+                                *) claim=none ;;
+                            esac
                             if wait_new_window "$OUT_DIR/.before-windows"; then
                                 STATUS=PASS
-                                DETAIL="tile=$name outcome=launched window=$NEW_WINDOW_ID title=$NEW_WINDOW_TITLE class=$NEW_WINDOW_CLASS"
-                                case "$SLICE_DETAIL" in
-                                    *launch_window=not_found*)
-                                        DETAIL="$DETAIL product_claim=not_found" ;;
-                                esac
+                                DETAIL="tile=$name outcome=launched window=$NEW_WINDOW_ID title=$NEW_WINDOW_TITLE class=$NEW_WINDOW_CLASS product_claim=$claim"
                                 xdotool windowactivate --sync "$NEW_WINDOW_ID" >/dev/null 2>&1 || true
                             else
                                 STATUS=PRODUCT_NO_WINDOW
-                                DETAIL="tile=$name outcome=launched no_new_window polls=$WINDOW_POLLS sleep=$POLL_SLEEP"
+                                DETAIL="tile=$name outcome=launched no_new_window product_claim=$claim polls=$WINDOW_POLLS sleep=$POLL_SLEEP"
                             fi ;;
                         focused)
                             got_title=$(xdotool getactivewindow getwindowname 2>/dev/null || true)

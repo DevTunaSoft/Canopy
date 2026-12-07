@@ -1,0 +1,7 @@
+# Canopy authority manifest — controlling execution directive (Rev3)
+# source: C:/Users/X1/Downloads/Canopy_LacOS_Master_Execution_Directive_2026-11-28_Rev3.md
+# copied: 2026-12-02 22:18 CST (America/Chicago, UTC-06:00; 2026-12-03T04:18:45Z)
+# method: byte-for-byte copy, verified with cmp(1) against the source before committing
+# verify: python tools/check_authority_manifest.py
+# rule: the in-repo copy below controls; do not edit it. Precedence: docs/authority/README.md
+1fba4b1e7128b6bc33aba577c05fdccfa45fcac56ee714f02e9d8b43e32a0f2a  docs/authority/MASTER_EXECUTION_DIRECTIVE_2026-11-28_Rev3.md

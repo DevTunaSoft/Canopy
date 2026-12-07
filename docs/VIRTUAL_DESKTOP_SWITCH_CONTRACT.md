@@ -70,6 +70,6 @@ newest-first snapshots, duplicate suppression, live-event authorization,
 hostile input, close behavior, the four-topic contract and AST-level guards
 against execution/UI/sibling imports. Results are recorded under
 `scratch/master_directive_20261126/evidence/virtual_desktop_switch_contracts/`
-with SHA-256 sidecars. Targeted, synthetic, in-process only: real Mint
+with SHA-256 sidecars. Targeted, synthetic, in-process only: real KDE Plasma 6/KWin
 acceptance, WM switching, compiled Qt behavior and screen-reader output are
 `NOT_RUN`; no visual asset or protected file is touched.

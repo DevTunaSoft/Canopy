@@ -47,11 +47,26 @@ return false from both `canLaunch` and `launch`.
 
 - `SYNTHETIC`: real Qt6 Core objects and the real production C++ are compiled,
   but GIO is a logging shim; no process is launched.
-- `NOT_MINT`: no Linux Mint guest, real desktop session, real GIO desktop
+- `NOT_TARGET_RUNTIME`: no KDE Plasma 6/KWin guest, real desktop session, real GIO desktop
   database or application launch is exercised here.
-- `NOT_RUN`: real-GIO launch, Mint acceptance, visual approval and
+- `NOT_RUN`: real-GIO launch, KDE Plasma 6/KWin acceptance, visual approval and
   screen-reader behaviour. See `classic-qt.yml` for the separate real-GIO
-  XDG fixtures; neither gate substitutes for Mint acceptance.
+  XDG fixtures; neither gate substitutes for KDE Plasma 6/KWin acceptance.
+
+## Pin mode and SafeUriOpen
+
+`PIN_MODE=enforce` (default) stops at STAGE 1 when the exported
+`SystemAppLauncher.{h,cpp}` differ from `expected-source-sha256.txt`. That pin
+is owner-gated: a mismatch is an owner decision and the runner does not edit
+the pin file. `PIN_MODE=report` keeps compiling and running for diagnostic
+evidence, then exits 1 with `GIO_LAUNCH_FIXTURE_FAIL`. The verdict is FAIL in
+both modes until the owner decides.
+
+`SafeUriOpen.{h,cpp}` are exported and compiled with the launcher when the TIP
+provides them, so the production `launchUri()` path links. The integration base
+(`49dfe91`) predates the gate and builds without them. They are hashed to
+`source-sha256-safeuri.txt` (or recorded as absent) and are not pinned. The
+harness does not exercise `launchUri()`: it is linked, not run.
 
 ## Local invocation (off-host)
 

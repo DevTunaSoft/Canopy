@@ -31,7 +31,7 @@ bytes are changed. No shell, argv builder or second GIO path is introduced.
 - Delta: +6 tests, +0 failures, +0 errors, +0 skips; no failure-name set to compare
   because both suites are clean.
 
-## Compiled Qt (local Windows toolchain validation; not Mint acceptance)
+## Compiled Qt (local Windows toolchain validation; not KDE Plasma 6/KWin acceptance)
 
 - Toolchain: MSYS2 UCRT64 Qt6 Release, Ninja. CMake configure exit 0
   (log SHA-256 `15fd0e4ce6a60a31039da1e17dd335c67b32b908a7f184cfb48fe266da85ef75`),
@@ -70,7 +70,7 @@ bytes are changed. No shell, argv builder or second GIO path is introduced.
   `gio/gdesktopappinfo.h`, so the GIO-enabled target cannot compile on this
   host; the fallback build proves refusal only. The added Ubuntu Xvfb CI job
   is the authoritative isolated `thunderbird.desktop` marker check.
-- `NOT_RUN`: Linux Mint guest acceptance, real mail client launch, real screen
+- `NOT_RUN`: KDE Plasma 6/KWin guest acceptance, real mail client launch, real screen
   reader, idle CPU/PSS for this change. No new rendering loop, timer, polling
   service or background wakeup is added, so no runtime resource measurement
   was performed for this adapter.

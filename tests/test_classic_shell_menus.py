@@ -98,37 +98,43 @@ class ClassicShellMenuContracts(unittest.TestCase):
                     self.assertNotIn(text, source)
 
     def test_accessibility_names_exist(self):
-        names = (
-            "Open Files window",
-            "Close Files window",
-            "Go to Files home",
-            "Find in Files",
-            "Clear Files search",
-            "Toggle Files window",
-            "Focus Files search field",
-            "Current Files location",
-            "Go back in Files",
-            "Go up in Files",
-            "Go to Files home folder",
-            "Bring Files window to front",
-            "Close Files window from Window menu",
-            "Browse installed applications",
-            "About Canopy Classic",
-        )
-        for name in names:
-            with self.subTest(name=name):
-                self.assertIn('Accessible.name: "%s"' % name, MENUS)
+        # Menu entries announce exactly their own visible label. The shared
+        # components own the role and the name binding, so no entry can read
+        # out copy the user cannot see, and a new entry is annotated by
+        # construction.
+        for binding in (
+            "Accessible.name: premiumItem.enabled",
+            "? premiumItem.text",
+            'Accessible.role: Accessible.MenuItem',
+            "Accessible.role: Accessible.Separator",
+            'Accessible.name: "Menu separator"',
+        ):
+            with self.subTest(binding=binding):
+                self.assertIn(binding, MENUS)
+        # No entry may keep a private paraphrase over the shared name.
+        self.assertNotIn('Accessible.name: "Open Files window"', MENUS)
         self.assertIn('Accessible.name: modelData + " menu"', MAIN)
         self.assertIn('Accessible.name: "Canopy penguin launcher"', MAIN)
         self.assertIn('Accessible.name: "Search available preview applications"', LAUNCHER)
         self.assertIn('Accessible.name: "Select " + modelData.title', LAUNCHER)
-        self.assertIn("Accessible.description: launcher.isInstalled(modelData.title)", LAUNCHER)
+        self.assertIn(
+            "Accessible.description: launcher.launchRefusalDescription(modelData.title)",
+            LAUNCHER)
 
     def test_launcher_uses_existing_host_bridge_only(self):
         self.assertIn("canopySystemLaunchEnabled", LAUNCHER)
-        self.assertIn("canopySystemLauncher.canLaunch(", LAUNCHER)
         self.assertIn("canopySystemLauncher.launch(", LAUNCHER)
-        self.assertIn("function isInstalled(name)", LAUNCHER)
+        # `canLaunch(` is deliberately not read here any more: it is false for
+        # three different facts, so the launcher asks for the refusal itself.
+        self.assertIn("canopySystemLauncher.refusal(", LAUNCHER)
+        self.assertNotIn("canopySystemLauncher.canLaunch(", LAUNCHER)
+        # The sentence comes from the launcher's own refusal, not from the
+        # canLaunch() boolean: that boolean is false for three different
+        # conditions and a sentence built from it can only guess.
+        self.assertIn("function refusalToken(name)", LAUNCHER)
+        self.assertIn("function launchRefusalLine(name)", LAUNCHER)
+        self.assertIn("canopySystemLauncher.refusal(", LAUNCHER)
+        self.assertNotIn("function isInstalled(name)", LAUNCHER)
         self.assertIn("applicationSelected(name)", LAUNCHER)
         self.assertIn("Files opens the in-preview window", LAUNCHER)
         self.assertIn("could not be launched", LAUNCHER)

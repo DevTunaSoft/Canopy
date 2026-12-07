@@ -84,7 +84,12 @@ ACTIONS = frozenset({SETTINGS_ACTION, *DOMAIN_CONTROL.values()})
 STATUS_TOKENS = MappingProxyType({
     "network": frozenset({"connected", "disconnected", "unknown"}),
     "audio": frozenset({"muted", "unmuted", "unknown"}),
-    "power": frozenset({"charging", "discharging", "unknown"}),
+    # The kernel names five battery states, not three. "Full" (plugged in and
+    # topped off) and "Not charging" (plugged in and held below full) are real
+    # observations, so they get their own tokens instead of collapsing into
+    # "unknown", which means "no information".
+    "power": frozenset({"charging", "discharging", "full", "not_charging",
+                        "unknown"}),
     "session": frozenset({"active", "locked", "suspended", "unknown"}),
 })
 STATUS_LABELS = MappingProxyType({
@@ -94,6 +99,8 @@ STATUS_LABELS = MappingProxyType({
     "unmuted": "Sound on",
     "charging": "Charging",
     "discharging": "On battery",
+    "full": "Fully charged",
+    "not_charging": "Plugged in, not charging",
     "active": "Active",
     "locked": "Locked",
     "suspended": "Suspended",

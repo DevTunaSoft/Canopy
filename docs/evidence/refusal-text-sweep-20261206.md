@@ -8,7 +8,11 @@ code actually checked?** A sentence fails if it names no reason ("unavailable"),
 or names a cause the code never tested ("not installed" when the lookup only
 failed, or when the launcher was merely switched off).
 
-Line numbers are at this branch's head, after the fixes.
+Line numbers are at this branch's head when the sweep was measured
+(`c47a7296`, before the refusal-text sweep merged integration `375aa505`).
+They are evidence of where each sentence sat on that date, not a live index:
+after that merge every `main.cpp` number in this file is a few dozen lines
+early, and the sentence and its checking path are unchanged.
 
 ## Changed in this sweep
 

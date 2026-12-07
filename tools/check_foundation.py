@@ -245,6 +245,9 @@ CLAIM_SKIP_FORMAT = "SKIP: pr-claim-check: reason=%s"
 CLAIM_FAIL_FORMAT = (
     "FAIL: pr-claim-check: claims=%d contradicted=%d; %s")
 CLAIM_INPUT_FAIL_FORMAT = "FAIL: pr-claim-check: the checker did not run: %s"
+CLAIM_NO_CLAIMS_FIX = (
+    "a gate run must name something it can check, so write the head commit "
+    "(\"Commit tested: <40-hex>\") or a check/test count in the body")
 
 # A claim this job cannot observe gets its own line and its own outcome.  It is
 # deliberately neither the PASS line (which implies something was checked) nor
@@ -331,10 +334,10 @@ def _fail(report):
     return {"outcome": "FAIL", "line": line, "report": report}
 
 
-def _input_fail(reason):
+def _input_fail(reason, fix=CLAIM_FIX):
     return {"outcome": "FAIL",
             "line": CLAIM_INPUT_FAIL_FORMAT
-            % (_one_line(reason) + "; " + CLAIM_FIX),
+            % (_one_line(reason) + "; " + fix),
             "report": None}
 
 
@@ -678,8 +681,12 @@ def check_pr_claims(environ=None):
         return _input_fail(reason) if required else _skip(reason)
 
     if report["status"] == pcc.STATUS_NO_CLAIMS:
-        return _skip("NO_CLAIMS: the body makes no claim the checker "
-                     "recognises")
+        # A body that names nothing must not be cheaper than one that names
+        # something false: on a gate host "nothing to check" is not a pass.
+        # The interactive CLI still reports NO_CLAIMS; only this path fails.
+        reason = "NO_CLAIMS: the body makes no claim the checker recognises"
+        return (_input_fail(reason, fix=CLAIM_NO_CLAIMS_FIX) if required
+                else _skip(reason))
     if report["contradicted_ids"]:
         return _fail(report)
     if report["counts"]["match"] == 0:

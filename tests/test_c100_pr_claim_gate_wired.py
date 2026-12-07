@@ -152,6 +152,18 @@ class ClaimGateTests(unittest.TestCase):
         self.assertIn("NO_CLAIMS", result["line"])
         self.assertNotIn("PASS", result["line"])
 
+    def test_a_body_that_claims_nothing_fails_the_gate(self):
+        # Deleting every claim used to be the cheapest way to pass a required
+        # check: NO_CLAIMS was a SKIP, i.e. green.  On a gate host it is now a
+        # failure -- naming nothing must not be cheaper than naming a lie.
+        env = self.event_env("Renames a constant. No behaviour change.")
+        env["CANOPY_REQUIRE_PR_CLAIM"] = "1"
+        result = self.check(env)
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertTrue(result["line"].startswith(INPUT_FAIL))
+        self.assertIn("NO_CLAIMS", result["line"])
+        self.assertIn("Commit tested", result["line"])
+
     def test_a_word_without_a_claim_is_not_a_failure(self):
         result = self.check(self.event_env(
             "The word green appears here, but no run is described."))

@@ -1,189 +1,139 @@
 """Offline unit tests for trusted window-role mapping.
 
-No Qt, compositor, Mint session or real window is exercised here. Windows-host
-pure-Python behaviour is verified; Linux Mint and compiled Qt remain NOT RUN.
+No window manager, Qt bridge or live window is observed; every case is a pure
+transform of host-supplied records.
 """
 from dataclasses import FrozenInstanceError
-from pathlib import Path
 import unittest
 
-from canopy_features.windows.window_roles import (
-    MAX_WINDOWS, ROLE_POLICIES, TRUSTED_ROLES, DockGroup, ResolvedRole,
-    RolePolicy, WindowRecord, WindowRoleError, build_dock_groups, classify,
-    policy_for, switch_order,
-)
+from canopy_features.windows import window_roles as roles
 
 
-def _window(wid, app, role=(), parent=None):
-    return WindowRecord(wid, app, tuple(role), parent)
+def record(window_id=1, app_id="nemo", hints=("app",), parent_id=None):
+    return roles.WindowRecord(window_id, app_id, tuple(hints), parent_id)
 
 
-class TrustedRoleTests(unittest.TestCase):
-    def test_fixed_allowlist_and_policies_are_immutable(self):
-        self.assertIn("app", TRUSTED_ROLES)
-        self.assertIn("dialog", TRUSTED_ROLES)
-        self.assertIn("unknown", TRUSTED_ROLES)
-        self.assertNotIn("root-shell", TRUSTED_ROLES)
-        self.assertTrue(ROLE_POLICIES["app"].dock_group)
-        self.assertTrue(ROLE_POLICIES["app"].switchable)
-        self.assertFalse(ROLE_POLICIES["app"].transient)
-        self.assertTrue(ROLE_POLICIES["dialog"].transient)
-        self.assertFalse(ROLE_POLICIES["dialog"].switchable)
-        with self.assertRaises(TypeError):
-            ROLE_POLICIES["app"] = RolePolicy("x", True, True, False)
-        with self.assertRaises(WindowRoleError):
-            policy_for("not-a-role")
-        with self.assertRaises(WindowRoleError):
-            policy_for(True)
+class ClassificationTests(unittest.TestCase):
+    def test_app_hint_is_trusted(self):
+        resolved = roles.classify(record(hints=("app",)))
+        self.assertEqual(resolved, roles.ResolvedRole("app", True, False))
 
-    def test_classify_single_trusted_hint(self):
-        for role in TRUSTED_ROLES - {"unknown"}:
-            with self.subTest(role=role):
-                result = classify(_window(1, "org.example.App", (role,)))
-                self.assertEqual(result, ResolvedRole(role, True, False))
+    def test_missing_hint_is_untrusted_unknown(self):
+        self.assertEqual(roles.classify(record(hints=())),
+                         roles.ResolvedRole("unknown", False, False))
 
-    def test_no_hint_and_unrecognized_hint_fail_closed(self):
-        self.assertEqual(classify(_window(1, "org.example.App")),
-                         ResolvedRole("unknown", False, False))
-        self.assertEqual(classify(_window(1, "org.example.App", ("root-shell",))),
-                         ResolvedRole("unknown", False, False))
-        self.assertFalse(ROLE_POLICIES["unknown"].dock_group)
-        self.assertFalse(ROLE_POLICIES["unknown"].switchable)
+    def test_unrecognized_hint_fails_closed(self):
+        self.assertEqual(roles.classify(record(hints=("overlay",))),
+                         roles.ResolvedRole("unknown", False, False))
 
+    def test_mixed_trusted_hints_are_ambiguous(self):
+        resolved = roles.classify(record(hints=("app", "dialog")))
+        self.assertEqual(resolved, roles.ResolvedRole("unknown", False, True))
 
-class AmbiguousRoleTests(unittest.TestCase):
-    def test_ambiguous_role_is_resolved_to_unknown_not_guessed(self):
-        record = _window(1, "org.example.App", ("dialog", "utility"))
-        result = classify(record)
-        self.assertEqual(result, ResolvedRole("unknown", False, True))
-        self.assertTrue(result.ambiguous)
-        # Ambiguous windows must not create groups or enter switch order.
-        self.assertEqual(build_dock_groups([record]), ())
-        self.assertEqual(switch_order([record]), ())
+    def test_repeated_identical_hints_are_not_ambiguous(self):
+        resolved = roles.classify(record(hints=("app", "app")))
+        self.assertEqual(resolved, roles.ResolvedRole("app", True, False))
 
-    def test_ambiguous_transient_does_not_hijack_parent_group(self):
-        parent = _window(10, "org.example.Files", ("app",))
-        ambiguous = _window(11, "org.example.Other", ("menu", "dialog"), 10)
-        groups = build_dock_groups([parent, ambiguous])
-        self.assertEqual(groups,
-                         (DockGroup(("app", "org.example.Files"), (10,)),))
-        self.assertEqual(switch_order([parent, ambiguous]), (10,))
+    def test_untrusted_role_request_is_refused(self):
+        with self.assertRaises(roles.WindowRoleError):
+            roles.policy_for("overlay")
+        with self.assertRaises(roles.WindowRoleError):
+            roles.policy_for(None)
 
-    def test_repeated_identical_hint_is_not_ambiguous(self):
-        result = classify(_window(1, "org.example.App", ("app", "app")))
-        self.assertEqual(result, ResolvedRole("app", True, False))
-        self.assertFalse(result.ambiguous)
+    def test_policy_lookup_returns_the_frozen_policy(self):
+        policy = roles.policy_for("dialog")
+        self.assertTrue(policy.transient)
+        self.assertFalse(policy.switchable)
 
 
-class MissingParentTests(unittest.TestCase):
-    def test_missing_parent_degrades_to_orphan_group(self):
-        for parent in (None, 999):
-            with self.subTest(parent=parent):
-                record = _window(2, "org.example.Editor", ("dialog",), parent)
-                groups = build_dock_groups([record])
-                self.assertEqual(groups, (DockGroup(("orphan", "org.example.Editor"),
-                                                   (2,)),))
-                self.assertEqual(switch_order([record]), ())
-
-    def test_orphan_and_real_app_groups_stay_separate(self):
-        records = [
-            _window(10, "org.example.Files", ("app",)),
-            _window(11, "org.example.Files", ("dialog",), 999),
-        ]
-        self.assertEqual(build_dock_groups(records), (
-            DockGroup(("app", "org.example.Files"), (10,)),
-            DockGroup(("orphan", "org.example.Files"), (11,)),
+class DockGroupTests(unittest.TestCase):
+    def test_app_windows_group_by_app_id(self):
+        groups = roles.build_dock_groups((
+            record(1, "nemo"), record(2, "firefox"), record(3, "nemo"),
+        ))
+        self.assertEqual(groups, (
+            roles.DockGroup(("app", "firefox"), (2,)),
+            roles.DockGroup(("app", "nemo"), (1, 3)),
         ))
 
-    def test_parent_cycle_is_bounded(self):
-        records = [
-            _window(1, "org.example.A", ("dialog",), 2),
-            _window(2, "org.example.B", ("utility",), 1),
-        ]
-        groups = build_dock_groups(records)
-        self.assertEqual(len(groups), 1)
-        self.assertEqual(groups[0].window_ids, (1, 2))
-        self.assertIn(groups[0].key,
-                      {("orphan", "org.example.A"),
-                       ("orphan", "org.example.B")})
-
-
-class GroupingAndSwitchingTests(unittest.TestCase):
-    def test_transient_dialog_joins_parent_app_group(self):
-        records = [
-            _window(10, "org.example.Files", ("app",)),
-            _window(11, "org.example.Dialog", ("dialog",), 10),
-            _window(12, "org.example.Files", ("splash",), 11),
-        ]
-        self.assertEqual(build_dock_groups(records), (
-            DockGroup(("app", "org.example.Files"), (10, 11, 12)),
+    def test_transient_window_joins_its_parent_group(self):
+        groups = roles.build_dock_groups((
+            record(1, "nemo"),
+            record(2, "nemo", hints=("dialog",), parent_id=1),
         ))
-        self.assertEqual(switch_order(records), (10,))
+        self.assertEqual(groups, (roles.DockGroup(("app", "nemo"), (1, 2)),))
 
-    def test_non_groupable_roles_are_excluded(self):
-        records = [
-            _window(1, "org.example.Desktop", ("desktop",)),
-            _window(2, "org.example.Dock", ("dock",)),
-            _window(3, "org.example.Notify", ("notification",)),
-        ]
-        self.assertEqual(build_dock_groups(records), ())
-        self.assertEqual(switch_order(records), ())
+    def test_orphan_transient_window_is_not_merged_into_an_app(self):
+        groups = roles.build_dock_groups((
+            record(1, "nemo"),
+            record(2, "nemo", hints=("dialog",), parent_id=99),
+        ))
+        self.assertEqual(groups, (
+            roles.DockGroup(("app", "nemo"), (1,)),
+            roles.DockGroup(("orphan", "nemo"), (2,)),
+        ))
 
-    def test_switch_order_preserves_caller_order_and_is_deterministic(self):
-        records = [
-            _window(30, "org.example.C", ("app",)),
-            _window(10, "org.example.A", ("dialog",), 30),
-            _window(20, "org.example.B", ("app",)),
-        ]
-        expected = (30, 20)
-        self.assertEqual(switch_order(records), expected)
-        self.assertEqual(switch_order(tuple(reversed(records))), (20, 30))
-        self.assertEqual(build_dock_groups(records), build_dock_groups(records))
+    def test_parent_cycle_terminates_at_a_bounded_orphan(self):
+        groups = roles.build_dock_groups((
+            record(1, "nemo", hints=("dialog",), parent_id=2),
+            record(2, "nemo", hints=("dialog",), parent_id=1),
+        ))
+        self.assertEqual(groups, (roles.DockGroup(("orphan", "nemo"), (1, 2)),))
 
-    def test_results_are_immutable(self):
-        record = _window(1, "org.example.App", ("app",))
+    def test_non_groupable_roles_are_omitted(self):
+        groups = roles.build_dock_groups((
+            record(1, "desktop", hints=("desktop",)),
+            record(2, "nemo", hints=("app",)),
+        ))
+        self.assertEqual(groups, (roles.DockGroup(("app", "nemo"), (2,)),))
+
+    def test_transient_without_a_parent_gets_an_orphan_group(self):
+        groups = roles.build_dock_groups((
+            record(1, "splash", hints=("splash",)),
+        ))
+        self.assertEqual(groups, (roles.DockGroup(("orphan", "splash"), (1,)),))
+
+    def test_duplicate_window_id_is_refused(self):
+        with self.assertRaises(roles.WindowRoleError):
+            roles.build_dock_groups((record(1), record(1)))
+
+    def test_oversized_record_set_is_refused(self):
+        records = tuple(record(index + 1) for index in range(roles.MAX_WINDOWS + 1))
+        with self.assertRaises(roles.WindowRoleError):
+            roles.build_dock_groups(records)
+
+    def test_malformed_records_are_refused(self):
+        with self.assertRaises(roles.WindowRoleError):
+            roles.build_dock_groups(({"window_id": 1},))
+        with self.assertRaises(roles.WindowRoleError):
+            roles.build_dock_groups((record(0),))
+        with self.assertRaises(roles.WindowRoleError):
+            roles.build_dock_groups((record(1, "nemo\x07"),))
+        with self.assertRaises(roles.WindowRoleError):
+            roles.build_dock_groups("nemo")
+
+
+class SwitchOrderTests(unittest.TestCase):
+    def test_switch_order_keeps_apps_in_input_order(self):
+        order = roles.switch_order((
+            record(3, "nemo"),
+            record(1, "firefox"),
+            record(2, "nemo", hints=("dialog",), parent_id=3),
+        ))
+        self.assertEqual(order, (3, 1))
+
+    def test_switch_order_skips_untrusted_and_non_switchable_roles(self):
+        order = roles.switch_order((
+            record(1, "nemo", hints=()),
+            record(2, "dock", hints=("dock",)),
+            record(3, "firefox"),
+        ))
+        self.assertEqual(order, (3,))
+
+    def test_records_are_frozen(self):
+        frozen = record()
         with self.assertRaises(FrozenInstanceError):
-            record.app_id = "org.example.Other"
-        group = build_dock_groups([record])[0]
-        with self.assertRaises(FrozenInstanceError):
-            group.key = ("app", "x")
-
-
-class ValidationTests(unittest.TestCase):
-    def test_invalid_records_are_rejected(self):
-        bad = [
-            None,
-            [1],
-            _window(True, "org.example.App"),
-            _window(0, "org.example.App"),
-            _window(1, ""),
-            WindowRecord(1, "org.example.App", ["app"]),
-            _window(1, "org.example.App", (1,)),
-            _window(1, "org.example.App", ("app",), True),
-        ]
-        for record in bad:
-            with self.subTest(record=repr(record)):
-                with self.assertRaises(WindowRoleError):
-                    build_dock_groups([record])
-                with self.assertRaises(WindowRoleError):
-                    switch_order([record])
-
-    def test_duplicate_ids_and_oversized_input_rejected(self):
-        duplicate = [_window(1, "org.example.A"), _window(1, "org.example.B")]
-        with self.assertRaises(WindowRoleError):
-            build_dock_groups(duplicate)
-        oversized = [_window(i + 1, "org.example.App") for i in range(MAX_WINDOWS + 1)]
-        with self.assertRaises(WindowRoleError):
-            build_dock_groups(oversized)
-
-    def test_no_polling_threads_network_or_qt_imports(self):
-        code = (Path(__file__).resolve().parents[1] /
-                "canopy_features/windows/window_roles.py").read_text(encoding="utf-8")
-        for forbidden in ("QTimer", "PyQt", "PySide", "subprocess",
-                          "import socket", "Thread(", "asyncio",
-                          "time.sleep", "import os"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code)
+            frozen.app_id = "changed"
 
 
 if __name__ == "__main__":

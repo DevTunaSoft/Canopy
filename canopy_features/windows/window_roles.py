@@ -2,15 +2,22 @@
 
 Pure, offline data transform owned by the host. A trusted adapter supplies
 observed window records; this module classifies each record into a fixed
-allowlist of roles, derives deterministic dock groups and a switch order.
-It never observes real windows, launches apps, imports Qt, polls, opens
-sockets, starts threads or keeps state between calls. Output is immutable and
-depends only on the supplied records.
+allowlist of roles, derives deterministic dock groups and a switch order. It
+never observes real windows, launches apps, imports Qt, polls, opens sockets,
+starts threads or keeps state between calls. Output is immutable and depends
+only on the supplied records.
 
-This is NOT a window manager, dock implementation, compositor integration,
-Qt bridge or proof of a working desktop. Future work must wire these decisions
-into the compiled Classic application and validate them there.
+Unknown, missing or conflicting role hints resolve to the untrusted ``unknown``
+role and never widen the allowlist, so mixed evidence cannot grant a privileged
+role. A transient window whose parent is missing, dangling or part of a cycle
+lands in a distinct orphan group instead of being merged into a guessed app.
+
+This is not a window manager, dock implementation, compositor integration, Qt
+bridge or proof of a working desktop. Future work must wire these decisions into
+the compiled Classic application and validate them there.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Optional, Tuple
@@ -19,11 +26,10 @@ MAX_WINDOWS = 512
 MAX_APP_ID_LENGTH = 128
 MAX_ID_VALUE = 1_000_000_000_000
 
-__all__ = [
-    "MAX_WINDOWS", "WindowRoleError", "RolePolicy", "ROLE_POLICIES",
-    "TRUSTED_ROLES", "WindowRecord", "ResolvedRole", "DockGroup",
-    "policy_for", "classify", "build_dock_groups", "switch_order",
-]
+TRUSTED_ROLES = frozenset((
+    "app", "dialog", "utility", "menu", "splash",
+    "notification", "desktop", "dock", "unknown",
+))
 
 
 class WindowRoleError(ValueError):
@@ -33,6 +39,7 @@ class WindowRoleError(ValueError):
 @dataclass(frozen=True)
 class RolePolicy:
     """Decision flags for one trusted role."""
+
     name: str
     dock_group: bool
     switchable: bool
@@ -53,12 +60,12 @@ ROLE_POLICIES = MappingProxyType({
     "dock": RolePolicy("dock", False, False, False),
     "unknown": RolePolicy("unknown", False, False, False),
 })
-TRUSTED_ROLES = frozenset(ROLE_POLICIES)
 
 
 @dataclass(frozen=True)
 class WindowRecord:
     """One host-observed window. Caller supplies trusted, bounded values."""
+
     window_id: int
     app_id: str
     role_hints: Tuple[str, ...] = ()
@@ -68,6 +75,7 @@ class WindowRecord:
 @dataclass(frozen=True)
 class ResolvedRole:
     """Fail-closed classification result for one window record."""
+
     role: str
     trusted: bool
     ambiguous: bool
@@ -76,24 +84,25 @@ class ResolvedRole:
 @dataclass(frozen=True)
 class DockGroup:
     """Deterministic dock grouping key and its window ids in input order."""
+
     key: Tuple[str, str]
     window_ids: Tuple[int, ...]
 
 
-def policy_for(role):
+def policy_for(role: object) -> RolePolicy:
     """Return the policy for a trusted role name, else raise WindowRoleError."""
     if type(role) is not str or role not in ROLE_POLICIES:
         raise WindowRoleError("untrusted window role")
     return ROLE_POLICIES[role]
 
 
-def _validate_id(value, label):
+def _validate_id(value: object, label: str) -> int:
     if type(value) is not int or not 1 <= value <= MAX_ID_VALUE:
         raise WindowRoleError("invalid " + label)
     return value
 
 
-def _validate_app_id(value):
+def _validate_app_id(value: object) -> str:
     if (type(value) is not str or not value
             or len(value) > MAX_APP_ID_LENGTH
             or any(ord(char) < 0x20 or ord(char) == 0x7f for char in value)):
@@ -101,8 +110,12 @@ def _validate_app_id(value):
     return value
 
 
-def _validated_records(records):
-    if type(records) not in (list, tuple) or len(records) > MAX_WINDOWS:
+def _validated_records(
+    records: object,
+) -> Tuple[Tuple[WindowRecord, ...], dict]:
+    if not isinstance(records, (list, tuple)):
+        raise WindowRoleError("invalid or oversized window record set")
+    if len(records) > MAX_WINDOWS:
         raise WindowRoleError("invalid or oversized window record set")
     by_id = {}
     for record in records:
@@ -123,11 +136,11 @@ def _validated_records(records):
     return tuple(records), by_id
 
 
-def classify(record):
+def classify(record: object) -> ResolvedRole:
     """Map one record's role hints to a single trusted role, failing closed.
 
-    No hints or any unrecognized hint resolve to ``unknown`` (untrusted).
-    More than one distinct trusted hint is ambiguous and also resolves to
+    No hints or any unrecognized hint resolve to ``unknown`` (untrusted). More
+    than one distinct trusted hint is ambiguous and also resolves to
     ``unknown``; the module never guesses a privileged role from mixed hints.
     Repeated identical hints are not ambiguous.
     """
@@ -142,7 +155,7 @@ def classify(record):
     for hint in hints:
         if type(hint) is not str:
             raise WindowRoleError("role hints must be strings")
-        if hint not in TRUSTED_ROLES:
+        if hint not in ROLE_POLICIES:
             return ResolvedRole("unknown", False, False)
         recognized.add(hint)
     if len(recognized) != 1:
@@ -189,13 +202,13 @@ def _group_key(record, by_id, memo):
     return key
 
 
-def build_dock_groups(records):
+def build_dock_groups(records: object) -> Tuple[DockGroup, ...]:
     """Return immutable dock groups sorted by key, or raise WindowRoleError.
 
     An ``app`` window keys its own group (``"app", app_id``). A transient
     window with a resolvable parent joins that parent's group. A transient
-    window with a missing, dangling or cyclic parent gets an ``"orphan"``
-    key instead of crashing. Non-groupable roles are omitted.
+    window with a missing, dangling or cyclic parent gets an ``"orphan"`` key
+    instead of crashing. Non-groupable roles are omitted.
     """
     validated, by_id = _validated_records(records)
     memo = {}
@@ -209,7 +222,7 @@ def build_dock_groups(records):
                  for key, window_ids in sorted(grouped.items()))
 
 
-def switch_order(records):
+def switch_order(records: object) -> Tuple[int, ...]:
     """Return switchable window ids in caller-supplied (e.g. MRU) order.
 
     Only trusted, non-transient app windows qualify. Dialogs and other

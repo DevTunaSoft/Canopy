@@ -1,6 +1,6 @@
 # Kinoite validation tools
 
-Two stdlib-only scripts support `docs/LACOS_KINOITE_VALIDATION.md`:
+Two stdlib-only scripts support `docs/archive/DO_NOT_USE_HISTORICAL_ONLY/LACOS_KINOITE_VALIDATION.md`:
 
 ```sh
 python3 tools/kinoite/fetch_sources.py --out scratch/kinoite_validation

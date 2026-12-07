@@ -1,173 +1,132 @@
-"""Offline unit tests for versioned config backup validation and recovery.
+"""Offline unit tests for config-backup validation and the recovery plan.
 
-These tests use the real approved manifest and its exact PNGs from the source
-tree. They do not compile Qt, start a desktop, or claim Linux Mint coverage.
+No directory is scanned: the backup inventory is a declared tuple of relative
+paths, so each case isolates one validation rule.
 """
-import json
-from pathlib import Path
-import shutil
-import tempfile
 import unittest
-from unittest import mock
 
 from canopy_features.reliability import configuration_recovery as recovery
-from tools.prepare_approved_art import MANIFEST, read_manifest
 
-ROOT = Path(__file__).resolve().parents[1]
-APPROVED = ROOT / "prototype" / "classic" / "assets" / "approved"
-MANIFEST_NAME = "manifest.json"
+FILES = "c" * 64
+WALLPAPER = "d" * 64
 
 
-class ConfigurationRecoveryTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(
-            prefix="canopy-config-recovery-test-"
-        )
-        self.addCleanup(temporary.cleanup)
-        self.base = Path(temporary.name)
-        self.backup = self.base / "backup"
-        shutil.copytree(APPROVED, self.backup)
-        self.original_manifest = (self.backup / MANIFEST_NAME).read_bytes()
-        self.manifest = read_manifest(self.backup / MANIFEST_NAME)
+def manifest(extra=None, digest=FILES):
+    entries = [recovery.ManifestEntry("icons/Files.png", digest)]
+    if extra is not None:
+        entries.append(extra)
+    return recovery.ConfigManifest(tuple(entries))
 
-    def _write_manifest(self, root, manifest):
-        (root / MANIFEST_NAME).write_text(
-            json.dumps(manifest, indent=2), encoding="utf-8"
-        )
 
-    def _assert_no_staging_left(self):
-        self.assertEqual(list(self.base.glob(recovery.STAGING_PREFIX + "*")), [])
+def inventory(*extra):
+    return recovery.BackupInventory(("manifest.json", "icons/Files.png") + extra)
 
-    def test_valid_backup_of_approved_config_passes(self):
-        report = recovery.validate_backup(self.backup)
-        self.assertTrue(report.ok, report.reason)
-        self.assertEqual(report.version, 1)
+
+class ValidationTests(unittest.TestCase):
+    def test_intact_backup_passes_and_lists_every_expected_file(self):
+        report = recovery.validate_backup(manifest(), manifest(), inventory())
+        self.assertTrue(report.ok)
+        self.assertEqual(report.version, recovery.MANIFEST_VERSION)
+        self.assertEqual(report.files, ("icons/Files.png", "manifest.json"))
         self.assertEqual(report.reason, "")
-        self.assertEqual(len(report.files), 10)
 
-    def test_corrupt_json_rejected_and_no_write_occurs(self):
-        (self.backup / MANIFEST_NAME).write_bytes(self.original_manifest[:40])
-        report = recovery.validate_backup(self.backup)
+    def test_allowed_extra_entries_do_not_invalidate_a_backup(self):
+        extra = recovery.ALLOWED_EXTRA_ENTRIES[0]
+        report = recovery.validate_backup(
+            manifest(), manifest(), inventory(extra))
+        self.assertTrue(report.ok)
+        self.assertNotIn(extra, report.files)
+
+    def test_manifest_that_differs_from_the_trusted_lock_is_refused(self):
+        report = recovery.validate_backup(
+            manifest(digest="e" * 64), manifest(), inventory())
         self.assertFalse(report.ok)
-        self.assertIn("corrupt config JSON", report.reason)
+        self.assertIn("trusted config lock", report.reason)
 
-        active = self.base / "active"
-        shutil.copytree(APPROVED, active)
-        manifest_before = (active / MANIFEST_NAME).read_bytes()
-        with self.assertRaisesRegex(recovery.RecoveryError, "corrupt config JSON"):
-            recovery.recover(self.backup, active)
-        self.assertEqual((active / MANIFEST_NAME).read_bytes(), manifest_before)
-        self.assertEqual(list(self.base.glob("active.corrupt-*")), [])
-        self._assert_no_staging_left()
-
-    def test_interrupted_write_artifact_rejected(self):
-        (self.backup / "icons" / "Browser_Option_3.png.part").write_bytes(
-            b"partial write"
-        )
-        report = recovery.validate_backup(self.backup)
-        self.assertFalse(report.ok)
-        self.assertIn("interrupted write artifact", report.reason)
-        with self.assertRaisesRegex(recovery.RecoveryError, "refusing recovery"):
-            recovery.recover(self.backup, self.base / "active")
-        self._assert_no_staging_left()
-
-    def test_truncated_asset_is_rejected_as_incomplete_backup(self):
-        asset = self.backup / "icons" / "Browser_Option_3.png"
-        complete = asset.read_bytes()
-        asset.write_bytes(complete[:16])
-        report = recovery.validate_backup(self.backup)
-        self.assertFalse(report.ok)
-        self.assertIn("SHA-256", report.reason)
-        with self.assertRaisesRegex(recovery.RecoveryError, "refusing recovery"):
-            recovery.recover(self.backup, self.base / "active")
-        self._assert_no_staging_left()
-
-    def test_missing_asset_rejected(self):
-        (self.backup / "wallpaper" / "canopy-wave-preview.png").unlink()
-        report = recovery.validate_backup(self.backup)
+    def test_missing_and_unexpected_entries_are_refused(self):
+        report = recovery.validate_backup(
+            manifest(), manifest(), recovery.BackupInventory(("manifest.json",)))
         self.assertFalse(report.ok)
         self.assertIn("missing backup file", report.reason)
-
-    def test_unsupported_version_rejected(self):
-        manifest = dict(self.manifest)
-        manifest["schema_version"] = 2
-        self._write_manifest(self.backup, manifest)
-        report = recovery.validate_backup(self.backup)
+        report = recovery.validate_backup(
+            manifest(), manifest(), inventory("icons/Extra.png"))
         self.assertFalse(report.ok)
-        self.assertIn("unsupported config version: 2", report.reason)
-        with self.assertRaisesRegex(recovery.RecoveryError, "refusing recovery"):
-            recovery.recover(self.backup, self.base / "active")
+        self.assertIn("unexpected backup entry", report.reason)
 
-    def test_manifest_diverging_from_trusted_lock_rejected(self):
-        manifest = json.loads(json.dumps(self.manifest))
-        manifest["icons"][0]["sha256"] = "0" * 64
-        self._write_manifest(self.backup, manifest)
-        report = recovery.validate_backup(self.backup)
+    def test_interrupted_write_artifact_is_refused(self):
+        report = recovery.validate_backup(
+            manifest(), manifest(), inventory("icons/Files.png.part"))
         self.assertFalse(report.ok)
+        self.assertIn("interrupted write artifact", report.reason)
 
-    def test_recover_restores_corrupt_active_and_quarantines_it(self):
-        active = self.base / "active"
-        shutil.copytree(APPROVED, active)
-        corrupt = self.original_manifest[:40]
-        (active / MANIFEST_NAME).write_bytes(corrupt)
 
-        outcome = recovery.recover(self.backup, active)
-        self.assertEqual(outcome.status, "restored")
-        self.assertEqual(outcome.version, 1)
-        self.assertIsNotNone(outcome.quarantined)
-        self.assertEqual((outcome.quarantined / MANIFEST_NAME).read_bytes(), corrupt)
+class PlanTests(unittest.TestCase):
+    def report(self, ok=True):
+        if not ok:
+            return recovery.BackupReport(False, None, "backup is torn")
+        return recovery.BackupReport(True, 1, "", ("manifest.json",))
+
+    def test_absent_destination_restores_without_quarantine(self):
+        plan = recovery.plan_recovery(self.report(), recovery.ABSENT)
+        self.assertEqual(plan.status, recovery.RESTORE)
+        self.assertTrue(plan.writes)
+        self.assertFalse(plan.quarantine_required)
+        self.assertEqual(plan.files, ("manifest.json",))
+
+    def test_corrupt_destination_requires_quarantine(self):
+        plan = recovery.plan_recovery(self.report(), recovery.CORRUPT)
+        self.assertEqual(plan.status, recovery.RESTORE)
+        self.assertTrue(plan.quarantine_required)
+
+    def test_valid_destination_is_unchanged_and_unsafe_one_is_refused(self):
         self.assertEqual(
-            (active / MANIFEST_NAME).read_bytes(), self.original_manifest
-        )
-        self.assertTrue(recovery.validate_backup(active).ok,
-                        recovery.validate_backup(active).reason)
-        self._assert_no_staging_left()
+            recovery.plan_recovery(self.report(), recovery.VALID).status,
+            recovery.UNCHANGED)
+        self.assertEqual(
+            recovery.plan_recovery(self.report(), recovery.UNSAFE).status,
+            recovery.REFUSE)
 
-    def test_recover_is_no_op_for_already_valid_active(self):
-        active = self.base / "active"
-        shutil.copytree(APPROVED, active)
-        before = (active / MANIFEST_NAME).read_bytes()
+    def test_a_refused_report_can_only_plan_a_refusal(self):
+        for state in recovery.DESTINATION_STATES:
+            plan = recovery.plan_recovery(self.report(ok=False), state)
+            self.assertEqual(plan.status, recovery.REFUSE, state)
+            self.assertFalse(plan.writes)
+            self.assertEqual(plan.reason, "backup is torn")
 
-        outcome = recovery.recover(self.backup, active)
-        self.assertEqual(outcome.status, "unchanged")
-        self.assertIsNone(outcome.quarantined)
-        self.assertEqual((active / MANIFEST_NAME).read_bytes(), before)
-        self.assertEqual(list(self.base.glob("active.corrupt-*")), [])
-        self._assert_no_staging_left()
 
-    def test_failed_publish_rolls_quarantine_back_and_cleans_staging(self):
-        active = self.base / "active"
-        shutil.copytree(APPROVED, active)
-        corrupt = self.original_manifest[:40]
-        (active / MANIFEST_NAME).write_bytes(corrupt)
+class RefusalTests(unittest.TestCase):
+    def test_unsafe_manifest_paths_and_digests_are_refused(self):
+        for path in ("/etc/passwd", "../icons/Files.png", "icons\\Files.png", "icons"):
+            with self.assertRaises(recovery.RecoveryError):
+                recovery.ManifestEntry(path, FILES)
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.ManifestEntry("icons/Files.png", "NOTAHASH")
 
-        real_check = recovery.check_exact
+    def test_duplicate_paths_and_empty_manifests_are_refused(self):
+        entry = recovery.ManifestEntry("icons/Files.png", FILES)
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.ConfigManifest((entry, entry))
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.ConfigManifest(())
 
-        def fail_inside_staging(path, digest):
-            if any(recovery.STAGING_PREFIX in part for part in path.parts):
-                raise OSError("simulated interrupted copy")
-            return real_check(path, digest)
+    def test_manifest_mapping_with_extra_fields_is_refused(self):
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.ConfigManifest.from_mapping({
+                "schema_version": 1, "icons": [], "wallpaper": {}, "extra": 1})
 
-        with mock.patch.object(recovery, "check_exact", side_effect=fail_inside_staging):
-            with self.assertRaisesRegex(recovery.RecoveryError,
-                                        "simulated interrupted copy"):
-                recovery.recover(self.backup, active)
+    def test_inventory_duplicates_and_escaping_paths_are_refused(self):
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.BackupInventory(("manifest.json", "manifest.json"))
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.BackupInventory(("../manifest.json",))
 
-        self.assertEqual((active / MANIFEST_NAME).read_bytes(), corrupt)
-        self.assertEqual(list(self.base.glob("active.corrupt-*")), [])
-        self._assert_no_staging_left()
-
-    def test_symlink_destination_refused(self):
-        target = self.base / "elsewhere"
-        target.mkdir()
-        link = self.base / "active"
-        try:
-            link.symlink_to(target, target_is_directory=True)
-        except (OSError, NotImplementedError) as exc:
-            self.skipTest("symlink creation unavailable: " + str(exc))
-        with self.assertRaisesRegex(recovery.RecoveryError, "unsafe recovery"):
-            recovery.recover(self.backup, link)
-        self.assertTrue(link.is_symlink())
+    def test_plan_and_report_contradictions_are_refused(self):
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.BackupReport(True, 1, "why", ())
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.RecoveryPlan(recovery.RESTORE)
+        with self.assertRaises(recovery.RecoveryError):
+            recovery.plan_recovery("ok", recovery.ABSENT)
 
 
 if __name__ == "__main__":

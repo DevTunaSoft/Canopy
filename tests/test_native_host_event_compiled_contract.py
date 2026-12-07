@@ -12,6 +12,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.cmake_target_membership import (
+    REQUIRED_CLASSIC_SOURCES, classic_target_membership)
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 HEADER = CLASSIC / "NativeHostEventContract.h"
@@ -114,11 +122,14 @@ class CompiledContractTests(unittest.TestCase):
             harness = work / "harness.cpp"
             binary = work / ("harness.exe" if os.name == "nt" else "harness")
             harness.write_text(HARNESS, encoding="utf-8")
-            built = subprocess.run(
+            built = run_required(
                 [compiler, "-std=c++17", "-I" + str(CLASSIC),
-                 str(harness), "-o", str(binary)],
-                capture_output=True, text=True, timeout=120)
+                str(harness), "-o", str(binary)],
+                120, label="g++ compiled host-event contract")
             self.assertEqual(built.returncode, 0, built.stderr[-2000:])
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+            # this module; that source has no QProcess, std::system or popen, and the
+            # test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary)], capture_output=True,
                                  text=True, timeout=30)
             self.assertEqual(run.returncode, 0, run.stdout[-2000:])
@@ -132,14 +143,11 @@ class CompiledBoundaryWiringTests(unittest.TestCase):
     def test_compiled_source_is_added_without_editing_qml_or_assets(self):
         self.assertTrue(HEADER.is_file())
         self.assertTrue(SOURCE.is_file())
+        members, commands = classic_target_membership()
+        self.assertIn("target_sources", commands)
+        self.assertEqual(sorted(set(REQUIRED_CLASSIC_SOURCES) - members), [],
+                         "not members of canopy-classic-spike")
         cmake = CMAKE.read_text(encoding="utf-8")
-        self.assertIn("qt_add_executable(canopy-classic-spike main.cpp "
-                      "LauncherModel.cpp LauncherModel.h WindowActivationState.cpp "
-                      "WindowActivationState.h "
-                      "RoundedDockIconProvider.cpp RoundedDockIconProvider.h "
-                      "SystemAppLauncher.cpp SystemAppLauncher.h)", cmake)
-        self.assertIn("NativeHostEventSource.cpp", cmake)
-        self.assertIn("NativeHostEventContract.h", cmake)
         self.assertNotIn("QML_FILES NativeHostEvent", cmake)
 
     def test_main_wires_the_opt_in_source_and_one_shot_adapter(self):

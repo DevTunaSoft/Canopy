@@ -1,112 +1,115 @@
-"""Apply freedesktop desktop-entry visibility semantics (offline, stdlib only).
+"""Pure freedesktop Desktop Entry visibility policy.
 
-This is a small, modular decision component. It answers one question: should a
-.desktop entry be shown in a launcher or application menu? It does not launch
-apps, read the desktop database, watch files or start any service.
+Given the already-parsed ``[Desktop Entry]`` keys of one entry and an ordered
+list of current desktop names, decide whether a launcher should show it.
+``Hidden``/``NoDisplay`` hide unconditionally; ``OnlyShowIn``/``NotShowIn``
+are applied in the caller's desktop order, first match wins, and a match in
+``OnlyShowIn`` beats a match in ``NotShowIn`` for the same name.
 
-Semantics follow the Desktop Entry Specification (recognized keys ``Hidden``,
-``NoDisplay``, ``OnlyShowIn``, ``NotShowIn``) and match GLib's
-``g_app_info_should_show`` / ``g_desktop_app_info_get_show_in``:
-
-* ``Hidden=true`` or ``NoDisplay=true`` hides the entry. These win over any
-  desktop matching (conflicting flags are resolved here, never guessed).
-* Desktop names are case-sensitive and ``XDG_CURRENT_DESKTOP`` is a
-  colon-separated list considered in order. The first match decides: a match
-  in ``OnlyShowIn`` shows the entry, a match in ``NotShowIn`` hides it. When a
-  name appears in both, ``OnlyShowIn`` takes precedence (spec/GLib behavior).
-* Default is visible, except when ``OnlyShowIn`` is present: then the default
-  is hidden. An empty ``OnlyShowIn=`` therefore hides the entry everywhere.
-* An unknown desktop (no value, empty value, or no match) falls back to that
-  default. A missing or malformed boolean is false, matching GLib.
-
-``TryExec`` and MIME/default-app handling are intentionally out of scope.
-This component is not wired into the compiled Qt application; integrating it
-with the launcher would be separate work and is not proven by these helpers.
+It does not read or parse ``.desktop`` files, read ``XDG_CURRENT_DESKTOP``,
+query GIO, launch anything or cache a decision. Parsing belongs to
+``canopy_features.launcher.desktop_entry_parser``; this module never touches
+the filesystem and never invents an entry that was not supplied.
 """
-import os
+from __future__ import annotations
 
+from collections.abc import Mapping
 
-# Bound memory when reading an untrusted .desktop file.
-_MAX_BYTES = 1 << 20
+MAX_FIELDS = 64
+MAX_KEY_CHARS = 64
+MAX_VALUE_CHARS = 1024
+MAX_DESKTOPS = 32
+MAX_DESKTOP_CHARS = 128
+MAX_LIST_ITEMS = 16
 
-# Desktop Entry booleans are "true"/"false" (case-insensitive). A few common
-# truthy tokens are accepted; anything else (including missing) is false.
 _TRUE = frozenset(("1", "true", "yes", "on"))
+_FALSE = frozenset(("", "0", "false", "no", "off"))
 
 
-def parse_desktop_entry(text):
-    """Return the ``[Desktop Entry]`` keys of *text* as a case-sensitive dict.
-
-    Comments, other groups (such as ``[Desktop Action ...]``) and malformed
-    lines are ignored. Values are kept as raw strings for the caller.
-    """
-    fields = {}
-    group = None
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            group = line[1:-1].strip()
-            continue
-        if group != "Desktop Entry" or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        fields[key.strip()] = value.strip()
-    return fields
+class DesktopEntryVisibilityError(ValueError):
+    """A supplied entry field or desktop list is malformed or oversized."""
 
 
-def read_desktop_entry(path):
-    """Parse a single .desktop file, replacing bad bytes and capping the read."""
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        return parse_desktop_entry(handle.read(_MAX_BYTES))
+def _boolean(fields: Mapping, key: str) -> bool:
+    """Return a Desktop Entry boolean; malformed values are refused."""
+    if key not in fields:
+        return False
+    value = fields[key]
+    if type(value) is not str:
+        raise DesktopEntryVisibilityError(key + " must be a string")
+    token = value.strip().lower()
+    if token in _TRUE:
+        return True
+    if token in _FALSE:
+        return False
+    raise DesktopEntryVisibilityError(key + " is not a boolean token")
 
 
-def _as_bool(value):
-    return isinstance(value, str) and value.strip().lower() in _TRUE
+def _desktop_list(value: object, key: str) -> tuple:
+    if type(value) is not str:
+        raise DesktopEntryVisibilityError(key + " must be a string")
+    if len(value) > MAX_VALUE_CHARS:
+        raise DesktopEntryVisibilityError(key + " exceeds its character bound")
+    items = [item.strip() for item in value.split(";") if item.strip()]
+    if len(items) > MAX_LIST_ITEMS:
+        raise DesktopEntryVisibilityError(key + " has too many entries")
+    return tuple(items)
 
 
-def _as_list(value):
-    """Return a semicolon list, or None when the key is absent."""
+def _current_desktops(value: object) -> tuple:
     if value is None:
-        return None
-    return [item.strip() for item in value.split(";") if item.strip()]
-
-
-def _as_desktops(current_desktops):
-    if current_desktops is None:
-        current_desktops = os.environ.get("XDG_CURRENT_DESKTOP", "")
-    if isinstance(current_desktops, str):
-        current_desktops = current_desktops.split(":")
-    names = []
-    for name in current_desktops:
-        name = str(name).strip()
+        return ()
+    if type(value) is str:
+        names = value.split(":")
+    elif type(value) in (tuple, list):
+        names = list(value)
+    else:
+        raise DesktopEntryVisibilityError(
+            "current_desktops must be a string, tuple or list")
+    if len(names) > MAX_DESKTOPS:
+        raise DesktopEntryVisibilityError("too many current desktops")
+    result = []
+    for name in names:
+        if type(name) is not str:
+            raise DesktopEntryVisibilityError("desktop name must be a string")
+        name = name.strip()
+        if len(name) > MAX_DESKTOP_CHARS:
+            raise DesktopEntryVisibilityError("desktop name exceeds its bound")
         if name:
-            names.append(name)
-    return names
+            result.append(name)
+    return tuple(result)
 
 
-def should_show(fields, current_desktops=None):
-    """Return True when the entry described by *fields* should be visible.
+def should_show(fields: Mapping, current_desktops: object = None) -> bool:
+    """Return True when the described entry should be visible.
 
-    *fields* is a mapping of desktop-entry key to raw string value, normally
-    from :func:`parse_desktop_entry`. *current_desktops* may be a colon string,
-    an iterable of names, or None to read ``XDG_CURRENT_DESKTOP``.
+    ``fields`` maps exact Desktop Entry keys to raw string values and is
+    bounded to :data:`MAX_FIELDS` entries. ``current_desktops`` may be a
+    colon-separated string, a tuple/list of names, or ``None`` for an unknown
+    desktop. Unknown desktops are never guessed: an entry with
+    ``OnlyShowIn`` stays hidden for them, matching GLib.
     """
-    if _as_bool(fields.get("Hidden")) or _as_bool(fields.get("NoDisplay")):
+    if not isinstance(fields, Mapping):
+        raise DesktopEntryVisibilityError("fields must be a mapping")
+    if len(fields) > MAX_FIELDS:
+        raise DesktopEntryVisibilityError("too many entry fields")
+    for key, value in fields.items():
+        if type(key) is not str or not key or len(key) > MAX_KEY_CHARS:
+            raise DesktopEntryVisibilityError("entry key is invalid")
+        if type(value) is not str or len(value) > MAX_VALUE_CHARS:
+            raise DesktopEntryVisibilityError("entry value is invalid")
+
+    if _boolean(fields, "Hidden") or _boolean(fields, "NoDisplay"):
         return False
 
-    only = _as_list(fields.get("OnlyShowIn"))
-    not_in = _as_list(fields.get("NotShowIn"))
+    only = _desktop_list(fields.get("OnlyShowIn", ""), "OnlyShowIn") \
+        if "OnlyShowIn" in fields else None
+    not_in = _desktop_list(fields.get("NotShowIn", ""), "NotShowIn") \
+        if "NotShowIn" in fields else None
 
-    for desktop in _as_desktops(current_desktops):
+    for desktop in _current_desktops(current_desktops):
         if only is not None and desktop in only:
             return True
         if not_in is not None and desktop in not_in:
             return False
     return only is None
-
-
-def should_show_file(path, current_desktops=None):
-    """Visibility decision for a .desktop file on disk."""
-    return should_show(read_desktop_entry(path), current_desktops)

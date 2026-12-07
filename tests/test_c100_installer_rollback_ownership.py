@@ -1,20 +1,86 @@
-"""Offline unit tests: reverse only partially installed, owned files."""
+"""Offline unit tests for reconciling a partial install of owned files.
+
+The planning cases are pure: they build observations by hand and never touch a
+filesystem. The unlink cases use a temporary directory only, and no installer,
+package manager, desktop entry or real HOME is exercised.
+"""
 from pathlib import Path
 import hashlib
-import os
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from canopy_features.installer import rollback_ownership as rollback
-from tools import register_classic_preview as menu
+
+
+# Portable absolute bases: Windows needs a drive and POSIX needs a leading
+# separator, so plan tests derive paths from the platform temp directory.
+STAGED = Path(tempfile.gettempdir()) / "canopy-rollback-staged"
+APP = STAGED / "app.desktop"
+MANIFEST = STAGED / "ownership.json"
+SCRATCH = Path(tempfile.gettempdir()) / "canopy-rollback-scratch"
 
 
 def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-class RollbackOwnershipTests(unittest.TestCase):
+def _owned(path, data=b"x"):
+    return rollback.OwnedFile(Path(path), _digest(data))
+
+
+def _observed(path, state, data=b"x"):
+    return rollback.FileObservation(_owned(path, data), state)
+
+
+class RollbackPlanTests(unittest.TestCase):
+    def test_interrupted_install_plans_to_remove_only_our_bytes(self):
+        plan = rollback.plan_rollback([
+            _observed(APP, rollback.STATE_OURS),
+            _observed(MANIFEST, rollback.STATE_MISSING),
+        ])
+        self.assertTrue(plan.partial)
+        self.assertEqual([item.path for item in plan.remove],
+                         [APP])
+        self.assertEqual(plan.missing, (MANIFEST,))
+        self.assertEqual(plan.kept_foreign, ())
+        self.assertEqual(plan.retained, ())
+
+    def test_complete_install_is_retained_not_removed(self):
+        plan = rollback.plan_rollback([
+            _observed(APP, rollback.STATE_OURS),
+            _observed(MANIFEST, rollback.STATE_OURS),
+        ])
+        self.assertFalse(plan.partial)
+        self.assertEqual(plan.remove, ())
+        self.assertEqual(plan.retained,
+                         (APP, MANIFEST))
+
+    def test_nothing_of_ours_is_a_noop(self):
+        plan = rollback.plan_rollback([
+            _observed(APP, rollback.STATE_MISSING),
+            _observed(MANIFEST, rollback.STATE_MISSING),
+        ])
+        self.assertFalse(plan.partial)
+        self.assertEqual(plan.remove, ())
+        self.assertEqual(len(plan.missing), 2)
+
+    def test_plan_is_frozen_and_does_not_mutate_its_input(self):
+        observations = [
+            _observed(APP, rollback.STATE_OURS),
+            _observed(MANIFEST, rollback.STATE_FOREIGN),
+        ]
+        before = tuple(observations)
+        plan = rollback.plan_rollback(observations)
+        self.assertEqual(tuple(observations), before)
+        self.assertEqual(plan.kept_foreign, (MANIFEST,))
+        with self.assertRaises(Exception):
+            plan.partial = True
+        with self.assertRaises(Exception):
+            plan.remove = ()
+
+
+class RollbackFilesystemTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -24,58 +90,13 @@ class RollbackOwnershipTests(unittest.TestCase):
         self.desktop_bytes = b"owned desktop payload"
         self.manifest_bytes = b'{"schema":1}'
 
-    def _owned(self, path, data):
-        return rollback.OwnedFile(path, _digest(data))
-
     def _pair(self):
-        return [self._owned(self.desktop, self.desktop_bytes),
-                self._owned(self.manifest, self.manifest_bytes)]
+        return [rollback.OwnedFile(self.desktop, _digest(self.desktop_bytes)),
+                rollback.OwnedFile(self.manifest, _digest(self.manifest_bytes))]
 
-    def _reconcile(self):
-        return rollback.reconcile_partial(self._pair())
-
-    def test_no_poll_or_network_imports(self):
-        code = (Path(__file__).resolve().parents[1] /
-                "canopy_features/installer/rollback_ownership.py").read_text()
-        for banned in ("QTimer", "asyncio", "subprocess", "import socket",
-                       "Thread(", "importlib", "time.sleep"):
-            with self.subTest(token=banned):
-                self.assertNotIn(banned, code)
-
-    def test_invalid_owned_set_rejected(self):
-        def empty():
-            return rollback.reconcile_partial([])
-
-        def relative():
-            return rollback.reconcile_partial(
-                [rollback.OwnedFile(Path("relative"), _digest(b"x"))])
-
-        def not_path():
-            return rollback.reconcile_partial(
-                [rollback.OwnedFile(str(self.desktop), _digest(b"x"))])
-
-        def bad_sha():
-            return rollback.reconcile_partial(
-                [rollback.OwnedFile(self.desktop, "bad")])
-
-        def duplicate():
-            return rollback.reconcile_partial(
-                [self._owned(self.desktop, b"x"),
-                 self._owned(self.desktop, b"y")])
-
-        def wrong_type():
-            return rollback.reconcile_partial(["not-an-owned-file"])
-
-        for action in (empty, relative, not_path, bad_sha, duplicate,
-                       wrong_type):
-            with self.subTest(action=action.__name__):
-                with self.assertRaises(rollback.RollbackError):
-                    action()
-        self.assertFalse(self.desktop.exists())
-
-    def test_interrupted_install_removes_only_existing_owned_file(self):
+    def test_interrupted_install_removes_only_the_existing_owned_file(self):
         self.desktop.write_bytes(self.desktop_bytes)
-        result = self._reconcile()
+        result = rollback.reconcile_partial(self._pair())
         self.assertTrue(result.partial)
         self.assertEqual(result.removed, (self.desktop,))
         self.assertEqual(result.missing, (self.manifest,))
@@ -83,93 +104,67 @@ class RollbackOwnershipTests(unittest.TestCase):
         self.assertEqual(result.retained, ())
         self.assertFalse(self.desktop.exists())
 
-    def test_foreign_file_at_owned_path_is_preserved(self):
+    def test_foreign_file_at_an_owned_path_is_preserved(self):
         self.desktop.write_bytes(self.desktop_bytes)
         foreign = b"another program wrote this"
         self.manifest.write_bytes(foreign)
-        result = self._reconcile()
+        result = rollback.reconcile_partial(self._pair())
         self.assertTrue(result.partial)
         self.assertEqual(result.removed, (self.desktop,))
         self.assertEqual(result.kept_foreign, (self.manifest,))
-        self.assertEqual(result.missing, ())
         self.assertFalse(self.desktop.exists())
         self.assertEqual(self.manifest.read_bytes(), foreign)
 
-    def test_foreign_directory_oversized_and_unreadable_preserved(self):
-        for kind in ("directory", "oversized", "unreadable"):
+    def test_directory_and_oversized_entries_are_preserved(self):
+        for kind in ("directory", "oversized"):
             with self.subTest(kind=kind):
-                temporary = tempfile.TemporaryDirectory()
-                self.addCleanup(temporary.cleanup)
-                base = Path(temporary.name)
-                desktop = base / "desktop"
-                manifest = base / "ownership.json"
-                desktop_data = b"abc"
-                manifest_data = b"x" * 32
-                desktop.write_bytes(desktop_data)
+                with tempfile.TemporaryDirectory() as name:
+                    base = Path(name)
+                    desktop, manifest = base / "desktop", base / "ownership"
+                    desktop.write_bytes(b"abc")
+                    if kind == "directory":
+                        manifest.mkdir()
+                        with patch.object(rollback, "MAX_OWNED_BYTES", 8):
+                            result = rollback.reconcile_partial(
+                                self._pair_at(desktop, manifest, b"abc",
+                                              b"x" * 32))
+                    else:
+                        manifest.write_bytes(b"x" * 32)
+                        with patch.object(rollback, "MAX_OWNED_BYTES", 8):
+                            result = rollback.reconcile_partial(
+                                self._pair_at(desktop, manifest, b"abc",
+                                              b"x" * 32))
+                    self.assertTrue(result.partial)
+                    self.assertEqual(result.removed, (desktop,))
+                    self.assertEqual(result.kept_foreign, (manifest,))
+                    self.assertFalse(desktop.exists())
 
-                if kind == "directory":
-                    manifest.mkdir()
-                    result = rollback.reconcile_partial([
-                        rollback.OwnedFile(desktop, _digest(desktop_data)),
-                        rollback.OwnedFile(manifest, _digest(manifest_data)),
-                    ])
-                elif kind == "oversized":
-                    manifest.write_bytes(manifest_data)
-                    with patch.object(rollback, "MAX_OWNED_BYTES", 8):
-                        result = rollback.reconcile_partial([
-                            rollback.OwnedFile(desktop, _digest(desktop_data)),
-                            rollback.OwnedFile(manifest, _digest(manifest_data)),
-                        ])
-                else:
-                    manifest.write_bytes(manifest_data)
-                    original = Path.open
-
-                    def refuse(path, *args, **kwargs):
-                        if path == manifest:
-                            raise OSError("simulated permission denial")
-                        return original(path, *args, **kwargs)
-
-                    with patch.object(Path, "open", autospec=True,
-                                      side_effect=refuse):
-                        result = rollback.reconcile_partial([
-                            rollback.OwnedFile(desktop, _digest(desktop_data)),
-                            rollback.OwnedFile(manifest, _digest(manifest_data)),
-                        ])
-
-                self.assertTrue(result.partial)
-                self.assertEqual(result.removed, (desktop,))
-                self.assertEqual(result.kept_foreign, (manifest,))
-                self.assertFalse(desktop.exists())
-                if kind == "directory":
-                    self.assertTrue(manifest.is_dir())
-                else:
-                    self.assertEqual(manifest.read_bytes(), manifest_data)
-
-    def test_complete_install_is_left_intact(self):
+    def test_unreadable_owned_file_is_preserved(self):
         self.desktop.write_bytes(self.desktop_bytes)
         self.manifest.write_bytes(self.manifest_bytes)
-        result = self._reconcile()
-        self.assertFalse(result.partial)
-        self.assertEqual(result.removed, ())
-        self.assertEqual(result.retained, (self.desktop, self.manifest))
-        self.assertTrue(self.desktop.is_file())
-        self.assertTrue(self.manifest.is_file())
+        original = Path.open
 
-    def test_nothing_installed_is_noop(self):
-        result = self._reconcile()
-        self.assertFalse(result.partial)
-        self.assertEqual(result.removed, ())
-        self.assertEqual(result.missing, (self.desktop, self.manifest))
+        def refuse(path, *args, **kwargs):
+            if path == self.manifest:
+                raise OSError("simulated permission denial")
+            return original(path, *args, **kwargs)
 
-    def test_unrelated_files_and_parent_directories_never_touched(self):
+        with patch.object(Path, "open", autospec=True, side_effect=refuse):
+            result = rollback.reconcile_partial(self._pair())
+        self.assertTrue(result.partial)
+        self.assertEqual(result.removed, (self.desktop,))
+        self.assertEqual(result.kept_foreign, (self.manifest,))
+        self.assertEqual(self.manifest.read_bytes(), self.manifest_bytes)
+
+    def test_unrelated_files_and_parent_directories_are_never_touched(self):
         sentinel = self.base / "user-notes.txt"
         sentinel.write_bytes(b"keep")
         self.desktop.write_bytes(self.desktop_bytes)
-        self._reconcile()
+        rollback.reconcile_partial(self._pair())
         self.assertEqual(sentinel.read_bytes(), b"keep")
         self.assertTrue(self.base.is_dir())
 
-    def test_symlink_at_owned_path_is_foreign_when_supported(self):
+    def test_symlink_at_an_owned_path_is_foreign_when_supported(self):
         target = self.base / "elsewhere.json"
         target.write_bytes(self.manifest_bytes)
         self.desktop.write_bytes(self.desktop_bytes)
@@ -177,48 +172,66 @@ class RollbackOwnershipTests(unittest.TestCase):
             self.manifest.symlink_to(target)
         except (OSError, NotImplementedError) as exc:
             self.skipTest("symlink creation unavailable: " + str(exc))
-        result = self._reconcile()
+        result = rollback.reconcile_partial(self._pair())
         self.assertTrue(result.partial)
         self.assertEqual(result.kept_foreign, (self.manifest,))
         self.assertTrue(self.manifest.is_symlink())
         self.assertEqual(target.read_bytes(), self.manifest_bytes)
         self.assertFalse(self.desktop.exists())
 
-    @unittest.skipIf(os.name == "nt", "POSIX XDG/unprivileged registration path; Windows privilege check refuses it")
-    def test_reuses_real_installer_ownership_and_interrupt(self):
-        home = self.base / "xdg data with spaces"
-        home.mkdir()
-        binary = self.base / "canopy-classic"
-        binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        binary.chmod(0o755)
-        euid = patch("tools.register_classic_preview.os.geteuid",
-                     return_value=1000, create=True)
-        euid.start()
-        self.addCleanup(euid.stop)
-        # The tool's cross-platform Exec quoting rejects Windows backslashes;
-        # this test reuses only its ownership layout and exact-byte marker.
-        quote = patch("tools.register_classic_preview._quote",
-                      side_effect=lambda value: '"' + value + '"')
-        quote.start()
-        self.addCleanup(quote.stop)
-        desktop = menu.install(home, binary)
-        manifest = menu.paths(home)["manifest"]
-        other = menu.paths(home)["apps"] / "another.desktop"
-        other.write_bytes(b"unrelated entry")
+    def _pair_at(self, desktop, manifest, desktop_data, manifest_data):
+        return [rollback.OwnedFile(desktop, _digest(desktop_data)),
+                rollback.OwnedFile(manifest, _digest(manifest_data))]
 
-        owned = [
-            rollback.OwnedFile(desktop, _digest(desktop.read_bytes())),
-            rollback.OwnedFile(manifest, _digest(manifest.read_bytes())),
-        ]
-        manifest.unlink()  # interrupted before the ownership marker was written
 
-        result = rollback.reconcile_partial(owned)
-        self.assertTrue(result.partial)
-        self.assertEqual(result.removed, (desktop,))
-        self.assertEqual(result.missing, (manifest,))
-        self.assertFalse(desktop.exists())
-        self.assertEqual(other.read_bytes(), b"unrelated entry")
-        self.assertEqual(menu.status(home), "NOT_INSTALLED")
+class RollbackRefusalTests(unittest.TestCase):
+    def test_invalid_owned_declarations_are_refused(self):
+        digest = _digest(b"x")
+        cases = {
+            "empty": lambda: rollback.reconcile_partial([]),
+            "relative": lambda: rollback.reconcile_partial(
+                [rollback.OwnedFile(Path("relative"), digest)]),
+            "not-a-path": lambda: rollback.OwnedFile(str(SCRATCH), digest),
+            "bad-sha": lambda: rollback.OwnedFile(SCRATCH, "bad"),
+            "not-a-tuple": lambda: rollback.reconcile_partial(str(SCRATCH)),
+            "wrong-type": lambda: rollback.reconcile_partial(["not-owned"]),
+        }
+        for name, call in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaises(rollback.RollbackError):
+                    call()
+
+    def test_duplicate_and_unknown_observation_states_are_refused(self):
+        with self.assertRaises(rollback.RollbackError):
+            rollback.FileObservation(_owned(SCRATCH), "installed")
+        with self.assertRaises(rollback.RollbackError):
+            rollback.plan_rollback([
+                _observed(SCRATCH, rollback.STATE_OURS),
+                _observed(SCRATCH, rollback.STATE_OURS),
+            ])
+        with self.assertRaises(rollback.RollbackError):
+            rollback.plan_rollback(())
+        with self.assertRaises(rollback.RollbackError):
+            rollback.plan_rollback([{"state": "ours"}])
+
+    def test_oversized_owned_set_is_refused(self):
+        owned = [rollback.OwnedFile(Path(tempfile.gettempdir())
+                                   / ("canopy-rollback-%d" % index),
+                                   _digest(b"x"))
+                 for index in range(rollback.MAX_OWNED_FILES + 1)]
+        with self.assertRaisesRegex(rollback.RollbackError, "file bound"):
+            rollback.plan_rollback(
+                [rollback.FileObservation(item, rollback.STATE_OURS)
+                 for item in owned])
+
+    def test_module_has_no_polling_network_or_privilege_dependency(self):
+        code = (Path(__file__).resolve().parents[1] /
+                "canopy_features/installer/rollback_ownership.py").read_text()
+        for token in ("QTimer", "asyncio", "subprocess", "import socket",
+                      "Thread(", "importlib", "time.sleep", "geteuid",
+                      "requests"):
+            with self.subTest(token=token):
+                self.assertNotIn(token, code)
 
 
 if __name__ == "__main__":

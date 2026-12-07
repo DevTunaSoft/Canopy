@@ -2,146 +2,146 @@
 
 **The Familiar Feel. The Freedom of Linux.**
 
-Canopy is a lightweight Linux desktop shell engineering candidate with a
-macOS-inspired Classic experience and a future Windows/Zorin-inspired Modern
-experience. Shared-core, Qt prototype and nonvisual module work exists;
-this is **not** a production release.
+Canopy is a desktop shell prototype for KDE Plasma 6. A Qt 6/QML application
+draws a Classic, macOS-familiar desktop: dock, top bar, launcher, Files window,
+quick controls, notification centre and settings. A user-scope Plasma applet
+package installs into a panel. Inside a Plasma 6 session, plasmashell and KWin
+keep ownership of the desktop; Canopy runs as a normal client window.
 
-Status: extensive nonvisual modules are integrated and tested on the
-integration branch, and a compilable Classic Qt prototype exists in the draft
-stack (see #151). No release candidate has passed owner visual acceptance and
-Linux Mint guest acceptance; see release blocker #132. Modern is planned.
+This tree is trunk `integration/canopy-plasma6-20261127` at `40445b1c`. It is a
+prototype: no release, visual approval or guest acceptance is claimed.
 
-## Free and open source
-All first-party Canopy and LacOS features, Shell Packs and layouts are free and open source. No paid tiers, subscriptions, activation, ads or mandatory telemetry/accounts. See the [master owner directive](docs/MASTER_OWNER_DIRECTIVE.md). Initial planned experiences: Classic, Modern, Heritage, Flow, Lite, Studio, Cloud and Touch, with unlimited future packs. Zorin's full layout catalog is a research reference, not copied artwork.
+## What runs today
 
-## Current architecture direction (2026-11-27)
+Classic Qt application (`prototype/classic`):
 
-Owner-approved pivot to native KDE Plasma 6/KWin, Qt 6 and KF6. Finish current legacy tasks, preserve their history, then port reusable components. Kubuntu LTS is the reference guest; KDE neon is an upstream compatibility lane. See [Plasma pivot](docs/PLASMA6_PIVOT.md). The legacy Qt preview is not native Plasma acceptance.
+- A dock of app tiles, a top bar with a live minute-accurate clock, a
+  searchable launcher (`Ctrl+Space`), a Files preview window, quick controls,
+  a notification centre and a settings panel.
+- Real host work behind explicit flags: GIO launch of a fixed desktop-entry
+  allowlist (`--enable-system-apps`), file-manager and terminal probes over
+  `PATH` with no process while probing, a single-instance guard, and an opt-in
+  native host-event source (`--native-host-events`).
+- A launcher catalogue read from one bounded snapshot (`--launcher-catalog`).
+  `canopy_features/launcher/native_catalog_producer.py` builds it from one
+  explicit `XDG_DATA_HOME/applications` directory; the app never walks XDG.
+- Menus where every entry acts or says why it cannot (#848), one focus owner
+  per overlay with explicit Escape precedence (#856), and quick-control rows
+  backed by read-only host status (#857).
 
-LacOS is a planned immutable OS with verified atomic updates and rollback, a read-only system core, and separate APT, Pacman, DNF/RPM, Flatpak and rootless Podman application options. Fedora Kinoite is the leading candidate; prefer official upstream updates independent of LacOS infrastructure. The production base and deployment backend remain evidence-gated. See [immutable architecture](docs/LACOS_IMMUTABLE_ARCHITECTURE.md). These are requirements, not implemented features.
+Plasma applet (`tools/native/build_baseline.py`) packages
+`org.kde.plasma.canopyclassic` with the compiled binary. In this tree the
+applet's compact and full representations are empty: it installs and loads but
+paints nothing. PR #864, in review, replaces that placeholder with a panel
+launcher that starts the packaged binary.
 
-## Resource targets and evidence labels (read before citing a number)
+Python: `canopy_core/` holds in-process host primitives (bounded event queue,
+trust boundary, capability allowlist, ShellHost lifecycle, focus adapter);
+`canopy_features/` holds 199 feature modules in 25 packages. Rust:
+`rust/canopy-core` is a std-only crate with two pure kernels, `uri_gate` and
+`path_jail` (#853).
 
-- **Targets, not verified results:** under 100 MiB incremental idle PSS for
-  Canopy Classic where technically achievable, under 0.1% average idle CPU of
-  one core, and low GPU/compositor cost and wakeups. Measure shell-owned
-  consumption on a real desktop before claiming attainment; no target may be
-  reported as a measured result.
-- **SYNTHETIC**: the Windows 11 `offscreen` Qt host samples in
-  [the ce408f4 runtime evidence](docs/perf-windows-runtime-evidence-ce408f4.md)
-  (working set, CPU activity proxy, startup timings). They are not Mint, not
-  real-desktop and not release evidence.
-- **CI-SCOPED**: Ubuntu Actions/Xvfb captures compiled by
-  [the Classic Qt workflow](.github/workflows/classic-qt.yml). A green run is
-  source/Ubuntu-runtime evidence only; it is not visual or Mint acceptance.
-- **NOT_RUN**: real five-minute shell-owned PSS on a real desktop, GPU/compositor
-  cost, true scheduler wakeups, screen-reader behavior and automatic CI-on-guest
-  acceptance. No proxy, static gate or host-orchestrated report may be relabeled
-  as one of these.
-- **R066 is BLOCKED** until those real measurements exist; release readiness
-  stays false. See [the Mint evidence gate](docs/MINT_ACCEPTANCE_REPORT_GATE.md).
-  These labels are editing/evidence rules, not a weakening of any acceptance
-  gate.
+## Build and run
 
-## Continuous engineering contract
-
-Hermes operates within the owner-authorized ceiling of eight concurrent engineering subagents plus Hermes, not a quota. Current legacy assignments finish before reassignment; no new Cinnamon-specific assignments. Review and integrate verified work into the respective integration branches during migration. After the native Plasma baseline gates pass, protected `main` becomes the development trunk under the owner-approved independent-review and CI policy. Draft PRs are temporary; post-merge regression runs after merging. Final public releases and protected visual changes remain owner-gated. Named holds #279, #151 and #278 remain binding. See [workforce policy](docs/AGENTS_WORKFORCE.md),
-[AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and
-[quality gates](docs/QUALITY.md).
-
-## LacOS and expandable Canopy Shell Packs — future goals
-
-Canopy Classic is our first macOS-familiar experience; Canopy Modern will be
-a Windows-familiar option informed by Zorin OS. The design must support **additional Shell Packs**
-without rebuilding the operating system, duplicating the compositor or
-starting separate desktop background-service stacks.
-
-The long-term [LacOS vision](docs/LACOS_VISION.md) is a separately validated
-immutable Linux distribution with an evidence-gated base, **not an available OS release**. See the
-[versioned Shell Pack architecture](docs/SHELL_PACK_ARCHITECTURE.md) and
-[developer starter](examples/shell-pack-starter/README.md).
-
-A safe metadata validator and non-executable starter are present. No Shell
-Host runtime loader, community package installer, live-switch implementation
-or Linux Mint session acceptance is claimed:
+Prerequisites: Linux, CMake 3.21+, a C++17 compiler, Qt 6.4+ with Quick and
+Quick Controls 2. GIO is optional, only for `--enable-system-apps`.
 
 ```sh
-python3 tools/check_shell_pack.py examples/shell-pack-starter
-python3 -m unittest tests.test_shell_pack -v
+cmake -S prototype/classic -B build/classic -DCMAKE_BUILD_TYPE=Release
+cmake --build build/classic --parallel 2
+./build/classic/canopy-classic-spike
 ```
 
-### Try the metadata-only Shell Pack registry
-
-The new `canopy_core` discovery API and CLI find and validate up to 64
-local Shell Pack directories without loading or executing their QML code:
+Approved-art mode validates eight pinned PNG hashes before rendering:
 
 ```sh
-python3 -m canopy_core examples --json
-python3 -m unittest tests.test_shell_pack_registry -v
+./build/classic/canopy-classic-spike \
+  --approved-art-dir /absolute/path/to/approved-art \
+  --self-test-approved --self-test-size 1200x750 \
+  --self-test-screenshot /absolute/path/classic.png
 ```
 
-**Important:** metadata discovery does not install, approve or launch packs.
-The actual Shell Host/runtime, permissions and session switching remain future
-engineering milestones.
-
-### Shared presentation lifecycle prototype
-
-`canopy_core.shell_host.ShellHost` also has a tested **in-memory,
-host-registered** adapter lifecycle: prepare → deactivate old → activate
-new → dispose old, with rollback and visible recovery failures. It is a
-non-Qt simulation of the host-side transition logic, not an end-user
-shell switcher or permission to run community QML.
+The applet package is built on a Linux guest from a pinned source tree. The
+builder pins `ec910d7a`, packages that commit, and does not install or launch.
 
 ```sh
-python3 -m unittest tests.test_shell_host -v
+python3 tools/native/build_baseline.py \
+  --source /home/canopy/native_build_baseline/source \
+  --out /home/canopy/native_build_baseline/out
 ```
 
-### Create a new local Shell Pack starter
+## Tests and gates
 
-Developers can now generate a third (or later) original presentation without
-touching Canopy's shared-core code or existing Classic artwork:
+One command is the whole `foundation` verdict: shape checks, FOSS evidence,
+asset pins and the full unittest suite, run through `tools/run_tests.py`'s
+shards. It prints `PASS` only when every one of those passed, and prints the
+suite's wall time and the shard count it used. `--shape-only` prints
+`SHAPE PASS (suite not run)` and is not a green verdict, never a merge
+argument.
 
 ```sh
-mkdir -p /tmp/canopy-packs
-python3 -m canopy_core.scaffold /tmp/canopy-packs \
-  --id com.example.focus --name "Focus Desktop" \
-  --capability app-launcher
-python3 -m canopy_core /tmp/canopy-packs --json
-python3 -m unittest tests.test_shell_scaffold -v
+python tools/check_foundation.py                    # ~11 min: the whole verdict
+python tools/check_foundation.py --shape-only       # seconds: shape only, not a verdict
+python tools/run_tests.py                           # the suite alone, sharded
+python tools/protected_asset_guard.py verify --root .
+python tools/protected_asset_guard.py selftest
+tools/ci/run_qt_tests.sh --require-toolchain
+
+cd rust
+cargo test
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
 ```
 
-This only creates a locally validated `manifest.json`, QML placeholder and
-README. It refuses unsafe or existing directories, invalid IDs and
-capabilities, and invalid catalogs. **It does not install or run** a desktop
-presentation; runtime loading and same-session switching are still future work.
+`python tools/run_tests.py` runs the complete Python suite — the same
+discovery, modules and test ids as `python -m unittest discover -s tests`,
+which stays the reference implementation — in parallel shards with a single
+verdict. It fails closed on a shard that dies or times out. Use
+`--jobs 1` for a serial rerun and see
+[docs/TEST_RUNNER.md](docs/TEST_RUNNER.md) for the shard rules and the
+modules that must stay serial.
 
-### Classic dock artwork optical QA
+The gate is fast, not weaker. `PASS` still requires the suite to have run and
+every discovered test id to be accounted for; a shard with no verdict, a
+timed-out shard and a count shortfall each fail it by name. Because the serial
+modules use machine-wide resources (a fixed temp path, a bound port, the git
+state), the gate holds the merge train's lock
+(`tools/qa/integrator_lock.py`) and refuses to start beside another gate,
+naming the holder. The gate still names any unit on its load-sensitive list and
+reports a `LOAD_SENSITIVE` result as neither a pass nor a product failure; that
+list is empty, because the two modules and one class fixture that used to change
+outcome with host load now wait for a child's exit or output under a stated
+deadline instead of a fixed timeout.
 
-The standalone [icon optical audit](docs/ICON_OPTICAL_REVIEW.md) helps
-reviewers quantify why centered image rectangles can still contain
-off-center artwork. It reads **externally supplied, SHA-verified** original
-PNG masters and generates a non-mutating heuristic report. No source
-icons are included, uploaded, transformed or approved by this tool.
+CI contexts: `foundation.yml` (contract, FOSS evidence, asset pins, full
+unittest suite), `classic-qt.yml` (CMake build, compiled Qt tests, screenshots),
+`classic-launch-fixture.yml`, `classic-user-menu.yml`, and `rust.yml`.
 
-### Try Classic without replacing your desktop
+Acceptance capture needs an SSH-reachable guest; see
+[the acceptance how-to](docs/evidence/ACCEPTANCE_HOWTO.md).
 
-A limited, user-level [Classic preview menu registration](docs/CLASSIC_USER_MENU_PREVIEW.md)
-lets you add or remove the **compiled Qt preview** as an application inside
-your existing Linux desktop. It uses no root access, login manager changes,
-compositor changes, network service or background daemon. It verifies
-ownership before removing its exact desktop entry; modified user files
-are preserved.
+```sh
+tools/qa/capture_classic_acceptance.sh --workdir /home/canopy/canopy-native
+tools/qa/visual_regression.py verify --shots DIR --baselines tools/qa/visual_baselines
+```
 
-The registration script does **not** install a real desktop session, bundle
-a Qt binary, or prove Linux Mint GUI acceptance. Run its tests with
-python3 -m unittest tests.test_classic_preview_menu -v.
+## Honest limits
 
-### Real Linux Mint Qt smoke evidence (when guest is available)
+- Classic is a standalone `ApplicationWindow`, not a containment. It is not a
+  shell, which is issue #107.
+- The applet here is an empty placeholder. PR #864, in review, is a panel
+  launcher that starts the packaged binary as a separate window whose parent
+  is plasmashell; it is not a containment and does not draw the dock.
+- Notifications have no daemon bridge. There is no D-Bus or
+  `org.freedesktop.Notifications` call and no socket; the centre opens to an
+  explicit unavailable state. Only a trusted host source can supply rows.
+- Quick controls are read-only: they show host status and change nothing.
+- The Shell Pack loader (#861) is a pure decision engine. No pack runtime is
+  wired, no third-party QML runs, and no in-session switch exists.
+- No native guest acceptance runs in CI; Ubuntu/Xvfb plus unit tests are not visual approval.
+- Resource targets (under 100 MiB idle PSS, 0.1% idle CPU) are targets, not measurements.
+- LacOS is a planned immutable distribution, not an available OS release.
 
-After the [read-only Mint preflight](docs/MINT_GUEST_PREFLIGHT.md), the
-[guest-only Qt smoke runner](docs/MINT_CLASSIC_QT_SMOKE.md) can execute
-the compiled Qt Classic prototype at three sizes and save screenshot
-SHA-256 evidence without modifying Cinnamon or installing packages.
-It is **not yet proven on a real Mint guest**. Its local synthetic test
-harness is not a substitute for in-guest functional acceptance.
+Read next: [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md),
+[quality gates](docs/QUALITY.md), [Plasma 6 pivot](docs/PLASMA6_PIVOT.md),
+[Rust lane](rust/README.md), [contributing](CONTRIBUTING.md).

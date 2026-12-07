@@ -1,22 +1,28 @@
 """Pure, bounded classifier for observed native app-launch outcomes.
 
-This module does not start processes, read the desktop database, open sockets,
-poll, or observe a real Qt/Linux-Mint session. It classifies one outcome that a
-trusted host adapter already observed and reports a small, safe contract.
+Classifies one launch attempt that a trusted host adapter already observed and
+returns a small, safe contract: a category, a stable message key and three
+flags. It does not start processes, read the desktop database, open sockets,
+poll, read a clock or observe a real Qt/Linux-Mint session, and it never
+invents success.
 
 "Never invent success" is the core rule: a timeout, missing data, a generic
-failure, or contradictory evidence can never produce ``SUCCESS``. Only an
+failure or contradictory evidence can never produce ``SUCCESS``. Only an
 explicit positive confirmation (GIO's ``g_app_info_launch`` returned TRUE,
-surfaced as ``STATUS_REQUESTED`` with no error) yields ``SUCCESS``.
+surfaced as ``STATUS_REQUESTED`` with no error field) yields ``SUCCESS``.
 
 Future integration still needed: a trusted adapter in the compiled Qt
 application must pass real GIO results into this module. This component alone
 does not prove a working desktop, a launch, or a window appearing.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Optional
 
 PROTOCOL_VERSION = 1
+MAX_TOKEN_BYTES = 64
+MAX_DURATION_MS = 86_400_000  # 24 hours; bounds untrusted duration values.
 
 # Raw statuses a trusted launcher adapter may report. STATUS_REQUESTED is the
 # only positive signal; it maps to the existing compiled GIO TRUE return.
@@ -28,10 +34,10 @@ STATUS_DISABLED = "disabled"
 STATUS_DENIED = "denied"
 STATUS_TIMED_OUT = "timed_out"
 STATUS_UNKNOWN = "unknown"
-STATUSES = frozenset({
+STATUSES = frozenset((
     STATUS_REQUESTED, STATUS_FAILED, STATUS_UNAVAILABLE, STATUS_REJECTED,
     STATUS_DISABLED, STATUS_DENIED, STATUS_TIMED_OUT, STATUS_UNKNOWN,
-})
+))
 
 # GLib/GIO error-code tokens understood at this boundary. Unknown codes are
 # never echoed and never mapped to success.
@@ -51,11 +57,11 @@ CATEGORY_DISABLED = "disabled"
 CATEGORY_INVALID_REQUEST = "invalid_request"
 CATEGORY_UNSUPPORTED = "unsupported"
 CATEGORY_UNKNOWN = "unknown"
-CATEGORIES = frozenset({
+CATEGORIES = frozenset((
     CATEGORY_SUCCESS, CATEGORY_TIMEOUT, CATEGORY_DENIED, CATEGORY_MISSING_APP,
     CATEGORY_DISABLED, CATEGORY_INVALID_REQUEST, CATEGORY_UNSUPPORTED,
     CATEGORY_UNKNOWN,
-})
+))
 
 MESSAGE_KEYS = {
     CATEGORY_SUCCESS: "launch.succeeded",
@@ -69,30 +75,18 @@ MESSAGE_KEYS = {
 }
 
 # A category is "actionable" only when the host has a specific, safe next step.
-_ACTIONABLE = frozenset({
+_ACTIONABLE = frozenset((
     CATEGORY_TIMEOUT, CATEGORY_DENIED, CATEGORY_MISSING_APP, CATEGORY_DISABLED,
     CATEGORY_INVALID_REQUEST, CATEGORY_UNSUPPORTED,
-})
-_RETRYABLE = frozenset({CATEGORY_TIMEOUT})
-
-MAX_TOKEN_BYTES = 64
-MAX_DURATION_MS = 86_400_000  # 24 hours; bounds untrusted duration values.
-
-# Existing compiled-launcher log markers (SystemAppLauncher.cpp) mapped to
-# statuses. Unrecognised markers map to STATUS_UNKNOWN, never to success.
-LOG_MARKER_STATUS = {
-    "CANOPY_APP_LAUNCH_REQUESTED": STATUS_REQUESTED,
-    "CANOPY_APP_LAUNCH_FAILED": STATUS_FAILED,
-    "CANOPY_APP_LAUNCH_UNAVAILABLE": STATUS_UNAVAILABLE,
-    "CANOPY_APP_LAUNCH_REJECTED": STATUS_REJECTED,
-}
+))
+_RETRYABLE = frozenset((CATEGORY_TIMEOUT,))
 
 
 class LaunchContractError(ValueError):
     """Malformed, oversized or untrusted launch outcome input."""
 
 
-def _token(value, field, *, required=False):
+def _token(value: object, field: str, *, required: bool = False) -> Optional[str]:
     if value is None:
         if required:
             raise LaunchContractError(field + " is required")
@@ -108,7 +102,7 @@ def _token(value, field, *, required=False):
     return value
 
 
-def _duration(value, field):
+def _duration(value: object, field: str) -> Optional[int]:
     if value is None:
         return None
     if type(value) is not int:
@@ -128,12 +122,19 @@ class LaunchOutcome:
     elapsed_ms: Optional[int] = None
     timeout_ms: Optional[int] = None
 
-    def __post_init__(self):
-        object.__setattr__(self, "status", _token(self.status, "status", required=True))
-        object.__setattr__(self, "error_code", _token(self.error_code, "error_code"))
-        object.__setattr__(self, "error_domain", _token(self.error_domain, "error_domain"))
-        object.__setattr__(self, "elapsed_ms", _duration(self.elapsed_ms, "elapsed_ms"))
-        object.__setattr__(self, "timeout_ms", _duration(self.timeout_ms, "timeout_ms"))
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "status",
+                           _token(self.status, "status", required=True))
+        object.__setattr__(self, "error_code",
+                           _token(self.error_code, "error_code"))
+        object.__setattr__(self, "error_domain",
+                           _token(self.error_domain, "error_domain"))
+        object.__setattr__(self, "elapsed_ms",
+                           _duration(self.elapsed_ms, "elapsed_ms"))
+        object.__setattr__(self, "timeout_ms",
+                           _duration(self.timeout_ms, "timeout_ms"))
+        if self.status not in STATUSES:
+            raise LaunchContractError("unknown launch status")
 
 
 @dataclass(frozen=True)
@@ -147,13 +148,19 @@ class LaunchClassification:
     confirmed: bool
     version: int = PROTOCOL_VERSION
 
+    def __post_init__(self) -> None:
+        if self.category not in CATEGORIES:
+            raise LaunchContractError("unknown launch category")
+        if self.message_key != MESSAGE_KEYS[self.category]:
+            raise LaunchContractError("message key does not match category")
+
     @property
-    def succeeded(self):
+    def succeeded(self) -> bool:
         """True only for explicit, confirmed positive confirmation."""
         return self.category == CATEGORY_SUCCESS
 
 
-def _result(category, *, confirmed):
+def _result(category: str, *, confirmed: bool) -> LaunchClassification:
     return LaunchClassification(
         category=category,
         message_key=MESSAGE_KEYS[category],
@@ -163,7 +170,7 @@ def _result(category, *, confirmed):
     )
 
 
-def status_from_log_marker(marker):
+def status_from_log_marker(marker: object) -> str:
     """Map an existing compiled-launcher log marker to a status token.
 
     Unknown markers return STATUS_UNKNOWN. No marker is ever treated as a
@@ -173,7 +180,7 @@ def status_from_log_marker(marker):
     return LOG_MARKER_STATUS.get(marker, STATUS_UNKNOWN)
 
 
-def classify(outcome):
+def classify(outcome: object) -> LaunchClassification:
     """Classify one LaunchOutcome. Pure, O(1), no state and no side effects."""
     if type(outcome) is not LaunchOutcome:
         raise LaunchContractError("LaunchOutcome required")
@@ -215,7 +222,8 @@ def classify(outcome):
         return _result(CATEGORY_UNSUPPORTED, confirmed=True)
 
     # 7. Success requires a positive confirmation AND no error signal at all.
-    #    Contradictory evidence (requested plus an error) falls through to UNKNOWN.
+    #    Contradictory evidence (requested plus an error) falls through to
+    #    UNKNOWN rather than being reported as a success.
     if (status == STATUS_REQUESTED and code is None
             and outcome.error_domain is None):
         return _result(CATEGORY_SUCCESS, confirmed=True)
@@ -223,3 +231,13 @@ def classify(outcome):
     # 8. Fail closed: generic failure, unknown status, missing data and
     #    contradictions are never reported as success.
     return _result(CATEGORY_UNKNOWN, confirmed=False)
+
+
+# Existing compiled-launcher log markers (SystemAppLauncher.cpp) mapped to
+# statuses. Unrecognised markers map to STATUS_UNKNOWN, never to success.
+LOG_MARKER_STATUS = {
+    "CANOPY_APP_LAUNCH_REQUESTED": STATUS_REQUESTED,
+    "CANOPY_APP_LAUNCH_FAILED": STATUS_FAILED,
+    "CANOPY_APP_LAUNCH_UNAVAILABLE": STATUS_UNAVAILABLE,
+    "CANOPY_APP_LAUNCH_REJECTED": STATUS_REJECTED,
+}

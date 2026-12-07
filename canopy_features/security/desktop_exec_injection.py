@@ -1,13 +1,17 @@
-"""Reject unsafe executable field expansion and shell calls before launch.
+"""Reject unsafe Desktop Entry ``Exec`` expansion before a launch.
 
-Pure, offline validation of a desktop-entry style ``Exec`` string. It returns
-an immutable argv tuple only for a conservative printable-ASCII subset. It
-never starts a process, opens a shell, expands variables or field codes,
-resolves paths, reads files or changes the environment.
+Pure, offline validation of one ``Exec``-style command line. Successful input
+becomes an immutable argv tuple restricted to a conservative printable-ASCII
+subset; everything else raises :class:`UnsafeExecError` carrying a stable
+reason category.
 
-Scope: a boundary check for a future host-side launcher. A passing result
-does not prove that the executable exists, is trustworthy or will start.
+It does not start a process, open a shell, expand variables or field codes,
+resolve paths, read files, consult ``PATH`` or change the environment. A
+passing result does not prove the executable exists, is trusted or will run -
+only that the string cannot smuggle a second command through a shell.
 """
+from __future__ import annotations
+
 import re
 
 MAX_FIELD_CHARS = 1024
@@ -52,25 +56,25 @@ _DENIED_EXECUTABLES = frozenset({
 
 
 class UnsafeExecError(ValueError):
-    """Exec field rejected before launch; ``reason`` names the category."""
+    """Exec field refused before launch; ``reason`` names the category."""
 
-    def __init__(self, reason):
+    def __init__(self, reason: str) -> None:
         self.reason = reason
-        # Message carries only the category, never the rejected field.
+        # The message never echoes the rejected field.
         super().__init__("unsafe exec field: " + reason)
 
 
-def validate_exec(field):
-    """Return an immutable argv tuple, or raise ``UnsafeExecError``.
+def validate_exec(field: str) -> tuple:
+    """Return an immutable argv tuple, or raise :class:`UnsafeExecError`.
 
-    Splitting is on ASCII spaces only; no quote or escape parsing occurs.
+    Splitting is on ASCII spaces only; no quote, escape or field-code parsing
+    occurs, so a construct that a shell would expand is refused instead of
+    being reproduced. Leading/trailing and repeated spaces are dropped.
     """
     if type(field) is not str:
         raise UnsafeExecError("field must be a string")
     if not field or len(field) > MAX_FIELD_CHARS:
         raise UnsafeExecError("empty or oversized field")
-    # shortcut: printable ASCII only; add an explicit locale policy before
-    # accepting non-ASCII desktop entries.
     if any(ord(char) < 0x21 or ord(char) > 0x7E
            for char in field.replace(" ", "")):
         raise UnsafeExecError("control or non-ASCII character")
@@ -89,8 +93,8 @@ def validate_exec(field):
     return tokens
 
 
-def is_safe_exec(field):
-    """Boolean form of ``validate_exec`` for callers that need no argv."""
+def is_safe_exec(field: str) -> bool:
+    """Boolean form of :func:`validate_exec` for callers that need no argv."""
     try:
         validate_exec(field)
     except UnsafeExecError:

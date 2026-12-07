@@ -1,59 +1,63 @@
-"""Offline unit tests for the bounded external-window-title label sanitizer.
+"""Offline tests for the bounded external-window-title label sanitizer.
 
-No Qt, desktop session, Linux Mint guest or compiled application is exercised.
+No Qt, display server or real window is touched; every case is a pure call
+over frozen strings.
 """
 from pathlib import Path
 import unittest
 
 from canopy_features.windows.window_title_sanitizer import (
-    FALLBACK_LABEL, MAX_LABEL_CHARS, sanitize_window_title_label as sanitize,
+    FALLBACK_LABEL,
+    MAX_LABEL_CHARS,
+    MAX_TITLE_CHARS,
+    WindowTitleError,
+    sanitize_window_title_label as sanitize,
 )
 
-_SOURCE = (Path(__file__).resolve().parents[1] / "canopy_features" /
-           "windows" / "window_title_sanitizer.py")
+MODULE = (Path(__file__).resolve().parents[1] / "canopy_features" / "windows"
+          / "window_title_sanitizer.py")
 
 
 class WindowTitleSanitizerTests(unittest.TestCase):
-    def test_plain_titles_preserved(self):
+    def test_plain_titles_are_preserved(self):
         self.assertEqual(sanitize("Terminal - Files"), "Terminal - Files")
         self.assertEqual(sanitize("Cafe 日本語"), "Cafe 日本語")
 
-    def test_control_characters_removed_or_separated(self):
+    def test_control_characters_are_dropped_or_become_spaces(self):
         self.assertEqual(sanitize("A\x00B\x01\x02C"), "ABC")
         self.assertEqual(sanitize("A\n\t\rB"), "A B")
         self.assertEqual(sanitize("A\x7fB\x85C"), "ABC")
         self.assertEqual(sanitize("A\x1b[31mRed"), "A[31mRed")
 
-    def test_bidi_overrides_and_surrogates_removed(self):
+    def test_bidi_overrides_and_surrogates_are_dropped(self):
         self.assertEqual(sanitize("safe\u202eexe.moc"), "safeexe.moc")
         self.assertEqual(sanitize("a\u2066b\u2069c"), "abc")
         self.assertEqual(sanitize("A\ud800B\udfffC"), "ABC")
 
-    def test_whitespace_collapsed_and_stripped(self):
+    def test_whitespace_collapses_and_trims(self):
         self.assertEqual(sanitize("  lots   of \n space  "), "lots of space")
 
-    def test_empty_fallback_and_non_string_input(self):
-        for bad in ("", "   ", "\x00\x01", None, 123, b"bytes", ["x"]):
+    def test_empty_or_fully_stripped_input_gets_the_fallback(self):
+        for bad in ("", "   ", "\x00\x01", "\u202e"):
             with self.subTest(bad=repr(bad)):
                 self.assertEqual(sanitize(bad), FALLBACK_LABEL)
 
-    def test_overlong_string_is_bounded(self):
+    def test_non_string_input_is_refused(self):
+        for bad in (None, 123, b"bytes", ["x"], True):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(WindowTitleError):
+                    sanitize(bad)
+
+    def test_oversized_input_is_refused_before_scanning(self):
+        with self.assertRaises(WindowTitleError):
+            sanitize("A" * (MAX_TITLE_CHARS + 1))
+
+    def test_output_is_bounded_and_never_empty(self):
         raw = "A" * (MAX_LABEL_CHARS * 50)
-        output = sanitize(raw)
-        self.assertEqual(len(output), MAX_LABEL_CHARS)
-        self.assertEqual(output, "A" * MAX_LABEL_CHARS)
-
-    def test_overlong_multibyte_with_controls_stays_bounded(self):
-        raw = "\x00".join("🦊" * 200)
-        output = sanitize(raw)
-        self.assertEqual(len(output), MAX_LABEL_CHARS)
-        self.assertEqual(output, "🦊" * MAX_LABEL_CHARS)
-
-    def test_mixed_payload_has_no_unsafe_codepoint(self):
-        raw = "A\x00B\nC\u202eD\ud800E\x7f" + "Z" * 200
-        output = sanitize(raw)
-        self.assertLessEqual(len(output), MAX_LABEL_CHARS)
-        for char in output:
+        self.assertEqual(sanitize(raw), "A" * MAX_LABEL_CHARS)
+        mixed = "\x00".join("🦊" * 200)
+        self.assertEqual(sanitize(mixed), "🦊" * MAX_LABEL_CHARS)
+        for char in sanitize("A\x00B\nC\u202eD\ud800E\x7f" + "Z" * 200):
             point = ord(char)
             self.assertFalse(
                 point < 0x20 or 0x7f <= point <= 0x9f
@@ -64,14 +68,14 @@ class WindowTitleSanitizerTests(unittest.TestCase):
             )
 
     def test_sanitizing_twice_is_stable(self):
-        raw = "  A\x00B\n" + "C" * 100
-        once = sanitize(raw)
+        once = sanitize("  A\x00B\n" + "C" * 100)
         self.assertEqual(sanitize(once), once)
 
-    def test_no_polling_or_background_service_imports(self):
-        code = _SOURCE.read_text(encoding="utf-8")
+    def test_source_has_no_io_clock_or_background_hooks(self):
+        code = MODULE.read_text(encoding="utf-8")
         for token in ("QTimer", "Thread", "subprocess", "import socket",
-                      "time.sleep", "asyncio", "importlib"):
+                      "time.sleep", "asyncio", "importlib", "import os",
+                      "open("):
             with self.subTest(token=token):
                 self.assertNotIn(token, code)
 

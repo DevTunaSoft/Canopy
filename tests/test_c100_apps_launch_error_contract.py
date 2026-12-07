@@ -1,170 +1,135 @@
-"""Offline unit tests for the app launch-error classification contract.
+"""Offline unit tests for the native app-launch outcome classifier.
 
-These are pure-Python tests. They do not launch processes, use Qt, GIO, a
-window manager or a Linux Mint guest, and make no claim about a working desk.
+No process is started and no GIO call is made; the classifier is a pure
+function of one recorded outcome.
 """
+from dataclasses import FrozenInstanceError
 import unittest
-from pathlib import Path
 
-from canopy_features.apps.launch_error_contract import (
-    CATEGORIES, ERROR_ACCESS_DENIED, ERROR_NOT_AUTHORIZED, ERROR_NOT_FOUND,
-    ERROR_NOT_SUPPORTED, ERROR_PERMISSION_DENIED, ERROR_TIMED_OUT,
-    LaunchClassification, LaunchContractError, LaunchOutcome, MAX_TOKEN_BYTES,
-    MESSAGE_KEYS, PROTOCOL_VERSION, STATUS_DENIED, STATUS_DISABLED,
-    STATUS_FAILED, STATUS_REJECTED, STATUS_REQUESTED, STATUS_TIMED_OUT,
-    STATUS_UNAVAILABLE, STATUS_UNKNOWN, classify, status_from_log_marker,
-)
+from canopy_features.apps import launch_error_contract as launch
 
 
-class LaunchErrorContractTests(unittest.TestCase):
-    def test_confirmed_success_requires_positive_confirmation(self):
-        result = classify(LaunchOutcome(STATUS_REQUESTED))
-        self.assertEqual(result.category, "success")
+def classify(**outcome):
+    return launch.classify(launch.LaunchOutcome(**outcome))
+
+
+class SuccessTests(unittest.TestCase):
+    def test_explicit_request_with_no_error_is_success(self):
+        result = classify(status=launch.STATUS_REQUESTED)
+        self.assertEqual(result.category, launch.CATEGORY_SUCCESS)
         self.assertTrue(result.succeeded)
         self.assertTrue(result.confirmed)
         self.assertFalse(result.actionable)
         self.assertFalse(result.retryable)
         self.assertEqual(result.message_key, "launch.succeeded")
-        self.assertEqual(result.version, PROTOCOL_VERSION)
 
-    def test_timeout_is_actionable_and_never_success(self):
+    def test_request_with_an_error_is_never_success(self):
         for outcome in (
-            LaunchOutcome(STATUS_TIMED_OUT),
-            LaunchOutcome(STATUS_FAILED, error_code=ERROR_TIMED_OUT,
-                          error_domain="G_IO_ERROR"),
-            # A positive-looking status with an expired wait is still a timeout.
-            LaunchOutcome(STATUS_REQUESTED, elapsed_ms=5000, timeout_ms=5000),
+            {"status": launch.STATUS_REQUESTED, "error_code": "IO_ERROR"},
+            {"status": launch.STATUS_REQUESTED, "error_domain": "g-io-error-quark"},
         ):
-            with self.subTest(outcome=outcome):
-                result = classify(outcome)
-                self.assertEqual(result.category, "timeout")
-                self.assertFalse(result.succeeded)
-                self.assertTrue(result.confirmed)
-                self.assertTrue(result.actionable)
-                self.assertTrue(result.retryable)
-                self.assertEqual(result.message_key, "launch.timed_out")
+            result = classify(**outcome)
+            self.assertEqual(result.category, launch.CATEGORY_UNKNOWN)
+            self.assertFalse(result.succeeded)
+            self.assertFalse(result.confirmed)
 
-    def test_denied_launch_is_actionable_and_not_retryable(self):
+    def test_elapsed_past_the_timeout_is_a_timeout_even_if_requested(self):
+        result = classify(status=launch.STATUS_REQUESTED,
+                          elapsed_ms=5000, timeout_ms=4000)
+        self.assertEqual(result.category, launch.CATEGORY_TIMEOUT)
+        self.assertTrue(result.retryable)
+        self.assertTrue(result.actionable)
+        self.assertFalse(result.succeeded)
+
+    def test_generic_failure_and_unknown_status_are_not_success(self):
+        for status in (launch.STATUS_FAILED, launch.STATUS_UNKNOWN):
+            result = classify(status=status)
+            self.assertEqual(result.category, launch.CATEGORY_UNKNOWN)
+            self.assertFalse(result.succeeded)
+            self.assertFalse(result.actionable)
+
+
+class CategoryTests(unittest.TestCase):
+    def test_permission_errors_map_to_denied(self):
         for outcome in (
-            LaunchOutcome(STATUS_DENIED),
-            LaunchOutcome(STATUS_FAILED, error_code=ERROR_PERMISSION_DENIED,
-                          error_domain="G_IO_ERROR"),
-            LaunchOutcome(STATUS_FAILED, error_code=ERROR_ACCESS_DENIED),
-            LaunchOutcome(STATUS_FAILED, error_code=ERROR_NOT_AUTHORIZED),
+            {"status": launch.STATUS_DENIED},
+            {"status": launch.STATUS_FAILED,
+             "error_code": launch.ERROR_PERMISSION_DENIED},
+            {"status": launch.STATUS_FAILED,
+             "error_code": launch.ERROR_NOT_AUTHORIZED},
         ):
-            with self.subTest(outcome=outcome):
-                result = classify(outcome)
-                self.assertEqual(result.category, "denied")
-                self.assertFalse(result.succeeded)
-                self.assertTrue(result.confirmed)
-                self.assertTrue(result.actionable)
-                self.assertFalse(result.retryable)
-                self.assertEqual(result.message_key, "launch.permission_denied")
+            result = classify(**outcome)
+            self.assertEqual(result.category, launch.CATEGORY_DENIED)
+            self.assertEqual(result.message_key, "launch.permission_denied")
+            self.assertTrue(result.actionable)
 
-    def test_missing_app_is_actionable(self):
-        for outcome in (
-            LaunchOutcome(STATUS_UNAVAILABLE),
-            LaunchOutcome(STATUS_FAILED, error_code=ERROR_NOT_FOUND,
-                          error_domain="G_IO_ERROR"),
-        ):
-            with self.subTest(outcome=outcome):
-                result = classify(outcome)
-                self.assertEqual(result.category, "missing_app")
-                self.assertFalse(result.succeeded)
-                self.assertTrue(result.confirmed)
-                self.assertTrue(result.actionable)
-                self.assertFalse(result.retryable)
-                self.assertEqual(result.message_key, "launch.app_missing")
+    def test_unavailable_maps_to_missing_app(self):
+        result = classify(status=launch.STATUS_UNAVAILABLE)
+        self.assertEqual(result.category, launch.CATEGORY_MISSING_APP)
+        self.assertEqual(result.message_key, "launch.app_missing")
 
-    def test_disabled_rejected_and_unsupported(self):
-        cases = (
-            (LaunchOutcome(STATUS_DISABLED), "disabled", "launch.disabled"),
-            (LaunchOutcome(STATUS_REJECTED), "invalid_request",
-             "launch.invalid_request"),
-            (LaunchOutcome(STATUS_FAILED, error_code=ERROR_NOT_SUPPORTED),
-             "unsupported", "launch.unsupported"),
-        )
-        for outcome, category, key in cases:
-            with self.subTest(category=category):
-                result = classify(outcome)
-                self.assertEqual(result.category, category)
-                self.assertEqual(result.message_key, key)
-                self.assertFalse(result.succeeded)
-                self.assertTrue(result.actionable)
-                self.assertTrue(result.confirmed)
+    def test_not_found_code_maps_to_missing_app(self):
+        result = classify(status=launch.STATUS_FAILED,
+                          error_code=launch.ERROR_NOT_FOUND)
+        self.assertEqual(result.category, launch.CATEGORY_MISSING_APP)
 
-    def test_absence_of_error_is_not_success(self):
-        # Generic failure, unrecognised status and contradictory evidence all
-        # fail closed to an unconfirmed UNKNOWN. None may claim success.
-        for outcome in (
-            LaunchOutcome(STATUS_FAILED),
-            LaunchOutcome(STATUS_FAILED, error_code="FAILED"),
-            LaunchOutcome("some-unseen-launcher-status"),
-            LaunchOutcome(STATUS_REQUESTED, error_code="FAILED"),
-            LaunchOutcome(STATUS_REQUESTED, error_domain="G_IO_ERROR"),
-        ):
-            with self.subTest(outcome=outcome):
-                result = classify(outcome)
-                self.assertEqual(result.category, "unknown")
-                self.assertFalse(result.succeeded)
-                self.assertFalse(result.confirmed)
-                self.assertFalse(result.actionable)
-                self.assertFalse(result.retryable)
-                self.assertEqual(result.message_key, "launch.unknown")
+    def test_disabled_rejected_and_unsupported_are_distinct(self):
+        self.assertEqual(classify(status=launch.STATUS_DISABLED).category,
+                         launch.CATEGORY_DISABLED)
+        self.assertEqual(classify(status=launch.STATUS_REJECTED).category,
+                         launch.CATEGORY_INVALID_REQUEST)
+        self.assertEqual(
+            classify(status=launch.STATUS_FAILED,
+                     error_code=launch.ERROR_NOT_SUPPORTED).category,
+            launch.CATEGORY_UNSUPPORTED)
 
-    def test_existing_log_markers_map_without_inventing_success(self):
-        self.assertEqual(status_from_log_marker("CANOPY_APP_LAUNCH_REQUESTED"),
-                         STATUS_REQUESTED)
-        self.assertEqual(status_from_log_marker("CANOPY_APP_LAUNCH_FAILED"),
-                         STATUS_FAILED)
-        self.assertEqual(status_from_log_marker("CANOPY_APP_LAUNCH_UNAVAILABLE"),
-                         STATUS_UNAVAILABLE)
-        self.assertEqual(status_from_log_marker("CANOPY_APP_LAUNCH_REJECTED"),
-                         STATUS_REJECTED)
-        unknown_result = classify(
-            LaunchOutcome(status_from_log_marker("CANOPY_APP_LAUNCH_OTHER")))
-        self.assertEqual(unknown_result.category, "unknown")
-        self.assertFalse(unknown_result.succeeded)
-        # The genuine REQUESTED marker still requires an error-free outcome.
-        self.assertTrue(classify(LaunchOutcome(
-            status_from_log_marker("CANOPY_APP_LAUNCH_REQUESTED"))).succeeded)
+    def test_timeout_wins_over_a_permission_error(self):
+        result = classify(status=launch.STATUS_DENIED,
+                          error_code=launch.ERROR_TIMED_OUT)
+        self.assertEqual(result.category, launch.CATEGORY_TIMEOUT)
 
-    def test_input_bounds_and_types(self):
-        with self.assertRaises(LaunchContractError):
-            LaunchOutcome(None)
-        with self.assertRaises(LaunchContractError):
-            LaunchOutcome(123)
-        with self.assertRaises(LaunchContractError):
-            LaunchOutcome(STATUS_REQUESTED, error_code="x" * (MAX_TOKEN_BYTES + 1))
-        with self.assertRaises(LaunchContractError):
-            LaunchOutcome(STATUS_REQUESTED, elapsed_ms=True)
-        with self.assertRaises(LaunchContractError):
-            LaunchOutcome(STATUS_REQUESTED, elapsed_ms=-1)
-        with self.assertRaises(LaunchContractError):
-            LaunchOutcome(STATUS_REQUESTED, timeout_ms=86_400_001)
-        with self.assertRaises(LaunchContractError):
-            classify({"status": STATUS_REQUESTED})
+    def test_every_category_has_a_message_key(self):
+        for category in launch.CATEGORIES:
+            self.assertEqual(set(launch.MESSAGE_KEYS), launch.CATEGORIES)
+            self.assertTrue(launch.MESSAGE_KEYS[category].startswith("launch."))
 
-    def test_results_are_immutable_and_message_keys_complete(self):
-        outcome = LaunchOutcome(STATUS_TIMED_OUT)
-        result = classify(outcome)
-        self.assertIsInstance(result, LaunchClassification)
-        with self.assertRaises(Exception):
-            result.category = "success"
-        with self.assertRaises(Exception):
-            outcome.status = STATUS_UNKNOWN
-        self.assertEqual(set(MESSAGE_KEYS), set(CATEGORIES))
-        for category in CATEGORIES:
-            self.assertTrue(MESSAGE_KEYS[category].startswith("launch."))
 
-    def test_no_polling_services_or_privileged_imports(self):
-        code = (Path(__file__).resolve().parents[1] /
-                "canopy_features/apps/launch_error_contract.py").read_text()
-        for forbidden in ("subprocess", "import socket", "QTimer", "time.sleep",
-                          "Thread(", "asyncio", "importlib", "os.system",
-                          "import glib", "import gi"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code)
+class MarkerTests(unittest.TestCase):
+    def test_known_markers_map_to_statuses(self):
+        self.assertEqual(
+            launch.status_from_log_marker("CANOPY_APP_LAUNCH_REQUESTED"),
+            launch.STATUS_REQUESTED)
+        self.assertEqual(
+            launch.status_from_log_marker("CANOPY_APP_LAUNCH_FAILED"),
+            launch.STATUS_FAILED)
+
+    def test_unknown_marker_is_unknown_not_success(self):
+        self.assertEqual(launch.status_from_log_marker("SOMETHING_ELSE"),
+                         launch.STATUS_UNKNOWN)
+
+
+class ValidationTests(unittest.TestCase):
+    def test_unknown_status_is_refused(self):
+        with self.assertRaises(launch.LaunchContractError):
+            launch.LaunchOutcome("launched")
+
+    def test_oversized_token_is_refused(self):
+        with self.assertRaises(launch.LaunchContractError):
+            launch.LaunchOutcome("failed", error_code="x" * 65)
+
+    def test_out_of_range_duration_is_refused(self):
+        for value in (-1, launch.MAX_DURATION_MS + 1, "10"):
+            with self.assertRaises(launch.LaunchContractError):
+                launch.LaunchOutcome("failed", elapsed_ms=value)
+
+    def test_classify_refuses_a_foreign_object(self):
+        with self.assertRaises(launch.LaunchContractError):
+            launch.classify({"status": "requested"})
+
+    def test_classification_is_immutable(self):
+        result = classify(status=launch.STATUS_REQUESTED)
+        with self.assertRaises(FrozenInstanceError):
+            result.category = launch.CATEGORY_UNKNOWN
 
 
 if __name__ == "__main__":

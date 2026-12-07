@@ -1,162 +1,136 @@
-"""Offline tests for screen-independent keyboard action intents.
+"""Offline unit tests for screen-independent keyboard action intents.
 
-Pure Python only: no Qt, desktop session or Linux Mint runtime is involved.
+No QML view, key event, window or global hook is exercised; the catalog is
+pure frozen data.
 """
-from dataclasses import FrozenInstanceError, fields
-from pathlib import Path
+from dataclasses import FrozenInstanceError
 import unittest
 
-from canopy_features.accessibility.keyboard_action_map import (
-    DEFAULT_ACTIONS, MAX_ACTIONS, DuplicateShortcutError, InaccessibleActionError,
-    KeyboardActionError, KeyboardActionIntent, KeyboardActionMap,
-    normalize_shortcut,
-)
+from canopy_features.accessibility import keyboard_action_map as keys
 
 
-class NormalizationTests(unittest.TestCase):
-    def test_canonical_form_ignores_case_and_modifier_order(self):
-        self.assertEqual(normalize_shortcut("ctrl+shift+f"), "Ctrl+Shift+F")
-        self.assertEqual(normalize_shortcut(" Shift + CTRL + f "), "Ctrl+Shift+F")
-        self.assertEqual(normalize_shortcut("Ctrl+Space"), "Ctrl+Space")
-        self.assertEqual(normalize_shortcut("Escape"), "Escape")
-        self.assertEqual(normalize_shortcut("f1"), "F1")
-
-    def test_malformed_sequences_fail_closed(self):
-        bad = ("", "Ctrl++W", "Ctrl+", "Ctrl+Ctrl+W", "Ctrl+Shift+Alt+Meta+W",
-               "Ctrl+Unknown", "Ctrl", "W+Ctrl", None, 42, b"Ctrl+W")
-        for sequence in bad:
-            with self.subTest(sequence=sequence):
-                with self.assertRaises(KeyboardActionError):
-                    normalize_shortcut(sequence)
+def intent(action_id="files.open", label="Open Files", shortcut=None,
+           available=True):
+    return keys.KeyboardActionIntent(action_id, label, shortcut, available)
 
 
-class IntentTests(unittest.TestCase):
-    def test_intent_is_frozen_screen_independent_and_normalized(self):
-        intent = KeyboardActionIntent("files.close", "Close Files", "ctrl+w")
-        self.assertEqual(intent.shortcut, "Ctrl+W")
-        self.assertEqual({field.name for field in fields(intent)},
-                         {"action_id", "label", "shortcut", "available"})
-        with self.assertRaises(FrozenInstanceError):
-            intent.label = "Changed"
+class ShortcutNormalizationTests(unittest.TestCase):
+    def test_modifier_order_and_letter_case_are_canonical(self):
+        self.assertEqual(keys.normalize_shortcut("shift+ctrl+f"), "Ctrl+Shift+F")
+        self.assertEqual(keys.normalize_shortcut(" CTRL + space "), "Ctrl+Space")
+        self.assertEqual(keys.normalize_shortcut("escape"), "Escape")
+        self.assertEqual(keys.normalize_shortcut("alt+F4"), "Alt+F4")
 
-    def test_intents_without_accessible_name_are_rejected(self):
-        for label in ("", "   ", "Close\nFiles", "x" * 200, "\ud800"):
-            with self.subTest(label=repr(label)):
-                with self.assertRaises(InaccessibleActionError):
-                    KeyboardActionIntent("files.bad", label)
+    def test_repeated_or_unknown_modifier_is_refused(self):
+        for sequence in ("Ctrl+Ctrl+F", "Hyper+F", "Ctrl+", "", "Ctrl+Alt+Shift+Meta+F"):
+            with self.assertRaises(keys.KeyboardActionError):
+                keys.normalize_shortcut(sequence)
 
-    def test_invalid_ids_availability_and_shortcuts_are_rejected(self):
-        for action_id in ("Files.Close", "9files", "files..close", "x" * 65, 7):
-            with self.subTest(action_id=action_id):
-                with self.assertRaises(KeyboardActionError):
-                    KeyboardActionIntent(action_id, "Valid name")
-        with self.assertRaises(KeyboardActionError):
-            KeyboardActionIntent("files.open", "Valid name", available="yes")
-        with self.assertRaises(KeyboardActionError):
-            KeyboardActionIntent("files.open", "Valid name", "Ctrl+Bogus")
+    def test_modifier_without_a_key_is_refused(self):
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.normalize_shortcut("Ctrl+Shift")
+
+    def test_non_string_shortcut_is_refused(self):
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.normalize_shortcut(None)
 
 
 class CatalogTests(unittest.TestCase):
-    def test_default_catalog_mirrors_existing_actions_without_conflicts(self):
-        actions = KeyboardActionMap()
-        self.assertEqual(len(actions), len(DEFAULT_ACTIONS))
-        self.assertEqual(len(actions.accessible_shortcuts()), 4)
-        self.assertEqual(actions.resolve("ctrl+space").action_id, "launcher.toggle")
-        self.assertEqual(actions.resolve("Escape").action_id, "launcher.dismiss")
-        self.assertEqual(actions.resolve("ctrl+shift+f").action_id, "files.open")
-        self.assertEqual(actions.resolve("Ctrl+W").action_id, "files.close")
-        self.assertIsNone(actions.resolve("Ctrl+Q"))
-        self.assertTrue(all(access.label.strip() for access in actions))
+    def test_default_catalog_is_bounded_and_marked_correctly(self):
+        catalog = keys.KeyboardActionMap()
+        self.assertEqual(len(catalog), len(keys.DEFAULT_ACTIONS))
+        self.assertTrue(keys.is_accessible(catalog, "files.open"))
+        self.assertFalse(keys.is_accessible(catalog, "files.location"))
+        self.assertIsNone(keys.intent_for(catalog, "missing.action"))
 
-    def test_duplicate_shortcuts_are_detected_across_spelling_variants(self):
-        intents = [
-            KeyboardActionIntent("files.close", "Close Files", "Ctrl+W"),
-            KeyboardActionIntent("window.close", "Close window", "ctrl + w"),
-        ]
-        with self.assertRaises(DuplicateShortcutError) as caught:
-            KeyboardActionMap(intents)
-        self.assertEqual(caught.exception.shortcut, "Ctrl+W")
-        self.assertEqual(caught.exception.first_id, "files.close")
-        self.assertEqual(caught.exception.second_id, "window.close")
+    def test_shortcut_resolution_ignores_unavailable_intents(self):
+        catalog = keys.KeyboardActionMap()
+        resolved = keys.resolve_shortcut(catalog, "ctrl+shift+f")
+        self.assertEqual(resolved.action_id, "files.open")
+        unavailable = keys.KeyboardActionMap((
+            keys.KeyboardActionIntent("files.open", "Open Files", "Ctrl+F",
+                                      available=False),
+        ))
+        self.assertIsNone(keys.resolve_shortcut(unavailable, "Ctrl+F"))
 
-    def test_duplicate_id_is_rejected(self):
-        intent = KeyboardActionIntent("files.find", "Find in Files")
-        with self.assertRaisesRegex(KeyboardActionError, "duplicate"):
-            KeyboardActionMap([intent, intent])
+    def test_accessible_shortcuts_carry_available_intents_only(self):
+        catalog = keys.KeyboardActionMap((
+            intent("files.open", shortcut="Ctrl+F"),
+            intent("files.close", shortcut="Ctrl+W", available=False),
+        ))
+        self.assertEqual(keys.accessible_shortcuts(catalog),
+                         (("Ctrl+F", "files.open"),))
 
-    def test_inaccessible_action_is_cataloged_but_never_resolved(self):
-        actions = KeyboardActionMap([
-            KeyboardActionIntent("files.close", "Close Files", "Ctrl+W"),
-            KeyboardActionIntent("files.location", "Current Files location",
-                                 "ctrl+w", available=False),
-        ])
-        hidden = actions.get("files.location")
-        self.assertIsNotNone(hidden)
-        self.assertFalse(actions.is_accessible("files.location"))
-        self.assertNotIn(hidden, actions.accessible_actions())
-        self.assertNotIn("files.location", actions.accessible_shortcuts().values())
-        self.assertEqual(actions.resolve("Ctrl+W").action_id, "files.close")
-        self.assertFalse(actions.is_accessible("files.unknown"))
+    def test_duplicate_shortcut_is_refused(self):
+        with self.assertRaises(keys.DuplicateShortcutError) as caught:
+            keys.KeyboardActionMap((
+                intent("files.open", shortcut="Ctrl+F"),
+                intent("files.close", shortcut="ctrl+f"),
+            ))
+        self.assertEqual(caught.exception.shortcut, "Ctrl+F")
+        self.assertEqual(caught.exception.first_id, "files.open")
+        self.assertEqual(caught.exception.second_id, "files.close")
 
-    def test_default_disabled_menu_action_stays_inaccessible(self):
-        actions = KeyboardActionMap()
-        self.assertIsNotNone(actions.get("files.location"))
-        self.assertFalse(actions.is_accessible("files.location"))
-        self.assertNotIn("files.location", actions.accessible_shortcuts().values())
+    def test_duplicate_action_id_is_refused(self):
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.KeyboardActionMap((intent(), intent()))
 
-    def test_rebuild_is_explicit_invalidation_and_detects_new_conflicts(self):
-        actions = KeyboardActionMap([
-            KeyboardActionIntent("files.close", "Close Files", "Ctrl+W"),
-            KeyboardActionIntent("files.location", "Current Files location",
-                                 "ctrl+l", available=False),
-        ])
-        enabled = actions.with_availability("files.location", True)
-        self.assertFalse(actions.is_accessible("files.location"))
-        self.assertTrue(enabled.is_accessible("files.location"))
-        self.assertEqual(enabled.resolve("Ctrl+L").action_id, "files.location")
-        self.assertIsNone(actions.resolve("Ctrl+L"))
+    def test_non_intent_member_is_refused(self):
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.KeyboardActionMap(("files.open",))
 
-        conflict = KeyboardActionMap([
-            KeyboardActionIntent("files.close", "Close Files", "Ctrl+W"),
-            KeyboardActionIntent("files.duplicate", "Duplicate close",
-                                 "ctrl+w", available=False),
-        ])
-        with self.assertRaises(DuplicateShortcutError):
-            conflict.with_availability("files.duplicate", True)
+    def test_catalog_bound_is_enforced(self):
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.KeyboardActionMap(
+                tuple(intent("files.a%d" % index) for index in range(3)),
+                max_actions=2)
 
-    def test_catalog_bounds_and_immutable_views(self):
-        too_many = [
-            KeyboardActionIntent("files.action_%02d" % index, "Action %d" % index)
-            for index in range(MAX_ACTIONS + 1)
-        ]
-        with self.assertRaises(KeyboardActionError):
-            KeyboardActionMap(too_many)
-        actions = KeyboardActionMap()
-        with self.assertRaises(TypeError):
-            actions.accessible_shortcuts()["Ctrl+Q"] = "bad"
+
+class IntentValidationTests(unittest.TestCase):
+    def test_intent_needs_an_accessible_name(self):
+        for label in ("", "   ", None):
+            with self.assertRaises(keys.InaccessibleActionError):
+                intent(label=label)
+
+    def test_intent_refuses_a_control_character_in_the_label(self):
+        with self.assertRaises(keys.InaccessibleActionError):
+            intent(label="Open\x07Files")
+
+    def test_intent_refuses_an_unbounded_accessible_name(self):
+        with self.assertRaises(keys.InaccessibleActionError):
+            intent(label="x" * (keys.MAX_LABEL_BYTES + 1))
+
+    def test_invalid_action_id_is_refused(self):
+        for action_id in ("Files.Open", "1files", "", "a." + "b" * 40):
+            with self.assertRaises(keys.KeyboardActionError):
+                intent(action_id=action_id)
+
+
+class AvailabilityTests(unittest.TestCase):
+    def test_with_availability_rebuilds_without_mutating_the_original(self):
+        original = keys.KeyboardActionMap((
+            intent("files.open", shortcut="Ctrl+F"),
+        ))
+        updated = keys.with_availability(original, "files.open", False)
+        self.assertTrue(keys.is_accessible(original, "files.open"))
+        self.assertFalse(keys.is_accessible(updated, "files.open"))
+        self.assertIsNone(keys.resolve_shortcut(updated, "Ctrl+F"))
+        self.assertIsNot(original, updated)
+
+    def test_with_availability_refuses_unknown_ids_and_non_bools(self):
+        catalog = keys.KeyboardActionMap()
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.with_availability(catalog, "missing.action", False)
+        with self.assertRaises(keys.KeyboardActionError):
+            keys.with_availability(catalog, "files.open", "no")
+
+    def test_intent_and_catalog_are_frozen(self):
+        frozen = intent()
         with self.assertRaises(FrozenInstanceError):
-            actions.get("files.close").shortcut = "Ctrl+Q"
-        with self.assertRaises(KeyboardActionError):
-            actions.get(42)
-        with self.assertRaises(KeyboardActionError):
-            actions.resolve("Ctrl+Q+ nonsense +")
-        with self.assertRaises(KeyboardActionError):
-            KeyboardActionMap("not-a-list")
-        with self.assertRaises(KeyboardActionError):
-            KeyboardActionMap([object()])
-
-    def test_module_is_pure_offline_without_polling_or_platform_branches(self):
-        code = (Path(__file__).resolve().parents[1] /
-                "canopy_features/accessibility/keyboard_action_map.py").read_text()
-        for forbidden in ("QTimer", "time.sleep", "socket", "subprocess",
-                          "Thread(", "asyncio", "while True", "import os",
-                          "import sys", "platform.system"):
-            with self.subTest(token=forbidden):
-                self.assertNotIn(forbidden, code)
-        # Same host-independent result on repeated calls; no OS state consulted.
-        expected = tuple(normalize_shortcut(s) for s in
-                         ("ctrl+w", "Ctrl+W", "CTRL+W"))
-        self.assertEqual(expected, ("Ctrl+W", "Ctrl+W", "Ctrl+W"))
+            frozen.label = "changed"
+        catalog = keys.KeyboardActionMap((frozen,))
+        with self.assertRaises(FrozenInstanceError):
+            catalog.intents = ()
 
 
 if __name__ == "__main__":

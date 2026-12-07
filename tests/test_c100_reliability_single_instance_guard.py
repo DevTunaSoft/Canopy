@@ -1,189 +1,126 @@
-"""Offline unit tests for the shell single-instance lock and takeover policy.
+"""Offline unit tests for the single-instance lock decision policy.
 
-No real desktop, Qt runtime, Linux Mint session or background service is used.
-PID liveness is injected as a deterministic callable. One test exercises the
-real default probe against this test process on the current host only.
+No lock file, process table or second instance is touched: every case feeds
+one declared lock state and one liveness answer to the pure decision.
 """
-
-import os
-import tempfile
 import unittest
 
-from canopy_features.reliability.single_instance_guard import (
-    ACQUIRED,
-    ALREADY_OWNED,
-    COMPETING_INSTANCE,
-    INVALID_LOCK,
-    LIVE_TAKEN_OVER,
-    MAX_LOCK_BYTES,
-    STALE_LOCK_BLOCKED,
-    STALE_TAKEN_OVER,
-    LockRecord,
-    SingleInstanceGuard,
-    TakeoverPolicy,
-    pid_is_alive,
-)
+from canopy_features.reliability import single_instance_guard as guard
+
+OWN = 4242
+OTHER = 5151
 
 
-class SingleInstanceGuardTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="canopy-sig-test-")
-        self.addCleanup(temporary.cleanup)
-        self.dir = temporary.name
-        self.path = os.path.join(self.dir, "shell.lock")
-        self.probe_calls = []
+def state_with(pid, owner="canopy-shell"):
+    return guard.LockState(
+        guard.VALID, guard.LockRecord(pid, owner))
 
-    def guard(self, alive=None):
-        def probe(pid):
-            self.probe_calls.append(pid)
-            return bool(alive) if alive is not None else False
-        return SingleInstanceGuard(self.path, probe=probe)
 
-    def seed(self, pid, owner="old-shell"):
-        with open(self.path, "w", encoding="utf-8") as handle:
-            handle.write(LockRecord(pid=pid, owner=owner).to_text())
+class ObserveTests(unittest.TestCase):
+    def test_absent_and_valid_and_invalid_are_distinguished(self):
+        self.assertEqual(guard.observe_lock(None), guard.LockState(guard.ABSENT))
+        record = guard.LockRecord(OWN)
+        observed = guard.observe_lock(record.to_text())
+        self.assertEqual(observed.status, guard.VALID)
+        self.assertEqual(observed.record, record)
+        for raw in (b"", b"{", b"[]", b'{"version": 1}'):
+            self.assertEqual(guard.observe_lock(raw).status, guard.INVALID)
 
-    def raw(self):
-        with open(self.path, "r", encoding="utf-8") as handle:
-            return handle.read()
+    def test_record_text_is_canonical_and_round_trips(self):
+        record = guard.LockRecord(OWN, "canopy-shell")
+        self.assertEqual(record.to_text(), guard.LockRecord.parse(record.to_text()).to_text())
+        self.assertTrue(record.to_text().endswith("\n"))
 
-    # Acquisition ---------------------------------------------------------
+    def test_oversized_or_foreign_record_is_invalid_not_raised(self):
+        huge = b"x" * (guard.MAX_LOCK_BYTES + 1)
+        self.assertEqual(guard.observe_lock(huge).status, guard.INVALID)
+        extra = b'{"version": 1, "pid": 5, "owner": "a", "extra": true}'
+        self.assertEqual(guard.observe_lock(extra).status, guard.INVALID)
 
-    def test_first_acquire_claims_lock_without_probing(self):
-        guard = self.guard()
-        decision = guard.acquire(pid=2001, owner="classic-shell")
-        self.assertEqual(decision.status, ACQUIRED)
+
+class AcquireTests(unittest.TestCase):
+    def test_absent_lock_is_granted(self):
+        decision = guard.decide_acquire(guard.LockState(guard.ABSENT), OWN)
+        self.assertEqual(decision.status, guard.ACQUIRED)
         self.assertTrue(decision.granted)
-        self.assertEqual(decision.pid, 2001)
         self.assertIsNone(decision.previous_pid)
-        self.assertEqual(self.probe_calls, [])
-        self.assertEqual(LockRecord.parse(self.raw()),
-                         LockRecord(pid=2001, owner="classic-shell"))
 
-    def test_own_pid_is_already_owned_noop(self):
-        self.seed(2002)
-        guard = self.guard(alive=True)
-        decision = guard.acquire(pid=2002)
-        self.assertEqual(decision.status, ALREADY_OWNED)
+    def test_own_record_is_already_owned_not_a_competing_instance(self):
+        decision = guard.decide_acquire(state_with(OWN), OWN, owner_alive=True)
+        self.assertEqual(decision.status, guard.ALREADY_OWNED)
         self.assertTrue(decision.granted)
-        self.assertEqual(self.probe_calls, [])
-        self.assertIn('"pid": 2002', self.raw())
 
-    # Competing instance ---------------------------------------------------
-
-    def test_competing_live_instance_is_refused(self):
-        self.seed(3001, owner="other-shell")
-        guard = self.guard(alive=True)
-        before = self.raw()
-        decision = guard.acquire(pid=4001, owner="classic-shell")
-        self.assertEqual(decision.status, COMPETING_INSTANCE)
+    def test_live_owner_blocks_by_default(self):
+        decision = guard.decide_acquire(state_with(OTHER), OWN, owner_alive=True)
+        self.assertEqual(decision.status, guard.COMPETING_INSTANCE)
         self.assertFalse(decision.granted)
-        self.assertEqual(decision.previous_pid, 3001)
-        self.assertEqual(self.probe_calls, [3001])
-        self.assertEqual(self.raw(), before)
-        self.assertIn("another live process", decision.reason)
+        self.assertEqual(decision.previous_pid, OTHER)
 
-    def test_competing_instance_survives_stale_only_default(self):
-        self.seed(3002)
-        decision = self.guard(alive=True).acquire(pid=4002)
-        self.assertFalse(decision.granted)
-        self.assertEqual(decision.status, COMPETING_INSTANCE)
-
-    def test_explicit_always_policy_takes_over_live_owner(self):
-        self.seed(3003)
-        guarded = self.guard(alive=True)
-        decision = guarded.acquire(pid=4003,
-                                   policy=TakeoverPolicy.ALWAYS)
-        self.assertEqual(decision.status, LIVE_TAKEN_OVER)
+    def test_dead_owner_is_reclaimed_under_the_default_policy(self):
+        decision = guard.decide_acquire(state_with(OTHER), OWN, owner_alive=False)
+        self.assertEqual(decision.status, guard.STALE_TAKEN_OVER)
         self.assertTrue(decision.granted)
-        self.assertEqual(decision.previous_pid, 3003)
-        self.assertEqual(LockRecord.parse(self.raw()).pid, 4003)
 
-    # Stale PID ------------------------------------------------------------
+    def test_never_policy_keeps_a_stale_lock(self):
+        decision = guard.decide_acquire(
+            state_with(OTHER), OWN, policy=guard.NEVER, owner_alive=False)
+        self.assertEqual(decision.status, guard.STALE_LOCK_BLOCKED)
+        self.assertFalse(decision.granted)
 
-    def test_stale_pid_is_taken_over(self):
-        self.seed(5001, owner="crashed-shell")
-        guard = self.guard(alive=False)
-        decision = guard.acquire(pid=6001, owner="classic-shell")
-        self.assertEqual(decision.status, STALE_TAKEN_OVER)
+    def test_always_policy_is_an_explicit_live_takeover(self):
+        decision = guard.decide_acquire(
+            state_with(OTHER), OWN, policy=guard.ALWAYS, owner_alive=True)
+        self.assertEqual(decision.status, guard.LIVE_TAKEN_OVER)
         self.assertTrue(decision.granted)
-        self.assertEqual(decision.previous_pid, 5001)
-        self.assertEqual(self.probe_calls, [5001])
-        self.assertEqual(LockRecord.parse(self.raw()),
-                         LockRecord(pid=6001, owner="classic-shell"))
 
-    def test_policy_never_blocks_stale_takeover(self):
-        self.seed(5002)
-        before = self.raw()
-        guard = self.guard(alive=False)
-        decision = guard.acquire(pid=6002, policy=TakeoverPolicy.NEVER)
-        self.assertEqual(decision.status, STALE_LOCK_BLOCKED)
-        self.assertFalse(decision.granted)
-        self.assertEqual(self.raw(), before)
+    def test_invalid_lock_is_refused_unless_explicitly_replaced(self):
+        broken = guard.LockState(guard.INVALID)
+        self.assertEqual(
+            guard.decide_acquire(broken, OWN).status, guard.INVALID_LOCK)
+        self.assertEqual(
+            guard.decide_acquire(broken, OWN, policy=guard.ALWAYS).status,
+            guard.STALE_TAKEN_OVER)
 
-    # Invalid / bounded input ----------------------------------------------
 
-    def test_malformed_lock_is_refused_without_overwrite(self):
-        with open(self.path, "w", encoding="utf-8") as handle:
-            handle.write("{not json")
-        guard = self.guard()
-        decision = guard.acquire(pid=7001)
-        self.assertEqual(decision.status, INVALID_LOCK)
-        self.assertFalse(decision.granted)
-        self.assertEqual(self.probe_calls, [])
-        self.assertEqual(self.raw(), "{not json")
+class ReleaseTests(unittest.TestCase):
+    def test_release_only_when_the_lock_still_names_this_pid(self):
+        self.assertTrue(guard.may_release(state_with(OWN), OWN))
+        self.assertFalse(guard.may_release(state_with(OTHER), OWN))
+        self.assertFalse(guard.may_release(guard.LockState(guard.ABSENT), OWN))
 
-    def test_oversized_lock_is_invalid_bounded_read(self):
-        with open(self.path, "w", encoding="utf-8") as handle:
-            handle.write("x" * (MAX_LOCK_BYTES + 1))
-        self.assertEqual(self.guard().read()[0], "INVALID")
-        decision = self.guard().acquire(pid=7002)
-        self.assertEqual(decision.status, INVALID_LOCK)
-        self.assertEqual(os.path.getsize(self.path), MAX_LOCK_BYTES + 1)
 
-    def test_explicit_always_can_replace_malformed_lock(self):
-        with open(self.path, "w", encoding="utf-8") as handle:
-            handle.write("garbage")
-        decision = self.guard().acquire(pid=7003,
-                                        policy=TakeoverPolicy.ALWAYS)
-        self.assertEqual(decision.status, STALE_TAKEN_OVER)
-        self.assertEqual(LockRecord.parse(self.raw()).pid, 7003)
+class RefusalTests(unittest.TestCase):
+    def test_unknown_policy_and_bad_probe_result_are_refused(self):
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.decide_acquire(guard.LockState(guard.ABSENT), OWN, policy="maybe")
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.decide_acquire(
+                state_with(OTHER), OWN, owner_alive="yes")
 
-    def test_invalid_pid_and_policy_rejected(self):
-        guard = self.guard()
-        with self.assertRaises(ValueError):
-            guard.acquire(pid=0)
-        with self.assertRaises(TypeError):
-            guard.acquire(pid="123")
-        with self.assertRaises(TypeError):
-            guard.acquire(policy="always")
-        with self.assertRaises(ValueError):
-            guard.acquire(owner="")
+    def test_bad_pid_owner_and_state_types_are_refused(self):
+        for pid in (True, 0, -1, "42", None):
+            with self.assertRaises(guard.SingleInstanceError):
+                guard.LockRecord(pid)
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.LockRecord(OWN, "")
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.decide_acquire("ABSENT", OWN)
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.may_release(state_with(OWN), False)
 
-    # Release --------------------------------------------------------------
+    def test_a_state_cannot_carry_a_record_unless_valid(self):
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.LockState(guard.ABSENT, guard.LockRecord(OWN))
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.LockState(guard.VALID)
 
-    def test_release_removes_only_own_lock(self):
-        self.seed(8001)
-        guard = self.guard()
-        self.assertFalse(guard.release(pid=9001))
-        self.assertIn('"pid": 8001', self.raw())
-        self.assertTrue(guard.release(pid=8001))
-        self.assertFalse(os.path.exists(self.path))
-        self.assertFalse(guard.release(pid=8001))
-
-    def test_release_ignores_invalid_lock(self):
-        with open(self.path, "w", encoding="utf-8") as handle:
-            handle.write("broken")
-        self.assertFalse(self.guard().release(pid=8002))
-        self.assertTrue(os.path.exists(self.path))
-
-    # Real default probe on this host only --------------------------------
-
-    def test_default_probe_finds_current_process_on_this_host(self):
-        current = os.getpid()
-        self.assertTrue(pid_is_alive(current))
-        self.assertFalse(pid_is_alive(0))
-        self.assertFalse(pid_is_alive(-5))
+    def test_malformed_record_and_backwards_decision_are_refused(self):
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.LockRecord.parse(b"not json")
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.LockDecision(guard.ACQUIRED, OWN, previous_pid=OTHER)
+        with self.assertRaises(guard.SingleInstanceError):
+            guard.LockDecision(guard.COMPETING_INSTANCE, OWN)
 
 
 if __name__ == "__main__":

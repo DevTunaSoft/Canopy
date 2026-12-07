@@ -1,173 +1,207 @@
-"""Offline unit tests for C100 focus-selection recovery.
+"""Offline unit tests for deterministic focus-selection recovery.
 
-These exercise the pure-Python state model only. They do not test a real Qt
-window, a compositor, Linux Mint, or any live desktop focus behavior.
+Every case is a pure transition over frozen data. No QML view, compositor, Qt
+window, Linux Mint host or live desktop focus behaviour is exercised here.
 """
-
-import threading
-import unittest
 from dataclasses import FrozenInstanceError
+import unittest
 
-from canopy_features.reliability.focus_reconciliation import (
-    DEFAULT_MAX_WINDOWS,
-    FocusError,
-    FocusResult,
-    FocusSelection,
-)
+from canopy_features.reliability import focus_reconciliation as fr
+
+
+def step(state, transition):
+    """Follow one transition and return ``(new_state, result)``."""
+    return transition.state, transition.result
 
 
 class FocusSelectionTests(unittest.TestCase):
-    def test_initial_selection_is_first_window(self):
-        selection = FocusSelection(["a", "b", "c"])
-        self.assertEqual(selection.windows, ("a", "b", "c"))
-        self.assertEqual(selection.focus, "a")
-        self.assertEqual(len(selection), 3)
+    def test_initial_selection_focuses_the_first_window(self):
+        state = fr.new_focus(["a", "b", "c"])
+        self.assertEqual(state.windows, ("a", "b", "c"))
+        self.assertEqual(state.focus, "a")
+        self.assertEqual(len(state), 3)
+        self.assertEqual(fr.new_focus().focus, None)
 
-    def test_add_focuses_first_then_keeps_focus(self):
-        selection = FocusSelection()
-        self.assertIsNone(selection.focus)
-        first = selection.add("a")
+    def test_add_focuses_the_first_window_then_keeps_focus(self):
+        state = fr.new_focus()
+        state, first = step(state, fr.add(state, "a"))
         self.assertTrue(first.changed)
-        self.assertEqual(first.reason, "focused-first")
-        later = selection.add("b")
+        self.assertEqual(first.reason, fr.FOCUSED_FIRST)
+        self.assertEqual((first.previous, first.current), (None, "a"))
+        state, later = step(state, fr.add(state, "b"))
         self.assertFalse(later.changed)
-        self.assertEqual(selection.focus, "a")
+        self.assertEqual(later.reason, fr.ADDED)
+        self.assertEqual(state.focus, "a")
+        _, again = step(state, fr.add(state, "b"))
+        self.assertEqual(again.reason, fr.ALREADY_PRESENT)
 
-    def test_focus_window_selects_and_rejects_unknown(self):
-        selection = FocusSelection(["a", "b"])
-        result = selection.focus_window("b")
-        self.assertEqual(result.previous, "a")
-        self.assertEqual(result.current, "b")
-        self.assertEqual(selection.focus, "b")
-        with self.assertRaises(FocusError):
-            selection.focus_window("missing")
-        self.assertEqual(selection.focus, "b")
-
-    def test_focus_tracks_identity_not_positional_index(self):
-        selection = FocusSelection(["a", "b", "c"])
-        selection.focus_window("c")
-        selection.remove("a")
-        self.assertEqual(selection.focus, "c")
-        self.assertEqual(selection.next().current, "b")
-
-    def test_window_death_of_focused_window_recovers_to_next(self):
-        selection = FocusSelection(["a", "b", "c"])
-        selection.focus_window("b")
-        result = selection.remove("b")
+    def test_focus_window_selects_a_live_window(self):
+        state = fr.new_focus(["a", "b"])
+        state, result = step(state, fr.focus_window(state, "b"))
+        self.assertEqual((result.previous, result.current), ("a", "b"))
+        self.assertEqual(result.reason, fr.SELECTED)
         self.assertTrue(result.changed)
-        self.assertEqual(result.reason, "recovered-next")
-        self.assertEqual(result.previous, "b")
-        self.assertEqual(result.current, "c")
-        self.assertEqual(selection.focus, "c")
-        self.assertEqual(selection.windows, ("a", "c"))
+        self.assertEqual(state.focus, "b")
+        _, same = step(state, fr.focus_window(state, "b"))
+        self.assertEqual(same.reason, fr.UNCHANGED)
+        self.assertFalse(same.changed)
 
-    def test_window_death_of_last_focused_window_wraps_to_previous(self):
-        selection = FocusSelection(["a", "b", "c"])
-        selection.focus_window("c")
-        result = selection.remove("c")
-        self.assertEqual(result.reason, "recovered-previous")
-        self.assertEqual(selection.focus, "b")
+    def test_focus_tracks_identity_not_a_positional_index(self):
+        state = fr.new_focus(["a", "b", "c"])
+        state, _ = step(state, fr.focus_window(state, "c"))
+        state, result = step(state, fr.remove(state, "a"))
+        self.assertEqual(result.reason, fr.REMOVED_UNFOCUSED)
+        self.assertEqual(state.focus, "c")
+        self.assertEqual(state.windows, ("b", "c"))
+        # Focus cycles against the new order ("b", "c"), not the old index.
+        _, moved = step(state, fr.next_window(state))
+        self.assertEqual(moved.current, "b")
 
-    def test_window_death_of_unfocused_window_keeps_focus(self):
-        selection = FocusSelection(["a", "b", "c"])
-        selection.focus_window("b")
-        result = selection.remove("a")
-        self.assertFalse(result.changed)
-        self.assertEqual(result.reason, "removed-unfocused")
-        self.assertEqual(selection.focus, "b")
-
-    def test_last_window_death_clears_focus(self):
-        selection = FocusSelection(["only"])
-        result = selection.remove("only")
+    def test_death_of_the_focused_window_recovers_to_next(self):
+        state = fr.new_focus(["a", "b", "c"])
+        state, _ = step(state, fr.focus_window(state, "b"))
+        state, result = step(state, fr.remove(state, "b"))
         self.assertTrue(result.changed)
-        self.assertEqual(result.reason, "focus-lost-empty")
-        self.assertIsNone(selection.focus)
-        self.assertEqual(len(selection), 0)
-        empty = selection.next()
-        self.assertEqual(empty.current, None)
-        self.assertFalse(empty.changed)
-        self.assertEqual(empty.reason, "empty")
+        self.assertEqual(result.reason, fr.RECOVERED_NEXT)
+        self.assertEqual((result.previous, result.current), ("b", "c"))
+        self.assertEqual(state.windows, ("a", "c"))
+        self.assertEqual(state.focus, "c")
 
-    def test_removing_unknown_window_is_noop(self):
-        selection = FocusSelection(["a"])
-        result = selection.remove("missing")
+    def test_death_of_the_last_focused_window_recovers_to_previous(self):
+        state = fr.new_focus(["a", "b", "c"])
+        state, _ = step(state, fr.focus_window(state, "c"))
+        state, result = step(state, fr.remove(state, "c"))
+        self.assertEqual(result.reason, fr.RECOVERED_PREVIOUS)
+        self.assertEqual(state.focus, "b")
+
+    def test_death_of_an_unfocused_window_keeps_focus(self):
+        state = fr.new_focus(["a", "b", "c"])
+        state, _ = step(state, fr.focus_window(state, "b"))
+        state, result = step(state, fr.remove(state, "a"))
         self.assertFalse(result.changed)
-        self.assertEqual(result.reason, "already-absent")
-        self.assertEqual(selection.focus, "a")
+        self.assertEqual(result.reason, fr.REMOVED_UNFOCUSED)
+        self.assertEqual(state.focus, "b")
+        self.assertEqual(state.windows, ("b", "c"))
 
-    def test_repeated_next_shortcut_wraps_deterministically(self):
-        selection = FocusSelection(["a", "b", "c"])
-        seen = [selection.focus]
-        for _ in range(2 * len(selection)):
-            seen.append(selection.next().current)
+    def test_death_of_the_last_window_clears_focus(self):
+        state = fr.new_focus(["only"])
+        state, result = step(state, fr.remove(state, "only"))
+        self.assertTrue(result.changed)
+        self.assertEqual(result.reason, fr.FOCUS_LOST_EMPTY)
+        self.assertIsNone(state.focus)
+        self.assertEqual(len(state), 0)
+        empty, cycled = step(state, fr.next_window(state))
+        self.assertIsNone(cycled.current)
+        self.assertFalse(cycled.changed)
+        self.assertEqual(cycled.reason, fr.EMPTY)
+        self.assertEqual(empty, state)
+
+    def test_removing_an_unknown_window_is_a_noop(self):
+        state = fr.new_focus(["a"])
+        same, result = step(state, fr.remove(state, "missing"))
+        self.assertFalse(result.changed)
+        self.assertEqual(result.reason, fr.ALREADY_ABSENT)
+        self.assertEqual(same, state)
+
+    def test_repeated_shortcuts_wrap_deterministically(self):
+        state = fr.new_focus(["a", "b", "c"])
+        seen = [state.focus]
+        for _ in range(6):
+            state, result = step(state, fr.next_window(state))
+            seen.append(result.current)
         self.assertEqual(seen, ["a", "b", "c", "a", "b", "c", "a"])
-
-    def test_repeated_previous_shortcut_wraps_deterministically(self):
-        selection = FocusSelection(["a", "b", "c"])
-        seen = [selection.focus]
-        for _ in range(2 * len(selection)):
-            seen.append(selection.previous().current)
+        seen = [state.focus]
+        for _ in range(6):
+            state, result = step(state, fr.previous_window(state))
+            seen.append(result.current)
         self.assertEqual(seen, ["a", "c", "b", "a", "c", "b", "a"])
 
-    def test_repeated_shortcuts_after_window_death_stay_valid(self):
-        selection = FocusSelection(["a", "b", "c"])
-        selection.focus_window("b")
-        selection.remove("b")
-        self.assertEqual(selection.focus, "c")
-        seen = [selection.focus]
-        for _ in range(7):
-            seen.append(selection.next().current)
-        self.assertEqual(seen, ["c", "a", "c", "a", "c", "a", "c", "a"])
-
-    def test_repeated_shortcuts_under_window_churn_stay_bounded(self):
-        selection = FocusSelection(range(8))
-        for step in range(60):
-            if step % 3 == 0:
-                selection.next()
-            elif step % 3 == 1 and len(selection) > 1:
-                selection.previous()
+    def test_churn_keeps_focus_inside_the_window_set_and_bounded(self):
+        state = fr.new_focus(list(range(8)))
+        for index in range(60):
+            if index % 3 == 0:
+                state, _ = step(state, fr.next_window(state))
+            elif index % 3 == 1 and len(state) > 1:
+                state, _ = step(state, fr.previous_window(state))
             else:
-                victim = selection.windows[step % len(selection)]
-                selection.remove(victim)
-                if len(selection) == 0:
-                    selection.add(step)
-            self.assertLessEqual(len(selection), DEFAULT_MAX_WINDOWS)
-            self.assertIn(selection.focus, selection.windows)
-        self.assertLessEqual(len(selection), DEFAULT_MAX_WINDOWS)
+                victim = state.windows[index % len(state.windows)]
+                state, _ = step(state, fr.remove(state, victim))
+                if len(state) == 0:
+                    state, _ = step(state, fr.add(state, index))
+            self.assertLessEqual(len(state), fr.DEFAULT_MAX_WINDOWS)
+            self.assertIn(state.focus, state.windows)
 
-    def test_capacity_bound_is_enforced(self):
-        selection = FocusSelection(range(5), max_windows=5)
-        with self.assertRaises(FocusError):
-            selection.add(5)
-        self.assertEqual(len(selection), 5)
-        with self.assertRaises(FocusError):
-            FocusSelection(max_windows=0)
-
-    def test_invalid_window_ids_rejected_without_state_change(self):
-        selection = FocusSelection(["a"])
-        for bad in (None, ["x"], "x" * (DEFAULT_MAX_WINDOWS + 1)):
-            with self.subTest(bad=type(bad).__name__):
-                with self.assertRaises(FocusError):
-                    selection.add(bad)
-                with self.assertRaises(FocusError):
-                    selection.remove(bad)
-        self.assertEqual(selection.windows, ("a",))
-        self.assertEqual(selection.focus, "a")
-
-    def test_result_is_immutable(self):
-        result = FocusResult("a", "b", "selected", True)
+    def test_transitions_do_not_mutate_their_input(self):
+        state = fr.new_focus(["a", "b"])
+        before = state
+        fr.add(state, "c")
+        fr.remove(state, "a")
+        fr.next_window(state)
+        fr.focus_window(state, "b")
+        self.assertEqual(state, before)
         with self.assertRaises(FrozenInstanceError):
-            result.current = "c"
+            state.current = "b"
+        with self.assertRaises(FrozenInstanceError):
+            fr.FocusResult("a", "b", fr.SELECTED, True).current = "c"
 
-    def test_operations_spawn_no_background_threads(self):
-        before = threading.active_count()
-        selection = FocusSelection(range(16))
-        for _ in range(32):
-            selection.next()
-            selection.previous()
-            if selection.windows:
-                selection.remove(selection.windows[-1])
-        self.assertEqual(threading.active_count(), before)
+
+class FocusRefusalTests(unittest.TestCase):
+    def test_capacity_bound_is_enforced(self):
+        state = fr.new_focus(list(range(5)), max_windows=5)
+        with self.assertRaisesRegex(fr.FocusError, "capacity"):
+            fr.add(state, 5)
+        for bad in (0, -1, True, 5.0, fr.DEFAULT_MAX_WINDOWS + 1):
+            with self.subTest(max_windows=bad):
+                with self.assertRaises(fr.FocusError):
+                    fr.new_focus(max_windows=bad)
+
+    def test_unknown_window_selection_is_refused(self):
+        state = fr.new_focus(["a"])
+        with self.assertRaisesRegex(fr.FocusError, "not present"):
+            fr.focus_window(state, "missing")
+        self.assertEqual(state.focus, "a")
+
+    def test_invalid_window_identities_are_refused(self):
+        state = fr.new_focus(["a"])
+        for bad in (None, ["x"], 1.5, b"a", "x" * (fr.MAX_ID_BYTES + 1)):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(fr.FocusError):
+                    fr.add(state, bad)
+                with self.assertRaises(fr.FocusError):
+                    fr.remove(state, bad)
+        self.assertEqual(state.windows, ("a",))
+
+    def test_duplicate_ids_and_dangling_focus_are_refused(self):
+        with self.assertRaisesRegex(fr.FocusError, "duplicate"):
+            fr.new_focus(["a", "a"])
+        with self.assertRaisesRegex(fr.FocusError, "current"):
+            fr.WindowFocus(("a",), "b")
+        with self.assertRaises(fr.FocusError):
+            fr.WindowFocus(["a"], "a")
+
+    def test_bad_delta_and_unknown_reason_are_refused(self):
+        state = fr.new_focus(["a"])
+        for delta in (0, True, 1.0, None):
+            with self.subTest(delta=delta):
+                with self.assertRaises(fr.FocusError):
+                    fr.cycle(state, delta)
+        with self.assertRaisesRegex(fr.FocusError, "reason"):
+            fr.FocusResult("a", "b", "teleported", True)
+        with self.assertRaises(fr.FocusError):
+            fr.next_window({"windows": ("a",)})
+
+    def test_module_has_no_clock_thread_or_qt_dependency(self):
+        from pathlib import Path
+        import ast
+        source = (Path(__file__).resolve().parents[1] /
+                  "canopy_features/reliability/focus_reconciliation.py").read_text()
+        # Scan the executable module, not the prose that names what it avoids.
+        docstring = ast.get_docstring(ast.parse(source)) or ""
+        code = source.replace(docstring, "")
+        for token in ("QTimer", "import time", "Thread(", "threading", "socket",
+                      "subprocess", "random", "from PyQt", "from PySide"):
+            with self.subTest(token=token):
+                self.assertNotIn(token, code)
 
 
 if __name__ == "__main__":

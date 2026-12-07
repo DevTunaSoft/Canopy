@@ -1,117 +1,159 @@
-"""Detect X11/Wayland runtime capability hints from environment only.
+"""Read-only X11/Wayland capability hints from supplied environment values.
 
-Read-only and side-effect free: never opens a display socket, runs a command,
-starts or stops a compositor, or changes any setting. A valid display
-variable is a hint, not proof of a connected or controllable session.
+Pure classification of three caller-supplied strings: the declared session
+type and the two display variables. A valid display value is reported as a
+hint; an implausible one is listed as invalid and can never produce a
+graphical backend. Missing values are ``None``, never read from the process.
+
+It does not read ``os.environ``, open a display socket, run ``xrandr`` or
+``wayland-info``, start or stop a compositor, or prove that a session is
+connected. It also does not validate that the socket exists or is owned by
+the caller; that is a host probe, not a pure decision.
 """
+from __future__ import annotations
 
-import os
 import re
+from dataclasses import dataclass
 
 SCHEMA_VERSION = 1
 BACKEND_X11 = "x11"
 BACKEND_WAYLAND = "wayland"
 BACKEND_HEADLESS = "headless"
 
-MAX_VALUE_LEN = 256
+MAX_VALUE_CHARS = 256
+MAX_SESSION_CHARS = 32
 MAX_NOTES = 8
 
 _X11_DISPLAY = re.compile(
     r"^(?P<host>[A-Za-z0-9_.\[\]/:\-]*):(?P<display>\d{1,5})"
     r"(?:\.(?P<screen>\d{1,5}))?$"
 )
-# libwayland names its runtime socket wayland-N; accept that bounded form or
-# an absolute path. Arbitrary bare names are rejected as capability hints.
 _WL_SOCKET = re.compile(r"^wayland-[A-Za-z0-9_.\-]{1,127}$")
 
 
-def _present(env, key):
-    """True when a key exists with a non-None value."""
-    return key in env and env.get(key) is not None
+class SessionBackendError(ValueError):
+    """A supplied environment value is not a bounded string or None."""
 
 
-def _text(env, key):
-    """Return a bounded, printable single-line value or an empty string."""
-    value = env.get(key)
-    if not isinstance(value, str):
-        return ""
-    value = value.strip()
-    if not value or len(value) > MAX_VALUE_LEN:
-        return ""
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
-        return ""
-    return value
+@dataclass(frozen=True)
+class BackendReport:
+    """Immutable hint report. ``probe_only`` is always True."""
+
+    backend: str
+    session_type: str
+    x11_hint: bool
+    wayland_hint: bool
+    x11_display: object
+    wayland_display: object
+    invalid_display_vars: tuple
+    notes: tuple
+    schema_version: int = SCHEMA_VERSION
+    probe_only: bool = True
+
+    def __post_init__(self) -> None:
+        if self.backend not in (BACKEND_X11, BACKEND_WAYLAND, BACKEND_HEADLESS):
+            raise SessionBackendError("backend is not a known value")
+        if type(self.x11_hint) is not bool or type(self.wayland_hint) is not bool:
+            raise SessionBackendError("hints must be bools")
+        if self.probe_only is not True:
+            raise SessionBackendError("probe_only must be True")
+        if type(self.invalid_display_vars) is not tuple:
+            raise SessionBackendError("invalid_display_vars must be a tuple")
+        if type(self.notes) is not tuple or len(self.notes) > MAX_NOTES:
+            raise SessionBackendError("notes must be a bounded tuple")
+
+    @property
+    def headless(self) -> bool:
+        """True when no usable graphical hint was found."""
+        return self.backend == BACKEND_HEADLESS
 
 
-def valid_x11_display(value):
-    """True for :N, :N.M, host:N or host:N.M display specifications."""
-    return (isinstance(value, str) and 0 < len(value) <= MAX_VALUE_LEN
+def valid_x11_display(value: object) -> bool:
+    """True for ``:N``, ``:N.M``, ``host:N`` or ``host:N.M``, bounded."""
+    return (type(value) is str and 0 < len(value) <= MAX_VALUE_CHARS
             and bool(_X11_DISPLAY.match(value)))
 
 
-def valid_wayland_display(value):
-    """True for a bounded socket name or a safe absolute socket path."""
-    if not isinstance(value, str) or not value or len(value) > MAX_VALUE_LEN:
+def valid_wayland_display(value: object) -> bool:
+    """True for a bounded ``wayland-N`` socket name or a safe absolute path."""
+    if type(value) is not str or not value or len(value) > MAX_VALUE_CHARS:
         return False
-    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
         return False
     if value.startswith("/"):
         return ".." not in value.split("/")
     return bool(_WL_SOCKET.match(value))
 
 
-def detect(env=None):
-    """Return a JSON-serializable capability report for the given environment.
+def _optional_text(value: object, field: str) -> str:
+    """Return a bounded single-line string, or '' for None."""
+    if value is None:
+        return ""
+    if type(value) is not str:
+        raise SessionBackendError(field + " must be a string or None")
+    if len(value) > MAX_VALUE_CHARS:
+        raise SessionBackendError(field + " exceeds its character bound")
+    value = value.strip()
+    if not value:
+        return ""
+    return value
 
-    env defaults to os.environ. Pure: no I/O and no process or compositor
-    control. Callers decide what the reported hints mean for their session.
+
+def detect(
+    session_type: object,
+    x11_display: object = None,
+    wayland_display: object = None,
+) -> BackendReport:
+    """Classify one environment snapshot without observing the host.
+
+    ``None`` means the variable was absent. ``session_type`` must be a string
+    or ``None``; an unknown declared type is preserved in the report but does
+    not grant a backend. When no session type is declared, a single valid
+    display variable infers a backend and the report says so in ``notes``.
     """
-    if env is None:
-        env = os.environ
-    session = _text(env, "XDG_SESSION_TYPE").lower()[:32]
-    if session not in ("x11", "wayland", "tty", "unspecified"):
-        session = session or "unknown"
+    raw_session = _optional_text(session_type, "session_type")
+    session = raw_session.lower()[:MAX_SESSION_CHARS] or "unknown"
 
-    x11_raw = _text(env, "DISPLAY")
-    wl_raw = _text(env, "WAYLAND_DISPLAY")
+    x11_raw = _optional_text(x11_display, "x11_display")
+    wayland_raw = _optional_text(wayland_display, "wayland_display")
     x11_ok = valid_x11_display(x11_raw)
-    wl_ok = valid_wayland_display(wl_raw)
+    wayland_ok = valid_wayland_display(wayland_raw)
 
     invalid = []
     notes = []
-    if _present(env, "DISPLAY") and not x11_ok:
+    if x11_display is not None and not x11_ok:
         invalid.append("DISPLAY")
-    if _present(env, "WAYLAND_DISPLAY") and not wl_ok:
+    if wayland_display is not None and not wayland_ok:
         invalid.append("WAYLAND_DISPLAY")
 
-    if session in ("x11", "wayland"):
-        wanted_ok = wl_ok if session == "wayland" else x11_ok
+    if session in (BACKEND_X11, BACKEND_WAYLAND):
+        wanted_ok = wayland_ok if session == BACKEND_WAYLAND else x11_ok
         backend = session if wanted_ok else BACKEND_HEADLESS
         if not wanted_ok:
-            key = "WAYLAND_DISPLAY" if session == "wayland" else "DISPLAY"
-            notes.append("declared %s session lacks a valid %s" % (session, key))
-    elif wl_ok or x11_ok:
-        if wl_ok and x11_ok:
-            notes.append("both display variables valid without a declared session type")
-        backend = BACKEND_WAYLAND if wl_ok else BACKEND_X11
-        notes.append("backend inferred from display variables, not compositor state")
+            key = "WAYLAND_DISPLAY" if session == BACKEND_WAYLAND else "DISPLAY"
+            notes.append("declared " + session + " session lacks a valid " + key)
+    elif wayland_ok or x11_ok:
+        if wayland_ok and x11_ok:
+            notes.append("both display variables valid without a declared "
+                         "session type")
+        backend = BACKEND_WAYLAND if wayland_ok else BACKEND_X11
+        notes.append("backend inferred from display variables, not compositor "
+                     "state")
     else:
         backend = BACKEND_HEADLESS
         if session in ("tty", "unspecified"):
-            notes.append("no graphical display variables in a non-graphical session")
-        elif not x11_raw and not wl_raw:
+            notes.append("no graphical display variables in a non-graphical "
+                         "session")
+        elif not x11_raw and not wayland_raw:
             notes.append("no graphical display variables present")
 
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "probe_only": True,
-        "backend": backend,
-        "headless": backend == BACKEND_HEADLESS,
-        "session_type": session,
-        "x11_hint": x11_ok,
-        "wayland_hint": wl_ok,
-        "x11_display": x11_raw if x11_ok else None,
-        "wayland_display": wl_raw if wl_ok else None,
-        "invalid_display_vars": invalid,
-        "notes": notes[:MAX_NOTES],
-    }
+    return BackendReport(
+        backend=backend,
+        session_type=session,
+        x11_hint=x11_ok,
+        wayland_hint=wayland_ok,
+        x11_display=x11_raw if x11_ok else None,
+        wayland_display=wayland_raw if wayland_ok else None,
+        invalid_display_vars=tuple(invalid),
+        notes=tuple(notes[:MAX_NOTES]),
+    )

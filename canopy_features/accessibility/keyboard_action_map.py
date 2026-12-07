@@ -2,17 +2,23 @@
 
 An intent names what the user wants to do, not which screen, window or widget
 performs it. The host binds an intent to a concrete control; this module never
-loads QML, opens windows, installs global hooks, polls or observes real keys.
+loads QML, opens a window, installs a global hook, reads a key event, polls or
+observes real input. Availability is supplied by the host and explicit, and
+every change rebuilds an immutable :class:`KeyboardActionMap`, so no background
+state or polling is involved.
 
-Availability is supplied by the host and explicit. Rebuilding a map is the only
-way to change it, so no background state or polling is involved. The default
-catalog mirrors the intents already exposed by the Classic Qt preview menus
-and shortcuts; it does not replace or modify that source.
+Shortcuts are normalized to one canonical ``Ctrl+Alt+Shift+Meta+Key`` spelling
+so two intents cannot silently claim the same chord. Rebuilding refuses
+duplicate ids and duplicate accessible shortcuts instead of letting the last
+definition win. The default catalog mirrors the intents already exposed by the
+Classic Qt preview menus and shortcuts; it does not replace or modify that
+source, and it proves nothing about the compiled application.
 """
-from dataclasses import dataclass
+from __future__ import annotations
+
 import re
-from types import MappingProxyType
-from typing import Optional
+from dataclasses import dataclass
+from typing import Optional, Tuple
 
 MAX_ACTIONS = 64
 MAX_ID_LENGTH = 64
@@ -20,7 +26,7 @@ MAX_LABEL_BYTES = 128
 MAX_SHORTCUT_TOKENS = 4
 
 _ID = re.compile(r"[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,31}){0,3}\Z")
-_MODIFIERS = ("Ctrl", "Alt", "Shift", "Meta")
+_MODIFIERS: Tuple[str, ...] = ("Ctrl", "Alt", "Shift", "Meta")
 _MODIFIER_LOOKUP = {name.casefold(): name for name in _MODIFIERS}
 _NAMED_KEYS = frozenset((
     "Escape Space Return Enter Tab Backtab Home End PageUp PageDown "
@@ -36,10 +42,9 @@ class KeyboardActionError(ValueError):
 class DuplicateShortcutError(KeyboardActionError):
     """Two accessible intents claim the same normalized shortcut."""
 
-    def __init__(self, shortcut, first_id, second_id):
+    def __init__(self, shortcut: str, first_id: str, second_id: str) -> None:
         super().__init__(
-            "duplicate shortcut %r: %s, %s" % (shortcut, first_id, second_id)
-        )
+            "duplicate shortcut %r: %s, %s" % (shortcut, first_id, second_id))
         self.shortcut = shortcut
         self.first_id = first_id
         self.second_id = second_id
@@ -49,8 +54,13 @@ class InaccessibleActionError(KeyboardActionError):
     """Intent has no usable accessible name, so it cannot be exposed."""
 
 
-def normalize_shortcut(sequence):
-    """Return canonical 'Ctrl+Shift+F' form for a keyboard sequence."""
+def normalize_shortcut(sequence: object) -> str:
+    """Return canonical ``Ctrl+Shift+F`` form for one keyboard sequence.
+
+    Modifier order is fixed, keys are case-normalized, and repeated or
+    unsupported tokens are refused so the same physical chord cannot be spelt
+    two ways.
+    """
     if type(sequence) is not str:
         raise KeyboardActionError("shortcut must be a string")
     tokens = [token.strip() for token in sequence.split("+")]
@@ -89,7 +99,7 @@ class KeyboardActionIntent:
     shortcut: Optional[str] = None
     available: bool = True
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if (type(self.action_id) is not str
                 or len(self.action_id) > MAX_ID_LENGTH
                 or not _ID.fullmatch(self.action_id)):
@@ -112,9 +122,11 @@ class KeyboardActionIntent:
 
 # Intent ids mirror the actions already present in Main.qml and ShellMenuBar.qml.
 # No screen, window or widget is named; the host owns that binding.
-DEFAULT_ACTIONS = (
-    KeyboardActionIntent("launcher.toggle", "Toggle application launcher", "Ctrl+Space"),
-    KeyboardActionIntent("launcher.dismiss", "Dismiss application launcher", "Escape"),
+DEFAULT_ACTIONS: Tuple[KeyboardActionIntent, ...] = (
+    KeyboardActionIntent("launcher.toggle", "Toggle application launcher",
+                         "Ctrl+Space"),
+    KeyboardActionIntent("launcher.dismiss", "Dismiss application launcher",
+                         "Escape"),
     KeyboardActionIntent("files.open", "Open Files", "Ctrl+Shift+F"),
     KeyboardActionIntent("files.close", "Close Files", "Ctrl+W"),
     KeyboardActionIntent("files.find", "Find in Files"),
@@ -124,25 +136,30 @@ DEFAULT_ACTIONS = (
     KeyboardActionIntent("files.go_up", "Go up in Files"),
     KeyboardActionIntent("help.about", "About Canopy Classic"),
     # Disabled in the existing View menu: catalogued but not accessible.
-    KeyboardActionIntent("files.location", "Current Files location", available=False),
+    KeyboardActionIntent("files.location", "Current Files location",
+                         available=False),
 )
 
 
+@dataclass(frozen=True)
 class KeyboardActionMap:
     """Immutable, bounded catalog of screen-independent action intents."""
 
-    def __init__(self, intents=DEFAULT_ACTIONS, *, max_actions=MAX_ACTIONS):
-        if type(intents) not in (list, tuple):
-            raise KeyboardActionError("intents must be a list or tuple")
-        if (type(max_actions) is not int
-                or not 1 <= max_actions <= MAX_ACTIONS):
+    intents: Tuple[KeyboardActionIntent, ...] = DEFAULT_ACTIONS
+    max_actions: int = MAX_ACTIONS
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.intents, (tuple, list)):
+            raise KeyboardActionError("intents must be a tuple of intents")
+        if (type(self.max_actions) is not int
+                or not 1 <= self.max_actions <= MAX_ACTIONS):
             raise KeyboardActionError("invalid action catalog bound")
-        if len(intents) > max_actions:
+        if len(self.intents) > self.max_actions:
             raise KeyboardActionError("action catalog exceeds bound")
 
         by_id = {}
         by_shortcut = {}
-        for intent in intents:
+        for intent in self.intents:
             if not isinstance(intent, KeyboardActionIntent):
                 raise KeyboardActionError("catalog holds only action intents")
             if intent.action_id in by_id:
@@ -156,53 +173,88 @@ class KeyboardActionMap:
                         intent.action_id,
                     )
                 by_shortcut[intent.shortcut] = intent
+        object.__setattr__(self, "intents", tuple(self.intents))
 
-        self._intents = tuple(intents)
-        self._by_id = MappingProxyType(by_id)
-        self._by_shortcut = MappingProxyType(by_shortcut)
-        self._accessible_shortcuts = MappingProxyType(
-            {sequence: intent.action_id for sequence, intent in by_shortcut.items()}
-        )
-
-    def __len__(self):
-        return len(self._intents)
+    def __len__(self) -> int:
+        return len(self.intents)
 
     def __iter__(self):
-        return iter(self._intents)
+        return iter(self.intents)
 
-    def get(self, action_id):
-        """Return a cataloged intent, accessible or not, or None."""
-        if type(action_id) is not str:
-            raise KeyboardActionError("action id must be a string")
-        return self._by_id.get(action_id)
 
-    def resolve(self, shortcut):
-        """Return the available intent bound to a shortcut, or None."""
-        return self._by_shortcut.get(normalize_shortcut(shortcut))
+def intent_for(action_map: object, action_id: object) -> Optional[KeyboardActionIntent]:
+    """Return a cataloged intent, accessible or not, or None when unknown."""
+    if not isinstance(action_map, KeyboardActionMap):
+        raise KeyboardActionError("action map required")
+    if type(action_id) is not str:
+        raise KeyboardActionError("action id must be a string")
+    for intent in action_map.intents:
+        if intent.action_id == action_id:
+            return intent
+    return None
 
-    def is_accessible(self, action_id):
-        """True only when the cataloged intent is available to the host."""
-        intent = self.get(action_id)
-        return bool(intent is not None and intent.available)
 
-    def accessible_actions(self):
-        """Tuple of available intents, in catalog order."""
-        return tuple(intent for intent in self._intents if intent.available)
+def resolve_shortcut(
+    action_map: object, shortcut: object,
+) -> Optional[KeyboardActionIntent]:
+    """Return the available intent bound to ``shortcut``, or None.
 
-    def accessible_shortcuts(self):
-        """Immutable shortcut-to-id mapping for available intents only."""
-        return self._accessible_shortcuts
+    Disabled intents keep their catalog entry but never resolve, so a shortcut
+    shown in a menu cannot trigger an action the host marked unavailable.
+    """
+    if not isinstance(action_map, KeyboardActionMap):
+        raise KeyboardActionError("action map required")
+    normalized = normalize_shortcut(shortcut)
+    for intent in action_map.intents:
+        if intent.available and intent.shortcut == normalized:
+            return intent
+    return None
 
-    def with_availability(self, action_id, available):
-        """Return a new map; explicit rebuild replaces host-side state."""
-        if type(available) is not bool:
-            raise KeyboardActionError("availability must be a bool")
-        if self.get(action_id) is None:
-            raise KeyboardActionError("unknown keyboard action id")
-        updated = [
-            KeyboardActionIntent(intent.action_id, intent.label, intent.shortcut,
-                                 available)
-            if intent.action_id == action_id else intent
-            for intent in self._intents
-        ]
-        return KeyboardActionMap(updated, max_actions=len(self._intents))
+
+def is_accessible(action_map: object, action_id: object) -> bool:
+    """True only when the cataloged intent exists and is available."""
+    intent = intent_for(action_map, action_id)
+    return bool(intent is not None and intent.available)
+
+
+def accessible_intents(
+    action_map: object,
+) -> Tuple[KeyboardActionIntent, ...]:
+    """Available intents in catalog order."""
+    if not isinstance(action_map, KeyboardActionMap):
+        raise KeyboardActionError("action map required")
+    return tuple(intent for intent in action_map.intents if intent.available)
+
+
+def accessible_shortcuts(
+    action_map: object,
+) -> Tuple[Tuple[str, str], ...]:
+    """Immutable ``(shortcut, action_id)`` pairs for available intents only."""
+    return tuple(
+        (intent.shortcut, intent.action_id)
+        for intent in accessible_intents(action_map)
+        if intent.shortcut is not None
+    )
+
+
+def with_availability(
+    action_map: object, action_id: object, available: object,
+) -> KeyboardActionMap:
+    """Return a new map with one intent's availability replaced.
+
+    The catalog is rebuilt rather than mutated, so a caller holding the old map
+    cannot observe the change and an invalid combination is refused here.
+    """
+    if not isinstance(action_map, KeyboardActionMap):
+        raise KeyboardActionError("action map required")
+    if type(available) is not bool:
+        raise KeyboardActionError("availability must be a bool")
+    if intent_for(action_map, action_id) is None:
+        raise KeyboardActionError("unknown keyboard action id")
+    updated = tuple(
+        KeyboardActionIntent(intent.action_id, intent.label, intent.shortcut,
+                             available)
+        if intent.action_id == action_id else intent
+        for intent in action_map.intents
+    )
+    return KeyboardActionMap(updated, len(action_map.intents))

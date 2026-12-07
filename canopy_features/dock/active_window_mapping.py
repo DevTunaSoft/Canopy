@@ -1,261 +1,266 @@
-"""Pure mapping of focused window IDs to trusted dock tiles.
+"""Offline mapping from focused window IDs to trusted Classic dock tiles.
 
-The module maps a focused window to its owning application tile using a
-trusted owner registry, ignoring stale focus races and unknown owners. It
-performs no I/O, Qt, compositor or service work and keeps all collections
-bounded.
+A pure, event-driven model: each transition takes a frozen :class:`FocusState`
+plus one explicit observation and returns a new state with a
+:class:`MappingResult` explaining the outcome. Nothing is observed here - a
+future reviewed Qt/compositor adapter must feed it focus events, and the caller
+owns event ordering and lifecycle.
+
+Trust model: only names in :data:`TRUSTED_TILES` (the settled Classic dock set)
+can ever be returned. Owner-to-tile resolution uses an explicit allowlist;
+window event data can never add an entry, and an owner outside the allowlist
+maps to no tile (fail closed). Focus events carry a host/compositor sequence
+number, so a late or out-of-order event cannot override a newer focus; an equal
+sequence is applied, last writer wins.
+
+It does not import Qt, open a window, talk to a compositor, poll, spawn
+threads, read a clock or use randomness, and it proves nothing about a live
+desktop session. This module also does not decide which window should be
+focused - the host supplies that.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Optional, Tuple, TypeGuard
 
-MAX_TILES = 64
-MAX_OWNERS = 4096
-MAX_ID_LENGTH = 128
-MAX_SEQUENCE = 2**31 - 1
+from canopy_features.system.launch_allowlist import ALLOWLIST, LABELS
+
+# Exact settled Classic dock labels, read from the compiled allowlist so a
+# label the C++ table does not name can never become a tile here. Nothing from
+# a window event can create a tile outside this set.
+TRUSTED_TILES = frozenset(LABELS)
+
+# Trusted owner -> tile allowlist, DERIVED from the exact desktop IDs in
+# SystemAppLauncher.cpp so a focused window resolves to the same tile its
+# launcher would open.
+#
+# This used to be a hand-written copy, and the copy went stale: the table
+# learned `org.kde.elisa.desktop` (#1163) and `thunderbird_thunderbird.desktop`
+# (#1110) and this module did not, so the dock launched Elisa while its window
+# stayed unattributable -- the tile never lit and the outcome was
+# `refused:no_window` for an app the user could see running.
+#
+# `ALLOWLIST` carries one entry per id whose label is unambiguous. Ids the
+# table gives to two labels (e.g. org.gnome.Evolution.desktop, listed for both
+# Mail and Calendar) are absent by derivation: ambiguity fails closed instead of
+# guessing a tile. A future host adapter supplies its own curated allowlist,
+# still restricted to TRUSTED_TILES.
+DEFAULT_OWNER_TILES: Tuple[Tuple[str, str], ...] = ALLOWLIST
+
+# Bounds keep inputs finite and memory constant; the model has no dynamic growth.
+MAX_OWNER_ENTRIES = 256
+MAX_OWNER_CHARS = 128
+MAX_WINDOW_ID = 1_000_000_000_000
+MAX_SEQUENCE = 1_000_000_000_000
+
+STATE_FOCUSED = "focused"
+STATE_CLOSED = "closed"
+
+MAPPED = "MAPPED"
+UNKNOWN_OWNER = "UNKNOWN_OWNER"
+STALE_EVENT = "STALE_EVENT"
+IGNORED = "IGNORED"
+WINDOW_CLOSED = "WINDOW_CLOSED"
+STATUSES: Tuple[str, ...] = (
+    MAPPED, UNKNOWN_OWNER, STALE_EVENT, IGNORED, WINDOW_CLOSED,
+)
 
 
-def _valid_id(value: object) -> bool:
-    return type(value) is str and bool(value) and len(value) <= MAX_ID_LENGTH
+class MappingError(ValueError):
+    """Invalid allowlist, event or host payload at a trust boundary."""
 
 
-def _valid_window_id(value: object) -> bool:
-    return (type(value) is int and not isinstance(value, bool)
-            and 0 <= value <= 2**31 - 1) or (type(value) is str and bool(value))
+def _valid_window_id(window_id: object) -> TypeGuard[int]:
+    return type(window_id) is int and 1 <= window_id <= MAX_WINDOW_ID
+
+
+def _valid_sequence(sequence: object) -> TypeGuard[int]:
+    return type(sequence) is int and 0 <= sequence <= MAX_SEQUENCE
+
+
+def _valid_owner(owner: object) -> bool:
+    return type(owner) is str and 0 < len(owner) <= MAX_OWNER_CHARS
 
 
 @dataclass(frozen=True)
-class ActiveWindowMapping:
-    sequence: int
-    trusted_tiles: tuple[str, ...]
-    owners: tuple[tuple, ...]
-    focused_window_id: object
+class OwnerAllowlist:
+    """Explicit, bounded owner-to-tile table supplied by trusted host code."""
+
+    entries: Tuple[Tuple[str, str], ...] = DEFAULT_OWNER_TILES
 
     def __post_init__(self) -> None:
-        if type(self.sequence) is bool or type(self.sequence) is not int:
-            raise ValueError("sequence must be an integer")
-        if self.sequence < -1 or self.sequence > MAX_SEQUENCE:
-            raise ValueError("sequence out of range")
-        if type(self.trusted_tiles) is not tuple:
-            raise ValueError("trusted_tiles must be a tuple")
-        if len(self.trusted_tiles) > MAX_TILES:
-            raise ValueError("too many trusted tiles")
+        if type(self.entries) not in (tuple, list):
+            raise MappingError("allowlist must be a tuple of (owner, tile) pairs")
+        if len(self.entries) > MAX_OWNER_ENTRIES:
+            raise MappingError("allowlist exceeds bounded entry count")
         seen = set()
-        for tile in self.trusted_tiles:
-            if not _valid_id(tile):
-                raise ValueError("invalid trusted tile")
-            if tile in seen:
-                raise ValueError("duplicate trusted tile")
-            seen.add(tile)
-        if type(self.owners) is not tuple:
-            raise ValueError("owners must be a tuple")
-        if len(self.owners) > MAX_OWNERS:
-            raise ValueError("too many owners")
-        for entry in self.owners:
+        validated = []
+        for entry in self.entries:
             if type(entry) is not tuple or len(entry) != 2:
-                raise ValueError("invalid owner entry")
-            window_id, app_id = entry
-            if not _valid_window_id(window_id):
-                raise ValueError("invalid window id")
-            if not _valid_id(app_id):
-                raise ValueError("invalid app id")
-        if self.focused_window_id is not None and not _valid_window_id(self.focused_window_id):
-            raise ValueError("invalid focused window id")
+                raise MappingError("allowlist entries must be (owner, tile) pairs")
+            owner, tile = entry
+            if not _valid_owner(owner):
+                raise MappingError("invalid owner token in allowlist")
+            if type(tile) is not str or tile not in TRUSTED_TILES:
+                raise MappingError("allowlist may only target trusted dock tiles")
+            if owner in seen:
+                raise MappingError("duplicate owner in allowlist")
+            seen.add(owner)
+            validated.append((owner, tile))
+        object.__setattr__(self, "entries", tuple(validated))
+
+    def tile_for(self, owner: str) -> Optional[str]:
+        """Return the trusted tile for ``owner``, or None (fail closed)."""
+        for candidate, tile in self.entries:
+            if candidate == owner:
+                return tile
+        return None
 
 
-WindowMappingState = ActiveWindowMapping
-ActiveWindow = ActiveWindowMapping
+DEFAULT_ALLOWLIST = OwnerAllowlist()
 
 
 @dataclass(frozen=True)
-class WindowOwnerRegistered:
+class FocusEvent:
+    """One focus transition from a trusted window source."""
+
+    window_id: int
+    owner: str
     sequence: int
-    window_id: object
-    app_id: str
+
+    def __post_init__(self) -> None:
+        if not _valid_window_id(self.window_id):
+            raise MappingError("invalid window ID")
+        if not _valid_owner(self.owner):
+            raise MappingError("invalid owner token")
+        if not _valid_sequence(self.sequence):
+            raise MappingError("invalid focus sequence")
 
 
 @dataclass(frozen=True)
-class WindowFocusChanged:
-    sequence: int
-    window_id: object
+class FocusState:
+    """Bounded snapshot a presentation adapter can render.
+
+    ``tile`` is None when nothing is focused or the focused owner is not on the
+    allowlist, and ``sequence`` is -1 before the first applied event.
+    """
+
+    window_id: Optional[int] = None
+    tile: Optional[str] = None
+    sequence: int = -1
+
+    def __post_init__(self) -> None:
+        if self.window_id is not None and not _valid_window_id(self.window_id):
+            raise MappingError("invalid focused window ID")
+        if self.tile is not None and self.tile not in TRUSTED_TILES:
+            raise MappingError("focused tile must be a trusted dock tile")
+        if not _valid_sequence(self.sequence) and self.sequence != -1:
+            raise MappingError("invalid focus sequence")
 
 
 @dataclass(frozen=True)
-class WindowClosed:
-    sequence: int
-    window_id: object
+class MappingResult:
+    """Outcome of one event: what is focused now and why."""
+
+    status: str
+    state: FocusState
+
+    def __post_init__(self) -> None:
+        if self.status not in STATUSES:
+            raise MappingError("unknown mapping status")
+        if not isinstance(self.state, FocusState):
+            raise MappingError("result state must be a FocusState")
+
+    @property
+    def active(self) -> bool:
+        return self.state.tile is not None
 
 
-Event = WindowOwnerRegistered | WindowFocusChanged | WindowClosed
+def _result(status: str, state: FocusState) -> MappingResult:
+    return MappingResult(status, state)
 
 
-def empty_state() -> ActiveWindowMapping:
-    return ActiveWindowMapping(sequence=-1, trusted_tiles=(), owners=(), focused_window_id=None)
+def apply_focus(
+    state: object,
+    event: object,
+    allowlist: object = DEFAULT_ALLOWLIST,
+) -> Tuple[FocusState, MappingResult]:
+    """Apply one focus event; drop stale events and fail closed on the owner.
+
+    An event strictly older than the applied sequence leaves the state
+    untouched. A newer (or equal) event replaces the focus even when the owner
+    is unknown, so the dock shows no active tile rather than a stale one.
+    """
+    if not isinstance(state, FocusState):
+        raise MappingError("focus state required")
+    if not isinstance(event, FocusEvent):
+        raise MappingError("focus event required")
+    if not isinstance(allowlist, OwnerAllowlist):
+        raise MappingError("owner allowlist required")
+    if event.sequence < state.sequence:
+        return state, _result(STALE_EVENT, state)
+    tile = allowlist.tile_for(event.owner)
+    updated = FocusState(event.window_id, tile, event.sequence)
+    return updated, _result(MAPPED if tile is not None else UNKNOWN_OWNER,
+                            updated)
 
 
-def empty() -> ActiveWindowMapping:
-    return empty_state()
-
-
-def initial_state() -> ActiveWindowMapping:
-    return empty_state()
-
-
-def _owner_map(state: ActiveWindowMapping):
-    result = {}
-    for window_id, app_id in state.owners:
-        result[window_id] = app_id
-    return result
-
-
-def apply_event(state: ActiveWindowMapping, event: object) -> ActiveWindowMapping:
-    if not isinstance(state, ActiveWindowMapping):
-        raise ValueError("state must be an ActiveWindowMapping")
-    if isinstance(event, WindowOwnerRegistered):
-        if type(event.sequence) is bool or type(event.sequence) is not int:
-            raise ValueError("sequence must be an integer")
-        if event.sequence <= state.sequence:
-            return state
-        if not _valid_window_id(event.window_id):
-            raise ValueError("invalid window id")
-        if not _valid_id(event.app_id):
-            raise ValueError("invalid app id")
-        owners = [entry for entry in state.owners if entry[0] != event.window_id]
-        owners.append((event.window_id, event.app_id))
-        return ActiveWindowMapping(
-            sequence=event.sequence,
-            trusted_tiles=state.trusted_tiles,
-            owners=tuple(owners),
-            focused_window_id=state.focused_window_id)
-    if isinstance(event, WindowFocusChanged):
-        if type(event.sequence) is bool or type(event.sequence) is not int:
-            raise ValueError("sequence must be an integer")
-        if event.sequence <= state.sequence:
-            return state
-        if event.window_id is not None and not _valid_window_id(event.window_id):
-            raise ValueError("invalid window id")
-        return ActiveWindowMapping(
-            sequence=event.sequence,
-            trusted_tiles=state.trusted_tiles,
-            owners=state.owners,
-            focused_window_id=event.window_id)
-    if isinstance(event, WindowClosed):
-        if type(event.sequence) is bool or type(event.sequence) is not int:
-            raise ValueError("sequence must be an integer")
-        if event.sequence <= state.sequence:
-            return state
-        owners = [entry for entry in state.owners if entry[0] != event.window_id]
-        focused = state.focused_window_id
-        if focused == event.window_id:
-            focused = None
-        return ActiveWindowMapping(
-            sequence=event.sequence,
-            trusted_tiles=state.trusted_tiles,
-            owners=tuple(owners),
-            focused_window_id=focused)
-    raise ValueError("unsupported event")
-
-
-def apply_events(state: ActiveWindowMapping, events) -> ActiveWindowMapping:
-    if not isinstance(state, ActiveWindowMapping):
-        raise ValueError("state must be an ActiveWindowMapping")
-    if type(events) in (str, bytes) or not isinstance(events, (list, tuple)):
-        raise ValueError("events must be a sequence")
-    if len(events) > 1024:
-        raise ValueError("too many events")
-    current = state
-    for event in events:
-        current = apply_event(current, event)
-    return current
-
-
-def set_trusted_tiles(state: ActiveWindowMapping, tiles) -> ActiveWindowMapping:
-    if not isinstance(state, ActiveWindowMapping):
-        raise ValueError("state must be an ActiveWindowMapping")
-    if type(tiles) not in (list, tuple):
-        raise ValueError("tiles must be a sequence")
-    if len(tiles) > MAX_TILES:
-        raise ValueError("too many tiles")
-    seen = set()
-    result = []
-    for tile in tiles:
-        if not _valid_id(tile):
-            raise ValueError("invalid tile")
-        if tile in seen:
-            raise ValueError("duplicate tile")
-        seen.add(tile)
-        result.append(tile)
-    return ActiveWindowMapping(
-        sequence=state.sequence,
-        trusted_tiles=tuple(result),
-        owners=state.owners,
-        focused_window_id=state.focused_window_id)
-
-
-def map_focused_window(state: ActiveWindowMapping):
-    """Return the trusted tile for the focused window, or None."""
-    if not isinstance(state, ActiveWindowMapping):
-        raise ValueError("state must be an ActiveWindowMapping")
-    if state.focused_window_id is None:
-        return None
-    owners = _owner_map(state)
-    app_id = owners.get(state.focused_window_id)
-    if app_id is None:
-        return None
-    if app_id not in state.trusted_tiles:
-        return None
-    return app_id
-
-
-def active_tile(state: ActiveWindowMapping):
-    return map_focused_window(state)
-
-
-def active_window_tile(state: ActiveWindowMapping):
-    return map_focused_window(state)
-
-
-def resolve_active_tile(state: ActiveWindowMapping):
-    return map_focused_window(state)
-
-
-def focused_window_id(state: ActiveWindowMapping):
-    if not isinstance(state, ActiveWindowMapping):
-        raise ValueError("state must be an ActiveWindowMapping")
-    return state.focused_window_id
-
-
-def focused_window(state: ActiveWindowMapping):
-    return focused_window_id(state)
-
-
-def map_window_to_tile(window_id, owners, trusted_tiles):
-    """Functional helper: map a window id to a trusted tile."""
+def close_window(
+    state: object,
+    window_id: object,
+    sequence: object,
+) -> Tuple[FocusState, MappingResult]:
+    """Clear focus only for the matching window and a non-stale sequence."""
+    if not isinstance(state, FocusState):
+        raise MappingError("focus state required")
     if not _valid_window_id(window_id):
-        raise ValueError("invalid window id")
-    if type(owners) not in (dict, list, tuple):
-        raise ValueError("owners must be a mapping or sequence")
-    owner_map = {}
-    if isinstance(owners, dict):
-        owner_map = dict(owners)
-    else:
-        for entry in owners:
-            if type(entry) is not tuple or len(entry) != 2:
-                raise ValueError("invalid owner entry")
-            owner_map[entry[0]] = entry[1]
-    if type(trusted_tiles) not in (list, tuple, set, frozenset):
-        raise ValueError("trusted_tiles must be a collection")
-    trusted = set(trusted_tiles)
-    app_id = owner_map.get(window_id)
-    if app_id is None or app_id not in trusted:
-        return None
-    return app_id
+        raise MappingError("invalid window ID")
+    if not _valid_sequence(sequence):
+        raise MappingError("invalid focus sequence")
+    if sequence < state.sequence:
+        return state, _result(STALE_EVENT, state)
+    if window_id != state.window_id:
+        return state, _result(IGNORED, state)
+    updated = FocusState(None, None, sequence)
+    return updated, _result(WINDOW_CLOSED, updated)
 
 
-# Aliases
-map_active_window = map_focused_window
-resolve = map_focused_window
-get_active_tile = map_focused_window
-apply = apply_event
-step = apply_event
-transition = apply_event
+def clear_focus(state: object) -> FocusState:
+    """Host lifecycle cleanup: drop focus, keep the applied sequence."""
+    if not isinstance(state, FocusState):
+        raise MappingError("focus state required")
+    return FocusState(None, None, state.sequence)
+
+
+def from_host_payload(
+    state: object,
+    payload: object,
+    allowlist: object = DEFAULT_ALLOWLIST,
+) -> Tuple[FocusState, MappingResult]:
+    """Consume a ``window.state.changed`` payload from the host event bus.
+
+    Accepted fields: ``window_id`` (int), ``sequence`` (int), optional
+    ``state`` (``"focused"`` by default or ``"closed"``) and ``owner`` (str,
+    focused only). A payload that is not a mapping, or that omits a field its
+    state needs, is refused; an unrecognized state name is an explicit no-op so
+    a newer producer cannot crash an older shell.
+    """
+    if not isinstance(state, FocusState):
+        raise MappingError("focus state required")
+    if not isinstance(payload, Mapping):
+        raise MappingError("window event payload must be a mapping")
+    kind = payload.get("state", STATE_FOCUSED)
+    if "window_id" not in payload or "sequence" not in payload:
+        raise MappingError("window event payload needs window_id and sequence")
+    if kind == STATE_CLOSED:
+        return close_window(state, payload["window_id"], payload["sequence"])
+    if kind != STATE_FOCUSED:
+        return state, _result(IGNORED, state)
+    if "owner" not in payload:
+        raise MappingError("focused window event payload needs an owner")
+    return apply_focus(
+        state,
+        FocusEvent(payload["window_id"], payload["owner"], payload["sequence"]),
+        allowlist,
+    )

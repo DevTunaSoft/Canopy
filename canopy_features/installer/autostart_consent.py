@@ -1,175 +1,277 @@
 """Model opt-in-only session autostart registration (offline, per-user).
 
-Policy/model component, not a system installer. It writes only inside a
-caller-supplied root directory, so tests and a future installer share the same
-decision logic without touching real user config, the Windows registry, a
-login session, or a background service.
+Policy/model component, not a system installer. The decision logic is pure:
+consent, duplicate detection, the generated ``.desktop`` payload and the
+ownership digest are all functions of their arguments, so tests and a future
+installer share one rule set without touching real user configuration, the
+Windows registry, a login session or a background service.
 
 Modeled rules:
-  * Opt-in only. Consent must be explicit GRANTED. DENIED or UNSET never
-    activates autostart and writes nothing.
+  * Opt-in only. Consent must be explicit ``granted``. ``denied`` and
+    ``unset`` never activate autostart and write nothing.
   * No duplicates. More than one entry for an application id, or a conflicting
     command, is refused instead of silently doubling autostart.
   * Reversible and owned. Each entry has a SHA-256 ownership record; removal
     deletes only an exact file this component created.
+  * Judged by bytes, never by metadata. An entry is read once under a fixed
+    byte bound and the bytes that were read are hashed; a file's reported
+    ``st_size`` is never consulted, because a size that overstates the content
+    would otherwise refuse a healthy entry and leave it looking unmanaged.
+  * Unreadable is not unsafe. A file that cannot be opened or read is recorded
+    as ``unreadable`` with the reason and no digest at all, so nothing claims
+    to know bytes it never saw. Reconciliation adopts it with caution and
+    reports it; only a genuinely unsafe object (symlink, non-regular file,
+    oversized payload) or a definite invalid payload is refused.
 
-The generated .desktop payload follows the freedesktop autostart keys used by
-Linux Mint (Hidden, X-GNOME-Autostart-enabled). On Windows hosts the same model
-is used unchanged against a supplied directory; no registry or Startup-folder
-write is performed here.
+Two thin, documented filesystem boundaries (``register``, ``status``,
+``unregister``) sit at the bottom of the module and operate only inside a
+caller-supplied root directory, together with the read-only ``observe`` view.
+They are the only functions that touch disk; everything above them is pure.
+The module does not install a system package, start a login session, edit a
+real ``~/.config`` or prove that autostart works on a live Mint desktop.
 """
+from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, Optional, Tuple
 
 GRANTED = "granted"
 DENIED = "denied"
 UNSET = "unset"
-_CONSENT = frozenset((GRANTED, DENIED, UNSET))
+CONSENT_STATES = frozenset((GRANTED, DENIED, UNSET))
 
 SKIP_NO_CONSENT = "SKIP_NO_CONSENT"
 WRITE = "WRITE"
 NOOP = "NOOP"
+ACTIONS = frozenset((SKIP_NO_CONSENT, WRITE, NOOP))
 
 NOT_REGISTERED = "NOT_REGISTERED"
 REGISTERED = "REGISTERED"
 DUPLICATE = "DUPLICATE"
 MODIFIED_OR_UNOWNED = "MODIFIED_OR_UNOWNED"
 UNSAFE = "UNSAFE"
+UNREADABLE = "UNREADABLE"
 UNREGISTERED = "UNREGISTERED"
+STATUSES = frozenset((NOT_REGISTERED, REGISTERED, DUPLICATE,
+                      MODIFIED_OR_UNOWNED, UNSAFE, UNREADABLE, UNREGISTERED))
+
+# How one autostart file was judged. ``safe`` is a view of this state, never an
+# independent claim: only FILE_OK content was read in full and matched.
+FILE_OK = "ok"
+FILE_UNSAFE = "unsafe"
+FILE_UNREADABLE = "unreadable"
+FILE_STATES = frozenset((FILE_OK, FILE_UNSAFE, FILE_UNREADABLE))
+
+MAX_APP_ID_CHARS = 128
+MAX_COMMAND_BYTES = 1024
+MAX_OWNED_ENTRIES = 256
+MAX_FILE_BYTES = 8192
+MAX_MANIFEST_BYTES = 8192
+MAX_REASON_CHARS = 160
 
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
-_MAX_FILE = 8192
-_MAX_MANIFEST = 8192
 
 
 class ConsentError(ValueError):
-    """Invalid consent, unsafe path, or unowned removal."""
+    """Invalid consent, unsafe path, duplicate or unowned removal."""
 
 
 class DuplicateEntryError(ConsentError):
     """Autostart entry present more than once or with a conflicting command."""
 
 
+def content_digest(data: object) -> str:
+    """Return the lowercase SHA-256 hex digest of bounded entry bytes."""
+    if type(data) is not bytes or not 0 < len(data) <= MAX_FILE_BYTES:
+        raise ConsentError("entry payload must be bounded bytes")
+    return hashlib.sha256(data).hexdigest()
+
+
 @dataclass(frozen=True)
 class AutostartEntry:
+    """One requested autostart registration: application id plus Exec line."""
+
     app_id: str
     command: str
 
-    def __post_init__(self):
-        if not isinstance(self.app_id, str) or not _ID.fullmatch(self.app_id):
+    def __post_init__(self) -> None:
+        if type(self.app_id) is not str or not _ID.fullmatch(self.app_id):
             raise ConsentError("invalid application id")
-        if (not isinstance(self.command, str) or not self.command
-                or any(ch in self.command for ch in "\n\r\x00")):
+        if type(self.command) is not str or not self.command:
             raise ConsentError("invalid Exec command")
+        if any(char in self.command for char in "\n\r\x00"):
+            raise ConsentError("invalid Exec command")
+        if len(self.command.encode("utf-8", "strict")) > MAX_COMMAND_BYTES:
+            raise ConsentError("Exec command exceeds bound")
 
 
-def decide(consent, desired, existing=()):
-    """Pure opt-in/duplicate policy.
+@dataclass(frozen=True)
+class OwnershipRecord:
+    """Digest per owned application id; the caller's only removal authority."""
 
-    Return SKIP_NO_CONSENT, WRITE or NOOP. `existing` is an iterable of
-    AutostartEntry already registered. Raise DuplicateEntryError for multiple
-    entries or a command that conflicts with an existing one.
+    entries: Tuple[Tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.entries, (tuple, list)):
+            raise ConsentError("ownership record must be a tuple of pairs")
+        if len(self.entries) > MAX_OWNED_ENTRIES:
+            raise ConsentError("ownership record exceeds bound")
+        seen = set()
+        validated = []
+        for entry in self.entries:
+            if type(entry) is not tuple or len(entry) != 2:
+                raise ConsentError("ownership entries must be (id, digest) pairs")
+            app_id, digest = entry
+            if type(app_id) is not str or not _ID.fullmatch(app_id):
+                raise ConsentError("invalid application id in ownership record")
+            if type(digest) is not str or not _HASH.fullmatch(digest):
+                raise ConsentError("invalid digest in ownership record")
+            if app_id in seen:
+                raise ConsentError("duplicate application id in ownership record")
+            seen.add(app_id)
+            validated.append((app_id, digest))
+        object.__setattr__(self, "entries", tuple(validated))
+
+    def digest_for(self, app_id: str) -> Optional[str]:
+        for candidate, digest in self.entries:
+            if candidate == app_id:
+                return digest
+        return None
+
+    def without(self, app_id: str) -> "OwnershipRecord":
+        return OwnershipRecord(tuple(
+            (candidate, digest) for candidate, digest in self.entries
+            if candidate != app_id))
+
+    def with_entry(self, app_id: str, digest: str) -> "OwnershipRecord":
+        return OwnershipRecord(self.without(app_id).entries + ((app_id, digest),))
+
+
+@dataclass(frozen=True)
+class ObservedEntry:
+    """One autostart file as a pure observation of the caller's directory.
+
+    ``digest`` is the SHA-256 of the bytes that were actually read, or ``None``
+    when the content could not be read at all. ``complete`` is false when the
+    digest covers only the bounded prefix of an oversized file. ``state`` is
+    one of :data:`FILE_STATES`; ``safe`` is kept for callers that only ask the
+    boolean question and always agrees with it.
     """
-    if consent not in _CONSENT:
+
+    app_id: str
+    command: str
+    digest: Optional[str]
+    enabled: bool
+    safe: bool = True
+    state: str = ""
+    reason: Optional[str] = None
+    complete: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.app_id) is not str or not self.app_id:
+            raise ConsentError("observed entry needs an application id")
+        if type(self.command) is not str:
+            raise ConsentError("observed entry command must be a string")
+        if type(self.enabled) is not bool or type(self.safe) is not bool:
+            raise ConsentError("observed entry flags must be bools")
+        if type(self.complete) is not bool:
+            raise ConsentError("observed entry completeness must be a bool")
+        state = self.state
+        if state == "":
+            # Legacy two-argument view: ``safe`` alone classified the entry.
+            state = FILE_OK if self.safe else FILE_UNSAFE
+        if state not in FILE_STATES:
+            raise ConsentError("unknown observation state")
+        if state == FILE_OK:
+            if not self.safe:
+                raise ConsentError("a healthy observation cannot be unsafe")
+            if type(self.digest) is not str or not _HASH.fullmatch(self.digest):
+                raise ConsentError("observed entry digest must be sha256 hex")
+            if not self.complete:
+                raise ConsentError("a healthy observation must be complete")
+        else:
+            if self.safe:
+                raise ConsentError("an unhealthy observation cannot be safe")
+            if self.digest is not None and (
+                    type(self.digest) is not str
+                    or not _HASH.fullmatch(self.digest)):
+                raise ConsentError("observed digest must be sha256 hex or None")
+        if state == FILE_UNREADABLE and self.digest is not None:
+            raise ConsentError("an unreadable observation must not claim a digest")
+        if self.reason is not None:
+            if type(self.reason) is not str or not self.reason:
+                raise ConsentError("observation reason must be text")
+            if len(self.reason) > MAX_REASON_CHARS:
+                raise ConsentError("observation reason exceeds bound")
+            if any(ord(char) < 32 or ord(char) == 127 for char in self.reason):
+                raise ConsentError("observation reason has a control character")
+        object.__setattr__(self, "state", state)
+
+    @classmethod
+    def unreadable(cls, app_id: str, reason: str) -> "ObservedEntry":
+        """Record a file that exists but whose bytes could not be read."""
+        return cls(app_id, "", None, False, False, FILE_UNREADABLE, reason,
+                   False)
+
+    @classmethod
+    def unsafe(cls, app_id: str, reason: str,
+               digest: Optional[str] = None) -> "ObservedEntry":
+        """Record a file that was refused: symlink, non-regular or oversized."""
+        return cls(app_id, "", digest, False, False, FILE_UNSAFE, reason,
+                   False)
+
+
+def decide(
+    consent: object,
+    desired: object,
+    existing: Iterable[object] = (),
+) -> str:
+    """Pure opt-in and duplicate policy.
+
+    Returns ``SKIP_NO_CONSENT``, ``WRITE`` or ``NOOP``. ``existing`` holds the
+    already registered :class:`AutostartEntry` values. Raises
+    :class:`DuplicateEntryError` for multiple entries or a conflicting command,
+    and ``ConsentError`` for an unknown consent state.
+    """
+    if type(consent) is not str or consent not in CONSENT_STATES:
         raise ConsentError("unknown consent state")
     if not isinstance(desired, AutostartEntry):
         raise ConsentError("desired must be an AutostartEntry")
+    if not isinstance(existing, (tuple, list)):
+        raise ConsentError("existing entries must be a tuple")
+    for entry in existing:
+        if not isinstance(entry, AutostartEntry):
+            raise ConsentError("existing entries must be AutostartEntry")
     if consent != GRANTED:
         return SKIP_NO_CONSENT
-    matches = [e for e in existing
-               if e.app_id == desired.app_id or e.command == desired.command]
+    matches = [entry for entry in existing
+               if entry.app_id == desired.app_id
+               or entry.command == desired.command]
     if len(matches) > 1:
-        raise DuplicateEntryError("multiple autostart entries for this application")
+        raise DuplicateEntryError(
+            "multiple autostart entries for this application")
     if matches:
-        if matches[0].app_id != desired.app_id or matches[0].command != desired.command:
+        if (matches[0].app_id != desired.app_id
+                or matches[0].command != desired.command):
             raise DuplicateEntryError("conflicting autostart entry")
         return NOOP
     return WRITE
 
 
-def _paths(root):
-    root = Path(root)
-    return {
-        "root": root,
-        "autostart": root / "autostart",
-        "manifest": root / "autostart" / ".canopy-ownership.json",
-    }
+def desktop_payload(entry: object) -> bytes:
+    """Return the bounded freedesktop autostart payload for one entry.
 
-
-def _sha(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def _check_folders(p):
-    for key in ("root", "autostart"):
-        path = p[key]
-        if path.is_symlink() or (path.exists() and not path.is_dir()):
-            raise ConsentError("unsafe registration directory")
-
-
-def _manifest(p):
-    f = p["manifest"]
-    if f.is_symlink():
-        return None
-    if not f.exists():
-        return {}
-    if not f.is_file() or f.stat().st_size > _MAX_MANIFEST:
-        return None
-    try:
-        data = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
-        return None
-    if (not isinstance(data, dict)
-            or any(not isinstance(k, str) or not _ID.fullmatch(k)
-                   or not isinstance(v, str) or not _HASH.fullmatch(v)
-                   for k, v in data.items())):
-        return None
-    return data
-
-
-def _write_manifest(p, data):
-    f = p["manifest"]
-    tmp = f.with_name(f.name + ".tmp")
-    payload = json.dumps(data, sort_keys=True).encode("utf-8")
-    with tmp.open("wb") as handle:
-        handle.write(payload)
-    os.replace(tmp, f)
-    f.chmod(0o600)
-
-
-def _field(text, key):
-    prefix = key + "="
-    for line in text.splitlines():
-        if line.startswith(prefix):
-            return line[len(prefix):]
-    return None
-
-
-def _read_entries(p):
-    folder = p["autostart"]
-    entries = []
-    if not folder.exists():
-        return entries
-    for f in sorted(folder.glob("*.desktop")):
-        if f.is_symlink() or not f.is_file() or f.stat().st_size > _MAX_FILE:
-            continue
-        try:
-            text = f.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            continue
-        app_id = _field(text, "X-Canopy-App-Id") or f.stem
-        command = _field(text, "Exec") or "<invalid-exec>"
-        entries.append(AutostartEntry(app_id, command))
-    return entries
-
-
-def _payload(entry):
+    Pure: the bytes are returned, never written. Keys follow what Linux Mint
+    honours (``Hidden``, ``X-GNOME-Autostart-enabled``) plus an ownership id.
+    """
+    if not isinstance(entry, AutostartEntry):
+        raise ConsentError("desired must be an AutostartEntry")
     return (
         "[Desktop Entry]\nType=Application\nVersion=1.0\n"
         "Name=Canopy\n"
@@ -180,84 +282,308 @@ def _payload(entry):
     ).encode("utf-8")
 
 
-def register(root, entry, consent):
-    """Register `entry` only when `consent` is GRANTED; refuse duplicates."""
-    p = _paths(root)
-    _check_folders(p)
-    action = decide(consent, entry, _read_entries(p))
-    if action != WRITE:
-        return action
-    folder = p["autostart"]
-    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
-    f = folder / (entry.app_id + ".desktop")
-    if f.exists() or f.is_symlink():
-        raise ConsentError("autostart path already exists; refusing overwrite")
-    manifest = _manifest(p)
-    if manifest is None:
-        raise ConsentError("unsafe or unreadable ownership record")
-    payload = _payload(entry)
-    created = False
-    try:
-        with f.open("xb") as handle:
-            created = True
-            handle.write(payload)
-        f.chmod(0o600)
-        manifest[entry.app_id] = _sha(payload)
-        _write_manifest(p, manifest)
-    except (OSError, ValueError):
-        if created:
-            f.unlink(missing_ok=True)
-        raise
-    return WRITE
+def _field(text: str, key: str) -> Optional[str]:
+    prefix = key + "="
+    for line in text.splitlines():
+        if line.startswith(prefix):
+            return line[len(prefix):]
+    return None
 
 
-def status(root, app_id):
-    """Return registration state for `app_id`, including DUPLICATE/UNSAFE."""
-    if not isinstance(app_id, str) or not _ID.fullmatch(app_id):
+def parse_entry(text: object) -> AutostartEntry:
+    """Parse one ``.desktop`` text into an entry, refusing missing fields.
+
+    Absent ``Exec`` or ``X-Canopy-App-Id`` is refused rather than defaulting to
+    a guessed command or a filename-derived identity.
+    """
+    if type(text) is not str or not text:
+        raise ConsentError("entry text must be a non-empty string")
+    if len(text.encode("utf-8", "strict")) > MAX_FILE_BYTES:
+        raise ConsentError("entry text exceeds bound")
+    command = _field(text, "Exec")
+    app_id = _field(text, "X-Canopy-App-Id")
+    if command is None:
+        raise ConsentError("entry has no Exec field")
+    if app_id is None:
+        raise ConsentError("entry has no X-Canopy-App-Id field")
+    return AutostartEntry(app_id, command)
+
+
+def parse_ownership(mapping: object) -> OwnershipRecord:
+    """Validate an ownership manifest mapping; unknown shapes are refused."""
+    if type(mapping) is not dict:
+        raise ConsentError("ownership manifest must be an object")
+    if len(mapping) > MAX_OWNED_ENTRIES:
+        raise ConsentError("ownership manifest exceeds bound")
+    return OwnershipRecord(tuple(sorted(mapping.items())))
+
+
+def ownership_payload(record: object) -> bytes:
+    """Return canonical ownership JSON, bounded before encoding."""
+    if not isinstance(record, OwnershipRecord):
+        raise ConsentError("ownership record required")
+    return json.dumps(dict(record.entries), sort_keys=True).encode("utf-8")
+
+
+def assess_status(
+    app_id: object,
+    observed: object,
+    ownership: object,
+) -> str:
+    """Classify one application from pure directory observations.
+
+    ``observed`` is the bounded tuple of :class:`ObservedEntry` files found,
+    ``ownership`` the parsed :class:`OwnershipRecord` or None when the manifest
+    is missing or unreadable.
+
+    Dispositions differ by cause, because they answer different questions:
+
+    * ``UNSAFE`` -- a symlink, non-regular object or oversized payload. The
+      object cannot be trusted at all, so the whole directory is refused.
+    * ``UNREADABLE`` -- the file exists but its bytes could not be read. It is
+      adopted with caution and reported: it stays on disk, it is never claimed
+      as owned (no digest was observed) and it never blocks a different
+      application. Refusing here would treat a file the user actually has as
+      hostile merely because it was momentarily unreadable.
+    """
+    if type(app_id) is not str or not _ID.fullmatch(app_id):
         raise ConsentError("invalid application id")
-    p = _paths(root)
-    try:
-        _check_folders(p)
-    except ConsentError:
+    if not isinstance(observed, (tuple, list)):
+        raise ConsentError("observations must be a tuple")
+    for entry in observed:
+        if not isinstance(entry, ObservedEntry):
+            raise ConsentError("observations must be ObservedEntry")
+    if ownership is not None and not isinstance(ownership, OwnershipRecord):
+        raise ConsentError("ownership record required")
+    if any(entry.state == FILE_UNSAFE for entry in observed):
         return UNSAFE
-    folder = p["autostart"]
-    if folder.exists() and (folder.is_symlink() or not folder.is_dir()):
-        return UNSAFE
-    matches = []
-    for f in (sorted(folder.glob("*.desktop")) if folder.exists() else ()):
-        if f.is_symlink() or not f.is_file() or f.stat().st_size > _MAX_FILE:
-            return UNSAFE
-        try:
-            text = f.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            return MODIFIED_OR_UNOWNED
-        if _field(text, "X-Canopy-App-Id") == app_id:
-            matches.append((f, text))
+    matches = [entry for entry in observed if entry.app_id == app_id]
     if not matches:
         return NOT_REGISTERED
     if len(matches) > 1:
         return DUPLICATE
-    f, text = matches[0]
-    manifest = _manifest(p)
-    if (manifest is None or manifest.get(app_id) != _sha(f.read_bytes())
-            or _field(text, "Hidden") != "false"):
+    entry = matches[0]
+    if entry.state == FILE_UNREADABLE:
+        return UNREADABLE
+    if ownership is None or ownership.digest_for(app_id) != entry.digest:
+        return MODIFIED_OR_UNOWNED
+    if not entry.enabled:
         return MODIFIED_OR_UNOWNED
     return REGISTERED
 
 
-def unregister(root, app_id):
-    """Remove only an exact, owned entry; refuse duplicate or modified files."""
+# --- documented filesystem boundary ---------------------------------------
+# Everything below reads or writes only inside the caller-supplied root and is
+# the sole place in this module where I/O happens.
+
+def _paths(root: object) -> dict:
+    base = Path(root)
+    return {
+        "root": base,
+        "autostart": base / "autostart",
+        "manifest": base / "autostart" / ".canopy-ownership.json",
+    }
+
+
+def _check_folders(paths: dict) -> None:
+    for key in ("root", "autostart"):
+        path = paths[key]
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ConsentError("unsafe registration directory")
+
+
+def _read_ownership(paths: dict) -> Optional[OwnershipRecord]:
+    manifest = paths["manifest"]
+    if manifest.is_symlink() or not manifest.exists():
+        return None
+    if not manifest.is_file():
+        return None
+    # Same rule as entries: the bytes decide, the reported size never does.
+    try:
+        with manifest.open("rb") as handle:
+            raw = handle.read(MAX_MANIFEST_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > MAX_MANIFEST_BYTES:
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8", "strict"))
+    except (UnicodeError, ValueError):
+        return None
+    try:
+        return parse_ownership(data)
+    except ConsentError:
+        return None
+
+
+def _write_ownership(paths: dict, record: OwnershipRecord) -> None:
+    manifest = paths["manifest"]
+    temporary = manifest.with_name(manifest.name + ".tmp")
+    with temporary.open("wb") as handle:
+        handle.write(ownership_payload(record))
+    os.replace(temporary, manifest)
+    manifest.chmod(0o600)
+
+
+def _reason(exc: BaseException) -> str:
+    """Return one bounded, control-free sentence for an I/O failure."""
+    text = " ".join(("%s: %s" % (type(exc).__name__, exc)).split())
+    return text[:MAX_REASON_CHARS]
+
+
+def _read_observed(paths: dict) -> Tuple[ObservedEntry, ...]:
+    folder = paths["autostart"]
+    if not folder.exists():
+        return ()
+    entries = []
+    for path in sorted(folder.glob("*.desktop")):
+        app_id = path.stem or "invalid"
+        try:
+            if path.is_symlink():
+                entries.append(ObservedEntry.unsafe(app_id, "symbolic link"))
+                continue
+            if not path.is_file():
+                entries.append(ObservedEntry.unsafe(app_id, "not a regular file"))
+                continue
+            # The bytes are the verdict: one bounded read, one byte past the
+            # allowance, and no ``st_size`` comparison anywhere.
+            with path.open("rb") as handle:
+                raw = handle.read(MAX_FILE_BYTES + 1)
+        except OSError as exc:
+            entries.append(ObservedEntry.unreadable(app_id, _reason(exc)))
+            continue
+        if len(raw) > MAX_FILE_BYTES:
+            entries.append(ObservedEntry.unsafe(
+                app_id,
+                "content exceeds %d byte bound" % MAX_FILE_BYTES,
+                digest=content_digest(raw[:MAX_FILE_BYTES])))
+            continue
+        try:
+            text = raw.decode("utf-8", "strict")
+            parsed = parse_entry(text)
+        except (UnicodeError, ConsentError) as exc:
+            entries.append(ObservedEntry.unsafe(app_id, _reason(exc)))
+            continue
+        entries.append(ObservedEntry(
+            parsed.app_id,
+            parsed.command,
+            content_digest(raw),
+            _field(text, "Hidden") == "false",
+        ))
+    return tuple(entries)
+
+
+def observe(root: object) -> Tuple[ObservedEntry, ...]:
+    """Return what every ``*.desktop`` entry inside ``root`` actually is.
+
+    Read-only reconciliation view: each file is judged by a single bounded
+    read, so the returned record says ``unreadable`` with a reason instead of
+    inventing a digest, and never claims bytes that were not read.
+    """
+    paths = _paths(root)
+    _check_folders(paths)
+    return _read_observed(paths)
+
+
+def register(root: object, entry: object, consent: object) -> str:
+    """Register ``entry`` only when consent is ``granted``; refuse duplicates.
+
+    Bounded I/O boundary: creates the autostart directory inside ``root`` when
+    needed, writes one ``<app_id>.desktop`` and updates the ownership manifest.
+    A genuinely unsafe entry (symlink, non-regular file, oversized or invalid
+    payload), an unsafe directory or an unreadable manifest is refused before
+    anything is written. An ``unreadable`` entry is not refused: it is left in
+    place, never claimed as owned, and reported through :func:`status` /
+    :func:`observe`, so a file the user actually has cannot be overwritten or
+    duplicated to work around a failed read.
+    """
+    if not isinstance(entry, AutostartEntry):
+        raise ConsentError("desired must be an AutostartEntry")
+    paths = _paths(root)
+    _check_folders(paths)
+    observed = _read_observed(paths)
+    refused = [item for item in observed if item.state == FILE_UNSAFE]
+    if refused:
+        raise ConsentError("unsafe autostart entry: %s"
+                           % (refused[0].reason or "unverifiable"))
+    action = decide(consent, entry,
+                    tuple(AutostartEntry(item.app_id, item.command)
+                          for item in observed if item.state == FILE_OK))
+    if action != WRITE:
+        return action
+
+    folder = paths["autostart"]
+    folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+    target = folder / (entry.app_id + ".desktop")
+    if target.exists() or target.is_symlink():
+        raise ConsentError("autostart path already exists; refusing overwrite")
+    ownership = _read_ownership(paths)
+    if ownership is None and paths["manifest"].exists():
+        raise ConsentError("unsafe or unreadable ownership record")
+    ownership = ownership or OwnershipRecord()
+
+    payload = desktop_payload(entry)
+    created = False
+    try:
+        with target.open("xb") as handle:
+            created = True
+            handle.write(payload)
+        target.chmod(0o600)
+        _write_ownership(paths, ownership.with_entry(
+            entry.app_id, content_digest(payload)))
+    except (OSError, ValueError):
+        if created:
+            target.unlink(missing_ok=True)
+        raise
+    return WRITE
+
+
+def status(root: object, app_id: object) -> str:
+    """Return the registration state for ``app_id`` inside ``root``.
+
+    ``UNREADABLE`` means the entry exists but its bytes could not be read: it
+    is reported, left untouched and not claimed as owned. ``UNSAFE`` means the
+    directory holds an object that must not be trusted; callers refuse.
+    """
+    if type(app_id) is not str or not _ID.fullmatch(app_id):
+        raise ConsentError("invalid application id")
+    paths = _paths(root)
+    try:
+        _check_folders(paths)
+    except ConsentError:
+        return UNSAFE
+    folder = paths["autostart"]
+    if folder.exists() and (folder.is_symlink() or not folder.is_dir()):
+        return UNSAFE
+    return assess_status(app_id, _read_observed(paths), _read_ownership(paths))
+
+
+def unregister(root: object, app_id: object) -> str:
+    """Remove only an exact, owned entry; refuse duplicate or modified files.
+
+    ``UNREADABLE`` and ``UNSAFE`` both remove nothing: ownership is an
+    exact-byte claim and neither state can prove it.
+    """
     state = status(root, app_id)
     if state == DUPLICATE:
         raise DuplicateEntryError("duplicate entries; removed nothing")
     if state != REGISTERED:
         raise ConsentError("not exact-byte owned; removed nothing")
-    p = _paths(root)
-    f = p["autostart"] / (app_id + ".desktop")
-    manifest = _manifest(p)
-    if manifest is None or manifest.get(app_id) != _sha(f.read_bytes()):
+    paths = _paths(root)
+    target = paths["autostart"] / (app_id + ".desktop")
+    ownership = _read_ownership(paths)
+    if ownership is None:
         raise ConsentError("ownership changed during removal")
-    f.unlink()
-    del manifest[app_id]
-    _write_manifest(p, manifest)
+    try:
+        with target.open("rb") as handle:
+            raw = handle.read(MAX_FILE_BYTES + 1)
+    except OSError as exc:
+        raise ConsentError("entry vanished during removal") from exc
+    if len(raw) > MAX_FILE_BYTES:
+        raise ConsentError("entry changed size during removal")
+    digest = content_digest(raw)
+    if ownership.digest_for(app_id) != digest:
+        raise ConsentError("ownership changed during removal")
+    target.unlink()
+    _write_ownership(paths, ownership.without(app_id))
     return UNREGISTERED

@@ -1,47 +1,39 @@
-"""Offline single-instance lock and takeover policy for shell-owned processes.
+"""Offline lock-and-takeover policy for shell-owned single-instance processes.
 
-This is a one-shot decision helper, not a daemon:
+Pure decision surface for one advisory lock: the caller reads the lock bytes,
+asks the operating system whether the recorded PID is alive, and performs the
+write or unlink itself. This module classifies what it was told, so the whole
+policy is testable without a process table, a lock file or a second instance.
 
-- No background thread, service, idle loop or polling loop.
-- No privileged operation. The liveness probe only asks whether a PID exists.
-- Bounded state: one small lock file plus one small guard file on disk.
-- Platform-neutral core. Tests inject a deterministic PID liveness probe; the
-  default probe uses ``os.kill(pid, 0)`` on POSIX and a Win32 handle query on
-  Windows.
+Three takeover policies exist. ``never`` keeps any existing lock, ``stale_only``
+(the default) reclaims a lock whose owner is dead, and ``always`` replaces even
+a live owner. ``always`` is an explicit opt-in and is never the default,
+because replacing a live owner silently would give two shells the same lock.
 
-Limits (kept explicit so nobody mistakes this for a desktop proof):
-
-- Advisory. A shell must call :meth:`SingleInstanceGuard.acquire` at startup
-  and :meth:`SingleInstanceGuard.release` at exit. Nothing here stops a second
-  process by itself.
-- PID-only identity. A recycled PID of a *dead* owner is treated as stale only
-  when the recorded PID is no longer alive. A recycled PID that is alive is
-  conservatively reported as a competing instance, so the guard never silently
-  kills or replaces a live process.
-- This module is not wired into the compiled Qt application. Integration and
-  any Linux Mint runtime evidence remain future work.
+It does not open, create, lock, replace or delete a lock file, probe or signal
+a process, sleep, retry, poll, spawn a service, read a clock or use
+randomness, and it proves nothing about a running shell. A compiled host must
+still call this policy at startup, write atomically and release at exit; a
+recycled PID of a dead owner is indistinguishable from a live competing
+instance, so a live PID is always reported as competing unless the caller
+explicitly chose ``always``.
 """
-
 from __future__ import annotations
 
 import json
-import os
-import tempfile
-from contextlib import contextmanager
+import re
 from dataclasses import dataclass
-from enum import Enum
-from typing import Callable, Iterator, Optional, Tuple
-
-__all__ = [
-    "LockDecision",
-    "LockRecord",
-    "SingleInstanceGuard",
-    "TakeoverPolicy",
-    "pid_is_alive",
-]
+from typing import Optional, Tuple
 
 LOCK_VERSION = 1
 MAX_LOCK_BYTES = 4096
+MAX_OWNER_BYTES = 64
+MAX_PID = 2_147_483_647
+
+ABSENT = "ABSENT"
+VALID = "VALID"
+INVALID = "INVALID"
+STATES: Tuple[str, ...] = (ABSENT, VALID, INVALID)
 
 ACQUIRED = "ACQUIRED"
 STALE_TAKEN_OVER = "STALE_TAKEN_OVER"
@@ -50,260 +42,229 @@ ALREADY_OWNED = "ALREADY_OWNED"
 COMPETING_INSTANCE = "COMPETING_INSTANCE"
 STALE_LOCK_BLOCKED = "STALE_LOCK_BLOCKED"
 INVALID_LOCK = "INVALID_LOCK"
+STATUSES: Tuple[str, ...] = (
+    ACQUIRED, STALE_TAKEN_OVER, LIVE_TAKEN_OVER, ALREADY_OWNED,
+    COMPETING_INSTANCE, STALE_LOCK_BLOCKED, INVALID_LOCK,
+)
+# Statuses that authorise the caller to write its own record. Every other
+# status is a refusal: the caller must keep whatever is on disk.
+WRITE_STATUSES: Tuple[str, ...] = (
+    ACQUIRED, STALE_TAKEN_OVER, LIVE_TAKEN_OVER, ALREADY_OWNED,
+)
+# Statuses that report a different, validated PID than the caller's own.
+# ``STALE_TAKEN_OVER`` is absent on purpose: a malformed lock is also replaced
+# under ``always``, and that state has no PID to report.
+PREVIOUS_PID_STATUSES: Tuple[str, ...] = (
+    LIVE_TAKEN_OVER, ALREADY_OWNED, COMPETING_INSTANCE,
+    STALE_LOCK_BLOCKED,
+)
 
-_ABSENT = "ABSENT"
-_VALID = "VALID"
-_INVALID = "INVALID"
+NEVER = "never"
+STALE_ONLY = "stale_only"
+ALWAYS = "always"
+POLICIES: Tuple[str, ...] = (NEVER, STALE_ONLY, ALWAYS)
 
-_GRANTED = frozenset((ACQUIRED, STALE_TAKEN_OVER, LIVE_TAKEN_OVER,
-                      ALREADY_OWNED))
+OWNER = re.compile(r"[A-Za-z][A-Za-z0-9 ._:-]{0,63}\Z")
 
 
-class TakeoverPolicy(Enum):
-    """How an existing lock is treated when this process wants ownership."""
+class SingleInstanceError(ValueError):
+    """Invalid lock bytes, record, state, policy or decision (fail closed)."""
 
-    NEVER = "never"
-    STALE_ONLY = "stale_only"
-    ALWAYS = "always"
+
+def _valid_pid(value: object) -> int:
+    if type(value) is not int or not 1 <= value <= MAX_PID:
+        raise SingleInstanceError("pid must be an int in 1.." + str(MAX_PID))
+    return value
+
+
+def _valid_owner(value: object) -> str:
+    if type(value) is not str or not OWNER.fullmatch(value):
+        raise SingleInstanceError("owner must be a simple non-empty label")
+    if len(value.encode("utf-8")) > MAX_OWNER_BYTES:
+        raise SingleInstanceError("owner exceeds the byte bound")
+    return value
 
 
 @dataclass(frozen=True)
 class LockRecord:
-    """Validated contents of a lock file."""
+    """Validated contents of one lock file: the owner PID and a label."""
 
     pid: int
-    owner: str
+    owner: str = "canopy-shell"
+
+    def __post_init__(self) -> None:
+        _valid_pid(self.pid)
+        _valid_owner(self.owner)
 
     def to_text(self) -> str:
-        payload = {
-            "version": LOCK_VERSION,
-            "pid": self.pid,
-            "owner": self.owner,
-        }
-        return json.dumps(payload, sort_keys=True) + "\n"
+        """Return the canonical single-line lock text, newline terminated."""
+        return json.dumps(
+            {"version": LOCK_VERSION, "pid": self.pid, "owner": self.owner},
+            sort_keys=True,
+        ) + "\n"
 
     @classmethod
-    def parse(cls, text: str) -> "LockRecord":
-        data = json.loads(text)
-        if not isinstance(data, dict):
-            raise ValueError("lock record must be an object")
-        if data.get("version") != LOCK_VERSION:
-            raise ValueError("unsupported lock version")
-        pid = data.get("pid")
-        owner = data.get("owner")
-        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
-            raise ValueError("lock pid must be a positive integer")
-        if not isinstance(owner, str) or not owner:
-            raise ValueError("lock owner must be a non-empty string")
-        return cls(pid=pid, owner=owner)
+    def parse(cls, raw: object) -> "LockRecord":
+        """Parse lock bytes strictly. Unknown fields or versions are refused.
+
+        The caller supplies at most :data:`MAX_LOCK_BYTES`; a longer value is
+        refused before it is decoded so a hostile file cannot cost memory.
+        """
+        if type(raw) is str:
+            data = raw
+        elif isinstance(raw, (bytes, bytearray)):
+            if len(raw) > MAX_LOCK_BYTES:
+                raise SingleInstanceError("lock record exceeds the byte bound")
+            try:
+                data = bytes(raw).decode("utf-8", "strict")
+            except UnicodeError as exc:
+                raise SingleInstanceError("lock record is not UTF-8") from exc
+        else:
+            raise SingleInstanceError("lock record must be bytes or str")
+        if not data or len(data.encode("utf-8")) > MAX_LOCK_BYTES:
+            raise SingleInstanceError("empty or oversized lock record")
+        try:
+            payload = json.loads(data)
+        except ValueError as exc:
+            raise SingleInstanceError("lock record is not valid JSON") from exc
+        if type(payload) is not dict:
+            raise SingleInstanceError("lock record root must be an object")
+        if set(payload) != {"version", "pid", "owner"}:
+            raise SingleInstanceError("lock record has unexpected fields")
+        if type(payload["version"]) is not int or payload["version"] != LOCK_VERSION:
+            raise SingleInstanceError("unsupported lock record version")
+        return cls(payload["pid"], payload["owner"])
+
+
+@dataclass(frozen=True)
+class LockState:
+    """Classification of what the caller read from the lock path.
+
+    ``record`` is present only for :data:`VALID`; an ``ABSENT`` or ``INVALID``
+    state carries no record so a decision cannot act on unverified bytes.
+    """
+
+    status: str
+    record: Optional[LockRecord] = None
+
+    def __post_init__(self) -> None:
+        if type(self.status) is not str or self.status not in STATES:
+            raise SingleInstanceError("unknown lock state")
+        if self.status == VALID:
+            if not isinstance(self.record, LockRecord):
+                raise SingleInstanceError("a valid state requires a lock record")
+        elif self.record is not None:
+            raise SingleInstanceError("only a valid state may carry a record")
 
 
 @dataclass(frozen=True)
 class LockDecision:
-    """Result of one acquire attempt. No exception detail is stored."""
+    """One acquire outcome. ``granted`` is the only thing a caller must check."""
 
     status: str
     pid: int
     previous_pid: Optional[int] = None
     reason: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self.status) is not str or self.status not in STATUSES:
+            raise SingleInstanceError("unknown lock decision status")
+        _valid_pid(self.pid)
+        if self.previous_pid is not None:
+            _valid_pid(self.previous_pid)
+        if self.status in PREVIOUS_PID_STATUSES and self.previous_pid is None:
+            raise SingleInstanceError(
+                self.status + " requires the previous owner pid")
+        if self.status == ACQUIRED and self.previous_pid is not None:
+            raise SingleInstanceError("a fresh acquire has no previous owner")
+        if type(self.reason) is not str or len(self.reason) > 256:
+            raise SingleInstanceError("decision reason must be a short string")
+
     @property
     def granted(self) -> bool:
-        return self.status in _GRANTED
+        """True when the caller may write its own record and run."""
+        return self.status in WRITE_STATUSES
 
 
-def pid_is_alive(pid: int) -> bool:
-    """Default liveness probe: True only if a process with this PID exists.
+def observe_lock(raw: object) -> LockState:
+    """Classify lock bytes the caller read: ``None`` is absent, else parsed.
 
-    A caller injects its own probe in tests. On POSIX, ``PermissionError``
-    means the process exists but is not signalable, so it counts as alive.
+    Pure. Oversized, torn or foreign lock bytes become :data:`INVALID` rather
+    than an exception, because an unreadable lock is a decision input, not a
+    programming error.
     """
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
-        return False
-    if os.name == "nt":
-        try:
-            import ctypes
-        except ImportError:  # pragma: no cover - Windows always has ctypes
-            return False
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-        if not handle:
-            return False
-        try:
-            return True
-        finally:
-            ctypes.windll.kernel32.CloseHandle(handle)
+    if raw is None:
+        return LockState(ABSENT)
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+        return LockState(VALID, LockRecord.parse(raw))
+    except SingleInstanceError:
+        return LockState(INVALID)
 
 
-def _lock_fd(fd: int) -> None:
-    """Take an exclusive advisory lock, blocking only in the kernel."""
-    if os.name == "nt":
-        import msvcrt
-        os.lseek(fd, 0, os.SEEK_SET)
-        # msvcrt does not block indefinitely; a bounded startup retry is not
-        # an idle polling loop. No sleep-and-check runs after acquisition.
-        for _ in range(50):
-            try:
-                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-                return
-            except OSError:
-                continue
-        raise TimeoutError("single-instance guard file stayed locked")
-    import fcntl
-    fcntl.flock(fd, fcntl.LOCK_EX)
+def decide_acquire(
+    state: object,
+    own_pid: object,
+    owner: object = "canopy-shell",
+    policy: object = STALE_ONLY,
+    owner_alive: object = False,
+) -> LockDecision:
+    """Decide whether ``own_pid`` may take the lock described by ``state``.
 
-
-def _unlock_fd(fd: int) -> None:
-    if os.name == "nt":
-        import msvcrt
-        os.lseek(fd, 0, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        return
-    import fcntl
-    fcntl.flock(fd, fcntl.LOCK_UN)
-
-
-class SingleInstanceGuard:
-    """Claim, inspect and release one named lock file.
-
-    :param lock_path: path to a small, user-owned lock file.
-    :param probe: callable ``(pid) -> bool``; defaults to :func:`pid_is_alive`.
+    ``owner_alive`` is the caller's liveness probe result for the recorded
+    PID and is ignored when the lock is absent, invalid, or already records
+    ``own_pid``. A non-bool probe result is refused rather than coerced, so a
+    failing probe cannot be read as "dead" by accident.
     """
+    if not isinstance(state, LockState):
+        raise SingleInstanceError("state must be a LockState")
+    mine = _valid_pid(own_pid)
+    _valid_owner(owner)
+    if type(policy) is not str or policy not in POLICIES:
+        raise SingleInstanceError("policy must be one of " + ", ".join(POLICIES))
+    if type(owner_alive) is not bool:
+        raise SingleInstanceError("owner_alive must be a bool probe result")
 
-    def __init__(self, lock_path: os.PathLike | str,
-                 probe: Optional[Callable[[int], bool]] = None) -> None:
-        self.lock_path = os.fspath(lock_path)
-        self._probe = pid_is_alive if probe is None else probe
-        if not callable(self._probe):
-            raise TypeError("probe must be callable")
+    if state.status == ABSENT:
+        return LockDecision(ACQUIRED, mine, reason="no lock present")
+    if state.status == INVALID:
+        if policy == ALWAYS:
+            return LockDecision(
+                STALE_TAKEN_OVER, mine,
+                reason="malformed lock replaced by explicit policy")
+        return LockDecision(
+            INVALID_LOCK, mine, reason="lock is unreadable or malformed")
 
-    @contextmanager
-    def _guarded(self) -> Iterator[None]:
-        guard_path = self.lock_path + ".guard"
-        fd = os.open(guard_path, os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            _lock_fd(fd)
-            try:
-                yield
-            finally:
-                _unlock_fd(fd)
-        finally:
-            os.close(fd)
+    record = state.record
+    assert record is not None  # guaranteed by LockState
+    if record.pid == mine:
+        return LockDecision(
+            ALREADY_OWNED, mine, previous_pid=mine,
+            reason="lock already records this pid")
+    if owner_alive:
+        if policy == ALWAYS:
+            return LockDecision(
+                LIVE_TAKEN_OVER, mine, previous_pid=record.pid,
+                reason="live owner replaced by explicit policy")
+        return LockDecision(
+            COMPETING_INSTANCE, mine, previous_pid=record.pid,
+            reason="another live process owns the lock")
+    if policy == NEVER:
+        return LockDecision(
+            STALE_LOCK_BLOCKED, mine, previous_pid=record.pid,
+            reason="dead owner kept by the never policy")
+    return LockDecision(
+        STALE_TAKEN_OVER, mine, previous_pid=record.pid,
+        reason="dead owner's lock reclaimed")
 
-    def read(self) -> Tuple[str, Optional[LockRecord]]:
-        """Return ``(state, record)`` where state is ABSENT, VALID or INVALID."""
-        try:
-            with open(self.lock_path, "rb") as handle:
-                data = handle.read(MAX_LOCK_BYTES + 1)
-        except FileNotFoundError:
-            return _ABSENT, None
-        except OSError:
-            return _INVALID, None
-        if len(data) > MAX_LOCK_BYTES:
-            return _INVALID, None
-        try:
-            return _VALID, LockRecord.parse(data.decode("utf-8"))
-        except (UnicodeError, ValueError, TypeError):
-            return _INVALID, None
 
-    def _write(self, record: LockRecord) -> None:
-        directory = os.path.dirname(os.path.abspath(self.lock_path))
-        fd, temporary = tempfile.mkstemp(prefix=".canopy-lock-", dir=directory)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(record.to_text())
-            os.replace(temporary, self.lock_path)
-        except BaseException:
-            try:
-                os.unlink(temporary)
-            except OSError:
-                pass
-            raise
+def may_release(state: object, own_pid: object) -> bool:
+    """True only when the lock still records ``own_pid`` and can be removed.
 
-    @staticmethod
-    def _normalise_pid(pid: Optional[int]) -> int:
-        if pid is None:
-            return os.getpid()
-        if isinstance(pid, bool) or not isinstance(pid, int):
-            raise TypeError("pid must be an integer")
-        if pid <= 0:
-            raise ValueError("pid must be positive")
-        return pid
-
-    def acquire(self, pid: Optional[int] = None, owner: str = "canopy-shell",
-                policy: TakeoverPolicy = TakeoverPolicy.STALE_ONLY) -> LockDecision:
-        """Decide whether this process may own the lock.
-
-        Only ``STALE_ONLY`` is the safe default: a dead owner's lock is
-        reclaimed, a live owner is never replaced. ``ALWAYS`` is an explicit,
-        dangerous opt-in for a live takeover. ``NEVER`` assumes nothing.
-        """
-        if not isinstance(policy, TakeoverPolicy):
-            raise TypeError("policy must be a TakeoverPolicy")
-        if not isinstance(owner, str) or not owner:
-            raise ValueError("owner must be a non-empty string")
-        own_pid = self._normalise_pid(pid)
-        mine = LockRecord(pid=own_pid, owner=owner)
-
-        with self._guarded():
-            state, existing = self.read()
-            if state == _ABSENT:
-                self._write(mine)
-                return LockDecision(ACQUIRED, own_pid)
-
-            if state == _INVALID:
-                if policy is TakeoverPolicy.ALWAYS:
-                    self._write(mine)
-                    return LockDecision(
-                        STALE_TAKEN_OVER, own_pid,
-                        reason="malformed lock replaced by explicit policy",
-                    )
-                return LockDecision(INVALID_LOCK, own_pid,
-                                    reason="lock file is unreadable or malformed")
-
-            assert existing is not None
-            if existing.pid == own_pid:
-                return LockDecision(ALREADY_OWNED, own_pid,
-                                    previous_pid=existing.pid,
-                                    reason="lock already records this PID")
-
-            if self._probe(existing.pid):
-                if policy is TakeoverPolicy.ALWAYS:
-                    self._write(mine)
-                    return LockDecision(
-                        LIVE_TAKEN_OVER, own_pid, previous_pid=existing.pid,
-                        reason="live owner replaced by explicit policy",
-                    )
-                return LockDecision(COMPETING_INSTANCE, own_pid,
-                                    previous_pid=existing.pid,
-                                    reason="another live process owns the lock")
-
-            if policy is TakeoverPolicy.NEVER:
-                return LockDecision(STALE_LOCK_BLOCKED, own_pid,
-                                    previous_pid=existing.pid,
-                                    reason="stale lock kept by NEVER policy")
-            self._write(mine)
-            return LockDecision(STALE_TAKEN_OVER, own_pid,
-                                previous_pid=existing.pid,
-                                reason="dead owner's lock reclaimed")
-
-    def release(self, pid: Optional[int] = None) -> bool:
-        """Remove the lock only while it still records this process's PID."""
-        own_pid = self._normalise_pid(pid)
-        with self._guarded():
-            state, existing = self.read()
-            if state != _VALID or existing is None or existing.pid != own_pid:
-                return False
-            try:
-                os.unlink(self.lock_path)
-            except FileNotFoundError:
-                return False
-            return True
+    Pure. The caller unlinks the path; this function decides whether doing so
+    would delete another process's lock.
+    """
+    if not isinstance(state, LockState):
+        raise SingleInstanceError("state must be a LockState")
+    mine = _valid_pid(own_pid)
+    return (state.status == VALID and state.record is not None
+            and state.record.pid == mine)

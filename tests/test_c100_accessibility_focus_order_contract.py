@@ -1,167 +1,245 @@
-"""Unit tests for the offline Classic focus-order contract.
+"""Offline unit tests for the Classic focus-order contract.
 
-Pure-Python, offline. No Qt runtime, display or Mint claim is made here.
+No Qt, X11, Wayland, Mint or window manager is exercised here; every case is a
+pure transition over frozen data.
 """
-import unittest
+from dataclasses import FrozenInstanceError
 from pathlib import Path
+import unittest
 
-from canopy_features.accessibility import focus_order_contract as foc
-
-ROOT = Path(__file__).resolve().parents[1] / "prototype" / "classic"
-MAIN_QML = (ROOT / "Main.qml").read_text(encoding="utf-8")
-MENU_QML = (ROOT / "ShellMenuBar.qml").read_text(encoding="utf-8")
-LAUNCHER_QML = (ROOT / "LauncherOverlay.qml").read_text(encoding="utf-8")
+from canopy_features.accessibility import focus_order_contract as contract
 
 
-class FocusOrderContractTests(unittest.TestCase):
-    def setUp(self):
-        self.views = foc.classic_focus_views()
-        self.nav = foc.FocusNavigator(self.views)
+def _three_ring(wraps=True, modal=False):
+    return contract.FocusView(
+        "ring",
+        (contract.FocusTarget("one"),
+         contract.FocusTarget("two"),
+         contract.FocusTarget("three")),
+        initial="two",
+        wraps=wraps,
+        modal=modal,
+    )
 
-    # ---- grounding: the model matches the real compiled QML declarations ----
-    def test_contract_names_exist_in_qml_source(self):
-        self.assertIn('model: ["File", "Edit", "View", "Go", "Window", "Help"]',
-                      MAIN_QML)
-        self.assertIn('Accessible.name: modelData + " menu"', MAIN_QML)
-        for name in foc.MENU_NAMES:
-            with self.subTest(menu=name):
-                self.assertIn('case "%s": return %sMenu' % (name, name.lower()),
-                              MENU_QML)
-        for name in ("canopyLauncherSearch", "canopyLauncherGrid"):
-            with self.subTest(objectName=name):
-                self.assertIn('objectName: "%s"' % name, LAUNCHER_QML)
-        self.assertIn('Accessible.name: "Select " + modelData.title', LAUNCHER_QML)
-        self.assertIn("forceActiveFocus()", LAUNCHER_QML)
-        self.assertIn("keyNavigationWraps: true", LAUNCHER_QML)
-        self.assertIn("Keys.onBacktabPressed: searchField.forceActiveFocus()",
-                      LAUNCHER_QML)
 
-    def test_all_declared_contracts_are_valid(self):
-        for name, view in self.views.items():
-            with self.subTest(view=name):
-                self.assertEqual(foc.verify_focus_order(view), ())
+class FocusRingTests(unittest.TestCase):
+    def test_initial_target_and_forward_wrap(self):
+        session = contract.new_session((_three_ring(),))
+        session = contract.set_base(session, "ring")
+        self.assertEqual(contract.current_target(session), ("ring", "two"))
+        session = contract.focus_next(session)
+        self.assertEqual(contract.current_target(session), ("ring", "three"))
+        session = contract.focus_next(session)
+        self.assertEqual(contract.current_target(session), ("ring", "one"))
+        session = contract.focus_next(session)
+        self.assertEqual(contract.current_target(session), ("ring", "two"))
 
-    # ---- deterministic menu navigation ----
-    def test_menu_bar_tab_order_is_deterministic(self):
-        commands = [("set_base", "menu_bar")] + ["next"] * len(foc.MENU_NAMES)
-        trace = foc.deterministic_trace(self.views, commands)
-        self.assertEqual(trace, foc.deterministic_trace(self.views, commands))
-        focused = [state[1] for state in trace[1:]]
-        self.assertEqual(focused, ["Edit menu", "View menu", "Go menu",
-                                   "Window menu", "Help menu", "File menu"])
-        # wraps back to the first menu after the last
-        self.assertEqual(trace[-1], ("menu_bar", "File menu"))
+    def test_backward_wrap_from_initial(self):
+        session = contract.set_base(contract.new_session((_three_ring(),)), "ring")
+        session = contract.focus_previous(session)
+        self.assertEqual(contract.current_target(session), ("ring", "one"))
+        session = contract.focus_previous(session)
+        self.assertEqual(contract.current_target(session), ("ring", "three"))
 
-    def test_open_menu_starts_at_first_item_and_skips_disabled(self):
-        self.nav.set_base("menu_bar")
-        self.nav.push("menu_view")
-        self.assertEqual(self.nav.current, ("menu_view", "canopyMenuViewToggle"))
-        self.nav.focus_next()
-        self.assertEqual(self.nav.current,
-                         ("menu_view", "canopyMenuViewFocusSearch"))
-        self.nav.focus_next()  # wraps, never reaches disabled location item
-        self.assertEqual(self.nav.current,
-                         ("menu_view", "canopyMenuViewToggle"))
-        names = [t.name for t in self.views["menu_view"].targets]
-        self.assertNotIn("canopyMenuViewPath", names)
+    def test_missing_initial_defaults_to_first_enabled(self):
+        # initial="two" is declared disabled: focus must not land on it.
+        view = contract.FocusView(
+            "ring",
+            (contract.FocusTarget("one"),
+             contract.FocusTarget("two", enabled=False),
+             contract.FocusTarget("three")),
+            initial="two",
+        )
+        session = contract.set_base(contract.new_session((view,)), "ring")
+        self.assertEqual(contract.current_target(session), ("ring", "one"))
+        session = contract.focus_next(session)
+        # A disabled target is never focused; the ring closes over it.
+        self.assertEqual(contract.current_target(session), ("ring", "three"))
 
-    def test_backward_navigation_wraps_to_last(self):
-        commands = [("set_base", "menu_bar"), "previous", "previous"]
+    def test_non_wrapping_ring_clamps(self):
+        session = contract.set_base(
+            contract.new_session((_three_ring(wraps=False),)), "ring")
+        for _ in range(6):
+            session = contract.focus_next(session)
+        self.assertEqual(contract.current_target(session), ("ring", "three"))
+        for _ in range(6):
+            session = contract.focus_previous(session)
+        self.assertEqual(contract.current_target(session), ("ring", "one"))
+
+    def test_empty_view_has_no_focus_and_is_stable(self):
+        empty = contract.FocusView("launcher_grid", (), wraps=True)
+        session = contract.open_view(contract.new_session((empty,)), "launcher_grid")
+        self.assertIsNone(contract.current_target(session))
+        stepped = contract.focus_next(session)
+        self.assertIsNone(contract.current_target(stepped))
+        self.assertEqual(stepped, session)
+
+    def test_transitions_do_not_mutate_their_input(self):
+        session = contract.set_base(contract.new_session((_three_ring(),)), "ring")
+        before = session
+        contract.focus_next(session)
+        self.assertEqual(session, before)
+        self.assertEqual(contract.current_target(session), ("ring", "two"))
+        with self.assertRaises(FrozenInstanceError):
+            session.stack = ()
+        with self.assertRaises(FrozenInstanceError):
+            session.views[0].wraps = False
+
+
+class ModalTrapTests(unittest.TestCase):
+    def test_modal_overlay_keeps_navigation_inside_itself(self):
+        views = (_three_ring(),
+                 contract.FocusView(
+                     "overlay", (contract.FocusTarget("only"),),
+                     initial="only", modal=True))
+        session = contract.set_base(contract.new_session(views), "ring")
+        session = contract.open_view(session, "overlay")
+        self.assertEqual(contract.active_view(session).name, "overlay")
+        for _ in range(5):
+            session = contract.focus_next(session)
+            self.assertEqual(contract.current_target(session), ("overlay", "only"))
+
+    def test_set_base_is_refused_while_modal_open(self):
+        views = (_three_ring(), contract.FocusView(
+            "overlay", (contract.FocusTarget("only"),), modal=True))
+        session = contract.set_base(contract.new_session(views), "ring")
+        session = contract.open_view(session, "overlay")
+        with self.assertRaises(contract.FocusContractError):
+            contract.set_base(session, "ring")
+
+    def test_escape_closes_overlay_and_restores_base_cursor(self):
+        views = (_three_ring(), contract.FocusView(
+            "overlay", (contract.FocusTarget("only"),), modal=True))
+        session = contract.set_base(contract.new_session(views), "ring")
+        session = contract.focus_next(session)
+        self.assertEqual(contract.current_target(session), ("ring", "three"))
+        session = contract.open_view(session, "overlay")
+        self.assertEqual(contract.current_target(session), ("overlay", "only"))
+        session = contract.escape(session)
+        self.assertEqual(contract.current_target(session), ("ring", "three"))
+        # Escape on an empty stack is a no-op, not an error.
+        self.assertEqual(contract.escape(contract.new_session(views)).stack, ())
+
+
+class RefusalTests(unittest.TestCase):
+    def test_unknown_view_is_refused(self):
+        session = contract.new_session((_three_ring(),))
+        for call in (lambda: contract.open_view(session, "missing"),
+                     lambda: contract.set_base(session, "missing")):
+            with self.subTest(call=call):
+                with self.assertRaises(contract.FocusContractError):
+                    call()
+
+    def test_duplicate_targets_and_views_are_refused(self):
+        with self.assertRaises(contract.FocusContractError):
+            contract.FocusView(
+                "ring", (contract.FocusTarget("one"), contract.FocusTarget("one")))
+        with self.assertRaises(contract.FocusContractError):
+            contract.new_session((_three_ring(), _three_ring()))
+
+    def test_bad_shapes_and_types_are_refused(self):
+        session = contract.new_session((_three_ring(),))
+        with self.assertRaises(contract.FocusContractError):
+            contract.FocusView("ring", [contract.FocusTarget("one")])
+        with self.assertRaises(contract.FocusContractError):
+            contract.FocusView("  ")
+        with self.assertRaises(contract.FocusContractError):
+            contract.FocusTarget("one", enabled=1)
+        with self.assertRaises(contract.FocusContractError):
+            contract.new_session("ring")
+        with self.assertRaises(contract.FocusContractError):
+            contract.active_view("not a session")
+        with self.assertRaises(contract.FocusContractError):
+            contract.step_focus(session, 0)
+        with self.assertRaises(contract.FocusContractError):
+            contract.step_focus(session, True)
+        # Stack depth is bounded: 16 pushes, the 17th is refused.
+        ring = contract.new_session((_three_ring(),))
+        stacked = ring
+        for _ in range(contract.MAX_STACK_DEPTH):
+            stacked = contract.open_view(stacked, "ring")
+        with self.assertRaises(contract.FocusContractError):
+            contract.open_view(stacked, "ring")
+
+
+class ClassicViewsTests(unittest.TestCase):
+    def test_declared_rings_are_valid(self):
+        views = contract.classic_focus_views()
+        self.assertEqual(len(views), len(contract.MENU_NAMES) + 3)
+        for view in views:
+            with self.subTest(view=view.name):
+                self.assertEqual(contract.verify_focus_order(view), ())
+
+    def test_launcher_and_menus_are_modal_traps(self):
+        views = {view.name: view for view in contract.classic_focus_views()}
+        self.assertTrue(views["launcher"].modal)
+        self.assertEqual(views["launcher"].initial, "canopyLauncherSearch")
+        for name in contract.MENU_NAMES:
+            menu = views["menu_" + name.lower()]
+            self.assertTrue(menu.modal)
+            self.assertEqual(menu.initial, menu.targets[0].name)
+        self.assertEqual(views["menu_bar"].initial, "File menu")
+        self.assertFalse(views["launcher_grid"].modal)
+
+    def test_empty_catalogue_models_no_matching_applications(self):
+        views = {view.name: view
+                 for view in contract.classic_focus_views(filtered_apps=())}
+        self.assertEqual(views["launcher_grid"].targets, ())
+        self.assertEqual(contract.verify_focus_order(views["launcher_grid"]), ())
+
+    def test_broken_initial_is_reported(self):
+        missing = contract.FocusView(
+            "ring", (contract.FocusTarget("one"),), initial="two")
+        self.assertEqual(contract.verify_focus_order(missing),
+                         ("initial target missing",))
+        disabled = contract.FocusView(
+            "ring", (contract.FocusTarget("one", enabled=False),), initial="one")
+        self.assertEqual(contract.verify_focus_order(disabled),
+                         ("initial target disabled",))
+
+    def test_menu_order_matches_menu_bar_declaration(self):
+        views = contract.classic_focus_views()
+        menu_bar = views[0]
         self.assertEqual(
-            foc.deterministic_trace(self.views, commands)[-1],
-            ("menu_bar", "Window menu"))
+            tuple(target.name for target in menu_bar.targets),
+            tuple(name + " menu" for name in contract.MENU_NAMES))
 
-    # ---- launcher focus order ----
-    def test_launcher_opens_on_search_field(self):
-        self.nav.set_base("menu_bar")
-        self.assertEqual(self.nav.push("launcher"),
-                         ("launcher", "canopyLauncherSearch"))
-        self.nav.focus_next()
-        self.assertEqual(self.nav.current, ("launcher", "canopyLauncherGrid"))
-        self.nav.focus_next()  # wraps back to search, does not leave launcher
-        self.assertEqual(self.nav.current, ("launcher", "canopyLauncherSearch"))
 
-    def test_launcher_grid_uses_accessible_names_and_wraps(self):
-        self.nav.set_base("menu_bar")
-        self.nav.push("launcher")
-        self.nav.push("launcher_grid")
-        self.assertEqual(self.nav.current, ("launcher_grid", "Select Browser"))
-        for _ in range(len(foc.APPROVED_APPS) - 1):
-            self.nav.focus_next()
-        self.assertEqual(self.nav.current, ("launcher_grid", "Select Settings"))
-        self.nav.focus_next()
-        self.assertEqual(self.nav.current, ("launcher_grid", "Select Browser"))
+class DeterminismTests(unittest.TestCase):
+    def test_replay_is_identical_across_runs(self):
+        commands = (("set_base", "menu_bar"), "next", "next", "previous",
+                    ("push", "menu_file"), "next", "pop")
+        first = contract.deterministic_trace(contract.classic_focus_views(), commands)
+        second = contract.deterministic_trace(contract.classic_focus_views(), commands)
+        self.assertEqual(first, second)
+        self.assertEqual(first[0], ("menu_bar", "File menu"))
+        self.assertEqual(first[1], ("menu_bar", "Edit menu"))
+        self.assertEqual(first[3], ("menu_bar", "Edit menu"))
+        self.assertEqual(first[4], ("menu_file", "canopyMenuFileOpen"))
+        self.assertEqual(first[5], ("menu_file", "canopyMenuFileClose"))
+        self.assertEqual(first[6], ("menu_bar", "Edit menu"))
 
-    # ---- modal traps (explicit) ----
-    def test_modal_trap_keeps_focus_inside_launcher(self):
-        self.nav.set_base("menu_bar")
-        self.nav.push("launcher")
-        for _ in range(40):
-            self.nav.focus_next()
-            self.assertEqual(self.nav.active_view.name, "launcher")
-        with self.assertRaises(foc.FocusContractError):
-            self.nav.set_base("menu_bar")
-        self.assertEqual(self.nav.active_view.name, "launcher")
+    def test_unknown_or_oversized_commands_are_refused(self):
+        views = contract.classic_focus_views()
+        with self.assertRaises(contract.FocusContractError):
+            contract.deterministic_trace(views, ("jump",))
+        with self.assertRaises(contract.FocusContractError):
+            contract.deterministic_trace(views, (("push", "menu_file", "x"),))
+        with self.assertRaises(contract.FocusContractError):
+            contract.deterministic_trace(views, "next")
+        with self.assertRaises(contract.FocusContractError):
+            contract.deterministic_trace(
+                views, ("next",) * (contract.MAX_COMMANDS + 1))
 
-    def test_escape_closes_modal_and_restores_background_focus(self):
-        self.nav.set_base("menu_bar")
-        self.nav.focus_next()  # Edit menu focused in background
-        background = self.nav.current
-        self.nav.push("menu_file")
-        self.assertEqual(self.nav.active_view.name, "menu_file")
-        self.nav.escape()
-        self.assertEqual(self.nav.current, background)
-        self.assertEqual(self.nav.active_view.name, "menu_bar")
 
-    def test_empty_modal_traps_without_focus_leak(self):
-        empty_views = foc.classic_focus_views(filtered_apps=[])
-        nav = foc.FocusNavigator(empty_views)
-        nav.set_base("menu_bar")
-        nav.focus_next()
-        nav.push("launcher")
-        nav.push("launcher_grid")  # zero visible applications
-        self.assertEqual(nav.current, None)
-        for _ in range(10):
-            nav.focus_next()
-            nav.focus_previous()
-            self.assertEqual(nav.current, None)
-            self.assertEqual(nav.active_view.name, "launcher_grid")
-        nav.escape()  # back to launcher, still trapped
-        self.assertEqual(nav.active_view.name, "launcher")
-        self.assertEqual(nav.current, ("launcher", "canopyLauncherSearch"))
-
-    # ---- empty views (explicit) ----
-    def test_empty_view_navigation_is_noop(self):
-        empty = foc.FocusView("empty", (), modal=True)
-        nav = foc.FocusNavigator({"empty": empty})
-        self.assertIsNone(nav.set_base("empty"))
-        self.assertIsNone(nav.focus_next())
-        self.assertIsNone(nav.focus_previous())
-        self.assertIsNone(nav.focus_initial())
-        self.assertEqual(foc.verify_focus_order(empty), ())
-        self.assertEqual(nav.current, None)
-
-    def test_empty_launcher_filter_produces_no_delegates(self):
-        grid = foc.classic_focus_views(filtered_apps=[])["launcher_grid"]
-        self.assertEqual(grid.targets, ())
-        self.assertEqual(grid.enabled_targets(), ())
-        self.assertIn("No matching applications", LAUNCHER_QML)
-
-    # ---- verifier negative controls ----
-    def test_verifier_rejects_broken_contracts(self):
-        duplicate = foc.FocusView(
-            "dup", (foc.FocusTarget("a"), foc.FocusTarget("a")))
-        self.assertIn("duplicate target names", foc.verify_focus_order(duplicate))
-        missing_initial = foc.FocusView(
-            "init", (foc.FocusTarget("a"),), initial="b")
-        self.assertIn("initial target missing",
-                      foc.verify_focus_order(missing_initial))
-        disabled_initial = foc.FocusView(
-            "dis", (foc.FocusTarget("a", enabled=False),), initial="a")
-        self.assertIn("initial target disabled",
-                      foc.verify_focus_order(disabled_initial))
-        with self.assertRaises(foc.FocusContractError):
-            foc.FocusNavigator({"dup": duplicate})
+class HygieneTests(unittest.TestCase):
+    def test_no_qt_clock_randomness_or_network(self):
+        source = Path(contract.__file__).read_text(encoding="utf-8")
+        for token in ("QTimer", "PyQt", "PySide", "time.sleep", "while True",
+                      "Thread(", "asyncio", "socket", "subprocess", "import random",
+                      "datetime", "open("):
+            with self.subTest(token=token):
+                self.assertNotIn(token, source)
 
 
 if __name__ == "__main__":

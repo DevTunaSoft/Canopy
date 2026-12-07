@@ -31,11 +31,25 @@ Before any step runs, the gate checks the pull request body itself with
 ``tools/qa/pr_claim_check.py``: a body that claims a commit other than the
 head, or a merge that has not happened, fails the gate.  The check is read-only
 and offline (the body comes from the ``pull_request`` event), and it prints one
-of ``PASS: pr-claim-check``, ``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
+of four lines: ``PASS: pr-claim-check``, ``UNVERIFIABLE: pr-claim-check``,
+``SKIP: pr-claim-check`` or ``FAIL: pr-claim-check``.
 On a gate host (``GITHUB_ACTIONS`` on a ``pull_request`` event, or
 ``CANOPY_REQUIRE_PR_CLAIM=1``) a body it cannot read is a FAIL, not a SKIP: a
 checker that never saw its input has not checked anything.  A push build has no
 pull request, so there the SKIP is the honest answer.
+
+``UNVERIFIABLE`` is the fourth case, and it used to be a SKIP: the body made
+claims, this job observes no check runs, ``checked=0``, and the required check
+went green behind a line that read like "nothing to see".  A gate whose success
+is indistinguishable from not running is the defect, so the line now names every
+claim that went unverified, the job summary carries the same table, an Actions
+warning annotation repeats it on the run page, and the report is written to a
+machine-readable record (``PR_CLAIM_CHECK_RECORD``, else
+``$RUNNER_TEMP/pr-claim-report.json``) for a later audit to read.  It is still
+not a failure: ``GUEST_RUN`` is unverifiable by construction and a narrower
+local run is legitimate, so failing would make deleting a truthful claim the
+only way to get green.  A job that *can* observe check runs may demand it with
+``CANOPY_PR_CLAIM_REQUIRE_OBSERVABLE=1``, which turns this outcome into a FAIL.
 
 What keeps the verdict honest (the property #1106 exists for):
 
@@ -228,6 +242,32 @@ CLAIM_FAIL_FORMAT = (
     "FAIL: pr-claim-check: claims=%d contradicted=%d; %s")
 CLAIM_INPUT_FAIL_FORMAT = "FAIL: pr-claim-check: the checker did not run: %s"
 
+# A claim this job cannot observe gets its own line and its own outcome.  It is
+# deliberately neither the PASS line (which implies something was checked) nor
+# the SKIP line (which implies there was nothing to check): ``checked=0`` is
+# printed, the claims are named, and the hint names the two ways to make the
+# claim observable.  The strict form is for a job that supplies observations and
+# therefore has no excuse for checking none of them.
+CLAIM_UNVERIFIABLE_FORMAT = (
+    "UNVERIFIABLE: pr-claim-check: claims=%d checked=0 unverifiable=%d; %s")
+CLAIM_UNVERIFIABLE_STRICT_FORMAT = (
+    "FAIL: pr-claim-check: claims=%d checked=0 unverifiable=%d; no claim was "
+    "observable in this job and CANOPY_PR_CLAIM_REQUIRE_OBSERVABLE=1; %s")
+CLAIM_UNVERIFIABLE_HINT = (
+    "UNVERIFIABLE: pr-claim-check: no claim was verified by this job; it "
+    "observes no check runs, so a check-green or test-count claim cannot be "
+    "confirmed or refuted here. fix=claim the head commit (Commit tested: "
+    "<40-hex>), which this job can see, or run tools/qa/pr_claim_check.py %d "
+    "where `gh` reads the head check runs")
+CLAIM_UNVERIFIABLE_MAX_LISTED = 3
+CLAIM_EVIDENCE_CHARS = 120
+CLAIM_RECORD_ENV = "PR_CLAIM_CHECK_RECORD"
+CLAIM_RECORD_NAME = "pr-claim-report.json"
+CLAIM_RECORD_SCHEMA = 1
+CLAIM_RECORD_TEMP_ENV = "RUNNER_TEMP"
+CLAIM_SUMMARY_ENV = "GITHUB_STEP_SUMMARY"
+CLAIM_REQUIRE_OBSERVABLE_ENV = "CANOPY_PR_CLAIM_REQUIRE_OBSERVABLE"
+
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 UINT = re.compile(r"[0-9]{1,7}\Z")
 
@@ -292,6 +332,176 @@ def _input_fail(reason):
             "line": CLAIM_INPUT_FAIL_FORMAT
             % (_one_line(reason) + "; " + CLAIM_FIX),
             "report": None}
+
+
+def claim_observable_required(environ=None) -> bool:
+    """True when a job that sees no observation must fail instead of report.
+
+    Off by default: the foundation job cannot read check runs, so demanding an
+    observable claim there would fail every body that mentions ``all checks
+    pass``.  A job that does supply observations -- or an owner who decides this
+    check should stop being satisfiable by an unverifiable body -- sets it.
+    """
+    env = os.environ if environ is None else environ
+    return str(env.get(CLAIM_REQUIRE_OBSERVABLE_ENV, "")).strip() == "1"
+
+
+def _unverified_parts(report):
+    """One bounded phrase per unverified claim: what it said and why it is open."""
+    parts = []
+    claims = [c for c in report["claims"] if c["verdict"] == "UNVERIFIABLE"]
+    for claim in claims[:CLAIM_UNVERIFIABLE_MAX_LISTED]:
+        evidence = _one_line(claim.get("evidence") or "no observation available")
+        parts.append("claim %d %s claimed=%r unobserved: %s"
+                     % (claim["id"], claim["kind"], claim["claimed"],
+                        evidence[:CLAIM_EVIDENCE_CHARS]))
+    if len(claims) > CLAIM_UNVERIFIABLE_MAX_LISTED:
+        parts.append("+%d more unverifiable claim(s)"
+                     % (len(claims) - CLAIM_UNVERIFIABLE_MAX_LISTED))
+    return parts
+
+
+def _unverifiable(report, strict=False):
+    """The body makes real claims and this job could check none of them.
+
+    This is the case the gate used to print as a SKIP: ``checked=0`` looked the
+    same as "no claim was examined", and a required check that verifies nothing
+    must not be mistaken for one that verified the body.  The line names the
+    claims and the reason they are open; the hint names what would close them.
+    """
+    counts = report["counts"]
+    template = (CLAIM_UNVERIFIABLE_STRICT_FORMAT if strict
+                else CLAIM_UNVERIFIABLE_FORMAT)
+    line = template % (counts["total"], counts["unverifiable"],
+                       "; ".join(_unverified_parts(report))
+                       or "no claim detail available")
+    return {
+        "outcome": "FAIL" if strict else "UNVERIFIABLE",
+        "line": line,
+        "hint": CLAIM_UNVERIFIABLE_HINT % report["pull_request"],
+        "report": report,
+    }
+
+
+def _escaped_for_actions(value):
+    """Escape a workflow-command message body (``%``, CR and LF)."""
+    return (str(value).replace("%", "%25").replace("\r", "%0D")
+            .replace("\n", "%0A"))
+
+
+def _annotation(claim):
+    """The same fact as a warning annotation, which GitHub shows off the log."""
+    counts = claim["report"]["counts"]
+    detail = ("claims=%d checked=0 unverifiable=%d; %s"
+              % (counts["total"], counts["unverifiable"],
+                 "; ".join(_unverified_parts(claim["report"]))))
+    return ("::warning title=pr-claim-check: no claim was checked::%s"
+            % _escaped_for_actions(detail))
+
+
+def _summary_section(claim):
+    """A job-summary section: what went unchecked and the two ways to fix it."""
+    report = claim["report"]
+    counts = report["counts"]
+    rows = ["| # | kind | claimed | why it is unobservable |",
+            "|---|------|---------|------------------------|"]
+    for item in report["claims"][:5]:
+        rows.append("| %d | %s | `%s` | %s |" % (
+            item["id"], item["kind"],
+            _one_line(item["claimed"]).replace("|", "\\|")[:60],
+            _one_line(item.get("evidence") or "").replace("|", "\\|")[:160]))
+    return (
+        "\n### pr-claim-check: UNVERIFIABLE\n\n"
+        "This job checked **none** of the %d claim(s) in the pull request body "
+        "(%d unverifiable). It observes no check runs, so a check-green or "
+        "test-count claim cannot be confirmed or refuted here.\n\n%s\n\n"
+        "**Action:** run `python tools/qa/pr_claim_check.py %d` where `gh` can "
+        "read the head check runs, or have the body claim the head commit "
+        "(`Commit tested: <40-hex>`), which this job can see.\n"
+        % (counts["total"], counts["unverifiable"], "\n".join(rows),
+           report["pull_request"]))
+
+
+def claim_record_path(environ=None):
+    """Where the machine-readable record goes; ``None`` on a bare dev host.
+
+    Never inside the tree: the caller names the path, or the runner's own temp
+    directory holds it.  ``pr_claim_check.py`` stays read-only, so the record is
+    an output of this gate rather than a file the checker writes.
+    """
+    env = os.environ if environ is None else environ
+    explicit = str(env.get(CLAIM_RECORD_ENV) or "").strip()
+    if explicit:
+        return Path(explicit)
+    runner_temp = str(env.get(CLAIM_RECORD_TEMP_ENV) or "").strip()
+    if runner_temp:
+        return Path(runner_temp) / CLAIM_RECORD_NAME
+    return None
+
+
+def write_claim_record(claim, environ=None):
+    """Persist the report for a later audit; return ``(path, problem)``."""
+    report = claim.get("report")
+    if report is None:
+        return None, ""
+    path = claim_record_path(environ)
+    if path is None:
+        return None, ""
+    counts = report["counts"]
+    payload = {
+        "schema": CLAIM_RECORD_SCHEMA,
+        "tool": "pr-claim-check",
+        "outcome": claim["outcome"],
+        "line": claim["line"],
+        "repository": report["repository"],
+        "pull_request": report["pull_request"],
+        "url": report.get("url"),
+        "head_sha": report["observable"]["head_sha"],
+        "counts": {
+            "total": counts["total"],
+            "match": counts["match"],
+            "contradicted": counts["contradicted"],
+            "unverifiable": counts["unverifiable"],
+            # The number the old SKIP left implicit: claims this run actually
+            # compared against an observation.
+            "checked": counts["match"] + counts["contradicted"],
+        },
+        "claims": [
+            {"id": c["id"], "kind": c["kind"], "claimed": c["claimed"],
+             "observed": c["observed"], "verdict": c["verdict"],
+             "evidence": c["evidence"]}
+            for c in report["claims"]
+        ],
+        "observable": {
+            "checks_read": report["observable"]["checks_read"],
+            "test_counts": report["observable"]["test_counts"],
+            "test_count_note": report["observable"]["test_count_note"],
+        },
+        "read_only": True,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n",
+                        encoding="utf-8")
+    except OSError as exc:
+        return None, ("could not write the claim record to %s (%s)"
+                      % (path, exc.__class__.__name__))
+    return path, ""
+
+
+def _append_step_summary(environ, text):
+    """Append to the job summary when the runner supplies one; never fail on it."""
+    env = os.environ if environ is None else environ
+    path = str(env.get(CLAIM_SUMMARY_ENV) or "").strip()
+    if not path:
+        return ""
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(text if text.endswith("\n") else text + "\n")
+    except OSError as exc:
+        return ("could not append to %s (%s)"
+                % (CLAIM_SUMMARY_ENV, exc.__class__.__name__))
+    return ""
 
 
 def _read_text(path, label):
@@ -469,10 +679,12 @@ def check_pr_claims(environ=None):
     if report["contradicted_ids"]:
         return _fail(report)
     if report["counts"]["match"] == 0:
-        return _skip("claims=%d but none could be checked from the available "
-                     "observations (%d unverifiable)"
-                     % (report["counts"]["total"],
-                        report["counts"]["unverifiable"]))
+        # Claims the body made, none of which this job could compare with an
+        # observation.  Not a PASS (nothing was checked), not a SKIP (there was
+        # something to check), and not a FAIL (a truthful guest run or a
+        # narrower local run would be failed for being unobservable).
+        return _unverifiable(report,
+                             strict=claim_observable_required(env))
     return _pass(report)
 
 
@@ -1201,6 +1413,7 @@ def run_gate(
 ) -> int:
     """Run the foundation gate and return the process exit code."""
     stream = out if out is not None else sys.stdout
+    env = os.environ if environ is None else environ
 
     def say(message: str = "") -> None:
         print(message, file=stream, flush=True)
@@ -1230,9 +1443,27 @@ def run_gate(
     # verdict depend on the environment rather than the tree.  ``check_claims``
     # forces it either way for a caller that knows what it is asking.
     run_claims = (root.resolve() == ROOT.resolve()) if check_claims is None else check_claims
+    claim = None
     if run_claims:
-        claim = check_pr_claims(environ=environ)
+        claim = check_pr_claims(environ=env)
         say(claim["line"])
+        if claim.get("hint"):
+            say(claim["hint"])
+        record, record_problem = write_claim_record(claim, env)
+        if record is not None:
+            say(f"NOTE: pr-claim-check: report recorded at {record}")
+        elif record_problem:
+            say(f"NOTE: pr-claim-check: {record_problem}")
+        if claim["outcome"] == "UNVERIFIABLE":
+            # The line above is only visible to someone who opens the log; the
+            # annotation lands on the run page and the summary on the job page,
+            # so "checked=0" survives the glance at a green check.
+            if str(env.get(CLAIM_CI_ENV, "")).strip().lower() in ("true", "1"):
+                say(_annotation(claim))
+            summary_problem = _append_step_summary(env,
+                                                   _summary_section(claim))
+            if summary_problem:
+                say(f"NOTE: pr-claim-check: {summary_problem}")
         if claim["outcome"] == "FAIL":
             say("FAIL: the pull request claim check did not pass, so no step was run")
             say("FAIL: foundation gate is RED")
@@ -1396,9 +1627,18 @@ def run_gate(
         if shard_only
         else ""
     )
+    # The success line is the last thing a reader (and `tail`) sees, so a green
+    # run that checked none of the body's claims says so here too, not only in
+    # a line 600 tests further up.
+    claim_note = ""
+    if claim is not None and claim["outcome"] == "UNVERIFIABLE":
+        claim_note = (
+            "; pr-claim-check UNVERIFIABLE: none of the %d claim(s) in the body "
+            "was checked (checked=0)"
+            % claim["report"]["counts"]["total"])
     say(
         "PASS: foundation files, tagline, local Markdown links, CI evidence steps "
-        f"and the full unittest suite ({shard_text}{suite_ran} tests run{shard_note})"
+        f"and the full unittest suite ({shard_text}{suite_ran} tests run{shard_note}{claim_note})"
     )
     return 0
 

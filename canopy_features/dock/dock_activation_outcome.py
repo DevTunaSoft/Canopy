@@ -36,6 +36,31 @@ The table (one row per click)
 | launcher off | running=true, launcher_enabled=false | IGNORE | `refused:intent_ignore` | "Browser activation ignored: launcher disabled" |
 | launcher off, stopped | running=false, launcher_enabled=false | REJECT | `refused:intent_reject` | "Mail cannot be launched: system app launching is off in this session" |
 
+A ``launched`` detail is an observation, never a verdict
+--------------------------------------------------------
+A launch cannot report a window that has not mapped yet, so the detail after
+``launched`` names what the shell saw and when it stopped looking. Measured on
+the Mint guest (2026-12-06), a cold start takes Music 4.85-5.22 s and Mail
+23.6 s, while a warm open takes 250-350 ms; the click may hold the GUI thread
+for 2000 ms and no longer.
+
+| detail | what it claims |
+|---|---|
+| `launch_window=found window=<id> raise=accepted` | the tile's window appeared inside the bound and the raise was handed to the window system |
+| `launch_window=found window=<id> raise=failed` | the window appeared; the raise was refused and a card says so |
+| `launch_window=pending poll_ms=2000` | the launcher accepted and nothing was attributed to this tile inside the bound -- the window may still be starting |
+| `launch_window=unattributable` | the compiled token tables carry no token for this app, so no observation will ever attribute it |
+| `launch_window=unsupported` | this backend has no observer, so the question cannot be asked |
+
+``pending`` replaced ``not_found``, which asserted an absence the shell never
+observed: Mail reported it on every cold start and has always opened, which is
+the control that proved the word wrong. ``unattributable`` is the other
+terminal shape and must not be folded into ``pending`` -- an app with no token
+(kcalc) produces no observer attribution at all, and a promise that never
+resolves would blur it forever. Only a reader that observes outside the click
+bound can call a launch empty-handed; the round harness does exactly that,
+with ``PRODUCT_NO_WINDOW`` over a window poll longer than the product's.
+
 In-window tiles keep their one action and never reach the focus branch:
 ``Files`` -> ``preview`` (or ``refused:no_preview``), ``Settings`` ->
 ``panel`` (or ``refused:no_target``), ``Trash`` -> ``preview`` of the Trash

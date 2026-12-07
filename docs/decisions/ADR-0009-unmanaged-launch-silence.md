@@ -38,11 +38,15 @@ closed allowlist: `SystemAppLauncher::candidatesFor` names exactly the eight
 labels, and `launch()` returns false on an empty candidate list before any GIO
 call. The application catalogue can list every installed desktop entry, but
 choosing a non-tile title reaches that early return and produces a visible
-refusal, never a launch. So the only unmanaged launch a user can create starts
-outside the shell, where the shell has no click, no argv and no process
-identity to describe. A "not managed" line would have to be invented at the
-observer from a window it merely saw; that would turn an observation into a
-claim about who started a process the shell never started.
+refusal, never a launch. (That refusal sentence is itself wrong for an
+installed non-tile app — it says "KCalc is not installed on this system"
+because an unknown label folds to `NotInstalled`; that is a separate catalogue
+defect, recorded here and deliberately not fixed in this change.) So the only
+unmanaged launch a user can create starts outside the shell, where the shell
+has no click, no argv and no process identity to describe. A "not managed"
+line would have to be invented at the observer from a window it merely saw;
+that would turn an observation into a claim about who started a process the
+shell never started.
 
 **(c) a visible `unattributable` record would describe an event that did not
 happen.** The token is a *dock activation outcome*, so it must name a tile.
@@ -85,3 +89,9 @@ No Qt build, desktop session, VM or guest run was performed for this change.
 The two measured facts above are from the guest round; this record re-read
 them in the source and the tests, and claims no new runtime measurement.
 Visual acceptance and a post-merge clock round remain separate steps.
+
+Recorded but not fixed: the catalogue's refusal for an installed non-tile app
+says it is "not installed" (`SystemAppLauncher::refusalFor` folds an unknown
+label to `NotInstalled`). Nothing in this change depends on that sentence; a
+fix needs a separate `NotManaged` refusal across the launcher, the refusal
+text table and its pins.

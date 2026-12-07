@@ -140,16 +140,37 @@ class InstallerTestCase(unittest.TestCase):
 
     def install_ok(self):
         """Write the declared pack, then assert the install succeeded."""
-        self.write_pack()
-        result = install(self.request())
+        result = self.install_declared_pack()
         self.assertTrue(result.ok)
         return result
+
+    def install_declared_pack(self):
+        self.write_pack()
+        return install(self.request())
+
+    def interrupt_copy(self, before_crash=None):
+        """Patch the staging copy so the second file dies like a power cut.
+
+        ``before_crash`` is handed the destination path first, so a test can
+        leave the scratch file behind that the real interrupted child left.
+        """
+        real_copy = installer_module._copy_to_staging
+        calls = {"count": 0}
+
+        def dying_copy(source, destination, expected_sha256, mode):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                if before_crash is not None:
+                    before_crash(destination)
+                raise KeyboardInterrupt("power cut")
+            real_copy(source, destination, expected_sha256, mode)
+
+        return mock.patch.object(installer_module, "_copy_to_staging", dying_copy)
 
     # -- happy path ------------------------------------------------------
 
     def test_install_writes_declared_files_and_leaves_no_staging(self):
-        self.write_pack()
-        result = install(self.request())
+        result = self.install_declared_pack()
         self.assertTrue(result.ok, result.message)
         self.assertIs(result.outcome, Outcome.INSTALLED)
         self.assertEqual(result.pack_id, PACK_ID)
@@ -160,8 +181,7 @@ class InstallerTestCase(unittest.TestCase):
         self.assertEqual(read_journal(str(self.journal())).state, JournalState.COMMITTED)
 
     def test_journal_has_the_documented_bounded_shape(self):
-        self.write_pack()
-        result = install(self.request())
+        result = self.install_declared_pack()
         self.assertTrue(result.ok, result.message)
         document = json.loads(self.journal().read_text(encoding="utf-8"))
         self.assertEqual(
@@ -211,8 +231,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_install_refuses_executable_qml_from_third_party_provenance(self):
         self.modes["ui/Main.qml"] = "0755"
-        self.write_pack()
-        result = install(self.request())
+        result = self.install_declared_pack()
         self.assertRefused(result, InstallFailure.EXECUTABLE_QML_UNVERIFIED)
         self.assertNoInstallArtifacts()
 
@@ -291,16 +310,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_interrupted_install_is_resumed_from_its_journal(self):
         self.write_pack()
-        real_copy = installer_module._copy_to_staging
-        seen = {"calls": 0}
-
-        def dying_copy(source, destination, expected_sha256, mode):
-            seen["calls"] += 1
-            if seen["calls"] == 2:
-                raise KeyboardInterrupt("power cut")
-            real_copy(source, destination, expected_sha256, mode)
-
-        with mock.patch.object(installer_module, "_copy_to_staging", dying_copy):
+        with self.interrupt_copy():
             with self.assertRaises(KeyboardInterrupt):
                 install(self.request())
 
@@ -320,17 +330,11 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_resume_sweeps_a_scratch_file_left_by_the_crash(self):
         self.write_pack()
-        real_copy = installer_module._copy_to_staging
-        seen = {"calls": 0}
 
-        def dying_copy(source, destination, expected_sha256, mode):
-            seen["calls"] += 1
-            if seen["calls"] == 2:
-                Path(destination + ".partial").write_bytes(b"half a file")
-                raise KeyboardInterrupt("power cut")
-            real_copy(source, destination, expected_sha256, mode)
+        def leave_scratch(destination):
+            Path(destination + ".partial").write_bytes(b"half a file")
 
-        with mock.patch.object(installer_module, "_copy_to_staging", dying_copy):
+        with self.interrupt_copy(leave_scratch):
             with self.assertRaises(KeyboardInterrupt):
                 install(self.request())
         self.assertTrue(list(self.base.rglob("*.partial")))
@@ -396,9 +400,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_a_crash_between_rename_and_journal_write_is_recovered(self):
         self.install_ok()
-        document = json.loads(self.journal().read_text(encoding="utf-8"))
-        document["state"] = "commit"
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        self._tamper(lambda journal: journal.__setitem__("state", "commit"))
 
         result = install(self.request())
         self.assertTrue(result.ok, result.message)
@@ -408,9 +410,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_recovery_refuses_a_tree_that_changed_in_that_window(self):
         self.install_ok()
-        document = json.loads(self.journal().read_text(encoding="utf-8"))
-        document["state"] = "commit"
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        self._tamper(lambda journal: journal.__setitem__("state", "commit"))
         (self.target() / "ui/Main.qml").write_bytes(b"someone else was here\n")
 
         result = install(self.request())
@@ -424,9 +424,7 @@ class InstallerTestCase(unittest.TestCase):
         self.install_ok()
         staging = Path(str(self.target()) + ".staging")
         os.rename(self.target(), staging)
-        document = json.loads(self.journal().read_text(encoding="utf-8"))
-        document["state"] = "commit"
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        self._tamper(lambda journal: journal.__setitem__("state", "commit"))
 
         result = install(self.request())
         self.assertTrue(result.ok, result.message)
@@ -436,9 +434,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_install_settles_a_half_finished_removal_before_installing(self):
         self.install_ok()
-        document = json.loads(self.journal().read_text(encoding="utf-8"))
-        document["state"] = "removing"
-        self.journal().write_text(json.dumps(document), encoding="utf-8")
+        self._tamper(lambda journal: journal.__setitem__("state", "removing"))
 
         result = install(self.request())
         self.assertTrue(result.ok, result.message)
@@ -576,16 +572,7 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_rollback_of_an_interrupted_install_only_discards_staging(self):
         self.write_pack()
-        real_copy = installer_module._copy_to_staging
-        seen = {"calls": 0}
-
-        def dying_copy(source, destination, expected_sha256, mode):
-            seen["calls"] += 1
-            if seen["calls"] == 2:
-                raise KeyboardInterrupt("power cut")
-            real_copy(source, destination, expected_sha256, mode)
-
-        with mock.patch.object(installer_module, "_copy_to_staging", dying_copy):
+        with self.interrupt_copy():
             with self.assertRaises(KeyboardInterrupt):
                 install(self.request())
         result = rollback(self.request())
@@ -755,18 +742,9 @@ class InstallerTestCase(unittest.TestCase):
 
     def test_interrupted_install_for_a_newer_api_still_resumes(self):
         self.write_pack()
-        real_copy = installer_module._copy_to_staging
-        seen = {"calls": 0}
-
-        def dying_copy(source, destination, expected_sha256, mode):
-            seen["calls"] += 1
-            if seen["calls"] == 2:
-                raise KeyboardInterrupt("power cut")
-            real_copy(source, destination, expected_sha256, mode)
-
         document = self.manifest_document(api_minimum=2)
         request = self.request(document=document, host_api_max=2)
-        with mock.patch.object(installer_module, "_copy_to_staging", dying_copy):
+        with self.interrupt_copy():
             with self.assertRaises(KeyboardInterrupt):
                 install(request)
         resumed = install(request)

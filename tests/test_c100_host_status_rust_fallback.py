@@ -116,7 +116,8 @@ def python_status():
             "power", provider.PowerValue(55, "discharging", "BAT1",
                                          "Discharging")),
         session=provider.DomainReading(
-            "session", provider.SessionValue("", "X-Cinnamon", None),
+            "session",
+            provider.SessionValue("unspecified", "X-Cinnamon", locked=None),
             notes=("no-lock-signal",)),
     )
 
@@ -377,8 +378,10 @@ class NoMixing(ProviderCase):
         fallback, _ = self.fallback()
         self.assertEqual(fallback.fact("network", "interface"), "eth0")
         self.assertEqual(fallback.fact("power", "status"), "discharging")
-        self.assertEqual(fallback.fact("session", "session_type"), "")
-        self.assertIsNone(fallback.fact("session", "seat"))
+        self.assertEqual(fallback.fact("session", "session_type"),
+                         "unspecified")
+        self.assertEqual(fallback.fact("session", "seat"), "",
+                         "v1 emits the empty sentinel, never the v2 seat")
         self.assertEqual(fallback.source, provider.SOURCE_PROVIDER)
 
     def test_entries_are_immutable_on_both_sources(self):
@@ -439,10 +442,12 @@ class _DeclaredSize:
 
 
 class FallbackDefectsStillReproduce(ProviderCase):
-    def test_fallback_still_labels_an_x11_desktop_as_tty(self):
-        # An X11 desktop whose XDG_SESSION_TYPE is not set: the v1 read has no
-        # type, so it emits the empty-string sentinel that the reported
-        # consumer fallback turns into `tty`.
+    def test_fallback_no_longer_emits_the_empty_type_sentinel(self):
+        # An X11 desktop whose XDG_SESSION_TYPE is not set. The v1 read used to
+        # emit the empty-string sentinel that the reported consumer fallback
+        # turned into `tty`; trunk's provider now says `unspecified`, which the
+        # same consumer rule cannot relabel. The legacy rule is kept here as the
+        # thing that would have mislabelled it, and is asserted not to fire.
         document = provider.read_document(
             adapter=Adapter(unavailable("binary-absent")),
             environ={"XDG_CURRENT_DESKTOP": "X-Cinnamon"},
@@ -451,17 +456,21 @@ class FallbackDefectsStillReproduce(ProviderCase):
         session = document.entry("session")
         self.assertEqual(session["state"], "present")
         self.assertEqual(session["desktop"], "X-Cinnamon")
-        self.assertEqual(session["session_type"], "")
-        self.assertEqual(legacy_session_label(session["session_type"]), "tty")
+        self.assertEqual(session["session_type"], "unspecified")
+        self.assertEqual(legacy_session_label(session["session_type"]),
+                         "unspecified")
         # The v2 document on the same inputs keeps null, which is the fix the
         # fallback deliberately does not have.
         rust = self.read(Adapter(rust_document()))
         self.assertIsNone(rust.fact("session", "session_type"))
 
-    def test_fallback_still_has_no_seat(self):
+    def test_fallback_reports_an_empty_seat_as_the_sentinel_it_is(self):
+        # The v1 reading now carries a seat like the v2 one; when the
+        # environment supplies none, v1 passes the empty string through and
+        # does not repair it, while v2 is bounded-refused instead.
         fallback, _ = self.fallback()
         self.assertIn("seat", fallback.entry("session"))
-        self.assertIsNone(fallback.fact("session", "seat"))
+        self.assertEqual(fallback.fact("session", "seat"), "")
 
     def test_fallback_still_collapses_a_full_battery_to_unknown(self):
         status = provider.HostStatus(

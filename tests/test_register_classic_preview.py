@@ -5,7 +5,6 @@ These are offline tests. Native Mint session acceptance remains NOT_RUN.
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +12,18 @@ from unittest.mock import patch
 
 from canopy_features.mint import install_recovery_plan as planner
 from tools import register_classic_preview as menu
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.28 s, the median child
+# 0.77 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "register_classic_preview.py"
@@ -40,9 +51,10 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
         env = dict(os.environ)
         env["XDG_DATA_HOME"] = str(self.home)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        return subprocess.run([sys.executable, "-B", str(TOOL), *argv],
-                              capture_output=True, text=True, env=env,
-                              check=False)
+        return run_required([sys.executable, "-B", str(TOOL), *argv],
+                            CHILD_TIMEOUT_SECONDS,
+                            label="register_classic_preview " + " ".join(argv),
+                            env=env)
 
     def test_install_dry_run_returns_the_planner_plan_without_writes(self):
         with patch("tools.register_classic_preview._effective_uid",

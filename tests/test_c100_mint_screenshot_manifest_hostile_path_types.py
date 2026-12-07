@@ -6,32 +6,12 @@ the manifest boundary, and must never produce a capture-safe claim.  Synthetic
 PNG bytes are files on disk; a green unit test is not proof of a real capture.
 """
 import os
-import struct
 import tempfile
 import unittest
-import zlib
 from pathlib import Path
 
 from canopy_features.mint import screenshot_capture_manifest as scm
-
-
-def _chunk(kind, data):
-    return (struct.pack(">I", len(data)) + kind + data
-            + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
-
-
-def _png(width=8, height=8):
-    """Build a valid nonuniform RGBA PNG accepted by mint_classic_qt_smoke."""
-    rows = []
-    for y in range(height):
-        row = bytearray([0])
-        for x in range(width):
-            row.extend((32 + x % 2 + y % 2, 40, 52, 255))
-        rows.append(bytes(row))
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header)
-            + _chunk(b"IDAT", zlib.compress(b"".join(rows)))
-            + _chunk(b"IEND", b""))
+from tests.fixture_files_support import png_bytes as _png
 
 
 class _BadFspath:

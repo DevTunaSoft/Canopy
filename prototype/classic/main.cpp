@@ -1748,7 +1748,13 @@ public slots:
         }
         logDockActivated(name, QStringLiteral("refused:no_target"));
         if (m_disclosure)
-            m_disclosure->show(QStringLiteral("Settings unavailable"));
+            // Both targets were tried: the in-process panel did not open and
+            // the system Settings fallback did not start. "Settings
+            // unavailable" named neither, and could have been read as a
+            // missing page or a crashed panel.
+            m_disclosure->show(QStringLiteral(
+                "Settings could not be opened: the panel and the system "
+                "Settings app both failed"));
     }
 
 private:
@@ -1796,7 +1802,10 @@ public slots:
         }
         logDockActivated(name, QStringLiteral("refused:no_preview"));
         if (m_disclosure)
-            m_disclosure->show(QStringLiteral("Files preview is unavailable"));
+            // The checked fact is that no preview surface was created for
+            // this window, not that some unnamed thing is unavailable.
+            m_disclosure->show(
+                QStringLiteral("Files preview was not created in this session"));
     }
 
 private:
@@ -1851,8 +1860,8 @@ public slots:
             qWarning() << "CANOPY_TRASH_DOCK_STATUS_UNAVAILABLE";
             logDockActivated(name, QStringLiteral("refused:no_files_view"));
             if (m_disclosure)
-                m_disclosure->show(
-                    QStringLiteral("Trash — the files view is unavailable"));
+                m_disclosure->show(QStringLiteral(
+                    "Trash — the files view was not created in this session"));
             return;
         }
         // navigate() is the files view's own entry point: it validates the
@@ -4203,6 +4212,12 @@ static void updateDockActivationProperties(QQuickItem *root,
             description = name + QStringLiteral(" available to launch");
         else if (intent == QStringLiteral("IGNORE"))
             description = name + QStringLiteral(" activation ignored");
+        // A stopped REJECT is two different facts: no entry on this machine,
+        // or launching switched off. The tile used to call both "not
+        // installed", a claim about the machine the gate never made. The
+        // launcher opt-in the resolver already reads separates them.
+        else if (!state.launcherEnabled())
+            description = name + QStringLiteral(" preview only; launching is off in this session");
         else
             description = name + QStringLiteral(" preview only; not installed in this session");
         QQmlProperty accessibleDescription(
@@ -5602,7 +5617,8 @@ static CanopyProbeOutcome canopy_parse_status_document(const char *data, std::si
 // would be the duplicate policy this change exists to remove. An operator (or a
 // test) that points `CANOPY_STATUS_BIN` at the binary the contract measured gets
 // exactly that binary in the panel; with no override the installed program is
-// the subject, and if it is absent the run is named `probe-absent`.
+// the subject, and if it cannot be started the run is named `probe-absent`
+// (absent, not executable and loader-refused are one class at this boundary).
 static QString canopyStatusProgram() {
     const QByteArray override_path = qgetenv("CANOPY_STATUS_BIN");
     if (override_path.isEmpty())

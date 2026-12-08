@@ -246,10 +246,21 @@ MAIN_CPP_SHA256 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 rebase of #1035 onto
-    # 6a2acfd0: readBounded now decides on bytes read (not st_size) and
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
+    # adf556fb: readBounded now decides on bytes read (not st_size) and
     # readFailed admits a truncated-but-usable read; the merged main.cpp
-    # carries that change over trunk's dead-code removal.
+    # carries that change over trunk's session-row reason field and its
+    # dead-code removal.
     "prototype/classic/main.cpp":
         "2135e174fb21c3e8e6f7c512dc8afa024004de5717239963a998d59662d349f7",
 }
@@ -277,10 +288,21 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
     # its own line with its own token instead of the absence one; the merged
     # bytes also carry #1228's launcher self-test markers
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 rebase of #1035 onto
-    # 6a2acfd0: readBounded now decides on bytes read (not st_size) and
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
+    # adf556fb: readBounded now decides on bytes read (not st_size) and
     # readFailed admits a truncated-but-usable read; the merged main.cpp
-    # carries that change over trunk's dead-code removal.
+    # carries that change over trunk's session-row reason field and its
+    # dead-code removal.
     "prototype/classic/main.cpp": "3593b12a85e0fac684a86370001fbff225a9d5b3",
 }
 

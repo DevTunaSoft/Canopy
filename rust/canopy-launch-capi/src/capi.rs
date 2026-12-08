@@ -2,11 +2,12 @@
 //!
 //! A panic must not leave this crate: unwinding out of an `extern "C"` frame
 //! aborts the process, and a dock click that aborts the shell is worse than a
-//! dock click that refuses. Every exported entry point - [`canopy_launch_decide`]
-//! and [`canopy_launch_candidates`] alike - therefore runs under
-//! [`catch_unwind`] and converts a panic into the contract's failure result:
-//! `-1`, with `"invalid"` for the decision and a NUL first byte for the table,
-//! never `available` and never "no ids". The panic's own message waits in
+//! dock click that refuses. Every exported entry point - the two decision
+//! entries, [`canopy_launch_decide`] and [`canopy_launch_decide_with_hidden`],
+//! and [`canopy_launch_candidates`] - therefore runs under [`catch_unwind`] and
+//! converts a panic into the contract's failure result: `-1`, with `"invalid"`
+//! for the decision and a NUL first byte for the table, never `available` and
+//! never "no ids". The panic's own message waits in
 //! [`canopy_launch_last_error`] for the caller that wants to print why.
 
 use std::any::Any;
@@ -207,12 +208,87 @@ pub unsafe extern "C" fn canopy_launch_decide(
     id_out: *mut c_char,
     id_cap: usize,
 ) -> c_int {
+    decide_guarded(
+        label,
+        enabled,
+        supported,
+        installed,
+        std::ptr::null(),
+        out,
+        id_out,
+        id_cap,
+    )
+}
+
+/// Decide one dock label, with the entries this session does not show named
+/// separately.
+///
+/// The same call as [`canopy_launch_decide`] with one more list: `hidden` holds
+/// newline-separated desktop ids the caller's resolver *did* find but the
+/// session does not show. That is the fact
+/// [`crate::decide::Presence::Hidden`] exists for, and this is the only entry
+/// point through which a C caller can reach [`Refusal::HiddenEntry`] and
+/// `CANOPY_LAUNCH_HIDDEN` (`4`) - a present program the session excludes is not
+/// a missing one.
+///
+/// `hidden` may be `NULL`, meaning "nothing is hidden": the answer is then
+/// byte-for-byte the one [`canopy_launch_decide`] gives. An id named in both
+/// lists is treated as present, because the resolver accepted it; visibility
+/// wins over hidden.
+///
+/// * `label` — UTF-8 dock label, NUL-terminated.
+/// * `enabled` / `supported` — as [`canopy_launch_decide`].
+/// * `installed` — ids the resolver accepts *and* the session shows.
+/// * `hidden` — ids the resolver accepts but the session does not show, or
+///   `NULL`.
+/// * `out`, `id_out`, `id_cap` — as [`canopy_launch_decide`].
+///
+/// Returns `0` on success and `-1` when no decision was produced, with the
+/// reason in [`canopy_launch_last_error`], exactly as [`canopy_launch_decide`]
+/// does. A non-UTF-8 `hidden` list is such a failure: it is not read as empty.
+///
+/// # Safety
+///
+/// As [`canopy_launch_decide`]; additionally `hidden`, when non-null, must be
+/// NUL-terminated and readable for its length.
+#[no_mangle]
+pub unsafe extern "C" fn canopy_launch_decide_with_hidden(
+    label: *const c_char,
+    enabled: c_int,
+    supported: c_int,
+    installed: *const c_char,
+    hidden: *const c_char,
+    out: *mut CanopyLaunchRefusal,
+    id_out: *mut c_char,
+    id_cap: usize,
+) -> c_int {
+    decide_guarded(
+        label, enabled, supported, installed, hidden, out, id_out, id_cap,
+    )
+}
+
+/// Run a decision body behind the unwind boundary both decision entries share.
+///
+/// Safe to call only from an `extern "C"` entry point, which owns the pointer
+/// contract: the pointers are handed straight to [`decide_body`].
+unsafe fn decide_guarded(
+    label: *const c_char,
+    enabled: c_int,
+    supported: c_int,
+    installed: *const c_char,
+    hidden: *const c_char,
+    out: *mut CanopyLaunchRefusal,
+    id_out: *mut c_char,
+    id_cap: usize,
+) -> c_int {
     clear_last_error();
     // `AssertUnwindSafe`: the only state a caught panic could leave behind is
     // the two out-parameters, and `fail_closed` overwrites both before the
     // caller can read them.
     match catch_unwind(AssertUnwindSafe(|| {
-        decide_body(label, enabled, supported, installed, out, id_out, id_cap)
+        decide_body(
+            label, enabled, supported, installed, hidden, out, id_out, id_cap,
+        )
     })) {
         Ok(code) => code,
         Err(payload) => fail_closed(&*payload, out, id_out, id_cap),
@@ -221,13 +297,14 @@ pub unsafe extern "C" fn canopy_launch_decide(
 
 /// The decision itself, with no guard around it.
 ///
-/// Safe to call only from [`canopy_launch_decide`], which owns the pointer
-/// contract and the unwind boundary.
+/// Safe to call only from [`decide_guarded`], which owns the pointer contract
+/// and the unwind boundary.
 fn decide_body(
     label: *const c_char,
     enabled: c_int,
     supported: c_int,
     installed: *const c_char,
+    hidden: *const c_char,
     out: *mut CanopyLaunchRefusal,
     id_out: *mut c_char,
     id_cap: usize,
@@ -255,6 +332,20 @@ fn decide_body(
     let (Ok(label), Ok(installed)) = parsed else {
         return -1;
     };
+    // `hidden` is the one optional argument: absent means "this caller cannot
+    // distinguish hidden entries", which is exactly what `canopy_launch_decide`
+    // promises. A present-but-invalid list is still a failure, not an empty
+    // one, so a bad encoding cannot silently turn hidden entries into absent
+    // ones.
+    let hidden = if hidden.is_null() {
+        None
+    } else {
+        // SAFETY: non-null here and NUL-terminated by the caller contract.
+        match unsafe { CStr::from_ptr(hidden) }.to_str() {
+            Ok(text) => Some(text),
+            Err(_) => return -1,
+        }
+    };
 
     let availability = if supported == 0 {
         Availability::Unsupported
@@ -266,6 +357,8 @@ fn decide_body(
     let decision = crate::decide::decide(label, availability, |id| {
         if installed.lines().any(|line| line.trim() == id) {
             Presence::Visible
+        } else if hidden.is_some_and(|list| list.lines().any(|line| line.trim() == id)) {
+            Presence::Hidden
         } else {
             Presence::Absent
         }
@@ -274,11 +367,10 @@ fn decide_body(
     let (code, token) = match decision.refusal {
         Refusal::None => (0, AVAILABLE),
         Refusal::NotInstalled => (1, NOT_INSTALLED),
-        // Reachable only when a caller supplies the hidden channel. This
-        // probe's single `installed` list answers "would the session show this
-        // id", so it cannot ask the hidden question; the arm exists so the
-        // enum and the C codes stay in one-to-one correspondence instead of
-        // folding a new fact into "not-installed".
+        // Reachable through `canopy_launch_decide_with_hidden`: the entry
+        // resolved and the session does not show it. It keeps its own code so
+        // a C caller can tell it from "not-installed", which is a different
+        // fact about the machine.
         Refusal::HiddenEntry => (4, HIDDEN),
         Refusal::Disabled => (2, DISABLED),
         Refusal::Unsupported => (3, UNSUPPORTED),
@@ -472,6 +564,7 @@ mod tests {
             1,
             1,
             c"firefox.desktop".as_ptr(),
+            std::ptr::null(),
             &mut out,
             std::ptr::null_mut(),
             0,
@@ -522,6 +615,40 @@ mod tests {
             refusal: 0,
             token: std::ptr::null(),
         }
+    }
+
+    /// The decision through the entry point that can name hidden entries:
+    /// `(return code, refusal code, token, id)`.
+    ///
+    /// `visible` is the list `g_app_info_should_show` accepted, `hidden` the
+    /// list it resolved but refused. Keeping them separate is the whole
+    /// question: one list cannot say "present but not shown".
+    fn call_presence(
+        label: &str,
+        visible: &[&str],
+        hidden: &[&str],
+    ) -> (c_int, c_int, String, String) {
+        let label = CString::new(label).expect("label");
+        let visible = CString::new(visible.join("\n")).expect("visible list");
+        let hidden = CString::new(hidden.join("\n")).expect("hidden list");
+        let mut out = refusal();
+        let mut id = [0i8; 128];
+        let rc = unsafe {
+            canopy_launch_decide_with_hidden(
+                label.as_ptr(),
+                1,
+                1,
+                visible.as_ptr(),
+                hidden.as_ptr(),
+                &mut out,
+                id.as_mut_ptr(),
+                id.len(),
+            )
+        };
+        let id = unsafe { CStr::from_ptr(id.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        (rc, out.refusal, token_text(out.token), id)
     }
 
     fn token_text(token: *const c_char) -> String {
@@ -741,6 +868,173 @@ mod tests {
             None,
             "a stale reason must not outlive the call"
         );
+    }
+
+    /// The three presence kinds, table-driven over every declared row: the C
+    /// face must answer each with its own code. Folding `hidden` into
+    /// `not-installed` would make code 4 unreachable and claim a present
+    /// program is missing, which is the failure #1252 is about.
+    #[test]
+    fn every_presence_kind_round_trips_through_the_c_face() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            assert_eq!(
+                call_presence(label, &[], &[]),
+                (0, 1, "not-installed".to_string(), String::new()),
+                "{label} with no entry resolving at all"
+            );
+            assert_eq!(
+                call_presence(label, &[], ids),
+                (0, 4, "hidden".to_string(), String::new()),
+                "{label} with every entry resolved but not shown"
+            );
+            assert_eq!(
+                call_presence(label, ids, &[]),
+                (0, 0, "available".to_string(), ids[0].to_string()),
+                "{label} with its table-order first choice shown"
+            );
+        }
+    }
+
+    /// One entry at a time, both non-absent kinds: the answer names the kind
+    /// the entry was given, for every declared id in every row.
+    #[test]
+    fn every_declared_entry_round_trips_as_a_single_kind() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            for &id in ids {
+                assert_eq!(
+                    call_presence(label, &[id], &[]),
+                    (0, 0, "available".to_string(), id.to_string()),
+                    "{label}: {id} is shown and must launch"
+                );
+                assert_eq!(
+                    call_presence(label, &[], &[id]),
+                    (0, 4, "hidden".to_string(), String::new()),
+                    "{label}: {id} resolved but is not shown; that is present, not absent"
+                );
+            }
+        }
+    }
+
+    /// Absence is never reported as presence, and hidden is never reported as
+    /// available: the two failure-shaped answers still have to differ.
+    #[test]
+    fn an_absent_entry_never_answers_present() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            let (rc, code, token, answer) = call_presence(label, &[], &[]);
+            assert_eq!((rc, code), (0, 1), "{label}");
+            assert_eq!(token, "not-installed");
+            assert_eq!(answer, "");
+
+            let (_, code, token, answer) = call_presence(label, &[], ids);
+            assert_ne!(code, 0, "{label}: a hidden entry is not launchable");
+            assert_ne!(token, "available", "{label}");
+            assert_eq!(answer, "", "{label} must not name an id it cannot launch");
+        }
+    }
+
+    /// A hidden earlier candidate does not stop the fold: a later visible one
+    /// still launches, and it is the id the C face reports.
+    #[test]
+    fn a_hidden_first_choice_does_not_mask_a_later_visible_one() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            for later in 1..ids.len() {
+                let (rc, code, token, answer) = call_presence(label, &[ids[later]], &[ids[0]]);
+                assert_eq!(
+                    (rc, code, token.as_str(), answer.as_str()),
+                    (0, 0, "available", ids[later]),
+                    "{label}: {} is shown after hidden {}",
+                    ids[later],
+                    ids[0]
+                );
+            }
+        }
+    }
+
+    /// Precedence when both lists name the same id: the resolver accepted it,
+    /// so it is present. The hidden list must not veto a visible entry.
+    #[test]
+    fn an_id_in_both_lists_is_present() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            let id = ids[0];
+            assert_eq!(
+                call_presence(label, &[id], &[id]),
+                (0, 0, "available".to_string(), id.to_string()),
+                "{label}: a visible hit outranks a hidden marker"
+            );
+        }
+    }
+
+    /// The old entry point is the new one with no hidden channel; that is the
+    /// compatibility promise `SystemAppLauncher.cpp` still relies on.
+    #[test]
+    fn a_null_hidden_list_is_the_old_answer() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            let label_c = CString::new(label).expect("label");
+            let installed = CString::new(ids.join("\n")).expect("installed list");
+            let mut old = refusal();
+            let mut new = refusal();
+            let mut old_id = [0i8; 128];
+            let mut new_id = [0i8; 128];
+            let old_rc = unsafe {
+                canopy_launch_decide(
+                    label_c.as_ptr(),
+                    1,
+                    1,
+                    installed.as_ptr(),
+                    &mut old,
+                    old_id.as_mut_ptr(),
+                    old_id.len(),
+                )
+            };
+            let new_rc = unsafe {
+                canopy_launch_decide_with_hidden(
+                    label_c.as_ptr(),
+                    1,
+                    1,
+                    installed.as_ptr(),
+                    std::ptr::null(),
+                    &mut new,
+                    new_id.as_mut_ptr(),
+                    new_id.len(),
+                )
+            };
+            assert_eq!(old_rc, new_rc, "{label}");
+            assert_eq!(old.refusal, new.refusal, "{label}");
+            assert_eq!(token_text(old.token), token_text(new.token), "{label}");
+            assert_eq!(
+                unsafe { CStr::from_ptr(old_id.as_ptr()) },
+                unsafe { CStr::from_ptr(new_id.as_ptr()) },
+                "{label}"
+            );
+        }
+    }
+
+    /// A hidden list that is present but not UTF-8 is a failure, not an empty
+    /// list: reading it as empty would silently turn a hidden entry into an
+    /// absent one and answer "not installed" about a program that is here.
+    #[test]
+    fn a_non_utf8_hidden_list_is_a_failure_not_an_empty_one() {
+        let label = c"Browser";
+        let installed = c"";
+        let hidden = [0xffu8, b'\0'];
+        let mut out = refusal();
+        let mut id = [0i8; 8];
+        let rc = unsafe {
+            canopy_launch_decide_with_hidden(
+                label.as_ptr(),
+                1,
+                1,
+                installed.as_ptr(),
+                hidden.as_ptr().cast(),
+                &mut out,
+                id.as_mut_ptr(),
+                id.len(),
+            )
+        };
+        assert_eq!(rc, -1, "a bad hidden list must not produce a decision");
+        assert_eq!(out.refusal, -1);
+        assert_eq!(token_text(out.token), "invalid");
+        assert_eq!(id[0], 0, "no id may be reported from a failed call");
     }
 
     /// The old behaviour, proved where it can be proved: a panic that leaves an

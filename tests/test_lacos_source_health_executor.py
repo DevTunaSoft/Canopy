@@ -491,7 +491,35 @@ class SourceHealthExecutorTests(unittest.TestCase):
         (self.root / LOCK).unlink()
         first = self._prepared()
         self.assertIn("stale-owner-nonce", self.ex.recover("nonce-wrong").reasons)
+        # A digest compared against itself pins nothing.  The completed prepare
+        # and the refused recovery must both have released the lock, a copy of
+        # the root must digest the same, and then a second writer's edits must
+        # make both halves of the gate notice: the digest by differing, the
+        # executor by refusing.
+        self.assertFalse((self.root / LOCK).exists(),
+                         "prepare or the refused recovery left the owner lock")
         before = _tree_digest(self.root)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "root"
+            shutil.copytree(self.root, copy)
+            self.assertEqual(before, _tree_digest(copy))
+            # Same path set, different bytes: a digest that only listed files
+            # would pass here and leave every unchanged-bytes check vacuous.
+            (copy / JOURNAL).write_bytes((copy / JOURNAL).read_bytes() + b" ")
+            self.assertNotEqual(before, _tree_digest(copy),
+                                "_tree_digest ignores file contents")
+            (copy / LOCK).write_bytes(b"other-writer")
+            mutated = _tree_digest(copy)
+            self.assertNotEqual(
+                before, mutated,
+                "_tree_digest cannot tell two different roots apart, so the "
+                "unchanged-bytes assertions in this module prove nothing")
+            blocked = executor.SourceHealthExecutor(
+                copy, self.catalog, expected_index_digest=self.digest).prepare()
+            self.assertEqual("BLOCKED", blocked.status, blocked.reasons)
+            self.assertIn("concurrent-source-health-owner", blocked.reasons)
+            self.assertEqual(mutated, _tree_digest(copy),
+                             "a refused prepare wrote into the root")
         self.assertEqual(before, _tree_digest(self.root))
         # Recovery is the only operation allowed to rotate a stale lock.
         (self.root / LOCK).write_bytes(b"crashed")

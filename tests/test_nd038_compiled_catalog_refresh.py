@@ -19,6 +19,7 @@ import tempfile
 import unittest
 from functools import partial
 
+from tests.compiled_probe_cache import cached_build
 from tests.qt_toolchain_support import qt_toolchain
 
 _toolchain = partial(qt_toolchain, require_qmake=True)
@@ -251,8 +252,12 @@ class Nd038CompiledTests(unittest.TestCase):
                     "-I" + str(Path(includes) / "QtCore"), "-I" + str(PROTO),
                     str(probe), str(SOURCE), "-L" + libs, "-lQt6Core",
                     "-o", str(binary)]
-            built = run_required(args, 180, cwd=str(work), env=env, text=False,
-                                 label="g++ compiled catalogue refresh probe")
+            built = cached_build(
+                args, cwd=str(work), env=env,
+                label="g++ compiled catalogue refresh probe",
+                run=lambda argv: run_required(
+                    argv, 180, cwd=str(work), env=env, text=False,
+                    label="g++ compiled catalogue refresh probe"))
             built.stdout = (built.stdout or b"") + (built.stderr or b"")
             self.assertEqual(built.returncode, 0,
                              built.stdout.decode("utf-8", "replace")[-4000:])

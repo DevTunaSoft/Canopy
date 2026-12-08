@@ -44,9 +44,11 @@ from pathlib import Path
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
     from tests.qml_source_support import CLASSIC, ROOT, function_block, normalized
+    from tests.compiled_probe_cache import cached_build
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
     from qml_source_support import CLASSIC, ROOT, function_block, normalized
+    from compiled_probe_cache import cached_build
 
 from canopy_features.system import settings_targets
 
@@ -227,11 +229,14 @@ class CompiledResolverTests(unittest.TestCase):
         source = Path(cls.tmp.name) / "settings_target_harness.cpp"
         source.write_text(_harness_source(), encoding="utf-8", newline="\n")
         cls.binary = Path(cls.tmp.name) / "settings_target_harness"
-        completed = run_bounded(
+        completed = cached_build(
             [compiler, "-std=c++17", "-O0", str(source), "-o",
              str(cls.binary)],
-            timeout=120, env=_toolchain_env(),
-            label="settings target harness compile")
+            env=_toolchain_env(),
+            label="settings target harness compile",
+            run=lambda argv: run_bounded(
+                argv, timeout=120, env=_toolchain_env(),
+                label="settings target harness compile"))
         if completed.returncode != 0:
             raise AssertionError("harness did not compile:\n"
                                  + completed.stderr)

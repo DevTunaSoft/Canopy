@@ -24,6 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.qa import pin_audit, pin_refresh
+from tests.subtest_tables_support import assert_rows
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -168,11 +169,13 @@ class CheckTests(Fixture):
         stale = merged_pin(self.tree)
         code, out, _ = run(["check", "--root", str(self.tree.root)],
                            self.tree.report([stale]))
-        self.assertEqual(code, pin_refresh.EXIT_STALE)
-        self.assertIn("STALE  " + MAIN, out)
-        self.assertIn("recorded " + stale.recorded, out)
-        self.assertIn("computed " + stale.computed, out)
-        self.assertIn("1 pin(s): 0 match, 1 stale, 0 source-missing", out)
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: pin_refresh.EXIT_STALE),
+            ("'STALE  ' + MAIN", self.assertIn, lambda: 'STALE  ' + MAIN, lambda: out),
+            ("'recorded ' + stale.recorded", self.assertIn, lambda: 'recorded ' + stale.recorded, lambda: out),
+            ("'computed ' + stale.computed", self.assertIn, lambda: 'computed ' + stale.computed, lambda: out),
+            ("'1 pin(s): 0 match, 1 stale, 0 source-missing'", self.assertIn, lambda: '1 pin(s): 0 match, 1 stale, 0 source-missing', lambda: out),
+        ))
 
     def test_check_exits_zero_when_nothing_is_stale(self) -> None:
         good = merged_pin(self.tree)
@@ -190,10 +193,12 @@ class CheckTests(Fixture):
                     "SettingsPanel.qml", "0" * 64, self.tree.digest(PANEL))]
         code, out, _ = run(["check", "--root", str(self.tree.root)],
                            self.tree.report(pins))
-        self.assertEqual(code, pin_refresh.EXIT_STALE)
-        self.assertIn("STALE  " + MAIN, out)
-        self.assertIn("STALE  " + PANEL, out)
-        self.assertIn("0 match, 2 stale", out)
+        assert_rows(self, (
+            ('code', self.assertEqual, lambda: code, lambda: pin_refresh.EXIT_STALE),
+            ("'STALE  ' + MAIN", self.assertIn, lambda: 'STALE  ' + MAIN, lambda: out),
+            ("'STALE  ' + PANEL", self.assertIn, lambda: 'STALE  ' + PANEL, lambda: out),
+            ("'0 match, 2 stale'", self.assertIn, lambda: '0 match, 2 stale', lambda: out),
+        ))
 
     def test_check_fails_closed_when_a_pin_names_a_missing_file(self) -> None:
         gone = pin("file_sha256", MERGED[0], MERGED[1],
@@ -431,12 +436,13 @@ class RefreshRewriteTests(Fixture):
         clean = self.tree.report([merged_pin(self.tree)])
         result = pin_refresh.refresh(self.tree.root, "second pass",
                                      report=clean)
-        self.assertEqual(result.stale_before, 0)
-        self.assertEqual(result.files, [])
-        self.assertEqual(result.exit_code, 0)
-        self.assertEqual(self.tree.read(MERGED[0]), settled)
-        self.assertIn("idempotent no-op", pin_refresh.render_refresh(
-            result, "second pass"))
+        assert_rows(self, (
+            ('result.stale_before', self.assertEqual, lambda: result.stale_before, lambda: 0),
+            ('result.files', self.assertEqual, lambda: result.files, lambda: []),
+            ('result.exit_code', self.assertEqual, lambda: result.exit_code, lambda: 0),
+            ('self.tree.read(MERGED[0])', self.assertEqual, lambda: self.tree.read(MERGED[0]), lambda: settled),
+            ("'idempotent no-op'", self.assertIn, lambda: 'idempotent no-op', lambda: pin_refresh.render_refresh(result, 'second pass')),
+        ))
 
     def test_refresh_records_the_reason_in_one_attribution_line(self) -> None:
         self.stale_main()
@@ -463,14 +469,15 @@ class RefreshRewriteTests(Fixture):
         result = pin_refresh.refresh(self.tree.root, "probe changed",
                                      report=self.tree.report([stale]))
         rendered = pin_refresh.render_refresh(result, "probe changed")
-        self.assertIn("--- a/" + MERGED[0], rendered)
-        self.assertIn("+++ b/" + MERGED[0], rendered)
-        self.assertIn("@@", rendered)
-        self.assertIn("-        '" + stale.recorded, rendered)
-        self.assertIn("+        '" + (stale.computed or ""), rendered)
-        self.assertIn("Suggested commit message", rendered)
-        self.assertIn("does not decide whether a change was approved",
-                      rendered)
+        assert_rows(self, (
+            ("'--- a/' + MERGED[0]", self.assertIn, lambda: '--- a/' + MERGED[0], lambda: rendered),
+            ("'+++ b/' + MERGED[0]", self.assertIn, lambda: '+++ b/' + MERGED[0], lambda: rendered),
+            ("'@@'", self.assertIn, lambda: '@@', lambda: rendered),
+            ("'-        '' + stale.recorded", self.assertIn, lambda: "-        '" + stale.recorded, lambda: rendered),
+            ("'+        '' + (stale.computed or '')", self.assertIn, lambda: "+        '" + (stale.computed or ''), lambda: rendered),
+            ("'Suggested commit message'", self.assertIn, lambda: 'Suggested commit message', lambda: rendered),
+            ("'does not decide whether a change was appro...", self.assertIn, lambda: 'does not decide whether a change was approved', lambda: rendered),
+        ))
 
     def test_refresh_dry_run_writes_nothing_but_shows_the_plan(self) -> None:
         self.stale_main()

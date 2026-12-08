@@ -8,6 +8,7 @@ from canopy_core.host_events import (
     DispatchResult, HostEventError, HostEvents, HostEventsBusy, HostEventsClosed,
     PROTOCOL_VERSION, TOPICS, _encode_fields,
 )
+from tests.subtest_tables_support import assert_rows
 
 
 class HostEventTests(unittest.TestCase):
@@ -20,12 +21,12 @@ class HostEventTests(unittest.TestCase):
         bus.subscribe("app.catalog.changed", second)
         a = bus.emit("app.catalog.changed", {"item_count": 4, "available": True})
         b = bus.emit("app.catalog.changed", {"item_count": 5})
-        self.assertEqual(a.delivered, 2)
-        self.assertEqual(a.callback_failures, 0)
-        self.assertEqual([x[:2] for x in received],
-                         [("a", 1), ("b", 1), ("a", 2), ("b", 2)])
-        self.assertEqual((a.event.version, b.event.sequence),
-                         (PROTOCOL_VERSION, 2))
+        assert_rows(self, (
+            ('a.delivered', self.assertEqual, lambda: a.delivered, lambda: 2),
+            ('a.callback_failures', self.assertEqual, lambda: a.callback_failures, lambda: 0),
+            ('[x[:2] for x in received]', self.assertEqual, lambda: [x[:2] for x in received], lambda: [('a', 1), ('b', 1), ('a', 2), ('b', 2)]),
+            ('(a.event.version, b.event.sequence)', self.assertEqual, lambda: (a.event.version, b.event.sequence), lambda: (PROTOCOL_VERSION, 2)),
+        ))
         with self.assertRaises(TypeError):
             a.event.payload["item_count"] = 10
         self.assertEqual(a.event.payload["item_count"], 4)
@@ -33,13 +34,15 @@ class HostEventTests(unittest.TestCase):
     def test_no_thread_poll_or_network_imports(self):
         code = (Path(__file__).resolve().parents[1] /
                 "canopy_core/host_events.py").read_text()
-        self.assertNotIn("QTimer", code)
-        self.assertNotIn("asyncio", code)
-        self.assertNotIn("subprocess", code)
-        self.assertNotIn("import socket", code)
-        self.assertNotIn("Thread(", code)
-        self.assertNotIn("importlib", code)
-        self.assertNotIn("time.sleep", code)
+        assert_rows(self, (
+            ("'QTimer'", self.assertNotIn, lambda: 'QTimer', lambda: code),
+            ("'asyncio'", self.assertNotIn, lambda: 'asyncio', lambda: code),
+            ("'subprocess'", self.assertNotIn, lambda: 'subprocess', lambda: code),
+            ("'import socket'", self.assertNotIn, lambda: 'import socket', lambda: code),
+            ("'Thread('", self.assertNotIn, lambda: 'Thread(', lambda: code),
+            ("'importlib'", self.assertNotIn, lambda: 'importlib', lambda: code),
+            ("'time.sleep'", self.assertNotIn, lambda: 'time.sleep', lambda: code),
+        ))
 
     def test_refuse_unsupported_version_and_bool_version(self):
         for version in (0, True, 1, 100, "2"):
@@ -86,10 +89,12 @@ class HostEventTests(unittest.TestCase):
         bus.subscribe("session.state.changed", bad)
         bus.subscribe("session.state.changed", good)
         result = bus.emit("session.state.changed", {"state": "active"})
-        self.assertEqual(result.callback_failures, 1)
-        self.assertEqual(result.delivered, 1)
-        self.assertEqual(events, [1])
-        self.assertNotIn("SECRET", repr(result))
+        assert_rows(self, (
+            ('result.callback_failures', self.assertEqual, lambda: result.callback_failures, lambda: 1),
+            ('result.delivered', self.assertEqual, lambda: result.delivered, lambda: 1),
+            ('events', self.assertEqual, lambda: events, lambda: [1]),
+            ("'SECRET'", self.assertNotIn, lambda: 'SECRET', lambda: repr(result)),
+        ))
 
     def test_reentrancy_unsubscribe_and_close_are_blocked_in_callback(self):
         marks = []
@@ -102,10 +107,12 @@ class HostEventTests(unittest.TestCase):
             marks.append(event.sequence)
         bus = HostEvents({"app.catalog.changed": [reenter]})
         token = bus.subscribe("app.catalog.changed", reenter)
-        self.assertEqual(bus.emit("app.catalog.changed", {}).delivered, 1)
-        self.assertEqual(bus.emit("app.catalog.changed", {}).delivered, 1)
-        self.assertEqual(marks, [1, 2])
-        self.assertEqual(bus.subscription_count, 1)
+        assert_rows(self, (
+            ("bus.emit('app.catalog.changed', {}).delivered", self.assertEqual, lambda: bus.emit('app.catalog.changed', {}).delivered, lambda: 1),
+            ("bus.emit('app.catalog.changed', {}).delivered", self.assertEqual, lambda: bus.emit('app.catalog.changed', {}).delivered, lambda: 1),
+            ('marks', self.assertEqual, lambda: marks, lambda: [1, 2]),
+            ('bus.subscription_count', self.assertEqual, lambda: bus.subscription_count, lambda: 1),
+        ))
 
     def test_payload_validates_unicode_fields_bounds_and_nested_inputs(self):
         legal = _encode_fields({"title": "Café", "count": 12, "ready": True,

@@ -168,7 +168,7 @@ class _CompiledMapping:
         binary = root / "power_matrix_harness.exe"
         completed = subprocess.run(
             [compiler, "-std=c++17", "-O2", str(harness), "-o", str(binary)],
-            capture_output=True, text=True, env=_environment())
+            capture_output=True, text=True, env=_environment(), timeout=120)
         if completed.returncode != 0:
             cls.error = completed.stderr[-2000:]
             return
@@ -191,7 +191,7 @@ class _CompiledMapping:
         )) + "\n"
         completed = subprocess.run(
             [str(cls.binary)], input=payload, capture_output=True, text=True,
-            env=_environment())
+            env=_environment(), timeout=30)
         if completed.returncode != 0:
             raise AssertionError(
                 "mapping harness failed: %s" % completed.stderr[-1000:])
@@ -435,7 +435,7 @@ class PowerStatusMatrixTests(unittest.TestCase):
                 "power mapping harness not compiled: %s" % _CompiledMapping.error)
         completed = subprocess.run(
             [str(_CompiledMapping.binary), "--selftest"],
-            capture_output=True, text=True, env=_environment())
+            capture_output=True, text=True, env=_environment(), timeout=30)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("POWER_STATUS_MATRIX_SELF_TEST_PASS", completed.stdout)
         cases = int(completed.stdout.rsplit("cases=", 1)[1].strip())

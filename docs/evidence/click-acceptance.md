@@ -157,9 +157,12 @@ falsifiable: it is the product's own bytes between the offset taken immediately
 before the click and the end of the read, so a line left by an earlier click
 cannot satisfy a later tile.
 
-The text artifacts of the measured run are committed under
-[`click-acceptance-20261208/`](click-acceptance-20261208/). The PNGs are not
-committed (~15 MB per run); they stay in the run directory named above.
+The text artifacts of the measured run — `click-acceptance.tsv`, `round`'s
+summary rows, `VERDICT`, `candidates.tsv`, `tiles.tsv` and the eight log
+slices — are committed under
+[`click-acceptance-20261208/`](click-acceptance-20261208/). The transcript and
+the frames are not: the transcript names host paths, and the PNGs are ~15 MB
+per run. Both stay in the run directory above.
 
 ## Exit codes
 

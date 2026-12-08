@@ -758,7 +758,7 @@ print_plan() {
     else
         say "PLAN build=git archive $SHA -> guest, cmake -G Ninja -j1 --target canopy-classic-spike"
     fi
-    say "PLAN ssh=$SSH_TARGET port=$SSH_PORT key=$SSH_KEY"
+    say "PLAN ssh=$SSH_TARGET port=$SSH_PORT key=set"
     say "PLAN out=$OUT_DIR"
 }
 

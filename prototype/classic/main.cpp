@@ -6615,6 +6615,9 @@ public:
         };
         PageSizedBuffer shortDevice;
         shortDevice.setData(QByteArrayLiteral("Full\n"));
+        // A QBuffer reads only while open; without this the bound would run
+        // against a closed device and report an empty read.
+        shortDevice.open(QIODevice::ReadOnly);
         QString reason;
         const QString value = readDeviceBounded(shortDevice, 32, &reason);
         if (!reason.isEmpty() || value != QStringLiteral("Full\n")) {
@@ -6624,6 +6627,7 @@ public:
         }
         PageSizedBuffer longDevice;
         longDevice.setData(QByteArray(64, 'x'));
+        longDevice.open(QIODevice::ReadOnly);
         reason.clear();
         const QString rejected = readDeviceBounded(longDevice, 32, &reason);
         if (!rejected.isEmpty()

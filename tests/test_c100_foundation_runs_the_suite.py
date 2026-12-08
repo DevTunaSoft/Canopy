@@ -383,6 +383,16 @@ class EndToEndTests(unittest.TestCase):
         # script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
+        # Every registered contract gate is a CLI step too.  A throwaway tree has
+        # no `canopy_features` package and no committed fixtures, so each gets an
+        # empty stub that exits 0 -- the same treatment as the FOSS and asset
+        # tools above.  Reading `cf.GATE_SCRIPTS` keeps this list from going
+        # stale the next time a gate is wired into the foundation job.
+        for _name, _script, _tail in cf.GATE_SCRIPTS:
+            stub = self.root / _script
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text("", encoding="utf-8")
+
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(

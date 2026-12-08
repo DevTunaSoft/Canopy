@@ -413,17 +413,16 @@ def legacy_session_label(session_type):
 
 
 def main_cpp_read_bounded(path, limit):
-    """The stat-size rule transcribed from ``main.cpp::readBounded``.
+    """The bounded-read rule transcribed from ``main.cpp::readBounded``.
 
-    Kept in the test only so the still-shipped rule can be exercised without a
-    Qt build. It is a defect pin: when the reader is fixed this test must be
-    inverted rather than deleted.
+    Kept in the test only so the shipped rule can be exercised without a Qt
+    build, and updated when the reader was fixed: the read is bounded at
+    ``limit + 1`` and decided on the bytes actually returned, never on a
+    device-reported size (sysfs reports one page for a five-byte value).
     """
     info = os.stat(path)
     if not stat.S_ISREG(info.st_mode):
         return "", "not-regular-file"
-    if info.st_size > limit:
-        return "", "file-too-large"
     with open(path, "rb") as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
@@ -487,12 +486,15 @@ class FallbackDefectsStillReproduce(ProviderCase):
         rust = self.read(Adapter(rust_document()))
         self.assertEqual(rust.fact("power", "status"), "full")
 
-    def test_stat_size_bound_still_ships_in_the_compiled_reader(self):
+    def test_stat_size_bound_no_longer_ships_in_the_compiled_reader(self):
+        # Inverted defect pin: the compiled reader used to reject a five-byte
+        # sysfs value whose metadata claims one page. It now bounds the bytes
+        # returned, and the opener delegates the read to one shared helper.
         source = MAIN_CPP.read_text(encoding="utf-8")
-        self.assertIn("const QFileInfo info(path);", source)
-        self.assertIn("if (info.size() > limit)", source)
+        self.assertNotIn("if (info.size() > limit)", source)
+        self.assertIn("readDeviceBounded(file, limit, reason)", source)
         self.assertIn("file-too-large", source)
-        # A five-byte sysfs value whose metadata claims one page is rejected.
+        # A five-byte sysfs value whose metadata claims one page is accepted.
         value = os.path.join(self.root, "capacity")
         with open(value, "wb") as handle:
             handle.write(b"100\n")
@@ -502,7 +504,13 @@ class FallbackDefectsStillReproduce(ProviderCase):
                 side_effect=lambda path, *a, **k: _DeclaredSize(
                     real_stat(path, *a, **k), 4096)
                 if os.fspath(path) == value else real_stat(path, *a, **k)):
-            _, reason = main_cpp_read_bounded(value, 16)
+            content, reason = main_cpp_read_bounded(value, 16)
+        self.assertEqual(content, "100\n")
+        self.assertEqual(reason, "")
+        # A body larger than the cap is still refused on the bytes read.
+        with open(value, "wb") as handle:
+            handle.write(b"x" * 64)
+        _, reason = main_cpp_read_bounded(value, 16)
         self.assertEqual(reason, "file-too-large")
 
     def test_the_stat_size_guard_is_absent_from_the_python_mirror(self):

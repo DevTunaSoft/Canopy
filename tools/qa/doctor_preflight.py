@@ -58,6 +58,10 @@ DOCTOR_TIMEOUT = 240.0
 
 READ_BOUND_SOURCE = "prototype/classic/main.cpp"
 READ_BOUND_SIGNATURE = "static QString readBounded("
+# The opener may delegate the bounded read to one shared helper. Follow that
+# single hop so the gate judges the code that actually reads the device.
+READ_DEVICE_SIGNATURE = "static QString readDeviceBounded("
+DELEGATED_READ = "readDeviceBounded(file, limit, reason)"
 PIN_MANIFEST = "tools/protected_asset_guard.py"
 DOCTOR = "tools/doctor.py"
 CLASSIC_DIR = "prototype/classic"
@@ -481,20 +485,34 @@ def check_read_bound(root: Path) -> GateResult:
             "5-byte sysfs row with st_size 4096 reads as unreadable (#1035)"
             % (READ_BOUND_SOURCE,
                _line_at(code, opening + 1 + stat_gate.start())))
+    if DELEGATED_READ in body:
+        # readBounded opens the file and hands it to one shared helper; the
+        # helper owns the limit + 1 read and the bytes-returned comparison.
+        start = code.find(READ_DEVICE_SIGNATURE)
+        if start < 0:
+            return GateResult(
+                "read-bound", FAIL,
+                "%s delegates to readDeviceBounded but no such helper exists"
+                % READ_BOUND_SOURCE)
+        try:
+            body, opening = _brace_body(code, start, READ_BOUND_SOURCE)
+        except GateError as error:
+            return GateResult("read-bound", FAIL, str(error))
+        signature_line = _line_at(code, start)
     if not re.search(r"\bdata\.size\(\)\s*>\s*limit", body):
         return GateResult(
             "read-bound", FAIL,
             "%s:%d reads limit+1 bytes but never compares the bytes returned "
             "with limit" % (READ_BOUND_SOURCE, signature_line))
-    if "file.read(limit + 1)" not in body:
+    if not re.search(r"\b(?:file|device)\.read\(limit \+ 1\)", body):
         return GateResult(
             "read-bound", FAIL,
             "%s:%d does not bound the read at limit + 1"
             % (READ_BOUND_SOURCE, signature_line))
     return GateResult(
         "read-bound", PASS,
-        "readBounded at prototype/classic/main.cpp:%d bounds the read at "
-        "limit + 1 and decides on the bytes returned" % signature_line)
+        "%s:%d bounds the read at limit + 1 and decides on the bytes returned"
+        % (READ_BOUND_SOURCE, signature_line))
 
 
 # --------------------------------------------------------------------- gate 4

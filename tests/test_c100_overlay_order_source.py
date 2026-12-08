@@ -45,9 +45,7 @@ DOCUMENTED_ORDER = [
     "settings",
     "notifications",
 ]
-EXPECTED_Z = [104, 103, 102, 101, 100]
-Z_BASE = 100
-SENTINEL_RANK = 1000
+EXPECTED_Z, Z_BASE, SENTINEL_RANK = [104, 103, 102, 101, 100], 100, 1000
 
 OVERLAY_QML = (
     "SettingsPanel.qml",
@@ -83,9 +81,7 @@ def code_only(source: str) -> str:
     """Remove ``//`` comments outside strings, keeping line numbers stable."""
     kept = []
     for line in normalized(source).split("\n"):
-        result = []
-        in_string = False
-        index = 0
+        result, in_string, index = [], False, 0
         while index < len(line):
             character = line[index]
             if in_string:
@@ -195,8 +191,7 @@ def scene_entries(source: str) -> list[tuple[str, str, int]]:
             "prototype/classic/main.cpp: kClassicOverlayItems is missing; "
             "the host must name the scene item behind every overlay id")
     body, offset = body_of(code, match, "kClassicOverlayItems")
-    base = offset
-    entries = []
+    base, entries = offset, []
     for entry in re.finditer(r'\{\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\}', body):
         entries.append((entry.group(1), entry.group(2),
                         line_at(code, base + entry.start())))
@@ -404,8 +399,7 @@ class OverlayOrderSource(unittest.TestCase):
     def test_no_overlay_qml_file_declares_a_second_order(self):
         problems = []
         for name, text in self.qml.items():
-            overlay_id = FILE_OVERLAY_ID[name]
-            code = code_only(text)
+            overlay_id, code = FILE_OVERLAY_ID[name], code_only(text)
             priority_literals = re.findall(
                 r"property\s+int\s+overlayPriority\s*:\s*(-?\d+)", code)
             bad_priority = [value for value in priority_literals

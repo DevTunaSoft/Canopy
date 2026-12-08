@@ -19,7 +19,12 @@ job runs, and it prints ``PASS`` only when every step of that job passed:
    ``test_c100_volume_parity``) exercises a real binary.  Without this step
    those twenty tests reported ``OK (skipped=20)`` on a runner that can build
    the crate: the build has to happen where the contract is checked;
-7. the full suite, run through ``tools/run_tests.py``'s shards: the same
+7. the synthetic-contract gates in ``GATE_SCRIPTS``: atomic-update fixtures,
+   app isolation, backup/recovery, Software Center and the five LacOS P0
+   sources.  Each was
+   executed by nothing before this step existed -- a gate whose only reader is
+   its own README has no verdict;
+8. the full suite, run through ``tools/run_tests.py``'s shards: the same
    discovery, the same modules and the same test ids as
    ``python -m unittest discover -s tests -v``, in parallel, in a fifth of the
    wall clock.
@@ -902,6 +907,25 @@ class StepResult:
     log_path: Path | None = None
 
 
+# The synthetic-contract gates: (step name, script path, argv tail).  Every one
+# of these was executed by nothing before this table existed -- no workflow, no
+# other tool, no test that runs the file -- so each kept its assertions and lost
+# its verdict.  Two details are load-bearing:
+#
+# * the script path is a literal string.  ``tools/doctor.py`` builds its caller
+#   map from string constants that look like paths, so ``str(tools / x / y.py)``
+#   is invisible to it and the gate would stay an orphan;
+# * ``cwd`` is the repository root (``run_step``), so the relative path resolves
+#   on Windows and on the Ubuntu job without a per-platform join.
+GATE_SCRIPTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("gate-atomic-updates", "tools/lacos_atomic_updates/fixture_gate.py", ()),
+    ("gate-app-isolation", "tools/lacos_app_isolation/run_contract_checks.py", ()),
+    ("gate-backup-recovery", "tools/lacos_backup_recovery/run_contract_checks.py", ()),
+    ("gate-software-center", "tools/lacos_software_center/check_center.py", ("verify",)),
+    ("gate-software-sources", "tools/lacos_sources/check_sources.py", ("verify",)),
+)
+
+
 def git_head(root: Path) -> str:
     """The commit this tree is, or ``unavailable`` (the step then fails closed).
 
@@ -963,6 +987,11 @@ def foundation_steps(root: Path, python: str | None = None, timings: Path | None
         Step(
             "status-probe-build",
             (py, str(tools / "ci" / "build_status_probe.py"), "--root", "."),
+        ),
+        # The synthetic-contract gates, run as scripts from the repo root.
+        *(
+            Step(name, (py, script, *tail))
+            for name, script, tail in GATE_SCRIPTS
         ),
         # The suite, sharded: same discovery, same loader, same ids, one
         # verdict. ``--json`` is appended by run_step so the report lands

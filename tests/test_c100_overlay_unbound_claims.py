@@ -39,12 +39,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-MAIN = CLASSIC / "main.cpp"
-SETTINGS = CLASSIC / "SettingsPanel.qml"
-QUICK = CLASSIC / "QuickControlsOverlay.qml"
-ADR = ROOT / "docs" / "decisions" / "ADR-0004-overlay-order.md"
-
-Z_BASE = 100
+MAIN, SETTINGS, QUICK, ADR, Z_BASE = (
+    CLASSIC / "main.cpp",
+    CLASSIC / "SettingsPanel.qml",
+    CLASSIC / "QuickControlsOverlay.qml",
+    ROOT / "docs" / "decisions" / "ADR-0004-overlay-order.md",
+    100,
+)
 
 # The four content overlays and the Classic file that declares each one. The
 # carrier array must name exactly these objectNames; a rename in one file only
@@ -111,8 +112,7 @@ def named_body_span(source: str, pattern: str) -> tuple[str, int]:
 
 def guard_block(source: str):
     """Return (start_line, end_line, text) for the refusal block, 1-based."""
-    lines = normalized(source).split("\n")
-    start = None
+    lines, start = normalized(source).split("\n"), None
     for index, line in enumerate(lines):
         if ("if (!applyClassicOverlayOrder" in line
                 and not line.lstrip().startswith("//")):
@@ -189,9 +189,7 @@ def guard_violations(
         source: str,
         label: str = "prototype/classic/main.cpp") -> list[str]:
     """Return every way the refusal path fails its source contract."""
-    problems = []
-    code = code_only(source)
-    block = guard_block(source)
+    problems, code, block = [], code_only(source), guard_block(source)
     if block is None:
         return ["%s: no `if (!applyClassicOverlayOrder(...))` refusal block"
                 % label]
@@ -318,8 +316,10 @@ def carrier_violations(
 
     for qml_name, names in (("SettingsPanel.qml", settings_names),
                             ("QuickControlsOverlay.qml", quick_names)):
-        label = settings_label if qml_name == "SettingsPanel.qml" else quick_label
-        line = settings_line if qml_name == "SettingsPanel.qml" else quick_line
+        label, line = (
+            settings_label if qml_name == "SettingsPanel.qml" else quick_label,
+            settings_line if qml_name == "SettingsPanel.qml" else quick_line,
+        )
         for name in names:
             owners = [file for file, declared in declarations.items()
                       if name in declared]
@@ -359,16 +359,14 @@ def carrier_violations(
 
 def not_bound_entries(source: str) -> list[tuple[int, str]]:
     """Return (line, joined bullet text) for the ADR's ``## Not bound`` section."""
-    lines = normalized(source).split("\n")
-    start = None
+    lines, start = normalized(source).split("\n"), None
     for index, line in enumerate(lines):
         if line.strip() == "## Not bound":
             start = index
             break
     if start is None:
         return []
-    entries = []
-    current = None
+    entries, current = [], None
     for index in range(start + 1, len(lines)):
         line = lines[index]
         if line.startswith("## "):
@@ -418,8 +416,7 @@ class RefusalPathTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = MAIN.read_text(encoding="utf-8")
-        cls.code = code_only(cls.source)
-        cls.block = guard_block(cls.source)
+        cls.code, cls.block = code_only(cls.source), guard_block(cls.source)
 
     def test_guard_exists_inside_main_after_the_order_is_computed(self):
         self.assertIsNotNone(
@@ -504,8 +501,7 @@ class RefusalPathTests(unittest.TestCase):
             "\n".join(problems) or "%s: guard contract is clean" % MAIN)
 
     def test_scene_table_mirrors_the_order_without_the_popup_layer(self):
-        order = overlay_order(self.source)
-        items = scene_items(self.source)
+        order, items = overlay_order(self.source), scene_items(self.source)
         self.assertEqual(
             ["menu", "launcher", "quick_controls", "settings", "notifications"],
             order,
@@ -517,8 +513,10 @@ class RefusalPathTests(unittest.TestCase):
             % MAIN)
 
     def test_current_order_passes_the_recomputed_predicate(self):
-        order = overlay_order(self.source)
-        content = [overlay_id for _, overlay_id in scene_items(self.source)]
+        order, content = (
+            overlay_order(self.source),
+            [overlay_id for _, overlay_id in scene_items(self.source)],
+        )
         failures = predicate_failures(order_pairs(order, content))
         self.assertEqual(
             [], failures,
@@ -526,8 +524,10 @@ class RefusalPathTests(unittest.TestCase):
             % (MAIN, self.condition_line(), failures))
 
     def test_a_deliberately_tied_order_fails_both_conditions(self):
-        order = overlay_order(self.source)
-        content = [overlay_id for _, overlay_id in scene_items(self.source)]
+        order, content = (
+            overlay_order(self.source),
+            [overlay_id for _, overlay_id in scene_items(self.source)],
+        )
         pairs = order_pairs(order, content)
         # Tie quick_controls and settings at one rank, and leave the remaining
         # rows where they were, so both halves of the guard see a violation.
@@ -564,8 +564,10 @@ class CarrierListTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.settings_source = SETTINGS.read_text(encoding="utf-8")
-        cls.quick_source = QUICK.read_text(encoding="utf-8")
+        cls.settings_source, cls.quick_source = (
+            SETTINGS.read_text(encoding="utf-8"),
+            QUICK.read_text(encoding="utf-8"),
+        )
         cls.settings_names, cls.settings_line = carrier_list(cls.settings_source)
         cls.quick_names, cls.quick_line = carrier_list(cls.quick_source)
 
@@ -739,8 +741,7 @@ class NegativeControlTests(unittest.TestCase):
             "%s:%d: could not invert the guard condition; the control did not "
             "edit the file" % (MAIN, (guard_block(source) or (0, 0, ""))[0]))
         path.write_text(inverted, encoding="utf-8")
-        problems = guard_violations(inverted)
-        block = guard_block(inverted) or (0, 0, "")
+        problems, block = guard_violations(inverted), guard_block(inverted) or (0, 0, "")
         self.assertTrue(
             any("fail-closed predicate" in problem for problem in problems),
             "%s:%d: inverted guard was not reported as a broken predicate: %s"

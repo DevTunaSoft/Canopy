@@ -32,6 +32,10 @@ MERGED_SHA256 = {
         "a1b67e2865142b009f760a1243f3d4d1306f10a3d98fa5fa255e0a981ef6010f",
     "canopy_features/quick_controls/native_display_contract.py":
         "921ab64eaea12920d517948985328ccf8ec39e358b7d70b4e00f11c2b0f81f6e",
+    # Pin refreshed by tools/qa/pin_refresh.py: the power-status mapping block
+    # (mapBatteryStatus, the sysfs read bound and its compiled self-test)
+    # landed in main.cpp in 522b8f01 and the raw file pin was not refreshed
+    # with it
     "prototype/classic/main.cpp":
         # Pin refreshed for disjoint Files backend wiring: one context property
         # is registered next to canopySystemLauncher. No display-response or
@@ -55,7 +59,7 @@ MERGED_SHA256 = {
         # after canopyNotificationSource and before the launcher catalog, so
         # the dock reads an explicitly absent badge view rather than nothing.
         # Old pin: 9b1bce7bf4c382118b43066a3d4e14abdb4531c7fa7213b3a37a1ee2e20b2d17
-        "d1b3f461dbf494f83511e75b1fbb8c30bfef24f4958db1674ee4b0dbc2a49aa0",
+        "1c8fd431d8485cd68dbcfd4bcf042440e07286e2a29be93ed7a644afe520a326",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

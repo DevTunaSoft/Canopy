@@ -257,8 +257,11 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
     # and not_charging onto the widened vocabulary, so the main.cpp bytes
     # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
     "prototype/classic/main.cpp":
-        "00f22e1fe2c645ae0eadde2807ca0a915c6c0d2e7dbc86fd7fc5ceac80a25ece",
+        "06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -295,7 +298,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
     # and not_charging onto the widened vocabulary, so the main.cpp bytes
     # moved again and its three digests follow
-    "prototype/classic/main.cpp": "b09a5dad75605ca98f5ff5562cfec7ac847c952b",
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    "prototype/classic/main.cpp": "a990ce891c95c0abd6320ba3fd09280046276e6a",
 }
 
 

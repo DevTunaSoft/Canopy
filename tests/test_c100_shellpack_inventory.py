@@ -329,10 +329,28 @@ class ShellPackInventoryTests(unittest.TestCase):
 
     # -- bounds and caller errors ---------------------------------------
 
-    def test_more_than_the_root_bound_is_refused_before_probing(self):
-        roots = [fwd(self.base / ("root-%02d" % index)) for index in range(MAX_ROOTS + 1)]
-        with self.assertRaises(ValueError):
-            inventory(roots, host_api_max=2)
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing roots bound.
+    CALLER_ERROR_ROWS = (
+        # label, roots argument that the caller should not have passed
+        ('test_more_than_the_root_bound_is_refused_before_probing',
+         lambda t: [fwd(t.base / ("root-%02d" % index))
+                    for index in range(MAX_ROOTS + 1)]),
+        ('test_a_non_absolute_root_is_a_caller_error',
+         lambda t: ["relative/path"]),
+        ('test_a_root_with_a_parent_segment_is_a_caller_error',
+         lambda t: ["/tmp/../etc"]),
+        ('test_a_root_that_is_not_a_string_is_a_caller_error',
+         lambda t: [42]),
+        ('test_a_string_is_not_accepted_as_a_root_list',
+         lambda t: "/tmp/one"),
+    )
+
+    def test_caller_error_rows(self):
+        for label, roots in self.CALLER_ERROR_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(ValueError):
+                    inventory(roots(self), host_api_max=2)
 
     def test_exactly_the_root_bound_is_accepted(self):
         roots = [fwd(self.base / ("root-%02d" % index)) for index in range(MAX_ROOTS)]
@@ -341,22 +359,6 @@ class ShellPackInventoryTests(unittest.TestCase):
         self.assertTrue(all(
             record.status is PackStatus.ABSENT for record in result.records
         ))
-
-    def test_a_non_absolute_root_is_a_caller_error(self):
-        with self.assertRaises(ValueError):
-            inventory(["relative/path"], host_api_max=2)
-
-    def test_a_root_with_a_parent_segment_is_a_caller_error(self):
-        with self.assertRaises(ValueError):
-            inventory(["/tmp/../etc"], host_api_max=2)
-
-    def test_a_root_that_is_not_a_string_is_a_caller_error(self):
-        with self.assertRaises(ValueError):
-            inventory([42], host_api_max=2)
-
-    def test_a_string_is_not_accepted_as_a_root_list(self):
-        with self.assertRaises(ValueError):
-            inventory("/tmp/one", host_api_max=2)
 
     def test_host_api_max_must_be_a_plain_integer_in_range(self):
         for value in (0, -1, 10_001, True, 2.0, "2"):

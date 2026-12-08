@@ -6187,6 +6187,14 @@ public:
         };
         PageSizedBuffer shortDevice;
         shortDevice.setData(QByteArrayLiteral("Full\n"));
+        // A QBuffer must be open before read(); setData() only stores the
+        // bytes. Without this the read fails with "device not open" and the
+        // proof below never runs.
+        if (!shortDevice.open(QIODevice::ReadOnly)) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: short device"
+                           " will not open";
+            return false;
+        }
         QString reason;
         const QString value = readDeviceBounded(shortDevice, 32, &reason);
         if (!reason.isEmpty() || value != QStringLiteral("Full\n")) {
@@ -6196,6 +6204,11 @@ public:
         }
         PageSizedBuffer longDevice;
         longDevice.setData(QByteArray(64, 'x'));
+        if (!longDevice.open(QIODevice::ReadOnly)) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
+                           " will not open";
+            return false;
+        }
         reason.clear();
         const QString rejected = readDeviceBounded(longDevice, 32, &reason);
         if (!rejected.isEmpty()

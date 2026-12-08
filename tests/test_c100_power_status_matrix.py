@@ -479,6 +479,13 @@ class ReadBoundRegressionTests(unittest.TestCase):
                               "\n    }\n\nprivate:")
         self.assertIn("size() const override { return 4096; }", body)
         self.assertIn('QByteArrayLiteral("Full\\n")', body)
+        # setData() only stores the bytes; a QBuffer reads nothing until it is
+        # open, and a self-test that never opens it fails with
+        # "device not open" before it proves the read bound.
+        self.assertIn("shortDevice.open(QIODevice::ReadOnly)", body)
+        self.assertIn("longDevice.open(QIODevice::ReadOnly)", body)
+        self.assertLess(body.index("shortDevice.open(QIODevice::ReadOnly)"),
+                        body.index("readDeviceBounded(shortDevice"))
         self.assertIn("readDeviceBounded(shortDevice, 32, &reason)", body)
         self.assertIn("file-too-large", body)
 

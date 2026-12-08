@@ -251,6 +251,16 @@ def test_imports(root=ROOT, stems=None):
     cannot hide an import; it just skips the rest of the 400+ test modules
     in the repository.
 
+    In a checkout the candidates come from the git index, which is the set
+    the module docstring promises: an untracked file is not part of the tree
+    and cannot decide whether a tool is dead weight.  Walking the working
+    tree instead read every untracked script kept beside it -- 39,410 of them
+    when this was measured, 3350 s inside one ``setUpClass``.  A tree that is
+    not the top of a checkout (the ``tempfile`` fixture trees) has no index
+    and keeps the documented ``SKIP_DIR_NAMES`` walk.  A checkout whose
+    ``git ls-files`` fails raises from ``git_tracked`` by name; it never
+    silently falls back to a different set.
+
     Cached per tree: the tree does not change while one test run is in
     progress.
     """
@@ -261,8 +271,10 @@ def test_imports(root=ROOT, stems=None):
         )
         if pattern:
             matcher = re.compile(pattern)
+    tracked = git_tracked(root, (".",)) if (root / ".git").exists() else None
+    paths = root.rglob("*.py") if tracked is None else (root / name for name in tracked)
     names = set()
-    for path in root.rglob("*.py"):
+    for path in paths:
         if any(part in SKIP_DIR_NAMES for part in path.parts):
             continue
         if not _is_test_module(path):
@@ -669,6 +681,9 @@ class DiscoveryTests(_FixtureTree):
     def test_untracked_file_is_skipped(self):
         _write(self.root / "tools/kept.py", GOOD_TOOL)
         _write(self.root / "tools/untracked.py", BAD_TOOL)
+        # An untracked *test* module is untracked too: it cannot vouch for
+        # kept.py, because whoever runs the gate does not have that file.
+        _write(self.root / "tests/test_kept.py", "from tools import kept\n")
         run_required(["git", "init", "-q", str(self.root)],
                      TOOL_TIMEOUT_SECONDS, label="git init fixture")
         run_required(
@@ -677,6 +692,7 @@ class DiscoveryTests(_FixtureTree):
         )
         tracked = git_tracked(self.root)
         self.assertEqual(tracked, {"tools/kept.py"})
+        self.assertNotIn("tools.kept", test_imports(self.root))
         self.assertEqual(discover(self.root), ["tools/kept.py"])
         report = build_report(self.root)
         self.assertEqual(report.discovered_python, 1)

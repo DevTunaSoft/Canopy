@@ -540,6 +540,10 @@ class FakeNotificationServer:
         # or leave the daemon half-terminated.
         service, self._service = self._service, None
         daemon, self._daemon = self._daemon, None
+        # A failed start has already recorded the dead bus address; clearing it
+        # keeps a later start() from handing a stale socket to gdbus.
+        self.address = None
+        self.log_path = None
         for proc in (service, daemon):
             if proc is not None:
                 self._reap(proc)

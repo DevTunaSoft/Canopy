@@ -18,6 +18,7 @@ real ``/sys`` read is involved.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -459,13 +460,120 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertNotIn("info.size()", body)
         self.assertNotIn("QFileInfo::size", body)
         self.assertIn("readDeviceBounded(file, limit, reason)", body)
+        # The wrapper owns the four open-time states and nothing else. A stat
+        # for a byte count, or a read of its own, would be a second copy of the
+        # limit rule that the delegation exists to prevent.
+        self.assertNotIn(".size()", body)
+        self.assertNotIn(".read(", body)
+        self.assertIn("file.close()", body)
+        # Absence is decided before file-ness: swap them and a missing path
+        # stops naming itself missing, which a caller cannot tell apart from
+        # a device node it may not read.
+        self.assertLess(body.index('QStringLiteral("file-absent")'),
+                        body.index('QStringLiteral("not-regular-file")'))
+        self.assertLess(body.index("if (!info.exists())"),
+                        body.index("if (!info.isFile())"))
+        # The four failure states stay four and stay named: a caller
+        # must tell absent from unreadable from malformed.
+        for token in ("file-absent", "not-regular-file",
+                      "file-unreadable"):
+            with self.subTest(token=token):
+                self.assertEqual(
+                    body.count('QStringLiteral("%s")' % token), 1)
+        # One implementation in prototype/classic/, not one per file that reads
+        # a path: a second copy is the drift this contract forbids.
+        carriers = [path.name for path in sorted(MAIN_CPP.parent.rglob("*"))
+                    if path.suffix in {".cpp", ".h"}
+                    and "static QString readBounded("
+                    in path.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(carriers, ["main.cpp"])
+        self.assertEqual(self.source.count("static QString readBounded("), 1)
 
     def test_read_bound_bounds_the_bytes_actually_read(self):
         body = _function_body(self.source, "static QString readDeviceBounded(",
                               "\n    static QString readBounded(")
         self.assertIn("device.read(limit + 1)", body)
         self.assertIn("data.size() > limit", body)
-        self.assertIn('QStringLiteral("file-too-large")', body)
+        # Compared with the bytes the read returned, never with a
+        # device-reported size before the read: that gate is the defect.
+        self.assertGreater(body.index("data.size() > limit"),
+                           body.index("device.read(limit + 1)"))
+        self.assertNotIn("device.size()", body)
+        # One owner for the bound: nobody else in the file reads a device.
+        self.assertEqual(self.source.count("device.read(limit + 1)"), 1)
+        # An over-limit read is truncation with a usable prefix, not a
+        # file-too-large refusal: the caller decides what the bytes can carry.
+        self.assertIn('QStringLiteral("truncated")', body)
+        self.assertNotIn('QStringLiteral("file-too-large")', body)
+        self.assertIn("data.left(", body)
+        self.assertIn("fromLatin1(kept)", body)
+        # Non-printable bytes are a named state, not a parsed value.
+        self.assertIn('QStringLiteral("malformed-content")', body)
+        # A stale reason would make a clean read look truncated: the delegate
+        # clears it before it names the state.
+        self.assertIn("reason->clear()", body)
+        self.assertLess(body.index("reason->clear()"),
+                        body.index('QStringLiteral("truncated")'))
+        # Truncation is a state that carries bytes. The prefix still comes
+        # back; an empty return here is the refusal this change removed.
+        self.assertNotIn("return QString();",
+                         body[body.index("if (truncated)"):])
+
+    def test_truncation_is_a_state_not_a_failure(self):
+        predicate = _function_body(self.source, "static bool readFailed(",
+                                   "\n    static QStringList listBounded(")
+        self.assertIn('reason != QStringLiteral("truncated")', predicate)
+        self.assertIn("!reason.isEmpty()", predicate)
+        # A single token may use its prefix, so its reader decides with the
+        # predicate. A whole-file table may not: see the retry test below.
+        for variable in ("typeReason", "capacityReason", "statusReason"):
+            with self.subTest(variable=variable):
+                self.assertIn("readFailed(%s)" % variable, self.source)
+                self.assertNotIn("!%s.isEmpty()" % variable, self.source)
+
+    def test_truncated_whole_file_reads_retry_once_at_a_stated_ceiling(self):
+        # /proc/net/route and /proc/asound/cards are regenerated whole on open,
+        # so one re-read at a larger bound is a fresh snapshot. A still-cut
+        # retry is unobserved: never a status, never a row skipped as a value.
+        for signature, path, limit, ceiling, constant in (
+                ("Reading probeNetwork() const", "/proc/net/route", "8192",
+                 "constexpr qint64 kRouteRetryLimit = 1024 * 1024;",
+                 "kRouteRetryLimit"),
+                ("Reading probeAudio() const", "/proc/asound/cards", "4096",
+                 "constexpr qint64 kCardsRetryLimit = 64 * 1024;",
+                 "kCardsRetryLimit")):
+            with self.subTest(probe=signature):
+                body = _function_body(self.source, signature, "\n    Reading probe")
+                self.assertEqual(body.count('QStringLiteral("%s")' % path), 2)
+                self.assertIn("), %s, &reason)" % limit, body)
+                self.assertIn(ceiling, body)
+                # Declared and used: a retry at the bound that just
+                # truncated leaves a large table unobserved forever.
+                self.assertEqual(body.count(constant), 2)
+                # Truncation is a reason, never a rendered status token.
+                self.assertNotIn('status = QStringLiteral("truncated")',
+                                 body)
+                self.assertEqual(
+                    body.count('reason == QStringLiteral("truncated")'), 1)
+                self.assertEqual(body.count("reason.clear()"), 1)
+                self.assertNotIn("readFailed(reason)", body)
+                guard = body.index("if (!reason.isEmpty())")
+                self.assertLess(guard, body.index("static const QRegularExpression"))
+                self.assertIn("return unavailable();", body[guard:][:80])
+
+    def test_every_read_call_site_decides_with_its_reason(self):
+        # A single token may use its prefix, so its reader decides with
+        # readFailed(); a whole-file table gates on the reason itself above.
+        # A new read that ignores its reason is the truncation defect again.
+        calls = re.findall(r"readBounded\(\s*[^;]*?&(\w+)\)", self.source,
+                           re.DOTALL)
+        self.assertTrue(calls)
+        for variable in calls:
+            with self.subTest(variable=variable):
+                self.assertTrue(
+                    "readFailed(%s)" % variable in self.source
+                    or "!%s.isEmpty()" % variable in self.source,
+                    "%s never decides on the reason it was given" % variable)
 
     def test_status_and_capacity_caps_match_five_byte_sysfs_content(self):
         # Guest shape: "Full\n" is 5 bytes; "100\n" is 4 bytes. Both fit the
@@ -488,7 +596,9 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertLess(body.index("shortDevice.open(QIODevice::ReadOnly)"),
                         body.index("readDeviceBounded(shortDevice"))
         self.assertIn("readDeviceBounded(shortDevice, 32, &reason)", body)
-        self.assertIn("file-too-large", body)
+        # The long page-sized device yields its 32-byte prefix and says so.
+        self.assertIn('reason != QStringLiteral("truncated")', body)
+        self.assertIn("truncated.size() != 32", body)
 
     def test_power_matrix_self_test_runs_before_qguiandapp(self):
         main_start = self.source.index("int main(int argc, char *argv[]) {")
@@ -504,7 +614,10 @@ class ReadBoundRegressionTests(unittest.TestCase):
         probe = _function_body(self.source, "Reading probePower() const",
                                "\n    Reading probeSession() const")
         self.assertIn("canopy_power::mapBatteryStatus(", probe)
-        self.assertIn("statusReason.isEmpty()", probe)
+        # A truncated status read still yields usable bytes, so the mapper is
+        # told readable when readFailed() is false, not when reason is empty.
+        self.assertIn("!readFailed(statusReason)", probe)
+        self.assertNotIn("statusReason.isEmpty()", probe)
         self.assertNotIn('rawStatus == QStringLiteral("charging")', probe)
         self.assertNotIn('rawStatus == QStringLiteral("discharging")', probe)
 

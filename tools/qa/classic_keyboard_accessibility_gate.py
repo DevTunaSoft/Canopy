@@ -283,7 +283,23 @@ def _safe_file(path, label, *, executable=False, max_bytes=MAX_REPORT_BYTES):
             raise GateError(label + " must be a regular file")
         if executable and not os.access(candidate, os.X_OK):
             raise GateError(label + " is not executable")
-        data = handle.read(max_bytes + 1)
+        # Read the file, not the allowance.  ``read(max_bytes + 1)`` makes the
+        # interpreter reserve the whole request before it sees a byte, so the
+        # 512 MiB ceiling for a compiled binary cost 512 MiB of resident memory
+        # per call even for a 14-byte file -- four calls at once in the launch
+        # coordination test.  Size the read from fstat instead; a file that
+        # grows while it is read is still bounded by ``max_bytes``.
+        data = handle.read(info.st_size + 1)
+        if len(data) > info.st_size:
+            parts = [data]
+            total = len(data)
+            while total <= max_bytes:
+                chunk = handle.read(65536)
+                if not chunk:
+                    break
+                parts.append(chunk)
+                total += len(chunk)
+            data = b"".join(parts)
     if not data or len(data) > max_bytes:
         raise GateError(label + " missing or oversized")
     return candidate, data

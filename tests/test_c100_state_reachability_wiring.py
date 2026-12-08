@@ -197,13 +197,23 @@ class TheCompiledAudioProbeCannotCarryVolume(unittest.TestCase):
         self.body = cpp_function_body(MAIN, "Reading probeAudio() const")
 
     def test_the_probe_reads_exactly_one_declared_file(self):
-        self.assertEqual(self.body.count("readBounded("), 1)
-        self.assertEqual(self.body.count("listBounded("), 0)
+        # One declared path, any number of re-reads. A truncated read of a
+        # whole-file table is retried at a larger bound, and that retry names
+        # the same /proc/asound/cards: the input did not change, the attempt
+        # did. A count of call sites would call the retry a new input; the set
+        # of distinct paths is the property, and a second path is a change.
+        calls = self.body.count("readBounded(")
+        declared = re.findall(
+            r'readBounded\(\s*QStringLiteral\("(/[^"]*)"\)', self.body)
         self.assertEqual(
-            re.findall(r'QStringLiteral\("(/[^"]*)"\)', self.body),
-            ["/proc/asound/cards"],
+            len(declared), calls,
+            "every readBounded() in probeAudio must name a declared path "
+            "literal; an expression hides the input from this census")
+        self.assertEqual(
+            sorted(set(declared)), ["/proc/asound/cards"],
             "probeAudio's inputs changed: a volume source must be declared and "
             "must publish kind volume, or the state stays unreachable")
+        self.assertEqual(self.body.count("listBounded("), 0)
 
     def test_the_probe_emits_one_detail_and_it_is_the_card(self):
         kinds = re.findall(r'detailKind = QStringLiteral\("([a-z_]+)"\)',

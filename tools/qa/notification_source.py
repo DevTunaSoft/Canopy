@@ -31,6 +31,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import quote
@@ -409,6 +410,27 @@ class FakeNotificationServer:
         if not self._caps["available"]:
             raise HarnessError("private D-Bus harness is unavailable: %r"
                                % (self._caps,))
+        try:
+            self._start()
+        except BaseException:
+            # A half-built harness must not outlive the attempt.  Every step
+            # after the daemon is spawned (compile, service start, name
+            # acquisition) can fail, and nothing else holds a handle to the
+            # bus: without this teardown the daemon survives the test run and
+            # accumulates one process per attempt.
+            self._teardown()
+            raise
+        return self
+
+    def _teardown(self):
+        """``stop()`` without masking the failure that triggered it."""
+        try:
+            self.stop()
+        except HarnessError as reap_error:  # pragma: no cover - host pathology
+            print("notification_source: teardown after failed start: %s"
+                  % reap_error, file=sys.stderr)
+
+    def _start(self):
         if self._root is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="canopy-notify-bus-")
             self._root = Path(self._tmp.name)
@@ -443,7 +465,6 @@ class FakeNotificationServer:
         address = self._daemon.stdout.readline().decode("utf-8", "replace").strip()
         pid_line = self._daemon.stdout.readline()  # pid, unused
         if not address.startswith("unix:path="):
-            self.stop()
             raise HarnessError("private bus did not print a unix address: %r"
                                % address)
         self.address = address
@@ -457,7 +478,6 @@ class FakeNotificationServer:
             [str(self._binary)], stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env)
         self._wait_for_owner()
-        return self
 
     def _env(self):
         env = os.environ.copy()
@@ -515,33 +535,49 @@ class FakeNotificationServer:
         raise HarnessError("fake service never owned " + BUS_NAME)
 
     def stop(self):
-        for proc in (self._service, self._daemon):
+        # Detach first so a second call (a failed start followed by tearDown,
+        # or __exit__ after a raise) cannot try to reap the same handle twice
+        # or leave the daemon half-terminated.
+        service, self._service = self._service, None
+        daemon, self._daemon = self._daemon, None
+        # A failed start has already recorded the dead bus address; clearing it
+        # keeps a later start() from handing a stale socket to gdbus.
+        self.address = None
+        self.log_path = None
+        for proc in (service, daemon):
             if proc is not None:
-                if proc.poll() is None:
-                    try:
-                        proc.terminate()
-                        proc.wait(timeout=5)
-                    except Exception:
-                        try:
-                            proc.kill()
-                        except Exception:
-                            pass
-                for stream in (proc.stdout, proc.stderr):
-                    try:
-                        if stream is not None:
-                            stream.close()
-                    except Exception:
-                        pass
-        self._service = self._daemon = None
+                self._reap(proc)
         if self._tmp is not None:
             self._tmp.cleanup()
             self._tmp = None
+
+    @staticmethod
+    def _reap(proc):
+        """Terminate ``proc`` and wait until the OS reports it gone."""
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
+        if proc.poll() is None:
+            raise HarnessError("harness process %d did not exit" % proc.pid)
 
     def __enter__(self):
         return self.start()
 
     def __exit__(self, *exc):
-        self.stop()
+        self._teardown()
         return False
 
     # -- client ----------------------------------------------------------

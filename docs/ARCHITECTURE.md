@@ -182,6 +182,7 @@ All 121 runnable scripts under `tools/`. The CI column reads: **job** when a wor
 | `tools/qa/pin_refresh.py` | A stale pin refreshed as an explicit step, through `pin_audit` rather than a second implementation | test |
 | `tools/qa/pr_claim_check.py` | A PR body's claims compared with GitHub's view of the same head | test |
 | `tools/qa/pr_dependency_gate.py` | Merge order matches a stacked PR snapshot | test |
+| `tools/qa/reap_notify_buses.py` | Orphaned private `dbus-daemon`s from an interrupted notification-harness run | none |
 | `tools/qa/rust_status_install.sh` | `canopy-status` installed at a documented prefix with an ownership manifest | test |
 | `tools/qa/size_gate_sweep.py` | Size gates ranked by what they actually protect; contract-tested, no caller over the tree | test |
 | `tools/qa/stale_base_gate.py` | A PR head is not stale and siblings are covered | test |

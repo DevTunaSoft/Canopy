@@ -594,6 +594,36 @@ def _describe(check):
 MAX_LOG_CHARS = 2_000_000
 
 
+def _collapse_latest(checks):
+    """One entry per check name: the newest run of that check.
+
+    GitHub keeps every attempt of a check on the same commit, and the CLI
+    client already asks for ``filter=latest``.  A body that claims "all checks
+    green" is a claim about the head, so an older cancelled or failed attempt
+    must never contradict a newer success of the same check -- but a payload
+    carrying both attempts (a re-run, or a second app reporting the same name)
+    would otherwise be counted twice and reported as "6/9 green".
+
+    Recency decides when timestamps are present; ``completed_at`` beats
+    ``started_at`` because a completed run has a verdict to report.  Without
+    timestamps the first entry for a name wins, which is the order the API
+    returns (newest first).  Order of first appearance is preserved so reports
+    stay stable.
+    """
+    latest, order = {}, []
+    for check in checks:
+        name = check["name"]
+        stamp = check.get("completed_at") or check.get("started_at")
+        if name not in latest:
+            latest[name] = (stamp, check)
+            order.append(name)
+            continue
+        previous_stamp, _ = latest[name]
+        if stamp and (previous_stamp is None or stamp > previous_stamp):
+            latest[name] = (stamp, check)
+    return [latest[name][1] for name in order]
+
+
 def _log_test_counts(checks, head_sha, logs):
     """Return (sorted counts, note, sorted suite counts) for the head.
 
@@ -954,6 +984,7 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
             "summary": summary[:MAX_BODY_CHARS],
             "text": text[:MAX_BODY_CHARS],
         })
+    checks = _collapse_latest(checks)
     count, note, suite_counts = _log_test_counts(checks, head_sha, list(logs))
     return {
         "repository": repo,
@@ -1120,6 +1151,8 @@ class GitHubClient:
                 "status": entry.get("status"),
                 "conclusion": entry.get("conclusion"),
                 "head_sha": entry.get("head_sha"),
+                "started_at": entry.get("started_at"),
+                "completed_at": entry.get("completed_at"),
                 "job_id": int(job.group(1)) if job else None,
                 "summary": output.get("summary") or "",
                 "text": output.get("text") or "",

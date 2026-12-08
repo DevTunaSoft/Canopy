@@ -557,10 +557,6 @@ SEED_REGISTER_JSON = r"""{
     "docs/ARCHITECTURE.md": {
       "claim_spans": [
         [
-          53,
-          53
-        ],
-        [
           54,
           54
         ],
@@ -575,6 +571,10 @@ SEED_REGISTER_JSON = r"""{
         [
           57,
           57
+        ],
+        [
+          58,
+          58
         ]
       ]
     },
@@ -746,8 +746,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`canopy_core.window_focus_adapter.issue_host_authority()` mints an opaque `HostAuthority`; only host code can construct an adapter.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        53,
-        53
+        54,
+        54
       ],
       "test": "tests/test_core_window_focus_adapter.py"
     },
@@ -756,8 +756,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`canopy_core.event_trust.EventTrustBoundary` admits only pre-granted source identities, refuses oversized or malformed events with fixed tokens, and releases frozen records only on an explicit `drain()`.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        54,
-        54
+        55,
+        55
       ],
       "test": "tests/test_pe034_event_trust_boundary.py"
     },
@@ -766,8 +766,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`canopy_core.shell_host.ShellHost` switches trusted `Presentation` adapters through prepare, activate, deactivate and dispose with a bounded audit record",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        55,
-        55
+        56,
+        56
       ],
       "test": "tests/test_shell_host.py"
     },
@@ -776,8 +776,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`canopy_core.registry` discovers pack metadata from a caller-supplied root and delegates manifest validation to `tools.check_shell_pack`; it never imports, executes or installs pack code.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        56,
-        56
+        57,
+        57
       ],
       "test": "tests/test_c100_core_registry.py"
     },
@@ -786,8 +786,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`canopy_core.capabilities` is a static allowlist of tested callables.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        57,
-        57
+        58,
+        58
       ],
       "test": "tests/test_core_capabilities.py"
     },
@@ -796,8 +796,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "`capability_manifest.verify` parses target files, rejects visual targets and unsafe paths, and never imports or executes feature code.",
       "document": "docs/ARCHITECTURE.md",
       "lines": [
-        57,
-        57
+        58,
+        58
       ],
       "test": "tests/test_core_capability_manifest.py"
     },
@@ -812,8 +812,7 @@ SEED_REGISTER_JSON = r"""{
       "test": "tests/test_c100_plasmoid_launcher_contract.py"
     }
   ]
-}
-"""
+}"""
 
 SEED_REGISTER = json.loads(SEED_REGISTER_JSON)
 

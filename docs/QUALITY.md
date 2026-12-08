@@ -5,8 +5,8 @@ each one, what edit it stops, where it lives, what evidence it reads, and the
 defect that put it there. Start from the row that matches your change; a gate
 you cannot find here will not protect you.
 
-Verified against `integration/canopy-plasma6-20261127` `b67dce97`, merged into
-this branch on 2026-12-07. Every path below resolves at that commit, and every
+Verified against `integration/canopy-plasma6-20261127` `6424af24`, merged into
+this branch on 2026-12-08. Every path below resolves at that commit, and every
 named constant, command and test module was read there. The **Checked** column
 says how far the row was re-derived:
 
@@ -40,10 +40,10 @@ those checks ran there.
 No compiler, no network, no VM. These read files and compare bytes, ASTs or
 hashes. They are the gates you can run before you commit.
 
-The suite these run inside is 602 `tests/test_*.py` modules (643 files under
-`tests/`). Timing is not re-measured here: the last recorded figures in
-`docs/ARCHITECTURE.md` predate this tip, so treat any wall-clock number in this
-page as a historical note, not a measurement at `b67dce97`.
+The suite these run inside is 618 `tests/test_*.py` modules (663 files under
+`tests/`). Timing is not re-measured here: the suite's wall clock is printed by
+the gate on its `STEP suite` line, and any figure on this page is a historical
+note, not a measurement at `6424af24`.
 
 | Gate | Prevents | Lives in | Reads | Motivated by | Checked |
 |---|---|---|---|---|---|
@@ -69,7 +69,7 @@ page as a historical note, not a measurement at `b67dce97`.
 | PR claim check | a PR body claiming *N tests*, all-checks-green, a commit or a guest run that GitHub does not support | `tools/qa/pr_claim_check.py`, called by `tools/check_foundation.py` | artifact + network: the PR body, `headRefOid`, check-run counts and job logs | three bodies claimed a full suite when only a targeted module ran, one said every check was green while `qt-evidence` was pending, one described a guest run nobody performed | tree |
 | State matrix coverage | an interactive state that no test claims, an inflated coverage count, or a docs figure that drifts from the tool | `tools/qa/state_matrix.py` enumerates; `tools/qa/state_matrix_verify.py` audits every claim in `tools/qa/state_claims.json`; `tools/check_foundation.py` fails when the table below disagrees | fixture: a claims ledger; every cell is COVERED, MISSING or IMPOSSIBLE with a named claimant, and a claim is honest only when its cited test drives the transition and asserts something false while the state is off | a menu that never opened, an overlay opened underneath another, Escape closing nothing — each a state the author did not have in mind; the ledger now proves one covered state and calls the rest missing | tree+run |
 | Shell Pack manifest and trust | a manifest of the wrong shape, a path escaping the pack, a symlink, a digest or mode mismatch, an executable untrusted QML, a rollback that would delete unowned content | `tools/check_shell_pack.py`, `tests/test_check_shell_pack.py`, `tests/test_c100_shellpack_loader.py` | source text + manifest JSON: declared entrypoint, permissions, digests, modes | the pack contract is a trust *declaration*; the checker refuses shape and path tricks before anything is installed and never executes pack code | tree |
-| Feature contract modules | a behaviour regression in one subsystem (dock, launcher, notifications, settings, accessibility, windows, security) | `tests/test_*.py` — 602 modules | source text, plus a fixture where the module needs one | each module's docstring names its own defect and the pull request that fixed it; this page does not restate 602 rows | tree |
+| Feature contract modules | a behaviour regression in one subsystem (dock, launcher, notifications, settings, accessibility, windows, security) | `tests/test_*.py` — 618 modules | source text, plus a fixture where the module needs one | each module's docstring names its own defect and the pull request that fixed it; this page does not restate 618 rows | tree |
 
 ## Group 2 — fixture or artifact
 
@@ -125,7 +125,7 @@ only: the workflow text was read at `b67dce97`, not executed here.
 | Configure and compile | a C++/QML change that source contracts accept but the compiler rejects | `.github/workflows/classic-qt.yml` — `cmake -S prototype/classic -B build/classic -G Ninja`, then `cmake --build` | compiled: the real Qt 6 build | a QML property and a C++ caller can agree in text and still not compile; the build is the only gate that links them | wiring |
 | Compiled Qt tests and SafeUriOpen matrix | a registered ctest name that never ran, a skipped test, or the SafeUriOpen behaviour matrix skipping because the toolchain was absent | `tools/ci/run_qt_tests.sh` — four ctest names (`canopy-safe-uri-open-test`, `canopy_single_instance_guard`, `canopy-dock-refusal-text-test`, `canopy-file-manager-backend-test`), the `ctest -N` set must equal the executed set, then the matrix with zero skips, `--require-toolchain` | compiled behaviour: the built test binaries, then JUnit parsing | "PR #832 changed SafeUriOpen and nothing in CI executed it": the binaries were compiled and thrown away. `canopy-dock-refusal-text-test` and `canopy-file-manager-backend-test` were wired for the same reason | wiring |
 | Compiled runtime evidence | the five-icon pack falling back or mismatching, a launcher marker absent, no window under Xvfb, a screenshot of the wrong size, frozen-icon pixels moving, an idle sample failing | `.github/workflows/classic-qt.yml` — staged v3 pack, real-GIO markers, `tools/qt_smoke.py`, three `--self-test-screenshot` captures checked by `tools/check_screenshot.py`, frozen-icon identity, `tools/measure_qt.py … --seconds 300` | compiled + artifact: a running binary, marker files, PNGs, a 300 s idle sample | the top-bar menu self-test was green while a real click painted nothing; an offscreen self-test is not a click and Xvfb is not a desktop | wiring |
-| Rust lane | compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test | `.github/workflows/rust.yml` — toolchain check, `cargo tree --locked`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --all-targets`, `cargo test --doc` | compiled: the Rust workspace (`canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-launch`, `canopy-status`) | the workspace is dependency-free by contract; the gate checks the resolved tree, not just `Cargo.toml`. At `b67dce97` the workflow parses again — the markers an earlier revision carried are gone, and `tests/test_c100_no_conflict_markers.py` now guards that class | wiring |
+| Rust lane | compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test | `.github/workflows/rust.yml` — toolchain check, `cargo tree --locked`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --all-targets`, `cargo test --doc` | compiled: the Rust workspace (`canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-shellpack`); `canopy-launch`, `canopy-launch-capi` and `canopy-status` are outside it | the workspace is dependency-free by contract; the gate checks the resolved tree, not just `Cargo.toml`. At `6424af24` the workflow parses again — the markers an earlier revision carried are gone, and `tests/test_c100_no_conflict_markers.py` now guards that class | wiring |
 
 ## The foundation gate: fast, and how it stays honest
 
@@ -281,8 +281,12 @@ sysfs attribute reports `st_size` 4096 while holding five bytes; a file can also
 change between the `stat` and the read.
 
 Fixed at this tip: `canopy_features/installer/autostart_consent.py` no longer
-consults `st_size` (its module comment states the rule), and the favorites,
-owner-icon manifest and dock-icon packs each have a byte-judged gate.
+consults `st_size` (its module comment states the rule), the favorites,
+owner-icon manifest and dock-icon packs each have a byte-judged gate, and the
+C++ reader now delegates its bound: `readBounded()` at `main.cpp:6739` opens the
+path and hands the open device to `readDeviceBounded()`, which reads
+`limit + 1` bytes and decides on the bytes returned. `tools/qa/doctor_preflight.py`'s
+`read-bound` gate follows that one delegation and reports PASS at `:6739`.
 
 Still live:
 
@@ -322,13 +326,13 @@ the audit.
 ### 4. A refusal blaming the wrong cause
 
 A refusal collapses several causes into one message, so the reader debugs the
-wrong thing. `prototype/classic/main.cpp:7768` still logs
+wrong thing. `prototype/classic/main.cpp:8632` still logs
 `TERMINAL_REFINEMENT_FAIL: unsafe or missing PNG` for a candidate that is
 missing, is not a regular file, is a symlink, or whose byte size falls outside
 256..5,000,000 — those checks share one `if`, and `candidate.size()` is metadata
 read before the file. The pixel and corner failures now have their own sentences
-(`expected square 256-2048px PNG` at `:7777`, `image lacks transparent corners`
-at `:7787`), so only the metadata fold remains.
+(`expected square 256-2048px PNG` at `:8641`, `image lacks transparent corners`
+at `:8651`), so only the metadata fold remains.
 
 What changed: `tests/test_refusal_truth_audit.py` gates the QML refusal
 sentences and the shared C++ `DockRefusalText` table by constructing the

@@ -112,16 +112,15 @@ All 121 runnable scripts under `tools/`. The CI column reads: **job** when a wor
 | `tools/doctor.py` | Read-only host preflight: python, git, tree, gates, cmake, ninja, compiler, qt, rust, disk, lock, vm key, vm, elevation | test |
 | `tools/install_approved_art_zip.py` | Exact Classic PNGs staged from the owner ZIP, nothing extra | test |
 | `tools/kinoite/fetch_sources.py` | Upstream Kinoite/ostree/Flatpak/systemd/KDE sources fetched to scratch | **none** |
-| `tools/kinoite/validate_evidence.py` | Kinoite foundation evidence is complete and deterministic | **none** |
 | `tools/lacos_app_isolation/generate_fixtures.py` | Deterministic synthetic app-isolation fixtures under scratch | **none** |
-| `tools/lacos_app_isolation/run_contract_checks.py` | Bounded synthetic app-isolation checks emit deterministic evidence | **none** |
+| `tools/lacos_app_isolation/run_contract_checks.py` | Bounded synthetic app-isolation checks emit deterministic evidence | job: `foundation` |
 | `tools/lacos_app_isolation/synthetic_fixtures.py` | Bounded synthetic fixture reader, no guest I/O | **none** |
-| `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | **none** |
-| `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | **none** |
+| `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | job: `foundation` |
+| `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | job: `foundation` |
 | `tools/lacos_backup_recovery/synthetic_fixtures.py` | Deterministic synthetic backup/recovery fixtures | **none** |
-| `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | **none** |
+| `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | job: `foundation` |
 | `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test |
-| `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | **none** |
+| `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | job: `foundation` |
 | `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** |
 | `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample compared with a recorded CI baseline (gross-regression verdict, else `NO_BASELINE`) | job: `classic-qt` |
 | `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | test |

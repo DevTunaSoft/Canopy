@@ -6477,7 +6477,20 @@ private:
 
             Reading reading;
             reading.available = true;
-            reading.status = QString::fromLatin1(row.token);
+            // The vocabulary widened on integration: `full` and `not_charging`
+            // are observations both panels now name (labelFor() here,
+            // powerStatusLabel() in SettingsPanel.qml). The total mapper keeps
+            // its three published tokens, so the two named observations are
+            // carried onto the wider vocabulary and every other state keeps
+            // the mapper's own token.
+            const QString stateToken = QString::fromLatin1(row.state);
+            if (stateToken == QStringLiteral("full")) {
+                reading.status = QStringLiteral("full");
+            } else if (stateToken == QStringLiteral("not-charging")) {
+                reading.status = QStringLiteral("not_charging");
+            } else {
+                reading.status = QString::fromLatin1(row.token);
+            }
             if (percentKnown) {
                 reading.detailKind = QStringLiteral("battery");
                 reading.detailValue = percent;

@@ -264,8 +264,12 @@ MAIN_CPP_SHA256 = {
     # desktop session type, and the merged bytes carry the lazy-panel overlay
     # fix; no display-response, dock geometry, QML or approved-art byte
     # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of #872's trunk-merged
+    # head into the power-status branch: main.cpp carries both #1005's
+    # session-row reason field and this branch's total power mapping; no
+    # display-response, dock geometry, QML or approved-art byte changed
     "prototype/classic/main.cpp":
-        "e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa",
+        "6d43e37ee11ac7585e4c3b8a1262c594fd18979fc633a975aafcbeeaef23a557",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -309,7 +313,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # desktop session type, and the merged bytes carry the lazy-panel overlay
     # fix; no display-response, dock geometry, QML or approved-art byte
     # changed
-    "prototype/classic/main.cpp": "e7501d7504445db5def8e654621f08e8cb8397c1",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of #872's trunk-merged
+    # head into the power-status branch: main.cpp carries both #1005's
+    # session-row reason field and this branch's total power mapping; no
+    # display-response, dock geometry, QML or approved-art byte changed
+    "prototype/classic/main.cpp": "240a68ccd8d1b51db68081cd97584a50b4df7b38",
 }
 
 

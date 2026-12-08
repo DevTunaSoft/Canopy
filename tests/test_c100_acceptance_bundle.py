@@ -19,11 +19,13 @@ import unittest
 
 from tools.qa import acceptance_bundle as bundle
 
-MARKER = bundle.MARKER
-BUILD = "a1b2c3d4" * 5
-OTHER_BUILD = "b2c3d4e5" * 5
-BINARY = "c" * 64
-OTHER_BINARY = "d" * 64
+MARKER, BUILD, OTHER_BUILD, BINARY, OTHER_BINARY = (
+    bundle.MARKER,
+    "a1b2c3d4" * 5,
+    "b2c3d4e5" * 5,
+    "c" * 64,
+    "d" * 64,
+)
 
 # Two real 1x1 PNGs. The bundle hashes bytes rather than decoding them, but a
 # real PNG keeps these fixtures honest if the visual gate lands at a later head.
@@ -80,8 +82,7 @@ class BundleFixture(unittest.TestCase):
         directory.mkdir(exist_ok=True)
         entries = []
         for index in range(states):
-            name = f"{index:02d}-state-{index}"
-            data = PNG_A if index % 2 == 0 else PNG_B
+            name, data = f"{index:02d}-state-{index}", PNG_A if index % 2 == 0 else PNG_B
             (directory / f"{name}.png").write_bytes(data)
             digest = sha(PNG_B if corrupt_digest else data)
             entry = {"name": name, "screenshot": f"{name}.png"}
@@ -541,8 +542,10 @@ class BuildShaTests(BundleFixture):
         self.assertEqual(sources, {"startup_log"})
 
     def test_build_sha_supplied_but_unrecorded_is_unverified(self):
-        directory = self.make_manifest(git_sha=None, binary_sha256=None)
-        log = self.make_startup(commit=None, binary=None)
+        directory, log = (
+            self.make_manifest(git_sha=None, binary_sha256=None),
+            self.make_startup(commit=None, binary=None),
+        )
         record = self.assemble(manifest_dir=str(directory), startup_log=str(log))
         part = record["parts"]["build_sha"]
         self.assertEqual(part["verdict"], "unverified")
@@ -595,14 +598,15 @@ class OverallRuleTests(BundleFixture):
 
     def test_serialized_record_is_deterministic(self):
         arguments = self.standard()
-        first = bundle.serialize(bundle.assemble(**arguments))
-        second = bundle.serialize(bundle.assemble(**arguments))
+        first, second = (
+            bundle.serialize(bundle.assemble(**arguments)),
+            bundle.serialize(bundle.assemble(**arguments)),
+        )
         self.assertEqual(first, second)
         self.assertTrue(first.endswith(b"\n"))
 
     def test_json_flag_writes_the_same_bytes_as_stdout(self):
-        arguments = self.standard()
-        target = self.path("bundle.json")
+        arguments, target = self.standard(), self.path("bundle.json")
         argv = ["--manifest-dir", arguments["manifest_dir"],
                 "--startup-log", arguments["startup_log"],
                 "--before", arguments["before"], "--after", arguments["after"],

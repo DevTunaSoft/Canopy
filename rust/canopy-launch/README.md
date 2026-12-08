@@ -22,15 +22,23 @@ Both arrangements are held to one table:
 
 It is its own workspace root: the shared `rust/Cargo.toml` workspace is pinned by
 `.github/workflows/rust.yml`'s dependency allowlist, and admitting a new member
-needs a `.github/` change. Run its tests from this directory:
+needs a `.github/` change. So `cargo test --workspace` in `rust/` never sees this
+crate. The gate that does run it is the CMake build: `CANOPY_RUST_LAUNCH` is ON
+by default, and with it the classic CMake tree registers `cargo test --locked`
+for this crate and for `../canopy-launch-capi` as the CTest tests
+`canopy-rust-launch-crate-tests` and `canopy-rust-launch-capi-crate-tests`.
+`tools/ci/run_qt_tests.sh` builds the two probes and asks ctest for both names,
+so `cargo test --workspace` is not the only thing that runs these tests. Run the
+same tests by hand from this directory:
 
 ```
-cargo test --locked      # 15 tests: 10 decision matrix, 5 source-parity
+cargo test --locked      # 16 tests: 11 decision matrix, 5 source-parity
 ```
 
 `rust/canopy-launch-capi` compiles these modules into a `staticlib` and is what
-the `CANOPY_RUST_LAUNCH` CMake option builds; it also holds the five C-face
-tests for `canopy_launch_candidates()`.
+the `CANOPY_RUST_LAUNCH` CMake option builds; it also holds its own C-face tests
+for `canopy_launch_candidates()`, run by the same gate as
+`canopy-rust-launch-capi-crate-tests`.
 
 To build the table probe without the option, for the ON/OFF comparison, compile
 the same source against the same translation unit with no definition:

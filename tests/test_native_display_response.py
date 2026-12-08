@@ -192,10 +192,24 @@ MERGED_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
     # from the merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk a6e2e1d6 into the offscreen overlay/menu contract branch: main.cpp
+    # gains #1005's session-row reason field beside the source field and
+    # refuses tty, and both merged bytes carry the lazy-panel overlay fix; no
+    # display-response, dock geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 85e51734 into
+    # the offscreen overlay/menu contract branch adds two self-test dispatch
+    # blocks and their helpers to main.cpp; no display-response, dock
+    # geometry, QML or approved-art byte changed
     # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
     # geometry, QML or approved-art byte changed.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk a6e2e1d6 into the offscreen overlay/menu contract branch:
+    # main.cpp gains #1005's session-row reason field beside the source field
+    # and refuses tty, and both merged bytes carry the lazy-panel overlay fix;
+    # no display-response, dock geometry, QML or approved-art byte changed
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -353,7 +367,9 @@ MERGED_SHA256 = {
         # one-path input from trunk 0f1827ca is already in these bytes.
         # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
-        "3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b",
+        # Old pin (this branch): 5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e
+        # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
+        "e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -34,7 +34,6 @@ inline constexpr std::array<std::string_view, 11> kValueOptions = {
 };
 
 inline constexpr std::array<std::string_view, 48> kFlagOptions = {
-inline constexpr std::array<std::string_view, 40> kFlagOptions = {
     "--native-host-events",
     "--native-host-event-json",
     "--self-test-native-host-events",

@@ -254,8 +254,18 @@ MAIN_CPP_SHA256 = {
     # maps every kernel status through canopy_power and bounds sysfs reads by
     # bytes read; no display-response, dock geometry, QML or approved-art byte
     # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
     "prototype/classic/main.cpp":
-        "a7ff430bc25aee4ab05a80199311491f13e1401beca6d10b611267048eed9273",
+        "e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -289,7 +299,17 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # maps every kernel status through canopy_power and bounds sysfs reads by
     # bytes read; no display-response, dock geometry, QML or approved-art byte
     # changed
-    "prototype/classic/main.cpp": "64e18323e4a7fec08a7db545d664a72d2b85f1f6",
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    "prototype/classic/main.cpp": "e7501d7504445db5def8e654621f08e8cb8397c1",
 }
 
 

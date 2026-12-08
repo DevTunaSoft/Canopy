@@ -3909,7 +3909,10 @@ static bool invokeNoArg(QObject *object, const char *method) {
         && QMetaObject::invokeMethod(object, method, Qt::DirectConnection);
 }
 
-static int runOverlayContractSelfTest(QQuickWindow *window) {
+static int runOverlayContractSelfTest(
+    QQuickWindow *window,
+    const std::function<QQuickItem *()> &buildQuickControls,
+    const std::function<QQuickItem *()> &buildSettings) {
     InteractionContractReport report{QStringLiteral("SELFTEST_OVERLAYS")};
     if (!window) {
         report.check(QStringLiteral("compiled window exists"), false);
@@ -3924,6 +3927,14 @@ static int runOverlayContractSelfTest(QQuickWindow *window) {
                                     QStringLiteral("canopySettingsPanel"));
     auto *notifications = findVisualItem(
         content, QStringLiteral("canopyNotificationCenterOverlay"));
+    // Quick controls and Settings are host panels built on first open, so the
+    // shipped scene at startup contains neither. Their absence here is the
+    // shipped state, not a missing overlay: build them through the same single
+    // build site the host open paths use, and assert on the real items.
+    if (!quick && buildQuickControls)
+        quick = buildQuickControls();
+    if (!settings && buildSettings)
+        settings = buildSettings();
     auto *dockTile = findDockTile(content, QStringLiteral("Files"));
 
     const QVector<QQuickItem *> overlays = {quick, launcher, settings,
@@ -4039,17 +4050,34 @@ static int runOverlayContractSelfTest(QQuickWindow *window) {
     // The menu is topmost; the first Escape must close it and leave Settings
     // open. The second Escape then closes Settings.
     auto *bar = findVisualItem(content, QStringLiteral("canopyShellMenuBar"));
-    QVariant menuResult;
-    const bool menuInvoked = bar
-        && QMetaObject::invokeMethod(
-            bar, "openOwnedMenu", Qt::DirectConnection,
-            Q_RETURN_ARG(QVariant, menuResult),
-            Q_ARG(QVariant, QStringLiteral("File")),
-            Q_ARG(QVariant, QVariant()));
-    QCoreApplication::processEvents();
-    auto *fileMenu = window->findChild<QObject *>(QStringLiteral("canopyMenuFile"));
-    const bool menuOpen = menuInvoked && menuResult.toBool() && fileMenu
-            && fileMenu->property("visible").toBool();
+    const auto requestFileMenu = [bar]() {
+        QVariant result;
+        const bool invoked = bar
+            && QMetaObject::invokeMethod(
+                bar, "openOwnedMenu", Qt::DirectConnection,
+                Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, QStringLiteral("File")),
+                Q_ARG(QVariant, QVariant()));
+        return invoked && result.toBool();
+    };
+    requestFileMenu();
+    // The popup set is a deferred payload: the first request activates the
+    // loader and the bar replays it from onLoaded, so that call returns false
+    // with the request queued. Pump a bounded number of event turns, asking
+    // again once the set exists, and judge the contract on the menu's own
+    // visibility rather than that loader-timing return value.
+    QElapsedTimer menuWait;
+    menuWait.start();
+    QObject *fileMenu = nullptr;
+    while (menuWait.elapsed() < 1000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        fileMenu = window->findChild<QObject *>(QStringLiteral("canopyMenuFile"));
+        if (fileMenu && fileMenu->property("visible").toBool())
+            break;
+        if (fileMenu)
+            requestFileMenu();
+    }
+    const bool menuOpen = fileMenu && fileMenu->property("visible").toBool();
     if (!report.check(QStringLiteral("File menu opens above settings"),
                       menuOpen)) {
         return report.finish();
@@ -6561,6 +6589,13 @@ public:
                           reading.powerOnBattery);
             result.insert(QStringLiteral("power_on_mains"), reading.powerOnMains);
         }
+        if (domain == QStringLiteral("session")) {
+            // Additive key consumed by diagnostics, ignored by trustedView:
+            // an unset type keeps a named reason instead of a default token.
+            result.insert(QStringLiteral("reason"),
+                          reading.available ? reading.reason
+                                            : QStringLiteral("session-unset"));
+        }
         return result;
     }
 
@@ -6618,6 +6653,10 @@ private:
         QString powerRawStatus;
         bool powerOnBattery = false;
         bool powerOnMains = false;
+        // Closed diagnostic reason for this snapshot (for example
+        // "session-unset"). Empty for unobserved domains; QML never renders
+        // it and keeps its existing disclosure.
+        QString reason;
     };
 
     static Reading unavailable() {
@@ -6884,10 +6923,13 @@ private:
     }
 
     Reading probeSession() const {
-        static const QSet<QString> sessionTypes = {
+        // Only these tokens name a desktop session. "tty" is deliberately
+        // absent: a console or SSH login is not a desktop session type, and
+        // over SSH XDG_SESSION_TYPE is commonly "tty" even when the machine's
+        // graphical session is X11 or Wayland.
+        static const QSet<QString> desktopSessionTypes = {
             QStringLiteral("x11"), QStringLiteral("wayland"),
-            QStringLiteral("tty"), QStringLiteral("mir"),
-            QStringLiteral("unspecified")};
+            QStringLiteral("mir"), QStringLiteral("unspecified")};
         static const QRegularExpression desktopToken(
             QStringLiteral("\\A[A-Za-z0-9_.-]{1,32}\\z"));
         const bool haveType = qEnvironmentVariableIsSet("XDG_SESSION_TYPE");
@@ -6898,10 +6940,23 @@ private:
         const QString rawDesktop = haveDesktop
             ? qEnvironmentVariable("XDG_CURRENT_DESKTOP") : QString();
         QString sessionType;
+        // Closed reason, never free text. The session type starts unset and
+        // only a declared desktop type can fill it; there is no fallback that
+        // turns an absent value into "tty".
+        QString reason = QStringLiteral("session-unset");
         if (haveType) {
             const QString candidate = rawType.trimmed().toLower();
-            if (candidate.size() <= 16 && sessionTypes.contains(candidate))
+            // A declared "tty" is a console login, not a desktop session
+            // type: it is refused instead of rendered as one.
+            if (candidate.size() <= 16
+                    && candidate != QStringLiteral("tty")
+                    && desktopSessionTypes.contains(candidate)) {
                 sessionType = candidate;
+                reason = QStringLiteral("ok");
+            } else if (!candidate.isEmpty()
+                       && candidate != QStringLiteral("tty")) {
+                reason = QStringLiteral("malformed-content");
+            }
         }
         QString desktop;
         if (haveDesktop) {
@@ -6910,20 +6965,24 @@ private:
             if (desktopToken.match(candidate).hasMatch())
                 desktop = candidate;
         }
-        if (sessionType.isEmpty() && desktop.isEmpty())
-            return unavailable();
         Reading reading;
         reading.available = true;
         // The provider has no lock signal on this path, so the honest token is
         // the current, running session; "locked" is never invented.
         reading.status = QStringLiteral("active");
+        reading.reason = reason;
         if (!desktop.isEmpty()) {
+            // The desktop name is a fact even when the type is unset; it is
+            // not a session type and does not fill one in.
             reading.detailKind = QStringLiteral("desktop");
             reading.detailValue = desktop;
-        } else {
+        } else if (!sessionType.isEmpty()) {
             reading.detailKind = QStringLiteral("session_type");
             reading.detailValue = sessionType;
         }
+        // With neither a declared desktop type nor a desktop name the row
+        // stays "Active" with no detail: no type is guessed, and the closed
+        // reason says why the type is unset.
         return reading;
     }
 
@@ -10395,7 +10454,10 @@ int main(int argc, char *argv[]) {
         // precedence and focus restoration on the compiled QML scene. The
         // helper prints one PASS/FAIL line per assertion and exits non-zero
         // on the first violation.
-        return runOverlayContractSelfTest(window);
+        return runOverlayContractSelfTest(
+            window,
+            [&quickControlsPanel]() { return quickControlsPanel.get(); },
+            [&settingsPanel]() { return settingsPanel.get(); });
     }
     if (args.contains(QStringLiteral("--self-test-notification-center"))) {
         auto *center = findVisualItem(

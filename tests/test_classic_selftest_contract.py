@@ -63,7 +63,11 @@ class InteractionSelfTestSource(unittest.TestCase):
         self.assertIn('"--self-test-overlays"', self.cli)
         self.assertIn('args.contains(QStringLiteral("--self-test-overlays"))',
                       self.main)
-        self.assertIn("runOverlayContractSelfTest(window)", self.main)
+        self.assertRegex(self.main,
+                         r"runOverlayContractSelfTest\(\s*window,\s*"
+                         r"\[&quickControlsPanel\]")
+        self.assertRegex(self.main,
+                         r"\[&settingsPanel\]\(\) \{ return settingsPanel\.get\(\); \}\)")
 
     def test_menu_flag_is_registered_and_dispatched(self):
         self.assertIn('"--self-test-menus"', self.cli)

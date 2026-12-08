@@ -95,33 +95,38 @@ class ComposeSearchViewTests(unittest.TestCase):
 
 
 class SearchViewInputValidationTests(unittest.TestCase):
-    def test_bool_focus_is_rejected(self):
-        with self.assertRaises(SearchViewError):
-            compose_search_view("fi", NAMES, focus=True)
 
-    def test_string_focus_is_rejected(self):
-        with self.assertRaises(SearchViewError):
-            compose_search_view("fi", NAMES, focus="0")
+    # One row per former sibling method; the label is that method's name.
+    SEARCH_VIEW_INPUT_VALIDATION_ROWS_CASES = (
+        # label, v0, v1
+        ('test_bool_focus_is_rejected', 'fi', True),
+        ('test_string_focus_is_rejected', 'fi', '0'),
+        ('test_float_focus_is_rejected', 'fi', 1.0),
+    )
 
-    def test_float_focus_is_rejected(self):
-        with self.assertRaises(SearchViewError):
-            compose_search_view("fi", NAMES, focus=1.0)
+    def test_search_view_input_validation_rows(self):
+        for label, v0, v1 in self.SEARCH_VIEW_INPUT_VALIDATION_ROWS_CASES:
+            with self.subTest(label):
+                with self.assertRaises(SearchViewError):
+                    compose_search_view(v0, NAMES, focus=v1)
 
-    def test_zero_limit_is_rejected(self):
-        with self.assertRaises(SearchViewError):
-            compose_search_view("fi", NAMES, limit=0)
+    # One row per former sibling method; the label is that method's name.
+    RAISES_ROWS_1_CASES = (
+        # label, v0, v1
+        ('test_zero_limit_is_rejected', 'fi', 0),
+        ('test_bool_limit_is_rejected', 'fi', True),
+        ('test_float_limit_is_rejected', 'fi', 1.5),
+    )
+
+    def test_raises_rows_1(self):
+        for label, v0, v1 in self.RAISES_ROWS_1_CASES:
+            with self.subTest(label):
+                with self.assertRaises(SearchViewError):
+                    compose_search_view(v0, NAMES, limit=v1)
 
     def test_limit_above_max_is_rejected(self):
         with self.assertRaises(SearchViewError):
             compose_search_view("fi", NAMES, limit=MAX_RESULTS + 1)
-
-    def test_bool_limit_is_rejected(self):
-        with self.assertRaises(SearchViewError):
-            compose_search_view("fi", NAMES, limit=True)
-
-    def test_float_limit_is_rejected(self):
-        with self.assertRaises(SearchViewError):
-            compose_search_view("fi", NAMES, limit=1.5)
 
     def test_non_string_query_is_rejected(self):
         with self.assertRaises(SearchViewError):
@@ -169,15 +174,19 @@ class MoveFocusTests(unittest.TestCase):
         view = compose_search_view("zzzzqqq", NAMES)
         self.assertIs(move_focus(view, "next"), view)
 
-    def test_unsupported_direction_is_rejected(self):
-        view = compose_search_view("", NAMES)
-        with self.assertRaises(SearchViewError):
-            move_focus(view, "diagonal")
+    # One row per former sibling method; the label is that method's name.
+    RAISES_ROWS_2_CASES = (
+        # label, v0, v1
+        ('test_unsupported_direction_is_rejected', '', 'diagonal'),
+        ('test_wrong_type_direction_is_rejected', '', 3),
+    )
 
-    def test_wrong_type_direction_is_rejected(self):
-        view = compose_search_view("", NAMES)
-        with self.assertRaises(SearchViewError):
-            move_focus(view, 3)
+    def test_raises_rows_2(self):
+        for label, v0, v1 in self.RAISES_ROWS_2_CASES:
+            with self.subTest(label):
+                view = compose_search_view(v0, NAMES)
+                with self.assertRaises(SearchViewError):
+                    move_focus(view, v1)
 
     def test_wrong_type_view_is_rejected(self):
         with self.assertRaises(SearchViewError):

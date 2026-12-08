@@ -175,6 +175,26 @@ repeat it, and the report is written to `$RUNNER_TEMP/pr-claim-report.json`
 (`PR_CLAIM_CHECK_RECORD` overrides the path). A required check that verified none
 of the body's claims must not be indistinguishable from one that verified them.
 
+That verdict only means something if the job actually looked, and the CI job
+did not: `foundation.yml` grants `contents: read` only and exports no token to a
+step, so every `gh api` call the checker can make is uncalled. What a job inside
+its own run can observe is bounded, and the gate now says which case it is in:
+
+* a **named** check's verdict, once that check has finished (`checks: read`);
+* the suite count, which CI prints only as the sharded runner's `N tests run`
+  line in a finished job's log (`actions: read`) — never as `Ran N tests`; a
+  module's `Ran 9 tests` from another job is not the suite's total and cannot
+  refute it;
+* **not** the aggregate `all checks pass`: the gate's own check run is still in
+  flight and the other workflows' checks do not exist yet, so that claim is
+  `UNVERIFIABLE` with the number of unsettled checks, never `CONTRADICTED`.
+
+`docs/evidence/claim-gate-ci-observables.patch` is the owner-gated workflow
+change (permissions, `GITHUB_TOKEN`, and a `claims` job after the suite that
+runs `--claims-only`); it is not applied. Until it is, the gate prints the
+refusal it got — no token, no `gh`, or `HTTP 403` — rather than implying the
+head has no checks.
+
 ## State matrix coverage
 
 The shell state matrix is enumerated by `tools/qa/state_matrix.py`; every claim in

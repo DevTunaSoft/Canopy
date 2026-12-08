@@ -41,6 +41,7 @@ CLASSIC = ROOT / "prototype" / "classic"
 MAIN = CLASSIC / "main.cpp"
 
 SIGNATURE = "static QString readBounded("
+OWNER_SIGNATURE = "static QString readDeviceBounded("
 PREDICATE = "static bool readFailed("
 
 # Reasons a caller must keep apart. Truncation is on its own axis: it carries
@@ -121,7 +122,13 @@ class ReadBoundedSourceContract(unittest.TestCase):
     def setUpClass(cls):
         cls.source = normalized(MAIN.read_text(encoding="utf-8"))
         cls.code = strip_comments(cls.source)
-        cls.body = braced_body(cls.code, SIGNATURE)
+        cls.wrapper = braced_body(cls.code, SIGNATURE)
+        # The limit rule lives in the delegate. A wrapper that re-derived it
+        # would be a second copy of the rule, which is the drift this contract
+        # forbids; when the delegate is absent the wrapper stands in so the
+        # bound assertions fail on their own claim rather than erroring out.
+        cls.body = (braced_body(cls.code, OWNER_SIGNATURE)
+                    if OWNER_SIGNATURE in cls.code else cls.wrapper)
         # Absent in the pre-fix source; the predicate tests then fail on their
         # own claim instead of erroring the whole class out.
         cls.predicate = (braced_body(cls.code, PREDICATE)
@@ -144,16 +151,21 @@ class ReadBoundedSourceContract(unittest.TestCase):
         self.assertEqual(len(pattern.findall(self.code)), 1)
 
     def test_read_is_bounded_at_limit_plus_one(self):
-        self.assertEqual(self.body.count("file.read(limit + 1)"), 1)
-        self.assertNotIn("file.read(", self.body.replace(
-            "file.read(limit + 1)", ""))
+        self.assertEqual(self.body.count("device.read(limit + 1)"), 1)
+        # The wrapper opens the path and delegates; it may not read a byte
+        # itself, bounded or not.
+        self.assertNotIn(".read(", self.wrapper)
 
     def test_no_stat_size_gates_the_read(self):
+        self.assertNotIn("info.size()", self.wrapper)
         self.assertNotIn("info.size()", self.body)
-        self.assertNotIn("file.size()", self.body[:-self.body.index("file.close()")])
+        # The wrapper may stat for existence and file-ness, never for a byte
+        # count that would refuse the read before it happens.
+        self.assertNotIn("file.size()", self.wrapper)
+        self.assertNotIn(".size()", self.wrapper)
 
     def test_only_the_bytes_read_are_compared_with_the_limit(self):
-        read_at = self.body.index("file.read(limit + 1)")
+        read_at = self.body.index("device.read(limit + 1)")
         comparisons = [match.start()
                        for match in re.finditer(r"\.size\(\)\s*[<>]=?", self.body)]
         self.assertTrue(comparisons)
@@ -167,22 +179,27 @@ class ReadBoundedSourceContract(unittest.TestCase):
         self.assertIn("if (truncated)", self.body)
         branch = self.body[self.body.index("if (truncated)"):]
         self.assertNotIn("return QString()", branch)
-        self.assertIn("file.close()", self.body)
+        self.assertIn("file.close()", self.wrapper)
         self.assertIn(f'"{TRUNCATED}"', self.body)
         truncation_marker = self.body.rindex(f'"{TRUNCATED}"')
         self.assertGreater(truncation_marker, self.body.index("if (truncated)"))
         self.assertIn("fromLatin1(kept)", self.body)
 
     def test_only_the_four_failure_states_return_an_empty_value(self):
-        self.assertEqual(self.body.count("return QString();"), 4)
+        empty_returns = (self.wrapper.count("return QString();")
+                         + self.body.count("return QString();"))
+        self.assertEqual(empty_returns, 4)
         for token in (ABSENT, NOT_REGULAR, UNREADABLE, MALFORMED):
-            self.assertEqual(self.body.count(f'"{token}"'), 1, token)
+            with self.subTest(token=token):
+                self.assertEqual(
+                    self.wrapper.count(f'"{token}"')
+                    + self.body.count(f'"{token}"'), 1)
 
     def test_absent_and_unreadable_stay_distinct(self):
-        self.assertLess(self.body.index(f'"{ABSENT}"'),
-                        self.body.index(f'"{UNREADABLE}"'))
-        open_guard = self.body.index("if (!file.open(")
-        unreadable_at = self.body.index(f'"{UNREADABLE}"')
+        self.assertLess(self.wrapper.index(f'"{ABSENT}"'),
+                        self.wrapper.index(f'"{UNREADABLE}"'))
+        open_guard = self.wrapper.index("if (!file.open(")
+        unreadable_at = self.wrapper.index(f'"{UNREADABLE}"')
         self.assertGreater(unreadable_at, open_guard)
         self.assertNotEqual(ABSENT, UNREADABLE)
 
@@ -221,20 +238,27 @@ class ReadBoundedSourceContract(unittest.TestCase):
     def test_host_status_vocabulary_is_unchanged(self):
         tokens = set(re.findall(
             r'reading\.status\s*=\s*QStringLiteral\("([a-z_]+)"\)', self.code))
+        # `full` and `not_charging` are the battery-state bridge probePower
+        # gained on trunk (#1005); the truncation policy invents no token of
+        # its own. A seventh name still fails here.
         self.assertEqual(tokens,
-                         {"connected", "disconnected", "unknown", "active"})
+                         {"connected", "disconnected", "unknown", "active",
+                          "full", "not_charging"})
 
     def test_branch_order_matches_the_behaviour_model(self):
         needles = [f'"{ABSENT}"',
                    "if (!info.isFile())",
                    "if (!file.open(",
-                   "file.read(limit + 1)",
+                   "device.read(limit + 1)",
                    "if (truncated)",
                    "return QString::fromLatin1(kept)"]
+        # The wrapper's open-time states precede the delegate's bound, so the
+        # composed text is the order the model must reproduce.
+        composed = self.wrapper + self.body
         order = []
         for needle in needles:
-            self.assertIn(needle, self.body)
-            order.append(self.body.index(needle))
+            self.assertIn(needle, composed)
+            order.append(composed.index(needle))
         self.assertEqual(order, sorted(order))
 
 
@@ -342,9 +366,10 @@ class ReadBoundedBehaviour(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # Same gate the C++ body declares; False after the fix.
+        # Same gate the bound owner declares; False after the fix.
         code = strip_comments(normalized(MAIN.read_text(encoding="utf-8")))
-        cls.gate = declares_stat_size_gate(braced_body(code, SIGNATURE))
+        owner = (OWNER_SIGNATURE if OWNER_SIGNATURE in code else SIGNATURE)
+        cls.gate = declares_stat_size_gate(braced_body(code, owner))
 
     def model(self, source, limit: int):
         return read_bounded_model(source, limit, self.gate)

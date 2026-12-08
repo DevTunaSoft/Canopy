@@ -465,7 +465,10 @@ class ReadBoundRegressionTests(unittest.TestCase):
                               "\n    static QString readBounded(")
         self.assertIn("device.read(limit + 1)", body)
         self.assertIn("data.size() > limit", body)
-        self.assertIn('QStringLiteral("file-too-large")', body)
+        # An over-limit read is truncation with a usable prefix, not a
+        # file-too-large refusal: the caller decides what the bytes can carry.
+        self.assertIn('QStringLiteral("truncated")', body)
+        self.assertNotIn('QStringLiteral("file-too-large")', body)
 
     def test_status_and_capacity_caps_match_five_byte_sysfs_content(self):
         # Guest shape: "Full\n" is 5 bytes; "100\n" is 4 bytes. Both fit the
@@ -488,7 +491,9 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertLess(body.index("shortDevice.open(QIODevice::ReadOnly)"),
                         body.index("readDeviceBounded(shortDevice"))
         self.assertIn("readDeviceBounded(shortDevice, 32, &reason)", body)
-        self.assertIn("file-too-large", body)
+        # The long page-sized device yields its 32-byte prefix and says so.
+        self.assertIn('reason != QStringLiteral("truncated")', body)
+        self.assertIn("truncated.size() != 32", body)
 
     def test_power_matrix_self_test_runs_before_qguiandapp(self):
         main_start = self.source.index("int main(int argc, char *argv[]) {")
@@ -504,7 +509,10 @@ class ReadBoundRegressionTests(unittest.TestCase):
         probe = _function_body(self.source, "Reading probePower() const",
                                "\n    Reading probeSession() const")
         self.assertIn("canopy_power::mapBatteryStatus(", probe)
-        self.assertIn("statusReason.isEmpty()", probe)
+        # A truncated status read still yields usable bytes, so the mapper is
+        # told readable when readFailed() is false, not when reason is empty.
+        self.assertIn("!readFailed(statusReason)", probe)
+        self.assertNotIn("statusReason.isEmpty()", probe)
         self.assertNotIn('rawStatus == QStringLiteral("charging")', probe)
         self.assertNotIn('rawStatus == QStringLiteral("discharging")', probe)
 

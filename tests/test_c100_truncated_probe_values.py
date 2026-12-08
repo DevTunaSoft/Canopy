@@ -375,14 +375,18 @@ class TruncatedProbeSourceContract(unittest.TestCase):
         helper = braced_body(self.code, "static bool readFailed(")
         self.assertIn(f'"{TRUNCATED}"', helper)
         self.assertIn("!reason.isEmpty()", helper)
-        bounded = braced_body(self.code, "static QString readBounded(")
-        self.assertIn("file.read(limit + 1)", bounded)
+        # The bound lives in the delegate that readBounded hands the device to.
+        bounded = braced_body(self.code, "static QString readDeviceBounded(")
+        self.assertIn("device.read(limit + 1)", bounded)
+        self.assertIn("data.size() > limit", bounded)
 
     def test_no_new_host_status_token_was_invented(self):
         tokens = set(re.findall(
             r'reading\.status\s*=\s*QStringLiteral\("([a-z_]+)"\)', self.code))
+        # `full` and `not_charging` are trunk's battery-state bridge in
+        # probePower (#1005), not a truncation token; a seventh name fails.
         self.assertEqual(tokens, {"connected", "disconnected", "unknown",
-                                  "active"})
+                                  "active", "full", "not_charging"})
         for body in (self.net, self.audio):
             self.assertNotIn(f'"{TRUNCATED}"', body.replace(
                 'reason == QStringLiteral("truncated")', ""))

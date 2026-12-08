@@ -27,6 +27,11 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
 UCRT64_BIN = "C:/msys64/ucrt64/bin"
@@ -166,9 +171,9 @@ class _CompiledMapping:
             HARNESS_BODY.replace("%(block)s", _mapping_block()),
             encoding="utf-8")
         binary = root / "power_matrix_harness.exe"
-        completed = subprocess.run(
+        completed = run_bounded(
             [compiler, "-std=c++17", "-O2", str(harness), "-o", str(binary)],
-            capture_output=True, text=True, env=_environment(), timeout=120)
+            timeout=120, env=_environment())
         if completed.returncode != 0:
             cls.error = completed.stderr[-2000:]
             return
@@ -189,9 +194,8 @@ class _CompiledMapping:
             str(percent) if known else "-1",
             _hex(raw) or "-",
         )) + "\n"
-        completed = subprocess.run(
-            [str(cls.binary)], input=payload, capture_output=True, text=True,
-            env=_environment(), timeout=30)
+        completed = run_bounded(
+            [str(cls.binary)], timeout=30, input=payload, env=_environment())
         if completed.returncode != 0:
             raise AssertionError(
                 "mapping harness failed: %s" % completed.stderr[-1000:])
@@ -433,9 +437,9 @@ class PowerStatusMatrixTests(unittest.TestCase):
         if _CompiledMapping.binary is None:
             raise unittest.SkipTest(
                 "power mapping harness not compiled: %s" % _CompiledMapping.error)
-        completed = subprocess.run(
-            [str(_CompiledMapping.binary), "--selftest"],
-            capture_output=True, text=True, env=_environment(), timeout=30)
+        completed = run_bounded(
+            [str(_CompiledMapping.binary), "--selftest"], timeout=30,
+            env=_environment())
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("POWER_STATUS_MATRIX_SELF_TEST_PASS", completed.stdout)
         cases = int(completed.stdout.rsplit("cases=", 1)[1].strip())

@@ -28,6 +28,7 @@ import unittest
 from pathlib import Path
 
 from tools import check_foundation as cf
+from tools import doctor
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -36,6 +37,17 @@ except ImportError:  # pragma: no cover - only the direct-script path
 
 TAGLINE = "The Familiar Feel. The Freedom of Linux."
 TOOL = Path(cf.__file__).resolve()
+
+# Every gate #1077 found without a caller, and the argv tail the foundation
+# stage passes it. ``WIRED`` is the disposition record: a gate may move between
+# wired and retired, but it may not quietly leave both.
+WIRED = {
+    "tools/lacos_atomic_updates/fixture_gate.py": (),
+    "tools/lacos_app_isolation/run_contract_checks.py": (),
+    "tools/lacos_backup_recovery/run_contract_checks.py": (),
+    "tools/lacos_software_center/check_center.py": ("verify",),
+    "tools/lacos_sources/check_sources.py": ("verify",),
+}
 
 PASSING_SUITE = textwrap.dedent(
     """\
@@ -388,6 +400,9 @@ class EndToEndTests(unittest.TestCase):
         # script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
+        # The synthetic-gates step runs this file with --gates-only; an empty
+        # script exits 0, like the other CI steps this tree stubs.
+        (tools / "check_foundation.py").write_text("", encoding="utf-8")
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(
@@ -444,6 +459,64 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli("--shape-only")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("STEP suite", result.stdout)
+
+
+class WiredGateTests(unittest.TestCase):
+    """The five gates #1077 found orphaned, now run by the foundation job."""
+
+    def test_registry_and_doctor_agree_on_every_wired_gate(self):
+        registry = {script: tuple(args) for _label, script, args in cf.GATES}
+        self.assertEqual(registry, WIRED)
+        self.assertEqual(len(cf.GATES), len(WIRED))
+        inventory = {entry.path: entry
+                     for entry in doctor.gate_inventory(doctor.build_context(cf.ROOT))}
+        for script in WIRED:
+            entry = inventory.get(script)
+            self.assertIsNotNone(entry, script)
+            assert entry is not None
+            self.assertEqual((entry.status, entry.foundation),
+                             (doctor.PASS, ("tools/check_foundation.py",)), entry.detail)
+        self.assertEqual([path for path, entry in inventory.items()
+                          if entry.status == doctor.FAIL], [])
+
+    def test_every_wired_gate_runs_green_from_the_foundation_step(self):
+        self.assertEqual(cf.run_gates(), [])
+
+    def test_app_isolation_gate_dropped_its_frozen_base_scope_checks(self):
+        source = (cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py").read_text(
+            encoding="utf-8")
+        # Both checks diffed the tree against a base commit from the branch
+        # that introduced the gate; after that branch merged every sibling
+        # merge lands in the diff, so both could only ever be False.
+        for dead in ("BASE_SHA", "owned_paths_only", "no_test_tree_modification",
+                     'git", "diff'):
+            self.assertNotIn(dead, source, dead)
+        result = run_required(
+            [sys.executable, str(cf.ROOT / "tools/lacos_app_isolation/run_contract_checks.py")],
+            180, cwd=str(cf.ROOT), label="app-isolation gate")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("failed_names=none", result.stdout)
+
+    def test_retired_gate_planner_claim_is_covered_elsewhere(self):
+        # The only user-visible claim the retired kinoite gate made about
+        # Canopy itself: the install plan is a dry run needing no privilege.
+        source = (cf.ROOT / "tests/test_mint_install_recovery_plan.py").read_text(
+            encoding="utf-8")
+        for needle in ('plan["performs_changes"], False', 'plan["privileged"], False'):
+            self.assertIn(needle, source, needle)
+
+    def test_runner_reports_a_failing_gate_and_a_missing_script(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tools").mkdir()
+            (root / "tools/failing_gate.py").write_text("raise SystemExit(3)\n",
+                                                        encoding="utf-8")
+            failing = cf.run_gates(root, (("failing", "tools/failing_gate.py", ()),))
+            missing = cf.run_gates(root, (("gone", "tools/gone_gate.py", ()),))
+        self.assertEqual(len(failing), 1, failing)
+        self.assertIn("exited 3", failing[0])
+        self.assertEqual(len(missing), 1, missing)
+        self.assertIn("is missing", missing[0])
 
 
 if __name__ == "__main__":

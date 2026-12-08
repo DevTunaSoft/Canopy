@@ -697,6 +697,9 @@ class EndToEndTests(unittest.TestCase):
         # (an empty script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
+        # The synthetic-gates step runs this file with --gates-only; an empty
+        # script exits 0, like the other CI steps this tree stubs.
+        (tools / "check_foundation.py").write_text("", encoding="utf-8")
         # The real sharded runner: argv wiring, the JSON report and the
         # per-test records are all the production code path.
         (tools / "run_tests.py").write_text(RUNNER_SOURCE, encoding="utf-8")

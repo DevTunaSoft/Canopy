@@ -46,6 +46,7 @@ import re
 import shutil
 import tempfile
 import unittest
+import unittest.mock as mock
 
 from canopy_features.notifications.dbus_source import (
     URGENCY_CRITICAL,
@@ -463,6 +464,52 @@ class BusHarnessTests(unittest.TestCase):
         call = self.server.last_call()
         self.assertTrue(call.closed)
         self.assertTrue(call.signal_sent)
+
+
+# ---------------------------------------------------------------------------
+# 1b. Teardown: a private bus never outlives the attempt that started it.
+# ---------------------------------------------------------------------------
+@unittest.skipUnless(notify_source.available(),
+                     "private D-Bus harness unavailable (need dbus-daemon, "
+                     "gdbus, gcc and libdbus-1)")
+class BusTeardownTests(unittest.TestCase):
+    def test_a_failed_start_leaves_no_private_daemon_running(self):
+        """Every step after the daemon is spawned can fail; teardown must run.
+
+        This is the regression the full-suite measurement found: a ``start()``
+        that raised after spawning the bus left one daemon alive per attempt,
+        and nothing on the host ever reaped them.
+        """
+        server = notify_source.FakeNotificationServer()
+        launched = {}
+
+        def fail_after_daemon(self_):
+            launched["daemon"] = self_._daemon
+            raise notify_source.HarnessError("injected compile failure")
+
+        with mock.patch.object(notify_source.FakeNotificationServer,
+                               "_compile_service", fail_after_daemon):
+            with self.assertRaisesRegex(notify_source.HarnessError,
+                                        "injected compile failure"):
+                server.start()
+
+        daemon = launched.get("daemon")
+        self.assertIsNotNone(daemon, "the daemon was never spawned")
+        self.assertIsNotNone(
+            daemon.poll(),
+            "the private bus (pid %d) outlived a failed start" % daemon.pid)
+        self.assertIsNone(server._daemon)
+
+    def test_stop_reaps_both_the_daemon_and_the_service(self):
+        server = notify_source.FakeNotificationServer().start()
+        try:
+            daemon, service = server._daemon, server._service
+            self.assertIsNone(daemon.poll())
+            self.assertIsNone(service.poll())
+        finally:
+            server.stop()
+        self.assertIsNotNone(daemon.poll(), "the private bus outlived stop()")
+        self.assertIsNotNone(service.poll(), "the fake service outlived stop()")
 
 
 # ---------------------------------------------------------------------------

@@ -26,15 +26,15 @@ from functools import partial
 
 from tests.qt_toolchain_support import qt_toolchain
 
-_toolchain = partial(qt_toolchain, require_qmake=True)
-
-ROOT = Path(__file__).resolve().parents[1]
+_toolchain, ROOT = partial(qt_toolchain, require_qmake=True), Path(__file__).resolve().parents[1]
 PROTO = ROOT / "prototype" / "classic"
-HEADER = PROTO / "LauncherModel.h"
-SOURCE = PROTO / "LauncherModel.cpp"
-QML = PROTO / "LauncherOverlay.qml"
-MAIN = PROTO / "main.cpp"
-CMAKE = PROTO / "CMakeLists.txt"
+HEADER, SOURCE, QML, MAIN, CMAKE = (
+    PROTO / "LauncherModel.h",
+    PROTO / "LauncherModel.cpp",
+    PROTO / "LauncherOverlay.qml",
+    PROTO / "main.cpp",
+    PROTO / "CMakeLists.txt",
+)
 
 PROBE = r'''
 #include "LauncherModel.h"
@@ -150,8 +150,7 @@ class RuntimeCatalogSourceTests(unittest.TestCase):
                 (("org.example.Files.desktop", entry("Fi\x01les")),))
 
     def test_bounded_readonly_model_source_contract(self):
-        header = HEADER.read_text(encoding="utf-8")
-        source = SOURCE.read_text(encoding="utf-8")
+        header, source = HEADER.read_text(encoding="utf-8"), SOURCE.read_text(encoding="utf-8")
         for needle in ("static constexpr int MaxSnapshotBytes = 64 * 1024",
                        "static constexpr int MaxRows = 1024",
                        "static constexpr int MaxTitleChars = 256",

@@ -58,12 +58,13 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
 CHILD_TIMEOUT_SECONDS = 30
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ROOTS = ("tests", "tools", "canopy_features", "canopy_core")
-
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_HEX40 = re.compile(r"^[0-9a-f]{40}$")
-_HEX_ANY = re.compile(r"^[0-9a-f]{32,128}$")
+ROOT, SOURCE_ROOTS, _HEX64, _HEX40, _HEX_ANY = (
+    Path(__file__).resolve().parents[1],
+    ("tests", "tools", "canopy_features", "canopy_core"),
+    re.compile(r"^[0-9a-f]{64}$"),
+    re.compile(r"^[0-9a-f]{40}$"),
+    re.compile(r"^[0-9a-f]{32,128}$"),
+)
 _SOURCE_SUFFIXES = (
     ".py", ".qml", ".cpp", ".h", ".json", ".png", ".md", ".toml", ".txt",
     ".xml", ".svg", ".yml", ".yaml", ".sh", ".rs", ".svgz",
@@ -427,8 +428,7 @@ def _compute(kind: str, path: str, module: str) -> object:
     if kind == "git-blob":
         return _head_blobs().get(path)
     if kind.startswith("projection:"):
-        function_name = kind.split(":", 1)[1]
-        owner = _load_module(module)
+        function_name, owner = kind.split(":", 1)[1], _load_module(module)
         projection = getattr(owner, function_name, None)
         if projection is None:
             raise PinKindContractError(
@@ -472,8 +472,7 @@ def _resolve(key: str, kind: str, module: str, pin: object) -> list[str]:
         return candidates
     # A bare basename can exist in several packages.  The table's own kind
     # says which file the pin is about; pick the unique one that reproduces it.
-    expected = _expected(pin)
-    matching = []
+    expected, matching = _expected(pin), []
     for candidate in candidates:
         try:
             if _compute(kind, candidate, module) == expected:
@@ -664,8 +663,7 @@ class PinKindContractTests(unittest.TestCase):
 
     def test_all_five_pin_kinds_remain_covered(self) -> None:
         kinds = {table.kind for table in self.audit.tables}
-        projections = {kind for kind in kinds if kind.startswith("projection:")}
-        missing = []
+        projections, missing = {kind for kind in kinds if kind.startswith("projection:")}, []
         if not projections:
             missing.append("projection sha256")
         if len(projections) < 2:

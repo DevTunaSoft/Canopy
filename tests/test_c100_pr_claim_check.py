@@ -147,6 +147,25 @@ class GreenAggregateTests(unittest.TestCase):
         self.assertEqual(claim["verdict"], pcc.MATCH)
         self.assertEqual(claim["observed"], "1/1 green")
 
+    def test_newest_run_without_a_stamp_keeps_its_place(self):
+        # A run that has not finished carries no completed_at (and a queued
+        # one no started_at), so list order -- newest first -- is its only
+        # signal; an older attempt's stamp must not displace it, or a
+        # failing or queued newest run is read as green from the run before
+        # it.
+        checks = [run("foundation", conclusion="failure"),
+                  run("foundation", conclusion="success",
+                      completed_at="2026-12-08T02:27:00Z")]
+        self.assertEqual(
+            [c["conclusion"] for c in pcc._collapse_latest(checks)],
+            ["failure"])
+        queued = [run("foundation", status="queued", conclusion=None),
+                  run("foundation", conclusion="success",
+                      completed_at="2026-12-08T02:27:00Z")]
+        self.assertEqual(
+            [c["status"] for c in pcc._collapse_latest(queued)],
+            ["queued"])
+
     def test_green_claim_without_any_check_is_unverifiable(self):
         out, _ = report("Every check passed.", [])
         claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]

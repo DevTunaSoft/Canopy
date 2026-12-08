@@ -9,11 +9,13 @@ from canopy_core.shell_host import ShellHost, SwitchBusy
 
 class FakePresentation:
     def __init__(self, name, events, *, failures=None, check=None):
-        self.name = name
-        self.events = events
-        self.failures = failures or {}
-        self.check = check
-        self.active = False
+        self.name, self.events, self.failures, self.check, self.active = (
+            name,
+            events,
+            failures or {},
+            check,
+            False,
+        )
 
     def _call(self, method):
         self.events.append((self.name, method))
@@ -42,10 +44,7 @@ class FakePresentation:
 
 class ShellHostTests(unittest.TestCase):
     def setUp(self):
-        self.events = []
-        self.views = []
-        self.created = {}
-        records = []
+        self.events, self.views, self.created, records = [], [], {}, []
         for name in ("classic", "modern", "minimal", "unauthorized", "requires-extra"):
             caps = frozenset(("dock", "workspace-list")) if name == "requires-extra" \
                 else frozenset(("dock",))
@@ -56,9 +55,11 @@ class ShellHostTests(unittest.TestCase):
                 entrypoint="ui/Main.qml", shell_api=1, ui_engine="qt-qml",
                 capabilities=caps,
             ))
-        self.catalog = PackScan(tuple(records), (), len(records))
-        self.failures = {}
-        self.callbacks = {}
+        self.catalog, self.failures, self.callbacks = (
+            PackScan(tuple(records), (), len(records)),
+            {},
+            {},
+        )
         self.factories = {
             "com.example." + name: self.factory(name)
             for name in ("classic", "modern", "minimal", "requires-extra")
@@ -193,8 +194,7 @@ class ShellHostTests(unittest.TestCase):
         active = self.views[0]
         host._factories[self.ident("modern")] = lambda: active
 
-        before_events = list(self.events)
-        result = host.switch(self.ident("modern"))
+        before_events, result = list(self.events), host.switch(self.ident("modern"))
 
         self.assertEqual(result.status, "FACTORY_FAILED")
         self.assertTrue(result.recovered)
@@ -274,8 +274,7 @@ class ShellHostTests(unittest.TestCase):
         self.assertEqual(result.status, "CLEANUP_FAILED")
         self.assertTrue(host.needs_recovery)
         self.assertEqual(host.active_id, self.ident("modern"))
-        before = len(self.views)
-        blocked = host.switch(self.ident("minimal"))
+        before, blocked = len(self.views), host.switch(self.ident("minimal"))
         self.assertEqual(blocked.status, "RECOVERY_REQUIRED")
         self.assertEqual(len(self.views), before)
 
@@ -307,8 +306,7 @@ class ShellHostTests(unittest.TestCase):
         self.assertEqual(self.created, {"classic": 1})
 
     def test_reentrant_switch_and_stop_are_blocked_in_each_callback(self):
-        host = self.host()
-        callbacks = []
+        host, callbacks = self.host(), []
 
         def reenter():
             with self.assertRaises(SwitchBusy):
@@ -344,10 +342,12 @@ class ShellHostTests(unittest.TestCase):
         self.assertEqual(self.events, [])
 
     def test_seeded_fault_sequences_preserve_invariants_and_recovery_freeze(self):
-        rng = random.Random(0xC0FFEE)
-        names = ("classic", "modern", "minimal")
-        fault_points = set()
-        recovery_count = 0
+        rng, names, fault_points, recovery_count = (
+            random.Random(0xC0FFEE),
+            ("classic", "modern", "minimal"),
+            set(),
+            0,
+        )
 
         def inject(name, failures):
             self.failures[name] = failures
@@ -372,8 +372,7 @@ class ShellHostTests(unittest.TestCase):
                     host.active_id.removeprefix("com.example.")
                     if host.active_id is not None else None
                 )
-                stop = active_name is not None and rng.randrange(6) == 0
-                target = rng.choice(names)
+                stop, target = active_name is not None and rng.randrange(6) == 0, rng.choice(names)
 
                 if stop:
                     failure = rng.choice(("deactivate", "dispose", None))
@@ -432,8 +431,7 @@ class ShellHostTests(unittest.TestCase):
                         result.status,
                         ("RECOVERY_REQUIRED", "CLEANUP_FAILED"),
                     )
-                    before_events = list(self.events)
-                    before_views = len(self.views)
+                    before_events, before_views = list(self.events), len(self.views)
                     self.assertEqual(
                         host.switch(self.ident(rng.choice(names))).status,
                         "RECOVERY_REQUIRED",

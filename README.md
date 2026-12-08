@@ -8,7 +8,7 @@ quick controls, notification centre and settings. A user-scope Plasma applet
 package installs into a panel. Inside a Plasma 6 session, plasmashell and KWin
 keep ownership of the desktop; Canopy runs as a normal client window.
 
-This tree is trunk `integration/canopy-plasma6-20261127` at `ace56191`. It is a
+This tree is trunk `integration/canopy-plasma6-20261127` at `6424af24`. It is a
 prototype: no release, visual approval or guest acceptance is claimed.
 
 ## What runs today

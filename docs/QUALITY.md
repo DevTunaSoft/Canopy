@@ -118,7 +118,7 @@ checked.
 These need Qt 6, CMake, Ninja and a C++ compiler, and the Rust rows need cargo.
 A job that cannot get them must fail closed, never report a skip as a pass.
 This change ran no build, so every row in this group is verified as **wiring**
-only: the workflow text was read at `b67dce97`, not executed here.
+only: the workflow text was read at `6424af24`, not executed here.
 
 | Gate | Prevents | Lives in | Reads | Motivated by | Checked |
 |---|---|---|---|---|---|
@@ -481,7 +481,7 @@ is shaped as agreed; they cannot say it runs.
 
 ## Gates announced but not on this trunk
 
-Three things a reader may expect to find, and their status at `b67dce97`:
+Three things a reader may expect to find, and their status at `6424af24`:
 
 | Gate | Would live at | Status |
 |---|---|---|

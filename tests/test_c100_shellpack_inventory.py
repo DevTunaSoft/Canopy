@@ -28,6 +28,7 @@ from canopy_features.shellpack.inventory import (
     inventory,
 )
 from canopy_features.shellpack.loader import MAX_FILE_BYTES, MAX_FILES
+from tests.subtest_tables_support import assert_rows
 
 QML = b"import QtQuick 2.15\nItem {}\n"
 CARD = b"import QtQuick\nRectangle {}\n"
@@ -140,13 +141,15 @@ class ShellPackInventoryTests(unittest.TestCase):
         self.assertIsInstance(result, PackInventory)
         self.assertEqual(len(result.records), 1)
         record = result.records[0]
-        self.assertEqual(record.root, fwd(root))
-        self.assertIs(record.status, PackStatus.PRESENT_VERIFIED)
-        self.assertEqual(record.pack_id, "org.example.alpha")
-        self.assertEqual(record.version, "1.0.0")
-        self.assertEqual(record.trust, "third-party")
-        self.assertEqual(record.file_count, 1)
-        self.assertEqual(record.total_bytes, len(QML))
+        assert_rows(self, (
+            ('record.root', self.assertEqual, lambda: record.root, lambda: fwd(root)),
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_VERIFIED),
+            ('record.pack_id', self.assertEqual, lambda: record.pack_id, lambda: 'org.example.alpha'),
+            ('record.version', self.assertEqual, lambda: record.version, lambda: '1.0.0'),
+            ('record.trust', self.assertEqual, lambda: record.trust, lambda: 'third-party'),
+            ('record.file_count', self.assertEqual, lambda: record.file_count, lambda: 1),
+            ('record.total_bytes', self.assertEqual, lambda: record.total_bytes, lambda: len(QML)),
+        ))
         self.assertIsNone(record.refusal_code)
         self.assertIsNone(record.offending_path)
         self.assertTrue(record.message)
@@ -156,11 +159,13 @@ class ShellPackInventoryTests(unittest.TestCase):
         root, _ = build_pack(self.base, "user")
         (root / "ui" / "Main.qml").write_bytes(b"tampered")
         record = self.probe(root).records[0]
-        self.assertIs(record.status, PackStatus.PRESENT_UNVERIFIED)
-        self.assertEqual(record.refusal_code, "INSTALL_VERIFY_DIGEST")
-        self.assertEqual(record.offending_path, "ui/Main.qml")
-        self.assertEqual(record.pack_id, "org.example.alpha")
-        self.assertEqual(record.version, "1.0.0")
+        assert_rows(self, (
+            ('record.status', self.assertIs, lambda: record.status, lambda: PackStatus.PRESENT_UNVERIFIED),
+            ('record.refusal_code', self.assertEqual, lambda: record.refusal_code, lambda: 'INSTALL_VERIFY_DIGEST'),
+            ('record.offending_path', self.assertEqual, lambda: record.offending_path, lambda: 'ui/Main.qml'),
+            ('record.pack_id', self.assertEqual, lambda: record.pack_id, lambda: 'org.example.alpha'),
+            ('record.version', self.assertEqual, lambda: record.version, lambda: '1.0.0'),
+        ))
         self.assertFalse(record.offending_path.startswith("/"))
         self.assertNotIn(":", record.offending_path)
 
@@ -205,10 +210,12 @@ class ShellPackInventoryTests(unittest.TestCase):
         ))
         self.assertEqual(len(result.duplicates), 1)
         duplicate = result.duplicates[0]
-        self.assertIsInstance(duplicate, DuplicatePack)
-        self.assertEqual(duplicate.pack_id, "org.example.alpha")
-        self.assertEqual(duplicate.version, "1.0.0")
-        self.assertEqual(duplicate.roots, tuple(sorted([fwd(user), fwd(system)])))
+        assert_rows(self, (
+            ('duplicate', self.assertIsInstance, lambda: duplicate, lambda: DuplicatePack),
+            ('duplicate.pack_id', self.assertEqual, lambda: duplicate.pack_id, lambda: 'org.example.alpha'),
+            ('duplicate.version', self.assertEqual, lambda: duplicate.version, lambda: '1.0.0'),
+            ('duplicate.roots', self.assertEqual, lambda: duplicate.roots, lambda: tuple(sorted([fwd(user), fwd(system)]))),
+        ))
 
     def test_three_roots_with_different_packs_have_no_duplicate(self):
         alpha, _ = build_pack(self.base, "a", pack_id="org.example.alpha")

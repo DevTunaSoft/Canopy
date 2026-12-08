@@ -17,6 +17,7 @@ from unittest import mock
 from canopy_core.shell_host import SwitchResult
 from canopy_features.settings.shell_pack_selection import BUILTIN_IDS
 from canopy_features.shell_packs import switch_transaction as sps
+from tests.subtest_tables_support import assert_rows
 
 
 ALPHA = "org.example.canopy.alpha"
@@ -191,13 +192,14 @@ class ShellPackSwitchTests(unittest.TestCase):
         self.assertTrue(activated.ok, activated.reasons)
         pointer = self.pointer()
         self.assertIsNotNone(pointer)
-        self.assertEqual(pointer["pack_id"], BETA)
-        self.assertEqual(pointer["manifest_digest"], beta.expected_manifest_digest)
-        self.assertEqual(pointer["generation"], self.journal()["generation"] - 1)
-        self.assertEqual(self.journal()["state"], sps.STATE_ACTIVE)
-        self.assertEqual(self.host.active_id, BETA)
-        self.assertEqual((self.retained(ALPHA, alpha.expected_manifest_digest)
-                          / "app/main.txt").read_bytes(), b"payload")
+        assert_rows(self, (
+            ("pointer['pack_id']", self.assertEqual, lambda: pointer['pack_id'], lambda: BETA),
+            ("pointer['manifest_digest']", self.assertEqual, lambda: pointer['manifest_digest'], lambda: beta.expected_manifest_digest),
+            ("pointer['generation']", self.assertEqual, lambda: pointer['generation'], lambda: self.journal()['generation'] - 1),
+            ("self.journal()['state']", self.assertEqual, lambda: self.journal()['state'], lambda: sps.STATE_ACTIVE),
+            ('self.host.active_id', self.assertEqual, lambda: self.host.active_id, lambda: BETA),
+            ('(self.retained(ALPHA, alpha.expected_manife...', self.assertEqual, lambda: (self.retained(ALPHA, alpha.expected_manifest_digest) / 'app/main.txt').read_bytes(), lambda: b'payload'),
+        ))
         self.assertFalse(self.staging(BETA, beta.expected_manifest_digest).exists())
 
         rolled = txn.rollback(prepared.token)
@@ -271,10 +273,12 @@ class ShellPackSwitchTests(unittest.TestCase):
             manifest=entries, nonce=nonce, token="selection-1"))
         (self.root / sps.LOCK_NAME).write_bytes(b"99999")
         recovered = sps.PackSwitchTransaction(self.root, self.catalog_root, {}).recover(nonce)
-        self.assertTrue(recovered.ok, recovered.reasons)
-        self.assertEqual(recovered.state, sps.STATE_ACTIVE)
-        self.assertEqual(self.journal()["state"], sps.STATE_ACTIVE)
-        self.assertEqual(self.pointer()["pack_id"], ALPHA)
+        assert_rows(self, (
+            ('recovered.ok', self.assertTrue, lambda: recovered.ok, lambda: recovered.reasons),
+            ('recovered.state', self.assertEqual, lambda: recovered.state, lambda: sps.STATE_ACTIVE),
+            ("self.journal()['state']", self.assertEqual, lambda: self.journal()['state'], lambda: sps.STATE_ACTIVE),
+            ("self.pointer()['pack_id']", self.assertEqual, lambda: self.pointer()['pack_id'], lambda: ALPHA),
+        ))
 
     def test_04_rollback_restores_previous_and_can_remove_first_pointer(self):
         alpha, txn, alpha_token = self.build(ALPHA)
@@ -287,15 +291,16 @@ class ShellPackSwitchTests(unittest.TestCase):
         active_generation = self.pointer()["generation"]
 
         rolled = txn.rollback(prepared.token)
-        self.assertTrue(rolled.ok, rolled.reasons)
-        self.assertEqual(self.pointer()["pack_id"], ALPHA)
-        self.assertEqual(self.pointer()["manifest_digest"],
-                         alpha.expected_manifest_digest)
-        self.assertGreater(self.pointer()["generation"], active_generation)
-        self.assertEqual(self.journal()["state"], sps.STATE_ROLLED_BACK)
-        self.assertEqual(self.host.active_id, ALPHA)
-        self.assertEqual(list((self.root / sps.STAGING_DIR).iterdir()), [])
-        self.assertEqual(list(self.root.glob(".pack_switch-*.tmp")), [])
+        assert_rows(self, (
+            ('rolled.ok', self.assertTrue, lambda: rolled.ok, lambda: rolled.reasons),
+            ("self.pointer()['pack_id']", self.assertEqual, lambda: self.pointer()['pack_id'], lambda: ALPHA),
+            ("self.pointer()['manifest_digest']", self.assertEqual, lambda: self.pointer()['manifest_digest'], lambda: alpha.expected_manifest_digest),
+            ("self.pointer()['generation']", self.assertGreater, lambda: self.pointer()['generation'], lambda: active_generation),
+            ("self.journal()['state']", self.assertEqual, lambda: self.journal()['state'], lambda: sps.STATE_ROLLED_BACK),
+            ('self.host.active_id', self.assertEqual, lambda: self.host.active_id, lambda: ALPHA),
+            ('list((self.root / sps.STAGING_DIR).iterdir())', self.assertEqual, lambda: list((self.root / sps.STAGING_DIR).iterdir()), lambda: []),
+            ("list(self.root.glob('.pack_switch-*.tmp'))", self.assertEqual, lambda: list(self.root.glob('.pack_switch-*.tmp')), lambda: []),
+        ))
         for retained in (self.retained(ALPHA, alpha.expected_manifest_digest),
                          self.retained(BETA, beta.expected_manifest_digest)):
             self.assertTrue((retained / "app/main.txt").is_file())

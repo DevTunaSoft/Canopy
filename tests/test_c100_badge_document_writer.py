@@ -79,6 +79,7 @@ from canopy_features.notifications.badge_document import (
     serialize_badge_document,
     write_badge_document,
 )
+from tests.subtest_tables_support import assert_rows
 
 MAIL = "org.example.Mail"
 FILES = "org.example.Files"
@@ -142,13 +143,14 @@ class WritesOneWholeDocument(WriterTestCase):
         result = self.write()
         document = self.read_document()
         self.assertTrue(result.written)
-        self.assertEqual(frozenset(document), DOCUMENT_KEYS)
-        self.assertEqual(document["status"], "ok")
-        self.assertEqual(document["reason"], "none")
-        self.assertEqual(document["counts"], {MAIL: 2, FILES: 1})
-        self.assertEqual(document["total"], 3)
-        self.assertEqual(sorted(a["app_id"] for a in document["breakdown"]),
-                         [FILES, MAIL])
+        assert_rows(self, (
+            ('frozenset(document)', self.assertEqual, lambda: frozenset(document), lambda: DOCUMENT_KEYS),
+            ("document['status']", self.assertEqual, lambda: document['status'], lambda: 'ok'),
+            ("document['reason']", self.assertEqual, lambda: document['reason'], lambda: 'none'),
+            ("document['counts']", self.assertEqual, lambda: document['counts'], lambda: {MAIL: 2, FILES: 1}),
+            ("document['total']", self.assertEqual, lambda: document['total'], lambda: 3),
+            ("sorted((a['app_id'] for a in document['brea...", self.assertEqual, lambda: sorted((a['app_id'] for a in document['breakdown'])), lambda: [FILES, MAIL]),
+        ))
 
     def test_written_bytes_reparse_through_the_watcher_validator(self):
         result = self.write()
@@ -244,10 +246,12 @@ class AtomicReplace(WriterTestCase):
                 side_effect=OSError(errno.ENOSPC, "no space")):
             with self.assertRaises(BadgeDocumentError) as caught:
                 self.write([row(MAIL, "mail-1")], [rendered(MAIL, "mail-1")])
-        self.assertEqual(caught.exception.code, CODE_WRITE_FAILED)
-        self.assertEqual(self.read_bytes(), old_bytes)
-        self.assertEqual(self.read_document(), first.document)
-        self.assertEqual(os.listdir(self.runtime), [DOCUMENT_FILENAME])
+        assert_rows(self, (
+            ('caught.exception.code', self.assertEqual, lambda: caught.exception.code, lambda: CODE_WRITE_FAILED),
+            ('self.read_bytes()', self.assertEqual, lambda: self.read_bytes(), lambda: old_bytes),
+            ('self.read_document()', self.assertEqual, lambda: self.read_document(), lambda: first.document),
+            ('os.listdir(self.runtime)', self.assertEqual, lambda: os.listdir(self.runtime), lambda: [DOCUMENT_FILENAME]),
+        ))
 
     def test_document_mode_is_0600(self):
         if os.name != "posix":
@@ -341,13 +345,15 @@ class AbsenceOnFailure(WriterTestCase):
         result = self.write(bad_rows(), [])
         document = self.read_document()
         self.assertTrue(result.written)
-        self.assertEqual(document["status"], "absent")
-        self.assertEqual(document["reason"], REASON_BUILD_FAILED)
-        self.assertEqual(document["status_line"], STATUS_LINE_BUILD_FAILED)
-        self.assertEqual(document["counts"], {})
-        self.assertEqual(document["total"], 0)
-        self.assertEqual(document["notices"], [REASON_BUILD_FAILED])
-        self.assertEqual(result.failure, "invalid-app-id")
+        assert_rows(self, (
+            ("document['status']", self.assertEqual, lambda: document['status'], lambda: 'absent'),
+            ("document['reason']", self.assertEqual, lambda: document['reason'], lambda: REASON_BUILD_FAILED),
+            ("document['status_line']", self.assertEqual, lambda: document['status_line'], lambda: STATUS_LINE_BUILD_FAILED),
+            ("document['counts']", self.assertEqual, lambda: document['counts'], lambda: {}),
+            ("document['total']", self.assertEqual, lambda: document['total'], lambda: 0),
+            ("document['notices']", self.assertEqual, lambda: document['notices'], lambda: [REASON_BUILD_FAILED]),
+            ('result.failure', self.assertEqual, lambda: result.failure, lambda: 'invalid-app-id'),
+        ))
 
     def test_failed_build_replaces_the_last_good_document(self):
         good = self.write()

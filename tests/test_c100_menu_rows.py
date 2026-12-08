@@ -51,6 +51,7 @@ from canopy_features.menus.menu_model import (
     Separator,
     Submenu,
 )
+from tests.subtest_tables_support import assert_rows
 
 ROW_HEIGHT = 18
 SEPARATOR_HEIGHT = 2
@@ -268,12 +269,14 @@ class ProjectionRowTests(unittest.TestCase):
 
     def test_flat_menu_paints_one_row_per_visible_item_in_order(self):
         rows = project_menu(_flat(), ROW_HEIGHT)
-        self.assertEqual(len(rows.rows), 3)
-        self.assertEqual([row.label for row in rows.rows], ["New", "Open", "Quit"])
-        self.assertEqual([row.position for row in rows.rows], [0, 1, 2])
-        self.assertEqual({row.kind for row in rows.rows}, {"action"})
-        self.assertEqual({row.height for row in rows.rows}, {ROW_HEIGHT})
-        self.assertEqual(rows.reason, REASON_OK)
+        assert_rows(self, (
+            ('len(rows.rows)', self.assertEqual, lambda: len(rows.rows), lambda: 3),
+            ('[row.label for row in rows.rows]', self.assertEqual, lambda: [row.label for row in rows.rows], lambda: ['New', 'Open', 'Quit']),
+            ('[row.position for row in rows.rows]', self.assertEqual, lambda: [row.position for row in rows.rows], lambda: [0, 1, 2]),
+            ('{row.kind for row in rows.rows}', self.assertEqual, lambda: {row.kind for row in rows.rows}, lambda: {'action'}),
+            ('{row.height for row in rows.rows}', self.assertEqual, lambda: {row.height for row in rows.rows}, lambda: {ROW_HEIGHT}),
+            ('rows.reason', self.assertEqual, lambda: rows.reason, lambda: REASON_OK),
+        ))
         self.assertTrue(rows.is_drawable)
 
     def test_rows_carry_the_model_fields_unchanged(self):
@@ -299,10 +302,12 @@ class ProjectionRowTests(unittest.TestCase):
 
     def test_separator_row_sits_only_between_two_visible_neighbours(self):
         rows = project_menu(_flat_with_separator(), ROW_HEIGHT, separator_height=SEPARATOR_HEIGHT)
-        self.assertEqual([row.kind for row in rows.rows], ["action", "separator", "action"])
-        self.assertEqual(len(rows.separator_rows), 1)
-        self.assertEqual(rows.separator_rows[0].height, SEPARATOR_HEIGHT)
-        self.assertEqual(rows.separator_rows[0].label, "")
+        assert_rows(self, (
+            ('[row.kind for row in rows.rows]', self.assertEqual, lambda: [row.kind for row in rows.rows], lambda: ['action', 'separator', 'action']),
+            ('len(rows.separator_rows)', self.assertEqual, lambda: len(rows.separator_rows), lambda: 1),
+            ('rows.separator_rows[0].height', self.assertEqual, lambda: rows.separator_rows[0].height, lambda: SEPARATOR_HEIGHT),
+            ('rows.separator_rows[0].label', self.assertEqual, lambda: rows.separator_rows[0].label, lambda: ''),
+        ))
         self.assertFalse(rows.separator_rows[0].enabled)
 
     def test_separator_row_drops_when_a_neighbour_is_hidden(self):
@@ -318,11 +323,13 @@ class ProjectionRowTests(unittest.TestCase):
         rows = project_menu(menu, ROW_HEIGHT,
                             visible=lambda item: item not in hidden,
                             separator_height=SEPARATOR_HEIGHT)
-        self.assertEqual(rows.rows, ())
-        self.assertEqual(len(rows.rows), 0)
-        self.assertEqual(rows.height, 0)
-        self.assertEqual(len(rows.separator_rows), 0)
-        self.assertEqual(rows.reason, REASON_ALL_ITEMS_INVISIBLE)
+        assert_rows(self, (
+            ('rows.rows', self.assertEqual, lambda: rows.rows, lambda: ()),
+            ('len(rows.rows)', self.assertEqual, lambda: len(rows.rows), lambda: 0),
+            ('rows.height', self.assertEqual, lambda: rows.height, lambda: 0),
+            ('len(rows.separator_rows)', self.assertEqual, lambda: len(rows.separator_rows), lambda: 0),
+            ('rows.reason', self.assertEqual, lambda: rows.reason, lambda: REASON_ALL_ITEMS_INVISIBLE),
+        ))
         self.assertTrue(rows.is_empty)
         self.assertFalse(rows.is_drawable)
 
@@ -339,10 +346,12 @@ class ProjectionRowTests(unittest.TestCase):
         self.assertEqual(len(parent.rows), 3)
         self.assertEqual(parent.rows[1].label, "More")
         inner = project_menu(child, ROW_HEIGHT, separator_height=SEPARATOR_HEIGHT)
-        self.assertEqual([row.label for row in inner.item_rows], ["Zoom In", "Zoom Out"])
-        self.assertEqual([row.kind for row in inner.rows], ["action", "separator", "action"])
-        self.assertEqual(len(inner.separator_rows), 1)
-        self.assertEqual(parent.height, 3 * ROW_HEIGHT)
+        assert_rows(self, (
+            ('[row.label for row in inner.item_rows]', self.assertEqual, lambda: [row.label for row in inner.item_rows], lambda: ['Zoom In', 'Zoom Out']),
+            ('[row.kind for row in inner.rows]', self.assertEqual, lambda: [row.kind for row in inner.rows], lambda: ['action', 'separator', 'action']),
+            ('len(inner.separator_rows)', self.assertEqual, lambda: len(inner.separator_rows), lambda: 1),
+            ('parent.height', self.assertEqual, lambda: parent.height, lambda: 3 * ROW_HEIGHT),
+        ))
 
     def test_disabled_rows_are_still_painted(self):
         rows = project_menu(
@@ -437,10 +446,12 @@ class ModelAgreementTests(unittest.TestCase):
         geometry = menu.geometry(ROW_HEIGHT, 240,
                                  visible=lambda item: item not in hidden,
                                  separator_height=SEPARATOR_HEIGHT)
-        self.assertEqual(rows.height, 0)
-        self.assertEqual(geometry.height, 0)
-        self.assertEqual(geometry.height, rows.height)
-        self.assertEqual(geometry.reason, REASON_ALL_ITEMS_INVISIBLE)
+        assert_rows(self, (
+            ('rows.height', self.assertEqual, lambda: rows.height, lambda: 0),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: 0),
+            ('geometry.height', self.assertEqual, lambda: geometry.height, lambda: rows.height),
+            ('geometry.reason', self.assertEqual, lambda: geometry.reason, lambda: REASON_ALL_ITEMS_INVISIBLE),
+        ))
         self.assertTrue(geometry.is_zero)
 
 

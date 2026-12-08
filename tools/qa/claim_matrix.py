@@ -545,12 +545,12 @@ SEED_REGISTER_JSON = r"""{
           84
         ],
         [
-          105,
-          105
+          126,
+          126
         ],
         [
-          107,
-          107
+          128,
+          128
         ]
       ]
     },
@@ -724,8 +724,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "a registered ctest name that never ran, a skipped test, or the SafeUriOpen behaviour matrix skipping because the toolchain was absent",
       "document": "docs/QUALITY.md",
       "lines": [
-        105,
-        105
+        126,
+        126
       ],
       "test": null,
       "unproven_reason": "the Qt toolchain runs it; tools/ci/run_qt_tests.sh is a gate script, not a unittest module this checker can bind"
@@ -735,8 +735,8 @@ SEED_REGISTER_JSON = r"""{
       "claim": "compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test",
       "document": "docs/QUALITY.md",
       "lines": [
-        107,
-        107
+        128,
+        128
       ],
       "test": null,
       "unproven_reason": "the pin lives in rust/rust-toolchain.toml and is enforced by the rust.yml workflow, not by a unittest module"

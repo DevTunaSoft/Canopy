@@ -125,14 +125,14 @@ those 45 rows plus one retirement.
 | `tools/kinoite/fetch_sources.py` | Upstream Kinoite/ostree/Flatpak/systemd/KDE sources fetched to scratch | **none** | — |
 | `tools/kinoite/validate_evidence.py` | Retired in #1086. It asserted upstream quote fidelity for an archived `DO_NOT_USE_HISTORICAL_ONLY` document, and all 20 `sources.json` `text_path` values in its manifest were absolute paths into a deleted worktree; with those repaired by hand it ran 33.7 s and still failed E09. Its one user-visible claim - the install plan is a dry run that performs no change and needs no privilege - is asserted by `tests/test_mint_install_recovery_plan.py`. | retired (#1086) | retired |
 | `tools/lacos_app_isolation/generate_fixtures.py` | Deterministic synthetic app-isolation fixtures under scratch | **none** | — |
-| `tools/lacos_app_isolation/run_contract_checks.py` | Bounded synthetic app-isolation checks emit deterministic evidence | test | WARN |
+| `tools/lacos_app_isolation/run_contract_checks.py` | Bounded synthetic app-isolation checks emit deterministic evidence | foundation | PASS |
 | `tools/lacos_app_isolation/synthetic_fixtures.py` | Bounded synthetic fixture reader, no guest I/O | **none** | — |
-| `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | test | WARN |
-| `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | test | WARN |
+| `tools/lacos_atomic_updates/fixture_gate.py` | Synthetic atomic-update fixtures pass the read-only contract | foundation | PASS |
+| `tools/lacos_backup_recovery/run_contract_checks.py` | Bounded synthetic backup/recovery checks emit deterministic evidence | foundation | PASS |
 | `tools/lacos_backup_recovery/synthetic_fixtures.py` | Deterministic synthetic backup/recovery fixtures | **none** | — |
-| `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | test | WARN |
+| `tools/lacos_software_center/check_center.py` | Software Center wiring verified and presented read-only | foundation | PASS |
 | `tools/lacos_software_center/check_pointers.py` | Published pointer pairs are consumed read-only | test | WARN |
-| `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | test | WARN |
+| `tools/lacos_sources/check_sources.py` | LacOS P0 sources verified statically and presented read-only | foundation | PASS |
 | `tools/measure-memory.sh` | Per-PID VmRSS samples as a timestamped CSV | **none** | — |
 | `tools/measure_qt.py` | Qt host memory/CPU over an idle window, as a JSON sample compared with a recorded CI baseline (gross-regression verdict, else `NO_BASELINE`) | job: `classic-qt` | — |
 | `tools/mint_acceptance_report_gate.py` | An existing Mint smoke report is internally consistent | tool: `tools/qa/mint_acceptance_gate_type_tests.py` | WARN |

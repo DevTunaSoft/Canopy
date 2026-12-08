@@ -250,8 +250,14 @@ MAIN_CPP_SHA256 = {
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
     # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
     "prototype/classic/main.cpp":
-        "3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b",
+        "e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -281,7 +287,13 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
     # geometry, QML or approved-art byte changed.
-    "prototype/classic/main.cpp": "87c5bcf977f15c8209633b84a8a72e68ded27e54",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    "prototype/classic/main.cpp": "e7501d7504445db5def8e654621f08e8cb8397c1",
 }
 
 

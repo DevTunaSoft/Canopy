@@ -260,8 +260,19 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
     # before the read-bound proof moves main.cpp bytes, so its three recorded
     # digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
     "prototype/classic/main.cpp":
-        "06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717",
+        "e564b8998cf35d93baee55bc5d685d59b3ca47daf368268a271d62157c9d158d",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -301,7 +312,18 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
     # before the read-bound proof moves main.cpp bytes, so its three recorded
     # digests follow
-    "prototype/classic/main.cpp": "a990ce891c95c0abd6320ba3fd09280046276e6a",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
+    "prototype/classic/main.cpp": "b938473db9ab484e3d7b67478f6122af20094767",
 }
 
 

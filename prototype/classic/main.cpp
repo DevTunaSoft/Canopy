@@ -345,6 +345,7 @@ inline int selfTest()
 #include <QPointer>
 #include <QShortcut>
 #include <QKeySequence>
+#include <QKeyEvent>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QProcess>
@@ -367,6 +368,7 @@ inline int selfTest()
 #include <QEvent>
 #include <QKeyEvent>
 #include <QElapsedTimer>
+#include <QLoggingCategory>
 
 #if defined(Q_OS_LINUX)
 // QNativeInterface::QX11Application: the xcb connection Qt's own platform
@@ -3834,6 +3836,432 @@ static QQuickItem *findDockTile(QQuickItem *parent, const QString &iconName) {
             return match;
     }
     return nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Offscreen interaction-contract self-tests.
+//
+// These run the compiled QML scene under QT_QPA_PLATFORM=offscreen. They do
+// not open a desktop session, capture pixels or claim acceptance: they only
+// execute the overlay stack and menu classification the source gates describe.
+// Every assertion prints one bounded PASS/FAIL line and a DONE summary; the
+// process exits non-zero on the first overlay violation or any menu
+// violation, so CI cannot read a green log from a failed contract.
+// ---------------------------------------------------------------------------
+
+static bool itemIsInside(const QQuickItem *item, const QQuickItem *ancestor) {
+    for (const QQuickItem *walk = item; walk; walk = walk->parentItem()) {
+        if (walk == ancestor)
+            return true;
+    }
+    return false;
+}
+
+static void sendEscapeKey(QQuickWindow *window, QQuickItem *target = nullptr) {
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+    QObject *receiver = target ? static_cast<QObject *>(target)
+                               : static_cast<QObject *>(window);
+    QCoreApplication::sendEvent(receiver, &press);
+    QCoreApplication::sendEvent(receiver, &release);
+    QCoreApplication::processEvents();
+}
+
+// One bounded report shape shared by both new self-tests. The prefix decides
+// the marker family, so a CI log can grep exactly one contract at a time.
+struct InteractionContractReport {
+    QString prefix;
+    int checks = 0;
+    int failures = 0;
+
+    bool check(const QString &assertion, bool condition,
+               const QString &detail = QString()) {
+        ++checks;
+        if (condition) {
+            qInfo().noquote() << prefix + QStringLiteral("_PASS:") << assertion;
+            return true;
+        }
+        ++failures;
+        QString line = prefix + QStringLiteral("_FAIL:") + QLatin1Char(' ')
+                + assertion;
+        if (!detail.isEmpty())
+            line += QStringLiteral(" - ") + detail;
+        qCritical().noquote() << line;
+        return false;
+    }
+
+    int finish() {
+        qInfo().noquote() << prefix + QStringLiteral("_DONE:")
+                          << QStringLiteral("checks=%1 failures=%2")
+                                 .arg(checks).arg(failures);
+        return failures == 0 ? 0 : 1;
+    }
+};
+
+static bool hasNoArg(QObject *object, const char *method) {
+    return object
+        && object->metaObject()->indexOfMethod(
+               QByteArray(method) + QByteArray("()")) >= 0;
+}
+
+static bool invokeNoArg(QObject *object, const char *method) {
+    return hasNoArg(object, method)
+        && QMetaObject::invokeMethod(object, method, Qt::DirectConnection);
+}
+
+static int runOverlayContractSelfTest(
+    QQuickWindow *window,
+    const std::function<QQuickItem *()> &buildQuickControls,
+    const std::function<QQuickItem *()> &buildSettings) {
+    InteractionContractReport report{QStringLiteral("SELFTEST_OVERLAYS")};
+    if (!window) {
+        report.check(QStringLiteral("compiled window exists"), false);
+        return report.finish();
+    }
+    auto *content = window->contentItem();
+    auto *quick = findVisualItem(
+        content, QString::fromLatin1("canopyQuickControls") + QStringLiteral("Overlay"));
+    auto *launcher = findVisualItem(content,
+                                    QStringLiteral("canopyApplicationLauncher"));
+    auto *settings = findVisualItem(content,
+                                    QStringLiteral("canopySettingsPanel"));
+    auto *notifications = findVisualItem(
+        content, QStringLiteral("canopyNotificationCenterOverlay"));
+    // Quick controls and Settings are host panels built on first open, so the
+    // shipped scene at startup contains neither. Their absence here is the
+    // shipped state, not a missing overlay: build them through the same single
+    // build site the host open paths use, and assert on the real items.
+    if (!quick && buildQuickControls)
+        quick = buildQuickControls();
+    if (!settings && buildSettings)
+        settings = buildSettings();
+    auto *dockTile = findDockTile(content, QStringLiteral("Files"));
+
+    const QVector<QQuickItem *> overlays = {quick, launcher, settings,
+                                            notifications};
+    if (!report.check(QStringLiteral("all four overlays are present"),
+                      quick && launcher && settings && notifications,
+                      QStringLiteral("quick=%1 launcher=%2 settings=%3 "
+                                     "notifications=%4")
+                          .arg(quick != nullptr).arg(launcher != nullptr)
+                          .arg(settings != nullptr)
+                          .arg(notifications != nullptr))
+            || !report.check(QStringLiteral("a dock tile can hold resting focus"),
+                             dockTile != nullptr)
+            || !report.check(QStringLiteral("overlay open/close functions exist"),
+                             hasNoArg(quick, "openControls")
+                                 && hasNoArg(quick, "closeControls")
+                                 && hasNoArg(launcher, "openLauncher")
+                                 && hasNoArg(launcher, "closeLauncher")
+                                 && hasNoArg(settings, "openPanel")
+                                 && hasNoArg(settings, "closePanel")
+                                 && hasNoArg(notifications, "openCenter")
+                                 && hasNoArg(notifications, "closeCenter"))) {
+        return report.finish();
+    }
+
+    const auto opened = [](QQuickItem *overlay) {
+        return overlay && overlay->property("opened").toBool();
+    };
+    const auto openCount = [&]() {
+        int count = 0;
+        for (QQuickItem *overlay : overlays)
+            count += opened(overlay) ? 1 : 0;
+        return count;
+    };
+    const auto openNames = [&]() {
+        QStringList names;
+        if (opened(quick)) names << QStringLiteral("quick-controls");
+        if (opened(launcher)) names << QStringLiteral("launcher");
+        if (opened(settings)) names << QStringLiteral("settings");
+        if (opened(notifications)) names << QStringLiteral("notifications");
+        return names.join(QLatin1Char(','));
+    };
+    const auto exactlyOne = [&](QQuickItem *expected) {
+        return openCount() == 1 && opened(expected);
+    };
+    const auto focusInside = [&](QQuickItem *overlay) {
+        return overlay && itemIsInside(window->activeFocusItem(), overlay);
+    };
+
+    if (!report.check(QStringLiteral("exactly zero overlays before the sequence"),
+                      openCount() == 0, openNames())) {
+        return report.finish();
+    }
+
+    // Stack-owned overlays first: launcher, notifications, settings. The
+    // host-registered quick-controls panel is exercised separately below
+    // because it has no claim/release stack of its own.
+    window->requestActivate();
+    dockTile->forceActiveFocus(Qt::OtherFocusReason);
+    QCoreApplication::processEvents();
+    if (!report.check(QStringLiteral("focus rests on the Files dock tile"),
+                      window->activeFocusItem() == dockTile)) {
+        return report.finish();
+    }
+
+    if (!report.check(QStringLiteral("launcher opens"),
+                      invokeNoArg(launcher, "openLauncher") && opened(launcher)
+                          && launcher->isVisible())
+            || !report.check(QStringLiteral("launcher is the only overlay open"),
+                             exactlyOne(launcher), openNames())
+            || !report.check(QStringLiteral("focus moves into the launcher"),
+                             focusInside(launcher))) {
+        return report.finish();
+    }
+
+    if (!report.check(QStringLiteral("notifications open"),
+                      invokeNoArg(notifications, "openCenter")
+                          && opened(notifications)
+                          && notifications->isVisible())
+            || !report.check(QStringLiteral("opening notifications closed the launcher"),
+                             !opened(launcher), openNames())
+            || !report.check(QStringLiteral("notifications is the only overlay open"),
+                             exactlyOne(notifications), openNames())
+            || !report.check(QStringLiteral("focus moves into notifications"),
+                             focusInside(notifications))) {
+        return report.finish();
+    }
+
+    // Settings is registered from C++ (it is not a Main.qml child). QML's
+    // children traversal does not expose C++-registered siblings, so it is
+    // opened last: the stack it can see is launcher + notifications, and this
+    // is the order the compiled shell can honour today.
+    if (!report.check(QStringLiteral("settings opens"),
+                      invokeNoArg(settings, "openPanel") && opened(settings)
+                          && settings->isVisible())
+            || !report.check(QStringLiteral("opening settings closed notifications"),
+                             !opened(notifications), openNames())
+            || !report.check(QStringLiteral("settings is the only overlay open"),
+                             exactlyOne(settings), openNames())
+            || !report.check(QStringLiteral("focus moves into settings"),
+                             focusInside(settings))) {
+        return report.finish();
+    }
+
+    auto *storedPrevious = qvariant_cast<QQuickItem *>(
+        settings->property("previousFocusItem"));
+    if (!report.check(QStringLiteral("settings recorded the dock tile as previous focus"),
+                      storedPrevious == dockTile)) {
+        return report.finish();
+    }
+
+    // Escape precedence is only observable when a menu sits above an overlay.
+    // The menu is topmost; the first Escape must close it and leave Settings
+    // open. The second Escape then closes Settings.
+    auto *bar = findVisualItem(content, QStringLiteral("canopyShellMenuBar"));
+    const auto requestFileMenu = [bar]() {
+        QVariant result;
+        const bool invoked = bar
+            && QMetaObject::invokeMethod(
+                bar, "openOwnedMenu", Qt::DirectConnection,
+                Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, QStringLiteral("File")),
+                Q_ARG(QVariant, QVariant()));
+        return invoked && result.toBool();
+    };
+    requestFileMenu();
+    // The popup set is a deferred payload: the first request activates the
+    // loader and the bar replays it from onLoaded, so that call returns false
+    // with the request queued. Pump a bounded number of event turns, asking
+    // again once the set exists, and judge the contract on the menu's own
+    // visibility rather than that loader-timing return value.
+    QElapsedTimer menuWait;
+    menuWait.start();
+    QObject *fileMenu = nullptr;
+    while (menuWait.elapsed() < 1000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        fileMenu = window->findChild<QObject *>(QStringLiteral("canopyMenuFile"));
+        if (fileMenu && fileMenu->property("visible").toBool())
+            break;
+        if (fileMenu)
+            requestFileMenu();
+    }
+    const bool menuOpen = fileMenu && fileMenu->property("visible").toBool();
+    if (!report.check(QStringLiteral("File menu opens above settings"),
+                      menuOpen)) {
+        return report.finish();
+    }
+
+    sendEscapeKey(window);
+    const bool menuStillOpen = fileMenu
+            && fileMenu->property("visible").toBool();
+    if (!report.check(QStringLiteral("escape closed only the topmost menu"),
+                      !menuStillOpen && opened(settings),
+                      QStringLiteral("menu_visible=%1 open=%2")
+                          .arg(menuStillOpen).arg(openNames()))
+            || !report.check(QStringLiteral("window survived the menu escape"),
+                             window->isVisible())) {
+        return report.finish();
+    }
+
+    if (!focusInside(settings)) {
+        settings->forceActiveFocus(Qt::OtherFocusReason);
+        QCoreApplication::processEvents();
+    }
+    if (focusInside(settings))
+        sendEscapeKey(window);
+    else
+        sendEscapeKey(window, settings);
+    if (!report.check(QStringLiteral("escape closed settings"),
+                      !opened(settings), openNames())
+            || !report.check(QStringLiteral("no overlay remains open"),
+                             openCount() == 0, openNames())
+            || !report.check(QStringLiteral("window survived the overlay escape"),
+                             window->isVisible())
+            || !report.check(QStringLiteral("focus returned to the dock tile"),
+                             window->activeFocusItem() == dockTile)) {
+        return report.finish();
+    }
+
+    // The host-registered quick-controls panel does not claim the shared
+    // stack. Exercise its own open/Escape/close path with no other overlay
+    // open, and do not invent a focus-restoration contract it does not have.
+    if (!report.check(QStringLiteral("quick controls open"),
+                      invokeNoArg(quick, "openControls") && opened(quick)
+                          && quick->isVisible())
+            || !report.check(QStringLiteral("quick controls is the only overlay open"),
+                             exactlyOne(quick), openNames())
+            || !report.check(QStringLiteral("focus moves into quick controls"),
+                             focusInside(quick))) {
+        return report.finish();
+    }
+    sendEscapeKey(window);
+    if (!report.check(QStringLiteral("escape closed quick controls"),
+                      !opened(quick), openNames())
+            || !report.check(QStringLiteral("window survived the quick-controls escape"),
+                             window->isVisible())) {
+        return report.finish();
+    }
+    return report.finish();
+}
+
+// Minimal files-window surface for a fresh, deterministic menu popup set.
+// Classification must not depend on what happens to be in the live Files
+// window: every ACTS precondition is true here so a disabled ACTS entry is a
+// real contract violation rather than an honest runtime precondition.
+class ShellMenuFixtureFiles final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool visible MEMBER visible)
+    Q_PROPERTY(QString searchQuery MEMBER searchQuery)
+    Q_PROPERTY(bool canGoBack MEMBER canGoBack)
+    Q_PROPERTY(bool canGoUp MEMBER canGoUp)
+    Q_PROPERTY(QString currentPath MEMBER currentPath)
+public:
+    bool visible = true;
+    QString searchQuery = QStringLiteral("canopy");
+    bool canGoBack = true;
+    bool canGoUp = true;
+    QString currentPath = QStringLiteral("/home/canopy");
+};
+
+static int runMenuContractSelfTest(QQmlEngine &engine, QQuickWindow *window) {
+    InteractionContractReport report{QStringLiteral("SELFTEST_MENUS")};
+    ShellMenuFixtureFiles filesFixture;
+    QQmlComponent component(
+        &engine, QUrl(QStringLiteral("qrc:/Canopy/Classic/ShellMenuPopupSet.qml")));
+    if (!report.check(QStringLiteral("menu popup set instantiates"),
+                      component.isReady(), component.errorString())) {
+        return report.finish();
+    }
+    QVariantMap initial;
+    initial.insert(QStringLiteral("filesWindow"),
+                   QVariant::fromValue(static_cast<QObject *>(&filesFixture)));
+    initial.insert(QStringLiteral("homePath"), filesFixture.currentPath);
+    QObject *created = component.createWithInitialProperties(
+        initial, engine.rootContext());
+    auto *popupSet = qobject_cast<QQuickItem *>(created);
+    if (!report.check(QStringLiteral("menu popup set created an item"),
+                      popupSet != nullptr, component.errorString())) {
+        delete created;
+        return report.finish();
+    }
+    if (window && window->contentItem()) {
+        popupSet->setParent(window->contentItem());
+        popupSet->setParentItem(window->contentItem());
+    }
+    QCoreApplication::processEvents();
+
+    const QStringList menuNames = {
+        QStringLiteral("canopyMenuFile"), QStringLiteral("canopyMenuEdit"),
+        QStringLiteral("canopyMenuView"), QStringLiteral("canopyMenuGo"),
+        QStringLiteral("canopyMenuWindow"), QStringLiteral("canopyMenuHelp")
+    };
+    QStringList missingMenus;
+    for (const QString &name : menuNames) {
+        if (!popupSet->findChild<QObject *>(name))
+            missingMenus << name;
+    }
+    if (!report.check(QStringLiteral("all six menu popups exist"),
+                      missingMenus.isEmpty(), missingMenus.join(QLatin1Char(',')))) {
+        delete created;
+        return report.finish();
+    }
+
+    int itemCount = 0;
+    int actsCount = 0;
+    int disclosesCount = 0;
+    int disabledActs = 0;
+    int enabledDiscloses = 0;
+    int missingReasons = 0;
+    const auto children = popupSet->findChildren<QObject *>();
+    for (QObject *child : children) {
+        const QVariant outcomeValue = child->property("outcome");
+        if (!outcomeValue.isValid())
+            continue;
+        ++itemCount;
+        const QString outcome = outcomeValue.toString().trimmed().toLower();
+        const QString label = child->objectName().isEmpty()
+                ? child->property("text").toString()
+                : child->objectName();
+        const QString text = child->property("text").toString();
+        if (outcome == QStringLiteral("acts")) {
+            ++actsCount;
+            const bool enabled = child->property("enabled").toBool();
+            if (!enabled)
+                ++disabledActs;
+            report.check(QStringLiteral("item %1 reports ACTS and is enabled")
+                             .arg(label),
+                         enabled,
+                         QStringLiteral("text=%1 enabled=%2")
+                             .arg(text).arg(enabled));
+        } else if (outcome == QStringLiteral("discloses")) {
+            ++disclosesCount;
+            const QString reason =
+                child->property("disclosure").toString().trimmed();
+            const bool enabled = child->property("enabled").toBool();
+            if (reason.isEmpty())
+                ++missingReasons;
+            if (enabled)
+                ++enabledDiscloses;
+            report.check(QStringLiteral("item %1 reports DISCLOSES with a reason")
+                             .arg(label),
+                         !reason.isEmpty() && !enabled,
+                         QStringLiteral("reason=%1 enabled=%2")
+                             .arg(reason.left(60)).arg(enabled));
+        } else {
+            report.check(QStringLiteral("item %1 reports ACTS or DISCLOSES")
+                             .arg(label), false,
+                         QStringLiteral("outcome=%1").arg(outcomeValue.toString()));
+        }
+    }
+
+    report.check(QStringLiteral("menu item census is complete"),
+                 itemCount == 15, QStringLiteral("items=%1").arg(itemCount));
+    report.check(QStringLiteral("every ACTS item is enabled"),
+                 disabledActs == 0,
+                 QStringLiteral("disabled_acts=%1").arg(disabledActs));
+    report.check(QStringLiteral("every DISCLOSES item has a non-empty reason"),
+                 missingReasons == 0,
+                 QStringLiteral("missing_reasons=%1").arg(missingReasons));
+    report.check(QStringLiteral("no DISCLOSES item is enabled"),
+                 enabledDiscloses == 0,
+                 QStringLiteral("enabled_discloses=%1").arg(enabledDiscloses));
+    qInfo().noquote() << QStringLiteral("SELFTEST_MENUS_SUMMARY:")
+                      << QStringLiteral("items=%1 acts=%2 discloses=%3")
+                             .arg(itemCount).arg(actsCount).arg(disclosesCount);
+    delete created;
+    return report.finish();
 }
 
 // Compiled fixture for the three remaining named dock apps. It proves that
@@ -7879,6 +8307,15 @@ int main(int argc, char *argv[]) {
         std::cerr << "CANOPY_CLI_INVALID_OPTIONS: " << cli.error << std::endl;
         return 2;
     }
+    // The interaction self-tests must read as a bounded report in CI. Suppress
+    // Qt's per-control style warnings and QML binding noise for these two
+    // runs only; the assertions themselves use qInfo (PASS) and qCritical
+    // (FAIL), which remain visible.
+    if (args.contains(QStringLiteral("--self-test-overlays"))
+            || args.contains(QStringLiteral("--self-test-menus"))) {
+        QLoggingCategory::setFilterRules(
+            QStringLiteral("*.warning=false\n*.debug=false"));
+    }
     if (args.contains(QStringLiteral("--self-test-native-host-events")))
         return NativeHostEventSource::selfTest();
     if (args.contains(QStringLiteral("--self-test-launch-window-fixture")))
@@ -8574,6 +9011,13 @@ int main(int argc, char *argv[]) {
         nativeDisplay.refreshFromScreens();
         engine.rootContext()->setContextProperty(
             QStringLiteral("canopyNativeDisplay"), &nativeDisplay);
+    }
+    if (args.contains(QStringLiteral("--self-test-menus"))) {
+        // Every menu entry must report ACTS or DISCLOSES, an ACTS entry must
+        // not be disabled, and a DISCLOSES entry must carry a reason. The
+        // popup set is instantiated fresh with all ACTS preconditions true,
+        // before Main.qml loads, so the report is not drowned by scene noise.
+        return runMenuContractSelfTest(engine, nullptr);
     }
     startupStage.mark("engine_context_ready");
     engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));
@@ -10030,6 +10474,16 @@ int main(int argc, char *argv[]) {
         qInfo() << "QUICK_CONTROLS_HOST_SELF_TEST_PASS: wired=ok details=ok "
                    "privileged=denied hostile=rejected visuals=unchanged";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (args.contains(QStringLiteral("--self-test-overlays"))) {
+        // Offscreen interaction contract: overlay exclusivity, Escape
+        // precedence and focus restoration on the compiled QML scene. The
+        // helper prints one PASS/FAIL line per assertion and exits non-zero
+        // on the first violation.
+        return runOverlayContractSelfTest(
+            window,
+            [&quickControlsPanel]() { return quickControlsPanel.get(); },
+            [&settingsPanel]() { return settingsPanel.get(); });
     }
     if (args.contains(QStringLiteral("--self-test-notification-center"))) {
         auto *center = findVisualItem(

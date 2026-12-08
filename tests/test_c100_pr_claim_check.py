@@ -45,9 +45,11 @@ class FakeClient:
 
 
 def run(name="foundation", status="completed", conclusion="success",
-        sha=HEAD, job=None, summary="", text=""):
+        sha=HEAD, job=None, summary="", text="", started_at=None,
+        completed_at=None):
     return {"name": name, "status": status, "conclusion": conclusion,
-            "head_sha": sha, "job_id": job, "summary": summary, "text": text}
+            "head_sha": sha, "job_id": job, "summary": summary, "text": text,
+            "started_at": started_at, "completed_at": completed_at}
 
 
 def good_checks():
@@ -105,6 +107,45 @@ class GreenAggregateTests(unittest.TestCase):
         claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
         self.assertEqual(claim["verdict"], pcc.MATCH)
         self.assertEqual(claim["observed"], "2/2 green")
+
+    def test_older_failed_run_of_a_check_does_not_contradict_its_newer_success(
+            self):
+        checks = [
+            run("foundation", conclusion="success",
+                started_at="2026-12-08T02:24:38Z",
+                completed_at="2026-12-08T02:27:00Z"),
+            run("foundation", conclusion="failure",
+                started_at="2026-12-08T02:20:00Z",
+                completed_at="2026-12-08T02:24:24Z"),
+            run("qt-evidence", started_at="2026-12-08T02:30:00Z",
+                completed_at="2026-12-08T02:38:00Z"),
+        ]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+        self.assertEqual(claim["observed"], "2/2 green")
+
+    def test_newer_failed_run_of_a_check_still_contradicts(self):
+        checks = [
+            run("foundation", conclusion="failure",
+                started_at="2026-12-08T02:24:38Z",
+                completed_at="2026-12-08T02:27:00Z"),
+            run("foundation", conclusion="success",
+                started_at="2026-12-08T02:20:00Z",
+                completed_at="2026-12-08T02:24:24Z"),
+        ]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.CONTRADICTED)
+        self.assertEqual(claim["observed"], "0/1 green")
+
+    def test_duplicate_check_without_timestamps_keeps_the_first_entry(self):
+        checks = [run("foundation", conclusion="success"),
+                  run("foundation", conclusion="cancelled")]
+        out, _ = report("All checks are green.", checks)
+        claim = claims_of(out, pcc.KIND_CHECK_GREEN)[0]
+        self.assertEqual(claim["verdict"], pcc.MATCH)
+        self.assertEqual(claim["observed"], "1/1 green")
 
     def test_green_claim_without_any_check_is_unverifiable(self):
         out, _ = report("Every check passed.", [])

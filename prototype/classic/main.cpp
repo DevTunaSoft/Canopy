@@ -27,6 +27,295 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
+
+// BEGIN POWER_STATUS_MAPPING_BLOCK
+// Qt-free total mapping for a Linux power_supply battery. Kept as a
+// self-contained block so the compiled self-test and the Python regression
+// harness execute exactly this code instead of a reimplementation.
+//
+// A Linux battery can report Charging, Discharging, Full, "Not charging",
+// Unknown or a firmware-specific spelling. Every one of those, plus a missing
+// battery and an unreadable status file, must produce a defined row. The
+// published QML token vocabulary stays charging/discharging/unknown; the
+// explicit state word, raw kernel spelling, percentage and mains/battery
+// decision are carried alongside it so no case collapses into an empty row.
+namespace canopy_power {
+
+struct Row {
+    bool present = false;
+    bool readable = false;
+    const char *state = "absent";
+    const char *token = "unknown";
+    const char *label = "No battery";
+    std::string raw;
+    bool percentKnown = false;
+    int percent = -1;
+    bool onBattery = false;
+    bool onMains = false;
+    std::string row;
+};
+
+inline bool printableAscii(const std::string &value)
+{
+    for (const unsigned char c : value) {
+        if (c < 0x20 || c > 0x7e)
+            return false;
+    }
+    return true;
+}
+
+inline std::string trimmedAndCollapsed(const std::string &value)
+{
+    std::string out;
+    bool pendingSpace = false;
+    for (const unsigned char c : value) {
+        if (std::isspace(c)) {
+            if (!out.empty())
+                pendingSpace = true;
+            continue;
+        }
+        if (pendingSpace) {
+            out.push_back(' ');
+            pendingSpace = false;
+        }
+        out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
+inline std::string lowerAscii(std::string value)
+{
+    for (char &c : value) {
+        const unsigned char code = static_cast<unsigned char>(c);
+        if (code >= 'A' && code <= 'Z')
+            c = static_cast<char>(code - 'A' + 'a');
+    }
+    return value;
+}
+
+inline std::string percentSuffix(bool known, int percent)
+{
+    if (!known)
+        return std::string();
+    return std::string(" · ") + std::to_string(percent) + "%";
+}
+
+inline Row mapBatteryStatus(bool present, bool statusReadable,
+                            const std::string &rawStatus,
+                            bool percentKnown, int percent)
+{
+    Row row;
+    row.present = present;
+    row.percentKnown = percentKnown && percent >= 0 && percent <= 100;
+    row.percent = row.percentKnown ? percent : -1;
+
+    if (!present) {
+        // Empty by design: a missing battery is neither unknown text nor a
+        // silent zero. It is its own explicit row.
+        row.readable = false;
+        row.state = "absent";
+        row.token = "unknown";
+        row.label = "No battery";
+        row.raw.clear();
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "No battery present";
+        return row;
+    }
+
+    const std::string clean = statusReadable
+        ? trimmedAndCollapsed(rawStatus) : std::string();
+    row.readable = statusReadable && (clean.empty() || printableAscii(clean));
+    const std::string suffix = percentSuffix(row.percentKnown, row.percent);
+
+    if (!row.readable) {
+        // The status file exists but could not be read or contained bytes
+        // that cannot be shown truthfully. Presence and capacity survive.
+        row.state = "unknown";
+        row.token = "unknown";
+        row.label = "Unknown";
+        row.raw.clear();
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "Battery present" + suffix + " · status unreadable";
+        return row;
+    }
+
+    row.raw = clean;
+    const std::string normalized = lowerAscii(clean);
+
+    if (normalized.empty()) {
+        // A readable but empty status file says nothing; it is not Charging.
+        row.state = "unknown";
+        row.token = "unknown";
+        row.label = "Unknown";
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "Battery present" + suffix + " · status empty";
+        return row;
+    }
+
+    if (normalized == "charging") {
+        row.state = "charging";
+        row.token = "charging";
+        row.label = "Charging";
+        row.onBattery = false;
+        row.onMains = true;
+        row.row = "Charging" + suffix;
+        return row;
+    }
+    if (normalized == "discharging") {
+        row.state = "discharging";
+        row.token = "discharging";
+        row.label = "On battery";
+        row.onBattery = true;
+        row.onMains = false;
+        row.row = "On battery" + suffix;
+        return row;
+    }
+    if (normalized == "full") {
+        // Plugged in and topped off: full on mains, not on battery.
+        row.state = "full";
+        row.token = "unknown";
+        row.label = "Full";
+        row.onBattery = false;
+        row.onMains = true;
+        row.row = "Full" + suffix;
+        return row;
+    }
+    if (normalized == "not charging") {
+        // Present on mains but held idle (for example a charge threshold).
+        row.state = "not-charging";
+        row.token = "unknown";
+        row.label = "Not charging";
+        row.onBattery = false;
+        row.onMains = true;
+        row.row = "Not charging" + suffix;
+        return row;
+    }
+    if (normalized == "unknown") {
+        // The kernel itself declined to say.
+        row.state = "unknown";
+        row.token = "unknown";
+        row.label = "Unknown";
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "Unknown" + suffix;
+        return row;
+    }
+
+    // Any other firmware spelling: its own explicit state, carrying the raw
+    // bounded string, never an empty row and never mistaken for absence.
+    row.state = "unrecognised";
+    row.token = "unknown";
+    row.label = "Unknown";
+    row.onBattery = false;
+    row.onMains = false;
+    row.row = "Unknown battery status \"" + clean + "\"" + suffix;
+    return row;
+}
+
+struct SelfTestCase {
+    const char *name;
+    bool present;
+    bool readable;
+    const char *raw;
+    bool percentKnown;
+    int percent;
+    const char *state;
+    const char *token;
+    const char *label;
+    bool onBattery;
+    bool onMains;
+    int outPercent;
+    const char *row;
+};
+
+inline const std::vector<SelfTestCase> &selfTestCases()
+{
+    static const std::vector<SelfTestCase> cases = {
+        {"charging_58", true, true, "Charging\n", true, 58,
+         "charging", "charging", "Charging", false, true, 58,
+         "Charging · 58%"},
+        {"discharging_87", true, true, "Discharging\n", true, 87,
+         "discharging", "discharging", "On battery", true, false, 87,
+         "On battery · 87%"},
+        {"full_100", true, true, "Full\n", true, 100,
+         "full", "unknown", "Full", false, true, 100, "Full · 100%"},
+        {"full_0", true, true, "Full", true, 0,
+         "full", "unknown", "Full", false, true, 0, "Full · 0%"},
+        {"full_1", true, true, "Full", true, 1,
+         "full", "unknown", "Full", false, true, 1, "Full · 1%"},
+        {"full_99", true, true, "Full", true, 99,
+         "full", "unknown", "Full", false, true, 99, "Full · 99%"},
+        {"not_charging_60", true, true, "Not charging\n", true, 60,
+         "not-charging", "unknown", "Not charging", false, true, 60,
+         "Not charging · 60%"},
+        {"not_charging_collapsed", true, true, " Not  charging \n", true, 60,
+         "not-charging", "unknown", "Not charging", false, true, 60,
+         "Not charging · 60%"},
+        {"kernel_unknown_50", true, true, "Unknown\n", true, 50,
+         "unknown", "unknown", "Unknown", false, false, 50,
+         "Unknown · 50%"},
+        {"vendor_73", true, true, "Vendor trickle\n", true, 73,
+         "unrecognised", "unknown", "Unknown", false, false, 73,
+         "Unknown battery status \"Vendor trickle\" · 73%"},
+        {"absent", false, false, "", false, -1,
+         "absent", "unknown", "No battery", false, false, -1,
+         "No battery present"},
+        {"unreadable", true, false, "", true, 41,
+         "unknown", "unknown", "Unknown", false, false, 41,
+         "Battery present · 41% · status unreadable"},
+        {"empty_status", true, true, "\n", true, 20,
+         "unknown", "unknown", "Unknown", false, false, 20,
+         "Battery present · 20% · status empty"},
+        {"nonprintable", true, false, "\x01Full", true, 20,
+         "unknown", "unknown", "Unknown", false, false, 20,
+         "Battery present · 20% · status unreadable"},
+        {"no_percent_full", true, true, "Full", false, -1,
+         "full", "unknown", "Full", false, true, -1, "Full"},
+        {"out_of_range_percent", true, true, "Full", true, 150,
+         "full", "unknown", "Full", false, true, -1, "Full"},
+    };
+    return cases;
+}
+
+inline int selfTest()
+{
+    int failures = 0;
+    for (const SelfTestCase &c : selfTestCases()) {
+        const Row row = mapBatteryStatus(c.present, c.readable, c.raw,
+                                         c.percentKnown, c.percent);
+        const bool ok = row.present == c.present
+            && row.state == std::string(c.state)
+            && row.token == std::string(c.token)
+            && row.label == std::string(c.label)
+            && row.onBattery == c.onBattery
+            && row.onMains == c.onMains
+            && row.percent == c.outPercent
+            && row.row == std::string(c.row);
+        if (!ok) {
+            ++failures;
+            std::printf("POWER_STATUS_MATRIX_CASE_FAIL: %s state=%s token=%s "
+                        "label=%s battery=%d mains=%d percent=%d row=%s\n",
+                        c.name, row.state, row.token, row.label,
+                        row.onBattery ? 1 : 0, row.onMains ? 1 : 0,
+                        row.percent, row.row.c_str());
+        }
+    }
+    if (failures != 0) {
+        std::printf("POWER_STATUS_MATRIX_SELF_TEST_FAIL: failures=%d\n",
+                    failures);
+        return 1;
+    }
+    std::printf("POWER_STATUS_MATRIX_SELF_TEST_PASS: cases=%d\n",
+                static_cast<int>(selfTestCases().size()));
+    return 0;
+}
+
+}  // namespace canopy_power
+// END POWER_STATUS_MAPPING_BLOCK
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -62,6 +351,7 @@
 #include <QProcess>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QBuffer>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -6284,6 +6574,21 @@ public:
                       reading.available ? reading.detailKind : QString());
         result.insert(QStringLiteral("detail_value"),
                       reading.available ? reading.detailValue : QVariant());
+        if (domain == QStringLiteral("power")) {
+            // Additive metadata for the total power mapping. The row fields
+            // above keep the published QML vocabulary byte-identical for
+            // charging/discharging; these fields carry the cases the old
+            // three-token mapper could not express.
+            result.insert(QStringLiteral("power_present"), reading.powerPresent);
+            result.insert(QStringLiteral("power_state"), reading.powerState);
+            result.insert(QStringLiteral("power_state_label"), reading.powerLabel);
+            result.insert(QStringLiteral("power_row"), reading.powerRowText);
+            result.insert(QStringLiteral("power_raw_status"),
+                          reading.powerRawStatus);
+            result.insert(QStringLiteral("power_on_battery"),
+                          reading.powerOnBattery);
+            result.insert(QStringLiteral("power_on_mains"), reading.powerOnMains);
+        }
         if (domain == QStringLiteral("session")) {
             // Additive key consumed by diagnostics, ignored by trustedView:
             // an unset type keeps a named reason instead of a default token.
@@ -6299,12 +6604,64 @@ signals:
     // object and invalidate view() bindings without a timer or a second model.
     void viewChanged();
 
+public:
+    // Proves the read bound ignores a device's reported st_size. Real sysfs
+    // attributes report one page (4096 bytes) while "Full\n" is five bytes,
+    // so a stat-size comparison against a byte cap rejects a healthy battery.
+    static bool selfTestReadBound() {
+        class PageSizedBuffer final : public QBuffer {
+        public:
+            qint64 size() const override { return 4096; }
+        };
+        PageSizedBuffer shortDevice;
+        shortDevice.setData(QByteArrayLiteral("Full\n"));
+        // A QBuffer must be open before read(); setData() only stores the
+        // bytes. Without this the read fails with "device not open" and the
+        // proof below never runs.
+        if (!shortDevice.open(QIODevice::ReadOnly)) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: short device"
+                           " will not open";
+            return false;
+        }
+        QString reason;
+        const QString value = readDeviceBounded(shortDevice, 32, &reason);
+        if (!reason.isEmpty() || value != QStringLiteral("Full\n")) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: short device"
+                        << reason << value;
+            return false;
+        }
+        PageSizedBuffer longDevice;
+        longDevice.setData(QByteArray(64, 'x'));
+        if (!longDevice.open(QIODevice::ReadOnly)) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
+                           " will not open";
+            return false;
+        }
+        reason.clear();
+        const QString rejected = readDeviceBounded(longDevice, 32, &reason);
+        if (!rejected.isEmpty()
+                || reason != QStringLiteral("file-too-large")) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
+                        << reason << rejected.size();
+            return false;
+        }
+        return true;
+    }
+
 private:
     struct Reading {
         bool available = false;
         QString status = QStringLiteral("unknown");
         QString detailKind;
         QVariant detailValue;
+        // Total power mapping metadata; defaults describe an absent battery.
+        bool powerPresent = false;
+        QString powerState = QStringLiteral("absent");
+        QString powerLabel = QStringLiteral("No battery");
+        QString powerRowText = QStringLiteral("No battery present");
+        QString powerRawStatus;
+        bool powerOnBattery = false;
+        bool powerOnMains = false;
         // Provenance of this exact row: `none` until a producer answers, then
         // the token of the producer that did (`host-status-file` for the Rust
         // probe, `host-status` for the in-process readers).
@@ -6359,12 +6716,33 @@ private:
         return m_network;
     }
 
-    // Bound the read by the bytes actually returned, never by the stat-reported
-    // size. A sysfs power-supply attribute reports a 4096-byte st_size and then
-    // yields five bytes ("Full\n"); gating the read on st_size refuses a file
-    // that is perfectly readable and empties the power row. A read longer than
-    // `limit` is truncation, not a refusal: the caller still receives the
-    // prefix that was read and learns the state from `reason`.
+    // Bound the bytes actually read, never a device-reported size. sysfs
+    // attributes report st_size = 4096 (one page) while their content is a
+    // handful of bytes; trusting st_size against a 16/32-byte cap rejected a
+    // healthy BAT0 capacity/status read. A read longer than `limit` is
+    // truncation, not a refusal: the caller still receives the prefix that was
+    // read and learns the state from `reason`.
+    static QString readDeviceBounded(QIODevice &device, qint64 limit,
+                                     QString *reason) {
+        const QByteArray data = device.read(limit + 1);
+        const bool truncated = data.size() > limit;
+        const QByteArray kept =
+            truncated ? data.left(static_cast<qsizetype>(limit)) : data;
+        for (const char byte : kept) {
+            if (static_cast<unsigned char>(byte) > 0x7e) {
+                *reason = QStringLiteral("malformed-content");
+                return QString();
+            }
+        }
+        reason->clear();
+        if (truncated)
+            *reason = QStringLiteral("truncated");
+        return QString::fromLatin1(kept);
+    }
+
+    // The path wrapper keeps the four open-time states distinct and hands the
+    // open device to the single owner of the limit rule, so the bound is
+    // written once and this wrapper cannot drift from it.
     static QString readBounded(const QString &path, qint64 limit,
                                QString *reason) {
         const QFileInfo info(path);
@@ -6381,21 +6759,9 @@ private:
             *reason = QStringLiteral("file-unreadable");
             return QString();
         }
-        const QByteArray data = file.read(limit + 1);
+        const QString value = readDeviceBounded(file, limit, reason);
         file.close();
-        const bool truncated = data.size() > limit;
-        const QByteArray kept =
-            truncated ? data.left(static_cast<qsizetype>(limit)) : data;
-        for (const char byte : kept) {
-            if (static_cast<unsigned char>(byte) > 0x7e) {
-                *reason = QStringLiteral("malformed-content");
-                return QString();
-            }
-        }
-        reason->clear();
-        if (truncated)
-            *reason = QStringLiteral("truncated");
-        return QString::fromLatin1(kept);
+        return value;
     }
 
     // Truncation is a reported state, not a failure: the caller may still use
@@ -6568,44 +6934,65 @@ private:
                 continue;
             if (kind.toLower() != QStringLiteral("battery"))
                 continue;
+
+            // A missing or hostile capacity keeps the battery present; only
+            // the number becomes unknown. Presence is never traded away for a
+            // percentage, or a readable Full/Not charging status would vanish.
             QString capacityReason;
             const QString rawCapacity = readBounded(
                 base + QStringLiteral("/capacity"), 16,
                 &capacityReason).trimmed();
-            if (readFailed(capacityReason))
-                return unavailable();
-            bool ok = false;
-            const int percent = rawCapacity.toInt(&ok);
-            if (!ok || rawCapacity.isEmpty() || rawCapacity.size() > 3)
-                return unavailable();
-            if (percent < 0 || percent > 100)
-                return unavailable();
-            QString status = QStringLiteral("unknown");
+            bool percentKnown = false;
+            int percent = -1;
+            if (!readFailed(capacityReason)) {
+                bool ok = false;
+                const int parsed = rawCapacity.toInt(&ok);
+                if (ok && !rawCapacity.isEmpty()
+                        && rawCapacity.size() <= 3
+                        && parsed >= 0 && parsed <= 100) {
+                    percentKnown = true;
+                    percent = parsed;
+                }
+            }
+
+            // readBounded bounds the bytes actually read, so a sysfs st_size
+            // of 4096 no longer rejects the five-byte "Full\n" status file.
+            // A truncated read still yields usable bytes, so readFailed() —
+            // not an empty reason — decides whether the word can be trusted.
             QString statusReason;
             const QString rawStatus = readBounded(
-                base + QStringLiteral("/status"), 32,
-                &statusReason).trimmed().toLower().replace(
-                    QLatin1Char(' '), QLatin1Char('-'));
-            // The kernel names five battery states. "full" and "not-charging"
-            // are observations the vocabulary and both panels now carry; only
-            // a word nobody has classified stays "unknown". A truncated read
-            // still yields usable bytes, so `readFailed` — not an empty
-            // reason — is what decides whether the word can be trusted.
-            if (!readFailed(statusReason)) {
-                if (rawStatus == QStringLiteral("charging"))
-                    status = QStringLiteral("charging");
-                else if (rawStatus == QStringLiteral("discharging"))
-                    status = QStringLiteral("discharging");
-                else if (rawStatus == QStringLiteral("full"))
-                    status = QStringLiteral("full");
-                else if (rawStatus == QStringLiteral("not-charging"))
-                    status = QStringLiteral("not_charging");
-            }
+                base + QStringLiteral("/status"), 32, &statusReason).trimmed();
+            const canopy_power::Row row = canopy_power::mapBatteryStatus(
+                true, !readFailed(statusReason), rawStatus.toStdString(),
+                percentKnown, percent);
+
             Reading reading;
             reading.available = true;
-            reading.status = status;
-            reading.detailKind = QStringLiteral("battery");
-            reading.detailValue = percent;
+            // The vocabulary widened on integration: `full` and `not_charging`
+            // are observations both panels now name (labelFor() here,
+            // powerStatusLabel() in SettingsPanel.qml). The total mapper keeps
+            // its three published tokens, so the two named observations are
+            // carried onto the wider vocabulary and every other state keeps
+            // the mapper's own token.
+            const QString stateToken = QString::fromLatin1(row.state);
+            if (stateToken == QStringLiteral("full")) {
+                reading.status = QStringLiteral("full");
+            } else if (stateToken == QStringLiteral("not-charging")) {
+                reading.status = QStringLiteral("not_charging");
+            } else {
+                reading.status = QString::fromLatin1(row.token);
+            }
+            if (percentKnown) {
+                reading.detailKind = QStringLiteral("battery");
+                reading.detailValue = percent;
+            }
+            reading.powerPresent = row.present;
+            reading.powerState = QString::fromLatin1(row.state);
+            reading.powerLabel = QString::fromLatin1(row.label);
+            reading.powerRowText = QString::fromStdString(row.row);
+            reading.powerRawStatus = QString::fromStdString(row.raw);
+            reading.powerOnBattery = row.onBattery;
+            reading.powerOnMains = row.onMains;
             return reading;
         }
         return unavailable();
@@ -7934,6 +8321,20 @@ private:
 };
 
 int main(int argc, char *argv[]) {
+    // No-compositor self-test for the total power mapping and the sysfs read
+    // bound. Runs before QGuiApplication so a source/CI test needs no display.
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i])
+                == "--self-test-quick-controls-power-matrix") {
+            if (canopy_power::selfTest() != 0)
+                return 1;
+            if (!QuickControlsHostStatusBackend::selfTestReadBound())
+                return 1;
+            std::printf("POWER_STATUS_MATRIX_READ_BOUND_PASS: "
+                        "reported=4096 content=5 limit=32\n");
+            return 0;
+        }
+    }
     canopy_startup::StageClock startupStage;
     QGuiApplication app(argc, argv);
     startupStage.mark("gui_app_constructed");

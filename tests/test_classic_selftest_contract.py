@@ -84,13 +84,21 @@ class InteractionSelfTestSource(unittest.TestCase):
         self.assertLess(menu_at, load_at)
 
     def test_cli_registry_declares_both_new_flags(self):
-        match = re.search(r"kFlagOptions\s*=\s*\{(.*?)\};", self.cli, re.S)
+        match = re.search(
+            r"std::array<std::string_view,\s*(\d+)>\s+kFlagOptions\s*=\s*\{(.*?)\};",
+            self.cli, re.S)
         self.assertIsNotNone(match)
-        block = match.group(1)
+        block = match.group(2)
         self.assertIn('"--self-test-overlays"', block)
         self.assertIn('"--self-test-menus"', block)
-        self.assertRegex(self.cli,
-                         r"std::array<std::string_view,\s*47>\s+kFlagOptions")
+        # The declared extent is the invariant std::array enforces, so assert it
+        # against the entries actually listed rather than against a magic number
+        # that every union of two flag-adding branches would have to bump.  The
+        # floor records that both overlay/menu flags and the power-matrix flag
+        # are still present: 46 before either branch, 48 after the union.
+        entries = re.findall(r'"[^"]+"', block)
+        self.assertEqual(len(entries), int(match.group(1)))
+        self.assertGreaterEqual(int(match.group(1)), 48)
 
     # ---- report shape and failure path -----------------------------------
     def test_shared_report_prints_pass_fail_and_done(self):

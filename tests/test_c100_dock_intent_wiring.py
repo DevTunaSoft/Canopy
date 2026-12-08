@@ -250,23 +250,29 @@ MAIN_CPP_SHA256 = {
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
     # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
     # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
     # the offscreen overlay/menu contract branch: main.cpp gains #1005's
     # session-row reason field beside the source field and refuses tty as a
     # desktop session type, and the merged bytes carry the lazy-panel overlay
     # fix; no display-response, dock geometry, QML or approved-art byte
     # changed
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
-    # adf556fb: readBounded now decides on bytes read (not st_size) and
-    # readFailed admits a truncated-but-usable read; the merged main.cpp
-    # carries that change over trunk's session-row reason field and its
-    # dead-code removal.
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
-    # trunk adf556fb: readBounded decides on bytes read and readFailed admits
-    # a truncated-but-usable read; pins recomputed from the merged bytes, not
-    # chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
     "prototype/classic/main.cpp":
-        "0c9b345e55fe84b7a88891cb3272b8395f51c16696ac856d87f476c3a5c689db",
+        "e564b8998cf35d93baee55bc5d685d59b3ca47daf368268a271d62157c9d158d",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -296,22 +302,28 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
     # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
     # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
     # the offscreen overlay/menu contract branch: main.cpp gains #1005's
     # session-row reason field beside the source field and refuses tty as a
     # desktop session type, and the merged bytes carry the lazy-panel overlay
     # fix; no display-response, dock geometry, QML or approved-art byte
     # changed
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
-    # adf556fb: readBounded now decides on bytes read (not st_size) and
-    # readFailed admits a truncated-but-usable read; the merged main.cpp
-    # carries that change over trunk's session-row reason field and its
-    # dead-code removal.
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
-    # trunk adf556fb: readBounded decides on bytes read and readFailed admits
-    # a truncated-but-usable read; pins recomputed from the merged bytes, not
-    # chosen.
-    "prototype/classic/main.cpp": "4a1807e64d5bda3534e2c4a651efe7bdf9841071",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
+    "prototype/classic/main.cpp": "b938473db9ab484e3d7b67478f6122af20094767",
 }
 
 

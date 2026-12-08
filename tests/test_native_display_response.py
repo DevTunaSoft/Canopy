@@ -205,20 +205,29 @@ MERGED_SHA256 = {
     # main.cpp gains the session-row reason field beside the trunk's source
     # field and refuses tty as a desktop session type; no display-response,
     # geometry, QML or approved-art byte changed.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge
+    # origin/integration/canopy-plasma6-20261127 (6397b5ce) into
+    # fix/938-deepen-20261207; the merged main.cpp carries #872's overlay/menu
+    # bytes beside the power-status block
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk a6e2e1d6 into the offscreen overlay/menu contract branch:
     # main.cpp gains #1005's session-row reason field beside the source field
     # and refuses tty, and both merged bytes carry the lazy-panel overlay fix;
     # no display-response, dock geometry, QML or approved-art byte changed
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
-    # adf556fb: readBounded now decides on bytes read (not st_size) and
-    # readFailed admits a truncated-but-usable read; the merged main.cpp
-    # carries that change over trunk's session-row reason field and its
-    # dead-code removal.
-    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
-    # trunk adf556fb: readBounded decides on bytes read and readFailed admits
-    # a truncated-but-usable read; pins recomputed from the merged bytes, not
-    # chosen.
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge origin/integration/canopy-plasma6-20261127 (6397b5ce) into
+    # fix/938-deepen-20261207; the merged main.cpp carries #872's overlay/menu
+    # bytes beside the power-status block
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -295,17 +304,10 @@ MERGED_SHA256 = {
         # app adapters now test liveness before launching. No display-response,
         # geometry, QML art or approved-dock byte changed.
         # Old pin: 9abcf4dc45b1b5bda4b141d5444a7070e042e6e884e960c50a87164618718da5
-        # Merged with the power-vocabulary branch: this file now carries the
+                # Merged with the power-vocabulary branch: this file now carries the
         # focus outcome AND the four-state power probe, and the pin is the
         # sha256 of the merged prototype/classic/main.cpp.
         # Old pin: 0e792fa299a2ec76ab3d63b9978968d0796fea927e62b93bf3c595942218c330
-        # #1035: readBounded decides on the bytes it read, not on
-        # QFileInfo::size(), and a truncated read is a reported state a caller
-        # may use. probePower's five-state map now gates on readFailed() rather
-        # than an empty reason, so a truncated-but-usable read still names the
-        # battery state. No display-response, geometry, QML art or
-        # approved-dock byte changed.
-        # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
         # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge
         # of trunk 1187b995 (status-schema gate) into the #1110 lazy-panel
         # merge; digest recomputed from the merged main.cpp
@@ -318,6 +320,7 @@ MERGED_SHA256 = {
         # main.cpp carries the #1038 refusal split and that trunk's main.cpp
         # unchanged elsewhere. No display, geometry, QML or approved-art bytes
         # changed by either half.
+        # Old pin: 49bcf4bf46ed78a6d021d888848515e96992f60160278ead3789e4a4220812b9
         # Settings argv entry: main.cpp gains one allowlisted launch entry
         # (SettingsTargetLaunch), its pure guard and its context property. No
         # display-response, geometry, QML art or approved-dock byte changed.
@@ -384,7 +387,9 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
         # Old pin (this branch): 5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
-        "0c9b345e55fe84b7a88891cb3272b8395f51c16696ac856d87f476c3a5c689db",
+        # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
+        # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
+        "e564b8998cf35d93baee55bc5d685d59b3ca47daf368268a271d62157c9d158d",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

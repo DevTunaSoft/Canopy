@@ -120,20 +120,26 @@ class FilesIntentPreviewTests(unittest.TestCase):
         self.assertEqual(preview.reason, REASON_UNSAFE_ACTION)
         self.assertIsNone(preview.uri)
 
-    def test_non_file_uri_scheme_denied(self):
-        preview = compose_files_intent_preview(
-            make_intent(uri="http://example.com/x"), make_decision())
-        self.assertEqual(preview.reason, REASON_UNSAFE_URI)
+    NON_FILE_URI_SCHEME_DENIED_ROWS = (
+        (
+            'test_non_file_uri_scheme_denied',
+            'http://example.com/x',
+        ),
+        (
+            'test_shell_metacharacters_in_uri_denied',
+            'file:///tmp/a;rm -rf',
+        ),
+        (
+            'test_control_characters_in_uri_denied',
+            'file:///tmp/a\ninjected',
+        ),
+    )
 
-    def test_shell_metacharacters_in_uri_denied(self):
-        preview = compose_files_intent_preview(
-            make_intent(uri="file:///tmp/a;rm -rf"), make_decision())
-        self.assertEqual(preview.reason, REASON_UNSAFE_URI)
-
-    def test_control_characters_in_uri_denied(self):
-        preview = compose_files_intent_preview(
-            make_intent(uri="file:///tmp/a\ninjected"), make_decision())
-        self.assertEqual(preview.reason, REASON_UNSAFE_URI)
+    def test_non_file_uri_scheme_denied_rows(self):
+        for label, *row in self.NON_FILE_URI_SCHEME_DENIED_ROWS:
+            with self.subTest(label):
+                preview = compose_files_intent_preview(make_intent(uri=row[0]), make_decision())
+                self.assertEqual(preview.reason, REASON_UNSAFE_URI)
 
     def test_oversized_uri_denied(self):
         preview = compose_files_intent_preview(

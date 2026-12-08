@@ -144,30 +144,41 @@ class MeasurementAndSelfCheckTests(ExitContractAssertions, unittest.TestCase):
         self.assertEqual(self.result.stdout.count("self-check: PASS"), 9,
                          self.result.stdout)
 
-    def test_self_check_proves_unknown_verb_fails(self):
-        self.assertIn("PASS unknown_verb_fails", self.result.stdout)
+    SELF_CHECK_ROWS = (
+        (
+            'test_self_check_proves_unknown_verb_fails',
+            'PASS unknown_verb_fails',
+        ),
+        (
+            'test_self_check_proves_empty_output_fails',
+            'PASS empty_output_fails',
+        ),
+        (
+            'test_self_check_proves_the_dispatch_table_is_complete',
+            'PASS dispatch_covers_every_verb',
+        ),
+        (
+            'test_self_check_fails_a_missing_button_by_name',
+            'PASS missing_button_fails reason=button_unmeasured',
+        ),
+        (
+            'test_self_check_fails_the_state_with_exit_two_when_unmeasured',
+            'PASS state_fails_by_name rc=2 reason=button_unmeasured',
+        ),
+        (
+            'test_self_check_rejects_a_rectangle_outside_the_menu_bar',
+            'PASS offbar_button_fails reason=button_outside_menu_bar',
+        ),
+    )
 
-    def test_self_check_proves_empty_output_fails(self):
-        self.assertIn("PASS empty_output_fails", self.result.stdout)
-
-    def test_self_check_proves_the_dispatch_table_is_complete(self):
-        self.assertIn("PASS dispatch_covers_every_verb", self.result.stdout)
+    def test_self_check_rows(self):
+        for label, *row in self.SELF_CHECK_ROWS:
+            with self.subTest(label):
+                self.assertIn(row[0], self.result.stdout)
 
     def test_self_check_derives_button_centres_from_the_stub_window(self):
         self.assertIn("PASS derive_centre_file=287,116", self.result.stdout)
         self.assertIn("PASS derive_centre_edit=339,116", self.result.stdout)
-
-    def test_self_check_fails_a_missing_button_by_name(self):
-        self.assertIn("PASS missing_button_fails reason=button_unmeasured",
-                      self.result.stdout)
-
-    def test_self_check_fails_the_state_with_exit_two_when_unmeasured(self):
-        self.assertIn("PASS state_fails_by_name rc=2 reason=button_unmeasured",
-                      self.result.stdout)
-
-    def test_self_check_rejects_a_rectangle_outside_the_menu_bar(self):
-        self.assertIn("PASS offbar_button_fails reason=button_outside_menu_bar",
-                      self.result.stdout)
 
     def test_self_check_needs_no_external_tool(self):
         with tempfile.TemporaryDirectory() as tmp:

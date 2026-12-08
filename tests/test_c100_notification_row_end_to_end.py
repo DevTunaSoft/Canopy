@@ -70,12 +70,13 @@ except ImportError:  # pragma: no cover - only the direct-script path
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-CENTRE_QML = CLASSIC / "NotificationCenter.qml"
-MAIN_QML = CLASSIC / "Main.qml"
-MAIN_CPP = CLASSIC / "main.cpp"
-
-HOST_SOURCE = "host-events"
-HOST_TOPIC = "app.catalog.changed"
+CENTRE_QML, MAIN_QML, MAIN_CPP, HOST_SOURCE, HOST_TOPIC = (
+    CLASSIC / "NotificationCenter.qml",
+    CLASSIC / "Main.qml",
+    CLASSIC / "main.cpp",
+    "host-events",
+    "app.catalog.changed",
+)
 
 # Fields the centre's model actually carries, and which of them are drawn.
 MODEL_FIELDS = ("identity", "app", "summary", "body", "topic", "arrival",
@@ -302,8 +303,7 @@ def _compile_probe(folder: Path):
     if toolchain is None:
         raise unittest.SkipTest("Qt 6 C++ toolchain not available")
     gpp, includes, libs = toolchain
-    source = folder / "notification_e2e_probe.cpp"
-    binary = folder / "notification_e2e_probe.exe"
+    source, binary = folder / "notification_e2e_probe.cpp", folder / "notification_e2e_probe.exe"
     source.write_text(_PROBE, encoding="utf-8")
     include_args = ["-I" + includes]
     for module in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQmlIntegration"):
@@ -340,8 +340,7 @@ def _element_block(source, object_name):
     if source.count(marker) != 1:
         raise AssertionError("%s found %d times"
                              % (object_name, source.count(marker)))
-    position = source.index(marker)
-    depth = 0
+    position, depth = source.index(marker), 0
     for index in range(position, -1, -1):
         if source[index] == "}":
             depth += 1
@@ -599,8 +598,10 @@ class TranslationRowTests(unittest.TestCase):
         self.assertEqual(view.rows[0].arrival, row.arrival)
 
     def test_two_identical_notifications_are_two_rows(self):
-        first = self._row(summary="Same text", body="Same body")
-        second = self._row(summary="Same text", body="Same body")
+        first, second = (
+            self._row(summary="Same text", body="Same body"),
+            self._row(summary="Same text", body="Same body"),
+        )
         self.assertNotEqual(first.id, second.id)
         self.assertNotEqual(first.identity, second.identity)
         folder, store = _temp_store()
@@ -677,8 +678,7 @@ class DismissalTests(unittest.TestCase):
                                 arrival=call.arrival_epoch)
 
     def test_close_notification_dismissal_removes_the_row_and_count(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         before = model.render([row])
         self.assertEqual(len(before.rows), 1)
         self.assertEqual(model.render([row]).rows.__len__(), 1)
@@ -691,8 +691,10 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(before.rows) - len(after.rows), 1)
 
     def test_dismissal_is_by_identity_not_by_content(self):
-        row = self._row(summary="Deploy finished", body="build 42 is live")
-        other = self._row(summary="Unrelated", body="something else")
+        row, other = (
+            self._row(summary="Deploy finished", body="build 42 is live"),
+            self._row(summary="Unrelated", body="something else"),
+        )
         self.assertNotEqual(row.identity, other.identity)
         model = _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
@@ -704,8 +706,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(model.render([row]).rows), 0)
 
     def test_a_fired_close_signal_alone_leaves_the_row(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
         self.server.close(int(row.id))
         call = self.server.last_call()
@@ -714,8 +715,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(model.render([row]).rows), 1)
 
     def test_dismissal_persists_across_a_new_model_instance(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
         self.assertTrue(model.dismiss(row.identity))
         # Fresh store object over the same document, fresh model.
@@ -723,8 +723,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(_model(reloaded).render([row]).rows), 0)
 
     def test_two_identical_rows_dismiss_independently(self):
-        first = self._row()
-        second = self._row()
+        first, second = self._row(), self._row()
         self.assertNotEqual(first.identity, second.identity)
         model = _model(self.store)
         self.assertEqual(len(model.render([first, second]).rows), 2)
@@ -746,8 +745,7 @@ class ClosedCentreTests(unittest.TestCase):
         the trusted snapshot producer refuses the translated row outright.
         That is recorded as a measured gap, not a simulated pass.
         """
-        qml = CENTRE_QML.read_text(encoding="utf-8")
-        main_cpp = MAIN_CPP.read_text(encoding="utf-8")
+        qml, main_cpp = CENTRE_QML.read_text(encoding="utf-8"), MAIN_CPP.read_text(encoding="utf-8")
         # Compiled host source fails closed: no accumulation surface.
         self.assertIn("Q_INVOKABLE bool connected() const { return false; }",
                       main_cpp)

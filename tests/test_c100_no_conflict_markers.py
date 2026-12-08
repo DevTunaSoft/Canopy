@@ -62,8 +62,7 @@ KIND_CLOSING = "closing"
 OPENER = re.compile(r"^<<<<<<< ")
 CLOSER = re.compile(r"^>>>>>>> ")
 # ``=======`` followed by nothing or by an optional ref name, nothing longer.
-SEPARATOR = re.compile(r"^=======(?:[ \t].*)?$")
-FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+SEPARATOR, FENCE = re.compile(r"^=======(?:[ \t].*)?$"), re.compile(r"^(`{3,}|~{3,})(.*)$")
 
 LIMITATIONS = (
     "a marker inside a binary file: a file with a NUL byte in its first 8192 "
@@ -85,10 +84,7 @@ class Finding:
     """One unresolved-merge marker at one line of one tracked file."""
 
     def __init__(self, path, line, marker, kind):
-        self.path = path
-        self.line = line
-        self.marker = marker
-        self.kind = kind
+        self.path, self.line, self.marker, self.kind = path, line, marker, kind
 
     def describe(self):
         return "%s:%d is a conflict document: %s marker %r" % (
@@ -100,10 +96,12 @@ class ScanReport:
 
     def __init__(self, findings, files_scanned, files_skipped_binary,
                  files_missing):
-        self.findings = tuple(findings)
-        self.files_scanned = files_scanned
-        self.files_skipped_binary = files_skipped_binary
-        self.files_missing = files_missing
+        self.findings, self.files_scanned, self.files_skipped_binary, self.files_missing = (
+            tuple(findings),
+            files_scanned,
+            files_skipped_binary,
+            files_missing,
+        )
 
     @property
     def ok(self):
@@ -139,25 +137,25 @@ class _Scanner:
     """Line state machine for one file: fence state, block depth, findings."""
 
     def __init__(self, relative_path):
-        self.relative_path = relative_path
-        self.findings = []
-        self.depth = 0
-        self.fence = None
-        self.quoted = []
+        self.relative_path, self.findings, self.depth, self.fence, self.quoted = (
+            relative_path,
+            [],
+            0,
+            None,
+            [],
+        )
 
     def feed(self, number, line):
         if self.fence is not None:
             if self._closes_fence(line):
-                self.fence = None
-                self.quoted = []
+                self.fence, self.quoted = None, []
             else:
                 self.quoted.append((number, line))
             return
         opening = FENCE.match(line)
         if opening:
             run = opening.group(1)
-            self.fence = (run[0], len(run))
-            self.quoted = []
+            self.fence, self.quoted = (run[0], len(run)), []
             return
         self._classify(number, line)
 
@@ -165,8 +163,7 @@ class _Scanner:
         # An unterminated fence is not a valid quotation: scan what it hid.
         for number, line in self.quoted:
             self._classify(number, line)
-        self.quoted = []
-        self.fence = None
+        self.quoted, self.fence = [], None
         return self.findings
 
     def _closes_fence(self, line):
@@ -216,8 +213,7 @@ def _iter_lines(handle):
 
 def _scan_one(root, relative_path):
     """Scan one file; returns (findings, status) with status text/binary/missing."""
-    path = root / relative_path
-    scanner = _Scanner(relative_path)
+    path, scanner = root / relative_path, _Scanner(relative_path)
     try:
         if not path.is_file():
             return (), "missing"
@@ -240,8 +236,7 @@ def scan_tree(root, paths=None, workers=None):
     paths = list(paths)
     if workers is None:
         workers = min(8, max(1, (os.cpu_count() or 1)))
-    findings = []
-    counts = {"text": 0, "binary": 0, "missing": 0}
+    findings, counts = [], {"text": 0, "binary": 0, "missing": 0}
     if workers > 1 and len(paths) > 32:
         with futures.ThreadPoolExecutor(max_workers=workers) as pool:
             results = pool.map(lambda rel: _scan_one(root, rel), paths)
@@ -534,8 +529,7 @@ class ScopeAndMessageTests(unittest.TestCase):
             self.assertEqual(main([str(clean)]), 0)
 
     def test_main_fails_closed_outside_a_repository(self):
-        root = build_tree(self, {"x.yml": YAML_CONFLICT})
-        error = io.StringIO()
+        root, error = build_tree(self, {"x.yml": YAML_CONFLICT}), io.StringIO()
         with contextlib.redirect_stderr(error):
             self.assertEqual(main([str(root)]), 2)
         self.assertIn("cannot list tracked files", error.getvalue())

@@ -59,8 +59,7 @@ from canopy_features.backup_recovery.snapshot_executor import (
     SnapshotExecutor,
 )
 
-DEPLOYMENT = "deploy_one"
-CAPTURED = "2026-11-28T00:00:00Z"
+DEPLOYMENT, CAPTURED = "deploy_one", "2026-11-28T00:00:00Z"
 
 
 class SnapshotExecutorTests(unittest.TestCase):
@@ -68,8 +67,7 @@ class SnapshotExecutorTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="agent56-lacos-")
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        source = root / "source"
-        store = root / "store"
+        source, store = root / "source", root / "store"
         source.mkdir()
         store.mkdir()
         (source / "notes.txt").write_bytes(b"owner notes, version 1\n")
@@ -85,8 +83,7 @@ class SnapshotExecutorTests(unittest.TestCase):
 
     def _refusing_cli(self, store, *arguments):
         """Run a subcommand and prove the CLI fails closed with bounded JSON."""
-        module = "canopy_features.backup_recovery.snapshot_executor"
-        env = dict(os.environ)
+        module, env = "canopy_features.backup_recovery.snapshot_executor", dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         completed = run_required(
             [sys.executable, "-m", module, "--store", str(store), *arguments],
@@ -177,8 +174,7 @@ class SnapshotExecutorTests(unittest.TestCase):
 
     def test_interrupted_snapshot_is_visible_abortable_and_never_published(self):
         root, source, store, plan, provenance, executor = self._fixture()
-        original = snapshot_executor._copy_file_into
-        calls = []
+        original, calls = snapshot_executor._copy_file_into, []
 
         def fail_on_second(*args, **kwargs):
             calls.append(1)
@@ -326,14 +322,15 @@ class SnapshotExecutorTests(unittest.TestCase):
 
     def test_cli_roundtrip(self):
         root, source, store, plan, provenance, executor = self._fixture()
-        root_str = str(root)
-        plan_path = root / "plan.json"
-        provenance_path = root / "provenance.json"
+        root_str, plan_path, provenance_path = (
+            str(root),
+            root / "plan.json",
+            root / "provenance.json",
+        )
         plan_path.write_text(json.dumps(plan.to_document()), encoding="utf-8")
         provenance_path.write_text(
             json.dumps(provenance.to_document()), encoding="utf-8")
-        module = "canopy_features.backup_recovery.snapshot_executor"
-        env = dict(os.environ)
+        module, env = "canopy_features.backup_recovery.snapshot_executor", dict(os.environ)
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
 
         def run(*arguments):

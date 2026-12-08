@@ -49,10 +49,11 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
 CHILD_TIMEOUT_SECONDS = 30
 
-REPO = Path(__file__).resolve().parents[1]
-
-HEX40 = re.compile(r"^[0-9a-f]{40}$")
-HEX64 = re.compile(r"^[0-9a-f]{64}$")
+REPO, HEX40, HEX64 = (
+    Path(__file__).resolve().parents[1],
+    re.compile(r"^[0-9a-f]{40}$"),
+    re.compile(r"^[0-9a-f]{64}$"),
+)
 # The discovery rule: a constant is a pin candidate when its name says so, or
 # when its literal value is a table of digests keyed by string.
 PIN_NAME = re.compile(r"SHA256|SHA1|(?:^|_)SHA$")
@@ -71,8 +72,7 @@ TOOL_TABLES = (
     "tools/check_wallpaper.py",
     "tools/protected_asset_guard.py",
 )
-MANIFEST = "prototype/classic/assets/approved/manifest.json"
-MANIFEST_TABLE = "manifest.json"
+MANIFEST, MANIFEST_TABLE = "prototype/classic/assets/approved/manifest.json", "manifest.json"
 
 
 @dataclass(frozen=True)
@@ -251,8 +251,7 @@ def _python_sources(root: Path):
     cost time.
     """
 
-    candidates = []
-    tests = root / TESTS_DIR
+    candidates, tests = [], root / TESTS_DIR
     if tests.is_dir():
         candidates.extend(sorted(tests.rglob("*.py")))
     candidates.extend(root / relative for relative in TOOL_TABLES
@@ -324,8 +323,7 @@ def discover(root: Path = REPO
         except SyntaxError as error:
             raise AssertionError("cannot parse %s: %s" % (module, error))
         for name, value_node in _assignments(tree):
-            named = bool(PIN_NAME.search(name))
-            is_table_literal = isinstance(value_node, ast.Dict)
+            named, is_table_literal = bool(PIN_NAME.search(name)), isinstance(value_node, ast.Dict)
             if not named and not is_table_literal:
                 continue
             try:
@@ -478,10 +476,8 @@ class InventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pins, cls.non_pins = tree()
-        cls.mine = flatten(cls.pins)
-        cls.report = report()
-        cls.theirs = audit_pins(cls.report)
-        cls.roster = set(GAP)
+        cls.mine, cls.report = flatten(cls.pins), report()
+        cls.theirs, cls.roster = audit_pins(cls.report), set(GAP)
 
     def test_audit_completed_without_errors(self):
         self.assertEqual(self.report.errors, [])

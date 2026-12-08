@@ -38,8 +38,7 @@ REPORT: Any = None
 _CENSUS: Any = None
 _BUILDER: Any = None
 
-UNVERIFIED_COUNT = re.compile(r"(\d+) unverified")
-GAP_TOTAL = re.compile(r"(\d+) not recomputed")
+UNVERIFIED_COUNT, GAP_TOTAL = re.compile(r"(\d+) unverified"), re.compile(r"(\d+) not recomputed")
 
 
 def unverified_count(text: str) -> int:
@@ -163,11 +162,8 @@ class InventoryAgreementTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.census = census()
-        cls.report = report()
-        cls.text = render()
-        cls.mine = {gap.key: gap for gap in cls.report.gaps}
-        cls.roster = dict(cls.census.GAP)
+        cls.census, cls.report, cls.text = census(), report(), render()
+        cls.mine, cls.roster = {gap.key: gap for gap in cls.report.gaps}, dict(cls.census.GAP)
 
     def test_report_names_every_census_gap(self):
         """Requirement: no gap may be in the census and invisible in the tool."""
@@ -221,8 +217,10 @@ class InventoryAgreementTests(unittest.TestCase):
                 self.assertEqual(gap.declared, raw.declared)
 
     def test_unverified_count_and_names_agree_with_the_census(self):
-        expected = {tuple(key) for key in self.census.UNVERIFIED}
-        actual = {gap.key for gap in self.report.unverified_gaps}
+        expected, actual = (
+            {tuple(key) for key in self.census.UNVERIFIED},
+            {gap.key for gap in self.report.unverified_gaps},
+        )
         self.assertEqual(actual, expected)
         self.assertEqual(unverified_count(self.text), len(expected))
         for module, table, entry in sorted(expected):
@@ -340,8 +338,10 @@ class NegativeControlTests(FixtureTree):
     FAKE = ('    Gap("tests/test_zzz_negative_control.py",\n'
             '        "FAKE_UNVERIFIED_SHA256", "", "unverified",\n'
             '        "negative control: relied on but not recomputed"),\n')
-    KEY = ("tests/test_zzz_negative_control.py", "FAKE_UNVERIFIED_SHA256", "")
-    NAME = "tests/test_zzz_negative_control.py:FAKE_UNVERIFIED_SHA256"
+    KEY, NAME = (
+        ("tests/test_zzz_negative_control.py", "FAKE_UNVERIFIED_SHA256", ""),
+        "tests/test_zzz_negative_control.py:FAKE_UNVERIFIED_SHA256",
+    )
 
     def test_fake_unverified_gap_appears_then_the_count_returns(self):
         baseline_census = census_text()
@@ -349,8 +349,7 @@ class NegativeControlTests(FixtureTree):
         baseline = self.audit()
         self.assertEqual(baseline.gap_errors, [])
         self.assertEqual(len(baseline.gaps), len(census().GAP))
-        before_gaps = len(baseline.gaps)
-        before = len(baseline.unverified_gaps)
+        before_gaps, before = len(baseline.gaps), len(baseline.unverified_gaps)
 
         write_census(self.root, with_extra_gap(baseline_census, self.FAKE))
         poisoned = self.audit()

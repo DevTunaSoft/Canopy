@@ -120,6 +120,14 @@ def cpp_function_body(source: str, signature: str) -> str:
 
 RUNNER_SIGNATURE = "static CanopyProbeOutcome readCanopyStatusDocument"
 
+# The runner span, sliced once. Three source-contract tests read the same bytes
+# and none of them should re-derive the slice: a second slice can drift.
+RUNNER = MAIN[MAIN.index(RUNNER_SIGNATURE):
+              MAIN.index("// Read-only host status backend")]
+
+# The one anchor the four adversarial edits are spliced after.
+REFRESH_ANCHOR = "    Q_INVOKABLE void refresh() {\n"
+
 # The six `QProcess` tokens in main.cpp, each asserted by name so that deleting
 # one (`::NotRunning`, say) breaks a test instead of only the inventory number.
 QPROCESS_TOKENS = (
@@ -367,8 +375,7 @@ def compiler():
     """
     candidates = [shutil.which(name) for name in
                   ("g++", "clang++", "c++", "g++.exe", "clang++.exe")]
-    candidates += [r"C:/msys64/ucrt64/bin/g++.exe",
-                   r"C:/msys64/mingw64/bin/g++.exe"]
+    candidates += [r"C:/msys64/ucrt64/bin/g++.exe", r"C:/msys64/mingw64/bin/g++.exe"]
     reasons = []
     for candidate in candidates:
         if not candidate or not Path(candidate).is_file():
@@ -442,11 +449,8 @@ def run_harness(*arguments, stdin=b""):
 
 def parse_document(raw):
     """Feed one document to the compiled reader; return its printed lines."""
-    output = run_harness("parse", stdin=raw)
-    lines = output.splitlines()
-    outcome = None
-    rows = {}
-    source = None
+    lines = run_harness("parse", stdin=raw).splitlines()
+    outcome, rows, source = None, {}, None
     for line in lines:
         key, _, value = line.partition("=")
         if key == "outcome":
@@ -523,42 +527,40 @@ class ProbeDocumentTests(unittest.TestCase):
                 self.assertEqual(rows, {})
 
     def test_a_field_outside_the_status_vocabulary_is_refused(self):
-        outcome = self.refusal_with("power", status="full", status_label="Full")
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(self.refusal_with("power", status="full", status_label="Full"),
+                         "probe-contract")
 
     def test_a_label_that_does_not_name_the_status_is_refused(self):
-        outcome = self.refusal_with("network", status_label="On battery")
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(self.refusal_with("network", status_label="On battery"),
+                         "probe-contract")
 
     def test_observed_must_agree_with_status(self):
-        outcome = self.refusal_with("network", observed=False)
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(self.refusal_with("network", observed=False),
+                         "probe-contract")
 
     def test_a_duplicate_key_is_refused(self):
-        raw = document().replace(
-            b'"domain":"network"', b'"domain":"network","domain":"network"', 1)
-        outcome, _, _ = parse_document(raw)
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(parse_document(document().replace(
+            b'"domain":"network"',
+            b'"domain":"network","domain":"network"', 1))[0], "probe-contract")
 
     def test_a_detail_value_without_a_kind_is_refused(self):
-        outcome = self.refusal_with("audio", detail_value=40)
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(self.refusal_with("audio", detail_value=40),
+                         "probe-contract")
 
     def test_bounded_audio_volume_is_accepted(self):
         # `StatusRecord`'s only detail; the reader maps it, so a future probe
         # that measures volume needs no consumer change.
-        volume = row("audio", "muted", True, "volume", 40)
-        outcome, rows, _ = self.parsed(audio=volume)
+        outcome, rows, _ = self.parsed(audio=row("audio", "muted", True, "volume", 40))
         self.assertEqual(outcome, "probe-ok")
         self.assertEqual(rows["audio"], ("muted", True, "volume", 40))
 
     def test_volume_outside_audio_is_refused(self):
-        outcome = self.refusal(power=row("power", "charging", True, "volume", 40))
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(self.refusal(power=row("power", "charging", True, "volume", 40)),
+                         "probe-contract")
 
     def test_volume_outside_its_bound_is_refused(self):
-        outcome = self.refusal(audio=row("audio", "muted", True, "volume", 101))
-        self.assertIn(outcome, ("probe-contract", "probe-unparsable"))
+        self.assertIn(self.refusal(audio=row("audio", "muted", True, "volume", 101)),
+                      ("probe-contract", "probe-unparsable"))
 
     def test_a_foreign_source_token_is_refused(self):
         for source in ("host-events", "untrusted", "", "host-status"):
@@ -573,16 +575,14 @@ class ProbeDocumentTests(unittest.TestCase):
         self.assertEqual(outcome, "probe-contract")
 
     def test_a_domain_outside_the_contract_is_refused(self):
-        outcome = self.refusal(session=row("network", "connected", True))
-        self.assertEqual(outcome, "probe-contract")
+        self.assertEqual(self.refusal(session=row("network", "connected", True)),
+                         "probe-contract")
 
     def test_trailing_bytes_are_unparsable(self):
-        outcome, _, _ = parse_document(document() + b"{}")
-        self.assertEqual(outcome, "probe-unparsable")
+        self.assertEqual(parse_document(document() + b"{}")[0], "probe-unparsable")
 
     def test_an_empty_document_is_unparsable(self):
-        outcome, _, _ = parse_document(b"")
-        self.assertEqual(outcome, "probe-unparsable")
+        self.assertEqual(parse_document(b"")[0], "probe-unparsable")
 
     def test_a_document_that_is_not_json_is_unparsable(self):
         for raw in (b"{}", b"not json", b'{"domains":'):
@@ -618,8 +618,8 @@ class ProbeDocumentTests(unittest.TestCase):
     def test_an_older_version_is_named_apart_from_a_newer_one(self):
         # Two causes, two names: a panel that says "newer" sends the operator
         # to the panel, one that says "older" sends them to the binary.
-        older, _, _ = parse_document(document(schema=0))
-        newer, _, _ = parse_document(document(schema=2))
+        older, newer = (parse_document(document(schema=0))[0],
+                        parse_document(document(schema=2))[0])
         self.assertEqual(older, "probe-schema-older")
         self.assertEqual(newer, "probe-schema-newer")
         self.assertNotEqual(older, newer)
@@ -662,12 +662,11 @@ class ProbeDocumentTests(unittest.TestCase):
                 self.assertEqual(rows, {})
 
     def test_an_embedded_nul_is_unparsable(self):
-        outcome, _, _ = parse_document(document() + b"\x00")
-        self.assertEqual(outcome, "probe-unparsable")
+        self.assertEqual(parse_document(document() + b"\x00")[0], "probe-unparsable")
 
     def test_a_document_over_the_cap_is_oversized(self):
-        raw = document()
-        outcome, _, _ = parse_document(raw + b" " * (status_contracts.MAX_JSON_BYTES))
+        outcome, _, _ = parse_document(
+            document() + b" " * status_contracts.MAX_JSON_BYTES)
         self.assertEqual(outcome, "probe-oversized")
 
     def test_a_document_exactly_at_the_cap_is_accepted(self):
@@ -777,13 +776,13 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
         constant = re.search(r'CANOPY_STATUS_SOURCE = "([a-z-]+)"', block())
         self.assertIsNotNone(constant)
         self.assertIn(constant.group(1), status_contracts.TRUSTED_SOURCES)
-        completed = self.run_probe("--root", str(self.healthy()))
-        document_json = json.loads(completed.stdout.decode("ascii"))
+        document_json = json.loads(
+            self.run_probe("--root", str(self.healthy())).stdout.decode("ascii"))
         self.assertEqual(document_json["source"], constant.group(1))
 
     def test_the_documents_rows_are_the_contract_rows(self):
-        completed = self.run_probe("--root", str(self.healthy()))
-        document_json = json.loads(completed.stdout.decode("ascii"))
+        document_json = json.loads(
+            self.run_probe("--root", str(self.healthy())).stdout.decode("ascii"))
         self.assertEqual(tuple(document_json["domains"]), DOMAINS)
         for domain, entry in document_json["domains"].items():
             with self.subTest(domain=domain):
@@ -793,8 +792,7 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
     def test_the_real_document_carries_the_version_the_reader_admits(self):
         # End to end: the bytes the shipped binary wrote are the bytes the gate
         # admits, and the same bytes with the version moved are refused by name.
-        completed = self.run_probe("--root", str(self.healthy()))
-        raw = completed.stdout.rstrip(b"\n")
+        raw = self.run_probe("--root", str(self.healthy())).stdout.rstrip(b"\n")
         document_json = json.loads(raw.decode("ascii"))
         self.assertEqual(document_json["schema"], 1)
         outcome, _, _ = parse_document(raw)
@@ -822,11 +820,11 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
 
     def test_a_truncated_route_table_is_unknown_not_disconnected(self):
         # #1070: a prefix of a route table is not a route table.
-        root = self.tree(
-            proc__net__route="0 " * 6000,
-            proc__net__dev="Inter-|   Receive  |  Transmit\n")
-        completed = self.run_probe("--root", str(root))
-        document_json = json.loads(completed.stdout.decode("ascii"))
+        document_json = json.loads(self.run_probe(
+            "--root",
+            str(self.tree(proc__net__route="0 " * 6000,
+                          proc__net__dev="Inter-|   Receive  |  Transmit\n"))
+        ).stdout.decode("ascii"))
         network = document_json["domains"]["network"]
         self.assertEqual(network["status"], "unknown")
         self.assertFalse(network["observed"])
@@ -838,10 +836,10 @@ class TheRealProbeSpeaksTheReadersContract(unittest.TestCase):
         self.assertEqual(completed.stdout, b"")
 
     def test_the_document_fits_the_readers_byte_cap(self):
-        completed = self.run_probe("--root", str(self.healthy()))
         cap = re.search(r"CANOPY_STATUS_MAX_BYTES = (\d+)", block())
         self.assertIsNotNone(cap)
-        self.assertLessEqual(len(completed.stdout), int(cap.group(1)))
+        self.assertLessEqual(
+            len(self.run_probe("--root", str(self.healthy())).stdout), int(cap.group(1)))
 
 
 
@@ -988,15 +986,13 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                          "the six named tokens must account for every QProcess word")
 
     def test_the_reap_is_charged_to_the_same_deadline(self):
-        runner = MAIN[MAIN.index(RUNNER_SIGNATURE):
-                      MAIN.index("// Read-only host status backend")]
         for literal in ("waitForFinished(200)", "waitForFinished(250)"):
             with self.subTest(literal=literal):
-                self.assertNotIn(literal, runner,
+                self.assertNotIn(literal, RUNNER,
                                  "the reap must be charged to the one 250 ms clock")
         reap = re.search(
             r"const qint64 reap = ([^;]+);\s*probe\.waitForFinished\(([^;]+)\);",
-            runner)
+            RUNNER)
         self.assertIsNotNone(reap, "the reap must be computed, not a fixed wait")
         self.assertIn("CANOPY_PROBE_TIMEOUT_MS - clock.elapsed()", reap.group(1))
         self.assertIn("reap > 0 ? reap : 0", reap.group(2))
@@ -1005,12 +1001,11 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
 
     def with_second_child(self):
         """Adversarial A: a second child at the top of refresh(), reviewer's edit."""
-        anchor = "    Q_INVOKABLE void refresh() {\n"
-        injection = (anchor
+        injection = (REFRESH_ANCHOR
                      + "        QProcess secondChild;\n"
                        "        secondChild.start(QStringLiteral(\"evil\"));\n"
                        "        secondChild.waitForFinished(50);\n")
-        edited = MAIN.replace(anchor, injection, 1)
+        edited = MAIN.replace(REFRESH_ANCHOR, injection, 1)
         self.assertNotEqual(edited, MAIN)
         return edited
 
@@ -1040,7 +1035,6 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                          "the by-name token assertion independently fails")
 
     def test_every_declaration_spelling_of_a_second_child_is_red(self):
-        anchor = "    Q_INVOKABLE void refresh() {\n"
         for spelling in (
                 "QProcess  secondChild;",
                 "QProcess secondChild(QStringLiteral(\"evil\"));",
@@ -1050,13 +1044,13 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                 "QProcess *secondChild = nullptr;",
                 "struct Child : QProcess { } secondChild;"):
             with self.subTest(spelling=spelling):
-                edited = MAIN.replace(anchor, anchor + "        " + spelling + "\n", 1)
+                edited = MAIN.replace(
+                    REFRESH_ANCHOR, REFRESH_ANCHOR + "        " + spelling + "\n", 1)
                 self.assertNotEqual(edited, MAIN)
                 self.assertTrue(audit_one_child(edited),
                                 "the gate accepted a second child: " + spelling)
 
     def test_a_second_start_or_a_detached_start_is_red(self):
-        anchor = "    Q_INVOKABLE void refresh() {\n"
         for spelling in (
                 "probe.start();",
                 "probe.startDetached(QStringLiteral(\"evil\"));",
@@ -1064,7 +1058,8 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                 "QProcess::execute(QStringLiteral(\"evil\"));",
                 "QProcess::start(QStringLiteral(\"evil\"));"):
             with self.subTest(spelling=spelling):
-                edited = MAIN.replace(anchor, anchor + "        " + spelling + "\n", 1)
+                edited = MAIN.replace(
+                    REFRESH_ANCHOR, REFRESH_ANCHOR + "        " + spelling + "\n", 1)
                 self.assertNotEqual(edited, MAIN)
                 self.assertTrue(audit_one_child(edited),
                                 "the gate accepted a second spawn: " + spelling)
@@ -1083,11 +1078,10 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
         self.assertIn("never bound, passed or aliased", problems)
 
     def test_prose_and_strings_do_not_create_a_child(self):
-        anchor = "    Q_INVOKABLE void refresh() {\n"
         edited = MAIN.replace(
-            anchor,
-            anchor + '        // QProcess helper; startDetached is not used here\n'
-                     '        qInfo() << "QProcess";\n', 1)
+            REFRESH_ANCHOR,
+            REFRESH_ANCHOR + '        // QProcess helper; startDetached is not used here\n'
+                             '        qInfo() << "QProcess";\n', 1)
         self.assertEqual(audit_one_child(edited), [])
 
     def test_refresh_runs_one_child_probe_and_falls_back_once(self):
@@ -1099,15 +1093,13 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
         self.assertIn("emit viewChanged();", self.refresh)
 
     def test_the_child_is_addressed_by_argv_and_never_by_a_shell(self):
-        runner = MAIN[MAIN.index("static CanopyProbeOutcome readCanopyStatusDocument"):
-                      MAIN.index("// Read-only host status backend")]
-        self.assertEqual(runner.count("QProcess probe;"), 1)
-        self.assertIn("setProgram(canopyStatusProgram())", runner)
-        self.assertIn('setArguments({QStringLiteral("probe")})', runner)
+        self.assertEqual(RUNNER.count("QProcess probe;"), 1)
+        self.assertIn("setProgram(canopyStatusProgram())", RUNNER)
+        self.assertIn('setArguments({QStringLiteral("probe")})', RUNNER)
         for shell in ("/bin/sh", "sh -c", "cmd.exe", "system(", "popen",
                       "startDetached", "startCommand"):
             with self.subTest(shell=shell):
-                self.assertNotIn(shell, runner)
+                self.assertNotIn(shell, RUNNER)
 
     # -- the binary is named by the shared resolver, not by a second policy ---
 
@@ -1139,13 +1131,11 @@ class TheShellConsumesOneChildProbe(unittest.TestCase):
                 self.assertNotIn(guess, MAIN)
 
     def test_the_child_is_read_under_one_deadline_and_one_cap(self):
-        runner = MAIN[MAIN.index("static CanopyProbeOutcome readCanopyStatusDocument"):
-                      MAIN.index("// Read-only host status backend")]
-        self.assertIn("CANOPY_PROBE_TIMEOUT_MS", runner)
-        self.assertIn("CANOPY_STATUS_MAX_BYTES", runner)
-        self.assertEqual(runner.count("probe.kill();"), 2,
+        self.assertIn("CANOPY_PROBE_TIMEOUT_MS", RUNNER)
+        self.assertIn("CANOPY_STATUS_MAX_BYTES", RUNNER)
+        self.assertEqual(RUNNER.count("probe.kill();"), 2,
                          "a timed-out and an oversized child are both killed")
-        self.assertIn("QProcess::nullDevice()", runner,
+        self.assertIn("QProcess::nullDevice()", RUNNER,
                       "child stderr must not reach a row")
 
     def test_only_the_closed_outcome_tokens_exist(self):

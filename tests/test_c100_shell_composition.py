@@ -49,19 +49,22 @@ from canopy_features.settings import shell_pack_selection
 from canopy_features.windows import native_window_management
 from tests.fixture_files_support import write_metadata_pack as _write_pack
 
-ALPHA = "org.example.alpha"
-BETA = "org.example.beta"
-DUPLICATE = "org.example.duplicate"
-
-SEAM_REGISTRY = "registry->launcher-catalogue"
-SEAM_PREFERENCES = "preferences-store->settings-panel"
-SEAM_NOTIFICATION_PANEL = "notification-rows->panel-model"
+ALPHA, BETA, DUPLICATE, SEAM_REGISTRY, SEAM_PREFERENCES, SEAM_NOTIFICATION_PANEL = (
+    "org.example.alpha",
+    "org.example.beta",
+    "org.example.duplicate",
+    "registry->launcher-catalogue",
+    "preferences-store->settings-panel",
+    "notification-rows->panel-model",
+)
 SEAM_DOCK_PINS = "dock-pin-order->dock-presentation"
 SEAM_WINDOW_BRIDGE = "window-contract->dock-active-window"
-SEAM_WINDOW_EWMH = "window-contract-ewmh-allowlist"
-SEAM_PACK_STATUS = "shell-pack-inventory->host-status"
-SEAM_NOTIFICATION_BADGE = "notification-rows->centre-badge"
-SEAM_LAUNCHER_CHAIN = "desktop-entry->launcher-catalogue->search"
+SEAM_WINDOW_EWMH, SEAM_PACK_STATUS, SEAM_NOTIFICATION_BADGE, SEAM_LAUNCHER_CHAIN = (
+    "window-contract-ewmh-allowlist",
+    "shell-pack-inventory->host-status",
+    "notification-rows->centre-badge",
+    "desktop-entry->launcher-catalogue->search",
+)
 
 # Every seam names the modules that must be importable for it to run.
 SEAM_MODULES = {
@@ -127,9 +130,7 @@ class _DummyPresentation:
 class ShellCompositionTests(unittest.TestCase):
     """One test per seam plus a self-check over the seam ledger."""
 
-    seam_state = {}
-    ran = set()
-    skipped = {}
+    seam_state, ran, skipped = {}, set(), {}
 
     @classmethod
     def setUpClass(cls):
@@ -145,9 +146,7 @@ class ShellCompositionTests(unittest.TestCase):
                     "skipped", "module absent at this head: " + ", ".join(missing))
             else:
                 state[seam] = ("ran", "")
-        cls.seam_state = state
-        cls.ran = set()
-        cls.skipped = {}
+        cls.seam_state, cls.ran, cls.skipped = state, set(), {}
 
     def _skip(self, seam, reason):
         type(self).skipped[seam] = reason

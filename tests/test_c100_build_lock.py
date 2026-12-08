@@ -29,9 +29,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # 0.12 s.  The bound is six times the median, never less than twice the
 # slowest observation, rounded up to a 30 s multiple; the per-site table is
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
-CHILD_TIMEOUT_SECONDS = 30
-
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+CHILD_TIMEOUT_SECONDS, ROOT = 30, pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "ci" / "build_locked.sh"
 
 BASH = shutil.which("bash") or ""
@@ -279,8 +277,7 @@ class BuildLockTests(unittest.TestCase):
         assertion about the script's speed: the holder is started by the same
         test process and normally publishes within milliseconds.
         """
-        deadline = time.time() + timeout
-        saw_file = False
+        deadline, saw_file = time.time() + timeout, False
         while time.time() < deadline:
             if self.lock.exists():
                 saw_file = True
@@ -393,8 +390,7 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists(), "a failed command must still release the lock")
 
     def test_caller_releases_lock_on_sigterm(self) -> None:
-        holder = self.start_event_holder()
-        pid = self.holder_pid()
+        holder, pid = self.start_event_holder(), self.holder_pid()
         sent = run_required([BASH, "-c", "kill -TERM %d" % pid],
                             CHILD_TIMEOUT_SECONDS, label="kill -TERM the lock holder")
         if sent.returncode != 0:
@@ -420,8 +416,7 @@ class BuildLockTests(unittest.TestCase):
         # only tolerates a loaded host where each --status invocation is slow.
         # The probe's process table is the settled shim: the holder really was
         # killed, and a full `ps -W` scan is the slow, wedge-prone part.
-        env = self.settled_ps_env()
-        deadline = time.time() + 120
+        env, deadline = self.settled_ps_env(), time.time() + 120
         while time.time() < deadline:
             status = self.run_script("--status", env=env)
             if "BUILD_LOCK_STATUS: stale" in status.stdout:
@@ -436,8 +431,10 @@ class BuildLockTests(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), "after-crash")
 
     def test_concurrent_callers_never_overlap(self) -> None:
-        trace = pathlib.Path(self.tmp.name) / "trace.txt"
-        inside = pathlib.Path(self.tmp.name) / "inside"
+        trace, inside = (
+            pathlib.Path(self.tmp.name) / "trace.txt",
+            pathlib.Path(self.tmp.name) / "inside",
+        )
         # mkdir is the atomic admission test: if any two commands are inside the
         # critical section at once, the second mkdir fails and writes OVERLAP to
         # the trace, which the final assertion rejects. This observes the
@@ -470,9 +467,11 @@ class BuildLockTests(unittest.TestCase):
         # waiter runs, so the assertions compare against the holder that was
         # actually there rather than re-reading a record that may be gone.
         self.start_live_lock()
-        pid = self.holder_pid()
-        cmd = self.holder_cmd()
-        result = self.run_script("--wait", "2", "--poll", POLL, "--", "echo", "late")
+        pid, cmd, result = (
+            self.holder_pid(),
+            self.holder_cmd(),
+            self.run_script("--wait", "2", "--poll", POLL, "--", "echo", "late"),
+        )
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout.strip(), "", "waiting must not run the command")
         err = result.stderr
@@ -498,8 +497,7 @@ class BuildLockTests(unittest.TestCase):
         # Release is a signal scheduled independently of any assertion. A slow
         # host only delays it; the waiter's 90s budget is a harness ceiling, and
         # the assertions are the outcome (command ran, lock gone), not a time.
-        releaser = threading.Timer(0.15, self.release_holder)
-        releaser.daemon = True
+        releaser, releaser.daemon = threading.Timer(0.15, self.release_holder), True
         releaser.start()
         self.addCleanup(releaser.cancel)
         result = self.run_script("--wait", "90", "--poll", "0.2", "--", "echo",
@@ -510,9 +508,11 @@ class BuildLockTests(unittest.TestCase):
         self.assertFalse(self.lock.exists())
 
     def test_wait_zero_fails_fast_and_keeps_the_live_lock(self) -> None:
-        holder = self.start_live_lock()
-        started = time.time()
-        result = self.run_script("--wait", "0", "--", "true")
+        holder, started, result = (
+            self.start_live_lock(),
+            time.time(),
+            self.run_script("--wait", "0", "--", "true"),
+        )
         self.assertEqual(result.returncode, 1)
         # The holder is event-controlled and never releases during this test, so
         # a bug that waits for the lock cannot pass by finishing at 59s: it
@@ -531,9 +531,7 @@ class BuildLockTests(unittest.TestCase):
 
     def test_status_while_held(self) -> None:
         self.start_live_lock()
-        pid = self.holder_pid()
-        cmd = self.holder_cmd()
-        result = self.run_script("--status")
+        pid, cmd, result = self.holder_pid(), self.holder_cmd(), self.run_script("--status")
         self.assertEqual(result.returncode, 0, result.stderr)
         out = result.stdout
         require_each(self, out, ("BUILD_LOCK_STATUS: busy", "wait budget: 1800s"))
@@ -601,8 +599,10 @@ class BuildLockTests(unittest.TestCase):
 
     def test_live_owner_is_refused_and_the_child_is_reaped(self) -> None:
         """The live case uses a real child this test started, and it is reaped."""
-        holder = self.start_event_holder()
-        result = self.run_script("--wait", "1", "--poll", POLL, "--", "echo", "must-not-run")
+        holder, result = (
+            self.start_event_holder(),
+            self.run_script("--wait", "1", "--poll", POLL, "--", "echo", "must-not-run"),
+        )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stdout.strip(), "", "a live lock must never be broken")
         self.assertIn("is busy", result.stderr)
@@ -738,8 +738,7 @@ class BuildLockTests(unittest.TestCase):
 
     def test_run_bounded_kills_a_wedged_child(self) -> None:
         """The harness itself is bounded: a child that ignores its timeout dies."""
-        started = time.time()
-        result = run_bounded([BASH, "-c", "exec sleep 300"], timeout=1)
+        started, result = time.time(), run_bounded([BASH, "-c", "exec sleep 300"], timeout=1)
         self.assertLess(time.time() - started, 40.0, "run_bounded did not return")
         self.assertEqual(result.returncode, -9)
         require_each(self, result.stderr, ("<run_bounded:", "killed after 1s"))
@@ -790,8 +789,7 @@ class BuildLockTests(unittest.TestCase):
 
     # -- --clear ---------------------------------------------------------
     def test_clear_refuses_a_live_lock(self) -> None:
-        holder = self.start_live_lock()
-        result = self.run_script("--clear")
+        holder, result = self.start_live_lock(), self.run_script("--clear")
         self.assertEqual(result.returncode, 1)
         self.assertIn("REFUSED", result.stderr)
         self.assertTrue(self.lock.exists(), "a live lock must never be cleared")

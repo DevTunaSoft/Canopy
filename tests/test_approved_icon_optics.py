@@ -24,9 +24,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # 1.08 s.  The bound is six times the median, never less than twice the
 # slowest observation, rounded up to a 30 s multiple; the per-site table is
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
-CHILD_TIMEOUT_SECONDS = 30
-
-ROOT = Path(__file__).resolve().parents[1]
+CHILD_TIMEOUT_SECONDS, ROOT = 30, Path(__file__).resolve().parents[1]
 NAMES = ("Browser", "Mail", "Files", "Calendar",
          "Photos", "Music", "Terminal", "Settings")
 
@@ -38,8 +36,7 @@ def _chunk(kind, payload):
 
 def make_rgba_png(width=48, height=48, *, at_x=12, filter_type=0):
     """Create a valid sample with a concentrated foreground rectangle."""
-    rows = []
-    previous = bytearray(width * 4)
+    rows, previous = [], bytearray(width * 4)
     for y in range(height):
         row = bytearray()
         for x in range(width):
@@ -61,9 +58,7 @@ def make_rgba_png(width=48, height=48, *, at_x=12, filter_type=0):
         elif filter_type == 4:
             encoded = bytearray()
             for i in range(len(row)):
-                a = row[i - 4] if i >= 4 else 0
-                b = previous[i]
-                c = previous[i - 4] if i >= 4 else 0
+                a, b, c = row[i - 4] if i >= 4 else 0, previous[i], previous[i - 4] if i >= 4 else 0
                 p = a + b - c
                 distances = (abs(p - a), abs(p - b), abs(p - c))
                 encoded.append((row[i] - (a, b, c)[distances.index(min(distances))]) & 255)
@@ -87,11 +82,9 @@ class ApprovedOpticsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "approved"
         (self.root / "icons").mkdir(parents=True)
-        self.manifest_path = Path(self.temp.name) / "manifest.json"
-        self.rows = []
+        self.manifest_path, self.rows = Path(self.temp.name) / "manifest.json", []
         for name in NAMES:
-            path = self.root / "icons" / (name + ".png")
-            data = make_rgba_png()
+            path, data = self.root / "icons" / (name + ".png"), make_rgba_png()
             path.write_bytes(data)
             self.rows.append({
                 "name": name,

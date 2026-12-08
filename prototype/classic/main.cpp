@@ -6605,9 +6605,10 @@ signals:
     void viewChanged();
 
 public:
-    // Proves the read bound ignores a device's reported st_size. Real sysfs
-    // attributes report one page (4096 bytes) while "Full\n" is five bytes,
-    // so a stat-size comparison against a byte cap rejects a healthy battery.
+    // Proves the read bound ignores a device's reported st_size and treats an
+    // over-limit read as truncation with a usable prefix. Real sysfs attributes
+    // report one page (4096 bytes) while "Full\n" is five bytes, so a
+    // stat-size comparison against a byte cap rejects a healthy battery.
     static bool selfTestReadBound() {
         class PageSizedBuffer final : public QBuffer {
         public:
@@ -6638,11 +6639,11 @@ public:
             return false;
         }
         reason.clear();
-        const QString rejected = readDeviceBounded(longDevice, 32, &reason);
-        if (!rejected.isEmpty()
-                || reason != QStringLiteral("file-too-large")) {
+        const QString truncated = readDeviceBounded(longDevice, 32, &reason);
+        if (truncated.size() != 32
+                || reason != QStringLiteral("truncated")) {
             qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
-                        << reason << rejected.size();
+                        << reason << truncated.size();
             return false;
         }
         return true;

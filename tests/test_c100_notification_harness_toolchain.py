@@ -16,13 +16,16 @@ The harness answers three ways, and these tests pin each one:
                      decision, so it is never silently replaced, and a present
                      toolchain with a missing artefact is never a skip.
 
-No test here needs libdbus-1 or a compiler: the probe is injected, and the
-compiler search is answered by the fakes below.
+No test here needs libdbus-1, a compiler or a ``dbus-1.pc`` file: the probe is
+injected and every install layout is a directory the test creates.  That is
+what makes the verdicts the same on this Windows host and on a distribution
+where ``gcc`` and libdbus-1 are both system-wide.
 
     python -m unittest tests.test_c100_notification_harness_toolchain -v
 """
 from __future__ import annotations
 
+import ast
 import os
 from pathlib import Path
 import sys
@@ -55,6 +58,32 @@ def _probe(linked):
 
     probe.calls = calls
     return probe
+
+
+class Layout:
+    """A temporary dbus-1 install: header, library and the driver beside them."""
+
+    def __init__(self, libdir="lib"):
+        self._tmp = tempfile.TemporaryDirectory(prefix="canopy-dbus-prefix-")
+        self.root = Path(self._tmp.name)
+        header = self.root / "include" / "dbus-1.0" / "dbus" / "dbus.h"
+        header.parent.mkdir(parents=True)
+        header.write_text("", encoding="utf-8")
+        library = self.root / libdir
+        library.mkdir(parents=True)
+        (library / "libdbus-1.so").write_text("", encoding="utf-8")
+        (self.root / "bin").mkdir()
+        self.driver = self.root / "bin" / "gcc"
+        self.driver.write_text("", encoding="utf-8")
+        self.prefix = str(self.root).replace("\\", "/")
+        self.libdir = str(library).replace("\\", "/")
+
+    def flags(self):
+        return ("-I%s/include/dbus-1.0 -L%s -ldbus-1"
+                % (self.prefix, self.libdir))
+
+    def cleanup(self):
+        self._tmp.cleanup()
 
 
 class CompilerSelectionTests(unittest.TestCase):
@@ -171,11 +200,57 @@ class CompilerSelectionTests(unittest.TestCase):
         self.assertIn("not an executable", reason)
 
 
+class LayoutTests(unittest.TestCase):
+    """The probe finds an install from its files, never from a fixed path."""
+
+    def setUp(self):
+        self.layout = Layout()
+        self.addCleanup(self.layout.cleanup)
+
+    def test_the_prefix_is_found_from_its_header_and_library(self):
+        flags, prefix = notify_source._dbus_flags(None, (str(self.layout.driver),))
+        self.assertEqual(prefix, self.layout.prefix)
+        self.assertIn("-I%s/include/dbus-1.0" % self.layout.prefix, flags)
+        self.assertIn("-L" + self.layout.libdir, flags)
+        self.assertIn("-ldbus-1", flags)
+
+    def test_a_multiarch_library_directory_is_found(self):
+        layout = Layout("lib/x86_64-linux-gnu")
+        self.addCleanup(layout.cleanup)
+        flags, prefix = notify_source._dbus_flags(None, (str(layout.driver),))
+        self.assertEqual(prefix, layout.prefix)
+        self.assertIn("-L" + layout.libdir, flags)
+
+    def test_the_driver_in_the_prefix_is_the_one_tried_first(self):
+        flags, prefix = notify_source._dbus_flags(None, (str(self.layout.driver),))
+        probe = _probe({str(self.layout.driver)})
+        chosen, verdict, reason = notify_source._selected_compiler(
+            flags, prefix, None, probe=probe)
+        self.assertEqual(chosen, str(self.layout.driver))
+        self.assertEqual(verdict, "ready", reason)
+
+    def test_the_probe_never_reads_a_fixed_prefix(self):
+        """The flags and the driver come from what is installed, not a constant."""
+        source = Path(notify_source.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        guarded = ("_dbus_flags", "_libdbus_for_prefix", "_gcc_in",
+                   "_selected_compiler")
+        found = {node.name: {name.id for name in ast.walk(node)
+                             if isinstance(name, ast.Name)}
+                 for node in ast.walk(tree)
+                 if isinstance(node, ast.FunctionDef) and node.name in guarded}
+        self.assertEqual(sorted(found), sorted(guarded))
+        for name, used in found.items():
+            self.assertNotIn("_HOST_TOOL_PREFIX", used, name)
+
+
 class VerdictWiringTests(unittest.TestCase):
     """The verdict the selector returns is what the end-to-end tests act on."""
 
     def setUp(self):
         saved = os.environ.get("CC")
+        self.layout = Layout()
+        self.addCleanup(self.layout.cleanup)
         notify_source._LINK_PROBES.clear()
         notify_source._CAPABILITIES.clear()
 
@@ -189,43 +264,47 @@ class VerdictWiringTests(unittest.TestCase):
 
         self.addCleanup(restore)
 
+    def _caps(self, links, *, flags=None):
+        """capabilities() with the host's own libdbus install replaced."""
+        flags = self.layout.flags() if flags is None else flags
+
+        def dbus_flags(pkg_config, compilers=()):
+            return flags, self.layout.prefix if flags else None
+
+        def probe(compiler, flags_text):
+            return links, "" if links else MISMATCH_OUTPUT
+
+        with mock.patch.object(notify_source, "_dbus_flags", dbus_flags), \
+                mock.patch.object(notify_source, "_bin",
+                                  lambda name: (str(self.layout.driver)
+                                                if name == "gcc"
+                                                else EXISTING_COMPILER)), \
+                mock.patch.object(notify_source, "_probe_link", probe):
+            return notify_source.capabilities()
+
     def test_a_broken_cc_is_never_a_skip(self):
         os.environ["CC"] = EXISTING_COMPILER
-        with mock.patch.object(notify_source, "_probe_link",
-                               lambda compiler, flags: (False, MISMATCH_OUTPUT)):
-            caps = notify_source.capabilities()
+        caps = self._caps(False)
         self.assertEqual(caps["verdict"], "broken")
         self.assertFalse(caps["available"])
         self.assertIn(EXISTING_COMPILER, caps["reason"])
         # None is what makes the module fail instead of skipping.
         self.assertIsNone(notify_source.skip_reason())
 
-    def test_a_host_without_libdbus_skips_with_its_reason(self):
-        os.environ.pop("CC", None)
-        with mock.patch.object(notify_source, "_dbus_flags",
-                               lambda pkg_config: ("", None)), \
-                mock.patch.object(notify_source, "_gcc_in", lambda value: None), \
-                mock.patch.object(notify_source, "_bin",
-                                  lambda name: (EXISTING_COMPILER
-                                                if name == "gcc" else
-                                                "C:/fake/" + name + ".exe")):
-            caps = notify_source.capabilities()
-            reason = notify_source.skip_reason()
-        self.assertEqual(caps["verdict"], "unavailable")
-        self.assertIsNotNone(reason)
-        self.assertIn("no libdbus-1", reason)
-
     def test_a_ready_host_reports_available_and_no_skip_reason(self):
         os.environ.pop("CC", None)
-        with mock.patch.object(notify_source, "_probe_link",
-                               lambda compiler, flags: (True, "")):
-            caps = notify_source.capabilities()
-            reason = notify_source.skip_reason()
-        if caps["gcc"] is None:
-            self.skipTest("no gcc on this host to select")
+        caps = self._caps(True)
         self.assertEqual(caps["verdict"], "ready", caps["reason"])
         self.assertTrue(notify_source.available())
-        self.assertIsNone(reason)
+        self.assertIsNone(notify_source.skip_reason())
+
+    def test_a_host_without_libdbus_skips_with_its_reason(self):
+        os.environ.pop("CC", None)
+        caps = self._caps(True, flags="")
+        self.assertEqual(caps["verdict"], "unavailable")
+        reason = notify_source.skip_reason()
+        self.assertIsNotNone(reason)
+        self.assertIn("no libdbus-1", reason)
 
 
 class PrefixParseTests(unittest.TestCase):

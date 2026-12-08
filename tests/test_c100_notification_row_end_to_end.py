@@ -46,6 +46,7 @@ import re
 import shutil
 import tempfile
 import unittest
+import unittest.mock as mock
 
 from canopy_features.notifications.dbus_source import (
     URGENCY_CRITICAL,
@@ -81,7 +82,6 @@ _HARNESS_SKIP = notify_source.skip_reason()
 
 HOST_SOURCE = "host-events"
 HOST_TOPIC = "app.catalog.changed"
-
 
 # Fields the centre's model actually carries, and which of them are drawn.
 MODEL_FIELDS = ("identity", "app", "summary", "body", "topic", "arrival",
@@ -308,8 +308,7 @@ def _compile_probe(folder: Path):
     if toolchain is None:
         raise unittest.SkipTest("Qt 6 C++ toolchain not available")
     gpp, includes, libs = toolchain
-    source = folder / "notification_e2e_probe.cpp"
-    binary = folder / "notification_e2e_probe.exe"
+    source, binary = folder / "notification_e2e_probe.cpp", folder / "notification_e2e_probe.exe"
     source.write_text(_PROBE, encoding="utf-8")
     include_args = ["-I" + includes]
     for module in ("QtCore", "QtGui", "QtQml", "QtQuick", "QtQmlIntegration"):
@@ -346,8 +345,7 @@ def _element_block(source, object_name):
     if source.count(marker) != 1:
         raise AssertionError("%s found %d times"
                              % (object_name, source.count(marker)))
-    position = source.index(marker)
-    depth = 0
+    position, depth = source.index(marker), 0
     for index in range(position, -1, -1):
         if source[index] == "}":
             depth += 1
@@ -472,6 +470,50 @@ class BusHarnessTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
+# 1b. Teardown: a private bus never outlives the attempt that started it.
+# ---------------------------------------------------------------------------
+@unittest.skipIf(_HARNESS_SKIP is not None, _HARNESS_SKIP or "")
+class BusTeardownTests(unittest.TestCase):
+    def test_a_failed_start_leaves_no_private_daemon_running(self):
+        """Every step after the daemon is spawned can fail; teardown must run.
+
+        This is the regression the full-suite measurement found: a ``start()``
+        that raised after spawning the bus left one daemon alive per attempt,
+        and nothing on the host ever reaped them.
+        """
+        server = notify_source.FakeNotificationServer()
+        launched = {}
+
+        def fail_after_daemon(self_):
+            launched["daemon"] = self_._daemon
+            raise notify_source.HarnessError("injected compile failure")
+
+        with mock.patch.object(notify_source.FakeNotificationServer,
+                               "_compile_service", fail_after_daemon):
+            with self.assertRaisesRegex(notify_source.HarnessError,
+                                        "injected compile failure"):
+                server.start()
+
+        daemon = launched.get("daemon")
+        self.assertIsNotNone(daemon, "the daemon was never spawned")
+        self.assertIsNotNone(
+            daemon.poll(),
+            "the private bus (pid %d) outlived a failed start" % daemon.pid)
+        self.assertIsNone(server._daemon)
+
+    def test_stop_reaps_both_the_daemon_and_the_service(self):
+        server = notify_source.FakeNotificationServer().start()
+        try:
+            daemon, service = server._daemon, server._service
+            self.assertIsNone(daemon.poll())
+            self.assertIsNone(service.poll())
+        finally:
+            server.stop()
+        self.assertIsNotNone(daemon.poll(), "the private bus outlived stop()")
+        self.assertIsNotNone(service.poll(), "the fake service outlived stop()")
+
+
+# ---------------------------------------------------------------------------
 # 2. Translation into the centre's row contract.
 # ---------------------------------------------------------------------------
 class TranslationRowTests(unittest.TestCase):
@@ -554,8 +596,10 @@ class TranslationRowTests(unittest.TestCase):
         self.assertEqual(view.rows[0].arrival, row.arrival)
 
     def test_two_identical_notifications_are_two_rows(self):
-        first = self._row(summary="Same text", body="Same body")
-        second = self._row(summary="Same text", body="Same body")
+        first, second = (
+            self._row(summary="Same text", body="Same body"),
+            self._row(summary="Same text", body="Same body"),
+        )
         self.assertNotEqual(first.id, second.id)
         self.assertNotEqual(first.identity, second.identity)
         folder, store = _temp_store()
@@ -624,8 +668,7 @@ class DismissalTests(unittest.TestCase):
                                 arrival=call.arrival_epoch)
 
     def test_close_notification_dismissal_removes_the_row_and_count(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         before = model.render([row])
         self.assertEqual(len(before.rows), 1)
         self.assertEqual(model.render([row]).rows.__len__(), 1)
@@ -638,8 +681,10 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(before.rows) - len(after.rows), 1)
 
     def test_dismissal_is_by_identity_not_by_content(self):
-        row = self._row(summary="Deploy finished", body="build 42 is live")
-        other = self._row(summary="Unrelated", body="something else")
+        row, other = (
+            self._row(summary="Deploy finished", body="build 42 is live"),
+            self._row(summary="Unrelated", body="something else"),
+        )
         self.assertNotEqual(row.identity, other.identity)
         model = _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
@@ -651,8 +696,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(model.render([row]).rows), 0)
 
     def test_a_fired_close_signal_alone_leaves_the_row(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
         self.server.close(int(row.id))
         call = self.server.last_call()
@@ -661,8 +705,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(model.render([row]).rows), 1)
 
     def test_dismissal_persists_across_a_new_model_instance(self):
-        row = self._row()
-        model = _model(self.store)
+        row, model = self._row(), _model(self.store)
         self.assertEqual(len(model.render([row]).rows), 1)
         self.assertTrue(model.dismiss(row.identity))
         # Fresh store object over the same document, fresh model.
@@ -670,8 +713,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual(len(_model(reloaded).render([row]).rows), 0)
 
     def test_two_identical_rows_dismiss_independently(self):
-        first = self._row()
-        second = self._row()
+        first, second = self._row(), self._row()
         self.assertNotEqual(first.identity, second.identity)
         model = _model(self.store)
         self.assertEqual(len(model.render([first, second]).rows), 2)
@@ -693,8 +735,7 @@ class ClosedCentreTests(unittest.TestCase):
         the trusted snapshot producer refuses the translated row outright.
         That is recorded as a measured gap, not a simulated pass.
         """
-        qml = CENTRE_QML.read_text(encoding="utf-8")
-        main_cpp = MAIN_CPP.read_text(encoding="utf-8")
+        qml, main_cpp = CENTRE_QML.read_text(encoding="utf-8"), MAIN_CPP.read_text(encoding="utf-8")
         # Compiled host source fails closed: no accumulation surface.
         self.assertIn("Q_INVOKABLE bool connected() const { return false; }",
                       main_cpp)

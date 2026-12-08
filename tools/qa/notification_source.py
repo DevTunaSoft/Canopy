@@ -20,14 +20,26 @@ Requirements (reported by :func:`capabilities`):
 * ``gcc``           - compiles the tiny service once
 * ``pkg-config`` + ``dbus-1.pc`` - libdbus headers/libs
 
-The compiler is not simply "the first ``gcc`` on PATH".  The ``dbus-1`` flags
-name one install prefix, and a linker driver from a different prefix pairs its
-own startup files with that prefix's import library; the link then fails on
-symbols the driver expects and the library does not define (this host:
-``WinLibs mingw64 gcc`` against ``UCRT64 libdbus-1``).  So the driver is chosen
-by *link probe*: the compiler installed beside the libdbus-1 that pkg-config
-reported, then PATH's ``gcc``, each tried with the real header and the real
+On a host with none of these, :func:`available` returns ``False`` and the
+end-to-end tests skip with an explicit reason instead of pretending to pass.
+
+The compiler is not simply "the first ``gcc`` on ``PATH``".  The ``dbus-1``
+flags name one install prefix, and a linker driver from a different prefix
+pairs its own startup files with that prefix's import library; the link then
+fails on symbols the driver expects and the library does not define (this
+host: a WinLibs mingw64 driver against a libdbus-1 built by another runtime).
+So the driver is chosen
+by *link probe*: the compiler installed beside the libdbus-1 that ``pkg-config``
+reported, then ``PATH``'s ``gcc``, each tried with the real header and the real
 symbol.  ``CC`` stays authoritative -- a caller that names a compiler means it.
+
+No install location is assumed for the flags.  They come from ``pkg-config``;
+when it cannot answer, the prefix is found on disk by looking for
+``include/dbus-1.0/dbus/dbus.h`` under the compiler's own prefix, an
+environment-named MSYS2 prefix and ``/usr`` / ``/usr/local``.  That is what
+makes the same code select a driver on a distribution where every tool is
+system-wide and no ``dbus-1.pc`` was packaged.  The module names one fixed
+path, ``_HOST_TOOL_PREFIX``, and only as the last place to look for a binary.
 
 Three verdicts, and the difference is the whole point of the probe:
 
@@ -51,6 +63,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import quote
@@ -70,10 +83,14 @@ BUS_NAME = "org.freedesktop.Notifications"
 OBJECT_PATH = "/org/freedesktop/Notifications"
 INTERFACE = BUS_NAME
 
-_UCrt = "C:/msys64/ucrt64/bin"
-
 #: Driver filenames inside an install prefix's ``bin/``, in preference order.
 _GCC_NAMES = ("gcc.exe", "gcc")
+
+#: The MSYS2 prefix this Windows host installs, as the *last* place to look for
+#: a binary.  It never contributes flags and never chooses the driver: those
+#: come from ``pkg-config`` or from the layout found on disk, so a distribution
+#: with system-wide tools does not depend on this path existing.
+_HOST_TOOL_PREFIX = Path("C:/msys64/ucrt64")
 
 #: The program the compiler probe builds.  It includes the real ``dbus-1``
 #: header and references a real symbol, so a driver whose target does not match
@@ -117,8 +134,41 @@ def _first(*candidates):
     return None
 
 
+def _prefix_bin_dirs():
+    """``bin/`` directories of the toolchain prefixes this environment names.
+
+    MSYS2 exports ``MINGW_PREFIX`` (the prefix directory) and ``MSYSTEM``
+    (the environment name); a distribution keeps its tools on ``PATH`` and
+    names nothing.  ``_HOST_TOOL_PREFIX`` is the last resort, and it is only
+    ever a place to look for *binaries*: the dbus-1 flags and the driver are
+    never taken from it, so a host with system-wide tools does not depend on
+    this path existing.
+    """
+    folders = []
+    for variable in ("MINGW_PREFIX", "MSYSTEM_PREFIX"):
+        value = os.environ.get(variable)
+        if value:
+            folders.append(Path(value) / "bin")
+    msystem = os.environ.get("MSYSTEM")
+    if msystem:
+        # In an MSYS2 shell "/" is the install root, so the prefix is the
+        # sibling of "/usr" named by MSYSTEM.
+        folders.append(Path("/") / msystem.lower() / "bin")
+    folders.append(_HOST_TOOL_PREFIX / "bin")
+    return [folder for folder in folders if folder.is_dir()]
+
+
 def _bin(name):
-    return _first(name, _UCrt + "/" + name + ".exe" if "." not in name else None)
+    """A host tool by name: ``PATH`` first, then an environment-named prefix."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for variant in (name, name + ".exe"):
+        for folder in _prefix_bin_dirs():
+            candidate = folder / variant
+            if candidate.is_file():
+                return str(candidate)
+    return None
 
 
 def _tool_env(compiler=None, extra=()):
@@ -163,8 +213,39 @@ def _prefix_of_flags(flags):
     return libdir.parent if libdir.name.lower() in ("lib", "lib64") else libdir
 
 
-def _dbus_flags(pkg_config):
-    """``(flags, prefix)`` for ``dbus-1``; ``("", None)`` when it is absent."""
+def _libdbus_for_prefix(root):
+    """``(flags, prefix)`` when *root* holds the dbus-1 headers and a library.
+
+    The header is the anchor: a package manager cannot move it without breaking
+    every ``#include <dbus/dbus.h>`` consumer, while the library lives in
+    ``lib``, ``lib64`` or a Debian multiarch directory.
+    """
+    root = Path(root)
+    header = root / "include" / "dbus-1.0" / "dbus" / "dbus.h"
+    if not header.is_file():
+        return None
+    libdirs = (root / "lib", root / "lib64",
+               *sorted(root.glob("lib/*-linux-gnu*")))
+    for libdir in libdirs:
+        if not any(libdir.glob("libdbus-1.*")):
+            continue
+        flags = ["-I" + _as_posix(root / "include" / "dbus-1.0")]
+        internal = libdir / "dbus-1.0" / "include"
+        if internal.is_dir():
+            flags.append("-I" + _as_posix(internal))
+        flags.extend(("-L" + _as_posix(libdir), "-ldbus-1"))
+        return " ".join(flags), _as_posix(root)
+    return None
+
+
+def _dbus_flags(pkg_config, compilers=()):
+    """``(flags, prefix)`` for ``dbus-1``; ``("", None)`` when it is absent.
+
+    ``pkg-config`` is the authority: it names one install's include and link
+    flags, and the prefix it reports is where the driver that matches them
+    lives.  When it cannot answer, the same prefixes are searched on disk, so
+    a host with libdbus-1 and no ``.pc`` file is still usable.
+    """
     if pkg_config:
         flags = _pkg_config_query(pkg_config, "--cflags", "--libs", "dbus-1")
         if flags and "-ldbus-1" in flags:
@@ -172,14 +253,20 @@ def _dbus_flags(pkg_config):
                                         "dbus-1")
                       or _prefix_of_flags(flags))
             return flags, prefix
-    # Fall back to the standard MSYS2 UCRT64 layout when pkg-config is absent
-    # but the headers/libs are installed.
-    header = Path("C:/msys64/ucrt64/include/dbus-1.0/dbus/dbus.h")
-    lib = Path("C:/msys64/ucrt64/lib/libdbus-1.dll.a")
-    if header.is_file() and lib.is_file():
-        return ("-IC:/msys64/ucrt64/include/dbus-1.0 "
-                "-IC:/msys64/ucrt64/lib/dbus-1.0/include "
-                "-LC:/msys64/ucrt64/lib -ldbus-1", "C:/msys64/ucrt64")
+    roots = []
+    for compiler in compilers:
+        if compiler:
+            # <prefix>/bin/gcc -> <prefix>
+            roots.append(Path(compiler).resolve().parent.parent)
+    for variable in ("MINGW_PREFIX", "MSYSTEM_PREFIX"):
+        value = os.environ.get(variable)
+        if value:
+            roots.append(Path(value))
+    roots.extend((Path("/usr"), Path("/usr/local")))
+    for root in dict.fromkeys(roots):
+        obtained = _libdbus_for_prefix(root)
+        if obtained:
+            return obtained
     return "", None
 
 
@@ -191,7 +278,8 @@ def _gcc_in(prefix):
     ``tests/qt_toolchain_support.py``: ``ld`` resolves ``-lmingw32`` (and every
     other import library) to the first match on its search path, so a driver
     from prefix A paired with ``lib/`` from prefix B links a startup object
-    against an archive that does not define the symbols it asks for.
+    against an archive that does not define the symbols it asks for.  On a
+    distribution the "sibling" is simply ``/usr/bin/gcc`` beside ``/usr``.
     """
     if not prefix:
         return None
@@ -265,14 +353,23 @@ def _probe_link(compiler, flags, *, timeout=180):
     return answer
 
 
-def _selected_compiler(flags, prefix, explicit, *, probe=_probe_link):
+_NO_FLAGS = ("no libdbus-1 for the selected compiler: no dbus-1 compile/link "
+             "flags were found (pkg-config has no dbus-1, and no dbus-1.0 "
+             "header exists under the compiler's prefix, /usr or /usr/local)")
+
+
+def _selected_compiler(flags, prefix, explicit, *, probe=None):
     """Pick the compiler that builds the fake service, honestly.
 
     Returns ``(compiler, verdict, reason)``.  ``explicit`` is ``$CC``: naming a
     compiler is a decision and is never silently overridden, so a named
     compiler that cannot link is ``broken`` (fail, naming it) while a host with
     no working compiler is ``unavailable`` (skip, stating why).
+
+    ``probe`` is resolved at call time, so a test can replace
+    :func:`_probe_link` and be sure that is the probe in use.
     """
+    probe = probe or _probe_link
     if explicit:
         compiler = _first(explicit)
         if compiler is None:
@@ -281,9 +378,8 @@ def _selected_compiler(flags, prefix, explicit, *, probe=_probe_link):
                 "fake service cannot be built" % explicit)
         if not flags:
             return compiler, "unavailable", (
-                "no libdbus-1 for the selected compiler: CC=%s, and no dbus-1 "
-                "compile/link flags were found (pkg-config has no dbus-1)"
-                % compiler)
+                "no libdbus-1 for the selected compiler: CC=%s, and " % compiler
+                + _NO_FLAGS)
         links, output = probe(compiler, flags)
         if links:
             return compiler, "ready", ""
@@ -303,10 +399,7 @@ def _selected_compiler(flags, prefix, explicit, *, probe=_probe_link):
             "no C compiler on this host to build the private D-Bus fake "
             "service (looked in the libdbus-1 prefix and on PATH)")
     if not flags:
-        return candidates[0], "unavailable", (
-            "no libdbus-1 for the selected compiler: no dbus-1 compile/link "
-            "flags were found (pkg-config has no dbus-1, and the UCRT64 "
-            "layout is not installed)")
+        return candidates[0], "unavailable", _NO_FLAGS
     failures = []
     for compiler in candidates:
         links, output = probe(compiler, flags)
@@ -328,8 +421,8 @@ def capabilities():
         return dict(cached)
     dbus_daemon = _bin("dbus-daemon")
     gdbus = _bin("gdbus")
-    pkg_config = _bin("pkg-config")
-    flags, prefix = _dbus_flags(pkg_config)
+    pkg_config = _bin("pkg-config") or _bin("pkgconf")
+    flags, prefix = _dbus_flags(pkg_config, (_first(explicit), _bin("gcc")))
     gcc, verdict, reason = _selected_compiler(flags, prefix, explicit)
 
     missing = [name for name, found in (("dbus-daemon", dbus_daemon),
@@ -348,6 +441,7 @@ def capabilities():
         "pkg_config": pkg_config,
         "dbus_pc": bool(flags),
         "dbus_flags": flags,
+        "prefix": prefix,
         "verdict": verdict,
         "reason": reason,
         "available": verdict == "ready",
@@ -660,6 +754,27 @@ class FakeNotificationServer:
         if self._caps["verdict"] != "ready":
             raise HarnessError(self._caps["reason"]
                                or "private D-Bus harness is unavailable")
+        try:
+            self._start()
+        except BaseException:
+            # A half-built harness must not outlive the attempt.  Every step
+            # after the daemon is spawned (compile, service start, name
+            # acquisition) can fail, and nothing else holds a handle to the
+            # bus: without this teardown the daemon survives the test run and
+            # accumulates one process per attempt.
+            self._teardown()
+            raise
+        return self
+
+    def _teardown(self):
+        """``stop()`` without masking the failure that triggered it."""
+        try:
+            self.stop()
+        except HarnessError as reap_error:  # pragma: no cover - host pathology
+            print("notification_source: teardown after failed start: %s"
+                  % reap_error, file=sys.stderr)
+
+    def _start(self):
         if self._root is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="canopy-notify-bus-")
             self._root = Path(self._tmp.name)
@@ -694,7 +809,6 @@ class FakeNotificationServer:
         address = self._daemon.stdout.readline().decode("utf-8", "replace").strip()
         pid_line = self._daemon.stdout.readline()  # pid, unused
         if not address.startswith("unix:path="):
-            self.stop()
             raise HarnessError("private bus did not print a unix address: %r"
                                % address)
         self.address = address
@@ -708,13 +822,13 @@ class FakeNotificationServer:
             [str(self._binary)], stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=env)
         self._wait_for_owner()
-        return self
 
     def _env(self):
         # The service links against libdbus-1 and needs the toolchain's DLL
         # directory on PATH when it is launched; dbus-daemon and gdbus are
         # found by absolute path and need theirs too.  Compilation, the bus and
-        # the client all use this rule.
+        # the client all use this rule.  _tool_env also drops any system-bus
+        # address inherited from the developer's desktop session.
         env = _tool_env(self._caps.get("gcc"),
                         extra=(self._caps.get("gdbus"),
                                self._caps.get("dbus_daemon")))
@@ -770,33 +884,49 @@ class FakeNotificationServer:
         raise HarnessError("fake service never owned " + BUS_NAME)
 
     def stop(self):
-        for proc in (self._service, self._daemon):
+        # Detach first so a second call (a failed start followed by tearDown,
+        # or __exit__ after a raise) cannot try to reap the same handle twice
+        # or leave the daemon half-terminated.
+        service, self._service = self._service, None
+        daemon, self._daemon = self._daemon, None
+        # A failed start has already recorded the dead bus address; clearing it
+        # keeps a later start() from handing a stale socket to gdbus.
+        self.address = None
+        self.log_path = None
+        for proc in (service, daemon):
             if proc is not None:
-                if proc.poll() is None:
-                    try:
-                        proc.terminate()
-                        proc.wait(timeout=5)
-                    except Exception:
-                        try:
-                            proc.kill()
-                        except Exception:
-                            pass
-                for stream in (proc.stdout, proc.stderr):
-                    try:
-                        if stream is not None:
-                            stream.close()
-                    except Exception:
-                        pass
-        self._service = self._daemon = None
+                self._reap(proc)
         if self._tmp is not None:
             self._tmp.cleanup()
             self._tmp = None
+
+    @staticmethod
+    def _reap(proc):
+        """Terminate ``proc`` and wait until the OS reports it gone."""
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                if stream is not None:
+                    stream.close()
+            except Exception:
+                pass
+        if proc.poll() is None:
+            raise HarnessError("harness process %d did not exit" % proc.pid)
 
     def __enter__(self):
         return self.start()
 
     def __exit__(self, *exc):
-        self.stop()
+        self._teardown()
         return False
 
     # -- client ----------------------------------------------------------

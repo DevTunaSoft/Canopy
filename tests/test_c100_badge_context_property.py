@@ -34,8 +34,10 @@ MAIN_QML = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
 
 PROPERTY = "canopyNotificationBadges"
 # The dock's own read guard (prototype/classic/Main.qml, PR #971), verbatim.
-CONSUMER_GUARD = 'typeof canopyNotificationBadges !== "undefined"'
-FRAMING_REVIEW = "canopyIconFramingReview"
+CONSUMER_GUARD, FRAMING_REVIEW = (
+    'typeof canopyNotificationBadges !== "undefined"',
+    "canopyIconFramingReview",
+)
 
 REGISTRATION = re.compile(
     r'engine\.rootContext\(\)->setContextProperty\(\s*'
@@ -69,8 +71,10 @@ class BadgeContextPropertyTests(unittest.TestCase):
             "with its QVariantMap value inline")
 
     def test_initial_view_is_absent_with_an_empty_counts_map(self):
-        declaration = _offset(MAIN_CPP, "QVariantMap notificationBadges;")
-        registration = _offset(MAIN_CPP, "canopyNotificationBadges")
+        declaration, registration = (
+            _offset(MAIN_CPP, "QVariantMap notificationBadges;"),
+            _offset(MAIN_CPP, "canopyNotificationBadges"),
+        )
         block = MAIN_CPP[declaration:registration]
         self.assertLess(declaration, registration)
         # Exactly two keys, in order: status, then counts.
@@ -94,8 +98,10 @@ class BadgeContextPropertyTests(unittest.TestCase):
         self.assertIn("QVariant::fromValue(notificationBadges)",
                       self.match.group("value").replace("\n", " "))
         # Published before the QML root loads, so the first binding sees it.
-        registration = _offset(MAIN_CPP, "canopyNotificationBadges")
-        load = _offset(MAIN_CPP, "engine.load(QUrl(")
+        registration, load = (
+            _offset(MAIN_CPP, "canopyNotificationBadges"),
+            _offset(MAIN_CPP, "engine.load(QUrl("),
+        )
         self.assertLess(registration, load)
         self.assertIn('qrc:/Canopy/Classic/Main.qml', MAIN_CPP[load:load + 200])
 
@@ -117,9 +123,11 @@ class BadgeContextPropertyTests(unittest.TestCase):
             self.assertNotIn("canopyNotificationBadgeView", MAIN_QML)
 
     def test_registration_shares_the_setup_path_with_framing_review(self):
-        main_start = _offset(MAIN_CPP, "\nint main(")
-        framing = _offset(MAIN_CPP, 'QStringLiteral("canopyIconFramingReview")')
-        badge = _offset(MAIN_CPP, "canopyNotificationBadges")
+        main_start, framing, badge = (
+            _offset(MAIN_CPP, "\nint main("),
+            _offset(MAIN_CPP, 'QStringLiteral("canopyIconFramingReview")'),
+            _offset(MAIN_CPP, "canopyNotificationBadges"),
+        )
         self.assertGreater(framing, main_start)
         self.assertGreater(badge, main_start)
         # No top-level function boundary between them: both live in main().

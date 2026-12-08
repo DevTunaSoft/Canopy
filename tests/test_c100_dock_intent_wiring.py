@@ -261,8 +261,12 @@ MAIN_CPP_SHA256 = {
     # readFailed admits a truncated-but-usable read; the merged main.cpp
     # carries that change over trunk's session-row reason field and its
     # dead-code removal.
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
+    # trunk adf556fb: readBounded decides on bytes read and readFailed admits
+    # a truncated-but-usable read; pins recomputed from the merged bytes, not
+    # chosen.
     "prototype/classic/main.cpp":
-        "2135e174fb21c3e8e6f7c512dc8afa024004de5717239963a998d59662d349f7",
+        "0c9b345e55fe84b7a88891cb3272b8395f51c16696ac856d87f476c3a5c689db",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -303,7 +307,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # readFailed admits a truncated-but-usable read; the merged main.cpp
     # carries that change over trunk's session-row reason field and its
     # dead-code removal.
-    "prototype/classic/main.cpp": "3593b12a85e0fac684a86370001fbff225a9d5b3",
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
+    # trunk adf556fb: readBounded decides on bytes read and readFailed admits
+    # a truncated-but-usable read; pins recomputed from the merged bytes, not
+    # chosen.
+    "prototype/classic/main.cpp": "4a1807e64d5bda3534e2c4a651efe7bdf9841071",
 }
 
 

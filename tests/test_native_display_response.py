@@ -215,6 +215,10 @@ MERGED_SHA256 = {
     # readFailed admits a truncated-but-usable read; the merged main.cpp
     # carries that change over trunk's session-row reason field and its
     # dead-code removal.
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 re-sync of #1035 onto
+    # trunk adf556fb: readBounded decides on bytes read and readFailed admits
+    # a truncated-but-usable read; pins recomputed from the merged bytes, not
+    # chosen.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -380,7 +384,7 @@ MERGED_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
         # Old pin (this branch): 5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e
         # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
-        "2135e174fb21c3e8e6f7c512dc8afa024004de5717239963a998d59662d349f7",
+        "0c9b345e55fe84b7a88891cb3272b8395f51c16696ac856d87f476c3a5c689db",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

@@ -39,14 +39,14 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "tools" / "qa" / "rust_status_install.sh"
-CRATE = ROOT / "rust" / "canopy-status"
-BASH = shutil.which("bash")
-BIN_NAME = "canopy-status.exe" if os.name == "nt" else "canopy-status"
-MANIFEST_REL = Path("lib") / "canopy-status" / "install-manifest"
-
-
-CARGO = _cargo()
+SCRIPT, CRATE, BASH, BIN_NAME, MANIFEST_REL, CARGO = (
+    ROOT / "tools" / "qa" / "rust_status_install.sh",
+    ROOT / "rust" / "canopy-status",
+    shutil.which("bash"),
+    "canopy-status.exe" if os.name == "nt" else "canopy-status",
+    Path("lib") / "canopy-status" / "install-manifest",
+    _cargo(),
+)
 
 
 def _bash_path(path):
@@ -75,9 +75,7 @@ class _Probe:
     """
 
     def __init__(self, payload=None, error=None):
-        self.payload = payload
-        self.error = error
-        self.calls = []
+        self.payload, self.error, self.calls = payload, error, []
 
     def __call__(self, binary):
         self.calls.append(str(binary))
@@ -111,9 +109,11 @@ class ResolutionCase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="canopy-resolve-")
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
-        self.arguments = self.base / "arguments"
-        self.environment = self.base / "environment"
-        self.on_path = self.base / "bin"
+        self.arguments, self.environment, self.on_path = (
+            self.base / "arguments",
+            self.base / "environment",
+            self.base / "bin",
+        )
         self.on_path.mkdir()
 
     def environment_for(self, **extra):
@@ -126,8 +126,7 @@ class ResolutionOrderTests(ResolutionCase):
     """The three sources, in the order the README documents."""
 
     def test_argument_wins_over_environment_and_path(self):
-        argument = _write_stub(self.arguments)
-        environment = _write_stub(self.environment)
+        argument, environment = _write_stub(self.arguments), _write_stub(self.environment)
         _write_stub(self.on_path)
         probe = _Probe()
         with self.environment_for(CANOPY_STATUS_BIN=str(environment)):
@@ -150,8 +149,7 @@ class ResolutionOrderTests(ResolutionCase):
         self.assertTrue(_same(probe.calls[0], environment))
 
     def test_path_is_used_when_no_argument_or_environment_is_given(self):
-        installed = _write_stub(self.on_path)
-        probe = _Probe()
+        installed, probe = _write_stub(self.on_path), _Probe()
         with self.environment_for():
             resolved = adapter.resolve_binary(probe=probe)
         self.assertEqual(Path(resolved.binary).resolve(),
@@ -165,9 +163,11 @@ class ResolutionOrderTests(ResolutionCase):
                          ("argument", "environment", "path"))
 
     def test_a_refused_argument_is_not_replaced_by_the_environment(self):
-        argument = _write_stub(self.arguments, schema="canopy.other.v9")
-        good = _write_stub(self.environment)
-        probe = _Probe()
+        argument, good, probe = (
+            _write_stub(self.arguments, schema="canopy.other.v9"),
+            _write_stub(self.environment),
+            _Probe(),
+        )
         with self.environment_for(CANOPY_STATUS_BIN=str(good)):
             resolved = adapter.resolve_binary(str(argument), probe=probe)
         self.assertIsNone(resolved.binary)
@@ -209,22 +209,19 @@ class VersionContractTests(ResolutionCase):
         self.assertTrue(_same(probe.calls[0], bad))
 
     def test_a_one_line_version_answer_is_unparseable(self):
-        stub = _write_stub(self.arguments)
-        probe = _Probe(b"canopy-status 0.1.0\n")
+        stub, probe = _write_stub(self.arguments), _Probe(b"canopy-status 0.1.0\n")
         resolved = adapter.resolve_binary(str(stub), probe=probe)
         self.assertIsNone(resolved.binary)
         self.assertEqual(resolved.reason, adapter.BINARY_VERSION_UNPARSEABLE)
 
     def test_extra_lines_after_the_contract_are_refused(self):
-        stub = _write_stub(self.arguments)
-        probe = _Probe(_contract() + b"built locally\n")
+        stub, probe = _write_stub(self.arguments), _Probe(_contract() + b"built locally\n")
         resolved = adapter.resolve_binary(str(stub), probe=probe)
         self.assertIsNone(resolved.binary)
         self.assertEqual(resolved.reason, adapter.BINARY_VERSION_UNPARSEABLE)
 
     def test_another_package_name_is_unparseable(self):
-        stub = _write_stub(self.arguments)
-        probe = _Probe(_contract(package="canopy-status-daemon"))
+        stub, probe = _write_stub(self.arguments), _Probe(_contract(package="canopy-status-daemon"))
         resolved = adapter.resolve_binary(str(stub), probe=probe)
         self.assertIsNone(resolved.binary)
         self.assertEqual(resolved.reason, adapter.BINARY_VERSION_UNPARSEABLE)
@@ -238,8 +235,7 @@ class VersionContractTests(ResolutionCase):
         self.assertEqual(resolved.reason, adapter.BINARY_VERSION_FAILED)
 
     def test_a_binary_that_cannot_be_launched_is_named_unlaunchable(self):
-        stub = _write_stub(self.arguments)
-        probe = _Probe(error=OSError("exec format error"))
+        stub, probe = _write_stub(self.arguments), _Probe(error=OSError("exec format error"))
         resolved = adapter.resolve_binary(str(stub), probe=probe)
         self.assertIsNone(resolved.binary)
         self.assertEqual(resolved.reason, adapter.BINARY_UNLAUNCHABLE)
@@ -286,19 +282,19 @@ class CacheTests(ResolutionCase):
         _write_stub(self.on_path)
         probe = _Probe()
         with self.environment_for():
-            first = adapter.resolve_binary(probe=probe)
-            second = adapter.resolve_binary(probe=probe)
+            first, second = adapter.resolve_binary(probe=probe), adapter.resolve_binary(probe=probe)
         self.assertEqual(len(probe.calls), 1)
         self.assertEqual(first, second)
         self.assertEqual(adapter.resolution_cache_stats()["hits"], 1)
         self.assertEqual(adapter.resolution_cache_stats()["misses"], 1)
 
     def test_a_path_change_invalidates_the_cache(self):
-        first_bin = self.base / "first"
-        second_bin = self.base / "second"
-        first = _write_stub(first_bin)
-        second = _write_stub(second_bin, version="0.2.0")
-        probe = _Probe()
+        first_bin, second_bin = self.base / "first", self.base / "second"
+        first, second, probe = (
+            _write_stub(first_bin),
+            _write_stub(second_bin, version="0.2.0"),
+            _Probe(),
+        )
         with mock.patch.dict(os.environ, {"PATH": str(first_bin)},
                              clear=True):
             resolved_first = adapter.resolve_binary(probe=probe)
@@ -348,9 +344,11 @@ class InstalledBinaryTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
         self.prefix = self.base / "prefix"
-        self.target = self.prefix / "bin" / BIN_NAME
-        self.manifest = self.prefix / MANIFEST_REL
-        self.empty_path = self.base / "empty-path"
+        self.target, self.manifest, self.empty_path = (
+            self.prefix / "bin" / BIN_NAME,
+            self.prefix / MANIFEST_REL,
+            self.base / "empty-path",
+        )
         self.empty_path.mkdir()
 
     def install(self):

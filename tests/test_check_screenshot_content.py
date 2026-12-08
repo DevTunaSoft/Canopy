@@ -27,8 +27,7 @@ def png_chunk(kind, payload):
 
 def write_png(path, width, height, pixel, channels=4, interlace=0):
     """Write a PNG whose every pixel comes from ``pixel(x, y)``."""
-    mode = 6 if channels == 4 else 2
-    rows = []
+    mode, rows = 6 if channels == 4 else 2, []
     for y in range(height):
         line = bytearray()
         for x in range(width):
@@ -44,12 +43,14 @@ def write_png(path, width, height, pixel, channels=4, interlace=0):
 
 def dark_desktop(width, height, dock=True):
     """A flat-shaded dark Classic desktop: background, bar, surface, ink."""
-    background = (18, 20, 24, 255)
-    bar = (26, 29, 35, 255)
-    surface = (30, 33, 40, 255)
-    ink = (214, 220, 230, 255)
-    bar_height = height // 12
-    dock_top = height * 3 // 4
+    background, bar, surface, ink, bar_height, dock_top = (
+        (18, 20, 24, 255),
+        (26, 29, 35, 255),
+        (30, 33, 40, 255),
+        (214, 220, 230, 255),
+        height // 12,
+        height * 3 // 4,
+    )
     dock_bottom = dock_top + height * 3 // 16
     left, right = width // 4, 3 * width // 4
 
@@ -195,9 +196,11 @@ class StructureTests(FrameCase):
 
     def test_palette_png_is_refused_because_indices_are_not_colours(self):
         """Two palette entries for the same colour would read as two tones."""
-        header = struct.pack(">IIBBBBB", 4, 4, 8, 3, 0, 0, 0)
-        palette = bytes((0, 0, 0, 0, 0, 0))
-        rows = b"".join(b"\x00" + bytes((0, 1, 0, 1)) for _ in range(4))
+        header, palette, rows = (
+            struct.pack(">IIBBBBB", 4, 4, 8, 3, 0, 0, 0),
+            bytes((0, 0, 0, 0, 0, 0)),
+            b"".join(b"\x00" + bytes((0, 1, 0, 1)) for _ in range(4)),
+        )
         self.path.write_bytes(
             b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header)
             + png_chunk(b"PLTE", palette)

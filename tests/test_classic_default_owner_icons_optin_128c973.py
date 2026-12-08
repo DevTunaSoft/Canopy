@@ -35,12 +35,10 @@ def alpha_rows(path):
     data = path.read_bytes()
     if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("not a PNG")
-    cursor = 8
-    compressed = bytearray()
+    cursor, compressed = 8, bytearray()
     width = height = None
     while cursor + 12 <= len(data):
-        length = struct.unpack_from(">I", data, cursor)[0]
-        kind = data[cursor + 4:cursor + 8]
+        length, kind = struct.unpack_from(">I", data, cursor)[0], data[cursor + 4:cursor + 8]
         payload = data[cursor + 8:cursor + 8 + length]
         if cursor + 12 + length > len(data):
             raise ValueError("truncated PNG chunk")
@@ -56,13 +54,10 @@ def alpha_rows(path):
         cursor += 12 + length
     if width is None or height is None:
         raise ValueError("PNG header missing")
-    raw = zlib.decompress(bytes(compressed))
-    stride = width * 4
+    raw, stride = zlib.decompress(bytes(compressed)), width * 4
     if len(raw) != height * (stride + 1):
         raise ValueError("unexpected PNG data length")
-    rows = []
-    previous = bytearray(width)
-    offset = 0
+    rows, previous, offset = [], bytearray(width), 0
     for _ in range(height):
         filter_type = raw[offset]
         offset += 1
@@ -70,10 +65,12 @@ def alpha_rows(path):
         offset += stride
         alpha = bytearray(width)
         for x in range(width):
-            byte = line[x * 4 + 3]
-            left = alpha[x - 1] if x else 0
-            above = previous[x]
-            upper_left = previous[x - 1] if x else 0
+            byte, left, above, upper_left = (
+                line[x * 4 + 3],
+                alpha[x - 1] if x else 0,
+                previous[x],
+                previous[x - 1] if x else 0,
+            )
             if filter_type == 0:
                 predictor = 0
             elif filter_type == 1:
@@ -100,8 +97,7 @@ def transparent_square(path, manifest):
     canvas = manifest["canvas"]
     if width != canvas["width"] or height != canvas["height"] or width != height:
         return False
-    threshold = canvas["alpha_threshold"]
-    corner_max = canvas["corner_alpha_max"]
+    threshold, corner_max = canvas["alpha_threshold"], canvas["corner_alpha_max"]
     if any(rows[y][x] > corner_max for x, y in
            ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))):
         return False
@@ -146,13 +142,17 @@ def require_values(case, view, rows):
 class OwnerIconsOptInTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-        cls.cpp = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
+        cls.manifest, cls.cpp = (
+            json.loads(MANIFEST.read_text(encoding="utf-8")),
+            (CLASSIC / "main.cpp").read_text(encoding="utf-8"),
+        )
         cls.provider_h = (CLASSIC / "RoundedDockIconProvider.h").read_text(
             encoding="utf-8")
-        cls.tile = (CLASSIC / "DockTile.qml").read_text(encoding="utf-8")
-        cls.main_qml = (CLASSIC / "Main.qml").read_text(encoding="utf-8")
-        cls.cmake = (CLASSIC / "CMakeLists.txt").read_text(encoding="utf-8")
+        cls.tile, cls.main_qml, cls.cmake = (
+            (CLASSIC / "DockTile.qml").read_text(encoding="utf-8"),
+            (CLASSIC / "Main.qml").read_text(encoding="utf-8"),
+            (CLASSIC / "CMakeLists.txt").read_text(encoding="utf-8"),
+        )
         cls.docs = (ROOT / "docs" / "CLASSIC_OWNER_ICONS_OPTIN.md").read_text(
             encoding="utf-8")
 

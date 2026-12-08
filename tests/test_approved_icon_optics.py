@@ -38,8 +38,7 @@ def _chunk(kind, payload):
 
 def make_rgba_png(width=48, height=48, *, at_x=12, filter_type=0):
     """Create a valid sample with a concentrated foreground rectangle."""
-    rows = []
-    previous = bytearray(width * 4)
+    rows, previous = [], bytearray(width * 4)
     for y in range(height):
         row = bytearray()
         for x in range(width):
@@ -61,9 +60,7 @@ def make_rgba_png(width=48, height=48, *, at_x=12, filter_type=0):
         elif filter_type == 4:
             encoded = bytearray()
             for i in range(len(row)):
-                a = row[i - 4] if i >= 4 else 0
-                b = previous[i]
-                c = previous[i - 4] if i >= 4 else 0
+                a, b, c = row[i - 4] if i >= 4 else 0, previous[i], previous[i - 4] if i >= 4 else 0
                 p = a + b - c
                 distances = (abs(p - a), abs(p - b), abs(p - c))
                 encoded.append((row[i] - (a, b, c)[distances.index(min(distances))]) & 255)
@@ -87,11 +84,9 @@ class ApprovedOpticsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "approved"
         (self.root / "icons").mkdir(parents=True)
-        self.manifest_path = Path(self.temp.name) / "manifest.json"
-        self.rows = []
+        self.manifest_path, self.rows = Path(self.temp.name) / "manifest.json", []
         for name in NAMES:
-            path = self.root / "icons" / (name + ".png")
-            data = make_rgba_png()
+            path, data = self.root / "icons" / (name + ".png"), make_rgba_png()
             path.write_bytes(data)
             self.rows.append({
                 "name": name,

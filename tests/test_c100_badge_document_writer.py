@@ -480,15 +480,61 @@ class WatcherValidator(WriterTestCase):
             parse_badge_document(serialize_badge_document(document))
         return caught.exception.code
 
-    def test_missing_key_is_key_set(self):
-        document = self.document()
-        document.pop("notices")
-        self.assertEqual(self.rejected(document), CODE_KEY_SET)
+    @staticmethod
+    def _set(mapping, key, value):
+        mapping[key] = value
+        return mapping
 
-    def test_extra_key_is_key_set(self):
-        document = self.document()
-        document["tally"] = 1
-        self.assertEqual(self.rejected(document), CODE_KEY_SET)
+    @staticmethod
+    def _urgent_above_unread(document):
+        entry = document["breakdown"][0]
+        entry["urgent"] = entry["unread"] + 1
+
+    # One row per former sibling method; the label is that method's name.  Every
+    # row writes a fresh document through its own setUp before it mutates one.
+    REFUSED_DOCUMENT_ROWS = (
+        # label, mutation applied to a fresh document, expected refusal code
+        ('test_missing_key_is_key_set',
+         lambda t, d: d.pop("notices"), CODE_KEY_SET),
+        ('test_extra_key_is_key_set',
+         lambda t, d: t._set(d, "tally", 1), CODE_KEY_SET),
+        ('test_unknown_status_is_refused',
+         lambda t, d: t._set(d, "status", "maybe"), CODE_BAD_STATUS),
+        ('test_counts_that_do_not_sum_are_refused',
+         lambda t, d: t._set(d, "total", 9), CODE_COUNTS_DO_NOT_SUM),
+        ('test_non_integer_total_is_refused',
+         lambda t, d: t._set(d, "total", 3.5), CODE_BAD_TOTAL),
+        ('test_boolean_count_is_not_an_integer',
+         lambda t, d: t._set(d["counts"], MAIL, True), CODE_BAD_COUNT),
+        ('test_invalid_application_id_is_refused',
+         lambda t, d: t._set(d, "counts", {"bad id": 3}), CODE_BAD_APP_ID),
+        ('test_counts_that_are_not_an_object_are_refused',
+         lambda t, d: t._set(d, "counts", []), CODE_BAD_COUNTS),
+        ('test_ok_document_carrying_a_refusal_is_refused',
+         lambda t, d: t._set(d, "status_line", "something went wrong"),
+         CODE_OK_WITH_A_REFUSAL),
+        ('test_duplicate_application_in_breakdown_is_refused',
+         lambda t, d: d["breakdown"].append(dict(d["breakdown"][0])),
+         CODE_DUPLICATE_APP),
+        ('test_urgent_greater_than_unread_is_refused',
+         lambda t, d: t._urgent_above_unread(d), CODE_BAD_BREAKDOWN_ENTRY),
+        ('test_counts_not_matching_the_breakdown_are_refused',
+         lambda t, d: t._set(d, "counts", {MAIL: d["total"]}),
+         CODE_COUNTS_NOT_THE_PROJECTION),
+        ('test_multiline_notice_is_refused',
+         lambda t, d: t._set(d, "notices", ["one\ntwo"]), CODE_BAD_NOTICES),
+        ('test_breakdown_entry_missing_a_key_is_refused',
+         lambda t, d: d["breakdown"][0].pop("suppressed"),
+         CODE_BAD_BREAKDOWN_ENTRY),
+    )
+
+    def test_refused_document_rows(self):
+        for label, mutate, code in self.REFUSED_DOCUMENT_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                document = self.document()
+                mutate(self, document)
+                self.assertEqual(self.rejected(document), code)
 
     def test_non_object_json_is_refused(self):
         with self.assertRaises(BadgeDocumentError) as caught:
@@ -506,41 +552,6 @@ class WatcherValidator(WriterTestCase):
             parse_badge_document(data)
         self.assertEqual(caught.exception.code, CODE_FILE_TOO_LARGE)
 
-    def test_unknown_status_is_refused(self):
-        document = self.document()
-        document["status"] = "maybe"
-        self.assertEqual(self.rejected(document), CODE_BAD_STATUS)
-
-    def test_counts_that_do_not_sum_are_refused(self):
-        document = self.document()
-        document["total"] = 9
-        self.assertEqual(self.rejected(document), CODE_COUNTS_DO_NOT_SUM)
-
-    def test_non_integer_total_is_refused(self):
-        document = self.document()
-        document["total"] = 3.5
-        self.assertEqual(self.rejected(document), CODE_BAD_TOTAL)
-
-    def test_boolean_count_is_not_an_integer(self):
-        document = self.document()
-        document["counts"][MAIL] = True
-        self.assertEqual(self.rejected(document), CODE_BAD_COUNT)
-
-    def test_invalid_application_id_is_refused(self):
-        document = self.document()
-        document["counts"] = {"bad id": 3}
-        self.assertEqual(self.rejected(document), CODE_BAD_APP_ID)
-
-    def test_counts_that_are_not_an_object_are_refused(self):
-        document = self.document()
-        document["counts"] = []
-        self.assertEqual(self.rejected(document), CODE_BAD_COUNTS)
-
-    def test_ok_document_carrying_a_refusal_is_refused(self):
-        document = self.document()
-        document["status_line"] = "something went wrong"
-        self.assertEqual(self.rejected(document), CODE_OK_WITH_A_REFUSAL)
-
     def test_degraded_document_with_counts_is_refused(self):
         document = absent_badge_document()
         document["counts"] = {MAIL: 1}
@@ -548,33 +559,6 @@ class WatcherValidator(WriterTestCase):
         document["breakdown"] = [{"app_id": MAIL, "unread": 1,
                                   "urgent": 0, "suppressed": 0}]
         self.assertEqual(self.rejected(document), CODE_DEGRADED_WITHOUT_REASON)
-
-    def test_duplicate_application_in_breakdown_is_refused(self):
-        document = self.document()
-        document["breakdown"].append(dict(document["breakdown"][0]))
-        self.assertEqual(self.rejected(document), CODE_DUPLICATE_APP)
-
-    def test_urgent_greater_than_unread_is_refused(self):
-        document = self.document()
-        entry = document["breakdown"][0]
-        entry["urgent"] = entry["unread"] + 1
-        self.assertEqual(self.rejected(document), CODE_BAD_BREAKDOWN_ENTRY)
-
-    def test_counts_not_matching_the_breakdown_are_refused(self):
-        document = self.document()
-        # Still sums to total, but no longer the breakdown's per-app counts.
-        document["counts"] = {MAIL: document["total"]}
-        self.assertEqual(self.rejected(document), CODE_COUNTS_NOT_THE_PROJECTION)
-
-    def test_multiline_notice_is_refused(self):
-        document = self.document()
-        document["notices"] = ["one\ntwo"]
-        self.assertEqual(self.rejected(document), CODE_BAD_NOTICES)
-
-    def test_breakdown_entry_missing_a_key_is_refused(self):
-        document = self.document()
-        document["breakdown"][0].pop("suppressed")
-        self.assertEqual(self.rejected(document), CODE_BAD_BREAKDOWN_ENTRY)
 
     def test_projection_key_set_is_shared_with_the_model(self):
         from canopy_features.notifications.badge_model import (

@@ -24,6 +24,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_bounded
 
 from tools.qa import land_step, merge_plan
+from tests.subtest_tables_support import assert_rows
 
 TRUNK = "integration/canopy-plasma6-20261127"
 FEATURE = "feat/settings-panel-20261204"
@@ -515,10 +516,12 @@ class RewriteTests(FixtureCase):
             before, "BASE_VISUAL_PROJECTION_SHA256", "",
             {"Panel.qml": "f" * 64})
         table = land_step.table_literal(after, "BASE_VISUAL_PROJECTION_SHA256")
-        self.assertEqual(table["Panel.qml"], "f" * 64)
-        self.assertEqual(table["Overlay.qml"], self.fx.digests["overlay_projection"])
-        self.assertIn('"""fixture pin module', after)
-        self.assertIn("def visual_projection", after)
+        assert_rows(self, (
+            ("table['Panel.qml']", self.assertEqual, lambda: table['Panel.qml'], lambda: 'f' * 64),
+            ("table['Overlay.qml']", self.assertEqual, lambda: table['Overlay.qml'], lambda: self.fx.digests['overlay_projection']),
+            ("''''fixture pin module'", self.assertIn, lambda: '"""fixture pin module', lambda: after),
+            ("'def visual_projection'", self.assertIn, lambda: 'def visual_projection', lambda: after),
+        ))
 
     def test_rewrite_keeps_comments_and_layout(self):
         path = self.fx.work / "tests/test_classic_status_a11y.py"
@@ -571,10 +574,12 @@ class StalePlanTests(FixtureCase):
         plan_file, plan = self.fx.plan_file(self.dir)
         self.fx.stray_commit()
         outcome = self.outcome(land_step.Snapshot.load(plan_file))
-        self.assertEqual(outcome.code, land_step.EXIT_STALE_PLAN)
-        self.assertIn(plan.trunk_tip[:8], outcome.message)
-        self.assertIn("re-printed plan", outcome.message)
-        self.assertIn("PLAN OK", outcome.message)
+        assert_rows(self, (
+            ('outcome.code', self.assertEqual, lambda: outcome.code, lambda: land_step.EXIT_STALE_PLAN),
+            ('plan.trunk_tip[:8]', self.assertIn, lambda: plan.trunk_tip[:8], lambda: outcome.message),
+            ("'re-printed plan'", self.assertIn, lambda: 're-printed plan', lambda: outcome.message),
+            ("'PLAN OK'", self.assertIn, lambda: 'PLAN OK', lambda: outcome.message),
+        ))
 
     def test_the_plans_own_merge_does_not_make_it_stale(self):
         self.fx.land_branch()
@@ -652,10 +657,12 @@ class MergeStepTests(ReadOnlyCase):
     def test_a_moved_head_refuses(self):
         github = self.ready()
         outcome = self.attempt(github, pr(head_oid="b" * 40))
-        self.assertEqual(outcome.code, land_step.EXIT_MERGE_REFUSED)
-        self.assertIn("the head moved after planning", outcome.message)
-        self.assertIn("bbbbbbbb", outcome.message)
-        self.assertEqual(github.merged, [])
+        assert_rows(self, (
+            ('outcome.code', self.assertEqual, lambda: outcome.code, lambda: land_step.EXIT_MERGE_REFUSED),
+            ("'the head moved after planning'", self.assertIn, lambda: 'the head moved after planning', lambda: outcome.message),
+            ("'bbbbbbbb'", self.assertIn, lambda: 'bbbbbbbb', lambda: outcome.message),
+            ('github.merged', self.assertEqual, lambda: github.merged, lambda: []),
+        ))
 
     def test_a_failing_required_check_refuses(self):
         github = land_step.GitHubFixture(checks(("foundation", "pass"),
@@ -756,11 +763,13 @@ class SyncStepTests(FixtureCase):
         outcome = self.landing(
             snap([sync_step(1), merge_step(2)], pull=pr(head_oid=head),
                  trunk_tip=trunk), worktree=worktree).execute(1, 1, apply=True)
-        self.assertEqual(outcome.code, land_step.EXIT_SYNC_REFUSED)
-        self.assertIn("prototype/classic/Panel.qml", outcome.message)
-        self.assertIn("not a pin table", outcome.message)
-        self.assertNotIn("<<<<<<<", (worktree / "prototype/classic/Panel.qml").read_text("utf-8"))
-        self.assertEqual(git(worktree, "rev-parse", "HEAD"), head)
+        assert_rows(self, (
+            ('outcome.code', self.assertEqual, lambda: outcome.code, lambda: land_step.EXIT_SYNC_REFUSED),
+            ("'prototype/classic/Panel.qml'", self.assertIn, lambda: 'prototype/classic/Panel.qml', lambda: outcome.message),
+            ("'not a pin table'", self.assertIn, lambda: 'not a pin table', lambda: outcome.message),
+            ("'<<<<<<<'", self.assertNotIn, lambda: '<<<<<<<', lambda: (worktree / 'prototype/classic/Panel.qml').read_text('utf-8')),
+            ("git(worktree, 'rev-parse', 'HEAD')", self.assertEqual, lambda: git(worktree, 'rev-parse', 'HEAD'), lambda: head),
+        ))
 
     def test_the_wrong_worktree_refuses(self):
         snapshot, _ = self.behind()
@@ -794,12 +803,12 @@ class RefreshStepTests(FixtureCase):
         outcome = self.landing(snapshot).execute(1, 1)
         self.assertEqual(outcome.code, land_step.EXIT_OK, outcome.message)
         new = pin_digests(PANEL_V2, OVERLAY_V1)["panel_projection"]
-        self.assertIn(new, outcome.message)
-        self.assertIn(self.fx.digests["panel_projection"], outcome.message)
-        self.assertEqual(
-            (self.fx.work / "tests/test_classic_status_a11y.py").read_text("utf-8"),
-            before)
-        self.assertEqual(git(self.fx.work, "status", "--porcelain"), "")
+        assert_rows(self, (
+            ('new', self.assertIn, lambda: new, lambda: outcome.message),
+            ("self.fx.digests['panel_projection']", self.assertIn, lambda: self.fx.digests['panel_projection'], lambda: outcome.message),
+            ("(self.fx.work / 'tests/test_classic_status_...", self.assertEqual, lambda: (self.fx.work / 'tests/test_classic_status_a11y.py').read_text('utf-8'), lambda: before),
+            ("git(self.fx.work, 'status', '--porcelain')", self.assertEqual, lambda: git(self.fx.work, 'status', '--porcelain'), lambda: ''),
+        ))
 
     def test_a_refresh_commits_only_the_pin_file(self):
         snapshot, tip = self.merged()

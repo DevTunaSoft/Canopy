@@ -24,6 +24,7 @@ from unittest import mock
 from canopy_features.backup_recovery.contract import canonical_bytes, digest_bytes
 from canopy_features.software_sources import capability_manifest, source_probe
 from canopy_features.source_health import executor
+from tests.subtest_tables_support import assert_rows
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -423,10 +424,12 @@ class SourceHealthExecutorTests(unittest.TestCase):
         self._rewrite_journal(state="EVALUATING")
         (self.root / LOCK).write_bytes(b"crashed")
         recovered2 = self.ex.recover(first2.owner_nonce)
-        self.assertEqual("HEALTHY", recovered2.state)
-        self.assertTrue(recovered2.ok, recovered2.reasons)
-        self.assertEqual(pointer_before, (self.root / POINTER).read_bytes())
-        self.assertEqual("HEALTHY", _state(self.root))
+        assert_rows(self, (
+            ("'HEALTHY'", self.assertEqual, lambda: 'HEALTHY', lambda: recovered2.state),
+            ('recovered2.ok', self.assertTrue, lambda: recovered2.ok, lambda: recovered2.reasons),
+            ('pointer_before', self.assertEqual, lambda: pointer_before, lambda: (self.root / POINTER).read_bytes()),
+            ("'HEALTHY'", self.assertEqual, lambda: 'HEALTHY', lambda: _state(self.root)),
+        ))
 
     # 4 (star) -- rollback restores a prior pointer with a bumped generation
     def test_04_rollback_degraded_and_first_publication(self):
@@ -574,13 +577,14 @@ class SourceHealthExecutorTests(unittest.TestCase):
 
     # 9 -- merged policy import identity
     def test_09_merged_policy_identity(self):
-        self.assertIs(capability_manifest.evaluate_manifest,
-                      executor.evaluate_manifest)
-        self.assertIs(source_probe.evaluate_probe, executor.evaluate_probe)
-        self.assertIs(capability_manifest.ECOSYSTEMS, executor.ECOSYSTEMS)
-        self.assertEqual(capability_manifest.ECOSYSTEM_IDS, executor.ECOSYSTEM_IDS)
-        self.assertIs(source_probe.REQUIRED_FACT_KEYS, executor.REQUIRED_FACT_KEYS)
-        self.assertIs(source_probe.FACT_RULES, executor.FACT_RULES)
+        assert_rows(self, (
+            ('capability_manifest.evaluate_manifest', self.assertIs, lambda: capability_manifest.evaluate_manifest, lambda: executor.evaluate_manifest),
+            ('source_probe.evaluate_probe', self.assertIs, lambda: source_probe.evaluate_probe, lambda: executor.evaluate_probe),
+            ('capability_manifest.ECOSYSTEMS', self.assertIs, lambda: capability_manifest.ECOSYSTEMS, lambda: executor.ECOSYSTEMS),
+            ('capability_manifest.ECOSYSTEM_IDS', self.assertEqual, lambda: capability_manifest.ECOSYSTEM_IDS, lambda: executor.ECOSYSTEM_IDS),
+            ('source_probe.REQUIRED_FACT_KEYS', self.assertIs, lambda: source_probe.REQUIRED_FACT_KEYS, lambda: executor.REQUIRED_FACT_KEYS),
+            ('source_probe.FACT_RULES', self.assertIs, lambda: source_probe.FACT_RULES, lambda: executor.FACT_RULES),
+        ))
 
     # 10 -- unsafe paths
     def test_10_unsafe_paths(self):
@@ -687,10 +691,12 @@ class SourceHealthExecutorTests(unittest.TestCase):
         with mock.patch.object(executor, "_pointer_publish_gate",
                                side_effect=OSError("injected")):
             rolled = self.ex.rollback(first.token)
-        self.assertEqual("BLOCKED", rolled.status)
-        self.assertIn("restore-failed", rolled.reasons)
-        self.assertEqual("NEEDS_REVIEW", _state(self.root))
-        self.assertEqual(original, (self.root / POINTER).read_bytes())
+        assert_rows(self, (
+            ("'BLOCKED'", self.assertEqual, lambda: 'BLOCKED', lambda: rolled.status),
+            ("'restore-failed'", self.assertIn, lambda: 'restore-failed', lambda: rolled.reasons),
+            ("'NEEDS_REVIEW'", self.assertEqual, lambda: 'NEEDS_REVIEW', lambda: _state(self.root)),
+            ('original', self.assertEqual, lambda: original, lambda: (self.root / POINTER).read_bytes()),
+        ))
         for blocked in (self.ex.prepare(), self.ex.evaluate(first.token),
                         self.ex.rollback(first.token),
                         self.ex.quarantine(first.token, ("pacman",)),
@@ -808,11 +814,12 @@ class SourceHealthExecutorTests(unittest.TestCase):
 
     def test_20_quarantine_post_commit_crash_recovers(self):
         interrupted, pointer = self._interrupted("quarantine_final")
-        self.assertEqual("QUARANTINING", interrupted["state"])
-        self.assertGreater(pointer["generation"], interrupted["generation"])
-        self.assertEqual(
-            "QUARANTINED", pointer["ecosystems"]["pacman"]["status"])
-        self.assertEqual([], pointer["ecosystems"]["pacman"]["grants"])
+        assert_rows(self, (
+            ("'QUARANTINING'", self.assertEqual, lambda: 'QUARANTINING', lambda: interrupted['state']),
+            ("pointer['generation']", self.assertGreater, lambda: pointer['generation'], lambda: interrupted['generation']),
+            ("'QUARANTINED'", self.assertEqual, lambda: 'QUARANTINED', lambda: pointer['ecosystems']['pacman']['status']),
+            ('[]', self.assertEqual, lambda: [], lambda: pointer['ecosystems']['pacman']['grants']),
+        ))
         self.assertTrue((self.root / LOCK).exists())
         retained_before = _tree_digest(self.root / "health")
 

@@ -71,7 +71,8 @@ used, and it is meant to be read.
 Read-only and bounded: one GET for the pull request metadata and one for a
 single page of check runs at the head (at most ``MAX_CHECKS`` entries, no
 paging); when, and only when, the body makes a test-count claim, at most
-``MAX_LOGS`` job logs are read for their ``Ran N tests`` lines.  Every
+``MAX_LOGS`` job logs are read for their count lines (``Ran N tests`` from
+unittest, ``N tests run`` from the sharded runner).  Every
 request has a timeout, no comment, label, review, close or merge call is
 made, and nothing is written to the repository.
 """
@@ -239,6 +240,14 @@ MERGE_NEGATION = re.compile(
 OTHER_PR = re.compile(r"#(?P<n>[0-9]{1,7})\b")
 NEWLINES = (chr(13), chr(10))
 CI_TEST_LINE = re.compile(r"\bRan\s+(?P<n>[0-9]{1,6})\s+tests?\b")
+# ``tools/run_tests.py`` runs the suite in shards and prints one summary line
+# per job -- ``4 shard(s), 10549 tests run, 1 failed, 108 skipped`` -- so the
+# full-suite count in a CI log is written in this dialect, not unittest's
+# ``Ran N tests``.  A reader that knows only ``Ran N tests`` finds no count at
+# all in a foundation job log, which is what made a test-count claim
+# unverifiable in CI even where the number is printed.
+CI_SHARDED_LINE = re.compile(r"\b(?P<n>[0-9]{1,6})\s+tests?\s+run\b")
+CI_COUNT_PATTERNS = (CI_TEST_LINE, CI_SHARDED_LINE)
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 SHA_PREFIX = re.compile(r"[0-9a-f]{7,40}\Z")
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n{2,}|\r\n\r\n")
@@ -566,6 +575,17 @@ def _check_is_green(check):
             and check["conclusion"] == "success")
 
 
+def _check_is_settled(check):
+    """True when the head's verdict for this check exists.
+
+    ``_validated_observations`` normalises every unfinished status to
+    ``pending``.  An unsettled check is not a failed check: a run that reads
+    the head while it is still producing checks must not call a pending entry
+    red, which is why the provisional path (below) separates the two.
+    """
+    return check["status"] == "completed"
+
+
 def _describe(check):
     return "status=%s conclusion=%s" % (check["status"],
                                         check["conclusion"] or "none")
@@ -575,37 +595,52 @@ MAX_LOG_CHARS = 2_000_000
 
 
 def _log_test_counts(checks, head_sha, logs):
-    """Return (sorted counts, note) from ``Ran N tests`` lines at the head.
+    """Return (sorted counts, note, sorted suite counts) for the head.
 
     A job log usually carries several lines -- targeted module runs early and
     the full suite last -- so the observation is the set of counts that were
     actually printed, not one chosen favourite.  A claim matches when its own
     number appears in that set; a claim whose number never appears is
     reported against the numbers that did.
+
+    Two dialects are read: unittest's ``Ran N tests`` and the sharded runner's
+    ``... N tests run``.  The foundation job prints only the second one, so a
+    reader that knows only the first reports "no count" for every CI log.  The
+    sharded counts are also returned apart, because they are the only ones that
+    measure the whole suite: a module's ``Ran 9 tests`` from another job cannot
+    refute a claim about the suite total.
     """
     counts = set()
+    suite = set()
     for check in checks:
         if check.get("head_sha") not in (None, head_sha):
             continue
         blob = "\n".join(filter(None, (check.get("summary"),
                                        check.get("text"))))
-        for match in CI_TEST_LINE.finditer(blob[:MAX_BODY_CHARS]):
-            counts.add(int(match.group("n")))
+        for pattern in CI_COUNT_PATTERNS:
+            for match in pattern.finditer(blob[:MAX_BODY_CHARS]):
+                counts.add(int(match.group("n")))
+        for match in CI_SHARDED_LINE.finditer(blob[:MAX_BODY_CHARS]):
+            suite.add(int(match.group("n")))
     for text in logs:
         if not isinstance(text, str):
             continue
-        for match in CI_TEST_LINE.finditer(text[:MAX_LOG_CHARS]):
-            counts.add(int(match.group("n")))
+        for pattern in CI_COUNT_PATTERNS:
+            for match in pattern.finditer(text[:MAX_LOG_CHARS]):
+                counts.add(int(match.group("n")))
+        for match in CI_SHARDED_LINE.finditer(text[:MAX_LOG_CHARS]):
+            suite.add(int(match.group("n")))
     ordered = sorted(counts)
     readable = [text for text in logs if isinstance(text, str) and text.strip()]
     if not ordered:
         if readable:
-            return [], "no 'Ran N tests' line in the head job log"
-        return [], ("no 'Ran N tests' line in the head check output and no "
-                    "job log was readable")
+            return [], ("no test count line ('Ran N tests' or 'N tests run') "
+                        "in the head job log"), []
+        return [], ("no test count line in the head check output and no "
+                    "job log was readable"), []
     shown = ", ".join(str(n) for n in ordered[:6])
     return ordered, ("head output printed Ran %s tests (%d job log(s) read)"
-                     % (shown, len(logs)))
+                     % (shown, len(logs))), sorted(suite)
 
 
 def _evaluate_claim(claim, observations):
@@ -619,6 +654,8 @@ def _evaluate_claim(claim, observations):
     if kind == KIND_TEST_COUNT:
         result["claimed"] = claim["claimed"]
         observed = observations["test_counts"]
+        suite = observations.get("suite_counts") or []
+        provisional = bool(observations.get("provisional"))
         printed = ", ".join(str(n) for n in observed[:6]) if observed else ""
         result["observed"] = list(observed) if observed else None
         if not observed:
@@ -628,18 +665,45 @@ def _evaluate_claim(claim, observations):
             result["verdict"] = MATCH
             if claim.get("breadth"):
                 result["evidence"] = ("body claims the whole suite; the head "
-                                      "printed Ran %d tests" % claim["claimed"])
+                                      "printed %d tests" % claim["claimed"])
             else:
                 result["evidence"] = ("the head printed Ran %d tests"
                                       % claim["claimed"])
+        elif suite and claim.get("breadth"):
+            # The sharded runner's own ``N tests run`` line is the only count
+            # that measures the whole suite.  A breadth claim that disagrees
+            # with it is refuted by the suite's own number, never by a module
+            # count from another job.
+            result["observed"] = list(suite)
+            result["verdict"] = CONTRADICTED
+            result["evidence"] = (
+                "body claims the full suite ran %d tests; the sharded suite "
+                "line printed %s"
+                % (claim["claimed"], ", ".join(str(n) for n in suite)))
+        elif suite and claim["claimed"] > max(suite):
+            result["observed"] = list(suite)
+            result["verdict"] = CONTRADICTED
+            result["evidence"] = (
+                "body claims %d tests; the sharded suite line printed %s"
+                % (claim["claimed"], ", ".join(str(n) for n in suite)))
+        elif provisional:
+            # No readable suite line yet: the counts in hand are module runs
+            # from the same run, which cannot settle a suite total.
+            result["observed"] = list(observed)
+            result["verdict"] = UNVERIFIABLE
+            result["evidence"] = (
+                "body claims %d tests; the largest count this run can read is "
+                "%d and the sharded suite count line is not readable from "
+                "inside it, so the claim cannot be settled here"
+                % (claim["claimed"], max(observed)))
         else:
-            # There is deliberately no refutation here, by size or otherwise.
-            # The suite runs sharded through ``run_tests.py --json``, so the CI
-            # output at a commit carries the fixed-module unittest steps
-            # (9/21/25/32/39 in this repository) and never a full-suite total.
-            # A count above every number printed is therefore a targeted,
-            # local, or sharded run whose output this tool never reads -- it is
-            # not evidence that the body is wrong.  The branch that read
+            # No readable suite count line and not a provisional read: there is
+            # deliberately no refutation here, by size or otherwise.  The
+            # counts in hand are module runs (`Ran 9 tests` from another job),
+            # which cannot show that a suite total was never printed.  A count
+            # above every number printed is therefore a targeted, local or
+            # sharded run whose output this tool never reads -- it is not
+            # evidence that the body is wrong.  The branch that read
             # ``claimed > max(observed)`` as CONTRADICTED produced twelve
             # verdicts in this repository and six of them were true claims
             # checked by a method CI does not run.  Reporting "not decidable
@@ -652,13 +716,38 @@ def _evaluate_claim(claim, observations):
                 % (claim["claimed"], printed))
 
     elif kind == KIND_CHECK_GREEN:
+        provisional = bool(observations.get("provisional"))
         if claim["aggregate"]:
             result["claimed"] = "all checks green"
             if not checks:
-                result["evidence"] = "no checks recorded at the head commit"
+                result["evidence"] = (observations.get("checks_note")
+                                      or "no checks recorded at the head commit")
                 result["verdict"] = UNVERIFIABLE
                 return result
-            bad = [c for c in checks if not _check_is_green(c)]
+            settled = [c for c in checks if _check_is_settled(c)]
+            unsettled = [c for c in checks if not _check_is_settled(c)]
+            if provisional:
+                # Inside the run that produces these checks, an entry that has
+                # not finished is not a failure; only a settled one can be.
+                bad = [c for c in settled if not _check_is_green(c)]
+            else:
+                # The CLI reads a head it did not produce: a check still
+                # pending there cannot support "all checks pass".
+                bad = [c for c in checks if not _check_is_green(c)]
+            if not bad and provisional and unsettled:
+                # The reader is the run producing these checks: its own entry
+                # is still in flight, and so may be others started from the
+                # same event.  "All checks pass" is not false here and not
+                # true yet, so it is neither matched nor contradicted.
+                result["observed"] = "%d/%d settled green" % (
+                    len(settled) - len(bad), len(checks))
+                result["verdict"] = UNVERIFIABLE
+                result["evidence"] = (
+                    "%d of %d check(s) at the head had not finished when this "
+                    "run read them (this run is one of them); a run cannot "
+                    "observe the verdict of the checks it is part of"
+                    % (len(unsettled), len(checks)))
+                return result
             if not bad:
                 result["observed"] = "%d/%d green" % (len(checks), len(checks))
                 result["verdict"] = MATCH
@@ -675,8 +764,11 @@ def _evaluate_claim(claim, observations):
         result["claimed"] = "%s green" % name
         match = next((c for c in checks if c["name"] == name), None)
         if match is None:
-            result["evidence"] = ("no check named %r is recorded at the head "
-                                  "commit" % name)
+            # A note only explains an empty read; when the head's checks were
+            # read and this one is not among them, the absence is the fact.
+            result["evidence"] = (
+                (observations.get("checks_note") if not checks else None)
+                or ("no check named %r is recorded at the head commit" % name))
             return result
         if match.get("head_sha") not in (None, head_sha):
             result["evidence"] = ("the check %r was recorded at %s, not at "
@@ -684,7 +776,13 @@ def _evaluate_claim(claim, observations):
                                                    head_sha))
             return result
         result["observed"] = _describe(match)
-        if _check_is_green(match):
+        if not _check_is_settled(match) and provisional:
+            result["verdict"] = UNVERIFIABLE
+            result["evidence"] = (
+                "check %r is still %s at the head; this run is producing it, "
+                "so its verdict cannot be read from inside the run"
+                % (name, match.get("raw_status") or match["status"]))
+        elif _check_is_green(match):
             result["verdict"] = MATCH
             result["evidence"] = "check %r is successful at the head" % name
         else:
@@ -771,6 +869,9 @@ def evaluate(body, observations, own_number=0):
             ],
             "test_counts": list(observations["test_counts"]),
             "test_count_note": observations["test_count_note"],
+            "suite_counts": list(observations.get("suite_counts") or []),
+            "provisional": bool(observations.get("provisional")),
+            "checks_note": observations.get("checks_note") or "",
         },
         "claims": results,
         "counts": {
@@ -853,7 +954,7 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
             "summary": summary[:MAX_BODY_CHARS],
             "text": text[:MAX_BODY_CHARS],
         })
-    count, note = _log_test_counts(checks, head_sha, list(logs))
+    count, note, suite_counts = _log_test_counts(checks, head_sha, list(logs))
     return {
         "repository": repo,
         "number": number,
@@ -869,9 +970,60 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
         if isinstance(pull.get("checksTotal"), int) else len(checks),
         "test_counts": count,
         "test_count_note": note,
+        "suite_counts": suite_counts,
         "timeout_seconds": timeout,
         "api_calls": api_calls,
     }
+
+
+def observations_for_pull(client, pull, number, repo=DEFAULT_REPO,
+                          timeout=DEFAULT_TIMEOUT, provisional=False,
+                          checks_note=""):
+    """Read the head's check runs (and count lines) for a known pull request.
+
+    Shared by the CLI path (``run``) and the foundation gate's CI path, so a
+    body is compared against observations built the same way: the same
+    validation, the same ``MAX_LOGS`` policy and the same count dialects.
+
+    ``provisional`` marks a read taken while the head's checks are still being
+    produced -- inside the run that produces them -- which is what decides
+    whether an unfinished check is evidence of failure (it is not) or the whole
+    observation is authoritative (the CLI path, where it is).  ``checks_note``
+    carries why the gate could not read the check runs at all, so that an
+    unreadable head is not reported as a head with no checks.
+    """
+    head_sha = pull.get("headSha") if isinstance(pull, dict) else None
+    if not isinstance(head_sha, str):
+        raise ClaimCheckError("client head SHA is malformed")
+    runs = client.check_runs(head_sha)
+    logs, api_calls = [], 2
+    # A test count can only be compared against a count line in the job log.
+    # At most ``MAX_LOGS`` completed jobs at the head are read, and only when
+    # the body actually makes a count claim.
+    body = pull.get("body") if isinstance(pull, dict) else ""
+    if (isinstance(body, str)
+            and (TEST_COUNT.search(body) or CASES_COUNT.search(body))
+            and isinstance(runs, list) and hasattr(client, "job_log")):
+        for entry in runs[:MAX_CHECKS]:
+            if len(logs) >= MAX_LOGS:
+                break
+            if not isinstance(entry, dict) or entry.get("status") != "completed":
+                continue
+            job_id = entry.get("job_id")
+            if type(job_id) is not int or job_id <= 0:
+                continue
+            try:
+                logs.append(client.job_log(job_id))
+            except ClaimCheckError:
+                # An unreadable log is not a tool failure: the count claim is
+                # then reported UNVERIFIABLE with that note.
+                logs.append("")
+            api_calls += 1
+    observations = _validated_observations(repo, number, pull, runs, timeout,
+                                          logs, api_calls)
+    observations["provisional"] = bool(provisional)
+    observations["checks_note"] = str(checks_note or "")[:MAX_BODY_CHARS]
+    return observations
 
 
 def run(client, number, repo=DEFAULT_REPO, timeout=DEFAULT_TIMEOUT):
@@ -885,35 +1037,7 @@ def run(client, number, repo=DEFAULT_REPO, timeout=DEFAULT_TIMEOUT):
             r"[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,100}", repo):
         raise ClaimCheckError("repository must be owner/name")
     pull = client.pull_request(number)
-    head_sha = pull.get("headSha") if isinstance(pull, dict) else None
-    if not isinstance(head_sha, str):
-        raise ClaimCheckError("client head SHA is malformed")
-    runs = client.check_runs(head_sha)
-    logs, api_calls = [], 2
-    # A test count can only be compared against a printed ``Ran N tests`` line
-    # in the job log.  At most two completed jobs at the head are read, and
-    # only when the body actually makes a count claim.
-    body = pull.get("body") if isinstance(pull, dict) else ""
-    prose = _prose(body) if isinstance(body, str) else ""
-    if ((TEST_COUNT.search(prose) or CASES_COUNT.search(prose))
-            and isinstance(runs, list) and hasattr(client, "job_log")):
-        for run in runs[:MAX_CHECKS]:
-            if len(logs) >= MAX_LOGS:
-                break
-            if not isinstance(run, dict) or run.get("status") != "completed":
-                continue
-            job_id = run.get("job_id")
-            if type(job_id) is not int or job_id <= 0:
-                continue
-            try:
-                logs.append(client.job_log(job_id))
-            except ClaimCheckError:
-                # An unreadable log is not a tool failure: the count claim is
-                # then reported UNVERIFIABLE with that note.
-                logs.append("")
-            api_calls += 1
-    observations = _validated_observations(repo, number, pull, runs, timeout,
-                                          logs, api_calls)
+    observations = observations_for_pull(client, pull, number, repo, timeout)
     return evaluate(observations["body"], observations, number)
 
 
@@ -936,9 +1060,15 @@ class GitHubClient:
                                   % exc.__class__.__name__) from exc
         self.api_calls += 1
         if completed.returncode != 0:
-            raise ClaimCheckError("gh api returned %d for the %s request"
-                                  % (completed.returncode,
-                                     path.rsplit("/", 1)[-1]))
+            # gh prints the HTTP status and GitHub's message on stderr; that is
+            # the difference between "403 Resource not accessible by
+            # integration" (a permissions block) and "401" (no token at all),
+            # and the gate's line has to name which one it hit.
+            detail = " ".join((completed.stderr or "").split())[:160]
+            raise ClaimCheckError(
+                "gh api returned %d for the %s request%s"
+                % (completed.returncode, path.rsplit("/", 1)[-1],
+                   (" (%s)" % detail) if detail else ""))
         try:
             return json.loads(completed.stdout)
         except ValueError as exc:

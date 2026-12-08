@@ -20,8 +20,27 @@ Requirements (reported by :func:`capabilities`):
 * ``gcc``           - compiles the tiny service once
 * ``pkg-config`` + ``dbus-1.pc`` - libdbus headers/libs
 
-On a host with none of these, :func:`available` returns ``False`` and the
-end-to-end tests skip with an explicit reason instead of pretending to pass.
+The compiler is not simply "the first ``gcc`` on PATH".  The ``dbus-1`` flags
+name one install prefix, and a linker driver from a different prefix pairs its
+own startup files with that prefix's import library; the link then fails on
+symbols the driver expects and the library does not define (this host:
+``WinLibs mingw64 gcc`` against ``UCRT64 libdbus-1``).  So the driver is chosen
+by *link probe*: the compiler installed beside the libdbus-1 that pkg-config
+reported, then PATH's ``gcc``, each tried with the real header and the real
+symbol.  ``CC`` stays authoritative -- a caller that names a compiler means it.
+
+Three verdicts, and the difference is the whole point of the probe:
+
+``ready``
+    A compiler linked the flags.  The tests run.
+``unavailable``
+    No compiler on this host links these flags, or libdbus-1/dbus-daemon are
+    not installed at all.  :func:`skip_reason` states that in one sentence and
+    the end-to-end tests skip with it -- a missing toolchain is a skip.
+``broken``
+    ``CC`` names a compiler (or a path) that cannot link.  That is a present
+    toolchain with a missing artefact: the harness raises, naming the compiler,
+    the link line and the undefined symbols, rather than passing or skipping.
 """
 from __future__ import annotations
 
@@ -29,6 +48,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -43,6 +63,7 @@ __all__ = [
     "HarnessError",
     "available",
     "capabilities",
+    "skip_reason",
 ]
 
 BUS_NAME = "org.freedesktop.Notifications"
@@ -50,6 +71,32 @@ OBJECT_PATH = "/org/freedesktop/Notifications"
 INTERFACE = BUS_NAME
 
 _UCrt = "C:/msys64/ucrt64/bin"
+
+#: Driver filenames inside an install prefix's ``bin/``, in preference order.
+_GCC_NAMES = ("gcc.exe", "gcc")
+
+#: The program the compiler probe builds.  It includes the real ``dbus-1``
+#: header and references a real symbol, so a driver whose target does not match
+#: the include/lib pair fails at the probe instead of at the service build --
+#: which is the difference between "this toolchain cannot build the harness"
+#: (skip) and "the fake service is broken" (fail).
+_PROBE_SOURCE = """\
+#include <dbus/dbus.h>
+int main(void)
+{
+    DBusError error;
+    dbus_error_init(&error);
+    return 0;
+}
+"""
+
+#: ``(compiler, flags) -> (links, output)``.  The answer is a property of the
+#: host, and every test class asks for it, so it is probed once per process.
+_LINK_PROBES = {}
+
+#: ``$CC -> capabilities()``.  pkg-config alone costs most of a second, and the
+#: verdict only changes when the caller changes ``CC``.
+_CAPABILITIES = {}
 
 
 class HarnessError(RuntimeError):
@@ -74,50 +121,254 @@ def _bin(name):
     return _first(name, _UCrt + "/" + name + ".exe" if "." not in name else None)
 
 
+def _tool_env(compiler=None, extra=()):
+    """A child environment whose ``PATH`` starts with the tools' own ``bin/``.
+
+    An MSYS2/UCRT64 driver started without its prefix's ``bin`` on ``PATH``
+    cannot load its runtime DLLs and exits with no output on either stream; the
+    same is true of ``dbus-daemon`` and ``gdbus`` when they are found by
+    absolute path.  Never let the harness talk to a real desktop bus either.
+    """
+    env = os.environ.copy()
+    env.pop("DBUS_SYSTEM_BUS_ADDRESS", None)
+    folders = []
+    for item in (compiler, *extra):
+        if item:
+            folders.append(str(Path(item).parent))
+    if folders:
+        env["PATH"] = (os.pathsep.join(dict.fromkeys(folders))
+                       + os.pathsep + env.get("PATH", ""))
+    return env
+
+
+def _pkg_config_query(pkg_config, *query):
+    """One ``pkg-config`` answer, or None when it cannot give one."""
+    try:
+        result = subprocess.run(
+            [pkg_config, *query], stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=30, check=False)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8", "replace").strip()
+
+
+def _prefix_of_flags(flags):
+    """The install prefix a ``-L`` flag points into, or None."""
+    match = re.search(r"-L(\S+)", flags or "")
+    if not match:
+        return None
+    libdir = Path(match.group(1))
+    return libdir.parent if libdir.name.lower() in ("lib", "lib64") else libdir
+
+
+def _dbus_flags(pkg_config):
+    """``(flags, prefix)`` for ``dbus-1``; ``("", None)`` when it is absent."""
+    if pkg_config:
+        flags = _pkg_config_query(pkg_config, "--cflags", "--libs", "dbus-1")
+        if flags and "-ldbus-1" in flags:
+            prefix = (_pkg_config_query(pkg_config, "--variable=prefix",
+                                        "dbus-1")
+                      or _prefix_of_flags(flags))
+            return flags, prefix
+    # Fall back to the standard MSYS2 UCRT64 layout when pkg-config is absent
+    # but the headers/libs are installed.
+    header = Path("C:/msys64/ucrt64/include/dbus-1.0/dbus/dbus.h")
+    lib = Path("C:/msys64/ucrt64/lib/libdbus-1.dll.a")
+    if header.is_file() and lib.is_file():
+        return ("-IC:/msys64/ucrt64/include/dbus-1.0 "
+                "-IC:/msys64/ucrt64/lib/dbus-1.0/include "
+                "-LC:/msys64/ucrt64/lib -ldbus-1", "C:/msys64/ucrt64")
+    return "", None
+
+
+def _gcc_in(prefix):
+    """The driver installed in the same prefix as the libdbus-1 flags.
+
+    A library lives in one prefix with the compiler that can link it.  The
+    sibling wins over ``PATH`` for exactly the reason Qt's driver does in
+    ``tests/qt_toolchain_support.py``: ``ld`` resolves ``-lmingw32`` (and every
+    other import library) to the first match on its search path, so a driver
+    from prefix A paired with ``lib/`` from prefix B links a startup object
+    against an archive that does not define the symbols it asks for.
+    """
+    if not prefix:
+        return None
+    root = Path(prefix)
+    if not root.is_absolute():
+        return None
+    root = Path(os.path.normpath(str(root)))
+    for name in _GCC_NAMES:
+        candidate = root / "bin" / name
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def _as_posix(path):
+    """A path as forward slashes, so a suggestion can be pasted into a shell."""
+    return str(path).replace("\\", "/") if path else ""
+
+
+def _link_failure_summary(output):
+    """The one fact that says why a link failed: the symbol, or the error."""
+    symbols = []
+    for match in re.finditer(r"undefined reference to [`'\"]([^`'\"]+)[`'\"]",
+                             output or ""):
+        if match.group(1) not in symbols:
+            symbols.append(match.group(1))
+    if symbols:
+        return "undefined reference to " + ", ".join(symbols)
+    lines = [line.strip() for line in (output or "").splitlines()
+             if line.strip()]
+    # gcc's last line for a missing header is "compilation terminated.", which
+    # says nothing; the error line above it is the fact worth quoting.
+    for needle in ("fatal error:", "cannot find -l", "error:"):
+        for line in lines:
+            if needle in line:
+                return line if len(line) <= 300 else line[:300] + "..."
+    if lines:
+        return lines[-1] if len(lines[-1]) <= 300 else lines[-1][:300] + "..."
+    return "no output on either stream"
+
+
+def _probe_link(compiler, flags, *, timeout=180):
+    """Does *compiler* link a program that uses the ``dbus-1`` flags?
+
+    Returns ``(links, output)``.  A compiler whose target does not match the
+    include/lib pair fails here; that is a fact about the toolchain, and it is
+    recorded instead of being discovered later as a mysterious test failure.
+    """
+    key = (str(compiler), flags)
+    cached = _LINK_PROBES.get(key)
+    if cached is not None:
+        return cached
+    with tempfile.TemporaryDirectory(prefix="canopy-dbus-probe-") as folder:
+        source = Path(folder) / "probe.c"
+        binary = Path(folder) / ("probe.exe" if os.name == "nt" else "probe")
+        source.write_text(_PROBE_SOURCE, encoding="utf-8")
+        command = [str(compiler), "-std=c11", str(source),
+                   *shlex.split(flags or ""), "-o", str(binary)]
+        try:
+            built = subprocess.run(command, cwd=folder,
+                                   env=_tool_env(compiler),
+                                   stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT,
+                                   timeout=timeout, check=False)
+        except OSError as error:
+            answer = (False, "cannot run %s: %s" % (compiler, error))
+        else:
+            answer = (built.returncode == 0 and binary.is_file(),
+                      built.stdout.decode("utf-8", "replace")[-2000:])
+    _LINK_PROBES[key] = answer
+    return answer
+
+
+def _selected_compiler(flags, prefix, explicit, *, probe=_probe_link):
+    """Pick the compiler that builds the fake service, honestly.
+
+    Returns ``(compiler, verdict, reason)``.  ``explicit`` is ``$CC``: naming a
+    compiler is a decision and is never silently overridden, so a named
+    compiler that cannot link is ``broken`` (fail, naming it) while a host with
+    no working compiler is ``unavailable`` (skip, stating why).
+    """
+    if explicit:
+        compiler = _first(explicit)
+        if compiler is None:
+            return explicit, "broken", (
+                "CC=%r is not an executable on this host, so the private D-Bus "
+                "fake service cannot be built" % explicit)
+        if not flags:
+            return compiler, "unavailable", (
+                "no libdbus-1 for the selected compiler: CC=%s, and no dbus-1 "
+                "compile/link flags were found (pkg-config has no dbus-1)"
+                % compiler)
+        links, output = probe(compiler, flags)
+        if links:
+            return compiler, "ready", ""
+        return compiler, "broken", (
+            "CC=%s cannot link dbus-1: %s.  link line: %s %s.  Set CC to the "
+            "compiler that belongs to that libdbus-1 install (%s)"
+            % (compiler, _link_failure_summary(output), compiler, flags,
+               _as_posix(_gcc_in(prefix))
+               or "the one its pkg-config reports"))
+
+    candidates = []
+    for candidate in (_gcc_in(prefix), _bin("gcc")):
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
+    if not candidates:
+        return None, "unavailable", (
+            "no C compiler on this host to build the private D-Bus fake "
+            "service (looked in the libdbus-1 prefix and on PATH)")
+    if not flags:
+        return candidates[0], "unavailable", (
+            "no libdbus-1 for the selected compiler: no dbus-1 compile/link "
+            "flags were found (pkg-config has no dbus-1, and the UCRT64 "
+            "layout is not installed)")
+    failures = []
+    for compiler in candidates:
+        links, output = probe(compiler, flags)
+        if links:
+            return compiler, "ready", ""
+        failures.append("%s cannot link %s (%s)"
+                        % (compiler, flags, _link_failure_summary(output)))
+    return candidates[0], "unavailable", (
+        "no libdbus-1 for the selected compiler: %s.  Install libdbus-1 for "
+        "one of them, or set CC to a compiler that has it"
+        % "; ".join(failures))
+
+
 def capabilities():
-    """Report which host tools the harness needs and whether they exist."""
+    """Report which host tools the harness needs and whether they can link."""
+    explicit = os.environ.get("CC")
+    cached = _CAPABILITIES.get(explicit)
+    if cached is not None:
+        return dict(cached)
     dbus_daemon = _bin("dbus-daemon")
     gdbus = _bin("gdbus")
-    gcc = _first(os.environ.get("CC"), _bin("gcc"), "C:/msys64/ucrt64/bin/gcc.exe")
     pkg_config = _bin("pkg-config")
-    dbus_cflags = dbus_libs = ""
-    dbus_pc = False
-    if pkg_config:
-        try:
-            result = subprocess.run(
-                [pkg_config, "--cflags", "--libs", "dbus-1"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                timeout=30, check=False)
-            if result.returncode == 0:
-                text = result.stdout.decode("utf-8", "replace").strip()
-                dbus_cflags = text
-                dbus_pc = "dbus-1" in text
-        except OSError:
-            pass
-    if gcc and not dbus_cflags:
-        # Fall back to the standard MSYS2 UCRT64 layout when pkg-config is
-        # absent but the headers/libs are installed.
-        header = Path("C:/msys64/ucrt64/include/dbus-1.0/dbus/dbus.h")
-        lib = Path("C:/msys64/ucrt64/lib/libdbus-1.dll.a")
-        if header.is_file() and lib.is_file():
-            dbus_cflags = (
-                "-IC:/msys64/ucrt64/include/dbus-1.0 "
-                "-IC:/msys64/ucrt64/lib/dbus-1.0/include "
-                "-LC:/msys64/ucrt64/lib -ldbus-1")
-            dbus_pc = True
-    return {
+    flags, prefix = _dbus_flags(pkg_config)
+    gcc, verdict, reason = _selected_compiler(flags, prefix, explicit)
+
+    missing = [name for name, found in (("dbus-daemon", dbus_daemon),
+                                        ("gdbus", gdbus)) if not found]
+    if missing:
+        # A tool that is not installed at all is a missing toolchain whatever
+        # the compiler says; the skip names it instead of the compiler.
+        verdict = "unavailable"
+        reason = ("private D-Bus harness unavailable: %s not found on this "
+                  "host" % " and ".join(missing))
+
+    answer = {
         "dbus_daemon": dbus_daemon,
         "gdbus": gdbus,
         "gcc": gcc,
         "pkg_config": pkg_config,
-        "dbus_pc": dbus_pc,
-        "dbus_flags": dbus_cflags,
-        "available": bool(dbus_daemon and gdbus and gcc and dbus_pc),
+        "dbus_pc": bool(flags),
+        "dbus_flags": flags,
+        "verdict": verdict,
+        "reason": reason,
+        "available": verdict == "ready",
     }
+    _CAPABILITIES[explicit] = answer
+    return dict(answer)
 
 
 def available():
-    return capabilities()["available"]
+    return capabilities()["verdict"] == "ready"
+
+
+def skip_reason():
+    """The one sentence to skip with, or None when the harness must not skip.
+
+    ``unavailable`` is the only skipping verdict.  A compiler the caller named
+    that cannot link is ``broken``: returning None there is what makes the
+    end-to-end tests fail and name it instead of quietly skipping.
+    """
+    caps = capabilities()
+    return caps["reason"] if caps["verdict"] == "unavailable" else None
 
 
 # ---------------------------------------------------------------------------
@@ -406,9 +657,9 @@ class FakeNotificationServer:
 
     # -- lifecycle -------------------------------------------------------
     def start(self):
-        if not self._caps["available"]:
-            raise HarnessError("private D-Bus harness is unavailable: %r"
-                               % (self._caps,))
+        if self._caps["verdict"] != "ready":
+            raise HarnessError(self._caps["reason"]
+                               or "private D-Bus harness is unavailable")
         if self._root is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="canopy-notify-bus-")
             self._root = Path(self._tmp.name)
@@ -460,16 +711,13 @@ class FakeNotificationServer:
         return self
 
     def _env(self):
-        env = os.environ.copy()
-        # Never let the harness talk to a real desktop bus.
-        env.pop("DBUS_SYSTEM_BUS_ADDRESS", None)
-        # The service is linked against libdbus-1 and needs the toolchain's
-        # DLL directory on PATH when it is launched (MSYS2 is not on PATH in
-        # every host shell). Compilation and execution use the same rule.
-        gcc = self._caps.get("gcc")
-        if gcc:
-            env["PATH"] = (str(Path(gcc).parent) + os.pathsep
-                           + env.get("PATH", ""))
+        # The service links against libdbus-1 and needs the toolchain's DLL
+        # directory on PATH when it is launched; dbus-daemon and gdbus are
+        # found by absolute path and need theirs too.  Compilation, the bus and
+        # the client all use this rule.
+        env = _tool_env(self._caps.get("gcc"),
+                        extra=(self._caps.get("gdbus"),
+                               self._caps.get("dbus_daemon")))
         if self.address:
             env["DBUS_SESSION_BUS_ADDRESS"] = self.address
         return env
@@ -481,18 +729,25 @@ class FakeNotificationServer:
         if binary.is_file():
             return binary
         source.write_text(_SERVICE_C, encoding="utf-8")
-        flags = self._caps["dbus_flags"].split()
-        command = [self._caps["gcc"], "-std=c11", "-O1", str(source), *flags,
+        compiler = self._caps["gcc"]
+        flags = shlex.split(self._caps["dbus_flags"])
+        command = [compiler, "-std=c11", "-O1", str(source), *flags,
                    "-o", str(binary)]
-        env = self._env()
-        env["PATH"] = (str(Path(self._caps["gcc"]).parent) + os.pathsep
-                       + env.get("PATH", ""))
-        built = subprocess.run(command, cwd=str(self._root), env=env,
+        built = subprocess.run(command, cwd=str(self._root), env=self._env(),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                timeout=180, check=False)
         if built.returncode != 0:
-            raise HarnessError("fake notification service compile failed:\n"
-                               + built.stdout.decode("utf-8", "replace")[-3000:])
+            output = built.stdout.decode("utf-8", "replace")
+            raise HarnessError(
+                "fake notification service compile failed: %s\n"
+                "  link line: %s\n"
+                "  compiler:  %s\n"
+                "  the probe linked this toolchain, so the service source or"
+                " flags are wrong, not the compiler selection\n"
+                "  compiler output (last 3000 characters):\n%s"
+                % (self._caps["reason"] or _link_failure_summary(output),
+                   shlex.join(str(part) for part in command), compiler,
+                   output[-3000:]))
         return binary
 
     def _wait_for_owner(self, timeout=10.0):

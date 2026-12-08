@@ -38,6 +38,7 @@ import unittest
 from unittest import mock
 
 from canopy_features.quick_controls import host_status_provider as provider
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDER_PATH = (ROOT / "canopy_features" / "quick_controls"
@@ -161,15 +162,16 @@ class ProviderCase(unittest.TestCase):
 class RustDocumentWins(ProviderCase):
     def test_rust_document_is_served_whole(self):
         document = self.read(Adapter(rust_document()))
-        self.assertEqual(document.source, provider.SOURCE_RUST)
-        self.assertEqual(document.schema, provider.SCHEMA_V2)
-        self.assertEqual(
-            document.fact("network", "interface"), "wlan0")
-        self.assertEqual(document.fact("power", "status"), "full")
-        self.assertEqual(document.fact("power", "percent"), 100)
-        self.assertEqual(document.fact("audio", "card_name"), "PCH")
-        self.assertEqual(document.fact("session", "seat"), "seat0")
-        self.assertEqual(tuple(document.domains), provider.DOMAINS)
+        assert_rows(self, (
+            ('document.source', self.assertEqual, lambda: document.source, lambda: provider.SOURCE_RUST),
+            ('document.schema', self.assertEqual, lambda: document.schema, lambda: provider.SCHEMA_V2),
+            ("document.fact('network', 'interface')", self.assertEqual, lambda: document.fact('network', 'interface'), lambda: 'wlan0'),
+            ("document.fact('power', 'status')", self.assertEqual, lambda: document.fact('power', 'status'), lambda: 'full'),
+            ("document.fact('power', 'percent')", self.assertEqual, lambda: document.fact('power', 'percent'), lambda: 100),
+            ("document.fact('audio', 'card_name')", self.assertEqual, lambda: document.fact('audio', 'card_name'), lambda: 'PCH'),
+            ("document.fact('session', 'seat')", self.assertEqual, lambda: document.fact('session', 'seat'), lambda: 'seat0'),
+            ('tuple(document.domains)', self.assertEqual, lambda: tuple(document.domains), lambda: provider.DOMAINS),
+        ))
 
     def test_rust_document_reports_one_successful_attempt(self):
         adapter = Adapter(rust_document())
@@ -194,10 +196,12 @@ class RustDocumentWins(ProviderCase):
 
     def test_rust_keeps_type_seat_and_lock_as_separate_facts(self):
         session = self.read(Adapter(rust_document())).entry("session")
-        self.assertIn("session_type", session)
-        self.assertIn("seat", session)
-        self.assertIn("locked", session)
-        self.assertEqual(session["seat"], "seat0")
+        assert_rows(self, (
+            ("'session_type'", self.assertIn, lambda: 'session_type', lambda: session),
+            ("'seat'", self.assertIn, lambda: 'seat', lambda: session),
+            ("'locked'", self.assertIn, lambda: 'locked', lambda: session),
+            ("session['seat']", self.assertEqual, lambda: session['seat'], lambda: 'seat0'),
+        ))
 
     def test_rust_unavailable_domain_is_not_filled_from_python(self):
         document = rust_document(
@@ -320,10 +324,12 @@ class BoundedAttempt(ProviderCase):
     def test_timeout_is_in_the_low_seconds_and_passed_once(self):
         adapter = Adapter(rust_document())
         self.read(adapter)
-        self.assertEqual(len(adapter.timeouts), 1)
-        self.assertLessEqual(provider.RUST_TIMEOUT_SECONDS, 5.0)
-        self.assertGreater(provider.RUST_TIMEOUT_SECONDS, 0)
-        self.assertEqual(adapter.timeouts[0], provider.RUST_TIMEOUT_SECONDS)
+        assert_rows(self, (
+            ('len(adapter.timeouts)', self.assertEqual, lambda: len(adapter.timeouts), lambda: 1),
+            ('provider.RUST_TIMEOUT_SECONDS', self.assertLessEqual, lambda: provider.RUST_TIMEOUT_SECONDS, lambda: 5.0),
+            ('provider.RUST_TIMEOUT_SECONDS', self.assertGreater, lambda: provider.RUST_TIMEOUT_SECONDS, lambda: 0),
+            ('adapter.timeouts[0]', self.assertEqual, lambda: adapter.timeouts[0], lambda: provider.RUST_TIMEOUT_SECONDS),
+        ))
 
     def test_timeout_outside_the_bound_is_refused(self):
         for value in (0, -1, 5.5, 60, "3", None):
@@ -456,11 +462,12 @@ class FallbackDefectsStillReproduce(ProviderCase):
             paths=self.paths)
         self.assertEqual(document.source, provider.SOURCE_PROVIDER)
         session = document.entry("session")
-        self.assertEqual(session["state"], "present")
-        self.assertEqual(session["desktop"], "X-Cinnamon")
-        self.assertEqual(session["session_type"], "unspecified")
-        self.assertEqual(legacy_session_label(session["session_type"]),
-                         "unspecified")
+        assert_rows(self, (
+            ("session['state']", self.assertEqual, lambda: session['state'], lambda: 'present'),
+            ("session['desktop']", self.assertEqual, lambda: session['desktop'], lambda: 'X-Cinnamon'),
+            ("session['session_type']", self.assertEqual, lambda: session['session_type'], lambda: 'unspecified'),
+            ("legacy_session_label(session['session_type'])", self.assertEqual, lambda: legacy_session_label(session['session_type']), lambda: 'unspecified'),
+        ))
         # The v2 document on the same inputs keeps null, which is the fix the
         # fallback deliberately does not have.
         rust = self.read(Adapter(rust_document()))

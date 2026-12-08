@@ -36,6 +36,7 @@ from canopy_features.immutable_install.executor import (
     install_key,
     main,
 )
+from tests.subtest_tables_support import assert_rows
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
@@ -271,15 +272,15 @@ class ImmutableInstallExecutorTests(TemporaryTreeCase):
         self.assertEqual(checkpointed.state, "CHECKPOINTED")
         self.assertEqual(active.state, "ACTIVE")
         pointer = self.w.pointer()
-        self.assertEqual(pointer["install_id"], "inst-calc-001")
-        self.assertEqual(pointer["version"], "v1.2.0")
-        self.assertEqual(pointer["ecosystem"], ECOSYSTEM)
-        self.assertEqual(pointer["bundle_digest"], self.w.digest)
-        self.assertEqual(pointer["health_digest"], digest_bytes(
-            canonical_bytes(_read_document(
-                self.w.health / "active_health.json"))))
-        self.assertEqual(pointer["guest_acceptance"], "NOT_RUN")
-        self.assertGreater(pointer["generation"], 0)
+        assert_rows(self, (
+            ("pointer['install_id']", self.assertEqual, lambda: pointer['install_id'], lambda: 'inst-calc-001'),
+            ("pointer['version']", self.assertEqual, lambda: pointer['version'], lambda: 'v1.2.0'),
+            ("pointer['ecosystem']", self.assertEqual, lambda: pointer['ecosystem'], lambda: ECOSYSTEM),
+            ("pointer['bundle_digest']", self.assertEqual, lambda: pointer['bundle_digest'], lambda: self.w.digest),
+            ("pointer['health_digest']", self.assertEqual, lambda: pointer['health_digest'], lambda: digest_bytes(canonical_bytes(_read_document(self.w.health / 'active_health.json')))),
+            ("pointer['guest_acceptance']", self.assertEqual, lambda: pointer['guest_acceptance'], lambda: 'NOT_RUN'),
+            ("pointer['generation']", self.assertGreater, lambda: pointer['generation'], lambda: 0),
+        ))
         snapshot = _snapshot_module.SnapshotExecutor(
             self.w.root / "snapshot", self.w.data)
         self.assertTrue(snapshot.verify(prepared.snapshot_id).verified)
@@ -354,11 +355,12 @@ class ImmutableInstallExecutorTests(TemporaryTreeCase):
         pointer_before = (w2.root / "active_install.json").read_bytes()
         w2.stale_lock(document["owner_nonce"])
         outcome = ex.recover(document["owner_nonce"])
-        self.assertTrue(outcome.ok, outcome)
-        self.assertEqual(outcome.state, "ACTIVE")
-        self.assertEqual((w2.root / "active_install.json").read_bytes(),
-                         pointer_before)
-        self.assertEqual(active.guest_acceptance, "NOT_RUN")
+        assert_rows(self, (
+            ('outcome.ok', self.assertTrue, lambda: outcome.ok, lambda: outcome),
+            ('outcome.state', self.assertEqual, lambda: outcome.state, lambda: 'ACTIVE'),
+            ("(w2.root / 'active_install.json').read_bytes()", self.assertEqual, lambda: (w2.root / 'active_install.json').read_bytes(), lambda: pointer_before),
+            ('active.guest_acceptance', self.assertEqual, lambda: active.guest_acceptance, lambda: 'NOT_RUN'),
+        ))
 
     # 4 -- rollback control -----------------------------------------------
     def test_04_rollback_over_prior_version_restores_pointer_and_stages_data(self):
@@ -369,10 +371,12 @@ class ImmutableInstallExecutorTests(TemporaryTreeCase):
         second = World(self.base / "prior" / "second", version="v2.0.0",
                        install_id="inst-calc-002", payload=b"payload-2").adopt(w)
         ex2, prepared, checkpointed, activated = second.lifecycle()
-        self.assertTrue(prepared.ok, prepared)
-        self.assertTrue(checkpointed.ok, checkpointed)
-        self.assertTrue(activated.ok, activated)
-        self.assertEqual(w.pointer()["install_id"], "inst-calc-002")
+        assert_rows(self, (
+            ('prepared.ok', self.assertTrue, lambda: prepared.ok, lambda: prepared),
+            ('checkpointed.ok', self.assertTrue, lambda: checkpointed.ok, lambda: checkpointed),
+            ('activated.ok', self.assertTrue, lambda: activated.ok, lambda: activated),
+            ("w.pointer()['install_id']", self.assertEqual, lambda: w.pointer()['install_id'], lambda: 'inst-calc-002'),
+        ))
         rolled = ex2.rollback(activated.token)
         self.assertTrue(rolled.ok, rolled)
         restored = w.pointer()
@@ -466,23 +470,17 @@ class ImmutableInstallExecutorTests(TemporaryTreeCase):
 
     # 9 -- primitive identity ---------------------------------------------
     def test_09_merged_primitive_import_identity(self):
-        self.assertIs(executor_module._slots.digest_source,
-                      _slot_module.digest_source)
-        self.assertIs(executor_module._slots.SlotTransaction,
-                      _slot_module.SlotTransaction)
-        self.assertIs(executor_module._SnapshotExecutor,
-                      _snapshot_module.SnapshotExecutor)
-        self.assertIs(executor_module.ECOSYSTEM_IDS, _caps.ECOSYSTEM_IDS)
-        self.assertIs(executor_module.FORBIDDEN_CAPABILITIES,
-                      _caps.FORBIDDEN_CAPABILITIES)
-        self.assertIs(executor_module._contract.canonical_bytes,
-                      _contract.canonical_bytes)
-        self.assertEqual(install_key("inst-calc-001", "v1.2.0"),
-                         hashlib.sha256(canonical_bytes({
-                             "install_id": "inst-calc-001",
-                             "version": "v1.2.0"})).hexdigest()[:12])
-        self.assertEqual(executor_module._slots.MAX_SLOTS, 8)
-        self.assertEqual(_snapshot_module.DEFAULT_MAX_SNAPSHOTS, 4)
+        assert_rows(self, (
+            ('executor_module._slots.digest_source', self.assertIs, lambda: executor_module._slots.digest_source, lambda: _slot_module.digest_source),
+            ('executor_module._slots.SlotTransaction', self.assertIs, lambda: executor_module._slots.SlotTransaction, lambda: _slot_module.SlotTransaction),
+            ('executor_module._SnapshotExecutor', self.assertIs, lambda: executor_module._SnapshotExecutor, lambda: _snapshot_module.SnapshotExecutor),
+            ('executor_module.ECOSYSTEM_IDS', self.assertIs, lambda: executor_module.ECOSYSTEM_IDS, lambda: _caps.ECOSYSTEM_IDS),
+            ('executor_module.FORBIDDEN_CAPABILITIES', self.assertIs, lambda: executor_module.FORBIDDEN_CAPABILITIES, lambda: _caps.FORBIDDEN_CAPABILITIES),
+            ('executor_module._contract.canonical_bytes', self.assertIs, lambda: executor_module._contract.canonical_bytes, lambda: _contract.canonical_bytes),
+            ("install_key('inst-calc-001', 'v1.2.0')", self.assertEqual, lambda: install_key('inst-calc-001', 'v1.2.0'), lambda: hashlib.sha256(canonical_bytes({'install_id': 'inst-calc-001', 'version': 'v1.2.0'})).hexdigest()[:12]),
+            ('executor_module._slots.MAX_SLOTS', self.assertEqual, lambda: executor_module._slots.MAX_SLOTS, lambda: 8),
+            ('_snapshot_module.DEFAULT_MAX_SNAPSHOTS', self.assertEqual, lambda: _snapshot_module.DEFAULT_MAX_SNAPSHOTS, lambda: 4),
+        ))
 
     # 10 -- unsafe caller paths -------------------------------------------
     def test_10_unsafe_root_bundle_and_data_paths(self):
@@ -653,11 +651,12 @@ class ImmutableInstallExecutorTests(TemporaryTreeCase):
         pointer_before = (w2.root / "active_install.json").read_bytes()
         data_before = _tree_bytes(w2.data)
         blocked = ex2.rollback(active.token)
-        self.assertEqual(blocked.state, "NEEDS_REVIEW")
-        self.assertEqual(blocked.reasons, ("staged-restore-failed",))
-        self.assertEqual((w2.root / "active_install.json").read_bytes(),
-                         pointer_before)
-        self.assertEqual(_tree_bytes(w2.data), data_before)
+        assert_rows(self, (
+            ('blocked.state', self.assertEqual, lambda: blocked.state, lambda: 'NEEDS_REVIEW'),
+            ('blocked.reasons', self.assertEqual, lambda: blocked.reasons, lambda: ('staged-restore-failed',)),
+            ("(w2.root / 'active_install.json').read_bytes()", self.assertEqual, lambda: (w2.root / 'active_install.json').read_bytes(), lambda: pointer_before),
+            ('_tree_bytes(w2.data)', self.assertEqual, lambda: _tree_bytes(w2.data), lambda: data_before),
+        ))
 
     # 16 -- bounds ---------------------------------------------------------
     def test_16_bundle_capability_generation_and_retention_bounds(self):

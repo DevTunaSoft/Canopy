@@ -31,6 +31,7 @@ from canopy_features.system.quick_controls_state import (
     QuickControlsStateError, empty_state,
 )
 from tools.check_visual_lock import verify_approved_assets
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 APPROVED = Path("prototype/classic/assets/approved")
@@ -58,10 +59,12 @@ class Agent35LogSignatureTests(unittest.TestCase):
 
     def test_child_start_failures_are_classified_without_a_pass_claim(self):
         report = sig.classify(self._agent35_shape())
-        self.assertEqual(report["verdict"], sig.HOST_CONTENTION)
-        self.assertEqual(report["child_start_failures"], 32)
-        self.assertEqual(report["content_mismatch_markers"], 0)
-        self.assertEqual(report["tests_run"], 4712)
+        assert_rows(self, (
+            ("report['verdict']", self.assertEqual, lambda: report['verdict'], lambda: sig.HOST_CONTENTION),
+            ("report['child_start_failures']", self.assertEqual, lambda: report['child_start_failures'], lambda: 32),
+            ("report['content_mismatch_markers']", self.assertEqual, lambda: report['content_mismatch_markers'], lambda: 0),
+            ("report['tests_run']", self.assertEqual, lambda: report['tests_run'], lambda: 4712),
+        ))
         self.assertTrue(report["terminal_summary"])
         self.assertNotIn("PASS", report["verdict"])
 
@@ -130,10 +133,12 @@ class HostEventBoundTests(unittest.TestCase):
             self.assertEqual(result.delivered, 1)
             self.assertEqual(result.callback_failures, 0)
             sequences.append(result.event.sequence)
-        self.assertEqual(sequences, list(range(1, 201)))
-        self.assertEqual(len(seen), 200)
-        self.assertLessEqual(len(bus.outcome_history), 16)
-        self.assertLessEqual(bus.limiter_stats["fingerprint_count"], 4)
+        assert_rows(self, (
+            ('sequences', self.assertEqual, lambda: sequences, lambda: list(range(1, 201))),
+            ('len(seen)', self.assertEqual, lambda: len(seen), lambda: 200),
+            ('len(bus.outcome_history)', self.assertLessEqual, lambda: len(bus.outcome_history), lambda: 16),
+            ("bus.limiter_stats['fingerprint_count']", self.assertLessEqual, lambda: bus.limiter_stats['fingerprint_count'], lambda: 4),
+        ))
         bus.close()
         self.assertEqual(bus.outcome_history, ())
 
@@ -179,12 +184,14 @@ class HostEventBoundTests(unittest.TestCase):
                          ceilings.OUTCOME_REFUSED)
         self.assertEqual(controller.authoritative_state, frozen)
         replay = controller.observe(first.event)
-        self.assertEqual(replay.outcome, ceilings.OUTCOME_REJECTED)
-        self.assertEqual(replay.reason, "REPLAYED_SEQUENCE")
-        self.assertEqual(controller.authoritative_state, frozen)
-        self.assertEqual(controller.producer_calls, 2)
-        self.assertLessEqual(len(controller.reports), 16)
-        self.assertNotIn("SECRET", repr(controller.reports))
+        assert_rows(self, (
+            ('replay.outcome', self.assertEqual, lambda: replay.outcome, lambda: ceilings.OUTCOME_REJECTED),
+            ('replay.reason', self.assertEqual, lambda: replay.reason, lambda: 'REPLAYED_SEQUENCE'),
+            ('controller.authoritative_state', self.assertEqual, lambda: controller.authoritative_state, lambda: frozen),
+            ('controller.producer_calls', self.assertEqual, lambda: controller.producer_calls, lambda: 2),
+            ('len(controller.reports)', self.assertLessEqual, lambda: len(controller.reports), lambda: 16),
+            ("'SECRET'", self.assertNotIn, lambda: 'SECRET', lambda: repr(controller.reports)),
+        ))
         bus.close()
         controller.close()
 
@@ -377,11 +384,13 @@ class WorkflowTriggerRegressionTests(unittest.TestCase):
         # pinned here so a change to one without the other fails this test.
         suite = step_names["suite"]
         self.assertEqual(suite.kind, "sharded", "the suite step must be sharded")
-        self.assertEqual(suite.argv[-1], str(ROOT / "tools" / "run_tests.py"))
-        self.assertEqual(foundation.SUITE_DIR, "tests")
-        self.assertEqual(foundation.SUITE_PATTERN, "test*.py")
-        self.assertIn('DEFAULT_START_DIR = ROOT / "tests"', self._runner_source())
-        self.assertIn('DEFAULT_PATTERN = "test*.py"', self._runner_source())
+        assert_rows(self, (
+            ('suite.argv[-1]', self.assertEqual, lambda: suite.argv[-1], lambda: str(ROOT / 'tools' / 'run_tests.py')),
+            ('foundation.SUITE_DIR', self.assertEqual, lambda: foundation.SUITE_DIR, lambda: 'tests'),
+            ('foundation.SUITE_PATTERN', self.assertEqual, lambda: foundation.SUITE_PATTERN, lambda: 'test*.py'),
+            ("'DEFAULT_START_DIR = ROOT / 'tests''", self.assertIn, lambda: 'DEFAULT_START_DIR = ROOT / "tests"', lambda: self._runner_source()),
+            ("'DEFAULT_PATTERN = 'test*.py''", self.assertIn, lambda: 'DEFAULT_PATTERN = "test*.py"', lambda: self._runner_source()),
+        ))
 
     @staticmethod
     def _runner_source() -> str:

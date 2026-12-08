@@ -268,8 +268,12 @@ MAIN_CPP_SHA256 = {
     # head into the power-status branch: main.cpp carries both #1005's
     # session-row reason field and this branch's total power mapping; no
     # display-response, dock geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: selfTestReadBound now opens
+    # the page-sized QBuffer before reading it, so the compiled power-matrix
+    # self-test exercises the 32-byte bound instead of a closed device; no
+    # display-response, dock geometry, QML or approved-art byte changed
     "prototype/classic/main.cpp":
-        "6d43e37ee11ac7585e4c3b8a1262c594fd18979fc633a975aafcbeeaef23a557",
+        "1f7660cf3d66780cebeca34a04c9674ae6910c6d3b4d95406192264baff02aec",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -317,7 +321,11 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # head into the power-status branch: main.cpp carries both #1005's
     # session-row reason field and this branch's total power mapping; no
     # display-response, dock geometry, QML or approved-art byte changed
-    "prototype/classic/main.cpp": "240a68ccd8d1b51db68081cd97584a50b4df7b38",
+    # Pin refreshed by tools/qa/pin_refresh.py: selfTestReadBound now opens
+    # the page-sized QBuffer before reading it, so the compiled power-matrix
+    # self-test exercises the 32-byte bound instead of a closed device; no
+    # display-response, dock geometry, QML or approved-art byte changed
+    "prototype/classic/main.cpp": "fe4d977c589b34cb9ab8bc597cda18efd138e86f",
 }
 
 

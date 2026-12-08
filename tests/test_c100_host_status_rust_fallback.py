@@ -419,17 +419,19 @@ def legacy_session_label(session_type):
 
 
 def main_cpp_read_bounded(path, limit):
-    """The stat-size rule transcribed from ``main.cpp::readBounded``.
+    """The byte-bound rule transcribed from ``main.cpp::readDeviceBounded``.
 
-    Kept in the test only so the still-shipped rule can be exercised without a
-    Qt build. It is a defect pin: when the reader is fixed this test must be
-    inverted rather than deleted.
+    Kept in the test only so the shipped rule can be exercised without a Qt
+    build. It used to transcribe the pre-read ``st_size`` refusal, and the test
+    below asserted that refusal still shipped -- a deliberate defect pin whose
+    own docstring said it must be inverted, not deleted, once the reader was
+    fixed. The reader is fixed (#1035): the path is opened, ``limit + 1`` bytes
+    are read, and the decision is taken on the bytes that came back, so this
+    transcription is inverted with it.
     """
     info = os.stat(path)
     if not stat.S_ISREG(info.st_mode):
         return "", "not-regular-file"
-    if info.st_size > limit:
-        return "", "file-too-large"
     with open(path, "rb") as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
@@ -494,12 +496,17 @@ class FallbackDefectsStillReproduce(ProviderCase):
         rust = self.read(Adapter(rust_document()))
         self.assertEqual(rust.fact("power", "status"), "full")
 
-    def test_stat_size_bound_still_ships_in_the_compiled_reader(self):
+    def test_stat_size_bound_no_longer_ships_in_the_compiled_reader(self):
+        # The inverted defect pin. It used to assert that ``main.cpp`` refused a
+        # file on QFileInfo::size() before opening it, and that a five-byte
+        # sysfs value reporting st_size = 4096 was unreadable. Both halves are
+        # now asserted the other way: the pre-read refusal is gone from the
+        # source, and the same five-byte value reads.
         source = MAIN_CPP.read_text(encoding="utf-8")
         self.assertIn("const QFileInfo info(path);", source)
-        self.assertIn("if (info.size() > limit)", source)
+        self.assertNotIn("if (info.size() > limit)", source)
+        self.assertIn("if (data.size() > limit)", source)
         self.assertIn("file-too-large", source)
-        # A five-byte sysfs value whose metadata claims one page is rejected.
         value = os.path.join(self.root, "capacity")
         with open(value, "wb") as handle:
             handle.write(b"100\n")
@@ -509,7 +516,19 @@ class FallbackDefectsStillReproduce(ProviderCase):
                 side_effect=lambda path, *a, **k: _DeclaredSize(
                     real_stat(path, *a, **k), 4096)
                 if os.fspath(path) == value else real_stat(path, *a, **k)):
-            _, reason = main_cpp_read_bounded(value, 16)
+            text, reason = main_cpp_read_bounded(value, 16)
+        self.assertEqual(reason, "")
+        self.assertEqual(text, "100\n")
+
+    def test_the_byte_bound_still_refuses_an_over_limit_value(self):
+        # The other half of the inversion: dropping the st_size refusal must not
+        # drop the bound itself. A value longer than the cap is still refused,
+        # on the bytes returned.
+        value = os.path.join(self.root, "long-capacity")
+        with open(value, "wb") as handle:
+            handle.write(b"100\n" + b"0" * 32)
+        text, reason = main_cpp_read_bounded(value, 16)
+        self.assertEqual(text, "")
         self.assertEqual(reason, "file-too-large")
 
     def test_the_stat_size_guard_is_absent_from_the_python_mirror(self):

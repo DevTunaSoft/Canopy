@@ -23,6 +23,11 @@ The contract:
 The Python model at the bottom is a transliteration used to exercise the branch
 order against real files; the source assertions above it bind that model to the
 C++ (same step order, same `limit + 1` read, no stat-size term).
+
+``readBounded`` is the path wrapper: it owns the four open-time states and
+hands the open device to ``readDeviceBounded``, the single owner of the limit
+rule.  The source assertions follow that delegation rather than demanding the
+rule be transcribed a second time in the wrapper.
 """
 from __future__ import annotations
 

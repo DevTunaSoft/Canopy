@@ -61,8 +61,7 @@ from pathlib import Path
 from canopy_features.settings import persisted_preferences as prefs
 from canopy_features.settings import shell_pack_manifest as m
 
-ROOT = Path(__file__).resolve().parents[1]
-APPROVED_REL = Path("prototype/classic/assets/approved")
+ROOT, APPROVED_REL = Path(__file__).resolve().parents[1], Path("prototype/classic/assets/approved")
 
 # Identity input #1: the approved artwork that must be present, exactly this
 # set. Its bytes are verified against the audited manifest digests, so a changed
@@ -84,8 +83,7 @@ EXPECTED_ICON_NAMES = frozenset(
 )
 
 # Identity input #2: the strings that carry the identity to a reader.
-TAGLINE = "The Familiar Feel. The Freedom of Linux."
-TAGLINE_FILES = ("README.md", "AGENTS.md")
+TAGLINE, TAGLINE_FILES = "The Familiar Feel. The Freedom of Linux.", ("README.md", "AGENTS.md")
 
 # Identity input #3: the reserved Classic built-in definition.
 EXPECTED_CLASSIC = {
@@ -100,8 +98,7 @@ EXPECTED_CLASSIC = {
 }
 
 # Identity input #4: persisted-preferences identity (schema, not contents).
-EXPECTED_PREFS_SCHEMA = 1
-EXPECTED_PREFS_BASENAME = "preferences.json"
+EXPECTED_PREFS_SCHEMA, EXPECTED_PREFS_BASENAME = 1, "preferences.json"
 EXPECTED_PREFS_KEYS = (
     "audio", "network", "notifications", "power", "reduced_motion",
     "session", "shell_pack", "theme",
@@ -109,8 +106,10 @@ EXPECTED_PREFS_KEYS = (
 
 HEX64_RUN = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
 COMMIT_SHA40 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{40}(?![0-9a-fA-F])")
-SHORT_REV_LITERAL = re.compile(r"""(["'])([0-9a-f]{7,39})\1""")
-GIT_COMMAND = re.compile(r"""(["'])git\1""")
+SHORT_REV_LITERAL, GIT_COMMAND = (
+    re.compile(r"""(["'])([0-9a-f]{7,39})\1"""),
+    re.compile(r"""(["'])git\1"""),
+)
 
 
 def sha256_bytes(path):
@@ -145,8 +144,7 @@ def classic_identity_problems(root=ROOT, definition=None, declared=None):
     that is already imported. Production callers pass neither.
     """
     root = Path(root)
-    approved = root / APPROVED_REL
-    problems = []
+    approved, problems = root / APPROVED_REL, []
 
     if not (approved / "manifest.json").is_file():
         problems.append("approved manifest missing")
@@ -229,8 +227,7 @@ def copy_gate_source(target):
     Used by the end-to-end mutation control: the copy is not a git repository,
     so any assertion that needs commit history would be unable to run there.
     """
-    target = Path(target)
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    target, ignore = Path(target), shutil.ignore_patterns("__pycache__", "*.pyc")
     shutil.copytree(ROOT / "canopy_features", target / "canopy_features", ignore=ignore)
     shutil.copytree(ROOT / "canopy_core", target / "canopy_core", ignore=ignore)
     shutil.copytree(ROOT / "tools" / "shell_packs", target / "tools" / "shell_packs",

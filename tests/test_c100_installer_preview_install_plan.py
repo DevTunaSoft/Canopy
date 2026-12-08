@@ -26,8 +26,7 @@ class PreviewInstallPlanTests(unittest.TestCase):
         self.binary.write_text("# preview binary placeholder\n",
                                encoding="utf-8")
         self.binary.chmod(0o755)
-        self.data_home = self.root / "xdg data home"
-        self.art = self.root / "approved art"
+        self.data_home, self.art = self.root / "xdg data home", self.root / "approved art"
         self.art.mkdir()
         self.wallpaper = self.root / "alpine.png"
         self.wallpaper.write_bytes(b"wallpaper")
@@ -71,8 +70,7 @@ class PreviewInstallPlanTests(unittest.TestCase):
             plan.build_plan(qt_binary=linked, data_home=self.data_home)
 
     def test_destinations_come_from_real_installer(self):
-        result = self.build()
-        expected = menu.paths(self.data_home)
+        result, expected = self.build(), menu.paths(self.data_home)
         self.assertEqual(result["destinations"],
                          {key: str(value) for key, value in expected.items()})
         install_step = next(s for s in result["steps"]
@@ -145,15 +143,13 @@ class PreviewInstallPlanTests(unittest.TestCase):
                          "# preview binary placeholder\n")
 
     def test_plan_is_deterministic_and_json_serializable(self):
-        first = self.build()
-        second = self.build()
+        first, second = self.build(), self.build()
         self.assertEqual(first, second)
         self.assertEqual(json.dumps(first, sort_keys=True),
                          json.dumps(second, sort_keys=True))
 
     def test_write_plan_round_trip(self):
-        result = self.build()
-        output = self.root / "plan.json"
+        result, output = self.build(), self.root / "plan.json"
         written = plan.write_plan(result, output, allowed_root=self.root)
         self.assertEqual(written, output)
         self.assertEqual(json.loads(output.read_text(encoding="utf-8")),
@@ -206,8 +202,7 @@ class PreviewInstallPlanTests(unittest.TestCase):
         self.assertFalse(missing.exists())
 
     def test_write_plan_never_overwrites_and_hides_no_secret(self):
-        result = self.build()
-        output = self.root / "plan.json"
+        result, output = self.build(), self.root / "plan.json"
         plan.write_plan(result, output, allowed_root=self.root)
         first = output.read_bytes()
         with self.assertRaisesRegex(plan.PlanError, "already exists"):

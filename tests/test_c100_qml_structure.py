@@ -35,8 +35,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOL = ROOT / "tools" / "qa" / "structural_balance.py"
-CLASSIC = ROOT / "prototype" / "classic"
+TOOL, CLASSIC = ROOT / "tools" / "qa" / "structural_balance.py", ROOT / "prototype" / "classic"
 
 _spec = importlib.util.spec_from_file_location("structural_balance", TOOL)
 assert _spec is not None and _spec.loader is not None
@@ -216,8 +215,10 @@ class SurfaceAndRepository(unittest.TestCase):
 
     def test_default_surface_is_every_classic_qml_cpp_and_header(self):
         discovered = structural.discover(CLASSIC)
-        qml = [path for path in discovered if path.suffix == ".qml"]
-        native = [path for path in discovered if path.suffix in (".cpp", ".h")]
+        qml, native = (
+            [path for path in discovered if path.suffix == ".qml"],
+            [path for path in discovered if path.suffix in (".cpp", ".h")],
+        )
         self.assertEqual(len(discovered), len(qml) + len(native))
         self.assertGreaterEqual(len(qml), 14)
         self.assertGreaterEqual(len(native), 29)
@@ -252,10 +253,8 @@ class SurfaceAndRepository(unittest.TestCase):
         self.assertEqual(duplicates, [])
 
     def test_scan_is_fast_enough_to_run_before_a_commit(self):
-        files = structural.discover(CLASSIC)
-        started = time.perf_counter()
-        reports = structural.analyze_paths(files, ROOT)
-        elapsed = time.perf_counter() - started
+        files, started = structural.discover(CLASSIC), time.perf_counter()
+        reports, elapsed = structural.analyze_paths(files, ROOT), time.perf_counter() - started
         self.assertEqual(len(reports), len(files))
         self.assertLess(elapsed, 5.0)
 
@@ -279,8 +278,7 @@ class MergedCopyNegativeControls(unittest.TestCase):
         mutated = self.main[:last] + self.main[last + 1:]
         report = analyze(mutated, "Main.qml")
         self.assertEqual(len(report.errors), 1)
-        diagnostic = report.errors[0]
-        root_line = self.main[:self.main.find("{")].count("\n") + 1
+        diagnostic, root_line = report.errors[0], self.main[:self.main.find("{")].count("\n") + 1
         self.assertEqual(diagnostic.line, root_line)
         self.assertIn("unclosed", diagnostic.message)
         context = structural.context_block(mutated, diagnostic.line)

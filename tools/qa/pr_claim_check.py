@@ -604,11 +604,14 @@ def _collapse_latest(checks):
     carrying both attempts (a re-run, or a second app reporting the same name)
     would otherwise be counted twice and reported as "6/9 green".
 
-    Recency decides when timestamps are present; ``completed_at`` beats
-    ``started_at`` because a completed run has a verdict to report.  Without
-    timestamps the first entry for a name wins, which is the order the API
-    returns (newest first).  Order of first appearance is preserved so reports
-    stay stable.
+    Recency decides only when both entries carry a stamp; ``completed_at``
+    beats ``started_at`` because a completed run has a verdict to report.  An
+    entry with no stamp is a run that has not started, or a payload that
+    carries no timestamps at all: list order is then the whole signal, and it
+    is newest first, so the entry already in hand keeps its place.  Letting a
+    stamp displace an un-stamped entry would read a failing or still-queued
+    newest run as green from the attempt before it.  Order of first
+    appearance is preserved so reports stay stable.
     """
     latest, order = {}, []
     for check in checks:
@@ -619,7 +622,7 @@ def _collapse_latest(checks):
             order.append(name)
             continue
         previous_stamp, _ = latest[name]
-        if stamp and (previous_stamp is None or stamp > previous_stamp):
+        if stamp and previous_stamp is not None and stamp > previous_stamp:
             latest[name] = (stamp, check)
     return [latest[name][1] for name in order]
 

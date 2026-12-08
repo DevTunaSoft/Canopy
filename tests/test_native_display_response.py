@@ -200,6 +200,9 @@ MERGED_SHA256 = {
     # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
     # holds integration's file plus the power-status mapping block and the
     # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -357,7 +360,7 @@ MERGED_SHA256 = {
         # one-path input from trunk 0f1827ca is already in these bytes.
         # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
-        "a3a6c3b51417331328db721218356e93cc5a3e9a07aaa5e8cffb8b5baebab367",
+        "00f22e1fe2c645ae0eadde2807ca0a915c6c0d2e7dbc86fd7fc5ceac80a25ece",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

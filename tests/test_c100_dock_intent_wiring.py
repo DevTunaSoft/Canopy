@@ -254,8 +254,11 @@ MAIN_CPP_SHA256 = {
     # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
     # holds integration's file plus the power-status mapping block and the
     # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
     "prototype/classic/main.cpp":
-        "a3a6c3b51417331328db721218356e93cc5a3e9a07aaa5e8cffb8b5baebab367",
+        "00f22e1fe2c645ae0eadde2807ca0a915c6c0d2e7dbc86fd7fc5ceac80a25ece",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -289,7 +292,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
     # holds integration's file plus the power-status mapping block and the
     # three main.cpp digests moved
-    "prototype/classic/main.cpp": "10718180d8d10612f3fd66334df7ec78a993e5ae",
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    "prototype/classic/main.cpp": "b09a5dad75605ca98f5ff5562cfec7ac847c952b",
 }
 
 

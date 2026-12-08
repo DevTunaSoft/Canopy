@@ -25,7 +25,7 @@ It is its own workspace root: the shared `rust/Cargo.toml` workspace is pinned b
 needs a `.github/` change. Run its tests from this directory:
 
 ```
-cargo test --locked      # 15 tests: 10 decision matrix, 5 source-parity
+cargo test --locked      # 20 tests: 10 decision matrix, 5 presence properties, 5 source-parity
 ```
 
 `rust/canopy-launch-capi` compiles these modules into a `staticlib` and is what

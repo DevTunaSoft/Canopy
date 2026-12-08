@@ -42,18 +42,31 @@ rust/
 │       ├── purity.rs                    # the purity claim, checked in source
 │       ├── support/mod.rs               # fixture parser
 │       └── vectors/*.tsv                # Python-produced expectations
-└── canopy-evidence/
+├── canopy-evidence/
+│   ├── Cargo.toml            # empty [dependencies]: std only
+│   ├── src/
+│   │   ├── lib.rs            # scope, refusal rules, manifest gaps
+│   │   ├── json.rs           # strict bounded JSON parser (no serde)
+│   │   ├── manifest.rs       # the closed capture-manifest schema
+│   │   ├── sha256.rs         # in-tree SHA-256
+│   │   ├── png.rs            # chunk walk + CRC-32, truncation refused
+│   │   └── verify.rs         # Verdict, Refusal, path jail, file checks
+│   └── tests/
+│       ├── verify_manifest.rs    # one test per rule (35)
+│       └── no_panic_corpus.rs    # 1,200 mutated manifests + prefixes
+└── canopy-shellpack/
     ├── Cargo.toml            # empty [dependencies]: std only
     ├── src/
-    │   ├── lib.rs            # scope, refusal rules, manifest gaps
-    │   ├── json.rs           # strict bounded JSON parser (no serde)
-    │   ├── manifest.rs       # the closed capture-manifest schema
-    │   ├── sha256.rs         # in-tree SHA-256
-    │   ├── png.rs            # chunk walk + CRC-32, truncation refused
-    │   └── verify.rs         # Verdict, Refusal, path jail, file checks
+    │   ├── lib.rs            # vocabulary, bounds, Refusal
+    │   ├── json.rs           # strict duplicate-refusing JSON reader
+    │   ├── manifest.rs       # schema-exact manifest parsing
+    │   ├── phase.rs           # prepare / apply / verify / rollback
+    │   └── differential.rs   # Python vector replay (test only)
     └── tests/
-        ├── verify_manifest.rs    # one test per rule (35)
-        └── no_panic_corpus.rs    # 1,200 mutated manifests + prefixes
+        ├── vectors/                   # 42 contract + 92 edge vectors
+        ├── tools/generate_vectors.py  # regenerates vectors from Python
+        ├── no_panic_corpus.rs         # 2,048 manifest mutants
+        └── known_divergences.rs       # named, pinned differences
 ```
 
 ## What `canopy-core` is
@@ -151,13 +164,32 @@ is validated before it exists and every fallible transition returns a typed
 error. `tests/purity.rs` scans the sources for `panic!`, `.unwrap()`,
 `.expect(`, `std::fs`, `std::time` and friends, and checks the manifest has an
 empty `[dependencies]`.
+## What `canopy-shellpack` is
+
+The pure policy half of the Shell Pack installer, ported from
+`canopy_features/shellpack/loader.py`:
+
+* schema-exact manifest parsing with the same field set, the same order of
+  checks and all 36 `RefusalReason` codes as stable strings;
+* `prepare` / `apply` / `verify` / `rollback` as pure functions returning
+  operation data — no file is opened, hashed, chmodded or removed;
+* the trust policy: executable QML only for a declared first-party pack,
+  `api_minimum` above the host maximum refused, path escapes refused, mode bits
+  validated;
+* revalidation at every phase, so a caller-forged `PreparedPack` cannot bypass
+  the policy.
+
+Its differential fixtures replay 42 vectors from
+`tests/test_c100_shellpack_loader.py` plus 92 generated edge cases, with
+134/134 parity on `ok`, refusal code and operation list. The crate README lists
+the six deliberate divergences.
 
 ## Running it
 
 ```bash
 cd rust
 cargo test --locked --all-targets   # core matrix, contracts, evidence rules,
-                                    # corpora, doc tests
+                                    # shellpack vectors, corpora, doc tests
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 ```
@@ -190,6 +222,15 @@ The Python modules are the source of truth, not the C++ implementation:
   (`canopy-contracts/tests/vectors/*.tsv`), so CI proves parity without Python.
 * Its no-panic corpora add 2,500 generated inputs per module (7,500 total) and
   assert invariants on every answer, not just that it returned.
+* `rust/canopy-shellpack/src/differential.rs` replays 42 vectors from
+  `tests/test_c100_shellpack_loader.py` (the generator also cross-checks each
+  verdict against the refusal named in the test source) plus 92 generated edge
+  vectors; 134/134 verdicts and operation lists match the Python loader.
+* At authoring time the port was also diffed against the live Python modules:
+  76,240 generated URIs across five policies, 20,000 bracket/IPv6 literals and
+  20,000 lexical containment pairs, with zero mismatches. That harness used
+  Python and is intentionally not committed; the committed matrix and corpus
+  keep the contract honest without Python in CI.
 
 ## Where Rust and Python are not identical — `canopy-core`
 
@@ -302,6 +343,10 @@ inside a stateful `NotificationDeliveryLifecycle` that composes a
 states — not a pure decision function. It is out of scope for a `std`-only pure
 port and is not included here. The three focus/dock modules are the whole of
 this crate.
+`canopy-shellpack` has its own named divergence list in
+`rust/canopy-shellpack/README.md` (lone surrogates, depth bound, Unicode
+format-category roots, unrepresentable ill-typed inputs, message quoting and
+input container types).
 
 ## Adding to this lane
 

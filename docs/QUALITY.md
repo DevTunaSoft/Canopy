@@ -83,14 +83,35 @@ remaining costs in this group are historical notes, not measurements at this tip
 |---|---|---|---|---|---|
 | Fake-GIO launch fixture | a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source | `.github/workflows/classic-launch-fixture.yml`; `tools/qa/fake_gio_launch_fixture/run_fixture.sh`; `tools/qa/fake_gio_evidence_gate.py` | fixture: **11 mapping/refusal cases plus 1 no-GIO refusal** (twelve total), six mappings, four refusals, SHA-256 of `SystemAppLauncher.cpp/.h` | a shim's mappings and refusals are not exercised by a real GIO run in CI, so the fixture pins them case by case; the gate labels its output SYNTHETIC and pins the production source hashes it compiled against | tree |
 | Classic user menu | a registration that cannot be reversed, an invalid desktop entry, a modified-file overwrite | `.github/workflows/classic-user-menu.yml`; `tests/test_classic_preview_menu.py`; `tools/register_classic_preview.py` | artifact: a real executable in a disposable XDG home, then `desktop-file-validate` and `install` / `status` / `uninstall` | a preview registration writes into the user's XDG home, so the gate proves the remove leg and refuses a modified file instead of overwriting it | tree |
-| Acceptance capture contract | the capture script losing a flag's fail-closed check, a state trigger disappearing, or a screenshot whose bytes do not match the manifest digest | `tools/qa/capture_classic_acceptance.sh`; `tests/test_c100_acceptance_script_contract.py`, `…_capture.py`, `…_guest.py`; `tests/acceptance_script_contract_support.py` | artifact: a manifest with per-state `screenshot_sha256` over eight named states, recomputed by the script's own `verify` mode | a capture could be described in a report without the frames being the named states; the manifest records a digest per state and `verify` recomputes it, and it also carries the capture script's own digest | tree |
-| Acceptance bundle | a report turning an absent or failed part into "verified" | `tools/qa/acceptance_bundle.py`; `tests/test_c100_acceptance_bundle.py`; called by `tools/qa/acceptance_run.sh` | artifact: manifest, startup log, before/after PNGs, build SHA — each optional, each named `missing` when absent | "six verified behaviours" survived a run where four parts failed or were never produced; the bundle has no code path that synthesises a part. No workflow runs `acceptance_run.sh` | tree |
+| Acceptance capture contract | the capture script losing a flag's fail-closed check, a state trigger disappearing, a screenshot whose bytes do not match the manifest digest, or the manifest's harness digest being absent, not a sha256, or a digest of a different capture script | `tools/qa/capture_classic_acceptance.sh`; `tests/test_c100_acceptance_script_contract.py`, `…_capture.py`, `…_guest.py`; `tests/acceptance_script_contract_support.py` | artifact: a manifest with per-state `screenshot_sha256` over eight named states, recomputed by the script's own `verify` mode, and `capture_script_sha256` compared with the digest of the script running the check | a capture could be described in a report without the frames being the named states; the manifest records a digest per state and `verify` recomputes it, and it also carries the capture script's own digest — which `verify` now compares instead of printing | tree |
+| Acceptance bundle | a report turning an absent or failed part into "verified" | `tools/qa/acceptance_bundle.py`; `tests/test_c100_acceptance_bundle.py`; called by `tools/qa/acceptance_run.sh` | artifact: manifest, startup log, before/after PNGs, build SHA — each optional, each named `missing` when absent; `parts.capture_manifest.capture_script` reports `match` / `mismatch` / `stale` / `absent_from_manifest` with both digests | "six verified behaviours" survived a run where four parts failed or were never produced; the bundle has no code path that synthesises a part. No workflow runs `acceptance_run.sh` | tree |
 | Visual gate (real frames) | a changed frame passing because the area thresholds are blind to a thin defect | `tools/qa/visual_gate.py`; `tests/fixtures/visual_gate/`; `tests/test_c100_visual_gate.py` | fixture: committed PNG pairs, a 64-column grid, `MIN_CHANGED_PIXELS = 24` at `PIXEL_DELTA = 8.0` | the two-pixel-wide popup edge: 480 pixels change, all by more than 8 units, and all three merged area thresholds still pass. Re-running the fixture here prints `changed_pixels = 480`, `changed_cells = 8`, `changed_ratio = 0.003472`, `mean_delta = 0.055556`, `max_cell_delta = 16`: the merged thresholds PASS and only `min_changed_pixels` fails | tree+run |
 | Screenshot dimension check | a capture of the wrong size or a truncated PNG being filed as evidence | `tools/check_screenshot.py`, `tests/test_check_screenshot_content.py` (inside `qt-evidence`) | artifact: PNG IHDR/chunk walk, no Pillow | the CI capture has to prove 1920x1080, 1200x750 and 760x500 frames are real PNGs; a wrong-size frame is a failed run, not a smaller picture | tree |
 | Fault-injection regressions | a host-contention failure being classified as a product failure, or a classifier that reports PASS on a failure log | `tests/test_ci_fault_injection_regressions.py` (Foundation step `fault-injection`) | fixture: synthetic logs around Windows child-start `0xC0000142` | the 2026-11-28 full-suite failure: 22 failures and 18 errors from child-process start under host contention, triaged as a product defect | tree |
 | Shell Pack roundtrip | a pack switch that loses state or leaves the previous pack installed after an A→B→A switch | `tools/shell_packs/roundtrip_harness.py` | fixture: the eight built-in packs, inert presenters, N rounds | transactional switching needed a deterministic A→B→A proof; the harness is labelled SYNTHETIC and runs no pack QML | tree |
 | Host doctor | a run starting on a broken host: `pip` from another interpreter, a live build lock, a pruned VM key, no Rust toolchain, an unelevated shell | `tools/doctor.py`, `tests/test_c100_doctor.py` | host: **14 checks** (python, git, tree, gates, cmake, ninja, compiler, qt, rust, disk, lock, vm key, vm, elevation), each timeout-bounded and read-only | the runbook's step zero exists because each of those traps had already cost a session; the exit code is about the machine, not about the run | tree |
 | Doctor dormant-gate audit | a gate file that no workflow, tool, foundation step or test calls, and which therefore cannot fail anything | `tools/doctor.py` — `gate_inventory()` / `check_gates()`; `tests/test_c100_doctor_dormant_gates.py` | source text: a scan of `tools/`, `.github/workflows/`, `tools/check_foundation.py` and `tests/`, with doc mentions deliberately not counted as callers | an orphan gate reads like protection in a directory listing; the audit names the file and fails the row. The three gates this page calls `unverified` are exactly its target class | **unverified** — `tools/doctor.py` is not run by any workflow, so the inventory is a local tool and its own audit cannot fail a PR |
+
+## Digests in the acceptance record: compared or recorded
+
+A field named `*_sha256` invites a reader to assume something checked it. Three
+of the four digests an acceptance run records are compared; one cannot be here.
+The difference is written down because a verification-shaped field that is never
+verified is worse than an absent one — it reads as a gate and is only a note.
+
+| Recorded digest | Compared with | Verdict when it disagrees |
+|---|---|---|
+| `states[].screenshot_sha256` | the PNG on disk, re-hashed by `--verify` and by `acceptance_bundle.py` | `screenshot_sha256_mismatch` (fails) |
+| `capture_script_sha256` | the digest of `tools/qa/capture_classic_acceptance.sh` at the moment of the check, named in the failure as `script=` | `capture_script_digest_mismatch` (the value is not a sha256), `capture_script_digest_stale` (a real digest of a different script), `capture_script_digest_missing` (not recorded); each fails and prints the recorded and actual values |
+| `build.binary_sha256` | nothing on this host: the binary is on the guest, so only the manifest's value and the startup log's value are compared with each other | `binary_sha256_disagrees` in `acceptance_bundle.py`; otherwise recorded only |
+| `build.git_sha` | `--build-sha`, when the caller supplies it | `build_sha_disagrees`, or `build_sha_not_recorded_in_any_artifact` when nothing corroborates it |
+
+`capture_script_sha256` was the field that was written and printed but never
+compared: a manifest claiming `deadbeef` verified `OK`, so runbook step 45's
+"repeat after any change" had no gate behind it. It is now compared in both
+places that read a manifest, and the two guest-side digests are labelled
+informational in the code that writes them instead of being left to look
+checked.
 
 ## Group 3 — compiled build
 
@@ -440,8 +461,11 @@ is shaped as agreed; they cannot say it runs.
 2. That a screen reader announces the row. Every accessibility gate is static.
 3. That the app launches the application a tile names, on a real desktop. The
    GIO fixtures prove a shim and one `Exec` line, not an installed application.
-4. That the acceptance frames show the eight named states. Digests prove the
-   bytes are the ones recorded, not what they are pictures of.
+4. That the acceptance frames show the eight named states, or that the capture
+   came from this commit. The screenshot digests prove the bytes are the ones
+   recorded and `--verify` now compares the manifest's harness digest with the
+   script running the check, so an edited image and an old harness both fail by
+   name; nothing ties the capture to a commit or judges what the frame shows.
 5. That a Shell Pack is trusted or signed. `trust` is a declaration; no
    signature is verified and no pack code is executed.
 6. That idle memory and CPU meet the 200 MiB / 1% budgets. `measure_qt.py`

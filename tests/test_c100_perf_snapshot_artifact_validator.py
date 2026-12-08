@@ -271,14 +271,21 @@ class NegativeClaimTests(ArtifactShapeTests):
 
 
 class NestedShapeTests(ArtifactShapeTests):
-    def test_frame_extra_key_rejected(self):
-        self.refuses(("frame_pacing", "surprise"), 1)
 
-    def test_frame_sample_inconsistency_rejected(self):
-        self.refuses(("frame_pacing", "samples_dropped"), 7)
+    # One row per former sibling method; the label is that method's name.
+    NESTED_SHAPE_REFUSALS_CASES = (
+        # label, v0, v1, v2
+        ('test_frame_extra_key_rejected', 1, 'frame_pacing', 'surprise'),
+        ('test_frame_sample_inconsistency_rejected', 7, 'frame_pacing', 'samples_dropped'),
+        ('test_frame_percentile_order_rejected', 30.0, 'frame_pacing', 'p50_ms'),
+        ('test_memory_bad_status_rejected', 'FAILED', 'memory_growth', 'status'),
+        ('test_launch_schema_drift_rejected', 2, 'launch_latency', 'schema'),
+    )
 
-    def test_frame_percentile_order_rejected(self):
-        self.refuses(("frame_pacing", "p50_ms"), 30.0)
+    def test_nested_shape_refusals(self):
+        for label, v0, v1, v2 in self.NESTED_SHAPE_REFUSALS_CASES:
+            with self.subTest(label):
+                self.refuses((v1, v2), v0)
 
     def test_frame_nonfinite_rejected(self):
         self.refuses(("frame_pacing", "mean_ms"), float("nan"))
@@ -287,12 +294,6 @@ class NestedShapeTests(ArtifactShapeTests):
         for bad in (2 ** 31, -(2 ** 31) - 1, True, 1.5, None):
             with self.subTest(bad=bad):
                 self.refuses(("memory_growth", "delta_kib"), bad)
-
-    def test_memory_bad_status_rejected(self):
-        self.refuses(("memory_growth", "status"), "FAILED")
-
-    def test_launch_schema_drift_rejected(self):
-        self.refuses(("launch_latency", "schema"), 2)
 
     def test_launch_stat_extra_key_rejected(self):
         self.refuses(("launch_latency", "cold", "bonus"), 1)
@@ -335,13 +336,18 @@ class JsonFileBoundaryTests(unittest.TestCase):
         with self.assertRaises(validator.ArtifactError):
             validator.validate_json(text)
 
-    def test_json_malformed_rejected(self):
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate_json("{not json")
+    # One row per former sibling method; the label is that method's name.
+    JSON_MALFORMED_ROWS_CASES = (
+        # label, v0
+        ('test_json_malformed_rejected', '{not json'),
+        ('test_surrogate_text_rejected', '\ud800'),
+    )
 
-    def test_surrogate_text_rejected(self):
-        with self.assertRaises(validator.ArtifactError):
-            validator.validate_json("\ud800")
+    def test_json_malformed_rows(self):
+        for label, v0 in self.JSON_MALFORMED_ROWS_CASES:
+            with self.subTest(label):
+                with self.assertRaises(validator.ArtifactError):
+                    validator.validate_json(v0)
 
     def test_file_relative_path_rejected(self):
         with self.assertRaises(validator.ArtifactError):

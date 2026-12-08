@@ -459,16 +459,70 @@ class ReadBoundRegressionTests(unittest.TestCase):
         self.assertNotIn("info.size()", body)
         self.assertNotIn("QFileInfo::size", body)
         self.assertIn("readDeviceBounded(file, limit, reason)", body)
+        # The wrapper owns the four open-time states and nothing else. A stat
+        # for a byte count, or a read of its own, would be a second copy of the
+        # limit rule that the delegation exists to prevent.
+        self.assertNotIn(".size()", body)
+        self.assertNotIn(".read(", body)
+        self.assertIn("file.close()", body)
+        # One implementation in prototype/classic/, not one per file that reads
+        # a path: a second copy is the drift this contract forbids.
+        carriers = [path.name for path in sorted(MAIN_CPP.parent.rglob("*"))
+                    if path.suffix in {".cpp", ".h"}
+                    and "static QString readBounded("
+                    in path.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(carriers, ["main.cpp"])
 
     def test_read_bound_bounds_the_bytes_actually_read(self):
         body = _function_body(self.source, "static QString readDeviceBounded(",
                               "\n    static QString readBounded(")
         self.assertIn("device.read(limit + 1)", body)
         self.assertIn("data.size() > limit", body)
+        # One owner for the bound: nobody else in the file reads a device.
+        self.assertEqual(self.source.count("device.read(limit + 1)"), 1)
         # An over-limit read is truncation with a usable prefix, not a
         # file-too-large refusal: the caller decides what the bytes can carry.
         self.assertIn('QStringLiteral("truncated")', body)
         self.assertNotIn('QStringLiteral("file-too-large")', body)
+        self.assertIn("data.left(", body)
+        self.assertIn("fromLatin1(kept)", body)
+        # A stale reason would make a clean read look truncated: the delegate
+        # clears it before it names the state.
+        self.assertIn("reason->clear()", body)
+
+    def test_truncation_is_a_state_not_a_failure(self):
+        predicate = _function_body(self.source, "static bool readFailed(",
+                                   "\n    static QStringList listBounded(")
+        self.assertIn('reason != QStringLiteral("truncated")', predicate)
+        self.assertIn("!reason.isEmpty()", predicate)
+        # A single token may use its prefix, so its reader decides with the
+        # predicate. A whole-file table may not: see the retry test below.
+        for variable in ("typeReason", "capacityReason", "statusReason"):
+            with self.subTest(variable=variable):
+                self.assertIn("readFailed(%s)" % variable, self.source)
+                self.assertNotIn("!%s.isEmpty()" % variable, self.source)
+
+    def test_truncated_whole_file_reads_retry_once_at_a_stated_ceiling(self):
+        # /proc/net/route and /proc/asound/cards are regenerated whole on open,
+        # so one re-read at a larger bound is a fresh snapshot. A still-cut
+        # retry is unobserved: never a status, never a row skipped as a value.
+        for signature, path, limit, ceiling in (
+                ("Reading probeNetwork() const", "/proc/net/route", "8192",
+                 "constexpr qint64 kRouteRetryLimit = 1024 * 1024;"),
+                ("Reading probeAudio() const", "/proc/asound/cards", "4096",
+                 "constexpr qint64 kCardsRetryLimit = 64 * 1024;")):
+            with self.subTest(probe=signature):
+                body = _function_body(self.source, signature, "\n    Reading probe")
+                self.assertEqual(body.count('QStringLiteral("%s")' % path), 2)
+                self.assertIn("), %s, &reason)" % limit, body)
+                self.assertIn(ceiling, body)
+                self.assertEqual(
+                    body.count('reason == QStringLiteral("truncated")'), 1)
+                self.assertEqual(body.count("reason.clear()"), 1)
+                self.assertNotIn("readFailed(reason)", body)
+                guard = body.index("if (!reason.isEmpty())")
+                self.assertLess(guard, body.index("static const QRegularExpression"))
+                self.assertIn("return unavailable();", body[guard:][:80])
 
     def test_status_and_capacity_caps_match_five_byte_sysfs_content(self):
         # Guest shape: "Full\n" is 5 bytes; "100\n" is 4 bytes. Both fit the

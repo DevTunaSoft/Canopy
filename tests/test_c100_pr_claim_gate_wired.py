@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import tools.check_foundation as cf
+from tools.qa import pr_claim_check as pcc
 
 HEAD = "a" * 40
 OTHER = "b" * 40
@@ -499,6 +500,209 @@ class GateWiringTests(unittest.TestCase):
         code, text, _ = self._run({"GITHUB_ACTIONS": "true"}, check_claims=None)
         self.assertEqual(code, 0, text)
         self.assertNotIn("pr-claim-check", text)
+
+
+class ObservedClient:
+    """Stands in for ``GitHubClient`` where ``gh api`` would be shelled out."""
+
+    def __init__(self, runs, logs=None):
+        self.runs = runs
+        self.logs = logs or {}
+        self.sha = None
+        self.log_calls = []
+
+    def check_runs(self, sha):
+        self.sha = sha
+        return list(self.runs)
+
+    def job_log(self, job_id):
+        self.log_calls.append(job_id)
+        if job_id not in self.logs:
+            raise pcc.ClaimCheckError("job log %d is unreadable" % job_id)
+        return self.logs[job_id]
+
+
+class CliClient(ObservedClient):
+    """The CLI's client: a finished pull request plus its finished checks."""
+
+    def __init__(self, body, runs, logs=None):
+        super().__init__(runs, logs)
+        self.body = body
+
+    def pull_request(self, number):
+        return {"number": number, "state": "OPEN", "mergedAt": None,
+                "draft": False, "headSha": HEAD, "body": self.body,
+                "url": "https://example.invalid/pull/%d" % number}
+
+
+def check_run(name="foundation", status="completed", conclusion="success",
+              job_id=146303033633, sha=None, summary=""):
+    """One entry in the shape ``GitHubClient.check_runs`` returns."""
+    return {"name": name, "status": status, "conclusion": conclusion,
+            "head_sha": sha, "job_id": job_id, "summary": summary, "text": ""}
+
+
+SUITE_LOG = ("STEP suite: ok (169.1s) — 4 shard(s), 10549 tests run, "
+             "1 failed, 108 skipped\n")
+
+
+class ObservedInCiTests(unittest.TestCase):
+    """The CI path reads the head when it may, and says why when it may not.
+
+    ``GITHUB_ACTIONS`` is the only switch: a developer host keeps the offline
+    path, so nothing here changes what ``tools/qa/pr_claim_check.py`` prints.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        original = cf._claim_client
+        self.addCleanup(setattr, cf, "_claim_client", original)
+
+    def event_env(self, body, **kwargs):
+        path = self.root / "event.json"
+        path.write_text(json.dumps(pull_event(body, **kwargs)),
+                        encoding="utf-8")
+        return {"GITHUB_EVENT_PATH": str(path)}
+
+    def ci_env(self, body, **kwargs):
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request",
+               "GH_TOKEN": "test-token"}
+        env.update(self.event_env(body, **kwargs))
+        return env
+
+    def use(self, runs, logs=None):
+        client = ObservedClient(runs, logs)
+        cf._claim_client = lambda _pcc, _repo, _timeout: client
+        return client
+
+    # ---- observations present: the claim is checked --------------------
+
+    def test_a_named_check_and_the_suite_count_are_checked_when_observable(self):
+        # The post-suite job: foundation has finished, so its verdict and the
+        # count line in its log are readable -- and the count is written as
+        # `N tests run`, the sharded dialect, not unittest's `Ran N tests`.
+        self.use([check_run("foundation"), check_run(
+            "claims", status="in_progress", conclusion=None)],
+            logs={146303033633: SUITE_LOG})
+        result = cf.check_pr_claims(environ=self.ci_env(
+            "`foundation` -> PASS\n\n10549 tests."))
+        self.assertEqual(result["outcome"], "PASS", result["line"])
+        self.assertEqual(
+            result["line"],
+            "PASS: pr-claim-check: claims=2 contradicted=0 unverifiable=0")
+        self.assertTrue(result["report"]["observable"]["provisional"])
+        self.assertEqual(result["report"]["observable"]["test_counts"],
+                         [10549])
+
+    def test_the_in_run_aggregate_is_unverifiable_not_contradicted(self):
+        # The gate runs inside the run that produces the checks: its own entry
+        # is in flight.  Reading that as a failure would fail every body that
+        # says "all checks pass", so it is reported open instead.
+        self.use([check_run("foundation"),
+                  check_run("qt-evidence", status="in_progress",
+                            conclusion=None)])
+        result = cf.check_pr_claims(environ=self.ci_env("All checks pass."))
+        self.assertEqual(result["outcome"], "UNVERIFIABLE")
+        self.assertIn("1 of 2 check(s) at the head had not finished",
+                      result["line"])
+        self.assertNotIn("CONTRADICTED", result["line"])
+        self.assertIn("GH_TOKEN read 2 check run(s)", result["hint"])
+        self.assertIn("unfinished check is not a failed one", result["hint"])
+
+    def test_a_suite_total_is_not_refuted_by_another_jobs_module_count(self):
+        # Measured on this pull request: the pins job's check summary carries
+        # "Ran 9 tests", so an in-run read sees a count of 9.  A body claiming
+        # the suite total is not refuted by that -- the suite's own line is
+        # written when the job that prints it ends.
+        self.use([check_run("foundation"),
+                  check_run("pins", summary="Ran 9 tests")])
+        result = cf.check_pr_claims(environ=self.ci_env("10549 tests."))
+        self.assertEqual(result["outcome"], "UNVERIFIABLE", result["line"])
+        self.assertIn("the sharded suite count line is not readable",
+                      result["line"])
+
+    def test_a_suite_total_below_the_read_sharded_line_is_contradicted(self):
+        # Once the suite's log exists, the comparison is real again: a larger
+        # claim cannot have come from the head.
+        self.use([check_run("foundation")], logs={146303033633: SUITE_LOG})
+        result = cf.check_pr_claims(environ=self.ci_env("20000 tests."))
+        self.assertEqual(result["outcome"], "FAIL")
+        self.assertIn("contradicted=1", result["line"])
+
+    # ---- observations absent: the chosen verdict, with the reason ------
+
+    def test_no_token_is_named_as_the_reason_not_a_missing_head(self):
+        # Before this, the line said "no checks recorded at the head commit"
+        # whether the head had none or the job was not allowed to look.  Those
+        # are different facts and the gate now prints the true one.
+        environ = dict(GATE_HOST)
+        environ.update(self.event_env("All checks pass."))
+        result = cf.check_pr_claims(environ=environ)
+        self.assertEqual(result["outcome"], "UNVERIFIABLE")
+        self.assertIn("no API token is in this job", result["line"])
+        self.assertIn("no API token is in this job", result["hint"])
+        self.assertNotIn("no checks recorded at the head commit",
+                         result["line"])
+        self.assertFalse(result["line"].startswith(PASS_PREFIX))
+
+    def test_a_refused_read_names_the_status_and_never_passes(self):
+        class Refused:
+            def check_runs(self, sha):
+                raise pcc.ClaimCheckError(
+                    "gh api returned 1 for the check-runs request "
+                    "(gh: Resource not accessible by integration (HTTP 403))")
+
+        cf._claim_client = lambda _pcc, _repo, _timeout: Refused()
+        result = cf.check_pr_claims(environ=self.ci_env("All checks pass."))
+        self.assertEqual(result["outcome"], "UNVERIFIABLE")
+        self.assertIn("could not be read", result["line"])
+        self.assertIn("HTTP 403", result["hint"])
+        self.assertFalse(result["outcome"] == "PASS")
+
+    def test_a_pass_says_why_the_remaining_claims_are_open(self):
+        # A PASS with claims=2 and unverifiable=1 is still a green check: the
+        # one claim it could not read was not refuted.  When the job tried to
+        # read and was refused, the reason is printed with the verdict rather
+        # than left to the reader.
+        environ = dict(GATE_HOST)
+        environ.update(self.event_env(
+            "Commit tested: `%s`\n\n10549 tests." % HEAD))
+        result = cf.check_pr_claims(environ=environ)
+        self.assertEqual(result["outcome"], "PASS", result["line"])
+        self.assertIn("no API token is in this job", result["note"])
+
+    # ---- the CLI path is unchanged -------------------------------------
+
+    def test_the_cli_path_reads_a_finished_head_without_provisional(self):
+        client = CliClient("All checks pass.\n\n10549 tests.",
+                           [check_run("foundation"),
+                            check_run("qt-evidence")],
+                           logs={146303033633: SUITE_LOG})
+        report = pcc.run(client, PR_NUMBER)
+        self.assertFalse(report["observable"]["provisional"])
+        self.assertEqual(report["observable"]["checks_note"], "")
+        self.assertEqual([claim["verdict"] for claim in report["claims"]],
+                         [pcc.MATCH, pcc.MATCH])
+        text = pcc.render_text(report)
+        self.assertIn("match=2 contradicted=0 unverifiable=0", text)
+        self.assertIn("read_only=true", text)
+
+    # ---- --claims-only --------------------------------------------------
+
+    def test_claims_only_never_prints_the_foundation_pass(self):
+        self.use([check_run("foundation"),
+                  check_run("qt-evidence", status="in_progress",
+                            conclusion=None)])
+        buffer = io.StringIO()
+        code = cf.run_gate(self.root, claims_only=True, out=buffer,
+                           environ=self.ci_env("All checks pass."))
+        text = buffer.getvalue()
+        self.assertEqual(code, 0, text)
+        self.assertIn(UNVERIFIABLE_PREFIX, text)
+        self.assertIn("CLAIMS-ONLY: no step was run", text)
+        self.assertNotIn("PASS: foundation", text)
 
 
 if __name__ == "__main__":

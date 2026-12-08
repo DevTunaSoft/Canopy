@@ -49,7 +49,10 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # Rounded up to a 30 s multiple.  Both go through the tree-killing harness:
 # rcc and the compiler spawn cc1plus and ld, which outlive
 # `subprocess.run(timeout=)` on Windows, so the stdlib bound is not a bound.
-TOOL_TIMEOUT_SECONDS, COMPILE_TIMEOUT_SECONDS, ROOT = 30, 240, Path(__file__).resolve().parents[1]
+TOOL_TIMEOUT_SECONDS = 30
+COMPILE_TIMEOUT_SECONDS = 240
+
+ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 PROVIDER, HEADER, APPROVED = (
     CLASSIC / "RoundedDockIconProvider.cpp",

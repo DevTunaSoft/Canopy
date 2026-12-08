@@ -17,10 +17,12 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
-CLI_H = ROOT / "prototype" / "classic" / "cli_argument_validation.h"
-CI_SCRIPT = ROOT / "tools" / "ci" / "run_qt_tests.sh"
-HOWTO = ROOT / "docs" / "evidence" / "ACCEPTANCE_HOWTO.md"
+MAIN_CPP, CLI_H, CI_SCRIPT, HOWTO = (
+    ROOT / "prototype" / "classic" / "main.cpp",
+    ROOT / "prototype" / "classic" / "cli_argument_validation.h",
+    ROOT / "tools" / "ci" / "run_qt_tests.sh",
+    ROOT / "docs" / "evidence" / "ACCEPTANCE_HOWTO.md",
+)
 
 
 def read(path: Path) -> str:
@@ -33,8 +35,7 @@ def function_body(source: str, name: str) -> str:
                       source)
     if not match:
         raise AssertionError("missing function " + name)
-    brace = source.index("{", match.start())
-    depth = 0
+    brace, depth = source.index("{", match.start()), 0
     for index in range(brace, len(source)):
         if source[index] == "{":
             depth += 1
@@ -48,12 +49,16 @@ def function_body(source: str, name: str) -> str:
 class InteractionSelfTestSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.main = read(MAIN_CPP)
-        cls.cli = read(CLI_H)
-        cls.script = read(CI_SCRIPT)
-        cls.howto = read(HOWTO)
-        cls.overlay = function_body(cls.main, "runOverlayContractSelfTest")
-        cls.menu = function_body(cls.main, "runMenuContractSelfTest")
+        cls.main, cls.cli, cls.script, cls.howto = (
+            read(MAIN_CPP),
+            read(CLI_H),
+            read(CI_SCRIPT),
+            read(HOWTO),
+        )
+        cls.overlay, cls.menu = (
+            function_body(cls.main, "runOverlayContractSelfTest"),
+            function_body(cls.main, "runMenuContractSelfTest"),
+        )
         cls.report = (function_body(cls.main, "check")
                       + function_body(cls.main, "finish"))
         cls.escape = function_body(cls.main, "sendEscapeKey")

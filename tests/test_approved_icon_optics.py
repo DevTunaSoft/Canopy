@@ -24,7 +24,9 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # 1.08 s.  The bound is six times the median, never less than twice the
 # slowest observation, rounded up to a 30 s multiple; the per-site table is
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
-CHILD_TIMEOUT_SECONDS, ROOT = 30, Path(__file__).resolve().parents[1]
+CHILD_TIMEOUT_SECONDS = 30
+
+ROOT = Path(__file__).resolve().parents[1]
 NAMES = ("Browser", "Mail", "Files", "Calendar",
          "Photos", "Music", "Terminal", "Settings")
 

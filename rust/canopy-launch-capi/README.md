@@ -9,10 +9,15 @@ with `#[path]`, so both crates read the same bytes. `canopy-launch` keeps
 `#![forbid(unsafe_code)]`; the `unsafe` lives here and only here, because every
 pointer at this boundary is one.
 
-Three entry points:
+Five entry points:
 
 * `canopy_launch_decide(label, enabled, supported, installed, out, id_out,
   id_cap)` — the whole decision, with the desktop database supplied as a list;
+* `canopy_launch_decide_with_hidden(label, ..., installed, hidden, ...)` — the
+  same decision with the entries the session resolved but does not show named
+  separately, which is the only way a C caller reaches
+  `CANOPY_LAUNCH_HIDDEN` (`4`). A `NULL` hidden list answers exactly as
+  `canopy_launch_decide()` does;
 * `canopy_launch_candidates(label, out, out_cap)` — the table row for one
   label, in launch order. `SystemAppLauncher::candidatesFor()` calls this when
   the CMake option is ON; `-1` means "no answer" (bad pointer, non-UTF-8 label,

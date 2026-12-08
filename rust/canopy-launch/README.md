@@ -4,12 +4,12 @@ The Classic dock's launch allowlist, its decision order and its refusal
 sentences, written in Rust.
 
 **Which table is live is the CMake option's choice, not this crate's.**
-`CANOPY_RUST_LAUNCH=OFF` (the default) compiles
-`prototype/classic/SystemAppLauncher.cpp`'s literal and this crate is only a
-checked mirror. `CANOPY_RUST_LAUNCH=ON` defines `CANOPY_RUST_LAUNCH` for
+`CANOPY_RUST_LAUNCH` is ON by default: it defines `CANOPY_RUST_LAUNCH` for
 `canopy-classic-spike`, links the staticlib from `../canopy-launch-capi`, and
 `SystemAppLauncher::candidatesFor()` reads this crate's table through the C
-face; the C++ literal is not compiled into that build.
+face; the C++ literal is not compiled into that build. `CANOPY_RUST_LAUNCH=OFF`
+compiles `prototype/classic/SystemAppLauncher.cpp`'s literal instead, and this
+crate is only a checked mirror.
 
 Both arrangements are held to one table:
 
@@ -32,7 +32,7 @@ so `cargo test --workspace` is not the only thing that runs these tests. Run the
 same tests by hand from this directory:
 
 ```
-cargo test --locked      # 16 tests: 11 decision matrix, 5 source-parity
+cargo test --locked      # 21 tests: 11 decision matrix, 5 presence properties, 5 source-parity
 ```
 
 `rust/canopy-launch-capi` compiles these modules into a `staticlib` and is what

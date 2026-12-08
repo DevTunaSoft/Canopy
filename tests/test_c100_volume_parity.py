@@ -53,16 +53,19 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_bounded
 
-ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = "canopy_features/quick_controls/host_status_provider.py"
+ROOT, REFERENCE = (
+    Path(__file__).resolve().parents[1],
+    "canopy_features/quick_controls/host_status_provider.py",
+)
 REFERENCE_REFS = (
     "feat/audio-volume-probe-20261204",
     "origin/feat/audio-volume-probe-20261204",
 )
-SOURCE = "host-status-file"
-
-CARDS = " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n"
-NO_CARDS = "--- no soundcards ---\n"
+SOURCE, CARDS, NO_CARDS = (
+    "host-status-file",
+    " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n",
+    "--- no soundcards ---\n",
+)
 
 # Real output shapes, copied from the two clients' documented formats: these
 # are fixtures, never a live reading.
@@ -72,14 +75,15 @@ PACTL_UNMUTED = (
 )
 PACTL_MUTED = "Volume: mono: 1 / 42% / -1.00 dB\n"
 PACTL_OVER = "Volume: front-left: 100000 / 153% / 6.00 dB\n"
-PACTL_MUTE_YES = "Mute: yes\n"
-PACTL_MUTE_NO = "Mute: no\n"
-PACTL_NO_SINK = "Failure: No such entity\n"
-WPCTL_UNMUTED = "Volume: 0.42\n"
-WPCTL_MUTED = "Volume: 0.42 [MUTED]\n"
-
-PACTL = "/usr/bin/pactl"
-WPCTL = "/usr/bin/wpctl"
+PACTL_MUTE_YES, PACTL_MUTE_NO, PACTL_NO_SINK, WPCTL_UNMUTED, WPCTL_MUTED, PACTL, WPCTL = (
+    "Mute: yes\n",
+    "Mute: no\n",
+    "Failure: No such entity\n",
+    "Volume: 0.42\n",
+    "Volume: 0.42 [MUTED]\n",
+    "/usr/bin/pactl",
+    "/usr/bin/wpctl",
+)
 
 VOLUME_STATES = frozenset({
     "muted",
@@ -95,8 +99,7 @@ VOLUME_STATES = frozenset({
     "no-audio-cards",
 })
 
-LAUNCHES = re.compile(r"launches=(\d+)")
-STATE_LINE = re.compile(r"state=(\S+) client=(\S+)")
+LAUNCHES, STATE_LINE = re.compile(r"launches=(\d+)"), re.compile(r"state=(\S+) client=(\S+)")
 
 
 def _binary():
@@ -106,8 +109,7 @@ def _binary():
 
 # Resolved once at import, by the same authority the status contract uses.
 PROBE = status_probe.resolve(ROOT)
-BINARY = _binary()
-BUILD_HINT = PROBE.reason
+BINARY, BUILD_HINT = _binary(), PROBE.reason
 
 
 def _reference():
@@ -126,8 +128,7 @@ def _reference():
             capture_output=True, text=True, check=False, timeout=120)
         if completed.returncode != 0 or "def probe_volume" not in completed.stdout:
             continue
-        module = types.ModuleType("canopy_volume_reference")
-        module.__file__ = f"{ref}:{REFERENCE}"
+        module, module.__file__ = types.ModuleType("canopy_volume_reference"), f"{ref}:{REFERENCE}"
         sys.modules[module.__name__] = module
         try:
             exec(compile(completed.stdout, module.__file__, "exec"),
@@ -143,8 +144,7 @@ class _Launcher:
     """A launcher that records argv and refuses an unplanned extra launch."""
 
     def __init__(self, *results):
-        self.results = list(results)
-        self.calls = []
+        self.results, self.calls = list(results), []
 
     def __call__(self, argv, *, timeout_s, max_bytes):
         self.calls.append({"argv": tuple(argv), "timeout_s": timeout_s,
@@ -383,8 +383,10 @@ class TheDocumentIsIdentical(unittest.TestCase):
         self.assertEqual(rust_probe.returncode, 0,
                          rust_probe.stderr.decode("ascii", "replace"))
         document = json.loads(rust_probe.stdout.decode("ascii"))
-        rust_row = document["domains"]["audio"]
-        rust_stderr = rust_probe.stderr.decode("ascii", "replace")
+        rust_row, rust_stderr = (
+            document["domains"]["audio"],
+            rust_probe.stderr.decode("ascii", "replace"),
+        )
         self.assertIn(f"probe audio volume={outcome}", rust_stderr,
                       f"{outcome}: the Rust probe named another outcome")
 

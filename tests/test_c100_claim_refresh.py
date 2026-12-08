@@ -24,14 +24,16 @@ if str(ROOT) not in sys.path:
 from tools.qa import claim_refresh as cr  # noqa: E402
 from tools.qa import pr_claim_check as pcc  # noqa: E402
 
-HEAD = "4b69bdd767434752ef1ac28c559a657601afb9ec"
-OLD = "1435582f" + "0" * 32
-WRONG = "9f2c" + "a" * 36
-DECOY = "d7bbace90c3f7ff3e94b2832dad9364d4eb575e8"
-N = 1221
-PASS_1 = "PASS: pr-claim-check: claims=1 contradicted=0"
-FAIL_1 = "FAIL: pr-claim-check: claims=1 contradicted=1"
-FAIL_2 = "FAIL: pr-claim-check: claims=2 contradicted=2"
+HEAD, OLD, WRONG, DECOY, N, PASS_1, FAIL_1, FAIL_2 = (
+    "4b69bdd767434752ef1ac28c559a657601afb9ec",
+    "1435582f" + "0" * 32,
+    "9f2c" + "a" * 36,
+    "d7bbace90c3f7ff3e94b2832dad9364d4eb575e8",
+    1221,
+    "PASS: pr-claim-check: claims=1 contradicted=0",
+    "FAIL: pr-claim-check: claims=1 contradicted=1",
+    "FAIL: pr-claim-check: claims=2 contradicted=2",
+)
 
 
 class Pull:

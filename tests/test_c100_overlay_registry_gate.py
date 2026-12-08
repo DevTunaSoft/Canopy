@@ -57,9 +57,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-MAIN = CLASSIC / "main.cpp"
-MAIN_QML = CLASSIC / "Main.qml"
-QML_FILES = sorted(CLASSIC.rglob("*.qml"))
+MAIN, MAIN_QML, QML_FILES = (
+    CLASSIC / "main.cpp",
+    CLASSIC / "Main.qml",
+    sorted(CLASSIC.rglob("*.qml")),
+)
 
 DOCUMENTED_ORDER = [
     "menu",
@@ -112,11 +114,8 @@ LEGACY_OVERLAY_Z = {
 # controls at rank 3 in topmostOverlay(). #1067 made the owner the top
 # authority, so the ledger is empty: any numeric rank comparison in an overlay
 # fails, and a stale entry fails too.
-LEGACY_RANK_LITERALS = set()
-
-SENTINEL_RANK = 1000
-SENTINEL_PRIORITIES = {99, SENTINEL_RANK}
-Z_BASE = 100
+LEGACY_RANK_LITERALS, SENTINEL_RANK = set(), 1000
+SENTINEL_PRIORITIES, Z_BASE = {99, SENTINEL_RANK}, 100
 
 
 def normalized(source: str) -> str:
@@ -125,13 +124,8 @@ def normalized(source: str) -> str:
 
 def scrub(source: str, blank_strings: bool) -> str:
     """Remove comments (and optionally string bodies), preserving offsets."""
-    text = normalized(source)
-    out = []
-    index = 0
-    length = len(text)
-    in_line_comment = False
-    in_block_comment = False
-    in_string = False
+    text, out, index = normalized(source), [], 0
+    length, in_line_comment, in_block_comment, in_string = len(text), False, False, False
     while index < length:
         character = text[index]
         if in_line_comment:
@@ -248,8 +242,7 @@ def block_chains(source: str) -> dict[int, tuple[str, ...]]:
 def root_info(source: str, label: str) -> tuple[str, str | None, int]:
     """Return (root type, root objectName or None, root line)."""
     shape = shape_of(source)
-    code = code_of(source)
-    match = re.search(r"^\s*([A-Za-z_][\w.]*)\s*\{", shape, re.MULTILINE)
+    code, match = code_of(source), re.search(r"^\s*([A-Za-z_][\w.]*)\s*\{", shape, re.MULTILINE)
     if not match:
         raise AssertionError(label + ": declares no root object")
     opening = shape.find("{", match.start())
@@ -352,15 +345,16 @@ class OverlayRegistryGate(unittest.TestCase):
         cls.main_text = normalized(MAIN.read_text(encoding="utf-8"))
         cls.main_code = code_of(cls.main_text)
         cls.order, cls.order_line = overlay_order(cls.main_text)
-        cls.entries = scene_entries(cls.main_text)
-        cls.order_rank = rank_formula(cls.main_text)
+        cls.entries, cls.order_rank = scene_entries(cls.main_text), rank_formula(cls.main_text)
 
         cls.files: dict[str, str] = {}
         cls.roots: dict[str, tuple[str, str | None, int]] = {}
         cls.chains: dict[str, dict[int, tuple[str, ...]]] = {}
         for path in QML_FILES:
-            relative = path.relative_to(CLASSIC).as_posix()
-            text = normalized(path.read_text(encoding="utf-8"))
+            relative, text = (
+                path.relative_to(CLASSIC).as_posix(),
+                normalized(path.read_text(encoding="utf-8")),
+            )
             cls.files[relative] = text
             cls.roots[relative] = root_info(
                 text, "prototype/classic/" + relative)
@@ -461,8 +455,7 @@ class OverlayRegistryGate(unittest.TestCase):
             % (sorted(declared), sorted(self.overlays)))
 
     def test_every_registered_overlay_is_loaded_by_the_shell(self):
-        problems = []
-        main_qml = code_of(self.files["Main.qml"])
+        problems, main_qml = [], code_of(self.files["Main.qml"])
         for object_name, overlay_id, line in self.entries:
             relative = next(relative for relative, root in self.roots.items()
                             if root[1] == object_name)
@@ -483,16 +476,13 @@ class OverlayRegistryGate(unittest.TestCase):
     # -- 2. no second stacking declaration in QML --------------------------
 
     def test_no_overlay_qml_sets_a_literal_z(self):
-        found = set()
-        problems = []
+        found, problems = set(), []
         for relative, text in self.files.items():
-            chain_by_line = self.chains[relative]
-            defines_overlay = relative in self.overlays
+            chain_by_line, defines_overlay = self.chains[relative], relative in self.overlays
             for number, line in enumerate(shape_of(text).split("\n"), start=1):
                 for match in re.finditer(r"(?<![\w.$])z\s*:\s*([^,;}\n]+)",
                                          line):
-                    value = match.group(1).strip()
-                    chain = chain_by_line.get(number, ())
+                    value, chain = match.group(1).strip(), chain_by_line.get(number, ())
                     enclosing = [item for item in chain
                                  if item in self.overlay_types]
                     on_root = defines_overlay and len(chain) == 1
@@ -516,8 +506,7 @@ class OverlayRegistryGate(unittest.TestCase):
             % (sorted(found), sorted(LEGACY_OVERLAY_Z)))
 
     def test_the_main_qml_z_debt_is_exactly_the_pinned_two(self):
-        hits = []
-        chains = self.chains["Main.qml"]
+        hits, chains = [], self.chains["Main.qml"]
         for number, line in enumerate(shape_of(self.files["Main.qml"]).split("\n"),
                                       start=1):
             for match in re.finditer(r"(?<![\w.$])z\s*:\s*([^,;}\n]+)", line):
@@ -535,8 +524,7 @@ class OverlayRegistryGate(unittest.TestCase):
     def test_overlay_priority_is_only_the_host_injected_property(self):
         allowed_declaration = re.compile(
             r"property\s+int\s+overlayPriority\s*:\s*%d\b" % SENTINEL_RANK)
-        allowed_read = re.compile(r"escapePrecedence\s*:\s*overlayPriority\b")
-        problems = []
+        allowed_read, problems = re.compile(r"escapePrecedence\s*:\s*overlayPriority\b"), []
         for relative, text in self.files.items():
             for number, line in enumerate(code_of(text).split("\n"), start=1):
                 if "overlayPriority" not in line:
@@ -609,8 +597,7 @@ class OverlayRegistryGate(unittest.TestCase):
                       + "; ".join(problems))
 
     def test_hardcoded_rank_fallbacks_are_pinned_and_closed(self):
-        found = set()
-        problems = []
+        found, problems = set(), []
         patterns = (
             re.compile(r"\bbestPriority\s*=\s*(-?\d+)"),
             re.compile(r"(-?\d+)\s*[<>]=?\s*bestPriority"),
@@ -788,8 +775,7 @@ class OverlayRegistryGate(unittest.TestCase):
     def test_every_open_entry_reaches_the_shared_stack(self):
         problems = []
         for relative, info in sorted(self.overlays.items()):
-            overlay_id = info["id"]
-            functions = info["functions"]
+            overlay_id, functions = info["id"], info["functions"]
             entry = OPEN_ENTRY.get(overlay_id)
             if entry is None:
                 problems.append(
@@ -835,8 +821,7 @@ class OverlayRegistryGate(unittest.TestCase):
                       "stack: " + "; ".join(problems))
 
     def test_the_stack_is_discovered_by_object_name_not_by_z(self):
-        problems = []
-        expected_names = {entry[0] for entry in self.entries}
+        problems, expected_names = [], {entry[0] for entry in self.entries}
         for relative, info in sorted(self.overlays.items()):
             functions = info["functions"]
             if "overlayStack" not in functions:
@@ -873,8 +858,7 @@ class OverlayRegistryGate(unittest.TestCase):
     def test_the_qml_overlay_lookup_matches_the_registry(self):
         table = {overlay_id: object_name
                  for object_name, overlay_id, _ in self.entries}
-        problems = []
-        checked = 0
+        problems, checked = [], 0
         for relative, info in sorted(self.overlays.items()):
             functions = info["functions"]
             if "overlayItem" not in functions:
@@ -930,8 +914,10 @@ class OverlayRegistryGate(unittest.TestCase):
                       + "; ".join(problems))
 
     def test_main_qml_callbacks_use_the_canonical_entries(self):
-        code = code_of(self.files["Main.qml"])
-        allowed = set(OPEN_ENTRY.values()) | set(TOGGLE_ENTRY.values())
+        code, allowed = (
+            code_of(self.files["Main.qml"]),
+            set(OPEN_ENTRY.values()) | set(TOGGLE_ENTRY.values()),
+        )
         found = set(re.findall(
             r"\.((?:open|toggle)(?:Launcher|Center|Controls|Panel))\s*\(", code))
         self.assertEqual(

@@ -9,6 +9,13 @@ and the fourth wave, seven merges ending at `6a2acfd0`. Trap 3 is read at
 and total rows are read at `6a2acfd0` and the dated rows keep the value each was
 written with. Where a number moved, the entry says what it was and what it is.
 
+The trunk has moved since that reading: the section before the rules records the
+six merges from `15bae618` to `adf556fb` on 2026-12-08, measured at every tip,
+where this same `collect_suite_cost` reads **95,314 code lines / 10,613 test
+methods / 617 modules** with 570 lines and 17 methods of room. Every earlier row
+keeps the sha it was written at; nothing above is re-derived on the newer trunk,
+and the fact table below still answers for `6a2acfd0`.
+
 | Fact | Value | Command |
 |---|---|---|
 | Trunk | `6a2acfd0` — `#1249`'s merge, read at itself: 95,313 code lines / 10,628 test methods at `6a2acfd0a7d322616e047ff199c3b3e5d5db6433`, against 95,849 / 10,628 at `250847ad`, 95,819 / 10,625 at `a32503bc`, 95,616 / 10,608 at `4bb3cfe7` and 95,614 / 10,603 at `ae168dab`. Earlier points were `ae168dab86abab36a427044b442449bbb8de2c6e`, `f6281d4f22a1c5b8195b8f784c50aafbcb9e59ba` (seven of the third wave's eight), `2fe73e9a`, `ba485f1aaae0045261b6994766ff26a526680f49` and `05686fef431154dc4bd92e66bd96156fc8c137e5` | `git rev-parse origin/integration/canopy-plasma6-20261127` |
@@ -856,6 +863,129 @@ at **50/50** in three worktrees (`a32503bc`, `06b0880a`, `6a2acfd0`). No merge,
 no lander and no VM were used; none of the seven diffs touches `.github/` or
 `DockTile.qml`, and only `#1217` and `#1228` move pin literals (the launcher
 bytes and `main.cpp` respectively), both re-audited 50/50 here.
+
+## Landed 2026-12-08 — the six merges to `adf556fb`
+
+`git log --first-parent --oneline 15bae618^1..adf556fb` prints exactly the six
+merges below, oldest first, and `git rev-list --first-parent --count` over the
+same range agrees at **6** — no other first-parent merge sits in the interval:
+
+```
+adf556fb Merge pull request #896 from DevTunaSoft/feat/claim-matrix-20261203
+412fd6df Merge pull request #1254 from DevTunaSoft/chore/suite-budget-reclaim-wave10-20261207
+6397b5ce Merge pull request #872 from DevTunaSoft/feat/selftest-overlays-menus-20261203
+fdcc9cd8 Merge pull request #1253 from DevTunaSoft/chore/suite-reclaim-896-20261207
+16fe6854 Merge pull request #1209 from DevTunaSoft/fix/claim-gate-ci-observables-20261206
+15bae618 Merge pull request #888 from DevTunaSoft/feat/rust-shellpack-20261203
+```
+
+The hand-off named those six numbers, but the log is the authority and it is what
+confirmed them. The parent, `15bae618^1` = `1b65718c` (`#991`), reads **95,656 /
+10,555 / 615** and is the control for the first row. The trunk the fourth wave
+left — 95,313 / 10,628 / 610 at `6a2acfd0` — is six merges behind this interval
+(`#1250`, `#1251`'s wave-9 method fold, `#1227`, `#958`, `#1005`, `#991`), which
+is worth 343 lines and 73 methods: `6a2acfd0` → `1b65718c` is **+343 / −73**.
+
+Every "evidence measured here" cell was produced on 2026-12-08 (CST) on this
+host, at the tree each merge produced. Suite cost is each merge's **own**
+module: the `tests/` tree at that sha was materialised with `git ls-tree` +
+`git cat-file --batch` and `collect_suite_cost` imported from it, never the
+tip's copy, with `budget_violations()` evaluated at every sha. The same module
+was read a second time at each pull request's head (`git rev-parse <merge>^2`),
+so a body's absolute can be told apart from the trunk's later movement. The
+ceiling is `95,884 / 10,630` — `BASELINE_CODE_LINES` 91,319,
+`BASELINE_TEST_METHODS` 10,124 at `GROWTH_ALLOWANCE` 1.05 — at every row, and
+none of the six merges touches a `BASELINE_*` constant or the allowance.
+
+**Six rows, and five of the six state a trunk their own head had already left.**
+Every delta in every body reproduces; the absolutes do not, and the one that
+does is `#1253`'s, whose base is its own merge parent. This is the rule the wave
+pays for: a body measures the tree it could see, a branch that merges the trunk
+one more time moves the tree without moving the prose, and a head that says
+"this head" is only checkable by reading it.
+
+| PR | Landed as | What the diff does | Evidence measured here | Verdict |
+|---|---|---|---|---|
+| **#888** | `15bae618` | New workspace member `rust/canopy-shellpack`: a std-only port of the Python Shell Pack loader's decision engine — the same schema, 36 `RefusalReason` codes as stable strings, `parse_manifest`/`prepare`/`apply`/`verify`/`rollback` as pure functions returning ordered operations, a trust policy revalidated on every phase, `#![forbid(unsafe_code)]`, no dependencies. The diff also carries `.github/workflows/rust.yml`: the dependency allowlist gains one token, `canopy-(core\|contracts\|evidence\|shellpack)`, inside an LF→CRLF rewrite of the whole file. | `git diff --name-only 15bae618^1 15bae618` → 16 files, all `rust/` plus that one workflow, **no `tests/` path**, and the suite reads **95,656 / 10,555 / 615 on both sides** (Δ **0 / 0 / 0**), which is what a Rust-only merge must cost; `git diff --numstat` → 16 files, +8,836/−395, of which `rust.yml` is **82/82** (every line, because the file changed its line ending); the enum at `lib.rs:84` holds **36** variants; the two committed fixtures carry `case_count` **42** and **92** = **134**, the body's total. **Budget CONTRADICTED at its own head:** the body says "Suite budget on the merged tree: 10,628 / 10,630 test methods and 95,313 / 95,884 code lines … the two free method slots are unchanged", and its head `23d59c54` — the "commit tested" — reads **95,656 / 10,555 / 615**: 343 lines and 73 methods from its own number, **228 / 75** of room, not two method slots. | VERIFIED (crate, 36 codes, 134 vectors, zero Python cost); CONTRADICTED (budget absolute at its own head); Rust tests **NOT_RUN** |
+| **#1209** | `16fe6854` | The claim gate reads the head's check runs where CI can lend it a credential and prints the reason where it cannot; `observations_for_pull` becomes the one builder behind both `run()` and the gate, the sharded `N tests run` dialect is read beside `Ran N tests`, an observation taken inside the run is `provisional` so an unfinished check is `UNVERIFIABLE` and never `CONTRADICTED`, and `--claims-only` runs the claim check alone. The workflow change is a patch in `docs/evidence/`, not applied. | `python tools/check_foundation.py --shape-only` → `STEP state-matrix: ok — 1280 total, 524 reachable, 756 impossible, 1 covered, 523 missing`, then `SHAPE PASS (suite not run)` — the body's line to the count; `tests.test_c100_pr_claim_check` → **74 tests, OK**, `tests.test_c100_pr_claim_gate_wired` → **53 tests, OK**, both the claimed counts; `suite_counts`, `provisional` and the `CLAIMS-ONLY:` sentence are at the lines cited; 6 files, +822/−87, no `.github/` path. **Budget CONTRADICTED at its own head, twice:** the body's "95,428 / 10,637 / 610" and its quoted `budget_violations()` line — `test methods: 10637 > budget 10630 (over by 7)` — do not hold at `1d91d5c1`, which reads **95,771 / 10,564 / 615**, `budget_violations()` `[]`, **113 / 66** of room; the merge is the same tree. The 343 lines and 73 methods are the fold the body says it is waiting for (`#1251`) and the other five merges its head had already merged. | VERIFIED (gate and its two test counts); CONTRADICTED (budget: no violation at its head; "over by 7" was its pre-merge base) |
+| **#1253** | `fdcc9cd8` | Two test modules trade longhand for folded statements with no test, `subTest` row or assertion removed: `test_c100_probe_consumption` 714 → 685 counted lines, `test_lacos_source_health_executor` 797 → 762, and one `_rewrite_journal(**fields)` helper replaces five read-modify-write sequences. | The body is exact at its base and at its head: `module_cost` over the two files `16fe6854` → **714 / 685** and **797 / 762**, methods **77** and **30** on both sides; whole suite `16fe6854` → **95,771 / 10,564**, `fdcc9cd8` → **95,707 / 10,564**, i.e. **−64** lines, 0 methods, 0 modules, room 113 → **177**; `grep -c subTest` → **23** and **8**, the table's "identical" counts; 2 files, +116/−149 physical, its −33. `tests.test_lacos_source_health_executor` → **30 tests, OK**. `tests.test_c100_probe_consumption` → **69 tests ran with one `setUpClass` error**: `the probe this module measures is not evidence: … canopy-status.exe is older than … probe_contract.rs … rebuild with cargo build --locked`, so that class is **NOT_RUN** here — the fail-closed the body describes, not a skip. | VERIFIED (delta, both files, both counts); probe class **NOT_RUN** (stale binary, no `cargo`) |
+| **#872** | `6397b5ce` | Two compiled, offscreen interaction contracts — `--self-test-overlays` (29 checks across launcher, notification centre, Settings, menu-before-Settings and Escape order) and `--self-test-menus` (22 checks over `ACTS`/`DISCLOSES`, disabled state and reason) — plus the two dispatch paths in `main.cpp` and the flag union grown to **47**. | The flag union is one literal: `cli_argument_validation.h:36` `std::array<std::string_view, 47> kFlagOptions`, the two flags at `:63`/`:64`, and `tests/test_classic_selftest_contract.py:93` asserts that same `47` by regex; dispatch at `main.cpp:7918-7919`, `:8619` and `:10082`; `tests.test_classic_selftest_contract tests.test_classic_cli_argument_validation` → **30 tests, OK (skipped=1)**; 7 files, +739/−10, and the one new module is the +1 module (615 → 616). **Budget CONTRADICTED at its own head:** the body's table says its head `241324d5` reads 10,569 / 95,774 with +61 / +110 of slack; that head reads **95,825 / 10,578 / 616**, **59 / 52** of room, and the gap is exactly the two merges it took after measuring — `#1209` +115/+9 and `#1253` −64/0 = **+51 / +9**. The delta over `fdcc9cd8` — **+118 / +14 / +1 module** — is exact, and the merge's tree is the head's tree (`git diff --stat 241324d5 6397b5ce` prints nothing). | VERIFIED (source and 30 Python tests); CONTRADICTED (budget absolute: 95,774/10,569 vs 95,825/10,578 at its own head); compiled offscreen runs **NOT_RUN** |
+| **#1254** | `412fd6df` | 43 `tests/` modules fold runs of same-arity assertions into `assert_rows(...)` tables with a `subTest(row=...)` per row, backed by a new 31-line `tests/subtest_tables_support.py`; no test, row, threshold or assertion removed, and each file keeps its own line ending. | 44 files = the 43 modules + that helper, +1,421/−1,103 physical; `module_cost` over the 43 at the merge's parent `fdcc9cd8` and at the merge → **12,210 → 11,470 = −740** counted lines, methods **0**, modules **0**, and every one of the body's 43 row deltas reproduces (`startup_report` 324→293, `preferences_store` 639→611, `shell_host_lifecycle` 528→500, `window_observer` 384→360, `pin_merge_resolve` 341→320, …); `tests.test_c100_startup_report` → **48 tests, OK** and `tests.test_c100_suite_duration_budget` → **16 tests, OK** on the folded tree. **Absolute CONTRADICTED at its own head:** "95,771 → 95,031" is the base less 740 with no later trunk in it; `301e6f4e` reads **95,085 / 10,578 / 616** (799 / 52 of room) because it merged `#1253` −64/0 and `#872` +118/+14 after that table. One per-file row is stale the same way: `test_lacos_source_health_executor` is printed 797 → 784, and at `fdcc9cd8` it is **762 → 749** — the −13 is exact, the two absolutes are not. | VERIFIED (all 43 deltas, 0 methods, 0 modules); CONTRADICTED (absolute, and one row's before/after) |
+| **#896** | `adf556fb` | `tools/qa/claim_matrix.py`, a dependency-free register checker: every claim-surface line must be registered, every registered sentence must still sit at its declared lines, every bound test must exist, ids must be unique, and a `"test": null` entry is reported as unproven with its reason rather than passed silently. The seed register carries 22 claims over `docs/QUALITY.md`, `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`. | `python tools/qa/claim_matrix.py` at the tip → `SUMMARY claims=22 proven=19 unproven=3 violations=0 documents=3` and `PASS: every registered claim is present, bound and uniquely identified`, the body's three counts exactly; `tests.test_c100_claim_matrix` → **35 tests, OK**, and that module's own `module_cost` is **229 lines / 35 methods** — the "229 added" and "35 methods in one new module" the body quotes; 2 files, +1,181/−0; modules 616 → 617. **Budget CONTRADICTED at its own head:** "10,663 > 10,630 (over by 33)" and "95,542 … 342 of the 571 free lines remain" describe a 10,628 / 95,313 trunk; `787bfbc5` — the head the body names — reads **95,314 / 10,613 / 617**, `budget_violations()` `[]`, **17** methods and 570 lines of room, and the merge is that tree. The +229 / +35 / +1 module delta is exact. | VERIFIED (register, checker, 35 tests, delta); CONTRADICTED (budget: inside the ceiling at its head, not over by 33) |
+
+### The budget this wave ends at 95,314, with 17 method slots of room
+
+`collect_suite_cost`, each sha's own module, `tests/` only. Ceiling
+`95,884 / 10,630` at every row; `budget_violations()` is `[]` at every sha:
+
+| Sha | What landed | Code lines | Methods | Modules | Room (lines / methods) |
+|---|---|---:|---:|---:|---:|
+| `1b65718c` | `#991`, the parent (control) | 95,656 | 10,555 | 615 | 228 / 75 |
+| `15bae618` | `#888` | 95,656 | 10,555 | 615 | 228 / 75 |
+| `16fe6854` | `#1209` | 95,771 | 10,564 | 615 | 113 / 66 |
+| `fdcc9cd8` | `#1253` | 95,707 | 10,564 | 615 | 177 / 66 |
+| `6397b5ce` | `#872` | 95,825 | 10,578 | 616 | 59 / 52 |
+| `412fd6df` | `#1254` | 95,085 | 10,578 | 616 | 799 / 52 |
+| `adf556fb` | `#896` | 95,314 | 10,613 | 617 | 570 / 17 |
+
+**The rows add up, in all three counters.** 95,656 + 0 + 115 − 64 + 118 − 740 +
+229 = **95,314**; 10,555 + 0 + 9 + 0 + 14 + 0 + 35 = **10,613**; and the module
+count goes 615 + 0 + 0 + 0 + 1 + 0 + 1 = **617**. The largest single move is a
+reclaim (−740); the second is `#872`'s +118, which landed on a trunk 54 lines
+away from the one its body measured.
+
+**The method ceiling is the one this wave nearly spends.** `#896` arrives with
+35 new methods, the largest method move in the interval, and the 73
+methods `#1251` reclaimed before it are the whole of the room it lands
+in: at `412fd6df` there are 52 methods of room, at `adf556fb` 17. The pull
+requests that queued behind #896 costed themselves against a trunk with 10,628
+methods; the trunk they will actually land on has 10,613, so a forecast that
+assumed the older count is the one to distrust, not the queue.
+
+### Five bodies whose absolute is not even their own head's
+
+Each of these five quotes a `collect_suite_cost` reading its named head does not
+produce. The delta is right in all five; the tree is between one and six merges
+behind the prose.
+
+| PR | Absolute in the body | Its own head reads | The merge reads | What the gap is |
+|---|---|---|---|---|
+| `#888` `23d59c54` | 95,313 / 10,628, "two free method slots" | **95,656 / 10,555** | 95,656 / 10,555 | the six merges before its last merge-up: **+343 / −73** |
+| `#1209` `1d91d5c1` | 95,428 / 10,637, "over by 7" | **95,771 / 10,564** | 95,771 / 10,564 | the same six: **+343 / −73** |
+| `#872` `241324d5` | 95,774 / 10,569, "+110 / +61" | **95,825 / 10,578** | 95,825 / 10,578 | `#1209` +115/+9 and `#1253` −64/0 = **+51 / +9** |
+| `#1254` `301e6f4e` | 95,031 / 10,564, "853" of room | **95,085 / 10,578** | 95,085 / 10,578 | `#1253` −64/0 then `#872` +118/+14 = **+54 / +14** |
+| `#896` `787bfbc5` | 95,542 / 10,663, "over by 33" | **95,314 / 10,613** | 95,314 / 10,613 | `6a2acfd0` +343/−73, `#1209`, `#1253`, `#872`, `#1254` = **−228 / −50** |
+
+`#1253` is the sixth, and it is the counter-example: its base `16fe6854` is its
+merge parent, nothing landed between, and its 95,771 → 95,707 reproduces at both
+the head and the merge. A body is not wrong because it is old; it is wrong when
+the head it names does not read what it says, and the difference between the two
+rows is one merge of drift.
+
+### What this wave could not measure
+
+No `cargo` and no `rustc` on this host, so `#888`'s 26 `canopy-shellpack` tests
+(16 lib, 6 known-divergence, 4 no-panic), its 221-test workspace run, its 5 doc
+tests, `cargo fmt`/`clippy`, and the differential replay of the 134 vectors are
+the pull request's own numbers, not this host's — the fixtures' `case_count`
+fields are what could be checked here. The same absence is why `#1253`'s
+`TheRealProbeSpeaksTheReadersContract` errors instead of passing: the
+`canopy-status` binary in this tree is older than `probe_contract.rs` and there
+is no compiler to rebuild it. No Qt 6 either — `qmake6` is absent — so `#872`'s
+compiled `SELFTEST_OVERLAYS_DONE: checks=29 failures=0` and
+`SELFTEST_MENUS_DONE: checks=22 failures=0` are **NOT_RUN**; the source, the 47
+flags and the Python contract tests behind them are what is verified. No guest,
+no VM, no merge, and no lander were used for any row.
+
+The seven runs behind these rows total **286 tests, all OK** (35 + 74 + 53 + 30 +
+30 + 48 + 16), plus `tools/qa/claim_matrix.py` (`claims=22 proven=19 unproven=3
+violations=0`) and `check_foundation.py --shape-only`. The machine-wide
+`onlyone.sh` lock was held throughout by another unit's full-suite run (holder
+since 22:59), so these ran one at a time beside it rather than through it, at
+1.1–65 s each; nothing here builds, so no build was racing. Only `#888` touches
+`.github/` — one allowlist token carried by a whole-file line-ending change —
+and none of the six diffs touches `DockTile.qml`, a pin literal or a
+`BASELINE_*` constant.
 
 ## Rules in force
 

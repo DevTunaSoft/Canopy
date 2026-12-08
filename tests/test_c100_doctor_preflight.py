@@ -76,6 +76,64 @@ READ_BOUND_UNBOUNDED = READ_BOUND_OK.replace(
 
 READ_BOUND_NO_HELPER = "int main() { return 0; }\n"
 
+# The shape this repository actually ships: the wrapper owns the path checks
+# and the open, and hands the open device to the one function that owns the
+# limit rule. Neither function transcribes the other's job.
+READ_BOUND_DELEGATED = """\
+// The path is opened once; the read bound is one function down.
+class HostStatusProbe {
+    static QString readDeviceBounded(QIODevice &device, qint64 limit,
+                                     QString *reason) {
+        const QByteArray data = device.read(limit + 1);
+        if (data.size() > limit) {
+            *reason = QStringLiteral("file-too-large");
+            return QString();
+        }
+        return QString::fromLatin1(data);
+    }
+
+    static QString readBounded(const QString &path, qint64 limit,
+                               QString *reason) {
+        const QFileInfo info(path);
+        if (!info.exists()) {
+            *reason = QStringLiteral("file-absent");
+            return QString();
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            *reason = QStringLiteral("file-unreadable");
+            return QString();
+        }
+        return readDeviceBounded(file, limit, reason);
+    }
+};
+"""
+
+READ_BOUND_DELEGATED_UNBOUNDED = READ_BOUND_DELEGATED.replace(
+    "const QByteArray data = device.read(limit + 1);",
+    "const QByteArray data = device.readAll();")
+
+READ_BOUND_DELEGATED_STAT_GATE = READ_BOUND_DELEGATED.replace(
+    "        QFile file(path);",
+    "        if (info.size() > limit) {\n"
+    "            *reason = QStringLiteral(\"file-too-large\");\n"
+    "            return QString();\n"
+    "        }\n"
+    "        QFile file(path);")
+
+READ_BOUND_DELEGATION_CYCLE = """\
+static QString readBounded(const QString &path, qint64 limit,
+                           QString *reason) {
+    const QFileInfo info(path);
+    return readDeviceBounded(path, limit, reason);
+}
+
+static QString readDeviceBounded(const QString &path, qint64 limit,
+                                 QString *reason) {
+    return readBounded(path, limit, reason);
+}
+"""
+
 OVERLAY_MAIN = """\
 static const QStringList &classicOverlayOrder() {
     static const QStringList order{
@@ -299,6 +357,41 @@ class ReadBoundGateTests(unittest.TestCase):
         result = preflight.check_read_bound(root)
         self.assertEqual(result.status, preflight.FAIL)
         self.assertIn("prototype/classic/main.cpp", result.detail)
+
+    def test_the_delegated_shape_passes_and_names_the_delegate(self):
+        root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_DELEGATED})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.PASS, result.detail)
+        # The PASS has to say where the rule lives, or a reviewer cannot check
+        # the path the gate followed.
+        self.assertIn("readDeviceBounded", result.detail)
+        self.assertIn("limit + 1", result.detail)
+
+    def test_a_delegate_that_reads_everything_still_fails(self):
+        root = build_tree(
+            self, {"prototype/classic/main.cpp": READ_BOUND_DELEGATED_UNBOUNDED})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertIn("no limit", result.detail)
+
+    def test_a_stat_size_gate_inside_the_delegate_still_warns(self):
+        root = build_tree(
+            self, {"prototype/classic/main.cpp": READ_BOUND_DELEGATED_STAT_GATE})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.WARN)
+        self.assertIn("QFileInfo::size()", result.detail)
+        # The line the WARN names is the one inside the function that owns the
+        # rule, not the wrapper's signature.
+        line = READ_BOUND_DELEGATED_STAT_GATE.splitlines().index(
+            "        if (info.size() > limit) {") + 1
+        self.assertIn("prototype/classic/main.cpp:%d" % line, result.detail)
+
+    def test_a_delegation_cycle_is_a_named_fail_not_a_hang(self):
+        root = build_tree(
+            self, {"prototype/classic/main.cpp": READ_BOUND_DELEGATION_CYCLE})
+        result = preflight.check_read_bound(root)
+        self.assertEqual(result.status, preflight.FAIL)
+        self.assertIn("never compares the bytes returned", result.detail)
 
     def test_the_live_tree_is_pass_or_a_named_warn(self):
         result = preflight.check_read_bound(ROOT)

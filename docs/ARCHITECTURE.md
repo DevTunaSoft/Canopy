@@ -1,48 +1,49 @@
 # Canopy architecture
 
-Canopy is a Linux desktop shell built on KDE Plasma 6 and KWin. This describes the tree at `7265695` (2026-12-03) on `integration/canopy-plasma6-20261127`. Where this text and the tree disagree, the tree and its gates win. Direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md); gate rules and the pin table are in [QUALITY.md](QUALITY.md).
+Canopy is a Linux desktop shell built on KDE Plasma 6 and KWin. This describes the tree at `6424af24` (2026-12-08) on `integration/canopy-plasma6-20261127`. Where this text and the tree disagree, the tree and its gates win. Direction is in [PLASMA6_PIVOT.md](PLASMA6_PIVOT.md); gate rules and the pin table are in [QUALITY.md](QUALITY.md).
 
 ## What the tree contains
 
-Every count below is the output of the command next to it, run at `7265695`. Re-run the command before trusting the number; inside the table, drop the backslash before each `|` — it is Markdown escaping, not shell syntax.
+Every count below is the output of the command next to it, run at `6424af24`. Re-run the command before trusting the number; inside the table, drop the backslash before each `|` — it is Markdown escaping, not shell syntax.
 
 | Package | Contents at this commit | Command and output |
 |---|---|---|
-| `canopy_features/` | 198 policy modules in 25 domain directories; one domain, `atomic_updates`, also carries two test modules that the count excludes | `find canopy_features -name '*.py' ! -name '__init__.py' ! -path '*/tests/*' \| wc -l` → `198`; `find canopy_features -mindepth 1 -maxdepth 1 -type d \| wc -l` → `25` |
-| `canopy_core/` | 12 Python files: 11 host modules plus `__init__.py` | `ls canopy_core/*.py \| wc -l` → `12` |
-| `prototype/classic/` | 14 QML files and 27 C++ sources and headers — the compiled Classic host | `ls prototype/classic/*.qml \| wc -l` → `14`; `ls prototype/classic/*.cpp prototype/classic/*.h \| wc -l` → `27` |
-| `rust/` | 2 workspace crates: `canopy-contracts`, `canopy-core` | `grep '^members' rust/Cargo.toml` → `members = ["canopy-contracts", "canopy-core"]` |
-| `tests/` | 465 test modules among 468 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `465` |
-| `tools/` | 84 tool scripts: 26 at the top level, 58 in subdirectories | `find tools -type f \( -name '*.py' -o -name '*.sh' \) ! -name '__init__.py' ! -name 'test_*.py' ! -path '*/templates/*' \| wc -l` → `84` |
-| `tools/qa/` | 25 gate and measurement modules, plus 4 wrong-type regression modules named `*_type_tests.py` | `ls tools/qa/*.py \| grep -v '/test_' \| wc -l` → `25` |
+| `canopy_features/` | 222 policy modules in 27 domain directories; one domain, `atomic_updates`, also carries two test modules that the count excludes | `find canopy_features -name '*.py' ! -name '__init__.py' ! -path '*/tests/*' \| wc -l` → `222`; `find canopy_features -mindepth 1 -maxdepth 1 -type d \| wc -l` → `27` |
+| `canopy_core/` | 13 Python files: 12 host modules plus `__init__.py` | `ls canopy_core/*.py \| wc -l` → `13` |
+| `prototype/classic/` | 14 QML files and 29 C++ sources and headers — the compiled Classic host | `ls prototype/classic/*.qml \| wc -l` → `14`; `ls prototype/classic/*.cpp prototype/classic/*.h \| wc -l` → `29` |
+| `rust/` | 4 workspace members — `canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-shellpack` — plus three crates outside the workspace: `canopy-launch`, its C face `canopy-launch-capi`, and `canopy-status` | `grep '^members' rust/Cargo.toml` → `members = ["canopy-contracts", "canopy-core", "canopy-evidence", "canopy-shellpack"]` |
+| `tests/` | 618 test modules among 663 files, plus the `fixtures/` directory | `ls tests/test_*.py \| wc -l` → `617` |
+| `tools/` | 121 tool scripts: 28 at the top level, 93 in subdirectories | `find tools -type f \( -name '*.py' -o -name '*.sh' \) ! -name '__init__.py' ! -name 'test_*.py' ! -path '*/templates/*' \| wc -l` → `121` |
+| `tools/qa/` | 50 gate and measurement modules, two of them the wrong-type regression modules named `*_type_tests.py` | `ls tools/qa/*.py \| grep -v '/test_' \| wc -l` → `50` |
 
-The suite count comes from CI, not from arithmetic here. `foundation.yml` runs `python -m unittest discover -s tests -v`. Its most recent successful run at this SHA is **run 47245714006**, SHA `72656952552884e32deb9862688bc0788283dd5a`, completed 2026-12-04T01:42Z, whose log ends with `Ran 6440 tests in 216.634s`. Two earlier steps of the same job run 7 FOSS-evidence tests and 21 fault-injection tests separately. Recount with `gh run view 47245714006 --log | grep 'Ran .* tests'`.
+The suite count comes from CI, not from arithmetic here. `foundation.yml` runs the suite through `tools/run_tests.py`'s shards, which print an executed-id total rather than `Ran N tests`, so the module count above is a local measurement, not a suite count. Two earlier steps of the same job run the FOSS-evidence tests and the fault-injection tests separately. Recount modules with `ls tests/test_*.py | wc -l`, and the executed ids with `python tools/run_tests.py`.
 
 ## The Rust workspace
 
-`rust/` is a two-crate Cargo workspace. `rust.yml` runs `cargo test --locked --all-targets` and `cargo test --doc`; its most recent green run is **run 47202401004** at SHA `ad1f0e8b`, and `git diff --stat ad1f0e8b..HEAD -- rust/` is empty, so those numbers describe this tree.
+`rust/` is a four-member Cargo workspace — `canopy-core`, `canopy-contracts`, `canopy-evidence` and `canopy-shellpack` — plus three crates that are not members: `canopy-launch` with its C face `canopy-launch-capi`, and `canopy-status`, which declares its own `[workspace]` root so it builds and installs on its own. `rust.yml` runs `cargo test --locked --all-targets` and `cargo test --doc` over the workspace, and its dependency assertion admits only those four package names.
 
 | Crate | Kernels | Tests |
 |---|---|---|
-| `canopy-core` | `uri_gate`, `path_jail` | 41 (8 unit in `src/`, 33 in `tests/`) plus 3 doc tests — 44 |
-| `canopy-contracts` | `focus_order`, `pinned_items`, `running_indicators` | 69 in `tests/`, 0 doc tests — 69 |
-| both | — | 110 tests plus 3 doc tests — 113 |
+| `canopy-core` | `uri_gate`, `path_jail` | not re-measured at this tip: the host that wrote this page has no `cargo` |
+| `canopy-contracts` | `focus_order`, `pinned_items`, `running_indicators` | not re-measured at this tip |
+| `canopy-evidence` | `json`, `manifest`, `png`, `sha256`, `verify` | not re-measured at this tip |
+| `canopy-shellpack` | `differential`, `json`, `manifest`, `phase` | not re-measured at this tip |
 
-Recount per binary with `cargo test --locked --all-targets` in `rust/`, or read the `running N tests` and `test result:` lines with `gh run view 47202401004 --log`.
+Recount per binary with `cargo test --locked --all-targets` in `rust/`, or read the `running N tests` and `test result:` lines in the `Rust` job's log.
 
-Everything else in the shell is Python or C++/QML, with no Rust linkage: host coordination and the capability catalog (`canopy_core/`), pack discovery (`canopy_core/registry.py`), the pack policy engine and switch transaction (`canopy_features/shellpack/`, `canopy_features/shell_packs/`), the notification contracts, the preference store, the dock pin persistence layer, the launcher and catalog modules, and the whole compiled Classic presentation (`prototype/classic/`). No `CMakeLists.txt` or `build_baseline.py` reference to Rust exists.
+Everything else in the shell is Python or C++/QML: host coordination and the capability catalog (`canopy_core/`), pack discovery (`canopy_core/registry.py`), the pack policy engine and switch transaction (`canopy_features/shellpack/`, `canopy_features/shell_packs/`), the notification contracts, the preference store, the dock pin persistence layer, the launcher and catalog modules, and the whole compiled Classic presentation (`prototype/classic/`). `tools/native/build_baseline.py` references no Rust. `prototype/classic/CMakeLists.txt` has exactly one Rust hook: `option(CANOPY_RUST_LAUNCH … OFF)` at `:132`, whose `ON` branch builds `rust/canopy-launch-capi` as a staticlib, links it into `canopy-classic-spike`, and registers two opt-in ctest probes (`canopy-rust-launch-probe`, `canopy-rust-launch-table-probe`). A default configure emits no cargo, no define and no archive.
 
 ## Layers and limits
 
 | Layer | May | May not | Enforced by |
 |---|---|---|---|
-| Feature policy modules (`canopy_features/`, 198 modules in 25 domains) | Compute deterministic decisions from caller-supplied values; return frozen values; raise typed errors; accept explicit callbacks. | Import Qt, KF6 or QML; start processes, threads, timers or polling; observe the desktop; contact the network; keep unbounded state. | Each module's contract test asserts its forbidden imports (for example `tests/test_c100_accessibility_reduced_motion_contract.py`), and `canopy_core.capability_manifest.verify` parses catalog targets with `ast` without importing them. There is no single global purity gate, and a minority of modules do bounded file I/O at a caller-supplied path — see the two rows below and the note after this table. |
+| Feature policy modules (`canopy_features/`, 222 modules in 27 domains) | Compute deterministic decisions from caller-supplied values; return frozen values; raise typed errors; accept explicit callbacks. | Import Qt, KF6 or QML; start processes, threads, timers or polling; observe the desktop; contact the network; keep unbounded state. | Each module's contract test asserts its forbidden imports (for example `tests/test_c100_accessibility_reduced_motion_contract.py`), and `canopy_core.capability_manifest.verify` parses catalog targets with `ast` without importing them. There is no single global purity gate, and a minority of modules do bounded file I/O at a caller-supplied path — see the two rows below and the note after this table. |
 | Executor modules (`canopy_features/installer/`, `canopy_features/shell_packs/switch_transaction.py`, the LacOS domains `immutable_install/`, `atomic_updates/`, `backup_recovery/`, `source_health/`) | Perform bounded, atomic filesystem transactions under an explicit caller-supplied root; verify bytes before activation; roll back a durable pointer. | Install into a real core; run a command, package manager, service or network client; load UI; observe a session; grant installation permission. | Module contract tests under `tests/`; CI never points them at a real root. |
-| Host primitives (`canopy_core/`, 12 files) | Hold bounded in-process state; version events (protocol 2, which keeps the three v1 topics and adds one host-request topic); gate ingress by source identity; expose a static capability allowlist; orchestrate a presentation lifecycle in-process; own a bounded app-process lifecycle driven by injected adapters; issue host authority. | Import feature modules at startup (they load lazily); import QML, C++ or artwork; observe real desktop events; load pack code; spawn a process by itself; authenticate, sandbox or claim a running shell. | `tests/test_core_*.py`, `canopy_core.capability_manifest.verify`, and the `foundation.yml` unit discovery. |
-| Classic Qt host (`prototype/classic/`) | Own the `QGuiApplication` and `QQmlApplicationEngine`; render the Classic composition; launch through GIO behind `--enable-system-apps`; start the file manager and terminal with an argv list via `QProcess::startDetached`; model window activation; capture self-test screenshots. | Start or replace a compositor; run a second shell or plasmashell; install system-wide; claim visual, guest or release acceptance. | `classic-qt.yml` compiles and runs three ctest binaries (`canopy_single_instance_guard`, `canopy-safe-uri-open-test`, `canopy-file-manager-backend-test`), checks three screenshot sizes (1920x1080, 1200x750, 760x500) and a 300-second idle sample; `classic-launch-fixture.yml` runs the labelled fake-GIO fixture. |
-| Plasma package (`tools/native/build_baseline.py`) | Build a user-scope Plasma/Applet KPackage from source at the pinned commit `ec910d7a` (631 commits behind this snapshot, `git rev-list --count ec910d7a..HEAD`), with the compiled binary, a `PlasmoidItem` panel launcher whose compact and full representations paint the Canopy mark and label and launch that binary once per click, the approved mark, FOSS documents and `SHA256SUMS`; its `install.sh` installs at user scope, applies the approved wallpaper and backs up `plasma-org.kde.plasma.desktop-appletsrc`; it never uses `sudo`. | Change system files; replace the session or login manager; run a second shell; install a containment; claim native or visual acceptance. | `build_baseline.verify_applet_launcher` requires the binary token, the mark token and `engine: "executable"`, requires role `PANEL_LAUNCHER_APPLET`, and refuses a containment type; `tests/test_c100_plasmoid_launcher_contract.py` fails if the applet becomes a placeholder again. No CI job installs the package. |
-| Rust crates (`rust/`, workspace of `canopy-core` and `canopy-contracts`) | Provide pure decision kernels ported from Python contracts: `uri_gate` and `path_jail` in `canopy-core`, `focus_order`, `pinned_items` and `running_indicators` in `canopy-contracts`; build from `std` alone; forbid `unsafe` (both `lib.rs` files declare `#![forbid(unsafe_code)]`). | Perform I/O; take a third-party dependency; link into the Classic build or the package; observe a session. | `rust.yml` reads the channel from `rust/rust-toolchain.toml`, fails if `rustc` differs, asserts the dependency tree contains only the two workspace crates, then runs `fmt --check`, `clippy -D warnings`, `test --all-targets` and `test --doc`; it triggers only on `rust/**`. |
-| QA tools (`tools/`, `tools/qa/`) | Read bounded evidence records; recompute digests; emit fixed tokens; refuse on the first failure. | Build, launch, contact the network, approve or merge, or trust a self-reported `release_ready`. | 13 of the 84 tool scripts are run by a workflow, 49 more are imported by a `tests/` module that `foundation.yml` runs, and 22 are run by hand only. The full set is tabulated below. |
+| Host primitives (`canopy_core/`, 13 files) | Hold bounded in-process state; version events (protocol 2, which keeps the three v1 topics and adds one host-request topic); gate ingress by source identity; expose a static capability allowlist; orchestrate a presentation lifecycle in-process; own a bounded app-process lifecycle driven by injected adapters; issue host authority. | Import feature modules at startup (they load lazily); import QML, C++ or artwork; observe real desktop events; load pack code; spawn a process by itself; authenticate, sandbox or claim a running shell. | `tests/test_core_*.py`, `canopy_core.capability_manifest.verify`, and the `foundation.yml` unit discovery. |
+| Classic Qt host (`prototype/classic/`) | Own the `QGuiApplication` and `QQmlApplicationEngine`; render the Classic composition; launch through GIO behind `--enable-system-apps`; start the file manager and terminal with an argv list via `QProcess::startDetached`; model window activation; capture self-test screenshots. | Start or replace a compositor; run a second shell or plasmashell; install system-wide; claim visual, guest or release acceptance. | `classic-qt.yml` compiles and runs four ctest binaries (`canopy_single_instance_guard`, `canopy-safe-uri-open-test`, `canopy-file-manager-backend-test`, `canopy-dock-refusal-text-test`), checks three screenshot sizes (1920x1080, 1200x750, 760x500) and a 300-second idle sample; `classic-launch-fixture.yml` runs the labelled fake-GIO fixture. |
+| Plasma package (`tools/native/build_baseline.py`) | Build a user-scope Plasma/Applet KPackage from source at the pinned commit `ec910d7a` (2343 commits behind this snapshot, `git rev-list --count ec910d7a..HEAD`), with the compiled binary, a `PlasmoidItem` panel launcher whose compact and full representations paint the Canopy mark and label and launch that binary once per click, the approved mark, FOSS documents and `SHA256SUMS`; its `install.sh` installs at user scope, applies the approved wallpaper and backs up `plasma-org.kde.plasma.desktop-appletsrc`; it never uses `sudo`. | Change system files; replace the session or login manager; run a second shell; install a containment; claim native or visual acceptance. | `build_baseline.verify_applet_launcher` requires the binary token, the mark token and `engine: "executable"`, requires role `PANEL_LAUNCHER_APPLET`, and refuses a containment type; `tests/test_c100_plasmoid_launcher_contract.py` fails if the applet becomes a placeholder again. No CI job installs the package. |
+| Rust crates (`rust/`) | Provide pure decision kernels ported from Python contracts: `uri_gate` and `path_jail` in `canopy-core`; `focus_order`, `pinned_items` and `running_indicators` in `canopy-contracts`; `json`, `manifest`, `png`, `sha256` and `verify` in `canopy-evidence`; `differential`, `json`, `manifest` and `phase` in `canopy-shellpack`; build from `std` alone; forbid `unsafe` (every crate's `lib.rs` declares `#![forbid(unsafe_code)]`). | Perform I/O; take a third-party dependency; link into the Classic build by default or into the package; observe a session. | `rust.yml` reads the channel from `rust/rust-toolchain.toml`, fails if `rustc` differs, asserts the dependency tree contains only `canopy-core`, `canopy-contracts`, `canopy-evidence` and `canopy-shellpack`, then runs `fmt --check`, `clippy -D warnings`, `test --all-targets` and `test --doc`; it triggers only on `rust/**`. |
+| QA tools (`tools/`, `tools/qa/`) | Read bounded evidence records; recompute digests; emit fixed tokens; refuse on the first failure. | Build, launch, contact the network, approve or merge, or trust a self-reported `release_ready`. | 16 of the 121 tool scripts are run by a workflow, 77 more are imported by a `tests/` module that `foundation.yml` runs, and 28 are run by hand only. The full set is tabulated below. |
 
 Not every file under `canopy_features/` is pure policy. Besides the executor row, `settings/preferences_store.py` replaces one JSON document in the user's config tree, `settings/persisted_preferences.py` reads and writes one caller-supplied state file, and `dock/dock_pin_persistence.py` reads and writes one caller-supplied state file. The capability catalog is a fixed allowlist, and `capability_manifest.verify` rejects any entry that resolves to a visual target.
 
@@ -80,7 +81,7 @@ The two visual pins measure different halves. The projection strips accessibilit
 
 ## The tool set
 
-Every runnable script under `tools/`. The CI column reads: **job** when a workflow step runs the file (the job is named), **test** when a module under `tests/` imports or loads it and `foundation.yml` therefore runs it, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand.
+All 121 runnable scripts under `tools/`. The CI column reads: **job** when a workflow step runs the file (the job is named), **test** when a module under `tests/` imports or loads it and `foundation.yml` therefore runs it, and **none** when nothing runs it. A tool marked **none** proves nothing to anyone who is not running it by hand.
 
 | Tool | What it proves | CI |
 |---|---|---|
@@ -101,9 +102,14 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/check_visual_region_identity.py` | Two 8-bit PNG captures are byte-identical in a region | test |
 | `tools/check_wallpaper.py` | The exact approved alpine wallpaper, fail closed | test |
 | `tools/ci/build_locked.sh` | A command holds the shared build lock for its whole run | test |
+| `tools/ci/build_status_probe.py` | Builds `rust/canopy-status` before the suite so the wire-contract modules measure a binary this tree produced | job: `foundation` |
+| `tools/ci/measure_module_timings.py` | Measures test modules that `module_timings.json` has no cost for | **none** |
 | `tools/ci/run_qt_tests.sh` | Classic Qt test binaries compile, are newer than sources, and ctest passes with no skips | job: `classic-qt` |
+| `tools/ci/run_status_probe_contract.py` | Builds the status probe, then runs the two modules that pin its wire format, as one verdict | **none** |
 | `tools/ci/run_tests_sharded.py` | The unittest suite partitions into deterministic shards | test |
+| `tools/ci/status_probe.py` | One authority for resolving the `canopy-status` binary the contract measures | test |
 | `tools/display_response/run_fixtures.py` | Synthetic display-response fixtures (synthetic only) | **none** |
+| `tools/doctor.py` | Read-only host preflight: python, git, tree, gates, cmake, ninja, compiler, qt, rust, disk, lock, vm key, vm, elevation | test |
 | `tools/install_approved_art_zip.py` | Exact Classic PNGs staged from the owner ZIP, nothing extra | test |
 | `tools/kinoite/fetch_sources.py` | Upstream Kinoite/ostree/Flatpak/systemd/KDE sources fetched to scratch | **none** |
 | `tools/lacos_app_isolation/generate_fixtures.py` | Deterministic synthetic app-isolation fixtures under scratch | **none** |
@@ -133,42 +139,73 @@ Every runnable script under `tools/`. The CI column reads: **job** when a workfl
 | `tools/prepare_approved_art.py` | Approved artwork installed unchanged and hash-verified | test |
 | `tools/protected_asset_guard.py` | Owner-approved asset bytes match their SHA-256 and size pins | job: `foundation` |
 | `tools/qa/acceptance_bundle.py` | One acceptance run assembled into one record that refuses to overstate | test |
+| `tools/qa/acceptance_run.sh` | One guest acceptance run in one fixed order that refuses to skip a step | test |
+| `tools/qa/bug_pinning_tests.py` | Classifies assertions that pin a defect; contract-tested, no caller over `tests/` | test |
 | `tools/qa/canopy_release_gate.py` | Offline release readiness; grants no approval | test |
 | `tools/qa/capture_classic_acceptance.sh` | Acceptance states captured from an already-reachable guest | test |
+| `tools/qa/ci_cancellation.py` | Attributes a cancelled Actions run to a cause and prices the loss | **none** |
+| `tools/qa/ci_capacity.py` | Measures what the required-check lanes can absorb, from real run history | **none** |
+| `tools/qa/claim_matrix.py` | Every registered doc claim still appears at the line it names, bound to an existing test | test |
+| `tools/qa/claim_refresh.py` | Rewrites a PR body's tested-commit claim to its current head | test |
 | `tools/qa/classic_build_gate.py` | Classic UCRT64 build evidence bundle is reproducible and complete | test |
 | `tools/qa/classic_keyboard_accessibility_gate.py` | Keyboard-only/accessibility gate on compiled Classic Qt offscreen | test |
+| `tools/qa/classic_startup_measure.py` | Classic startup from process spawn to first presented frame, two clocks | test |
 | `tools/qa/disk_pressure_fault.py` | Disk-pressure faults reproduce, with a synthetic replay mode | test |
+| `tools/qa/doctor_preflight.py` | Merge-train preflight: the host doctor plus the read-bound, pin and suite gates | **none** |
 | `tools/qa/fake_gio_evidence_gate.py` | The fake-GIO fixture's evidence is deterministic and honestly labelled | job: `classic-launch-fixture` |
 | `tools/qa/fake_gio_launch_fixture/run_fixture.sh` | The synthetic fake-GIO launch path, from production sources only | job: `classic-launch-fixture` |
+| `tools/qa/frame_measure.py` | Two PNG frames measured over one rectangle, repeatably | test |
+| `tools/qa/guest_click_round.sh` | One guest click round that refuses evidence from a shell the desktop gave no browser | test |
+| `tools/qa/guest_click_sequence.sh` | Every dock tile clicked once at the `Theme.qml`-computed centre, answered in the guest log | test |
+| `tools/qa/guest_launch.sh` | The built Classic binary launched in the Mint guest one fixed way | test |
 | `tools/qa/integrator_lock.py` | A stale-safe atomic process lock for long-running tools | test |
 | `tools/qa/integrator_recovery.py` | A bounded, safe restart of the integrator daemon | test |
+| `tools/qa/land_step.py` | Exactly one `merge_plan` step executed, or a stale one refused | test |
+| `tools/qa/launcher_state_probe.py` | The Classic launcher opened, or the claim refused | test |
 | `tools/qa/linux_resource_probe.py` | Linux `/proc` resource measurement helpers, read-only | test |
+| `tools/qa/merge_plan.py` | The order a set of pull requests can merge, and why | test |
 | `tools/qa/merge_train.py` | Parallel-CI, serial-merge train over PR heads | **none** |
 | `tools/qa/mint_acceptance_gate_type_tests.py` | Wrong-type evidence paths fail closed with `EvidenceError` | test |
 | `tools/qa/mint_guest_preflight_type_tests.py` | Wrong-type preflight inputs fail closed | test |
 | `tools/qa/mint_smoke_direct_invocation_tests.py` | The Mint evidence gate works when invoked as a script | test |
 | `tools/qa/mint_smoke_type_guard_tests.py` | Wrong-type caller inputs fail closed in the Mint gate | test |
+| `tools/qa/notification_source.py` | Private fake `org.freedesktop.Notifications` service for QA measurement | test |
 | `tools/qa/perf_artifact_bundle_gate.py` | A bundle of performance artifacts is complete and consistent | test |
 | `tools/qa/perf_evidence_gate.py` | Qt memory/CPU evidence is well-formed; it never benchmarks | test |
 | `tools/qa/perf_snapshot_artifact_validator.py` | A performance snapshot JSON is schema-valid | test |
 | `tools/qa/perf_snapshot_compare_gate.py` | Two validated snapshots compare within declared bounds | test |
 | `tools/qa/perf_snapshot_digest.py` | A validated snapshot has a content address | test |
 | `tools/qa/perf_snapshot_digest_verify.py` | A snapshot matches its pinned digest | test |
+| `tools/qa/pin_audit.py` | Every visual and asset pin recomputed with its owning function; 6 kinds, 50 pins | job: `Pins` |
+| `tools/qa/pin_kind.py` | Names each pin's kind and ratchets the bad kinds down one file at a time | test |
+| `tools/qa/pin_merge_resolve.py` | A pin-table merge conflict resolved by recomputing from the merged bytes | test |
+| `tools/qa/pin_refresh.py` | A stale pin refreshed as an explicit step, through `pin_audit` rather than a second implementation | test |
+| `tools/qa/pr_claim_check.py` | A PR body's claims compared with GitHub's view of the same head | test |
 | `tools/qa/pr_dependency_gate.py` | Merge order matches a stacked PR snapshot | test |
+| `tools/qa/rust_status_install.sh` | `canopy-status` installed at a documented prefix with an ownership manifest | test |
+| `tools/qa/size_gate_sweep.py` | Size gates ranked by what they actually protect; contract-tested, no caller over the tree | test |
 | `tools/qa/stale_base_gate.py` | A PR head is not stale and siblings are covered | test |
+| `tools/qa/startup_report.py` | A captured Classic startup log turned into one bounded gate verdict | test |
+| `tools/qa/state_matrix.py` | The shell's interactive states enumerated; a covered state names its claimant | test |
+| `tools/qa/state_matrix_verify.py` | The matrix recounted and every claim in `state_claims.json` audited | test |
+| `tools/qa/state_triage.py` | Every missing state bucketed as OVER, GAP or FAC, with the rule proved | test |
+| `tools/qa/structural_balance.py` | Brace and structure balance in QML and C++ source text, in milliseconds | test |
+| `tools/qa/unfalsifiable_helpers.py` | Equality assertions that cannot fail; contract-tested, no caller over `tests/` | test |
 | `tools/qa/visual_gate.py` | Two PNG captures compare to one JSON verdict | test |
 | `tools/qa/visual_regression.py` | Screenshots match the visual baseline set | test |
 | `tools/qa/vm_preflight.py` | VirtualBox guest acceptance preconditions, read-only | test |
+| `tools/qa/worktree_reclaim.py` | Provably stale worktree registrations reclaimed, one decision per line | test |
 | `tools/qt_smoke.py` | The compiled host starts offscreen and self-tests | job: `classic-qt` |
 | `tools/register_classic_preview.py` | A reversible per-user Classic menu entry, including uninstall residual states | job: `classic-user-menu` |
 | `tools/review_supervisor.py` | Read-only PR/CI supervision; never merges or executes PR code | job: `review-supervisor` |
+| `tools/run_tests.py` | The complete suite in parallel shards, with one verdict | job: `foundation` |
+| `tools/session_recovery/probe_readonly.py` | One-shot read-only host-status reader for suspend/resume evidence | **none** |
 | `tools/shell_packs/roundtrip_harness.py` | A→B→A switching over eight built-in packs with inert presenters | **none** |
 | `tools/stability/native_soak_report.py` | A native-soak TSV summarised to JSON facts | test |
 | `tools/stability/native_soak_sampler.py` | A bounded guest-side stability sample set | test |
 | `tools/stability/run_native_soak.sh` | A bounded host-side native soak run | **none** |
 | `tools/validate_five_production_icons.py` | Immutable approved sources and the Qt-generated five-icon pack agree | job: `classic-qt` |
-
-The 22 rows marked **none** are the honest gap: they are maintained, documented and reviewed, but no job and no test executes them, so nothing in CI would notice if they rotted.
+The 28 rows marked **none** are the honest gap: they are maintained, documented and reviewed, but no job and no test executes them, so nothing in CI would notice if they rotted.
 
 ## What is absent
 
@@ -178,7 +215,7 @@ The 22 rows marked **none** are the honest gap: they are maintained, documented 
 - **No session integration with KWin.** Classic calls no KWin API, KWin script or KWin D-Bus interface; its display bridge consumes Qt screen signals only. Window activation is a modelled state, not control of the real window stack.
 - **No Shell Pack QML loading.** `canopy_core.registry` is metadata-only discovery. `canopy_features.shellpack` computes parse/prepare/apply/verify/rollback plans but performs no I/O, `canopy_features.shell_packs.switch_transaction` stages bytes and moves one active-pack pointer inside a caller-supplied root, and no caller authenticates a third-party `trust` claim. No pack QML is ever loaded or executed.
 - **No automated Plasma 6 guest acceptance in CI.** The native smoke driver exists and is run manually against a guest.
-- **No Rust in the product.** Both crates are tested in CI and linked into no target; the host, the registry, the shell-pack modules, the notification contracts, the preference store, the dock persistence layer and the entire Qt/QML presentation remain Python or C++.
+- **No Rust in a default product build.** The four workspace crates are tested in CI and linked into no shipped target. `canopy-launch-capi` links into `canopy-classic-spike` only when `CANOPY_RUST_LAUNCH=ON`, which is OFF by default, and `canopy-status` is a separate binary that no target links: `tools/ci/build_status_probe.py` builds it for the wire-contract tests, and `canopy_features/quick_controls/host_status_provider.read_document()` prefers its v2 document when an installed binary answers, falling back to the in-process read when it does not. The host, the registry, the shell-pack modules, the notification contracts, the preference store, the dock persistence layer and the entire Qt/QML presentation remain Python or C++.
 
 ## Where to read more
 

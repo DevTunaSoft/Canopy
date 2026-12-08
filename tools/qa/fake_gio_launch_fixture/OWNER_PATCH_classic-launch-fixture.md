@@ -32,7 +32,7 @@ Apply this patch with the owner's approval:
            echo 'REAL_GIO: NOT_RUN | MINT_ACCEPTANCE: NOT_RUN | VISUAL_APPROVAL: NOT_RUN | SCREEN_READER: NOT_RUN'
 -          echo 'FAKE_GIO_LAUNCH_FIXTURE_CI_PASS: six dock mappings plus refusal paths'
 +          echo 'FAKE_GIO_LAUNCH_FIXTURE_CI_PASS: six dock mappings plus refusal paths (including Hidden=true)'
- 
+
        - name: Upload synthetic fixture evidence
          if: always()
 ```

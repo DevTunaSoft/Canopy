@@ -11,8 +11,19 @@ pointer at this boundary is one.
 
 Three entry points:
 
-* `canopy_launch_decide(label, enabled, supported, installed, out, id_out,
-  id_cap)` — the whole decision, with the desktop database supplied as a list;
+* `canopy_launch_decide(label, enabled, supported, installed, hidden, out,
+  id_out, id_cap)` — the whole decision, with the desktop database supplied as
+  two newline-separated lists. `installed` is what GIO materialised for this
+  session; `hidden` is the ids whose `.desktop` file exists but whose own
+  `[Desktop Entry]` group says it is not shown (`Hidden`, `NoDisplay`, an
+  excluding `OnlyShowIn`/`NotShowIn`). The split exists because GIO cannot
+  answer the second question - `g_desktop_app_info_new()` returns NULL for a
+  `Hidden=true` entry, exactly like a missing file - so a single list would
+  make *present but hidden* indistinguishable from *absent* at this boundary.
+  An id in both lists is visible, because that is the answer `decide()` acted
+  on. `hidden` may not be NULL: passing NULL answers `-1`/`invalid` rather than
+  guessing "nothing is hidden", so a caller that forgets it cannot silently
+  reinstate the conflation;
 * `canopy_launch_candidates(label, out, out_cap)` — the table row for one
   label, in launch order. `SystemAppLauncher::candidatesFor()` calls this when
   the CMake option is ON; `-1` means "no answer" (bad pointer, non-UTF-8 label,

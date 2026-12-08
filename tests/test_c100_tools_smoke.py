@@ -233,6 +233,76 @@ def _is_test_module(path):
     )
 
 
+def git_tracked_all(root):
+    """Every repo-relative POSIX path git tracks, or ``None`` if not a checkout.
+
+    ``test_imports`` scans the set this module documents -- the files git
+    tracks -- and this is how it asks for that set.  Walking the filesystem
+    instead reads whatever untracked files happen to be sitting in the
+    directory: this working tree carried 39,410 untracked ``scratch/``
+    scripts, 40,328 test-named modules in total where the index holds 643,
+    and reading them costs ~46 ms each inside one ``setUpClass``.
+
+    ``None`` means *``root`` is not the top of a git checkout* (no ``.git``
+    directory or ``.git`` file), which is the normal case for the fixture
+    trees these tests build in ``tempfile.TemporaryDirectory()``.  The caller
+    then walks with the ``SKIP_DIR_NAMES`` pruning ``discover`` documents.
+    A checkout whose ``git ls-files`` fails is *not* silently downgraded to a
+    walk: that would scan a different set than the one the report claims.
+    """
+    root = Path(root)
+    if not (root / ".git").exists():
+        return None
+    try:
+        completed = run_required(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            TOOL_TIMEOUT_SECONDS,
+            label="git ls-files for the test-import scan",
+            text=False,
+        )
+    except FileNotFoundError as error:
+        raise RuntimeError(
+            "the tools smoke contract needs git on PATH to know what is tracked"
+        ) from error
+    if completed.returncode != 0:
+        detail = (completed.stderr or b"").decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git ls-files failed in {root}: {detail}")
+    return frozenset(
+        name for name in completed.stdout.decode("utf-8").split("\0") if name
+    )
+
+
+def _candidate_test_modules(root):
+    """The ``.py`` files the import scan reads: tracked ones, else a walk.
+
+    Yields ``(path, package_parts)``.  Tracked paths come from the index, so
+    an untracked ``scratch/`` tree of any size costs one ``git ls-files``
+    instead of a read per file.  A tree that is not a checkout keeps the
+    filesystem walk, with the same ``SKIP_DIR_NAMES`` pruning ``discover``
+    applies, because fixture trees are not repositories.
+    """
+    tracked = git_tracked_all(root)
+    if tracked is not None:
+        for relative in sorted(tracked):
+            if not relative.endswith(PYTHON_SUFFIX):
+                continue
+            parts = Path(relative).parts
+            if any(part in SKIP_DIR_NAMES for part in parts):
+                continue
+            path = root / relative
+            if not _is_test_module(path):
+                continue
+            yield path, parts[:-1]
+        return
+    for path in root.rglob("*.py"):
+        relative = path.relative_to(root)
+        if any(part in SKIP_DIR_NAMES for part in relative.parts):
+            continue
+        if not _is_test_module(path):
+            continue
+        yield path, relative.parts[:-1]
+
+
 @functools.lru_cache(maxsize=None)
 def test_imports(root=ROOT, stems=None):
     """Dotted names every test module imports.
@@ -243,10 +313,16 @@ def test_imports(root=ROOT, stems=None):
     imports are resolved against the importing file's package so a test that
     does ``from . import helper`` is not silently ignored.
 
+    Only git-tracked test modules are read, which is the set the module
+    docstring promises: an untracked file is not part of the tree and cannot
+    decide whether a tool is dead weight.  In a checkout the candidate list
+    comes from ``git ls-files``; in a fixture tree that is not a repository
+    it comes from a filesystem walk pruned by ``SKIP_DIR_NAMES``.
+
     ``stems`` is a cheap prefilter: when supplied, a test module is parsed
     only if its bytes mention ``tools`` or one of those module names.  Any
     import of a tool matches one of the two by construction, so the filter
-    cannot hide an import; it just skips the rest of the 400+ test modules
+    cannot hide an import; it just skips the rest of the test modules
     in the repository.
 
     Cached per tree: the tree does not change while one test run is in
@@ -261,11 +337,7 @@ def test_imports(root=ROOT, stems=None):
         if pattern:
             matcher = re.compile(pattern)
     names = set()
-    for path in root.rglob("*.py"):
-        if any(part in SKIP_DIR_NAMES for part in path.parts):
-            continue
-        if not _is_test_module(path):
-            continue
+    for path, package in _candidate_test_modules(root):
         try:
             raw = path.read_bytes()
         except OSError:
@@ -276,7 +348,6 @@ def test_imports(root=ROOT, stems=None):
             tree = ast.parse(raw)
         except (SyntaxError, ValueError):
             continue
-        package = path.relative_to(root).parts[:-1]
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 names.update(alias.name for alias in node.names)
@@ -741,6 +812,42 @@ class GuardAndImportTests(_FixtureTree):
         self.assertEqual(
             report.package_markers, frozenset({"tools/pkg/__init__.py"})
         )
+
+    def test_untracked_test_module_cannot_vouch_for_a_tool(self):
+        # The scan covers tracked files, so a test module that only exists in
+        # someone's working tree cannot decide that a tool is alive: whoever
+        # runs the gate does not have that file.
+        _write(self.root / "tools/ledger_tool.py", "VALUE = 1\n")
+        _write(
+            self.root / "tests/test_ledger_tool.py",
+            "from tools import ledger_tool\n",
+        )
+        run_required(["git", "init", "-q", str(self.root)],
+                     TOOL_TIMEOUT_SECONDS, label="git init fixture")
+        run_required(
+            ["git", "-C", str(self.root), "add", "tools/ledger_tool.py"],
+            TOOL_TIMEOUT_SECONDS, label="git add fixture",
+        )
+        self.assertEqual(git_tracked_all(self.root), {"tools/ledger_tool.py"})
+        self.assertNotIn("tools.ledger_tool", test_imports(self.root))
+        report = build_report(self.root)
+        self.assertEqual(report.imported, 0)
+        self.assertEqual(report.neither, ("tools/ledger_tool.py",))
+
+    def test_tree_that_is_not_a_checkout_keeps_the_documented_walk(self):
+        # Fixture trees are not repositories, so there is no index to consult;
+        # the scan walks with the same pruning discover documents rather than
+        # failing or scanning an unnamed set.
+        _write(self.root / "tools/walked.py", "VALUE = 1\n")
+        _write(self.root / "tests/test_walked.py", "from tools import walked\n")
+        _write(
+            self.root / "tests/fixtures/test_absent.py",
+            "from tools import not_a_tool\n",
+        )
+        self.assertIsNone(git_tracked_all(self.root))
+        imports = test_imports(self.root)
+        self.assertIn("tools.walked", imports)
+        self.assertNotIn("tools.not_a_tool", imports)
 
     def test_import_prefilter_matches_a_full_scan(self):
         _write(self.root / "tools/standalone_tool.py", "VALUE = 1\n")

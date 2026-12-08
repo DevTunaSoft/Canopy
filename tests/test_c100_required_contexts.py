@@ -72,6 +72,11 @@ EVENT = re.compile(r"^  ([a-z_]+):\s*(.*)$")
 #: A pull_request filter that makes the required check absent on most PRs.
 FILTER = re.compile(r"^\s+(paths|paths-ignore|branches|branches-ignore):")
 
+#: A bare job id.  Branch protection stores the bare job name, not the
+#: "<workflow name> / <job name>" display form, so the roster must be bare:
+#: a context carrying the display prefix could never resolve to a job.
+BARE_JOB_ID = re.compile(r"^[A-Za-z0-9_-]+$")
+
 
 def trigger_regions(text):
     """Map each event of the workflow's ``on:`` block to its own lines."""
@@ -182,6 +187,13 @@ class RequiredTriggerTests(unittest.TestCase):
             "qt-evidence": "classic-qt.yml",
             "fake-gio-launch-fixture": "classic-launch-fixture.yml",
         }, "a required context is no longer a job of the workflow this pins")
+        for context in DEFAULT_CONTEXTS:
+            with self.subTest(context=context):
+                self.assertRegex(
+                    context, BARE_JOB_ID,
+                    "a roster entry carrying the '<workflow name> / <job name>' "
+                    "display form cannot resolve to a job, and protection does not "
+                    "store it that way")
 
     def test_a_pull_request_filter_fails_the_contract(self):
         """A filtered required job is absent on most PRs, so it is not required."""

@@ -250,8 +250,13 @@ MAIN_CPP_SHA256 = {
     # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
     # answer a present-but-hidden entry on its own refused:hidden line instead
     # of the absence or gate token
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of the integration tip:
+    # main.cpp gains #1005's session-row reason field and refuses tty as a
+    # desktop session type, and the quick controls read the Rust v2
+    # host-status document; both move main.cpp and no display-response,
+    # geometry, QML or approved-art byte changed
     "prototype/classic/main.cpp":
-        "f46f66fa0cca2afb352901438bab74cf1da12be2a583beeddd9afbdb7acfa28b",
+        "268ac7673c0e096714d6e0236473e22b4b67d67c3a6ba39ba2d5fffca04a9d49",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -281,7 +286,12 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
     # answer a present-but-hidden entry on its own refused:hidden line instead
     # of the absence or gate token
-    "prototype/classic/main.cpp": "4cac0e1f47ea25be130f611200be8f6db1bdbbec",
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of the integration tip:
+    # main.cpp gains #1005's session-row reason field and refuses tty as a
+    # desktop session type, and the quick controls read the Rust v2
+    # host-status document; both move main.cpp and no display-response,
+    # geometry, QML or approved-art byte changed
+    "prototype/classic/main.cpp": "64ce0f59ff05f793f9e59251ee518ea3c3705ceb",
 }
 
 

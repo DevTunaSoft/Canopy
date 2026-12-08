@@ -196,6 +196,11 @@ MERGED_SHA256 = {
     # main.cpp's IntentDockBridge, Files, Remaining and Terminal bridges
     # answer a present-but-hidden entry on its own refused:hidden line instead
     # of the absence or gate token
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of the integration tip:
+    # main.cpp gains #1005's session-row reason field and refuses tty as a
+    # desktop session type, and the quick controls read the Rust v2
+    # host-status document; both move main.cpp and no display-response,
+    # geometry, QML or approved-art byte changed
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -353,7 +358,7 @@ MERGED_SHA256 = {
         # one-path input from trunk 0f1827ca is already in these bytes.
         # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
-        "f46f66fa0cca2afb352901438bab74cf1da12be2a583beeddd9afbdb7acfa28b",
+        "268ac7673c0e096714d6e0236473e22b4b67d67c3a6ba39ba2d5fffca04a9d49",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

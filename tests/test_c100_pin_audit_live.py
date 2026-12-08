@@ -17,21 +17,37 @@ approved manifest -- and holds the tool to it:
 
 ``GAP`` is the freeze.  A new pin table -- or a new entry in an existing table
 -- lands in neither the audit's report nor ``GAP``, and
-``closure_failure_text`` names it.
+``closure_failure_text`` names it.  The failure is also the remedy: for an
+unrostered pin it prints the module and line that declare it, the file the
+recorded digest pins (resolved by recomputing the projection, never by
+trusting the value), and the exact ``Gap(...)`` source line to add.  A pin
+nobody rostered is an authority nobody reviewed, so this stays a failure --
+never a warning -- and the message says which line makes it pass.
 """
 from __future__ import annotations
 
 import ast
-import hashlib
+import functools
 import json
 import re
-import subprocess
 import tempfile
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
 
 from tools.qa import pin_audit
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.32 s, the median child
+# 0.31 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -150,6 +166,49 @@ _GAP = (
         "sha256:prototype/classic/assets/approved/wallpaper/"
         "Canopy_Classic_Master_Wallpaper_1920x1080.png",
         declared=True),
+    # tests/test_c100_settings_launch_wiring.py: the settings-target route pins
+    # the rendered half of SettingsPanel.qml with the same projection and the
+    # same boundary ("visible: opened") as the PinKind table
+    # RENDERED_VISUAL_SHA256 in tests/test_nd041_native_settings_controls_wiring.py.
+    # The audit recomputes that table once, for its owning module; this copy is
+    # rostered here and recomputed through the same owned function, so the two
+    # cannot disagree about the merged bytes.
+    Gap("tests/test_c100_settings_launch_wiring.py", "RENDERED_VISUAL_SHA256", "",
+        "rendered-half-sha256:prototype/classic/SettingsPanel.qml"),
+    # tests/test_classic_build_gate_split.py: the split's fidelity table freezes
+    # one digest per preserved case -- the SHA-256 of that case's canonical
+    # source as defined in tools/build/tests/test_classic_build_gate.py.  The
+    # audit recomputes each one through the census that froze it
+    # (``_inventory``), so these are projected rather than rostered unverified:
+    # a digest table the audit cannot see is the MAIN_CPP_SHA256 failure again.
+    *(
+        Gap("tests/test_classic_build_gate_split.py", "BEFORE_SOURCE_SHA256",
+            name, pin_audit.SPLIT_FIDELITY
+            + ":tests/test_classic_build_gate_split.py#" + name)
+        for name in (
+            "GreenTests.test_full_gate_selftest_covers_all_negative_controls",
+            "GreenTests.test_png_generator_and_strict_parser",
+            "GreenTests.test_synthetic_bundle_is_green",
+            "NegativeControlTests.test_binary_manifest_hash_mismatch",
+            "NegativeControlTests.test_capability_marker_missing",
+            "NegativeControlTests.test_manifest_path_traversal",
+            "NegativeControlTests.test_missing_selftest_marker",
+            "NegativeControlTests.test_reproducibility_hash_mismatch",
+            "NegativeControlTests.test_uniform_screenshot",
+            "NegativeControlTests.test_untouched_log_hash_mismatch",
+            "NegativeControlTests.test_wrong_screenshot_resolution",
+            "NegativeControlTests.test_wrong_source_sha",
+            "NegativeControlTests.test_wrong_toolchain_record",
+            "PinContractTests.test_build_rejects_stale_pin_before_any_build",
+            "PinContractTests.test_correct_pin_passes",
+            "PinContractTests.test_gate_cli_requires_explicit_source_pin",
+            "PinContractTests.test_malformed_pin_fails_closed",
+            "PinContractTests.test_no_hardcoded_integration_sha_in_build_script",
+            "PinContractTests.test_no_hardcoded_integration_sha_in_gate",
+            "PinContractTests.test_stale_pin_fails_closed",
+            "RealEvidenceTests.test_real_evidence_if_supplied",
+        )
+    ),
 )
 
 GAP: dict[tuple[str, str, str], Gap] = {gap.key: gap for gap in _GAP}
@@ -339,76 +398,50 @@ def audit_pins(report: pin_audit.AuditReport
 
 
 def closure_failure_text(discovered, audited, roster) -> str | None:
-    """Name every pin either side had that the other lacked.
+    """Name every pin either side had that the other lacked, with its remedy.
 
     ``discovered`` is the tree's inventory, ``audited`` the tool's, ``roster``
-    the frozen ``GAP`` keys.  Returns None when the three close exactly.
+    the frozen ``GAP`` keys.  Returns None when the three close exactly.  The
+    remedy text is built by the audit so a roster entry is printed in the same
+    format ``GAP`` is written in -- the pin, the module and line that declares
+    it, the file its digest pins, and the exact ``Gap(...)`` line to add or
+    delete.  A key with no remedy is how this failure came to blame the PR
+    that added a correct pin.
     """
 
-    unknown = set(discovered) - set(audited) - set(roster)
-    invented = set(audited) - set(discovered)
-    stale = set(roster) - set(discovered)
-    if not (unknown or invented or stale):
+    return pin_audit.closure_failure_text(
+        discovered, audited, roster, root=REPO, declared_at=declared_at,
+        roster_detail={gap.key: (gap.how, gap.reason, gap.declared)
+                       for gap in GAP.values()})
+
+
+@functools.lru_cache(maxsize=64)
+def declared_at(key: tuple[str, str, str]) -> int | None:
+    """The line that declares a pin, so the remedy can send a reader to it."""
+
+    module, table, _ = key
+    path = REPO / module
+    if not path.is_file():
         return None
-    lines = ["pin inventory does not close: %d discovered, %d audited, %d "
-             "roster" % (len(discovered), len(audited), len(roster))]
-    if unknown:
-        lines.append("  in the tree but neither audited nor rostered (%d):"
-                     % len(unknown))
-        lines.extend("    %s:%s[%s]" % key for key in sorted(unknown))
-    if invented:
-        lines.append("  audited but absent from the tree (%d):"
-                     % len(invented))
-        lines.extend("    %s:%s[%s]" % key for key in sorted(invented))
-    if stale:
-        lines.append("  rostered but absent from the tree (%d):"
-                     % len(stale))
-        lines.extend("    %s:%s[%s]" % key for key in sorted(stale))
-    return "\n".join(lines)
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+    for name, value_node in _assignments(tree):
+        if name == table:
+            return value_node.lineno
+    return None
 
 
 # ---------------------------------------------------------------------------
 # Recomputing a gap pin the way its owning test does
 # ---------------------------------------------------------------------------
 
-def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _sha256_text(path: Path) -> str:
-    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _git_blob(relative: str) -> str:
-    completed = subprocess.run(
-        ["git", "-C", str(REPO), "show", "HEAD:" + relative],
-        capture_output=True, check=False)
-    if completed.returncode != 0:
-        raise LookupError(completed.stderr.decode("utf-8", "replace").strip())
-    raw = completed.stdout
-    return hashlib.sha1(
-        b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
-
-
 def projection(how: str) -> str | None:
-    """Compute a recorded digest; None when the source is not in the tree."""
+    """Compute a recorded digest; None when the source is not in the tree.
 
-    if how == "unverified":
-        return None
-    kind, _, target = how.partition(":")
-    if kind == "sha256":
-        path = REPO / target
-        return _sha256_file(path) if path.is_file() else None
-    if kind == "text-sha256":
-        path = REPO / target
-        return _sha256_text(path) if path.is_file() else None
-    if kind == "git-blob":
-        try:
-            return _git_blob(target)
-        except LookupError:
-            return None
-    raise AssertionError("unknown projection %r" % how)
+    The vocabulary and the arithmetic live in the audit so a roster entry this
+    test prints is the same one the test later verifies.
+    """
+
+    return pin_audit.projection(how, REPO)
 
 
 # ---------------------------------------------------------------------------
@@ -491,22 +524,61 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(text, text)
 
     def test_counts_match_not_just_the_tables(self):
-        self.assertEqual(len(self.mine), 71)
-        self.assertEqual(len(self.theirs), 48)
-        self.assertEqual(len(self.roster), 23)
-        self.assertEqual(len(self.mine) - len(self.theirs), len(self.roster))
-        # 18 Python tables/constants plus the JSON manifest table, in 15 files.
-        self.assertEqual(len(self.pins), 19)
-        self.assertEqual(len({module for module, _ in self.pins}), 15)
+        """The totals are derived, because a hand-edited total goes stale.
+
+        A literal here makes the honest one-line addition -- a pin plus its
+        ``Gap`` entry -- fail until a third, unrelated number is also changed.
+        That is how a correct pin came to look like a broken PR.  The
+        identities below hold for every inventory; the floors keep a deletion
+        from passing as "smaller now".
+        """
+
+        self.assertEqual(len(self.mine), len(self.theirs) + len(self.roster))
+        self.assertGreaterEqual(len(self.mine), 72)
+        self.assertGreaterEqual(len(self.theirs), 50)
+        # The floor moved down by exactly one because one gap became a pin this
+        # audit recomputes: MAIN_CPP_SHA256 left the roster, and the committed
+        # blob id beside it (MAIN_CPP_GIT_BLOB_SHA1, previously not even
+        # discovered) became a recomputed pin too.  Total pins rose by one, so
+        # the identity above still holds and no pin was dropped.
+        self.assertGreaterEqual(len(self.roster), 22)
+        # One table per (module, table) key: no table is half-reported.
+        self.assertEqual(len(self.pins),
+                         len({(module, table) for (module, table, _)
+                              in self.mine}))
+        self.assertGreaterEqual(len(self.pins), 20)
+        self.assertGreaterEqual(len({module for module, _ in self.pins}), 15)
 
     def test_gap_is_exactly_what_the_audit_does_not_recompute(self):
         missed = set(self.mine) - set(self.theirs)
         self.assertEqual(sorted(missed), sorted(self.roster))
-        self.assertEqual(len(missed), 23)
+        self.assertEqual(len(missed), len(self.roster))
+
+    def test_main_cpp_whole_file_pins_are_audited_not_rostered(self):
+        """A pin the audit skips is a pin that can go stale silently.
+
+        ``test_c100_dock_intent_wiring`` was red in CI on one assertion while
+        ``pin_audit.py check`` printed 48/48, because its main.cpp digest sat
+        in ``GAP``: rostered, recomputed by this census, invisible to the gate
+        the merge reads.  Both halves are checked here, so re-rostering either
+        one fails this line instead of a PR author's afternoon.
+        """
+
+        for table in ("MAIN_CPP_SHA256", "MAIN_CPP_GIT_BLOB_SHA1"):
+            key = ("tests/test_c100_dock_intent_wiring.py", table,
+                   "prototype/classic/main.cpp")
+            with self.subTest(table=table):
+                self.assertIn(key, self.mine)
+                self.assertIn(key, self.theirs)
+                self.assertNotIn(key, self.roster)
 
     def test_gap_entries_carry_a_reason_or_a_projection(self):
         for gap in GAP.values():
             with self.subTest(pin=gap.key):
+                kind = gap.how.partition(":")[0]
+                self.assertIn(kind, pin_audit.ROSTER_PROJECTIONS,
+                              "roster entry names a projection nothing "
+                              "verifies: " + gap.how)
                 if gap.how == "unverified":
                     self.assertTrue(gap.reason.strip(),
                                     "unverified pin needs a reason")

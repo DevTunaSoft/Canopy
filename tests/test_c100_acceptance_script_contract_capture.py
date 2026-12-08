@@ -9,12 +9,12 @@ from pathlib import Path
 
 from tests.acceptance_script_contract_support import (
     BASH,
+    CaptureFixture,
     EXPECTED_STATES,
     ExitContractAssertions,
     HARNESS_VERSION,
     SCRIPT,
     _png,
-    _run_capture,
     _run_verify,
     _states,
     _write_manifest,
@@ -29,18 +29,21 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
     def setUpClass(cls):
         if BASH is None:
             raise unittest.SkipTest("bash is not available")
-        cls.tmp = tempfile.mkdtemp(prefix="canopy-acceptance-contract-")
-        cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
-        result, out, env = _run_capture(cls.tmp)
+        # This class owns the fixture: one root, one stub VBoxManage, one
+        # call log. Its teardown removes that root and nothing else.
+        cls.fixture = CaptureFixture(
+            tempfile.mkdtemp(prefix="canopy-acceptance-contract-"))
+        cls.addClassCleanup(cls.fixture.close)
+        result = cls.fixture.run()
         if result.returncode != 0:
             raise AssertionError(
                 f"stub capture failed: it "
                 f"{describe_exit(result.returncode)}\n"
                 f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
-        cls.out = out
-        cls.env = env
+        cls.out = cls.fixture.out
+        cls.env = cls.fixture.env
         cls.manifest = json.loads(
-            (out / "manifest.json").read_text(encoding="utf-8"))
+            (cls.out / "manifest.json").read_text(encoding="utf-8"))
 
     def _copy_out(self):
         holder = tempfile.mkdtemp(prefix="canopy-acceptance-mut-")
@@ -48,6 +51,13 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
         out = Path(holder) / "out"
         shutil.copytree(self.out, out)
         return out
+
+    def assert_mutation_refused(self, mutate, messages):
+        """Apply `mutate` to the manifest, then require a named refusal."""
+        result = _run_verify(self._mutated(mutate), self.env)
+        self.assert_refused(result)
+        for message in messages:
+            self.assertIn(message, result.stderr)
 
     def _mutated(self, mutate):
         out = self._copy_out()
@@ -95,14 +105,12 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
         self.assertEqual((entry["click_x"], entry["click_y"]), (61, 40))
 
     def test_verify_passes_on_the_script_own_capture(self):
-        log = Path(self.env["STUB_CALL_LOG"])
-        if log.exists():
-            log.unlink()
+        self.fixture.reset_call_log()
         result = _run_verify(self.out, self.env)
         self.assert_succeeded(result)
         self.assertIn("verify: OK", result.stdout)
         self.assertIn("states=8", result.stdout)
-        self.assertFalse(log.exists(),
+        self.assertFalse(self.fixture.call_log.exists(),
                          "--verify reached ssh or VBoxManage")
 
     def test_verify_accepts_an_explicit_manifest_path(self):
@@ -116,38 +124,66 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
     def test_verify_rejects_a_wrong_hash(self):
         def mutate(data, _out):
             data["states"][2]["screenshot_sha256"] = "0" * 64
+        self.assert_mutation_refused(
+            mutate, ("reason=screenshot_sha256_mismatch", "state=03-menu-second"))
+
+    def test_verify_rejects_a_forged_capture_script_digest(self):
+        """The recorded harness digest is compared, not echoed.
+
+        A manifest that claimed ``deadbeef`` used to verify OK because nothing
+        read the field, so runbook step 45's "repeat after any change" had no
+        gate behind it. Removing the comparison turns this test red.
+        """
+        def mutate(data, _out):
+            data["capture_script_sha256"] = "deadbeef"
         out = self._mutated(mutate)
         result = _run_verify(out, self.env)
         self.assert_refused(result)
-        self.assertIn("reason=screenshot_sha256_mismatch", result.stderr)
-        self.assertIn("state=03-menu-second", result.stderr)
+        self.assertNotIn("verify: OK", result.stdout)
+        self.assertIn("reason=capture_script_digest_mismatch", result.stderr)
+        self.assertIn("expected_sha256=deadbeef", result.stderr)
+        self.assertIn("actual_sha256=" + hashlib.sha256(SCRIPT.read_bytes())
+                      .hexdigest(), result.stderr)
+        self.assertIn("script=", result.stderr)
+        self.assertIn(SCRIPT.name, result.stderr)
+
+    def test_verify_rejects_a_capture_script_digest_from_another_harness(self):
+        def mutate(data, _out):
+            data["capture_script_sha256"] = "0" * 64
+        out = self._mutated(mutate)
+        result = _run_verify(out, self.env)
+        self.assert_refused(result)
+        self.assertIn("reason=capture_script_digest_stale", result.stderr)
+        self.assertIn("expected_sha256=" + "0" * 64, result.stderr)
+        self.assertIn("actual_sha256=" + hashlib.sha256(SCRIPT.read_bytes())
+                      .hexdigest(), result.stderr)
+        self.assertIn("action=repeat_the_capture", result.stderr)
+
+    def test_verify_rejects_a_manifest_with_no_capture_script_digest(self):
+        def mutate(data, _out):
+            del data["capture_script_sha256"]
+        out = self._mutated(mutate)
+        result = _run_verify(out, self.env)
+        self.assert_refused(result)
+        self.assertIn("reason=capture_script_digest_missing", result.stderr)
 
     def test_verify_rejects_a_wrong_size(self):
         def mutate(data, _out):
             data["states"][0]["screenshot_bytes"] += 1
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_size_mismatch", result.stderr)
-        self.assertIn("state=01-default-desktop", result.stderr)
+        self.assert_mutation_refused(
+            mutate, ("reason=screenshot_size_mismatch", "state=01-default-desktop"))
 
     def test_verify_rejects_a_missing_screenshot(self):
         def mutate(_data, out):
             (out / "04-launcher.png").unlink()
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_missing", result.stderr)
-        self.assertIn("state=04-launcher", result.stderr)
+        self.assert_mutation_refused(
+            mutate, ("reason=screenshot_missing", "state=04-launcher"))
 
     def test_verify_rejects_a_zero_byte_screenshot(self):
         def mutate(_data, out):
             (out / "05-settings.png").write_bytes(b"")
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_size_mismatch", result.stderr)
-        self.assertIn("state=05-settings", result.stderr)
+        self.assert_mutation_refused(
+            mutate, ("reason=screenshot_size_mismatch", "state=05-settings"))
 
     def test_verify_rejects_a_dimension_mismatch(self):
         def mutate(data, out):
@@ -159,48 +195,35 @@ class StubCaptureTests(ExitContractAssertions, unittest.TestCase):
             entry["screenshot_sha256"] = hashlib.sha256(
                 replacement).hexdigest()
             entry["screenshot_bytes"] = len(replacement)
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_dimension_mismatch", result.stderr)
-        self.assertIn("state=06-quick-controls", result.stderr)
+        self.assert_mutation_refused(
+            mutate,
+            ("reason=screenshot_dimension_mismatch", "state=06-quick-controls"))
 
     def test_verify_rejects_a_missing_metadata_field(self):
         def mutate(data, _out):
             del data["states"][1]["screenshot_sha256"]
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=manifest_state_incomplete", result.stderr)
-        self.assertIn("state=02-menu-first", result.stderr)
+        self.assert_mutation_refused(
+            mutate, ("reason=manifest_state_incomplete", "state=02-menu-first"))
 
     def test_verify_rejects_an_unsafe_screenshot_path(self):
         def mutate(data, _out):
             data["states"][0]["screenshot"] = "../evil.png"
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=screenshot_path_unsafe", result.stderr)
+        self.assert_mutation_refused(mutate, ("reason=screenshot_path_unsafe",))
 
     def test_verify_rejects_a_state_count_mismatch(self):
         def mutate(data, _out):
             data["state_count"] = EXPECTED_STATES + 1
-        out = self._mutated(mutate)
-        result = _run_verify(out, self.env)
-        self.assert_refused(result)
-        self.assertIn("reason=state_count_mismatch", result.stderr)
+        self.assert_mutation_refused(mutate, ("reason=state_count_mismatch",))
 
     def test_verify_reports_missing_manifest_without_vm(self):
         empty = Path(tempfile.mkdtemp(prefix="canopy-acceptance-empty-"))
         self.addCleanup(shutil.rmtree, empty, True)
-        log = Path(self.env["STUB_CALL_LOG"])
-        if log.exists():
-            log.unlink()
+        self.fixture.reset_call_log()
         result = _run_verify(empty, self.env)
         self.assert_refused(result)
         self.assertIn("reason=manifest_missing", result.stderr)
         self.assertNotIn("--ssh-host", result.stderr)
-        self.assertFalse(log.exists(),
+        self.assertFalse(self.fixture.call_log.exists(),
                          "--verify reached ssh or VBoxManage")
 
 

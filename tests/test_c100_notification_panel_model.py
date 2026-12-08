@@ -6,6 +6,7 @@ file, starts a daemon or touches QML. Run:
 
     python -m unittest tests.test_c100_notification_panel_model -v
 """
+import hashlib
 import json
 import re
 import unittest
@@ -41,6 +42,27 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "canopy_features" / "notifications"
           / "panel_model.py").read_text(encoding="utf-8")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+
+# The documented identity format, frozen as a literal so a change to the
+# domain, the length prefix or the digest is a test failure.  These are the
+# only oracle values here: panel_identity() is the code under test.
+IDENTITY_DOMAIN = b"canopy.notification.panel.v1\x00"
+IDENTITY_A = "f149257f04f9170376948bdb0d2a2df03c91e3bc0ed991fdfb7078b6ca0e3236"
+IDENTITY_B = "ad8bdf1c01243985f7d21564ec04621275fbd81808338f3a88b244ef800efa2f"
+IDENTITY_C = "5dda971d9224cc6af379c90cd070b94705cd593d260526894f9d7318d9ea9c06"
+IDENTITY_D = "0ee83673cc6ce0c177ce336d329321a13f536b7286a5d96b3a52f2db5e21eefb"
+IDENTITY_STABLE = "4492bfe40b6f11e7718e3bf0f62f410b3516bae5d3c497c1acb0e2542b399089"
+
+
+def documented_identity(host_id):
+    """Independent copy of the documented identity encoding.
+
+    ``sha256(domain || len(utf8_bytes) || ':' || utf8_bytes)``.  It must not
+    call ``panel_identity`` or it would only track the module under test.
+    """
+    raw = host_id.encode("utf-8")
+    payload = IDENTITY_DOMAIN + str(len(raw)).encode("ascii") + b":" + raw
+    return hashlib.sha256(payload).hexdigest()
 
 TOPIC = "app.catalog.changed"
 SOURCE_NAME = "host-events"
@@ -101,8 +123,7 @@ class HealthyStoreTests(unittest.TestCase):
         rows = [make_row(id="a"), make_row(id="b"), make_row(id="c")]
         view = NotificationPanelModel(FakeStore()).render(snapshot(*rows))
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("a"), identity_of("b"),
-                          identity_of("c")])
+                         [IDENTITY_A, IDENTITY_B, IDENTITY_C])
         self.assertEqual(view.status, STATUS_OK)
         self.assertEqual(view.status_line, "")
         self.assertFalse(view.degraded)
@@ -138,8 +159,7 @@ class HealthyStoreTests(unittest.TestCase):
         first = NotificationPanelModel(FakeStore()).render(snapshot(row))
         second = NotificationPanelModel(FakeStore()).render(snapshot(row))
         self.assertEqual(first.rows[0].identity, second.rows[0].identity)
-        self.assertEqual(panel_identity("stable-id"),
-                         panel_identity("stable-id"))
+        self.assertEqual(first.rows[0].identity, IDENTITY_STABLE)
 
     def test_different_ids_have_different_identities(self):
         self.assertNotEqual(panel_identity("a"), panel_identity("b"))
@@ -159,7 +179,7 @@ class DismissalTests(unittest.TestCase):
         self.assertEqual([row.summary for row in view.rows],
                          [TITLE, TITLE])
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("a"), identity_of("c")])
+                         [IDENTITY_A, IDENTITY_C])
 
     def test_all_dismissed_yields_no_rows_but_a_healthy_view(self):
         rows = [make_row(id="a"), make_row(id="b")]
@@ -202,8 +222,7 @@ class DismissalTests(unittest.TestCase):
         store = FakeStore(dismissed={identity_of("b")})
         view = NotificationPanelModel(store).render(snapshot(*rows))
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("a"), identity_of("c"),
-                          identity_of("d")])
+                         [IDENTITY_A, IDENTITY_C, IDENTITY_D])
 
 
 class IdentityFailureTests(unittest.TestCase):
@@ -424,7 +443,7 @@ class BoundTests(unittest.TestCase):
         self.assertEqual(len(view.rows), MAX_ROWS)
         self.assertTrue(view.truncated)
         self.assertEqual([row.identity for row in view.rows],
-                         [identity_of("id-%03d" % index)
+                         [documented_identity("id-%03d" % index)
                           for index in range(MAX_ROWS)])
 
     def test_exactly_the_bound_is_not_truncated(self):

@@ -10,6 +10,7 @@ from canopy_features.reliability.event_delivery_loss import (
     DROPPED_OLDEST, DUPLICATE, GAP, MAX_CAPACITY, QUEUED, REJECTED, REORDERED,
     DELIVERED, BoundedDeliveryChannel, ChannelClosed, DeliveryError,
 )
+from tests.subtest_tables_support import assert_rows
 
 
 class BoundedDeliveryChannelTests(unittest.TestCase):
@@ -33,11 +34,13 @@ class BoundedDeliveryChannelTests(unittest.TestCase):
         channel.send(1)
         channel.send(6)
         first, second = channel.receive(), channel.receive()
-        self.assertEqual(first.status, DELIVERED)
-        self.assertEqual(second.status, GAP)
-        self.assertEqual(second.missed_count, 4)
-        self.assertEqual(second.missed_sequences, (2, 3, 4, 5))
-        self.assertEqual((channel.stats.gaps, channel.stats.missed), (1, 4))
+        assert_rows(self, (
+            ('first.status', self.assertEqual, lambda: first.status, lambda: DELIVERED),
+            ('second.status', self.assertEqual, lambda: second.status, lambda: GAP),
+            ('second.missed_count', self.assertEqual, lambda: second.missed_count, lambda: 4),
+            ('second.missed_sequences', self.assertEqual, lambda: second.missed_sequences, lambda: (2, 3, 4, 5)),
+            ('(channel.stats.gaps, channel.stats.missed)', self.assertEqual, lambda: (channel.stats.gaps, channel.stats.missed), lambda: (1, 4)),
+        ))
 
     def test_large_gap_never_materialises_unbounded_sequences(self):
         channel = BoundedDeliveryChannel(capacity=3)
@@ -46,20 +49,24 @@ class BoundedDeliveryChannelTests(unittest.TestCase):
         first = channel.receive()
         self.assertEqual(first.status, DELIVERED)
         second = channel.receive()
-        self.assertEqual(second.status, GAP)
-        self.assertEqual(second.missed_count, 999_998)
-        self.assertEqual(len(second.missed_sequences), 3)
-        self.assertEqual(second.missed_sequences, (2, 3, 4))
+        assert_rows(self, (
+            ('second.status', self.assertEqual, lambda: second.status, lambda: GAP),
+            ('second.missed_count', self.assertEqual, lambda: second.missed_count, lambda: 999998),
+            ('len(second.missed_sequences)', self.assertEqual, lambda: len(second.missed_sequences), lambda: 3),
+            ('second.missed_sequences', self.assertEqual, lambda: second.missed_sequences, lambda: (2, 3, 4)),
+        ))
 
     def test_repeated_notification_is_detected_as_duplicate(self):
         channel = BoundedDeliveryChannel(capacity=3)
         channel.send(1)
         channel.send(1)
         first, second = channel.receive(), channel.receive()
-        self.assertEqual(first.status, DELIVERED)
-        self.assertEqual(second.status, DUPLICATE)
-        self.assertEqual(channel.stats.duplicates, 1)
-        self.assertEqual(channel.stats.delivered, 1)
+        assert_rows(self, (
+            ('first.status', self.assertEqual, lambda: first.status, lambda: DELIVERED),
+            ('second.status', self.assertEqual, lambda: second.status, lambda: DUPLICATE),
+            ('channel.stats.duplicates', self.assertEqual, lambda: channel.stats.duplicates, lambda: 1),
+            ('channel.stats.delivered', self.assertEqual, lambda: channel.stats.delivered, lambda: 1),
+        ))
 
     def test_reordered_notification_is_detected(self):
         channel = BoundedDeliveryChannel(capacity=3)
@@ -67,12 +74,14 @@ class BoundedDeliveryChannelTests(unittest.TestCase):
         channel.send(3)
         channel.send(2)
         first, gap, late = channel.receive(), channel.receive(), channel.receive()
-        self.assertEqual(first.status, DELIVERED)
-        self.assertEqual(gap.status, GAP)
-        self.assertEqual(late.sequence, 2)
-        self.assertEqual(late.status, REORDERED)
-        self.assertEqual(channel.stats.reordered, 1)
-        self.assertEqual(channel.stats.gaps, 1)
+        assert_rows(self, (
+            ('first.status', self.assertEqual, lambda: first.status, lambda: DELIVERED),
+            ('gap.status', self.assertEqual, lambda: gap.status, lambda: GAP),
+            ('late.sequence', self.assertEqual, lambda: late.sequence, lambda: 2),
+            ('late.status', self.assertEqual, lambda: late.status, lambda: REORDERED),
+            ('channel.stats.reordered', self.assertEqual, lambda: channel.stats.reordered, lambda: 1),
+            ('channel.stats.gaps', self.assertEqual, lambda: channel.stats.gaps, lambda: 1),
+        ))
 
     def test_drop_oldest_overflow_is_explicit_and_bounded(self):
         channel = BoundedDeliveryChannel(capacity=2, policy="drop_oldest")
@@ -80,28 +89,34 @@ class BoundedDeliveryChannelTests(unittest.TestCase):
         self.assertEqual(channel.send(2).status, QUEUED)
         overflow = channel.send(3)
         self.assertTrue(overflow.accepted)
-        self.assertEqual(overflow.status, DROPPED_OLDEST)
-        self.assertEqual(overflow.notice.sequence, 1)
-        self.assertEqual(overflow.notice.policy, "drop_oldest")
-        self.assertEqual(channel.pending_count, 2)
+        assert_rows(self, (
+            ('overflow.status', self.assertEqual, lambda: overflow.status, lambda: DROPPED_OLDEST),
+            ('overflow.notice.sequence', self.assertEqual, lambda: overflow.notice.sequence, lambda: 1),
+            ('overflow.notice.policy', self.assertEqual, lambda: overflow.notice.policy, lambda: 'drop_oldest'),
+            ('channel.pending_count', self.assertEqual, lambda: channel.pending_count, lambda: 2),
+        ))
         first = channel.receive()
-        self.assertEqual(first.sequence, 2)
-        self.assertEqual(first.status, GAP)
-        self.assertEqual(first.missed_count, 1)
-        self.assertEqual(first.missed_sequences, (1,))
-        self.assertEqual(channel.receive().sequence, 3)
-        self.assertEqual(channel.stats.dropped, 1)
-        self.assertEqual(len(channel.overflow_notices()), 1)
+        assert_rows(self, (
+            ('first.sequence', self.assertEqual, lambda: first.sequence, lambda: 2),
+            ('first.status', self.assertEqual, lambda: first.status, lambda: GAP),
+            ('first.missed_count', self.assertEqual, lambda: first.missed_count, lambda: 1),
+            ('first.missed_sequences', self.assertEqual, lambda: first.missed_sequences, lambda: (1,)),
+            ('channel.receive().sequence', self.assertEqual, lambda: channel.receive().sequence, lambda: 3),
+            ('channel.stats.dropped', self.assertEqual, lambda: channel.stats.dropped, lambda: 1),
+            ('len(channel.overflow_notices())', self.assertEqual, lambda: len(channel.overflow_notices()), lambda: 1),
+        ))
 
     def test_reject_new_overflow_is_explicit_and_bounded(self):
         channel = BoundedDeliveryChannel(capacity=1, policy="reject_new")
         self.assertTrue(channel.send(1).accepted)
         refused = channel.send(2)
         self.assertFalse(refused.accepted)
-        self.assertEqual(refused.status, REJECTED)
-        self.assertEqual(refused.notice.sequence, 2)
-        self.assertEqual(channel.pending_count, 1)
-        self.assertEqual(channel.receive().sequence, 1)
+        assert_rows(self, (
+            ('refused.status', self.assertEqual, lambda: refused.status, lambda: REJECTED),
+            ('refused.notice.sequence', self.assertEqual, lambda: refused.notice.sequence, lambda: 2),
+            ('channel.pending_count', self.assertEqual, lambda: channel.pending_count, lambda: 1),
+            ('channel.receive().sequence', self.assertEqual, lambda: channel.receive().sequence, lambda: 1),
+        ))
         self.assertIsNone(channel.receive())
         self.assertEqual(channel.stats.rejected, 1)
         self.assertEqual(channel.stats.dropped, 0)

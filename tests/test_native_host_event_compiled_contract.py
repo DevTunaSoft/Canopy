@@ -15,13 +15,20 @@ from pathlib import Path
 from tests.cmake_target_membership import (
     REQUIRED_CLASSIC_SOURCES, classic_target_membership)
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-HEADER = CLASSIC / "NativeHostEventContract.h"
-SOURCE = CLASSIC / "NativeHostEventSource.cpp"
-MAIN = CLASSIC / "main.cpp"
-CLI = CLASSIC / "cli_argument_validation.h"
-CMAKE = CLASSIC / "CMakeLists.txt"
+HEADER, SOURCE, MAIN, CLI, CMAKE = (
+    CLASSIC / "NativeHostEventContract.h",
+    CLASSIC / "NativeHostEventSource.cpp",
+    CLASSIC / "main.cpp",
+    CLASSIC / "cli_argument_validation.h",
+    CLASSIC / "CMakeLists.txt",
+)
 
 HARNESS = r'''
 #include "NativeHostEventContract.h"
@@ -114,14 +121,19 @@ class CompiledContractTests(unittest.TestCase):
         compiler = _compiler()
         with tempfile.TemporaryDirectory(prefix="canopy-native-host-events-") as folder:
             work = Path(folder)
-            harness = work / "harness.cpp"
-            binary = work / ("harness.exe" if os.name == "nt" else "harness")
+            harness, binary = (
+                work / "harness.cpp",
+                work / ("harness.exe" if os.name == "nt" else "harness"),
+            )
             harness.write_text(HARNESS, encoding="utf-8")
-            built = subprocess.run(
+            built = run_required(
                 [compiler, "-std=c++17", "-I" + str(CLASSIC),
-                 str(harness), "-o", str(binary)],
-                capture_output=True, text=True, timeout=120)
+                str(harness), "-o", str(binary)],
+                120, label="g++ compiled host-event contract")
             self.assertEqual(built.returncode, 0, built.stderr[-2000:])
+            # bounds: leaf probe - this child is the compiled probe whose C++ source is a constant in
+            # this module; that source has no QProcess, std::system or popen, and the
+            # test drives one pure computation, so it cannot spawn.
             run = subprocess.run([str(binary)], capture_output=True,
                                  text=True, timeout=30)
             self.assertEqual(run.returncode, 0, run.stdout[-2000:])

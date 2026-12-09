@@ -130,29 +130,20 @@ class ShellPackLoaderTests(unittest.TestCase):
             RefusalReason.PATH_ESCAPE,
         )
 
-    def test_absolute_path_escape(self):
-        document = manifest_document(files=[
-            {"path": "/etc/passwd", "sha256": digest(QML), "mode": "0644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.PATH_ESCAPE)
+    # One row per former sibling method; the label is that method's name.
+    ABSOLUTE_PATH_ROWS_CASES = (
+        # label, v0, v1, v2, v3, v4
+        ('test_absolute_path_escape', 'path', 'sha256', 'mode', '/etc/passwd', '0644'),
+        ('test_backslash_path_escape', 'path', 'sha256', 'mode', 'ui\\Main.qml', '0644'),
+        ('test_drive_letter_path_escape', 'path', 'sha256', 'mode', 'C:/Windows/Main.qml', '0644'),
+        ('test_dot_segment_path_escape', 'path', 'sha256', 'mode', 'ui/./Main.qml', '0644'),
+    )
 
-    def test_backslash_path_escape(self):
-        document = manifest_document(files=[
-            {"path": "ui\\Main.qml", "sha256": digest(QML), "mode": "0644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.PATH_ESCAPE)
-
-    def test_drive_letter_path_escape(self):
-        document = manifest_document(files=[
-            {"path": "C:/Windows/Main.qml", "sha256": digest(QML), "mode": "0644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.PATH_ESCAPE)
-
-    def test_dot_segment_path_escape(self):
-        document = manifest_document(files=[
-            {"path": "ui/./Main.qml", "sha256": digest(QML), "mode": "0644"}
-        ])
-        self.assertRefused(self.prepare(document), RefusalReason.PATH_ESCAPE)
+    def test_absolute_path_rows(self):
+        for label, v0, v1, v2, v3, v4 in self.ABSOLUTE_PATH_ROWS_CASES:
+            with self.subTest(label):
+                document = manifest_document(files=[{v0: v3, v1: digest(QML), v2: v4}])
+                self.assertRefused(self.prepare(document), RefusalReason.PATH_ESCAPE)
 
     # -- pack contents ---------------------------------------------------
 

@@ -11,10 +11,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CLOCK = ROOT / "prototype" / "classic" / "ClockLabel.qml"
-MAX_CLOCK_BYTES = 16_384
-APPROVED_INK = '"#f7f5eb"'
-REJECTED_INK = "#1f2326"
+CLOCK, MAX_CLOCK_BYTES, APPROVED_INK, REJECTED_INK = (
+    ROOT / "prototype" / "classic" / "ClockLabel.qml",
+    16_384,
+    '"#f7f5eb"',
+    "#1f2326",
+)
 # Every literal below feeds rendered pixels or the wakeup cadence.
 FROZEN_VISIBLE_LINES = (
     'text: Qt.formatDateTime(currentTime, "ddd d MMM") + " · " +',
@@ -31,9 +33,11 @@ SPOKEN_DATE_LINE = (
     'readonly property string spokenDateTime: '
     'Qt.formatDate(currentTime, "dddd, d MMMM") +'
 )
-SPOKEN_TIME_LINE = ', " + Qt.formatTime(currentTime, "h:mm AP")'
-SPOKEN_NAME_LINE = 'Accessible.name: "Local date and time: " + spokenDateTime'
-COMPACT_NAME_LINE = 'Accessible.name: "Local date and time: " + text'
+SPOKEN_TIME_LINE, SPOKEN_NAME_LINE, COMPACT_NAME_LINE = (
+    ', " + Qt.formatTime(currentTime, "h:mm AP")',
+    'Accessible.name: "Local date and time: " + spokenDateTime',
+    'Accessible.name: "Local date and time: " + text',
+)
 FORBIDDEN_WAKEUPS = (
     "NumberAnimation", "PropertyAnimation", "SequentialAnimation",
     "ParallelAnimation", "PauseAnimation", "SmoothedAnimation",

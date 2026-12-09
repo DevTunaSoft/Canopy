@@ -27,21 +27,21 @@ from canopy_features.dock import dock_pin_persistence as persistence
 
 # One master seed selects one derived seed per sequence. The derived seed both
 # regenerates that sequence and appears in every failure message.
-SEED = 0x20261203
-SEQUENCE_COUNT = 200
-MIN_OPS = 12
-MAX_OPS = 16
-
-KINDS = ("pin", "unpin", "front", "middle", "end", "restart", "noop")
-WEIGHTS = (6, 3, 2, 2, 2, 2, 3)
-MOVES = ("front", "middle", "end")
+SEED, SEQUENCE_COUNT, MIN_OPS, MAX_OPS, KINDS, WEIGHTS, MOVES = (
+    0x20261203,
+    200,
+    12,
+    16,
+    ("pin", "unpin", "front", "middle", "end", "restart", "noop"),
+    (6, 3, 2, 2, 2, 2, 3),
+    ("front", "middle", "end"),
+)
 UNIVERSE = tuple(
     "app-" + name
     for name in ("alpha", "bravo", "charlie", "delta",
                  "echo", "foxtrot", "golf", "hotel")
 )
-GHOSTS = ("ghost-1", "ghost-2")
-USER = "alice"
+GHOSTS, USER = ("ghost-1", "ghost-2"), "alice"
 
 
 def _generate(rng, length):
@@ -70,17 +70,18 @@ class SequenceRun:
     """Execute one operation sequence and check every invariant per step."""
 
     def __init__(self, test, root, seed, label):
-        self.test = test
-        self.root = root
-        self.seed = seed
-        self.label = label
-        self.path = persistence.state_path_for_user(root, USER)
+        self.test, self.root, self.seed, self.label, self.path = (
+            test,
+            root,
+            seed,
+            label,
+            persistence.state_path_for_user(root, USER),
+        )
         self.store = persistence.DockPinStore(self.path, root=root)
         self.model = []           # reference order
         self.ever = set()         # every id a pin was requested for
         self.unpinned_since = set()
-        self.ops = []
-        self.checks = 0
+        self.ops, self.checks = [], 0
 
     # -- observation -----------------------------------------------------
     def snapshot(self):
@@ -104,8 +105,7 @@ class SequenceRun:
     # -- invariants ------------------------------------------------------
     def assert_invariants(self, kind, app, before, before_raw, before_revision,
                           refused, committed):
-        snapshot = self.snapshot()
-        message = self.context(kind, app)
+        snapshot, message = self.snapshot(), self.context(kind, app)
         self.test.assertLessEqual(
             len(snapshot), pins.MAX_PINS,
             "pin count exceeded the cap\n" + message)
@@ -145,56 +145,48 @@ class SequenceRun:
     # -- operations ------------------------------------------------------
     def apply(self, operation):
         kind, app = operation
-        before_model = list(self.model)
-        before = self.snapshot()
-        before_raw = self.raw()
-        before_revision = self.store.revision
-        committed = False
-        refused = False
+        before_model, before, before_raw, before_revision, committed, refused = (
+            list(self.model),
+            self.snapshot(),
+            self.raw(),
+            self.store.revision,
+            False,
+            False,
+        )
 
         if kind == "pin":
             self.ever.add(app)
             updated = list(before_model)
             if app not in updated and len(updated) < pins.MAX_PINS:
                 updated.append(app)
-            result = self.store.pin(app)
-            changed = updated != before_model
+            result, changed = self.store.pin(app), updated != before_model
             self.test.assertIs(result, changed,
                                "pin reported the wrong outcome\n"
                                + self.context(kind, app))
             if changed:
                 self.unpinned_since.discard(app)
-            self.model = updated
-            committed = bool(result)
-            refused = not changed
+            self.model, committed, refused = updated, bool(result), not changed
 
         elif kind == "unpin":
-            updated = [item for item in before_model if item != app]
-            result = self.store.unpin(app)
+            updated, result = [item for item in before_model if item != app], self.store.unpin(app)
             changed = updated != before_model
             self.test.assertIs(result, changed,
                                "unpin reported the wrong outcome\n"
                                + self.context(kind, app))
             self.unpinned_since.add(app)
-            self.model = updated
-            committed = bool(result)
-            refused = not changed
+            self.model, committed, refused = updated, bool(result), not changed
 
         elif kind in MOVES:
-            target = _target(kind, len(before_model))
-            updated = list(before_model)
+            target, updated = _target(kind, len(before_model)), list(before_model)
             present = app in updated
             if present:
                 updated.remove(app)
                 updated.insert(max(0, min(target, len(updated))), app)
-            result = self.store.move(app, target)
-            changed = updated != before_model
+            result, changed = self.store.move(app, target), updated != before_model
             self.test.assertIs(result, changed,
                                "move reported the wrong outcome\n"
                                + self.context(kind, app))
-            self.model = updated
-            committed = bool(result)
-            refused = not present
+            self.model, committed, refused = updated, bool(result), not present
 
         elif kind == "restart":
             self.store = persistence.DockPinStore(self.path, root=self.root)
@@ -271,10 +263,11 @@ class DockPinPropertyTests(unittest.TestCase):
 
     # ------------------------------------------------------------------
     def test_generator_is_deterministic_and_covers_every_kind(self):
-        first = random.Random(SEED)
-        second = random.Random(SEED)
-        seeds_one = [first.getrandbits(32) for _ in range(SEQUENCE_COUNT)]
-        seeds_two = [second.getrandbits(32) for _ in range(SEQUENCE_COUNT)]
+        first, second = random.Random(SEED), random.Random(SEED)
+        seeds_one, seeds_two = (
+            [first.getrandbits(32) for _ in range(SEQUENCE_COUNT)],
+            [second.getrandbits(32) for _ in range(SEQUENCE_COUNT)],
+        )
         self.assertEqual(seeds_one, seeds_two,
                          "the seed schedule is not reproducible")
 
@@ -305,9 +298,7 @@ class DockPinPropertyTests(unittest.TestCase):
 
     # ------------------------------------------------------------------
     def test_every_seeded_sequence_preserves_every_invariant(self):
-        master = random.Random(SEED)
-        total_operations = 0
-        total_checks = 0
+        master, total_operations, total_checks = random.Random(SEED), 0, 0
         for index in range(SEQUENCE_COUNT):
             sequence_seed = master.getrandbits(32)
             rng = random.Random(sequence_seed)
@@ -337,8 +328,7 @@ class DockPinPropertyTests(unittest.TestCase):
             ("front", "d"), ("unpin", "c"), ("pin", "c"),
             ("restart", None),
         )
-        run = self._run(0x5EED0001, operations, label="recorded")
-        expected = ("d", "a", "b", "c")
+        run, expected = self._run(0x5EED0001, operations, label="recorded"), ("d", "a", "b", "c")
         self.assertEqual(run.snapshot(), expected,
                          "the recorded sequence stored another order\n"
                          + run.context())
@@ -365,8 +355,7 @@ class DockPinPropertyTests(unittest.TestCase):
                          "the real store duplicated an id")
 
         # Repeating a move onto the current index must not corrupt order.
-        held = run.snapshot()
-        held_raw = run.raw()
+        held, held_raw = run.snapshot(), run.raw()
         for _ in range(3):
             self.assertFalse(run.store.move("a", run.snapshot().index("a")),
                              "a same-index move claimed a change")
@@ -383,16 +372,17 @@ class DockPinPropertyTests(unittest.TestCase):
     # ------------------------------------------------------------------
     def test_cap_is_hard_and_overflow_pin_is_refused(self):
         path = persistence.state_path_for_user(self.root, USER)
-        store = persistence.DockPinStore(path, root=self.root)
-        ids = tuple("cap-%02d" % number for number in range(pins.MAX_PINS))
+        store, ids = (
+            persistence.DockPinStore(path, root=self.root),
+            tuple("cap-%02d" % number for number in range(pins.MAX_PINS)),
+        )
         for position, app_id in enumerate(ids):
             self.assertTrue(store.pin(app_id),
                             "a pin below the cap was refused")
             self.assertEqual(store.snapshot(), ids[:position + 1])
         self.assertEqual(len(store.snapshot()), pins.MAX_PINS)
 
-        before = store.snapshot()
-        before_raw = path.read_bytes()
+        before, before_raw = store.snapshot(), path.read_bytes()
         self.assertFalse(store.pin("cap-overflow"),
                          "a pin beyond the cap reported success")
         self.assertEqual(store.snapshot(), before,
@@ -421,8 +411,7 @@ class DockPinPropertyTests(unittest.TestCase):
         store = persistence.DockPinStore(path, root=self.root)
         store.pin("nemo")
         store.pin("terminal")
-        before = store.snapshot()
-        before_raw = path.read_bytes()
+        before, before_raw = store.snapshot(), path.read_bytes()
         refusals = (
             lambda: store.pin("nemo"),
             lambda: store.pin("terminal"),
@@ -460,9 +449,7 @@ class DockPinPropertyTests(unittest.TestCase):
         for app_id in ("nemo", "terminal", "files"):
             store.pin(app_id)
         store.move("files", 0)
-        expected = store.snapshot()
-        raw = path.read_bytes()
-        stamp = path.stat().st_mtime_ns
+        expected, raw, stamp = store.snapshot(), path.read_bytes(), path.stat().st_mtime_ns
         for _ in range(5):
             restarted = persistence.DockPinStore(path, root=self.root)
             self.assertEqual(restarted.snapshot(), expected,

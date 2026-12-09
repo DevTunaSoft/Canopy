@@ -83,8 +83,16 @@ RENDERED_VISUAL_SHA256 = {
     # additions on SettingsPanel.qml and the union merge with trunk change the
     # two rendered-visual digests; no colour, geometry, font, elision or
     # component order moved
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml: #752
+    # removes the duplicate Accessible.name/description on the per-domain
+    # title and host-status labels; no colour, geometry, font, elision or
+    # visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml: #752
+    # removes the duplicate Accessible.name/description on the per-domain
+    # title, host-status and button content labels; no colour, geometry, font,
+    # elision or visible string moved
     "QuickControlsOverlay.qml":
-        "472cad62e460c8af422a48812aa08cbd283b6ea4821bc9dfb0a311305b0c1ecc",
+        "0d2a0b7c66b7796528a6561cd159280aab32963170d5d1036ff44c1573159612",
 }
 
 FORBIDDEN = (

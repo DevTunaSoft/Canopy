@@ -4916,6 +4916,30 @@ static void setTileProperty(QObject *object, const QString &name,
     object->setProperty(name.toUtf8().constData(), value);
 }
 
+// One short sentence per approved dock label. A screen reader reads this on
+// every arrow press, so it names what the tile does, not what the activation
+// gate is currently thinking.
+static QString dockTileAction(const QString &name)
+{
+    if (name == QStringLiteral("Browser"))
+        return QStringLiteral("opens the web browser");
+    if (name == QStringLiteral("Mail"))
+        return QStringLiteral("opens the mail application");
+    if (name == QStringLiteral("Files"))
+        return QStringLiteral("opens the Files preview");
+    if (name == QStringLiteral("Calendar"))
+        return QStringLiteral("opens the calendar application");
+    if (name == QStringLiteral("Photos"))
+        return QStringLiteral("opens the photo viewer");
+    if (name == QStringLiteral("Music"))
+        return QStringLiteral("opens the music player");
+    if (name == QStringLiteral("Terminal"))
+        return QStringLiteral("opens a terminal");
+    if (name == QStringLiteral("Settings"))
+        return QStringLiteral("opens the Settings panel in this window");
+    return QStringLiteral("opens this application");
+}
+
 // Apply trusted state to the frozen DockTile QObjects from the host. No
 // visual QML byte is changed: these are dynamic object properties and the
 // existing accessibility attached property, updated only on stateChanged.
@@ -4948,25 +4972,26 @@ static void updateDockActivationProperties(QQuickItem *root,
         setTileProperty(tile, QStringLiteral("windowActive"), active);
         setTileProperty(tile, QStringLiteral("activationIntent"), intent);
 
-        QString description;
+        // One sentence that says what the tile does. The previous wording
+        // described the activation gate ("available to launch", "preview
+        // only"), which contradicted eight tiles that really start a program.
+        // A stopped tile still names the one fact the gate holds: "no entry on
+        // this machine" and "launching is off" are different facts, and the
+        // not-installed word is guarded by the launcher opt-in the resolver
+        // already reads.
+        const QString action = dockTileAction(name);
+        QString description = action;
         if (!available)
-            description = name + QStringLiteral(" window activation state unavailable");
+            description = action + QStringLiteral("; window activation state unavailable");
         else if (active)
-            description = name + QStringLiteral(" active window");
+            description = action + QStringLiteral("; active window");
         else if (running)
-            description = name + QStringLiteral(" running; focus requires an explicit grant");
-        else if (intent == QStringLiteral("LAUNCH"))
-            description = name + QStringLiteral(" available to launch");
-        else if (intent == QStringLiteral("IGNORE"))
-            description = name + QStringLiteral(" activation ignored");
-        // A stopped REJECT is two different facts: no entry on this machine,
-        // or launching switched off. The tile used to call both "not
-        // installed", a claim about the machine the gate never made. The
-        // launcher opt-in the resolver already reads separates them.
-        else if (!state.launcherEnabled())
-            description = name + QStringLiteral(" preview only; launching is off in this session");
-        else
-            description = name + QStringLiteral(" preview only; not installed in this session");
+            description = action + QStringLiteral("; window running");
+        else if (intent != QStringLiteral("LAUNCH")
+                 && intent != QStringLiteral("IGNORE"))
+            description = !state.launcherEnabled()
+                    ? action + QStringLiteral("; launching is off in this session")
+                    : action + QStringLiteral("; no launcher entry in this session");
         QQmlProperty accessibleDescription(
             tile, QStringLiteral("Accessible.description"),
             QQmlEngine::contextForObject(tile));

@@ -109,6 +109,8 @@ def _measure(rev: str) -> dict[str, tuple[int, int]]:
         if path.count("/") != 1:
             continue
         source = _git("show", f"{rev}:{path}")
+        if source.startswith("\ufeff"):
+            source = source.lstrip("\ufeff")
         try:
             tree = ast.parse(source, filename=path)
         except SyntaxError as exc:

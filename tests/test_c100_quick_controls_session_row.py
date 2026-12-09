@@ -68,7 +68,10 @@ def enclosing_block(marker: str, opener: str) -> str:
 # Each accessor is evaluated at test time: a missing function fails that
 # assertion with its own message instead of aborting module collection.
 def session_row() -> str:
-    return balanced_block("id: controlRow")
+    # Trunk replaced the delegate's numeric id with a stable objectName when
+    # the row shape was split; the marker follows the objectName because it is
+    # the identifier that survives a rename of the id.
+    return balanced_block('objectName: "canopyQuickControlRow"')
 
 
 def status_label() -> str:

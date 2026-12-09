@@ -31,15 +31,31 @@ class LayoutClassificationTests(unittest.TestCase):
 
 
 class EffectivePixelsTests(unittest.TestCase):
-    def test_logical_and_physical_pixels(self):
-        logical, physical = tsb.effective_pixels(13, 1.5, 2.0)
-        self.assertAlmostEqual(logical, 19.5)
-        self.assertAlmostEqual(physical, 39.0)
+    LOGICAL_AND_PHYSICAL_PIXELS_ROWS = (
+        (
+            'test_logical_and_physical_pixels',
+            13,
+            1.5,
+            2.0,
+            19.5,
+            39.0,
+        ),
+        (
+            'test_hidpi_keeps_logical_size',
+            13,
+            1.0,
+            1.5,
+            13.0,
+            19.5,
+        ),
+    )
 
-    def test_hidpi_keeps_logical_size(self):
-        logical, physical = tsb.effective_pixels(13, 1.0, 1.5)
-        self.assertAlmostEqual(logical, 13.0)
-        self.assertAlmostEqual(physical, 19.5)
+    def test_logical_and_physical_pixels_rows(self):
+        for label, *row in self.LOGICAL_AND_PHYSICAL_PIXELS_ROWS:
+            with self.subTest(label):
+                logical, physical = tsb.effective_pixels(row[0], row[1], row[2])
+                self.assertAlmostEqual(logical, row[3])
+                self.assertAlmostEqual(physical, row[4])
 
 
 class ScaleValidationTests(unittest.TestCase):
@@ -63,17 +79,32 @@ class TextBoundsTests(unittest.TestCase):
             with self.subTest(size=size):
                 self.assertTrue(tsb.check_text(size, 1.0, layout).ok)
 
-    def test_extreme_low_scale_is_unreadable(self):
-        layout = tsb.classify_layout(1200, 750)
-        report = tsb.check_text(10, 0.01, layout)
-        self.assertFalse(report.ok)
-        self.assertTrue(any("readable minimum" in r for r in report.reasons))
+    EXTREME_ROWS = (
+        (
+            'test_extreme_low_scale_is_unreadable',
+            1200,
+            750,
+            10,
+            0.01,
+            'readable minimum',
+        ),
+        (
+            'test_extreme_high_scale_overflows',
+            1200,
+            750,
+            22,
+            10.0,
+            'fitting cap',
+        ),
+    )
 
-    def test_extreme_high_scale_overflows(self):
-        layout = tsb.classify_layout(1200, 750)
-        report = tsb.check_text(22, 10.0, layout)
-        self.assertFalse(report.ok)
-        self.assertTrue(any("fitting cap" in r for r in report.reasons))
+    def test_extreme_rows(self):
+        for label, *row in self.EXTREME_ROWS:
+            with self.subTest(label):
+                layout = tsb.classify_layout(row[0], row[1])
+                report = tsb.check_text(row[2], row[3], layout)
+                self.assertFalse(report.ok)
+                self.assertTrue(any((row[4] in r for r in report.reasons)))
 
     def test_compact_layout_uses_19px_cap(self):
         roomy = tsb.classify_layout(1200, 750)

@@ -37,6 +37,7 @@ from canopy_features.windows.workspace_behavior_contract import (
     from_host_event,
 )
 from canopy_features.windows.workspace_inventory import WorkspaceInventory, Workspace
+from tests.subtest_tables_support import assert_rows
 
 
 def _inventory(*identifiers):
@@ -70,12 +71,14 @@ class _BoundaryCase(unittest.TestCase):
 class TestProjections(unittest.TestCase):
     def test_window_target_observation(self):
         observation = from_host_event(_event(state="two", window_count=2))
-        self.assertIsInstance(observation, WorkspaceEventObservation)
-        self.assertEqual(observation.kind, OBSERVED)
-        self.assertEqual(observation.target, "two")
-        self.assertEqual(observation.window_count, 2)
-        self.assertEqual(observation.sequence, 1)
-        self.assertEqual(observation.source, DEFAULT_SOURCE)
+        assert_rows(self, (
+            ('observation', self.assertIsInstance, lambda: observation, lambda: WorkspaceEventObservation),
+            ('observation.kind', self.assertEqual, lambda: observation.kind, lambda: OBSERVED),
+            ('observation.target', self.assertEqual, lambda: observation.target, lambda: 'two'),
+            ('observation.window_count', self.assertEqual, lambda: observation.window_count, lambda: 2),
+            ('observation.sequence', self.assertEqual, lambda: observation.sequence, lambda: 1),
+            ('observation.source', self.assertEqual, lambda: observation.source, lambda: DEFAULT_SOURCE),
+        ))
 
     def test_missing_facts_observation(self):
         observation = from_host_event(_event())
@@ -161,14 +164,16 @@ class TestBoundaryDecisions(_BoundaryCase):
 
     def test_native_switch_offer(self):
         decision = self._decide(state="two", window_count=2)
-        self.assertEqual(decision.outcome, SWITCH_OFFER)
-        self.assertEqual(decision.status, contracts.STATUS_NATIVE)
-        self.assertEqual(decision.reason, contracts.REASON_NATIVE_READY)
-        self.assertEqual(decision.target, "two")
-        self.assertEqual(decision.wm_requests, 0)
-        self.assertIs(decision.polling, False)
-        self.assertEqual(decision.acceptance, contracts.ACCEPTANCE_NOT_ESTABLISHED)
-        self.assertEqual(decision.observation, contracts.OBSERVATION_NOT_PERFORMED)
+        assert_rows(self, (
+            ('decision.outcome', self.assertEqual, lambda: decision.outcome, lambda: SWITCH_OFFER),
+            ('decision.status', self.assertEqual, lambda: decision.status, lambda: contracts.STATUS_NATIVE),
+            ('decision.reason', self.assertEqual, lambda: decision.reason, lambda: contracts.REASON_NATIVE_READY),
+            ('decision.target', self.assertEqual, lambda: decision.target, lambda: 'two'),
+            ('decision.wm_requests', self.assertEqual, lambda: decision.wm_requests, lambda: 0),
+            ('decision.polling', self.assertIs, lambda: decision.polling, lambda: False),
+            ('decision.acceptance', self.assertEqual, lambda: decision.acceptance, lambda: contracts.ACCEPTANCE_NOT_ESTABLISHED),
+            ('decision.observation', self.assertEqual, lambda: decision.observation, lambda: contracts.OBSERVATION_NOT_PERFORMED),
+        ))
 
     def test_wayland_fallback(self):
         boundary = WorkspaceBehaviorBoundary(
@@ -227,12 +232,14 @@ class TestBoundaryDecisions(_BoundaryCase):
     def test_snapshot_negative_claims(self):
         self._decide(state="two", window_count=1)
         view = self.boundary.snapshot()
-        self.assertEqual(view["wm_requests"], 0)
-        self.assertIs(view["polling"], False)
-        self.assertEqual(view["acceptance"], contracts.ACCEPTANCE_NOT_ESTABLISHED)
-        self.assertEqual(view["observation"], contracts.OBSERVATION_NOT_PERFORMED)
-        self.assertIs(view["mint_acceptance_proven"], False)
-        self.assertIs(view["owner_visual_approval"], False)
+        assert_rows(self, (
+            ("view['wm_requests']", self.assertEqual, lambda: view['wm_requests'], lambda: 0),
+            ("view['polling']", self.assertIs, lambda: view['polling'], lambda: False),
+            ("view['acceptance']", self.assertEqual, lambda: view['acceptance'], lambda: contracts.ACCEPTANCE_NOT_ESTABLISHED),
+            ("view['observation']", self.assertEqual, lambda: view['observation'], lambda: contracts.OBSERVATION_NOT_PERFORMED),
+            ("view['mint_acceptance_proven']", self.assertIs, lambda: view['mint_acceptance_proven'], lambda: False),
+            ("view['owner_visual_approval']", self.assertIs, lambda: view['owner_visual_approval'], lambda: False),
+        ))
         with self.assertRaises(TypeError):
             view["wm_requests"] = 1
 

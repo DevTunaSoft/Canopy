@@ -192,6 +192,47 @@ MERGED_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk 4bb3cfe7 into the hidden-entry arm: digests recomputed
     # from the merged bytes
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge of
+    # trunk a6e2e1d6 into the offscreen overlay/menu contract branch: main.cpp
+    # gains #1005's session-row reason field beside the source field and
+    # refuses tty, and both merged bytes carry the lazy-panel overlay fix; no
+    # display-response, dock geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 85e51734 into
+    # the offscreen overlay/menu contract branch adds two self-test dispatch
+    # blocks and their helpers to main.cpp; no display-response, dock
+    # geometry, QML or approved-art byte changed
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin conflict comments merged by tools/qa/pin_merge_resolve.py: merge
+    # origin/integration/canopy-plasma6-20261127 (6397b5ce) into
+    # fix/938-deepen-20261207; the merged main.cpp carries #872's overlay/menu
+    # bytes beside the power-status block
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge of trunk a6e2e1d6 into the offscreen overlay/menu contract branch:
+    # main.cpp gains #1005's session-row reason field beside the source field
+    # and refuses tty, and both merged bytes carry the lazy-panel overlay fix;
+    # no display-response, dock geometry, QML or approved-art byte changed
+    # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
+    # merge origin/integration/canopy-plasma6-20261127 (6397b5ce) into
+    # fix/938-deepen-20261207; the merged main.cpp carries #872's overlay/menu
+    # bytes beside the power-status block
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
     "prototype/classic/main.cpp":
         # Pin refreshed for the host row self-test fix: both fixtures now derive
         # their verdict from the fact a row reports (a shared fact-derived
@@ -349,7 +390,11 @@ MERGED_SHA256 = {
         # one-path input from trunk 0f1827ca is already in these bytes.
         # Old pin (HEAD): 00303d1e9c1f1d6d868178266d1a549b428e7c335e3c4795fb9a54ee81f06269
         # Old pin (origin/integration/canopy-plasma6-20261127): 27a2a8696b400099c98aba1d92062059cac1b96bf1aa3cf873211d3707d3fdc0
-        "2f29d215d3b1e195dda1b884b91134e2c8d35442abd34d5e96a5a44e3c49ab80",
+        # Old pin (this branch): 5f707b42b85eef145f5c22a3384a7f604e5cc0f2a6173c6966881dbcd278e64e
+        # Old pin (trunk a6e2e1d6): 3d396b7bd82e64b56a5272a5879aaea702fc35a9c3e1933c7cf5c504e6a0962b
+        # Old pin (HEAD): 06688619899de0e09a0831862760e21447601c6c3ce77efc894ca09ed0a80717
+        # Old pin (origin/integration/canopy-plasma6-20261127): e7129673d1c58718024299da5e19b3092befc157193a15751507c28245cafffa
+        "93b722a1c07b201f0b150ce40efc8645189192c19d0d2a3c1540c78572df0b0d",
     "tests/test_native_display_contract.py":
         "440118874a8c53a8817d2f161101b97d5e717b1eb1a1e9b6c0f4cd3e15e24432",
     "scratch/native_host_wiring/canonical_vectors.json":

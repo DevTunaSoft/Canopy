@@ -2,12 +2,12 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
- * Four functions: decide one label, list the ids the table may start for it,
- * explain the last failure, and count the table reads this thread made. They
- * answer with the table's own answer; none of them launches anything, and a
- * panic inside any of them is caught here and reported as -1 rather than
- * allowed to abort the shell. The read counter is a diagnostic for the opt-in
- * probe and changes no answer.
+/* Five functions: decide one label (with or without the hidden entries named),
+ * list the ids the table may start for it, explain the last failure, and count
+ * the table reads this thread made. They answer with the table's own answer;
+ * none of them launches anything, and a panic inside any of them is caught here
+ * and reported as -1 rather than allowed to abort the shell. The read counter
+ * is a diagnostic for the opt-in probe and changes no answer.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H
@@ -28,9 +28,9 @@ enum {
     CANOPY_LAUNCH_NOT_INSTALLED = 1,
     CANOPY_LAUNCH_DISABLED = 2,
     CANOPY_LAUNCH_UNSUPPORTED = 3,
-    /* Reserved for a caller that can report "an entry exists and the session
-     * does not show it". This probe's single `installed` list answers the
-     * visible question, so it never produces this code today. */
+    /* An entry resolved and this session does not show it. Produced by
+     * canopy_launch_decide_with_hidden(); canopy_launch_decide() cannot ask the
+     * question, so it never answers with this code. Present, not missing. */
     CANOPY_LAUNCH_HIDDEN = 4,
     CANOPY_LAUNCH_INVALID = -1
 };
@@ -59,6 +59,25 @@ typedef struct canopy_launch_refusal {
 int canopy_launch_decide(const char *label, int enabled, int supported,
                          const char *installed, canopy_launch_refusal *out,
                          char *id_out, size_t id_cap);
+
+/* Decide one label, telling "the session does not show it" apart from "it is
+ * not on this machine".
+ *
+ *   installed   ids the caller's resolver accepts AND the session shows.
+ *   hidden      ids the resolver accepts but the session does not show,
+ *               newline-separated, or NULL for "nothing is hidden". NULL makes
+ *               this answer exactly as canopy_launch_decide() does. An id in
+ *               both lists is present: visibility wins.
+ *
+ * Returns 0 on success, -1 when no decision was produced (a non-UTF-8 hidden
+ * list included - it is not read as empty), exactly as canopy_launch_decide().
+ * When the answer is CANOPY_LAUNCH_HIDDEN the program is present and this
+ * session excludes it; a caller must not describe that as not installed. */
+int canopy_launch_decide_with_hidden(const char *label, int enabled,
+                                     int supported, const char *installed,
+                                     const char *hidden,
+                                     canopy_launch_refusal *out, char *id_out,
+                                     size_t id_cap);
 
 /* The ids the table may start for one label, in launch order.
  *

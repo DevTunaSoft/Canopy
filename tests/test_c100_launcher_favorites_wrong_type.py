@@ -29,12 +29,21 @@ class InstalledCatalogTypeTests(unittest.TestCase):
                          ("org.example.One", "org.example.Two"))
         self.assertEqual(self.path.read_bytes(), self._persisted)
 
-    def test_visible_refuses_bare_string(self):
-        # A bare id is ONE id, not an iterable of single-character ids.
-        # Coercing it to a set hides every real favorite.
-        with self.assertRaises(favorites.FavoritesError):
-            self.store.visible("org.example.One")
-        self._assert_intact()
+    VISIBLE_REJECTED_ROWS = (
+        # A bare id is ONE id, not an iterable of single-character ids;
+        # coercing it to a set hides every real favorite.
+        ("test_visible_refuses_bare_string", "org.example.One"),
+        ("test_visible_refuses_mapping", {"org.example.One": 1}),
+        ("test_visible_refuses_unhashable_entries", [["org.example.One"]]),
+    )
+
+    def test_visible_rejected_rows(self):
+        for label, value in self.VISIBLE_REJECTED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                with self.assertRaises(favorites.FavoritesError):
+                    self.store.visible(value)
+                self._assert_intact()
 
     def test_visible_refuses_bytes_and_bytearray(self):
         for value in (b"org.example.One", bytearray(b"org.example.One")):
@@ -43,22 +52,12 @@ class InstalledCatalogTypeTests(unittest.TestCase):
                     self.store.visible(value)
                 self._assert_intact()
 
-    def test_visible_refuses_mapping(self):
-        with self.assertRaises(favorites.FavoritesError):
-            self.store.visible({"org.example.One": 1})
-        self._assert_intact()
-
     def test_visible_refuses_none_and_non_iterables(self):
         for value in (None, 7, True):
             with self.subTest(value=repr(value)):
                 with self.assertRaises(favorites.FavoritesError):
                     self.store.visible(value)
                 self._assert_intact()
-
-    def test_visible_refuses_unhashable_entries(self):
-        with self.assertRaises(favorites.FavoritesError):
-            self.store.visible([["org.example.One"]])
-        self._assert_intact()
 
     def test_prune_refuses_bare_string_without_erasing(self):
         # The destructive case: a wrong-type catalog used to persist an

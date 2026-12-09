@@ -20,6 +20,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import scanned_code_only as code_only
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -40,57 +41,6 @@ REFERENCE_PANELS, SIGNAL_NAME, SIGNAL_ARGS, EVENT_LINE = (
     "string action, string overlay, string target",
     "CLASSIC_OVERLAY_EVENT",
 )
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop comments, keeping line structure, so a comment cannot pass a check."""
-    text = normalized(source)
-    out: list[str] = []
-    index, in_string, in_line, in_block = 0, False, False, False
-    while index < len(text):
-        char, following = text[index], text[index + 1] if index + 1 < len(text) else ""
-        if in_line:
-            if char == "\n":
-                in_line = False
-                out.append(char)
-            index += 1
-            continue
-        if in_block:
-            if char == "*" and following == "/":
-                in_block = False
-                index += 2
-                continue
-            if char == "\n":
-                out.append(char)
-            index += 1
-            continue
-        if in_string:
-            out.append(char)
-            if char == "\\" and index + 1 < len(text):
-                out.append(text[index + 1])
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
-            index += 1
-            continue
-        if char == "/" and following == "/":
-            in_line = True
-            index += 2
-            continue
-        if char == "/" and following == "*":
-            in_block = True
-            index += 2
-            continue
-        if char == '"':
-            in_string = True
-        out.append(char)
-        index += 1
-    return "".join(out)
 
 
 def signals(code: str) -> list[str]:

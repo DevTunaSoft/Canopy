@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "qa"))
 
 import doctor_preflight as preflight  # noqa: E402
+from tests.fixture_files_support import build_tree
 
 REPLAY = ROOT / "tests" / "fixtures" / "doctor_preflight" / "rust_yml_df390347.b64"
 
@@ -216,20 +217,6 @@ def check(root, pins=None):
             "pin_tip_commit": "", "checked_files": len(selected),
             "problems": problems, "files": []}
 """
-
-
-def build_tree(case, files):
-    directory = tempfile.TemporaryDirectory()
-    case.addCleanup(directory.cleanup)
-    root = Path(directory.name)
-    for relative, content in files.items():
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, bytes):
-            target.write_bytes(content)
-        else:
-            target.write_text(content, encoding="utf-8", newline="")
-    return root
 
 
 def clean_tree(case, **overrides):

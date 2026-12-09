@@ -36,6 +36,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from tests.qml_source_support import normalized
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -66,10 +67,6 @@ BOUND_CLAIM_PATTERNS = {
     "objectName` list":
         "test_c100_overlay_unbound_claims.py pins the duplicated carrier list",
 }
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
 
 
 def code_only(source: str) -> str:

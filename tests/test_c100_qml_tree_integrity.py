@@ -97,6 +97,22 @@ HOST_CONTEXT_PROPERTIES = frozenset(
 # Types the Qt modules used by this tree provide. QtQuick re-exports the QtQml
 # types, so each entry names the modules that may provide it; a type resolves
 # only when the file imports one of them.
+#
+# Every non-local module the tree imports today has an entry, including
+# modules that provide no type this tree names (``QtCore``): the table models
+# the source, not the host. A resolver that only knows some of Qt would report
+# the rest as "resolves neither to a .qml file ... nor to a module the file
+# imports", which blames the tree for the table's gap. An import with no entry
+# here (or a type missing from one) is the table's defect, never the tree's.
+# Two entries deserve a note:
+#
+# * ``SystemPalette`` is registered by ``QtQuick`` (``QtQuick/SystemPalette``),
+#   not by ``QtQuick.Controls``; that has been true since Qt 5 and is what the
+#   tree's single ``import QtQuick`` line resolves it through.
+# * ``Settings`` is only in ``Qt.labs.settings``. It is not a ``QtQml`` type,
+#   and the QML module ships separately from ``qt6-declarative-dev`` on Debian
+#   and Ubuntu, so a host can have the C++ library and no QML plugin at all.
+#   That is a packaging fact about the host; it must not change this verdict.
 QT_MODULE_TYPES = {
     "QtQuick": frozenset(
         {
@@ -109,8 +125,8 @@ QT_MODULE_TYPES = {
             "ParentAnimation", "PathView", "PropertyAnimation", "QtObject",
             "Rectangle", "Repeater", "Row", "Scale", "SequentialAnimation",
             "ShaderEffect", "ShaderEffectSource", "Shortcut", "SpringAnimation",
-            "State", "TapHandler", "Text", "TextEdit", "TextInput", "Timer",
-            "Transition", "Window", "Screen",
+            "State", "SystemPalette", "TapHandler", "Text", "TextEdit",
+            "TextInput", "Timer", "Transition", "Window", "Screen",
         }
     ),
     "QtQuick.Controls": frozenset(
@@ -133,9 +149,17 @@ QT_MODULE_TYPES = {
         {
             "Binding", "Component", "Connections", "DelegateModel",
             "Instantiator", "ListElement", "ListModel", "QtObject", "Repeater",
-            "Settings", "Timer",
+            "Timer",
         }
     ),
+    # Qt 6.5 added a QML module that fronts QtCore's permission types
+    # (QBluetoothPermission, QCalendarPermission, ...). The tree imports it and
+    # names none of them, so the entry carries no type: the module is modelled
+    # so the import is not silently unknown, and a later use of a permission
+    # type still reports as unresolved until this table learns it.
+    "QtCore": frozenset(),
+    # ``Settings`` lives here and nowhere else; QtQml does not provide it.
+    "Qt.labs.settings": frozenset({"Settings"}),
 }
 
 # C++ types registered by the tree's own QML module (qt_add_qml_module in
@@ -879,6 +903,41 @@ class ComponentResolutionTests(_Fixture):
             [str(f) for f in report.unresolved_types], [],
             "Label did not resolve with QtQuick.Controls imported",
         )
+
+    SETTINGS_AND_SYSTEM_PALETTE_RESOLUTION_ROWS = (
+        (
+            "test_settings_and_system_palette_resolve_from_their_modules",
+            'import QtQuick\nimport QtCore\nimport Qt.labs.settings\n\n'
+            'Item {\n    Settings { id: stored }\n'
+            '    SystemPalette { id: systemPalette }\n}\n',
+            [],
+        ),
+        # The table entry is load-bearing, not a blanket exemption: without the
+        # Qt.labs.settings import the same file still reports Settings. A fix
+        # that made Settings resolve unconditionally would pass row one and
+        # fail here.
+        (
+            "test_settings_without_its_module_import_is_still_reported",
+            'import QtQuick\nimport QtCore\n\n'
+            'Item {\n    Settings { id: stored }\n'
+            '    SystemPalette { id: systemPalette }\n}\n',
+            [5],
+        ),
+    )
+
+    def test_settings_and_system_palette_resolution_rows(self):
+        rows = self.SETTINGS_AND_SYSTEM_PALETTE_RESOLUTION_ROWS
+        for label, text, expected_lines in rows:
+            with self.subTest(label):
+                self.setUp()
+                self.write("Main.qml", text)
+                report = analyze_tree(self.root)
+                self.assertEqual(
+                    [finding.line for finding in report.unresolved_types],
+                    expected_lines,
+                    [str(finding) for finding in report.unresolved_types],
+                )
+                self.assertEqual(report.findings, ())
 
     def test_namespaced_type_resolves_through_alias(self):
         self.write(

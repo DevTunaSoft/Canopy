@@ -9,6 +9,10 @@ These tests exist because the shipped applet's binary was still built from the
 package was stale. They pin the advancement contract - one named commit
 constant, a proven checkout, a complete manifest and a verify mode that fails
 closed - so the next advance is one edit, not an archaeology exercise.
+
+A refusal that differs from its sibling only in what it damages is a row of a
+table, not a sibling method.  Every row calls ``setUp()`` before it runs, so a
+row never inherits the package, repository or manifest an earlier row damaged.
 """
 
 from __future__ import annotations
@@ -16,12 +20,22 @@ from __future__ import annotations
 import io
 import json
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+#: Every child here is a local, single-shot git command on a temporary
+#: repository (init, rev-parse, cat-file, one-commit fetch), measured well
+#: under a second on a loaded host.  30 s is a hang ceiling, not a budget:
+#: the child is killed with its tree instead of holding the suite.
+GIT_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools" / "native"
@@ -46,8 +60,8 @@ TOOL_VERSIONS = {
 
 
 def _git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", "-C", str(root), *args],
-                            capture_output=True, text=True)
+    result = run_required(["git", "-C", str(root), *args], GIT_TIMEOUT_SECONDS,
+                          label="git %s" % " ".join(args))
     if result.returncode != 0:
         raise AssertionError("git %s failed: %s" % (" ".join(args), result.stderr))
     return result.stdout.strip()
@@ -74,8 +88,16 @@ def _write_sidecar(root: Path, *, commit: str | None = None,
     return bb.write_source_id(root, commit, tree, root / "SOURCE_ID.json")
 
 
-def _synthetic_source(tmp: Path) -> Path:
-    """A source tree with the real approved assets and a minimal sidecar."""
+def _drift_sidecar(root: Path) -> None:
+    """Rewrite the sidecar so git stays clean but its content no longer matches."""
+    sidecar = json.loads((root / "SOURCE_ID.json").read_text(encoding="utf-8"))
+    sidecar["files"]["app.txt"] = "0" * 64
+    (root / "SOURCE_ID.json").write_text(
+        json.dumps(sidecar, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _artifact(tmp: Path) -> tuple[dict, Path]:
+    """Stage and package a synthetic tree with the real approved assets."""
     source = tmp / "source"
     shutil.copytree(ROOT / "prototype/classic/assets/approved",
                     source / "prototype/classic/assets/approved")
@@ -86,17 +108,8 @@ def _synthetic_source(tmp: Path) -> Path:
                     "tree": TREE, "files": {"x": "y"}, "file_count": 1},
                    sort_keys=True) + "\n",
         encoding="utf-8")
-    return source
-
-
-def _artifact(tmp: Path) -> tuple[dict, Path]:
-    """Stage and package a synthetic artifact through the builder's own code."""
-    source = _synthetic_source(tmp)
     assets, gates = bb._verify_assets(source)
-    assets = dict(assets)
-    assets["_gates"] = gates
-    assets["tree_sha"] = TREE
-    assets["commit"] = PINNED_COMMIT
+    assets = dict(assets, _gates=gates, tree_sha=TREE, commit=PINNED_COMMIT)
     binary = tmp / "canopy-classic-spike"
     binary.write_bytes(STUB_BINARY)
     checkout = {
@@ -124,291 +137,245 @@ def _mutate_manifest(out: Path, mutate) -> dict:
     return manifest
 
 
+class RefusalAssertions(unittest.TestCase):
+    """Ask a builder entry point to refuse, and read the reason it gave."""
+
+    def refusal(self, call, *arguments, **keywords) -> str:
+        with self.assertRaises(bb.BuildError) as caught:
+            call(*arguments, **keywords)
+        return str(caught.exception)
+
+
+class ArtifactFixture(RefusalAssertions):
+    """One packaged artifact and one temp directory per test, rebuilt per row."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.result, self.out = _artifact(Path(self.tmp.name))
+
+
 class PinTests(unittest.TestCase):
-    def test_default_pin_names_the_trunk_commit(self):
-        self.assertEqual(bb.DEFAULT_SOURCE_PIN.commit, PINNED_COMMIT)
-        self.assertTrue(bc.is_hex40(bb.DEFAULT_SOURCE_PIN.commit))
-        self.assertEqual(bb.DEFAULT_SOURCE_PIN.chosen_utc, "2026-12-03")
+    """One named pin constant, with a date, a reason, and a commit that exists."""
 
-    def test_pin_reason_states_why_it_was_chosen(self):
-        reason = bb.DEFAULT_SOURCE_PIN.reason
-        self.assertGreater(len(reason), 40)
-        self.assertIn("ec910d7a", reason)
-        self.assertIn("trunk", reason.lower())
-        self.assertIn("2026-12-03", reason)
-
-    def test_pin_is_one_named_constant_with_one_derived_default(self):
-        self.assertEqual(bb.DEFAULT_SOURCE_COMMIT, bb.DEFAULT_SOURCE_PIN.commit)
+    def test_the_pin_names_the_trunk_commit_and_states_why(self):
+        pin = bb.DEFAULT_SOURCE_PIN
+        self.assertEqual(bb.DEFAULT_SOURCE_COMMIT, pin.commit)
+        self.assertEqual(pin.commit, PINNED_COMMIT)
+        self.assertTrue(bc.is_hex40(pin.commit))
+        self.assertEqual(pin.chosen_utc, "2026-12-03")
+        self.assertGreater(len(pin.reason), 40)
+        for fragment in ("ec910d7a", "2026-12-03", "trunk"):
+            self.assertIn(fragment, pin.reason.lower())
         parser = bb._build_parser()
-        self.assertEqual(parser.get_default("source_sha"),
-                         bb.DEFAULT_SOURCE_PIN.commit)
+        self.assertEqual(parser.get_default("source_sha"), pin.commit)
         source = (TOOLS / "build_baseline.py").read_text(encoding="utf-8")
         # The pin literal appears in exactly one place (the constant).
         self.assertEqual(source.count(PINNED_COMMIT), 1)
 
     def test_pin_commit_is_a_real_commit_in_this_repository(self):
-        shallow = subprocess.run(
+        shallow = run_required(
             ["git", "-C", str(ROOT), "rev-parse", "--is-shallow-repository"],
-            capture_output=True, text=True)
-        if shallow.returncode != 0:
-            self.skipTest("git history unavailable")
-        if shallow.stdout.strip() == "true":
-            self.skipTest("shallow checkout cannot prove commit ancestry")
-        present = subprocess.run(
-            ["git", "-C", str(ROOT), "cat-file", "-e",
-             "%s^{commit}" % PINNED_COMMIT],
-            capture_output=True, text=True)
+            GIT_TIMEOUT_SECONDS, label="git rev-parse --is-shallow-repository")
+        if shallow.returncode != 0 or shallow.stdout.strip() == "true":
+            self.skipTest("git history is unavailable or shallow: %r"
+                          % (shallow.stderr or shallow.stdout))
+        present = run_required(
+            ["git", "-C", str(ROOT), "cat-file", "-e", "%s^{commit}" % PINNED_COMMIT],
+            GIT_TIMEOUT_SECONDS, label="git cat-file -e %s" % PINNED_COMMIT)
         self.assertEqual(present.returncode, 0,
                          "default pin %s is not a commit in this repository"
                          % PINNED_COMMIT)
 
 
-class CheckoutProofTests(unittest.TestCase):
+class CheckoutProofTests(RefusalAssertions):
+    """A checkout is proven by its commit, tree and clean status, or refused."""
+
+    #: (label, damage to a pristine repository or ``None``, message fragment,
+    #: commit to request when it is not the one the sidecar names)
+    REFUSALS = (
+        ("dirty worktree",
+         lambda repo: (repo / "app.txt").write_text("changed\n", encoding="utf-8"),
+         "dirty", None),
+        ("untracked file",
+         lambda repo: (repo / "leftover.o").write_bytes(b"object"), "dirty", None),
+        ("sidecar names another commit", None, "!=", PREVIOUS_COMMIT),
+        ("sidecar content drift", _drift_sidecar, "content drift", None),
+    )
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name) / "repo"
+        self.commit = _init_repo(self.repo)
+        _write_sidecar(self.repo)
+
     def test_clean_checkout_at_the_requested_commit_passes(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            commit = _init_repo(repo)
-            _write_sidecar(repo)
-            proof = bb.verify_checkout(repo, commit)
-            self.assertEqual(proof["commit"], commit)
-            self.assertTrue(proof["clean"])
-            self.assertFalse(proof["shallow"])
-            self.assertEqual(proof["proof"], "git_head_tree_and_clean_status")
+        proof = bb.verify_checkout(self.repo, self.commit)
+        self.assertEqual((proof["commit"], proof["clean"], proof["shallow"],
+                          proof["proof"]),
+                         (self.commit, True, False,
+                          "git_head_tree_and_clean_status"))
 
-    def test_dirty_checkout_is_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            commit = _init_repo(repo)
-            _write_sidecar(repo)
-            (repo / "app.txt").write_text("changed\n", encoding="utf-8")
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_checkout(repo, commit)
-            self.assertIn("dirty", str(caught.exception))
-
-    def test_untracked_file_is_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            commit = _init_repo(repo)
-            _write_sidecar(repo)
-            (repo / "leftover.o").write_bytes(b"object")
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_checkout(repo, commit)
-            self.assertIn("dirty", str(caught.exception))
-
-    def test_sidecar_commit_mismatch_is_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            _init_repo(repo)
-            _write_sidecar(repo)
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_checkout(repo, PREVIOUS_COMMIT)
-            self.assertIn("!=", str(caught.exception))
+    def test_a_checkout_that_does_not_prove_the_commit_is_refused(self):
+        for label, damage, fragment, requested in self.REFUSALS:
+            with self.subTest(label):
+                self.setUp()  # each row needs a pristine repository of its own
+                if damage is not None:
+                    damage(self.repo)
+                self.assertIn(fragment, self.refusal(
+                    bb.verify_checkout, self.repo, requested or self.commit))
 
     def test_binary_from_the_wrong_commit_is_refused_before_staging(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            first = _init_repo(repo)
-            first_tree = _git(repo, "rev-parse", "HEAD^{tree}")
-            (repo / "app.txt").write_text("two\n", encoding="utf-8")
-            _git(repo, "commit", "-qam", "second")
-            # Sidecar claims the first commit, checkout is now the second.
-            _write_sidecar(repo, commit=first, tree=first_tree)
-            out = Path(temporary) / "out"
-            stderr = io.StringIO()
-            with redirect_stderr(stderr):
-                code = bb.main(["--source", str(repo), "--out", str(out),
-                                "--source-sha", first])
-            self.assertEqual(code, 1)
-            self.assertIn("not the requested commit", stderr.getvalue())
-            self.assertFalse((out / "stage").exists(),
-                             "nothing may be staged from a wrong commit")
+        first, first_tree = self.commit, _git(self.repo, "rev-parse", "HEAD^{tree}")
+        (self.repo / "app.txt").write_text("two\n", encoding="utf-8")
+        _git(self.repo, "commit", "-qam", "second")
+        # Sidecar claims the first commit, checkout is now the second.
+        _write_sidecar(self.repo, commit=first, tree=first_tree)
+        out, stderr = Path(self.tmp.name) / "out", io.StringIO()
+        with redirect_stderr(stderr):
+            code = bb.main(["--source", str(self.repo), "--out", str(out),
+                            "--source-sha", first])
+        self.assertEqual((code, (out / "stage").exists(),
+                          "not the requested commit" in stderr.getvalue()),
+                         (1, False, True), stderr.getvalue())
 
     def test_shallow_checkout_is_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            origin = Path(temporary) / "origin"
-            commit = _init_repo(origin)
-            clone = Path(temporary) / "clone"
-            clone.mkdir()
-            subprocess.run(["git", "init", "-q", str(clone)], check=True)
-            subprocess.run(["git", "-C", str(clone), "remote", "add",
-                            "origin", str(origin)], check=True)
-            subprocess.run(["git", "-C", str(clone), "fetch", "-q", "--depth",
-                            "1", "origin", commit], check=True)
-            subprocess.run(["git", "-C", str(clone), "checkout", "-q",
-                            "FETCH_HEAD"], check=True)
-            _write_sidecar(clone)
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_checkout(clone, commit)
-            self.assertIn("shallow", str(caught.exception))
-
-    def test_source_content_drift_is_refused(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            repo = Path(temporary) / "repo"
-            commit = _init_repo(repo)
-            sidecar = _write_sidecar(repo)
-            # Rewrite the sidecar so git stays clean but content no longer matches.
-            sidecar["files"]["app.txt"] = "0" * 64
-            (repo / "SOURCE_ID.json").write_text(
-                json.dumps(sidecar, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8")
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_checkout(repo, commit)
-            self.assertIn("content drift", str(caught.exception))
+        origin, clone = Path(self.tmp.name) / "origin", Path(self.tmp.name) / "clone"
+        commit = _init_repo(origin)
+        clone.mkdir()
+        for argv, label in (
+            (["git", "init", "-q", str(clone)], "git init"),
+            (["git", "-C", str(clone), "remote", "add", "origin", str(origin)],
+             "git remote add"),
+            (["git", "-C", str(clone), "fetch", "-q", "--depth", "1",
+              "origin", commit], "git fetch --depth 1"),
+            (["git", "-C", str(clone), "checkout", "-q", "FETCH_HEAD"],
+             "git checkout FETCH_HEAD"),
+        ):
+            done = run_required(argv, GIT_TIMEOUT_SECONDS, label=label)
+            self.assertEqual(done.returncode, 0, "%s failed: %s" % (label, done.stderr))
+        _write_sidecar(clone)
+        self.assertIn("shallow", self.refusal(bb.verify_checkout, clone, commit))
 
 
-class ManifestProofTests(unittest.TestCase):
+class ManifestProofTests(ArtifactFixture):
+    """The written manifest names its source, binary and tooling, completely."""
+
+    #: Dotted manifest field -> the value the pin fixes it to.
+    IDENTITY_ROWS = (
+        ("source.commit", PINNED_COMMIT),
+        ("source.tree", TREE),
+        ("binary.sha256", bc.sha256_bytes(STUB_BINARY)),
+        ("approved_assets.wallpaper.sha256", bc.APPROVED_WALLPAPER_SHA256),
+        ("tool_versions.ninja", "1.13.2"),
+    )
+
+    #: (label, damage to the manifest dict, field the refusal must name)
+    REFUSALS = (
+        ("missing tool version",
+         lambda manifest: manifest["tool_versions"].pop("ninja"),
+         "tool_versions.ninja"),
+        ("null wallpaper hash",
+         lambda manifest: manifest["approved_assets"]["wallpaper"].update(sha256=None),
+         "wallpaper"),
+    )
+
     def test_manifest_carries_every_required_identity(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            manifest = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["source"]["commit"], PINNED_COMMIT)
-            self.assertEqual(manifest["source"]["tree"], TREE)
-            self.assertEqual(manifest["binary"]["sha256"],
-                             bc.sha256_bytes(STUB_BINARY))
-            self.assertEqual(len(manifest["approved_assets"]["icons"]), 8)
-            self.assertEqual(manifest["approved_assets"]["wallpaper"]["sha256"],
-                             bc.APPROVED_WALLPAPER_SHA256)
-            self.assertEqual(manifest["tool_versions"]["ninja"], "1.13.2")
-            for field in bb.REQUIRED_MANIFEST_FIELDS:
-                self.assertIsNotNone(bb._lookup(manifest, field), field)
+        manifest = json.loads((self.out / "MANIFEST.json").read_text(encoding="utf-8"))
+        for field, expected in self.IDENTITY_ROWS:
+            self.assertEqual(bb._lookup(manifest, field), expected)
+        self.assertEqual(len(manifest["approved_assets"]["icons"]), 8)
+        for field in bb.REQUIRED_MANIFEST_FIELDS:
+            self.assertIsNotNone(bb._lookup(manifest, field), field)
 
-    def test_write_manifest_refuses_a_missing_tool_version(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            path = out / "MANIFEST.json"
-            manifest = json.loads(path.read_text(encoding="utf-8"))
-            path.unlink()
-            del manifest["tool_versions"]["ninja"]
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.write_manifest(out, manifest)
-            self.assertIn("tool_versions.ninja", str(caught.exception))
-            self.assertFalse(path.exists(), "a refused manifest must not be written")
-
-    def test_write_manifest_refuses_a_null_field(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            path = out / "MANIFEST.json"
-            manifest = json.loads(path.read_text(encoding="utf-8"))
-            path.unlink()
-            manifest["approved_assets"]["wallpaper"]["sha256"] = None
-            with self.assertRaises(bb.BuildError):
-                bb.write_manifest(out, manifest)
-            self.assertFalse(path.exists())
+    def test_write_manifest_refuses_a_missing_or_null_field(self):
+        for label, damage, expected in self.REFUSALS:
+            with self.subTest(label):
+                self.setUp()  # each row needs an untouched manifest of its own
+                path = self.out / "MANIFEST.json"
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+                path.unlink()
+                damage(manifest)
+                self.assertIn(expected,
+                              self.refusal(bb.write_manifest, self.out, manifest))
+                self.assertFalse(path.exists(),
+                                 "a refused manifest must not be written")
 
     def test_staged_binary_hash_must_appear_in_the_manifest(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            manifest = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
-            manifest["binary"]["sha256"] = "0" * 64
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_staged_binary(result["root"], manifest)
-            self.assertIn("does not appear in the manifest", str(caught.exception))
+        manifest = json.loads((self.out / "MANIFEST.json").read_text(encoding="utf-8"))
+        manifest["binary"]["sha256"] = "0" * 64
+        self.assertIn("does not appear in the manifest", self.refusal(
+            bb.verify_staged_binary, self.result["root"], manifest))
 
     def test_tool_version_probe_fails_closed(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            missing = str(Path(temporary) / "no-such-cmake")
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.collect_tool_versions(cmake=missing)
-            self.assertIn("tool version probe failed", str(caught.exception))
+        missing = str(Path(self.tmp.name) / "no-such-cmake")
+        self.assertIn("tool version probe failed",
+                      self.refusal(bb.collect_tool_versions, cmake=missing))
 
     def test_iconset_digest_is_order_independent(self):
         pins = {"icons/b.png": "b" * 64, "icons/a.png": "a" * 64}
-        reversed_pins = dict(reversed(list(pins.items())))
-        self.assertEqual(bb.iconset_sha256(pins), bb.iconset_sha256(reversed_pins))
-        changed = dict(pins, **{"icons/a.png": "c" * 64})
-        self.assertNotEqual(bb.iconset_sha256(pins), bb.iconset_sha256(changed))
+        self.assertEqual(bb.iconset_sha256(pins),
+                         bb.iconset_sha256(dict(reversed(list(pins.items())))))
+        self.assertNotEqual(bb.iconset_sha256(pins),
+                            bb.iconset_sha256(dict(pins, **{"icons/a.png": "c" * 64})))
 
 
-class VerifyModeTests(unittest.TestCase):
-    def test_verify_passes_on_the_artifact_the_builder_just_produced(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            summary = bb.verify_package(out, expected_commit=PINNED_COMMIT)
-            self.assertEqual(summary["verdict"], "PASS")
-            self.assertEqual(summary["source_commit"], PINNED_COMMIT)
-            self.assertEqual(summary["archive_sha256"], result["archive_sha256"])
-            self.assertGreaterEqual(len(summary["checks"]), 7)
+class VerifyModeTests(ArtifactFixture):
+    """Verify mode proves a package, and fails closed with a named reason."""
 
-    def test_verify_accepts_the_archive_file_with_its_sibling_manifest(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            summary = bb.verify_package(result["archive"])
-            self.assertEqual(summary["verdict"], "PASS")
+    #: (message fragments the refusal must name, damage to a fresh package)
+    TAMPER_ROWS = (
+        ("verify:member_sha256_mismatch:",
+         lambda out: _mutate_manifest(
+             out, lambda m: m["package"]["members"][0].update(sha256="0" * 64))),
+        ("verify:binary_sha256_mismatch",
+         lambda out: _mutate_manifest(out, lambda m: m["binary"].update(sha256="0" * 64))),
+        ("verify:icon_sha256_mismatch:",
+         # Corrupt the first icon in whatever order the manifest wrote them.
+         lambda out: _mutate_manifest(
+             out, lambda m: m["approved_assets"]["icons"].update(
+                 {sorted(m["approved_assets"]["icons"])[0]: "1" * 64}))),
+        ("verify:manifest_incomplete", "tool_versions.cmake",
+         lambda out: _mutate_manifest(out, lambda m: m["tool_versions"].pop("cmake"))),
+    )
 
-    def test_verify_fails_when_one_manifest_hash_is_wrong(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
+    def test_verify_passes_on_the_package_and_on_its_archive(self):
+        summary = bb.verify_package(self.out, expected_commit=PINNED_COMMIT)
+        self.assertEqual((summary["verdict"], summary["source_commit"],
+                          summary["archive_sha256"]),
+                         ("PASS", PINNED_COMMIT, self.result["archive_sha256"]))
+        self.assertGreaterEqual(len(summary["checks"]), 7)
+        self.assertEqual(bb.verify_package(self.result["archive"])["verdict"], "PASS")
 
-            def tamper(manifest):
-                manifest["package"]["members"][0]["sha256"] = "0" * 64
-
-            _mutate_manifest(out, tamper)
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_package(out)
-            self.assertIn("verify:member_sha256_mismatch:",
-                          str(caught.exception))
-
-    def test_verify_fails_when_the_binary_hash_is_wrong(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            _mutate_manifest(out, lambda m: m["binary"].update(sha256="0" * 64))
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_package(out)
-            self.assertIn("verify:binary_sha256_mismatch", str(caught.exception))
+    def test_verify_fails_closed_with_a_named_reason(self):
+        for row in self.TAMPER_ROWS:
+            with self.subTest(row[0]):
+                self.setUp()  # each row needs an untampered package
+                row[-1](self.out)
+                message = self.refusal(bb.verify_package, self.out)
+                for fragment in row[:-1]:
+                    self.assertIn(fragment, message)
 
     def test_verify_fails_when_the_archive_bytes_change(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            with open(result["archive"], "ab") as stream:
-                stream.write(b"tamper")
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_package(out)
-            self.assertIn("verify:archive_sha256_mismatch", str(caught.exception))
-
-    def test_verify_fails_when_an_icon_hash_is_wrong(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-
-            def tamper(manifest):
-                first = sorted(manifest["approved_assets"]["icons"])[0]
-                manifest["approved_assets"]["icons"][first] = "1" * 64
-
-            _mutate_manifest(out, tamper)
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_package(out)
-            self.assertIn("verify:icon_sha256_mismatch:", str(caught.exception))
-
-    def test_verify_fails_when_a_tool_version_is_missing(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            _mutate_manifest(out, lambda m: m["tool_versions"].pop("cmake"))
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_package(out)
-            self.assertIn("verify:manifest_incomplete", str(caught.exception))
-            self.assertIn("tool_versions.cmake", str(caught.exception))
+        with open(self.result["archive"], "ab") as stream:
+            stream.write(b"tamper")
+        self.assertIn("verify:archive_sha256_mismatch",
+                      self.refusal(bb.verify_package, self.out))
 
     def test_verify_fails_on_a_wrong_expected_commit(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            with self.assertRaises(bb.BuildError) as caught:
-                bb.verify_package(out, expected_commit=PREVIOUS_COMMIT)
-            self.assertIn("verify:source_commit_mismatch", str(caught.exception))
+        self.assertIn("verify:source_commit_mismatch", self.refusal(
+            lambda: bb.verify_package(self.out, expected_commit=PREVIOUS_COMMIT)))
 
     def test_verify_command_line_reports_pass_and_fail_by_name(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            result, out = _artifact(Path(temporary))
-            stdout = io.StringIO()
-            with redirect_stdout(stdout):
-                code = bb.main(["--verify", str(out)])
-            self.assertEqual(code, 0)
-            self.assertIn("VERIFY_PASS", stdout.getvalue())
-            _mutate_manifest(out, lambda m: m["package"].update(archive_sha256="2" * 64))
-            stderr = io.StringIO()
-            with redirect_stderr(stderr):
-                code = bb.main(["--verify", str(out)])
-            self.assertEqual(code, 1)
-            self.assertIn("VERIFY_FAIL: verify:archive_sha256_mismatch",
-                          stderr.getvalue())
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout):
+            self.assertEqual(bb.main(["--verify", str(self.out)]), 0)
+        self.assertIn("VERIFY_PASS", stdout.getvalue())
+        _mutate_manifest(self.out, lambda m: m["package"].update(archive_sha256="2" * 64))
+        with redirect_stderr(stderr):
+            self.assertEqual(bb.main(["--verify", str(self.out)]), 1)
+        self.assertIn("VERIFY_FAIL: verify:archive_sha256_mismatch", stderr.getvalue())
 
 
 if __name__ == "__main__":

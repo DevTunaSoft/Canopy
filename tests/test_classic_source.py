@@ -46,7 +46,7 @@ class ClassicSourceTests(unittest.TestCase):
             "contentItem: Item", "Image {", "readonly property bool iconReady",
             'objectName: "canopyDockIcon"', "source: tile.iconUrl",
             'iconName.toLowerCase()', 'assets/icons/',
-            'ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName + " — preview only"',
+            'ToolTip.text: iconName === "Files" ? "Toggle Files preview" : iconName === "Settings" ? "Open Settings panel" : "Open " + iconName',
         ))
         forbid_each(self, dock, ("Canvas {", "NumberAnimation", "Timer {"))
 

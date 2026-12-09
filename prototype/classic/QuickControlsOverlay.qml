@@ -208,6 +208,64 @@ FocusScope {
         return observedSentence(domain, view)
     }
 
+    // Session row: three facts, three statements. The display server, the seat
+    // and the lock state are reported separately. None of them is folded into
+    // a combined "Active · tty" string, and a fact the host did not report is
+    // an explicit unknown instead of borrowing another fact's value. Only
+    // fixed labels and bounded tokens contribute, so a hostile view cannot
+    // inject text. An unlisted token is the honest "unspecified"; a field the
+    // view does not carry at all stays "unknown" instead of claiming that the
+    // host described it.
+    function sessionTypeStatementFor(token) {
+        switch (token) {
+        case "x11": return "X11 session"
+        case "wayland": return "Wayland session"
+        case "tty": return "tty session"
+        case "mir": return "Mir session"
+        case "unspecified": return "Session type unspecified"
+        default: return ""
+        }
+    }
+
+    function sessionTypeToken(view) {
+        if (typeof view.session_type === "string"
+                && sessionTypeStatementFor(view.session_type) !== "")
+            return view.session_type
+        // A legacy view may carry the type only as an enumerated detail. It is
+        // accepted only when it is typed as the session type; a desktop name or
+        // a status word never becomes one, so tty cannot leak into an X11 row.
+        if (view.detail_kind === "session_type"
+                && typeof view.detail_value === "string"
+                && sessionTypeStatementFor(view.detail_value) !== "")
+            return view.detail_value
+        return ""
+    }
+
+    function sessionTypeStatement(view) {
+        var statement = sessionTypeStatementFor(sessionTypeToken(view))
+        return statement === "" ? "Session type unknown" : statement
+    }
+
+    function sessionSeatStatement(view) {
+        if (typeof view.seat === "string"
+                && /^[A-Za-z0-9_.:-]{1,64}$/.test(view.seat))
+            return "Seat " + view.seat
+        return "Seat unknown"
+    }
+
+    function sessionLockStatement(view) {
+        if (view.locked === true)
+            return "Locked"
+        if (view.locked === false)
+            return "Unlocked"
+        return "Lock state unknown"
+    }
+
+    function sessionStatement(view) {
+        return sessionTypeStatement(view) + " · " + sessionSeatStatement(view)
+                + " · " + sessionLockStatement(view)
+    }
+
     // The status half of the row: why there is no status to show. Same words
     // and same order as SettingsPanel.qml's hostStateSentence(), because both
     // panels are describing the same probe. A registered probe that ran and
@@ -262,12 +320,11 @@ FocusScope {
         if (kind === "interface" && typeof value === "string"
                 && /^[A-Za-z0-9_.:-]{1,15}$/.test(value))
             return label + " · " + value
-        if (kind === "desktop" && typeof value === "string"
-                && /^[A-Za-z0-9_.-]{1,32}$/.test(value))
-            return label + " · " + value
-        if (kind === "session_type" && typeof value === "string"
-                && /^[A-Za-z0-9_.:-]{1,16}$/.test(value))
-            return label + " · " + value
+        // Both legacy session details end here, and neither is rendered as a
+        // merged "label · value" sentence. A desktop name is not a session
+        // type, and the type, seat and lock state are their own statements.
+        if (kind === "desktop" || kind === "session_type")
+            return sessionStatement(view)
         return label
     }
 
@@ -735,10 +792,17 @@ FocusScope {
     function openControls() {
         if (opened)
             return
+        // Measurement only: one mark before the refresh and one after the
+        // focus claim. With startup timing off each is one property read and
+        // nothing is printed.
+        var clock = (typeof canopyStartupClock !== "undefined"
+                     && canopyStartupClock.enabled) ? canopyStartupClock : null
+        if (clock) clock.mark("qc_open_enter")
         refreshHostStatus()
         opened = true
         selectionMessage = ""
         quickControls.claimOverlayFocus()
+        if (clock) clock.mark("qc_open_done")
     }
     function closeControls() {
         // Escape arrives only on the focused overlay, so a topmost this overlay

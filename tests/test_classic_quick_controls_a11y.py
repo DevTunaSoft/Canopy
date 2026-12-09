@@ -594,88 +594,62 @@ class QuickControlsA11yTests(unittest.TestCase):
                         source.index("id: controlButton"))
 
     # --- negative controls ------------------------------------------------
-    def test_missing_badge_name_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            '                                Accessible.name: text + " — "\n'
+    # One row per former sibling method: the label is that method's name and
+    # each row applies that method's own mutation to the shipped overlay. Every
+    # row still demands the checker refuse the result.
+    REJECTED_MUTATIONS = (
+        # label, old text, replacement
+        ('test_missing_badge_name_is_rejected',
+         '                                Accessible.name: text + " — "\n'
             '                                        '
             '+ quickControls.titleFor(modelData)',
-            "")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_paraphrased_control_name_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                                Accessible.name: text\n"
+         ""),
+        ('test_paraphrased_control_name_is_rejected',
+         "                                Accessible.name: text\n"
             "                                Accessible.description: "
             "quickControls.disclosureFor(modelData)",
-            "                                Accessible.name: \"Network control\"\n"
+         "                                Accessible.name: \"Network control\"\n"
             "                                Accessible.description: "
-            "quickControls.disclosureFor(modelData)")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_a_second_status_statement_in_the_row_name_is_rejected(self):
-        # The composed name already carries the status sentence once. Restating
-        # it outside the composer is a second announcement of the same reading.
-        hostile = mutate_once(
-            self.text,
-            "                    Accessible.name:\n"
+            "quickControls.disclosureFor(modelData)"),
+        # The composed row name already carries the status sentence once.
+        # Restating it outside the composer is a second announcement of the
+        # same reading, so the row must keep the composer alone.
+        ('test_a_second_status_statement_in_the_row_name_is_rejected',
+         "                    Accessible.name:\n"
             "                        quickControls.rowAccessibleName(modelData)",
-            "                    Accessible.name:\n"
+         "                    Accessible.name:\n"
             "                        quickControls.rowAccessibleName(modelData)\n"
-            '                            + " " + quickControls.statusFor(modelData)')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_duplicated_status_announcement_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                                text: "
+            '                            + " " + quickControls.statusFor(modelData)'),
+        ('test_duplicated_status_announcement_is_rejected',
+         "                                text: "
             "quickControls.statusFor(modelData)\n",
-            "                                text: "
+         "                                text: "
             "quickControls.statusFor(modelData)\n"
-            "                                Accessible.name: text\n")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_disclosure_as_a_status_sentence_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            'return "Pending — waiting for the host to report a status"',
-            'return "Unavailable — no host control interface"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_new_fifth_row_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            'readonly property var domains: ["network", "audio", "power", '
+            "                                Accessible.name: text\n"),
+        ('test_disclosure_as_a_status_sentence_is_rejected',
+         'return "Pending — waiting for the host to report a status"',
+         'return "Unavailable — no host control interface"'),
+        ('test_new_fifth_row_is_rejected',
+         'readonly property var domains: ["network", "audio", "power", '
             '"session"]',
-            'readonly property var domains: ["network", "audio", "power", '
-            '"session", "bluetooth"]')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
-
-    def test_unannotated_extra_button_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            "                            Button {\n"
+         'readonly property var domains: ["network", "audio", "power", '
+            '"session", "bluetooth"]'),
+        ('test_unannotated_extra_button_is_rejected',
+         "                            Button {\n"
             "                                id: controlButton",
-            '                            Button { text: "Refresh" }\n'
+         '                            Button { text: "Refresh" }\n'
             "                            Button {\n"
-            "                                id: controlButton")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
+            "                                id: controlButton"),
+        ('test_announced_scrim_is_rejected',
+         'objectName: "canopyQuickControlsScrim"',
+         'objectName: "canopyQuickControlsScrim"\n            Accessible.name: "Dismiss"'),
+    )
 
-    def test_announced_scrim_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            'objectName: "canopyQuickControlsScrim"',
-            'objectName: "canopyQuickControlsScrim"\n            Accessible.name: "Dismiss"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
+    def test_hostile_overlay_mutations_are_rejected(self):
+        for label, old, new in self.REJECTED_MUTATIONS:
+            with self.subTest(label):
+                with self.assertRaises(AssertionError):
+                    check_a11y(mutate_once(self.text, old, new))
 
 
 class ReadOnlyRowAnnouncementTests(unittest.TestCase):

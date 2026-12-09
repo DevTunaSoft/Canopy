@@ -817,13 +817,6 @@ class PowerStatusMatrixTests(_ProviderFixture):
         self.assert_status(row, token, detail, percent)
         return row
 
-    def assert_power_sentence(self, capacity, status, token, detail, percent,
-                              sentence, **battery):
-        row = self.assert_power_row(capacity, status, token, detail, percent,
-                                    **battery)
-        self.assertEqual(power_sentence(row), sentence)
-        return row
-
     # One row per kernel status value. The label is the method name this row
     # used to be, so a row that fails names itself and leaves its siblings
     # green; the assertions are the ones that method made, no more, no fewer.

@@ -15,7 +15,8 @@ time.
 
 This module does not restate either panel's strings as an expectation. It
 *parses both QML files*, binds each file's own constants and functions into a
-small evaluator for the subset of QML they use, runs the same host observation
+small evaluator for the subset of QML they use (``tools/qa/qml_js_lexer.py``),
+runs the same host observation
 through both panels' real switch/lookup, and compares the results with each
 other. The only literal table here is ``SHARED_VOCABULARY``: the vocabulary
 pinned once, as the contract both panels must quote. Every other assertion is
@@ -43,46 +44,25 @@ import tempfile
 import unittest
 from pathlib import Path
 
-try:  # direct execution: tests/ is sys.path[0], tests is not a package name
-    from tests.cross_panel_sentences_support import (
-        CONTROL_DISCLOSURE,
-        NO_STATUS_CAUSES,
-        Panel,
-        QUICK_NAME,
-        QUICK_PATH,
-        ROOT,
-        SETTINGS_NAME,
-        SETTINGS_PATH,
-        SHARED_VOCABULARY,
-        _strip_badge_prefix,
-        accessible_composition,
-        compare_read_only_state,
-        compare_vocabulary,
-        quick_badge_node,
-        quick_no_status,
-        quick_sentence,
-        settings_sentence,
-    )
-except ImportError:  # pragma: no cover - only the direct-script path
-    from cross_panel_sentences_support import (
-        CONTROL_DISCLOSURE,
-        NO_STATUS_CAUSES,
-        Panel,
-        QUICK_NAME,
-        QUICK_PATH,
-        ROOT,
-        SETTINGS_NAME,
-        SETTINGS_PATH,
-        SHARED_VOCABULARY,
-        _strip_badge_prefix,
-        accessible_composition,
-        compare_read_only_state,
-        compare_vocabulary,
-        quick_badge_node,
-        quick_no_status,
-        quick_sentence,
-        settings_sentence,
-    )
+from tools.qa.qml_js_lexer import (
+    CONTROL_DISCLOSURE,
+    NO_STATUS_CAUSES,
+    Panel,
+    QUICK_NAME,
+    QUICK_PATH,
+    ROOT,
+    SETTINGS_NAME,
+    SETTINGS_PATH,
+    SHARED_VOCABULARY,
+    _strip_badge_prefix,
+    accessible_composition,
+    compare_read_only_state,
+    compare_vocabulary,
+    quick_badge_node,
+    quick_no_status,
+    quick_sentence,
+    settings_sentence,
+)
 
 
 class _Panels(unittest.TestCase):

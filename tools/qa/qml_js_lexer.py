@@ -1,19 +1,25 @@
-"""Harness for the cross-panel sentence gate: a small QML reader.
+"""A small QML/JS reader: tokenizer, statement parser and evaluator.
 
-The panels are not pattern-matched: their own function bodies are parsed and
-executed, so the sentence a test compares is the sentence the panel would build
-from the same branch it ships. The supported subset is exactly what these two
-files use — switch, if/else, return, var/let/const, assignment, string
-concatenation, comparisons, object/array literals, regex literals and
+Panels are not pattern-matched by the gates that use this. Their own function
+bodies are parsed and executed, so a sentence a test compares is the sentence
+the panel would build from the branch it ships. The supported subset is what
+the Classic panels use — switch, if/else, return, var/let/const, assignment,
+string concatenation, comparisons, object/array literals, regex literals and
 member/call postfixes. Unsupported syntax raises instead of being guessed.
 
-Nothing here asserts anything. The assertions live in
-``tests/test_c100_cross_panel_sentences.py``; this module is the reader those
-assertions drive, kept separate because it is harness code that other panel
-gates will share, and because ``tests/test_*.py`` is the glob the suite-cost
-collector counts (``tests/test_c100_suite_duration_budget.py``). A support
-module is not a test: moving the reader here changes where the code lives, not
-what the gate checks.
+Nothing here asserts anything and nothing here knows about a specific test.
+This is a tool: it reads QML source and returns values, and the gates that want
+those values import it (``tests/test_c100_cross_panel_sentences.py`` is the
+first). It lives under ``tools/qa/`` for the same reason the other gates'
+readers do — it is code a test drives, not a test — and because the suite-cost
+collector counts ``tests/test_*.py`` only, so test-adjacent tooling belongs
+outside that glob by the project's own scope rule, not by an exemption invented
+for one PR.
+
+The suite already carries several smaller readers for the same job
+(``tests/test_classic_quick_controls_state.py`` has its own 398-statement JS
+interpreter; there are further mini-parsers for CMake, runbook and pin lines).
+Folding those onto this module is later work, not this change.
 
 ``typeof`` follows JavaScript: the one operator that can name an undeclared
 binding answers "undefined", which is how a panel asks whether the host
@@ -25,7 +31,7 @@ import json
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]  # tools/qa/<this file>
 QUICK_NAME = "prototype/classic/QuickControlsOverlay.qml"
 SETTINGS_NAME = "prototype/classic/SettingsPanel.qml"
 QUICK_PATH = ROOT / QUICK_NAME

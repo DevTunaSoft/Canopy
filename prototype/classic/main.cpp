@@ -6517,12 +6517,21 @@ public:
 
     void setSettingsBridge(bool ready) { m_settingsBridge = ready; }
 
+    // Measurement only: the stage clock calls are not available this early in
+    // the file, so the owner hands one in. Null in a normal launch.
+    void setMark(std::function<void(const char *)> mark)
+    {
+        m_mark = std::move(mark);
+    }
+
     // One bounded pass: one child probe, then the in-process readers only for
     // what it did not answer. A refusal downgrades that row to `unknown` and
     // never turns into a confident answer or a silent switch of producer.
     Q_INVOKABLE void refresh() {
         CanopyStatusDocument document;
+        if (m_mark) m_mark("qc_probe_begin");
         const CanopyProbeOutcome outcome = readCanopyStatusDocument(&document);
+        if (m_mark) m_mark("qc_probe_done");
         m_probeOutcome = QString::fromLatin1(canopy_probe_outcome_token(outcome));
         if (outcome == CANOPY_PROBE_OK) {
             m_network = rowFromDocument(document.network, document.source);
@@ -7130,6 +7139,7 @@ private:
     // Closed `probe-*` token of the last refresh; empty until the first one.
     QString m_probeOutcome;
     bool m_settingsBridge = false;
+    std::function<void(const char *)> m_mark;
 };
 
 // Canonical fixture types and tables are declared before the class so the
@@ -8467,6 +8477,10 @@ int main(int argc, char *argv[]) {
     // the engine so the context property and QML bindings never outlive it.
     // It performs no read until the overlay is opened, so startup is unchanged.
     QuickControlsHostStatusBackend hostStatusBackend;
+    // Measurement only: one bool test per mark when the clock is off.
+    hostStatusBackend.setMark([&startupStage](const char *stage) {
+        startupStage.mark(stage);
+    });
     NativeDisplayHostBridge nativeDisplay;
     // Opt-in native host-event observer. Declared before the engine so every
     // context property and signal connection outlives the QML objects.
@@ -9245,6 +9259,11 @@ int main(int argc, char *argv[]) {
         quickControlsPanel.setFactory("QUICK_CONTROLS_FAIL:",
             [&engine, &startupStage, window, &hostStateController,
              &hostStatusBackend, &quickControlsBridge, initial]() -> QQuickItem * {
+                // Measurement only: split the build into the pieces that can
+                // be deferred separately - the component load (parse or
+                // compiled-cache fetch), the instantiation, and the ordering
+                // pass. Each mark is one bool test when the clock is off.
+                startupStage.mark("qc_build_begin");
                 QQmlComponent component(&engine,
                     QUrl(QStringLiteral("qrc:/Canopy/Classic/QuickControlsOverlay.qml")));
                 if (!component.isReady() || component.isError()) {
@@ -9252,6 +9271,7 @@ int main(int argc, char *argv[]) {
                                           << component.errorString();
                     return nullptr;
                 }
+                startupStage.mark("qc_component_ready");
                 // The window may have been resized while the panel waited.
                 QVariantMap properties = initial;
                 properties.insert(QStringLiteral("width"),
@@ -9266,6 +9286,7 @@ int main(int argc, char *argv[]) {
                                           << component.errorString();
                     return nullptr;
                 }
+                startupStage.mark("qc_instantiated");
                 auto *content = window->contentItem();
                 quickControlsOverlay->setParent(content);
                 quickControlsOverlay->setParentItem(content);
@@ -9318,6 +9339,7 @@ int main(int argc, char *argv[]) {
                                           << orderReason;
                     return nullptr;
                 }
+                startupStage.mark("qc_ordered");
                 // The stage now dates the build, not the registration: a
                 // startup run legitimately has no such mark at all, which is
                 // what "built on first open" means on this clock.
@@ -9471,10 +9493,12 @@ int main(int argc, char *argv[]) {
 
     // CANOPY_PANEL_PROBE_BEGIN -- measurement only, never in a normal launch.
     // With CANOPY_STARTUP_TIMING and CANOPY_STARTUP_OPEN_PANEL both set, one
-    // host panel is opened once through its real keyboard entry point, a
-    // configurable delay after the first presented frame, so the first open is
-    // timed where a user performs it and the wait it caused is visible. The
-    // process exits by itself afterwards so the stage lines are flushed.
+    // host panel is opened once through its real entry point -- a panel's
+    // keyboard shortcut, or for "settings_dock" the dock tile's activated
+    // signal -- a configurable delay after the first presented frame, so the
+    // first open is timed where a user performs it and the wait it caused is
+    // visible. The process exits by itself afterwards so the stage lines are
+    // flushed.
     if (startupStage.enabled()
         && qEnvironmentVariableIsSet("CANOPY_STARTUP_OPEN_PANEL")) {
         const QString panelToOpen =
@@ -9483,7 +9507,7 @@ int main(int argc, char *argv[]) {
             qEnvironmentVariableIntValue("CANOPY_STARTUP_OPEN_DELAY_MS");
         // "settings_dock" is the pointer path a user takes (the dock tile's
         // activated signal), not the keyboard shortcut: same panel, same
-        // get(), but the click is the case this fix has to answer for.
+        // get(), but the click is the case a first open has to answer for.
         const bool dockClick = panelToOpen == QLatin1String("settings_dock");
         QObject::connect(
             window, &QQuickWindow::frameSwapped, window,

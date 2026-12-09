@@ -73,27 +73,34 @@ class EventContractTests(unittest.TestCase):
 
 
 class FailClosedPresentationTests(unittest.TestCase):
-    def test_refresh_is_disabled_without_a_connected_source(self):
-        require_each(self, QML, (
-            "enabled: notificationCenter.sourceConnected",
-            "objectName: \"canopyNotificationRefreshButton\"",
-            "notificationCenter.noSourceDisclosure",
-            "onClicked: notificationCenter.reload()",
-        ))
+    REFRESH_IS_DISABLED_WITHOUT_A_CONNECTED_SOURCE_ROWS = (
+        (
+            'test_refresh_is_disabled_without_a_connected_source',
+            'enabled: notificationCenter.sourceConnected',
+            'objectName: "canopyNotificationRefreshButton"',
+            'notificationCenter.noSourceDisclosure',
+            'onClicked: notificationCenter.reload()',
+        ),
+        (
+            'test_close_and_escape_are_real_actions',
+            'function closeCenter()',
+            'objectName: "canopyNotificationCloseButton"',
+            'onClicked: notificationCenter.closeCenter()',
+            'Keys.onEscapePressed: notificationCenter.closeCenter()',
+        ),
+        (
+            'test_panel_is_hidden_until_opened_and_has_empty_state',
+            'visible: opened',
+            'objectName: "canopyNotificationEmptyState"',
+            'objectName: "canopyNotificationDisclosure"',
+            'objectName: "canopyNotificationRow"',
+        ),
+    )
 
-    def test_close_and_escape_are_real_actions(self):
-        require_each(self, QML, (
-            "function closeCenter()", "objectName: \"canopyNotificationCloseButton\"",
-            "onClicked: notificationCenter.closeCenter()",
-            "Keys.onEscapePressed: notificationCenter.closeCenter()",
-        ))
-
-    def test_panel_is_hidden_until_opened_and_has_empty_state(self):
-        require_each(self, QML, (
-            "visible: opened", "objectName: \"canopyNotificationEmptyState\"",
-            "objectName: \"canopyNotificationDisclosure\"",
-            "objectName: \"canopyNotificationRow\"",
-        ))
+    def test_refresh_is_disabled_without_a_connected_source_rows(self):
+        for label, *row in self.REFRESH_IS_DISABLED_WITHOUT_A_CONNECTED_SOURCE_ROWS:
+            with self.subTest(label):
+                require_each(self, QML, (row[0], row[1], row[2], row[3]))
 
     def test_no_privileged_host_action_in_the_panel(self):
         for forbidden in ("suspend", "lock", "toggle_wifi", "toggle_mute",

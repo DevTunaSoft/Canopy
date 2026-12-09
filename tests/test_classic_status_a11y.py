@@ -228,7 +228,13 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (origin/integration/canopy-plasma6-20261127): 7f4b01e18538dd5b2d1d24d830a4a1d0669585bf10ca4221607fe88ec37bf728
         # Old pin (HEAD): 8b1497e1396f5e33f5a5883ac3f1894ed4013ccb4ecaa8049b30240da2a2229a
         # Old pin (origin/integration/canopy-plasma6-20261127): e9a85fb41c6bc75126a8e75cb79540fa27353daa034b660de19bde27598f2171
-        "baeaabdc28f6bab6d8391d1079becce42d6e164479aa5581cdd909403ca0e9af",
+        # Pin refreshed by hand for this merge: this branch splits the session
+        # row into type, seat and lock statements, on top of trunk's
+        # unreported-status vocabulary. No colour, geometry, font, elision or
+        # layout moved; the projection is of the merged bytes.
+        # Old pin (trunk 0945e5b5): baeaabdc28f6bab6d8391d1079becce42d6e164479aa5581cdd909403ca0e9af
+        # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
+        "d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes

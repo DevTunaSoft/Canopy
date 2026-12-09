@@ -89,7 +89,9 @@ Run one gate at a time. The gate holds the merge train's lock
 machine-wide resource; a second gate on the same host refuses to start and
 names the holder (`--lock-wait SECONDS` waits instead). A failure inside one of
 the units listed under `LOAD_SENSITIVE` is reported as neither a pass nor a
-product failure — re-run on an idle host for the product verdict.
+product failure — re-run on an idle host for the product verdict. That list is
+currently empty: the units it named bounded a child by a fixed timeout and now
+wait for its exit or output under a stated deadline.
 
 The suite on its own:
 

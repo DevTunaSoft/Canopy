@@ -34,8 +34,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
-TAGLINE = "The Familiar Feel. The Freedom of Linux."
-TOOL = Path(cf.__file__).resolve()
+TAGLINE, TOOL = "The Familiar Feel. The Freedom of Linux.", Path(cf.__file__).resolve()
 
 PASSING_SUITE = textwrap.dedent(
     """\
@@ -95,12 +94,18 @@ def _steps(*names: str) -> tuple[cf.Step, ...]:
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
 class FakeRunner:
     """Stand-in for subprocess execution: canned output per step name."""
 
     def __init__(self, outputs, codes=None):
-        self.outputs = outputs
-        self.codes = codes or {}
+        self.outputs, self.codes = outputs, codes or {}
         self.calls: list[str] = []
 
     def __call__(self, step, cwd=None, log_dir=None, echo=None):
@@ -122,8 +127,7 @@ class GateAggregationTests(unittest.TestCase):
         _write_shape_files(self.root)
 
     def _gate(self, outputs, codes=None, **kwargs):
-        buf = io.StringIO()
-        runner = FakeRunner(outputs, codes)
+        buf, runner = io.StringIO(), FakeRunner(outputs, codes)
         code = cf.run_gate(
             self.root,
             steps=_steps(*outputs),
@@ -138,16 +142,14 @@ class GateAggregationTests(unittest.TestCase):
     def test_shape_pass_and_suite_fail_is_overall_fail(self):
         code, text, _ = self._gate({"suite": FAILING_SUITE}, {"suite": 1})
         self.assertEqual(code, 1)
-        self.assertIn("FAILED (failures=1)", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, ("FAILED (failures=1)", "FAIL: foundation gate is RED"))
         self.assertNotIn("PASS:", text)
 
     def test_shape_fail_and_suite_pass_is_overall_fail(self):
         (self.root / "AGENTS.md").unlink()
         code, text, runner = self._gate({"suite": PASSING_SUITE})
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: Missing required file: AGENTS.md", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, ("FAIL: Missing required file: AGENTS.md", "FAIL: foundation gate is RED"))
         self.assertNotIn("PASS:", text)
         self.assertEqual(runner.calls, [], "the suite must not be reported on when shape failed")
 
@@ -166,9 +168,10 @@ class GateAggregationTests(unittest.TestCase):
             {"asset-pins": 1},
         )
         self.assertEqual(code, 1)
-        self.assertIn("STEP asset-pins: FAILED", text)
-        self.assertIn("FAIL: asset-pins exited 1", text)
-        self.assertIn("PROTECTED ASSET GUARD FAIL", text)
+        require_each(self, text, (
+            "STEP asset-pins: FAILED", "FAIL: asset-pins exited 1",
+            "PROTECTED ASSET GUARD FAIL",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_unittest_exit_zero_with_failed_summary_is_still_fail(self):
@@ -202,9 +205,10 @@ class FailureNamingTests(unittest.TestCase):
     def test_failing_test_is_named_with_its_traceback(self):
         code, text = self._run(FAILING_SUITE)
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo.test_red", text)
-        self.assertIn('File "tests/test_demo.py", line 9, in test_red', text)
-        self.assertIn("AssertionError: 1 != 2", text)
+        require_each(self, text, (
+            "FAIL: suite: test_demo.Demo.test_red",
+            'File "tests/test_demo.py", line 9, in test_red', "AssertionError: 1 != 2",
+        ))
 
     def test_error_in_setup_is_named_as_an_error(self):
         output = textwrap.dedent(
@@ -227,9 +231,10 @@ class FailureNamingTests(unittest.TestCase):
         )
         code, text = self._run(output)
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo", text)
-        self.assertIn("ERROR: setUpClass (test_demo.Demo)", text)
-        self.assertIn("RuntimeError: no display", text)
+        require_each(self, text, (
+            "FAIL: suite: test_demo.Demo", "ERROR: setUpClass (test_demo.Demo)",
+            "RuntimeError: no display",
+        ))
 
     def test_named_skip_keeps_its_reason(self):
         code, text = self._run(SKIPPED_SUITE, code=0)
@@ -270,8 +275,10 @@ class NotGreenTests(unittest.TestCase):
         )
         code, text = self._run(output)
         self.assertEqual(code, 1)
-        self.assertIn("a suite that skips every test is not a pass", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, (
+            "a suite that skips every test is not a pass",
+            "FAIL: foundation gate is RED",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_zero_tests_is_not_a_pass(self):
@@ -308,8 +315,7 @@ class ShapeOnlyTests(unittest.TestCase):
 
     def test_shape_only_wording_in_process(self):
         buf = io.StringIO()
-        code = cf.run_gate(self.root, shape_only=True, out=buf)
-        lines = buf.getvalue().splitlines()
+        code, lines = cf.run_gate(self.root, shape_only=True, out=buf), buf.getvalue().splitlines()
         self.assertEqual(code, 0)
         self.assertEqual(lines[-1], "SHAPE PASS (suite not run)")
 
@@ -329,8 +335,7 @@ class ShapeOnlyTests(unittest.TestCase):
         self.assertNotIn("PASS (suite not run)", result.stdout)
 
     def test_shape_only_runs_no_suite_step(self):
-        buf = io.StringIO()
-        runner = FakeRunner({"suite": PASSING_SUITE})
+        buf, runner = io.StringIO(), FakeRunner({"suite": PASSING_SUITE})
         cf.run_gate(
             self.root,
             shape_only=True,
@@ -378,6 +383,16 @@ class EndToEndTests(unittest.TestCase):
         # script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
+        # Every registered contract gate is a CLI step too.  A throwaway tree has
+        # no `canopy_features` package and no committed fixtures, so each gets an
+        # empty stub that exits 0 -- the same treatment as the FOSS and asset
+        # tools above.  Reading `cf.GATE_SCRIPTS` keeps this list from going
+        # stale the next time a gate is wired into the foundation job.
+        for _name, _script, _tail in cf.GATE_SCRIPTS:
+            stub = self.root / _script
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text("", encoding="utf-8")
+
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(
@@ -407,11 +422,11 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, combined)
-        self.assertIn("STEP suite: ok", combined)
+        require_each(self, combined, (
+            "STEP suite: ok", "PASS: foundation files, tagline, local Markdown links",
+            "and the full unittest suite (", "4 tests run)",
+        ))
         # 2 real tests plus one stub test from each of the two pattern steps.
-        self.assertIn("PASS: foundation files, tagline, local Markdown links", combined)
-        self.assertIn("and the full unittest suite (", combined)
-        self.assertIn("4 tests run)", combined)
 
     def test_red_tree_exits_non_zero_and_names_the_failing_test(self):
         (self.root / "tests" / "test_red.py").write_text(
@@ -424,9 +439,10 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("FAIL: suite: test_red.RedTests.test_red", combined)
-        self.assertIn("AssertionError: 1 != 2", combined)
-        self.assertIn("FAIL: foundation gate is RED", combined)
+        require_each(self, combined, (
+            "FAIL: suite: test_red.RedTests.test_red", "AssertionError: 1 != 2",
+            "FAIL: foundation gate is RED",
+        ))
         self.assertNotIn("PASS: foundation files, tagline", combined)
 
     def test_shape_only_on_the_real_cli_never_runs_the_suite(self):

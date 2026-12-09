@@ -12,27 +12,40 @@ compares each class against the observable state of the pull request:
   ``TEST_COUNT``   ``N tests``, ``N test cases`` or ``cases=N`` -- compared
                    with the ``Ran N tests`` lines printed by the head check
                    runs and their job logs.  A count the head printed is
-                   ``MATCH``.  A claim of *the full suite* (``full suite``,
-                   ``all tests``) is compared with the largest count the head
-                   printed.  A bare count larger than anything printed is
-                   ``CONTRADICTED``; a smaller one is ``UNVERIFIABLE``, because
-                   a targeted module or local run leaves no trace to confirm or
-                   refute.  Only these shapes are claims: ``10,455 test
-                   methods`` is a measurement of the tree, not a run, and a
-                   number the tool manufactured would be noise in a report
-                   whose only value is that its claims are real.
+                   ``MATCH``; a count the head did not print is
+                   ``UNVERIFIABLE``.  Nothing is refuted by size.  The suite
+                   runs sharded through ``run_tests.py --json``, so the CI
+                   output at any commit carries the fixed-module unittest
+                   steps and never a full-suite total: a number above every
+                   count printed is a targeted or local run this tool cannot
+                   see, which is not evidence against the body.  Only these
+                   shapes are claims: ``10,455 test methods`` is a measurement
+                   of the tree, not a run, and a number the tool manufactured
+                   would be noise in a report whose only value is that its
+                   claims are real.
   ``CHECK_GREEN``  an aggregate phrase (``all checks pass``, ``CI green``,
                    ``every check passed``) or the literal name of a check
                    that exists at the head commit, mentioned next to a green
                    word.  Each becomes its own claim.
   ``COMMIT_SHA``   a commit named by an explicit cue (``Commit tested:``,
-                   ``at commit``, ``verified at``) -- compared with the PR's
-                   ``headRefOid``; a 7-39 character prefix is a prefix match.
+                   ``Final head:``, ``Current head:``, ``Full head:``,
+                   ``Head:``, ``Commit:``, ``Commit SHA used for tests:``,
+                   ``at commit``, ``verified at``) -- compared with
+                   the PR's ``headRefOid``; a 7-39 character prefix is a prefix
+                   match.  A body that names a commit as its head and names one
+                   that is not the head is ``CONTRADICTED``: the body is stale,
+                   and stale is the shape this class exists to catch.
   ``GUEST_RUN``    a statement that a guest, VM or acceptance host run
                    occurred.  GitHub cannot show this, so it is always
                    ``UNVERIFIABLE``; the tool never invents evidence for it.
   ``MERGE``        a statement that this pull request merged -- compared
-                   with ``state`` and ``mergedAt``.
+                   with ``state`` and ``mergedAt``.  The pull request has to
+                   be the subject of the merge: ``This PR is merged``,
+                   ``has been merged``, ``merged into integration/...``.  A
+                   phrase where ``merged`` modifies a following noun ("the
+                   merged vocabulary", "the merged-at column") states a
+                   property of the tree, not a merge of the PR, and is not
+                   a claim.
 
 Every claim is reported on its own line with the value it claimed and the
 value observed, as ``MATCH``, ``CONTRADICTED`` or ``UNVERIFIABLE``.  The tool
@@ -46,10 +59,20 @@ the verdict for a number this tool manufactured: a claim class that exists
 only in the parser is an extraction defect, not a fourth verdict, so the
 shapes above are exact rather than permissive.
 
+A test count or a green phrase is read from the body's own prose only.  These
+bodies paste the output of the run they describe -- indented or fenced blocks
+of ``Ran N tests`` and ``name PASS`` lines -- and that output is an echo of a
+command, not a claim the author made about the head.  Reading it turns a
+body's own example output into a contradiction against itself, so code blocks
+are blanked before those two classes are extracted.  A ``COMMIT_SHA`` cue is
+not blanked: ``Commit tested:`` is how the harness records the commit a run
+used, and it is meant to be read.
+
 Read-only and bounded: one GET for the pull request metadata and one for a
 single page of check runs at the head (at most ``MAX_CHECKS`` entries, no
 paging); when, and only when, the body makes a test-count claim, at most
-``MAX_LOGS`` job logs are read for their ``Ran N tests`` lines.  Every
+``MAX_LOGS`` job logs are read for their count lines (``Ran N tests`` from
+unittest, ``N tests run`` from the sharded runner).  Every
 request has a timeout, no comment, label, review, close or merge call is
 made, and nothing is written to the repository.
 """
@@ -128,11 +151,42 @@ GREEN_NEAR = re.compile(
     r"\b(?:pass(?:ed|es|ing)?|green|success(?:ful(?:ly)?)?|clean|ok)\b",
     re.IGNORECASE)
 
+# The commit a body says it tested, in the conventions these bodies use.  A
+# body that records its head with ``Final head:`` / ``Current head:`` /
+# ``Full head:`` / ``Head:`` and then rebases leaves the line behind, and a
+# stale head is exactly what a reviewer cannot see: the number in the body and
+# the number on the pull request both look like commits.  An audit of thirty
+# merged bodies found ten naming a head that is not the merged head, two to
+# forty-three commits behind; eight of the ten use one of these five cues, and
+# the tool -- which read only ``Commit tested:`` -- reported none of them.
+# ``Commit tested:`` stays because the harness writes it; the head forms are
+# added because authors do.
+_SHA_CUE = (
+    r"(?:final\s+head|current\s+head|full\s+head"
+    r"|head\s+commit|commit\s+tested|tested\s+commit"
+    r"|commit\s+sha\s+used\s+(?:for\s+)?tests?"
+    r"|at\s+commit|verified\s+(?:at|on)\s+commit|commit\s+under\s+test"
+    r"|head)")
+
+# The separator admits markdown emphasis as well as the colon and backtick the
+# body may put between the cue and the value (``**Head:** `abc1234` ``).  The
+# value must contain a hex letter: eight all-digit characters after a cue are
+# a date (``20261206``) or a run id, not a commit.
 SHA_CLAIM = re.compile(
-    r"(?:commit\s+tested|tested\s+commit|head\s+commit|at\s+commit|"
-    r"verified\s+(?:at|on)\s+commit|commit\s+under\s+test)"
-    r"[^0-9A-Za-z\n]{0,12}(?P<sha>[0-9a-f]{7,40})\b",
+    r"\b" + _SHA_CUE + r"\b[^0-9A-Za-z\n]{0,12}"
+    r"(?=[0-9a-f]*[a-f])(?P<sha>[0-9a-f]{7,40})\b",
     re.IGNORECASE)
+
+# ``Commit: <sha>`` is the other label these bodies use.  A bare ``commit``
+# inside a sentence is how a body names a prerequisite, a base or a follow-up
+# commit ("the commit that fixed #1173"), so only a line-leading label counts
+# and it must carry a hex letter: a date or a run id after the colon is not a
+# commit.  No body in the last forty pull requests used this form; it is read
+# because authors do write it, not because the audit found it.
+SHA_LABEL_COMMIT = re.compile(
+    r"^[ \t>|*_~-]{0,6}(?:\*\*)?commit(?:\*\*)?[ \t]*:[ \t]*[`'\"]?"
+    r"(?=[0-9a-f]*[a-f])(?P<sha>[0-9a-f]{7,40})\b",
+    re.IGNORECASE | re.MULTILINE)
 
 GUEST_RUN = re.compile(
     r"(?:"
@@ -147,9 +201,30 @@ GUEST_RUN = re.compile(
     r")",
     re.IGNORECASE)
 
+# A merge claim is the pull request as the *subject* of a merge: a copula or
+# the merge verb attached to the PR noun phrase ("is merged", "has been
+# merged", "has now been merged", "merged into").  The words merely sitting
+# near each other are not a claim.  The looser shape -- ``this PR`` within
+# forty characters of ``merged`` -- read #1205's real heading, "## Every
+# sentence this PR introduces, re-derived against the merged vocabulary", as
+# an assertion that the PR had merged, and failed foundation twice on prose
+# that was accurate.  Here ``merged`` modifies the noun after it ("the merged
+# vocabulary", "the merged-at column"), so there is no predicate and no
+# claim.  The compound-noun forms are why the bare verb branch requires a
+# merge complement: ``merged into|in|to|at|on|with`` is a verb with an
+# adjunct ("merged with 3/3 checks", "merged at 21:54"), while ``merged
+# vocabulary`` is an adjective.  A transitive object (``merged the two
+# tables``) is the PR's content, not a merge event, so it is not read.  A
+# passive with no subject ("has now been merged") is still read, because
+# that is how these bodies state the fact.
 MERGE_ASSERTION = re.compile(
     r"(?:"
-    r"\bthis\s+(?:pr|pull\s+request)\b[^.\n]{0,40}\bmerged\b"
+    # The PR noun phrase, then a copula or the merge verb itself.
+    r"\bthis\s+(?:pr|pull\s+request)\b[ \t*_`]{0,6}"
+    r"(?:(?:is|was|got)\s+(?:now\s+|already\s+|finally\s+|fully\s+)*merged\b"
+    r"|(?:has|had)\s+(?:now\s+|already\s+|finally\s+)*(?:been\s+)?"
+    r"(?:now\s+|already\s+)?merged\b"
+    r"|merged\b(?=\s*(?:into|in|to|at|on|with)\b))"
     r"|\bhas\s+(?:now\s+)?been\s+merged\b"
     r"|\b(?:was|is)\s+merged\s+into\s+`?integration/"
     r"|\bmerge\s+(?:is\s+)?complete(?:d)?\b"
@@ -163,7 +238,16 @@ MERGE_NEGATION = re.compile(
     re.IGNORECASE)
 
 OTHER_PR = re.compile(r"#(?P<n>[0-9]{1,7})\b")
+NEWLINES = (chr(13), chr(10))
 CI_TEST_LINE = re.compile(r"\bRan\s+(?P<n>[0-9]{1,6})\s+tests?\b")
+# ``tools/run_tests.py`` runs the suite in shards and prints one summary line
+# per job -- ``4 shard(s), 10549 tests run, 1 failed, 108 skipped`` -- so the
+# full-suite count in a CI log is written in this dialect, not unittest's
+# ``Ran N tests``.  A reader that knows only ``Ran N tests`` finds no count at
+# all in a foundation job log, which is what made a test-count claim
+# unverifiable in CI even where the number is printed.
+CI_SHARDED_LINE = re.compile(r"\b(?P<n>[0-9]{1,6})\s+tests?\s+run\b")
+CI_COUNT_PATTERNS = (CI_TEST_LINE, CI_SHARDED_LINE)
 SHA40 = re.compile(r"[0-9a-f]{40}\Z")
 SHA_PREFIX = re.compile(r"[0-9a-f]{7,40}\Z")
 SENTENCE_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n{2,}|\r\n\r\n")
@@ -292,14 +376,115 @@ def _extract_named_checks(body, check_names):
     return claims
 
 
-def _extract_sha(body):
-    claims = []
-    for match in SHA_CLAIM.finditer(body):
-        sha = match.group("sha").lower()
-        if not SHA_PREFIX.fullmatch(sha):
+FENCE_LINE = re.compile(r"[ \t]*(?:```|~~~)")
+
+
+def _prose(body):
+    """Blank the body's pasted output blocks, preserving every offset.
+
+    These bodies show the run they are describing: an indented or fenced block
+    of ``Ran 58 tests`` and ``name PASS`` lines, pasted from a command.  That
+    block is an echo of what a wrapper printed, not a claim the author made
+    about the head, and reading it turns a body's own example output into a
+    contradiction against itself.  Masking instead of deleting keeps match
+    offsets identical, so the same code can scan prose and quote context.
+
+    A line indented by four spaces is a code block in Markdown; a tab likewise.
+    """
+    out = list(body)
+    in_fence = False
+    pos = 0
+    for line in body.splitlines(keepends=True):
+        stripped = line.lstrip(" \t")
+        is_fence = FENCE_LINE.match(line) is not None
+        blank = False
+        if in_fence:
+            blank = True
+            if is_fence:
+                in_fence = False
+        elif is_fence:
+            blank = True
+            in_fence = True
+        elif line.startswith("    ") or line.startswith("\t"):
+            blank = True
+        if blank:
+            for index in range(pos, pos + len(line)):
+                if out[index] not in NEWLINES:
+                    out[index] = " "
+        pos += len(line)
+    return "".join(out)
+
+
+def _line_around(body, start, end):
+    """The single line holding a match, for another-pull-request checks."""
+    left = body.rfind("\n", 0, start) + 1
+    right = body.find("\n", end)
+    return body[left:right if right != -1 else len(body)]
+
+
+def _line_start(body, start):
+    return body.rfind("\n", 0, start) + 1
+
+
+def _cue_text(body, start):
+    """The label a marker sat behind (``Head``, ``Commit tested``), for reports."""
+    return _clip(re.sub(r"[^A-Za-z ]+", " ", body[_line_start(body, start):start])
+                 .strip(), 40)
+
+
+def tested_commit_markers(body, own_number=0):
+    """Every recognised tested-commit cue, with the span of its value.
+
+    The span bounds the SHA characters only, so a caller that rewrites the
+    value cannot touch any other number in the body: the claim is the hex
+    string, not the line it sits on.  A cue on a line that names a different
+    pull request is skipped, exactly as the claim extraction skips it, so a
+    body listing its dependencies above its own head line still reports one
+    marker.
+
+    One vocabulary, two consumers: ``_extract_sha`` turns these markers into
+    claims, and ``tools/qa/claim_refresh.py`` rewrites the value the marker
+    points at.  A cue added here is recognised by both in the same change.
+    """
+    if not isinstance(body, str):
+        raise ClaimCheckError("body must be text")
+    markers = []
+    for pattern in (SHA_CLAIM, SHA_LABEL_COMMIT):
+        for match in pattern.finditer(body):
+            sha = match.group("sha").lower()
+            if not SHA_PREFIX.fullmatch(sha):
+                continue
+            start, end = match.span("sha")
+            line = _line_around(body, match.start(), match.end())
+            if _names_other_pr(line, own_number):
+                continue
+            markers.append({
+                "sha": sha,
+                "start": start,
+                "end": end,
+                "cue": _cue_text(body, match.start("sha")),
+            })
+    markers.sort(key=lambda marker: marker["start"])
+    unique, seen = [], set()
+    for marker in markers:
+        key = (marker["start"], marker["end"])
+        if key in seen:
             continue
-        claims.append(_claim(KIND_COMMIT_SHA, sha, claimed=sha))
+        seen.add(key)
+        unique.append(marker)
+        if len(unique) >= MAX_CLAIMS:
+            break
+    return unique
+
+
+def _extract_sha(body, own_number=0):
+    claims = []
+    for marker in tested_commit_markers(body, own_number):
+        # The value is the claim; the cue is only how the body introduced it.
+        claims.append(_claim(KIND_COMMIT_SHA, marker["sha"],
+                             claimed=marker["sha"]))
     return claims
+
 
 
 def _extract_guest(body):
@@ -362,11 +547,12 @@ def extract_claims(body, own_number=0, check_names=()):
     if len(body) > MAX_BODY_CHARS:
         raise ClaimCheckError("body is oversized")
     claims = []
+    prose = _prose(body)
     claims.extend(_extract_merge(body, own_number))
-    claims.extend(_extract_aggregate_green(body, own_number))
-    claims.extend(_extract_named_checks(body, tuple(check_names)))
-    claims.extend(_extract_sha(body))
-    claims.extend(_extract_test_counts(body))
+    claims.extend(_extract_aggregate_green(prose, own_number))
+    claims.extend(_extract_named_checks(prose, tuple(check_names)))
+    claims.extend(_extract_sha(body, own_number))
+    claims.extend(_extract_test_counts(prose))
     claims.extend(_extract_guest(body))
     # One claim per (kind, normalised value); the body may repeat a phrase.
     unique, seen = [], set()
@@ -389,6 +575,17 @@ def _check_is_green(check):
             and check["conclusion"] == "success")
 
 
+def _check_is_settled(check):
+    """True when the head's verdict for this check exists.
+
+    ``_validated_observations`` normalises every unfinished status to
+    ``pending``.  An unsettled check is not a failed check: a run that reads
+    the head while it is still producing checks must not call a pending entry
+    red, which is why the provisional path (below) separates the two.
+    """
+    return check["status"] == "completed"
+
+
 def _describe(check):
     return "status=%s conclusion=%s" % (check["status"],
                                         check["conclusion"] or "none")
@@ -397,38 +594,86 @@ def _describe(check):
 MAX_LOG_CHARS = 2_000_000
 
 
+def _collapse_latest(checks):
+    """One entry per check name: the newest run of that check.
+
+    GitHub keeps every attempt of a check on the same commit, and the CLI
+    client already asks for ``filter=latest``.  A body that claims "all checks
+    green" is a claim about the head, so an older cancelled or failed attempt
+    must never contradict a newer success of the same check -- but a payload
+    carrying both attempts (a re-run, or a second app reporting the same name)
+    would otherwise be counted twice and reported as "6/9 green".
+
+    Recency decides only when both entries carry a stamp; ``completed_at``
+    beats ``started_at`` because a completed run has a verdict to report.  An
+    entry with no stamp is a run that has not started, or a payload that
+    carries no timestamps at all: list order is then the whole signal, and it
+    is newest first, so the entry already in hand keeps its place.  Letting a
+    stamp displace an un-stamped entry would read a failing or still-queued
+    newest run as green from the attempt before it.  Order of first
+    appearance is preserved so reports stay stable.
+    """
+    latest, order = {}, []
+    for check in checks:
+        name = check["name"]
+        stamp = check.get("completed_at") or check.get("started_at")
+        if name not in latest:
+            latest[name] = (stamp, check)
+            order.append(name)
+            continue
+        previous_stamp, _ = latest[name]
+        if stamp and previous_stamp is not None and stamp > previous_stamp:
+            latest[name] = (stamp, check)
+    return [latest[name][1] for name in order]
+
+
 def _log_test_counts(checks, head_sha, logs):
-    """Return (sorted counts, note) from ``Ran N tests`` lines at the head.
+    """Return (sorted counts, note, sorted suite counts) for the head.
 
     A job log usually carries several lines -- targeted module runs early and
     the full suite last -- so the observation is the set of counts that were
     actually printed, not one chosen favourite.  A claim matches when its own
     number appears in that set; a claim whose number never appears is
     reported against the numbers that did.
+
+    Two dialects are read: unittest's ``Ran N tests`` and the sharded runner's
+    ``... N tests run``.  The foundation job prints only the second one, so a
+    reader that knows only the first reports "no count" for every CI log.  The
+    sharded counts are also returned apart, because they are the only ones that
+    measure the whole suite: a module's ``Ran 9 tests`` from another job cannot
+    refute a claim about the suite total.
     """
     counts = set()
+    suite = set()
     for check in checks:
         if check.get("head_sha") not in (None, head_sha):
             continue
         blob = "\n".join(filter(None, (check.get("summary"),
                                        check.get("text"))))
-        for match in CI_TEST_LINE.finditer(blob[:MAX_BODY_CHARS]):
-            counts.add(int(match.group("n")))
+        for pattern in CI_COUNT_PATTERNS:
+            for match in pattern.finditer(blob[:MAX_BODY_CHARS]):
+                counts.add(int(match.group("n")))
+        for match in CI_SHARDED_LINE.finditer(blob[:MAX_BODY_CHARS]):
+            suite.add(int(match.group("n")))
     for text in logs:
         if not isinstance(text, str):
             continue
-        for match in CI_TEST_LINE.finditer(text[:MAX_LOG_CHARS]):
-            counts.add(int(match.group("n")))
+        for pattern in CI_COUNT_PATTERNS:
+            for match in pattern.finditer(text[:MAX_LOG_CHARS]):
+                counts.add(int(match.group("n")))
+        for match in CI_SHARDED_LINE.finditer(text[:MAX_LOG_CHARS]):
+            suite.add(int(match.group("n")))
     ordered = sorted(counts)
     readable = [text for text in logs if isinstance(text, str) and text.strip()]
     if not ordered:
         if readable:
-            return [], "no 'Ran N tests' line in the head job log"
-        return [], ("no 'Ran N tests' line in the head check output and no "
-                    "job log was readable")
+            return [], ("no test count line ('Ran N tests' or 'N tests run') "
+                        "in the head job log"), []
+        return [], ("no test count line in the head check output and no "
+                    "job log was readable"), []
     shown = ", ".join(str(n) for n in ordered[:6])
     return ordered, ("head output printed Ran %s tests (%d job log(s) read)"
-                     % (shown, len(logs)))
+                     % (shown, len(logs))), sorted(suite)
 
 
 def _evaluate_claim(claim, observations):
@@ -442,55 +687,100 @@ def _evaluate_claim(claim, observations):
     if kind == KIND_TEST_COUNT:
         result["claimed"] = claim["claimed"]
         observed = observations["test_counts"]
+        suite = observations.get("suite_counts") or []
+        provisional = bool(observations.get("provisional"))
         printed = ", ".join(str(n) for n in observed[:6]) if observed else ""
+        result["observed"] = list(observed) if observed else None
         if not observed:
             result["evidence"] = observations["test_count_note"]
             result["verdict"] = UNVERIFIABLE
-        elif claim.get("breadth") and claim["claimed"] == max(observed):
-            result["observed"] = list(observed)
-            result["verdict"] = MATCH
-            result["evidence"] = ("body claims the whole suite; the head "
-                                  "printed Ran %d tests" % claim["claimed"])
-        elif claim.get("breadth"):
-            # "the full suite" is a breadth claim: it is measurable, so the
-            # largest count the head actually printed is the comparison.
-            result["observed"] = list(observed)
-            result["verdict"] = CONTRADICTED
-            result["evidence"] = (
-                "body claims the full suite ran %d tests; the head printed "
-                "%s (largest %d)"
-                % (claim["claimed"], printed, max(observed)))
         elif claim["claimed"] in observed:
-            result["observed"] = list(observed)
             result["verdict"] = MATCH
-            result["evidence"] = ("the head printed Ran %d tests"
-                                  % claim["claimed"])
-        elif claim["claimed"] > max(observed):
-            # A count larger than anything the head printed cannot have come
-            # from the head run.
-            result["observed"] = list(observed)
+            if claim.get("breadth"):
+                result["evidence"] = ("body claims the whole suite; the head "
+                                      "printed %d tests" % claim["claimed"])
+            else:
+                result["evidence"] = ("the head printed Ran %d tests"
+                                      % claim["claimed"])
+        elif suite and claim.get("breadth"):
+            # The sharded runner's own ``N tests run`` line is the only count
+            # that measures the whole suite.  A breadth claim that disagrees
+            # with it is refuted by the suite's own number, never by a module
+            # count from another job.
+            result["observed"] = list(suite)
             result["verdict"] = CONTRADICTED
             result["evidence"] = (
-                "body claims %d tests; the largest count the head printed "
-                "was %d (%s)" % (claim["claimed"], max(observed), printed))
-        else:
-            # A narrower count (a targeted module, a local command) cannot be
-            # confirmed or refuted from the head's CI output.
+                "body claims the full suite ran %d tests; the sharded suite "
+                "line printed %s"
+                % (claim["claimed"], ", ".join(str(n) for n in suite)))
+        elif suite and claim["claimed"] > max(suite):
+            result["observed"] = list(suite)
+            result["verdict"] = CONTRADICTED
+            result["evidence"] = (
+                "body claims %d tests; the sharded suite line printed %s"
+                % (claim["claimed"], ", ".join(str(n) for n in suite)))
+        elif provisional:
+            # No readable suite line yet: the counts in hand are module runs
+            # from the same run, which cannot settle a suite total.
             result["observed"] = list(observed)
             result["verdict"] = UNVERIFIABLE
             result["evidence"] = (
-                "body claims %d tests; the head printed %s, none of which is "
-                "%d, so a narrower run cannot be checked from GitHub"
-                % (claim["claimed"], printed, claim["claimed"]))
+                "body claims %d tests; the largest count this run can read is "
+                "%d and the sharded suite count line is not readable from "
+                "inside it, so the claim cannot be settled here"
+                % (claim["claimed"], max(observed)))
+        else:
+            # No readable suite count line and not a provisional read: there is
+            # deliberately no refutation here, by size or otherwise.  The
+            # counts in hand are module runs (`Ran 9 tests` from another job),
+            # which cannot show that a suite total was never printed.  A count
+            # above every number printed is therefore a targeted, local or
+            # sharded run whose output this tool never reads -- it is not
+            # evidence that the body is wrong.  The branch that read
+            # ``claimed > max(observed)`` as CONTRADICTED produced twelve
+            # verdicts in this repository and six of them were true claims
+            # checked by a method CI does not run.  Reporting "not decidable
+            # here" is the honest answer to a comparison that cannot be made.
+            result["verdict"] = UNVERIFIABLE
+            result["evidence"] = (
+                "body claims %d tests; the head's CI output printed %s and "
+                "carries no full-suite total, so a count outside that set "
+                "names a run this tool cannot see"
+                % (claim["claimed"], printed))
 
     elif kind == KIND_CHECK_GREEN:
+        provisional = bool(observations.get("provisional"))
         if claim["aggregate"]:
             result["claimed"] = "all checks green"
             if not checks:
-                result["evidence"] = "no checks recorded at the head commit"
+                result["evidence"] = (observations.get("checks_note")
+                                      or "no checks recorded at the head commit")
                 result["verdict"] = UNVERIFIABLE
                 return result
-            bad = [c for c in checks if not _check_is_green(c)]
+            settled = [c for c in checks if _check_is_settled(c)]
+            unsettled = [c for c in checks if not _check_is_settled(c)]
+            if provisional:
+                # Inside the run that produces these checks, an entry that has
+                # not finished is not a failure; only a settled one can be.
+                bad = [c for c in settled if not _check_is_green(c)]
+            else:
+                # The CLI reads a head it did not produce: a check still
+                # pending there cannot support "all checks pass".
+                bad = [c for c in checks if not _check_is_green(c)]
+            if not bad and provisional and unsettled:
+                # The reader is the run producing these checks: its own entry
+                # is still in flight, and so may be others started from the
+                # same event.  "All checks pass" is not false here and not
+                # true yet, so it is neither matched nor contradicted.
+                result["observed"] = "%d/%d settled green" % (
+                    len(settled) - len(bad), len(checks))
+                result["verdict"] = UNVERIFIABLE
+                result["evidence"] = (
+                    "%d of %d check(s) at the head had not finished when this "
+                    "run read them (this run is one of them); a run cannot "
+                    "observe the verdict of the checks it is part of"
+                    % (len(unsettled), len(checks)))
+                return result
             if not bad:
                 result["observed"] = "%d/%d green" % (len(checks), len(checks))
                 result["verdict"] = MATCH
@@ -507,8 +797,11 @@ def _evaluate_claim(claim, observations):
         result["claimed"] = "%s green" % name
         match = next((c for c in checks if c["name"] == name), None)
         if match is None:
-            result["evidence"] = ("no check named %r is recorded at the head "
-                                  "commit" % name)
+            # A note only explains an empty read; when the head's checks were
+            # read and this one is not among them, the absence is the fact.
+            result["evidence"] = (
+                (observations.get("checks_note") if not checks else None)
+                or ("no check named %r is recorded at the head commit" % name))
             return result
         if match.get("head_sha") not in (None, head_sha):
             result["evidence"] = ("the check %r was recorded at %s, not at "
@@ -516,7 +809,13 @@ def _evaluate_claim(claim, observations):
                                                    head_sha))
             return result
         result["observed"] = _describe(match)
-        if _check_is_green(match):
+        if not _check_is_settled(match) and provisional:
+            result["verdict"] = UNVERIFIABLE
+            result["evidence"] = (
+                "check %r is still %s at the head; this run is producing it, "
+                "so its verdict cannot be read from inside the run"
+                % (name, match.get("raw_status") or match["status"]))
+        elif _check_is_green(match):
             result["verdict"] = MATCH
             result["evidence"] = "check %r is successful at the head" % name
         else:
@@ -603,6 +902,9 @@ def evaluate(body, observations, own_number=0):
             ],
             "test_counts": list(observations["test_counts"]),
             "test_count_note": observations["test_count_note"],
+            "suite_counts": list(observations.get("suite_counts") or []),
+            "provisional": bool(observations.get("provisional")),
+            "checks_note": observations.get("checks_note") or "",
         },
         "claims": results,
         "counts": {
@@ -685,7 +987,8 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
             "summary": summary[:MAX_BODY_CHARS],
             "text": text[:MAX_BODY_CHARS],
         })
-    count, note = _log_test_counts(checks, head_sha, list(logs))
+    checks = _collapse_latest(checks)
+    count, note, suite_counts = _log_test_counts(checks, head_sha, list(logs))
     return {
         "repository": repo,
         "number": number,
@@ -701,9 +1004,60 @@ def _validated_observations(repo, number, pull, runs, timeout, logs=(),
         if isinstance(pull.get("checksTotal"), int) else len(checks),
         "test_counts": count,
         "test_count_note": note,
+        "suite_counts": suite_counts,
         "timeout_seconds": timeout,
         "api_calls": api_calls,
     }
+
+
+def observations_for_pull(client, pull, number, repo=DEFAULT_REPO,
+                          timeout=DEFAULT_TIMEOUT, provisional=False,
+                          checks_note=""):
+    """Read the head's check runs (and count lines) for a known pull request.
+
+    Shared by the CLI path (``run``) and the foundation gate's CI path, so a
+    body is compared against observations built the same way: the same
+    validation, the same ``MAX_LOGS`` policy and the same count dialects.
+
+    ``provisional`` marks a read taken while the head's checks are still being
+    produced -- inside the run that produces them -- which is what decides
+    whether an unfinished check is evidence of failure (it is not) or the whole
+    observation is authoritative (the CLI path, where it is).  ``checks_note``
+    carries why the gate could not read the check runs at all, so that an
+    unreadable head is not reported as a head with no checks.
+    """
+    head_sha = pull.get("headSha") if isinstance(pull, dict) else None
+    if not isinstance(head_sha, str):
+        raise ClaimCheckError("client head SHA is malformed")
+    runs = client.check_runs(head_sha)
+    logs, api_calls = [], 2
+    # A test count can only be compared against a count line in the job log.
+    # At most ``MAX_LOGS`` completed jobs at the head are read, and only when
+    # the body actually makes a count claim.
+    body = pull.get("body") if isinstance(pull, dict) else ""
+    if (isinstance(body, str)
+            and (TEST_COUNT.search(body) or CASES_COUNT.search(body))
+            and isinstance(runs, list) and hasattr(client, "job_log")):
+        for entry in runs[:MAX_CHECKS]:
+            if len(logs) >= MAX_LOGS:
+                break
+            if not isinstance(entry, dict) or entry.get("status") != "completed":
+                continue
+            job_id = entry.get("job_id")
+            if type(job_id) is not int or job_id <= 0:
+                continue
+            try:
+                logs.append(client.job_log(job_id))
+            except ClaimCheckError:
+                # An unreadable log is not a tool failure: the count claim is
+                # then reported UNVERIFIABLE with that note.
+                logs.append("")
+            api_calls += 1
+    observations = _validated_observations(repo, number, pull, runs, timeout,
+                                          logs, api_calls)
+    observations["provisional"] = bool(provisional)
+    observations["checks_note"] = str(checks_note or "")[:MAX_BODY_CHARS]
+    return observations
 
 
 def run(client, number, repo=DEFAULT_REPO, timeout=DEFAULT_TIMEOUT):
@@ -717,35 +1071,7 @@ def run(client, number, repo=DEFAULT_REPO, timeout=DEFAULT_TIMEOUT):
             r"[A-Za-z0-9_.-]{1,64}/[A-Za-z0-9_.-]{1,100}", repo):
         raise ClaimCheckError("repository must be owner/name")
     pull = client.pull_request(number)
-    head_sha = pull.get("headSha") if isinstance(pull, dict) else None
-    if not isinstance(head_sha, str):
-        raise ClaimCheckError("client head SHA is malformed")
-    runs = client.check_runs(head_sha)
-    logs, api_calls = [], 2
-    # A test count can only be compared against a printed ``Ran N tests`` line
-    # in the job log.  At most two completed jobs at the head are read, and
-    # only when the body actually makes a count claim.
-    body = pull.get("body") if isinstance(pull, dict) else ""
-    if (isinstance(body, str)
-            and (TEST_COUNT.search(body) or CASES_COUNT.search(body))
-            and isinstance(runs, list) and hasattr(client, "job_log")):
-        for run in runs[:MAX_CHECKS]:
-            if len(logs) >= MAX_LOGS:
-                break
-            if not isinstance(run, dict) or run.get("status") != "completed":
-                continue
-            job_id = run.get("job_id")
-            if type(job_id) is not int or job_id <= 0:
-                continue
-            try:
-                logs.append(client.job_log(job_id))
-            except ClaimCheckError:
-                # An unreadable log is not a tool failure: the count claim is
-                # then reported UNVERIFIABLE with that note.
-                logs.append("")
-            api_calls += 1
-    observations = _validated_observations(repo, number, pull, runs, timeout,
-                                          logs, api_calls)
+    observations = observations_for_pull(client, pull, number, repo, timeout)
     return evaluate(observations["body"], observations, number)
 
 
@@ -768,9 +1094,15 @@ class GitHubClient:
                                   % exc.__class__.__name__) from exc
         self.api_calls += 1
         if completed.returncode != 0:
-            raise ClaimCheckError("gh api returned %d for the %s request"
-                                  % (completed.returncode,
-                                     path.rsplit("/", 1)[-1]))
+            # gh prints the HTTP status and GitHub's message on stderr; that is
+            # the difference between "403 Resource not accessible by
+            # integration" (a permissions block) and "401" (no token at all),
+            # and the gate's line has to name which one it hit.
+            detail = " ".join((completed.stderr or "").split())[:160]
+            raise ClaimCheckError(
+                "gh api returned %d for the %s request%s"
+                % (completed.returncode, path.rsplit("/", 1)[-1],
+                   (" (%s)" % detail) if detail else ""))
         try:
             return json.loads(completed.stdout)
         except ValueError as exc:
@@ -822,6 +1154,8 @@ class GitHubClient:
                 "status": entry.get("status"),
                 "conclusion": entry.get("conclusion"),
                 "head_sha": entry.get("head_sha"),
+                "started_at": entry.get("started_at"),
+                "completed_at": entry.get("completed_at"),
                 "job_id": int(job.group(1)) if job else None,
                 "summary": output.get("summary") or "",
                 "text": output.get("text") or "",

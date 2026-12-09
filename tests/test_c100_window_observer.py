@@ -44,15 +44,13 @@ import re
 import unittest
 from pathlib import Path
 
+from canopy_features.dock.click_intents import APPROVED_DOCK_NAMES
 from canopy_features.windows import x11_client_list as observer
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "prototype" / "classic" / "main.cpp"
 STATE_CPP = ROOT / "prototype" / "classic" / "WindowActivationState.cpp"
-
-
-def _exe(path):
-    return path
 
 
 def _lookup(mapping):
@@ -103,11 +101,12 @@ class WmClassParsingTests(unittest.TestCase):
                 self.assertEqual(observer.normalize_wm_class(bad), "")
 
     def test_executable_basename_strips_path_and_deleted_suffix(self):
-        self.assertEqual(observer.executable_basename("/usr/bin/nemo"), "nemo")
-        self.assertEqual(
-            observer.executable_basename("/app/bin/firefox (deleted)"), "firefox")
-        self.assertEqual(observer.executable_basename("/usr/bin/"), "")
-        self.assertEqual(observer.executable_basename(None), "")
+        assert_rows(self, (
+            ("observer.executable_basename('/usr/bin/nemo')", self.assertEqual, lambda: observer.executable_basename('/usr/bin/nemo'), lambda: 'nemo'),
+            ("observer.executable_basename('/app/bin/fire...", self.assertEqual, lambda: observer.executable_basename('/app/bin/firefox (deleted)'), lambda: 'firefox'),
+            ("observer.executable_basename('/usr/bin/')", self.assertEqual, lambda: observer.executable_basename('/usr/bin/'), lambda: ''),
+            ('observer.executable_basename(None)', self.assertEqual, lambda: observer.executable_basename(None), lambda: ''),
+        ))
 
 
 class ClientWindowValidationTests(unittest.TestCase):
@@ -182,17 +181,12 @@ class FoldTests(unittest.TestCase):
                 4242: "/usr/bin/nemo", 5000: "/usr/bin/bwrap",
                 6000: "/usr/bin/firefox"}))
         fields = observer.snapshot_fields(obs)
-        self.assertEqual(fields["owners"],
-                         [{"pid": 6000, "app_id": "Browser"},
-                          {"pid": 4242, "app_id": "Files"},
-                          {"pid": 5000, "app_id": "Files"}])
-        self.assertEqual(fields["grants"], [["Canopy", "Browser"],
-                                           ["Canopy", "Files"]])
-        self.assertEqual(fields["windowRefs"],
-                         [{"window_id": 7, "serial": 1, "owner": "Files"},
-                          {"window_id": 8, "serial": 2, "owner": "Files"}])
-        self.assertEqual((obs.observed, obs.attributed, obs.missing_pid,
-                          obs.conflicts), (4, 2, 1, 1))
+        assert_rows(self, (
+            ("fields['owners']", self.assertEqual, lambda: fields['owners'], lambda: [{'pid': 6000, 'app_id': 'Browser'}, {'pid': 4242, 'app_id': 'Files'}, {'pid': 5000, 'app_id': 'Files'}]),
+            ("fields['grants']", self.assertEqual, lambda: fields['grants'], lambda: [['Canopy', 'Browser'], ['Canopy', 'Files']]),
+            ("fields['windowRefs']", self.assertEqual, lambda: fields['windowRefs'], lambda: [{'window_id': 7, 'serial': 1, 'owner': 'Files'}, {'window_id': 8, 'serial': 2, 'owner': 'Files'}]),
+            ('(obs.observed, obs.attributed, obs.missing_...', self.assertEqual, lambda: (obs.observed, obs.attributed, obs.missing_pid, obs.conflicts), lambda: (4, 2, 1, 1)),
+        ))
 
     def test_pid_class_disagreement_marks_the_app_running_without_a_window(self):
         # The pid's executable names Browser; WM_CLASS says Files. The window
@@ -202,10 +196,12 @@ class FoldTests(unittest.TestCase):
         obs = observer.build_observation(
             [observer.ClientWindow(9, 6000, "Nautilus")],
             executable_for_pid=_lookup({6000: "/usr/bin/firefox"}))
-        self.assertEqual(obs.owners, (observer.Owner(6000, "Browser"),))
-        self.assertEqual(obs.refs, ())
-        self.assertEqual(observer.addressable_window(obs, "Browser"), 0)
-        self.assertEqual((obs.attributed, obs.conflicts), (0, 1))
+        assert_rows(self, (
+            ('obs.owners', self.assertEqual, lambda: obs.owners, lambda: (observer.Owner(6000, 'Browser'),)),
+            ('obs.refs', self.assertEqual, lambda: obs.refs, lambda: ()),
+            ("observer.addressable_window(obs, 'Browser')", self.assertEqual, lambda: observer.addressable_window(obs, 'Browser'), lambda: 0),
+            ('(obs.attributed, obs.conflicts)', self.assertEqual, lambda: (obs.attributed, obs.conflicts), lambda: (0, 1)),
+        ))
         self.assertTrue(observer.focus_reachable(obs, "Browser"))
         self.assertFalse(observer.focus_reachable(obs, "Files"))
         fields = observer.snapshot_fields(obs)
@@ -220,10 +216,12 @@ class FoldTests(unittest.TestCase):
             [observer.ClientWindow(9, 6000, "Nautilus"),
              observer.ClientWindow(10, 6000, "Navigator")],
             executable_for_pid=_lookup({6000: "/usr/bin/firefox"}))
-        self.assertEqual(obs.owners, (observer.Owner(6000, "Browser"),))
-        self.assertEqual([ref.window_id for ref in obs.refs], [10])
-        self.assertEqual(observer.addressable_window(obs, "Browser"), 10)
-        self.assertEqual(obs.conflicts, 1)
+        assert_rows(self, (
+            ('obs.owners', self.assertEqual, lambda: obs.owners, lambda: (observer.Owner(6000, 'Browser'),)),
+            ('[ref.window_id for ref in obs.refs]', self.assertEqual, lambda: [ref.window_id for ref in obs.refs], lambda: [10]),
+            ("observer.addressable_window(obs, 'Browser')", self.assertEqual, lambda: observer.addressable_window(obs, 'Browser'), lambda: 10),
+            ('obs.conflicts', self.assertEqual, lambda: obs.conflicts, lambda: 1),
+        ))
 
     def test_conflict_liveness_never_adds_a_ninth_pid_for_one_app(self):
         # The compiled parser refuses a snapshot with nine pids for one app,
@@ -350,10 +348,12 @@ class ReachabilityTests(unittest.TestCase):
 class PlatformRefusalTests(unittest.TestCase):
     def test_wayland_refuses_with_the_exact_sentence(self):
         obs = observer.build_observation([_files_window()], backend="wayland")
-        self.assertEqual(obs.status, observer.STATUS_UNSUPPORTED)
-        self.assertEqual(obs.reason, "activation unsupported on this platform")
-        self.assertEqual(obs.owners, ())
-        self.assertEqual(obs.refs, ())
+        assert_rows(self, (
+            ('obs.status', self.assertEqual, lambda: obs.status, lambda: observer.STATUS_UNSUPPORTED),
+            ('obs.reason', self.assertEqual, lambda: obs.reason, lambda: 'activation unsupported on this platform'),
+            ('obs.owners', self.assertEqual, lambda: obs.owners, lambda: ()),
+            ('obs.refs', self.assertEqual, lambda: obs.refs, lambda: ()),
+        ))
         self.assertFalse(observer.focus_reachable(obs, "Files"))
 
     def test_headless_and_unknown_backends_refuse(self):
@@ -549,40 +549,111 @@ class LaunchWindowTests(unittest.TestCase):
         launch = body.index("m_launcher.launch(name)")
         self.assertLess(snapshot, launch)
 
-    def test_a_missing_window_is_an_explicit_not_found(self):
-        self.assertIn("launch_window=not_found", self.cpp)
-        self.assertIn("launch_window=found window=%1 raise=%2", self.cpp)
-        self.assertIn("launch_window=unsupported", self.cpp)
-        self.assertNotIn("launch_window=seen", self.cpp)
+    def test_a_launch_names_three_different_outcomes(self):
+        # The 2026-12-07 round on the real Plasma 6 guest measured the first
+        # window at 6.9-55.9 s for all five windowed apps, and every line stayed
+        # `pending` because the click stopped looking at 2 s. `pending` is gone:
+        # a launch now ends `found` (inside the click bound), `late` (seen
+        # afterwards, carrying the observed latency) or `not_found` (the derived
+        # bound elapsed with no window). Three facts, three words, one line.
+        for token in ("launch_window=found", "launch_window=late",
+                      "launch_window=not_found waited_ms="):
+            with self.subTest(token=token):
+                self.assertIn(token, self.cpp)
+        self.assertNotIn("launch_window=pending", self.cpp)
+
+    def test_the_resolve_bound_is_derived_from_the_measured_round(self):
+        # 55 900 ms is the slowest first window in the 2026-12-07 round and the
+        # observer attributes only on its own 2 000 ms tick, so 57 900 ms is the
+        # earliest it can be seen; 60 s is that sum rounded up to whole ten
+        # seconds. The compiled fixture asserts the arithmetic; these two
+        # numbers are the measurement it is derived from, pinned by source.
+        self.assertIn("kLaunchWindowResolveMs = 60000;", self.cpp)
+        self.assertIn("kWorstMeasuredColdStartMs = 55900;", self.cpp)
+
+    def test_the_record_resolves_on_the_observer_cadence(self):
+        # No second timer and no extra client-list read: the watcher rides the
+        # 2 s WindowObservationFeed tick that already runs. The click still
+        # holds the GUI thread only for the warm bound.
+        self.assertIn("virtual bool watchLaunch(const QString &appId,", self.cpp)
+        self.assertIn("resolvePendingLaunches();", self.cpp)
+        self.assertIn("--self-test-launch-window-fixture", self.cpp)
+
+    def test_a_launch_without_a_tile_has_no_line_to_write(self):
+        # The kcalc shape, measured on the guest: started outside the shell,
+        # its window was on screen and the shell wrote nothing. That is the
+        # contract, not an omission -- no tile asked for it, so there is no
+        # click to report. The old third outcome said "cannot attribute"; it
+        # is gone, and the window detail left is the observation's own ending.
+        assert_rows(self, (
+            ("'launch_window=unattributable'", self.assertNotIn, lambda: 'launch_window=unattributable', lambda: self.cpp),
+            ("'canAttribute'", self.assertNotIn, lambda: 'canAttribute', lambda: self.cpp),
+            ("'logDockActivated'", self.assertNotIn, lambda: 'logDockActivated', lambda: self._body(self.cpp, 'class WindowObservationFeed')),
+            ("set(re.findall('launch_window=([a-z_]+)', s...", self.assertEqual, lambda: set(re.findall('launch_window=([a-z_]+)', self.cpp)), lambda: {'unsupported', 'found', 'late', 'not_found'}),
+        ))
+
+    def test_the_shell_can_only_launch_a_tile(self):
+        # The catalogue lists every desktop entry, but SystemAppLauncher is a
+        # closed allowlist: a non-tile title reaches no GIO call, so it cannot
+        # become a launch, a window claim, or a line saying it is unmanaged.
+        launcher = (ROOT / "prototype" / "classic" /
+                    "SystemAppLauncher.cpp").read_text(encoding="utf-8")
+        labels = re.findall(r'\{\s*QStringLiteral\("([A-Za-z]+)"\),\s*\{',
+                            launcher)
+        self.assertEqual(set(labels), set(APPROVED_DOCK_NAMES))
+        body = _function(launcher, "bool SystemAppLauncher::launch(")
+        self.assertLess(body.index("choices.isEmpty()"),
+                        body.index("g_app_info_launch("))
+        tokens = set(re.findall(
+            r'logDockActivated\([^,]+,\s*QStringLiteral\("([^"]+)"\)',
+            self.cpp))
+        self.assertTrue(tokens)
+        for token in tokens:
+            with self.subTest(token=token):
+                self.assertTrue(token in ("launched", "focused", "preview",
+                                          "panel")
+                                or token.startswith("refused:"))
+
+    def test_the_click_bound_is_one_constant_and_is_not_extended(self):
+        # The bound is the click-to-line latency: the poll holds the GUI thread,
+        # so it stays at the warm case and never at a cold start, which the
+        # watcher covers asynchronously instead.
+        self.assertIn("static constexpr int kLaunchWindowObservationMs = 2000;",
+                      self.cpp)
+        self.assertIn("name, before, kLaunchWindowObservationMs)", self.cpp)
+        self.assertNotIn("awaitWindowForTile(name, before, 2000)", self.cpp)
 
     def test_the_raise_uses_the_same_raiser_as_focus(self):
-        start = self.cpp.index("static void finishDockLaunch")
+        start = self.cpp.index("static void finishDockLaunchObservation")
         body = self.cpp[start:self.cpp.index("\n}\n", start)]
-        self.assertIn("raiser->requestRaise(int(launched))", body)
+        self.assertIn("raiser->requestRaise(int(window))", body)
         self.assertIn("raiser->supported()", body)
 
     def test_a_failed_raise_is_disclosed_not_claimed(self):
-        start = self.cpp.index("static void finishDockLaunch")
+        start = self.cpp.index("static void finishDockLaunchObservation")
         body = self.cpp[start:self.cpp.index("\n}\n", start)]
         self.assertIn("opened behind Canopy", body)
 
     def test_the_feed_implements_the_dock_window_source(self):
-        self.assertIn("class WindowObservationFeed final : public QObject, "
-                      "public DockWindowSource", self.cpp)
-        self.assertIn("QSet<quint32> windowIds() const override", self.cpp)
-        self.assertIn("quint32 windowForTile(const QString &appId) const "
-                      "override", self.cpp)
-        self.assertIn("quint32 awaitWindowForTile(const QString &appId,", self.cpp)
+        assert_rows(self, (
+            ("'class WindowObservationFeed final : public...", self.assertIn, lambda: 'class WindowObservationFeed final : public QObject, public DockWindowSource', lambda: self.cpp),
+            ("'QSet<quint32> windowIds() const override'", self.assertIn, lambda: 'QSet<quint32> windowIds() const override', lambda: self.cpp),
+            ("'quint32 windowForTile(const QString &appId...", self.assertIn, lambda: 'quint32 windowForTile(const QString &appId) const override', lambda: self.cpp),
+            ("'quint32 awaitWindowForTile(const QString &...", self.assertIn, lambda: 'quint32 awaitWindowForTile(const QString &appId,', lambda: self.cpp),
+            ("'bool watchLaunch(const QString &appId,'", self.assertIn, lambda: 'bool watchLaunch(const QString &appId,', lambda: self.cpp),
+        ))
 
     def test_the_poll_is_bounded_and_re_reads(self):
         feed = self.cpp.index("class WindowObservationFeed")
         start = self.cpp.index("quint32 awaitWindowForTile(const QString &appId,",
                                feed)
         body = self.cpp[start:self.cpp.index("\n    }", start)]
-        self.assertIn("QElapsedTimer", body)
-        self.assertIn("refresh();", body)
-        self.assertIn("timer.elapsed() >= budgetMs", body)
-        self.assertIn("processEvents", body)
+        assert_rows(self, (
+            ("'QElapsedTimer'", self.assertIn, lambda: 'QElapsedTimer', lambda: body),
+            ("'refresh();'", self.assertIn, lambda: 'refresh();', lambda: body),
+            ("'timer.elapsed() >= budgetMs'", self.assertIn, lambda: 'timer.elapsed() >= budgetMs', lambda: body),
+            ("'processEvents'", self.assertIn, lambda: 'processEvents', lambda: body),
+        ))
 
     def test_the_liveness_query_is_public_so_the_host_can_ask_it(self):
         # main() asks the feed whether it started before wiring it; a query

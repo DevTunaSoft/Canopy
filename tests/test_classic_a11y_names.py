@@ -27,13 +27,14 @@ import re
 import unittest
 
 from tests.qml_source_support import (
+    ROOT,
     block_body,
+    instances,
+    mutate_once,
     property_expression,
     string_property,
-    strip_comments,
-)
+    strip_comments)
 
-ROOT = Path(__file__).resolve().parents[1]
 POPUP_SET = ROOT / "prototype" / "classic" / "ShellMenuPopupSet.qml"
 
 MENU_TITLES = ("File", "Edit", "View", "Go", "Window", "Help")
@@ -89,15 +90,6 @@ def component_body(source, kind):
 
 def has_property(body, name):
     return re.search(r"(?m)^[ \t]*%s:" % re.escape(name), body) is not None
-
-
-def instances(body, pattern):
-    found = []
-    for match in pattern.finditer(body):
-        open_brace = body.index("{", match.start())
-        child, _ = block_body(body, open_brace)
-        found.append(child)
-    return found
 
 
 def parse(source_text):
@@ -258,15 +250,6 @@ def check_a11y(source_text):
     return parsed
 
 
-def _mutate(text, old, new):
-    if text.count(old) != 1:
-        raise AssertionError("negative control needle is not unique: %r" % old)
-    mutated = text.replace(old, new, 1)
-    if mutated == text:
-        raise AssertionError("negative control mutated nothing")
-    return mutated
-
-
 class ClassicA11yNameTests(unittest.TestCase):
     def setUp(self):
         self.text = POPUP_SET.read_text(encoding="utf-8")
@@ -308,6 +291,26 @@ class ClassicA11yNameTests(unittest.TestCase):
             with self.subTest(item=item["objectName"]):
                 self.assertNotIn("Accessible.role:", item["body"])
                 self.assertNotIn("Accessible.name:", item["body"])
+    # One row per former sibling method; the label is that method's name.
+    HOSTILE_NAME_ROWS = (
+        # label, text the mutation replaces, its replacement
+        ('test_missing_role_is_rejected', ITEM_ROLE + "\n", ""),
+        ('test_private_contradicting_name_is_rejected',
+         '            text: "Open Files"\n',
+         '            text: "Open Files"\n'
+         '            Accessible.name: "Show browser"\n'),
+        ('test_reasonless_disclosure_is_rejected',
+         '            disclosure: "The search field cannot take focus from a menu"\n'
+         '            text: "Find"',
+         '            text: "Find"'),
+    )
+
+    def test_hostile_name_rows(self):
+        for label, old, new in self.HOSTILE_NAME_ROWS:
+            with self.subTest(label):
+                hostile = mutate_once(self.text, old, new)
+                with self.assertRaises(AssertionError):
+                    check_a11y(hostile)
 
     def test_no_entry_name_contradicts_its_visible_label(self):
         for item in self.items:
@@ -366,31 +369,11 @@ class ClassicA11yNameTests(unittest.TestCase):
         self.assertEqual(ANNOTATED_TOTAL, 19)
         self.assertEqual(self.text.count("MenuRule {}"), separators)
 
-    def test_missing_role_is_rejected(self):
-        hostile = _mutate(self.text, ITEM_ROLE + "\n", "")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
-    def test_private_contradicting_name_is_rejected(self):
-        hostile = _mutate(
-            self.text,
-            '            text: "Open Files"\n',
-            '            text: "Open Files"\n'
-            '            Accessible.name: "Show browser"\n')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
-    def test_reasonless_disclosure_is_rejected(self):
-        hostile = _mutate(
-            self.text,
-            '            disclosure: "The search field cannot take focus from a menu"\n'
-            '            text: "Find"',
-            '            text: "Find"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
     def test_new_unannotated_separator_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             '        MenuRule {}\n        PremiumMenuItem {\n'
             '            objectName: "canopyMenuWindowClose"',

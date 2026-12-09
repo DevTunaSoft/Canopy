@@ -46,10 +46,11 @@ from canopy_features.system.quick_controls_state import Observation
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
+    from tests.qml_source_support import ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+    from qml_source_support import ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
     encoding="utf-8")
 
@@ -175,29 +176,14 @@ def audio_view(volume, card_name="PCH"):
             "detail_value": card_name}
 
 
-def _js_function(source, name):
-    """One top-level QML function, from its declaration to its 4-space close."""
-    lines = source.replace("\r\n", "\n").split("\n")
-    starts = [index for index, line in enumerate(lines)
-              if line.startswith("    function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    block = [lines[starts[0]]]
-    for line in lines[starts[0] + 1:]:
-        block.append(line)
-        if line == "    }":
-            return "\n".join(block)
-    raise AssertionError("unterminated function " + name)
-
-
 def render_sentences(views):
     """Run the real quick-controls sentence function under node, or None."""
     node = shutil.which("node")
     if node is None:
         return None
     program = "\n".join((
-        _js_function(QUICK, "labelForStatus"),
-        _js_function(QUICK, "observedSentence"),
+        qml_function(QUICK, "labelForStatus"),
+        qml_function(QUICK, "observedSentence"),
         "const views = " + json.dumps(views) + ";",
         "console.log(JSON.stringify(views.map(v => observedSentence(v.domain,"
         " v.view))));",

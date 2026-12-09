@@ -44,11 +44,11 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
+    from tests.qml_source_support import CLASSIC, ROOT, function_block, normalized
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
+    from qml_source_support import CLASSIC, ROOT, function_block, normalized
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 MAIN_QML = CLASSIC / "Main.qml"
 PANEL = CLASSIC / "SettingsPanel.qml"
 MAIN_CPP = CLASSIC / "main.cpp"
@@ -104,30 +104,12 @@ def construction_assignment(source: str) -> int:
     return source.index(CONSTRUCTION_ASSIGNMENT)
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
 def class_body(source: str, header: str) -> str:
     """The shipped ``class ... { ... };`` body, from header to its closing."""
 
     start = source.index(header)
     end = source.index("\n};", start)
     return source[start:end]
-
-
-def function_block(source: str, name: str) -> str:
-    lines = normalized(source).split("\n")
-    starts = [i for i, line in enumerate(lines)
-              if line.strip().startswith("function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    depth = 0
-    for index in range(starts[0], len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > starts[0]:
-            return "\n".join(lines[starts[0]:index + 1])
-    raise AssertionError("unbalanced function " + name)
 
 
 def frozen_dock_slice(source: str) -> str:

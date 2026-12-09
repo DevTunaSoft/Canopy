@@ -17,9 +17,13 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import (
+    CLASSIC,
+    ROOT,
+    code_without_comment_lines,
+    function_body_named,
+    normalized)
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 
 ESCAPE_ORDER = (
     "menu",
@@ -71,22 +75,12 @@ LAUNCHER_APPROVED_COLORS = {
 }
 
 
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop full-line comments so a comment cannot satisfy a code assertion."""
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
 MAIN_SOURCE = CLASSIC / "main.cpp"
 
 
 def host_overlay_order() -> list[str]:
     """The one ordering, read from main.cpp, never re-declared in a test."""
-    source = code_only(MAIN_SOURCE.read_text(encoding="utf-8"))
+    source = code_without_comment_lines(MAIN_SOURCE.read_text(encoding="utf-8"))
     match = re.search(
         r"static\s+const\s+QStringList\s*&\s*classicOverlayOrder\(\)\s*\{(.*?)\}",
         source, re.S)
@@ -99,32 +93,16 @@ def host_overlay_order() -> list[str]:
     return order
 
 
-def function_body(source: str, name: str) -> str:
-    """Return the balanced-brace body of one QML function declaration."""
-    match = re.search(r"\bfunction\s+" + re.escape(name) + r"\s*\(", source)
-    if not match:
-        raise AssertionError("missing function " + name)
-    brace = source.index("{", match.end())
-    depth = 0
-    for index in range(brace, len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function " + name)
-
-
 class OverlaySources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.text = {name: normalized((CLASSIC / name).read_text(encoding="utf-8"))
                     for name in OVERLAYS}
-        cls.code = {name: code_only(text) for name, text in cls.text.items()}
+        cls.code = {name: code_without_comment_lines(text)
+                    for name, text in cls.text.items()}
 
     def body(self, name: str, function: str) -> str:
-        return function_body(self.code[name], function)
+        return function_body_named(self.code[name], function)
 
 
 class EscapePrecedenceTests(OverlaySources):
@@ -150,7 +128,8 @@ class EscapePrecedenceTests(OverlaySources):
                                   self.code[name])
                     self.assertIn(
                         'classicOverlayRank(QStringLiteral("settings"))',
-                        code_only(MAIN_SOURCE.read_text(encoding="utf-8")))
+                        code_without_comment_lines(
+                            MAIN_SOURCE.read_text(encoding="utf-8")))
                 else:
                     self.assertEqual(derived, [])
                     self.assertEqual(literals, [str(rank)])

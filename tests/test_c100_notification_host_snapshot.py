@@ -10,7 +10,6 @@ notification delivery. Run:
 import json
 import traceback
 import unittest
-from collections.abc import Mapping
 from dataclasses import FrozenInstanceError
 
 from canopy_core.host_events import TOPICS as HOST_EVENT_TOPICS
@@ -22,6 +21,12 @@ from canopy_features.notifications.host_snapshot_producer import (
     HostSnapshotProducer,
     SnapshotProducerError,
     compose,
+)
+
+from tests.hostile_values_support import (
+    _UnhashableKeyMapping,
+    _SecretTypeErrorMapping,
+    _RaisingMapping,
 )
 
 
@@ -93,84 +98,46 @@ def _record(**overrides):
     return base
 
 
-class _UnhashableKeyMapping(Mapping):
-    """Synthetic Mapping that iterates one unhashable key during key-set checks."""
-
-    def __init__(self, values):
-        self._values = values
-
-    def __iter__(self):
-        yield []
-        yield from self._values
-
-    def __len__(self):
-        return len(self._values) + 1
-
-    def __getitem__(self, key):
-        return self._values[key]
-
-
-class _RaisingMapping(Mapping):
-    """Synthetic Mapping whose lookup raises a secret-bearing built-in error."""
-
-    def __init__(self, values):
-        self._values = values
-
-    def __iter__(self):
-        return iter(self._values)
-
-    def __len__(self):
-        return len(self._values)
-
-    def __getitem__(self, key):
-        raise RuntimeError("hostile lookup SECRET_MARKER")
-
-
-class _SecretTypeErrorMapping(Mapping):
-    """Mapping whose key iteration raises a TypeError carrying a secret."""
-
-    def __init__(self, values):
-        self._values = values
-
-    def __iter__(self):
-        raise TypeError("hostile key iteration SECRET_MARKER")
-
-    def __len__(self):
-        return len(self._values)
-
-    def __getitem__(self, key):
-        return self._values[key]
+def _record_without(key):
+    """A default record with one key removed, for the missing-key row."""
+    record = _record()
+    del record[key]
+    return record
 
 
 class HostileRecordTests(unittest.TestCase):
-    def test_unapproved_topic_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(topic="wifi.scan.changed")])
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own composed input.
+    REJECTED_INPUT_ROWS = (
+        # label, records presented to compose()
+        ('test_unapproved_topic_is_rejected',
+         lambda: [_record(topic="wifi.scan.changed")]),
+        ('test_foreign_source_is_rejected',
+         lambda: [_record(source="dbus")]),
+        ('test_control_character_in_body_is_rejected',
+         lambda: [_record(body="status=ok\nhidden")]),
+        ('test_bidirectional_override_in_title_is_rejected',
+         lambda: [_record(title="\u202ereport")]),
+        ('test_extra_record_key_is_rejected',
+         lambda: [_record(extra="unapproved")]),
+        ('test_unhashable_mapping_key_is_rejected_with_domain_error',
+         lambda: [_UnhashableKeyMapping(_record())]),
+        ('test_missing_record_key_is_rejected',
+         lambda: [_record_without("topic")]),
+        ('test_bad_later_record_rejects_the_whole_input',
+         lambda: [_record(), _record(id="other", source="dbus")]),
+    )
 
-    def test_foreign_source_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(source="dbus")])
-
-    def test_control_character_in_body_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(body="status=ok\nhidden")])
-
-    def test_bidirectional_override_in_title_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(title="\u202ereport")])
+    def test_rejected_input_rows(self):
+        for label, records in self.REJECTED_INPUT_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(SnapshotProducerError):
+                    compose(records())
 
     def test_non_string_record_field_is_rejected(self):
         for bad in (7, True, None, [], {}):
             with self.subTest(bad=bad), self.assertRaises(SnapshotProducerError):
                 compose([_record(body=bad)])
-
-    def test_extra_record_key_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(extra="unapproved")])
-
-    def test_unhashable_mapping_key_is_rejected_with_domain_error(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_UnhashableKeyMapping(_record())])
 
     def test_typeerror_cause_carries_no_secret_into_the_traceback(self):
         hostile = _SecretTypeErrorMapping(_record())
@@ -201,12 +168,6 @@ class HostileRecordTests(unittest.TestCase):
             compose([_record(title="\ud800hidden")])
         self.assertNotIn("hidden", str(caught.exception))
 
-    def test_missing_record_key_is_rejected(self):
-        record = _record()
-        del record["topic"]
-        with self.assertRaises(SnapshotProducerError):
-            compose([record])
-
     def test_unexpected_record_collection_type_is_rejected(self):
         for bad in (None, 7, "x", b"x", {"id": "x"}, frozenset({"x"}), True):
             with self.subTest(bad=bad), self.assertRaises(SnapshotProducerError):
@@ -217,38 +178,35 @@ class HostileRecordTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(SnapshotProducerError):
                 compose([bad])
 
-    def test_bad_later_record_rejects_the_whole_input(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(), _record(id="other", source="dbus")])
-
 
 class OversizedRecordTests(unittest.TestCase):
-    def test_thirteenth_record_is_rejected(self):
-        records = [_record(id="id-%02d" % index)
-                   for index in range(MAX_RECORDS + 1)]
-        with self.assertRaises(SnapshotProducerError):
-            compose(records)
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call.
+    OVERSIZED_ROWS = (
+        # label, call that must be refused for size
+        ('test_thirteenth_record_is_rejected',
+         lambda: compose([_record(id="id-%02d" % index)
+                          for index in range(MAX_RECORDS + 1)])),
+        ('test_id_over_64_bytes_is_rejected',
+         lambda: compose([_record(id="x" * 65)])),
+        ('test_title_over_120_bytes_is_rejected',
+         lambda: compose([_record(title="x" * 121)])),
+        ('test_body_over_280_bytes_is_rejected',
+         lambda: compose([_record(body="x" * 281)])),
+        ('test_json_byte_cap_is_rejected',
+         lambda: compose([_record()], max_bytes=1)),
+    )
 
-    def test_id_over_64_bytes_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(id="x" * 65)])
-
-    def test_title_over_120_bytes_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(title="x" * 121)])
-
-    def test_body_over_280_bytes_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record(body="x" * 281)])
+    def test_oversized_rows(self):
+        for label, call in self.OVERSIZED_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(SnapshotProducerError):
+                    call()
 
     def test_field_bounds_count_utf8_bytes(self):
         self.assertEqual(len(compose([_record(title="\u00e9" * 60)]).records), 1)
         with self.assertRaises(SnapshotProducerError):
             compose([_record(title="\u00e9" * 61)])
-
-    def test_json_byte_cap_is_rejected(self):
-        with self.assertRaises(SnapshotProducerError):
-            compose([_record()], max_bytes=1)
 
     def test_invalid_capacity_argument_is_rejected(self):
         for bad in (0, -1, MAX_RECORDS + 1, True, 2.0, "2", None):

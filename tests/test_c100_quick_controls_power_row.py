@@ -19,9 +19,8 @@ import re
 import unittest
 from pathlib import Path
 
-from tests.qml_source_support import function_block
+from tests.qml_source_support import ROOT, code_only, function_block, normalized
 
-ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
 # The model's total vocabulary: charging, discharging, full, not-charging,
@@ -36,15 +35,6 @@ POWER_STATES = (
     "absent",
     "unreadable",
 )
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop // comments so a comment mentioning a percentage cannot mask one."""
-    return "\n".join(re.sub(r"//.*$", "", line) for line in source.split("\n"))
 
 
 class QuickControlsPowerRowContract(unittest.TestCase):

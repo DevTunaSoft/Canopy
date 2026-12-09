@@ -9,7 +9,7 @@ with `#[path]`, so both crates read the same bytes. `canopy-launch` keeps
 `#![forbid(unsafe_code)]`; the `unsafe` lives here and only here, because every
 pointer at this boundary is one.
 
-Five entry points:
+Six entry points:
 
 * `canopy_launch_decide(label, enabled, supported, installed, out, id_out,
   id_cap)` — the whole decision, with the desktop database supplied as a list;
@@ -18,6 +18,15 @@ Five entry points:
   separately, which is the only way a C caller reaches
   `CANOPY_LAUNCH_HIDDEN` (`4`). A `NULL` hidden list answers exactly as
   `canopy_launch_decide()` does;
+* `canopy_launch_plan(label, enabled, supported, presence, out, id_out,
+  id_cap, sentence_out, sentence_cap)` — the same decision, id and token, plus
+  the sentence that refusal earns, from **one** presence sheet:
+  `+<desktop-id>` for a shown entry and `-<desktop-id>` for a present-but-hidden
+  one. This is the entry that cannot express the two-list hybrid: there is no
+  second list to pass `NULL` to, and an id stated twice is a failure rather
+  than a "visibility wins" answer. A sheet that names an id outside the label's
+  row, or an answer that does not fit its buffer, is `-1`; nothing partial is
+  returned;
 * `canopy_launch_candidates(label, out, out_cap)` — the table row for one
   label, in launch order. `SystemAppLauncher::candidatesFor()` calls this when
   the CMake option is ON; `-1` means "no answer" (bad pointer, non-UTF-8 label,
@@ -44,12 +53,16 @@ beside the implementation so the two are reviewed together.
 `decide()` is allocation-free today, but a future edit could panic, and a panic
 that leaves an `extern "C"` frame aborts the process - one bad `unwrap()` would
 take the whole shell down with no message a user could act on. So every
-exported entry point runs its body under `catch_unwind` - `canopy_launch_decide`
-and `canopy_launch_candidates` alike:
+exported entry point runs its body under `catch_unwind` - `canopy_launch_decide`,
+`canopy_launch_decide_with_hidden`, `canopy_launch_plan` and
+`canopy_launch_candidates` alike:
 
 * the decision returns `-1` with `out = {-1, "invalid"}`, the same fail-closed
   shape bad input already used - never `0` and never a refusal that claims a
   fact about the machine;
+* the plan does the same and clears the first byte of both the id and sentence
+  buffers, so a panic after a partial success cannot be read as a complete
+  answer;
 * the table returns `-1` with the first byte of its buffer NUL, so a caller
   that ignores the count still sees no ids rather than half a row;
 * both out-parameters are overwritten, so a panic *after* a partial success

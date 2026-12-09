@@ -53,6 +53,40 @@ void check(const Case &c) {
     }
 }
 
+// The plan entry: one presence sheet in, one decision, id and sentence out.
+// The sentence is part of the answer because the tile already needs one; a
+// second composer on this side would be a second place for it to drift.
+void checkPlan(const char *name, int enabled, int supported,
+               const char *presence, int want_rc, int want_refusal,
+               const char *want_token, const char *want_id,
+               const char *want_sentence) {
+    canopy_launch_refusal out{};
+    char id[128] = {0};
+    char sentence[256] = {0};
+    const int rc = canopy_launch_plan(name, enabled, supported, presence, &out,
+                                      id, sizeof id, sentence, sizeof sentence);
+    const char *reason = canopy_launch_last_error();
+    const bool ok = rc == want_rc && out.refusal == want_refusal &&
+                    std::strcmp(out.token, want_token) == 0 &&
+                    std::strcmp(id, want_id) == 0 &&
+                    std::strcmp(sentence, want_sentence) == 0 &&
+                    reason == nullptr;
+    std::printf("%s PLAN %-8s rc=%d refusal=%d token=%-13s id=%-24s "
+                "sentence=%s\n",
+                ok ? "PASS" : "FAIL", name ? name : "(null)", rc, out.refusal,
+                out.token, id[0] ? id : "-", sentence[0] ? sentence : "-");
+    if (!ok) {
+        std::printf("     want rc=%d refusal=%d token=%s id=%s sentence=%s\n",
+                    want_rc, want_refusal, want_token,
+                    want_id[0] ? want_id : "-",
+                    want_sentence[0] ? want_sentence : "-");
+        if (reason != nullptr) {
+            std::printf("     last_error=%s\n", reason);
+        }
+        ++failures;
+    }
+}
+
 } // namespace
 
 int main() {
@@ -77,6 +111,32 @@ int main() {
     };
     for (const Case &c : cases)
         check(c);
+
+    // The plan entry, on the same machine. `+` states a shown entry, `-` a
+    // present-but-hidden one; naming one id both ways is an argument failure,
+    // not a "visibility wins" answer.
+    checkPlan("Browser", 1, 1, "+firefox_firefox.desktop\n", 0,
+              CANOPY_LAUNCH_AVAILABLE, "available", "firefox_firefox.desktop",
+              "Browser could not be launched");
+    checkPlan("Photos", 1, 1, "-pix.desktop\n", 0, CANOPY_LAUNCH_HIDDEN,
+              "hidden", "", "Photos is present but hidden from this session");
+    checkPlan("Browser", 1, 1,
+              "+firefox.desktop\n-firefox.desktop\n", -1,
+              CANOPY_LAUNCH_INVALID, "invalid", "", "");
+    checkPlan("Browser", 1, 1, "firefox.desktop\n", -1,
+              CANOPY_LAUNCH_INVALID, "invalid", "", "");
+    checkPlan("Browser", 1, 1, "+nemo.desktop\n", -1,
+              CANOPY_LAUNCH_INVALID, "invalid", "", "");
+    checkPlan("Browser", 1, 1, nullptr, -1, CANOPY_LAUNCH_INVALID, "invalid",
+              "", "");
+    checkPlan("Music", 0, 1, "+org.kde.elisa.desktop\n", 0,
+              CANOPY_LAUNCH_DISABLED, "disabled", "",
+              "Music cannot be launched: system app launching is off in this "
+              "session");
+    checkPlan("Music", 1, 0, "+org.kde.elisa.desktop\n", 0,
+              CANOPY_LAUNCH_UNSUPPORTED, "unsupported", "",
+              "Music cannot be launched: this build has no desktop entry "
+              "support");
 
     if (failures != 0) {
         std::printf("SELF_TEST_FAIL: %d case(s)\n", failures);

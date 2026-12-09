@@ -352,8 +352,3 @@ def resolve_icon(
     return Resolution(
         MISSING, text, reason="icon not found in the declared theme chain",
         searched=tuple(searched))
-
-
-def resolve_icon_name(icon_value: object, catalog: object, theme: object = None) -> Resolution:
-    """Convenience wrapper in argument order ``(value, catalog, theme)``."""
-    return resolve_icon(catalog, icon_value, theme)

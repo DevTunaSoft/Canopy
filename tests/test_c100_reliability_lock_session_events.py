@@ -11,6 +11,7 @@ from canopy_features.reliability.lock_session_events import (
     DEFERRED, DUPLICATE, REDUNDANT, STALE, TRANSITION, KINDS,
     LockSessionEventError, Reconciler, SessionEvent, SessionState,
 )
+from tests.subtest_tables_support import assert_rows
 
 
 def event(kind, timestamp, source="logind"):
@@ -25,17 +26,16 @@ class LockSessionEventTests(unittest.TestCase):
         resume = reconciler.observe(event("resume", 30))
         unlock = reconciler.observe(event("unlock", 40))
 
-        self.assertEqual([o.status for o in (lock, suspend, resume, unlock)],
-                         [TRANSITION] * 4)
-        self.assertEqual([o.state.label for o in (lock, suspend, resume, unlock)],
-                         ["locked", "suspended", "locked", "active"])
-        self.assertEqual(lock.state, SessionState(False, True))
-        self.assertEqual(suspend.state, SessionState(True, True))
-        self.assertEqual(resume.state, SessionState(False, True))
-        self.assertEqual(unlock.state, SessionState(False, False))
-        self.assertEqual(reconciler.accepted, 4)
-        self.assertEqual([o.state.label for o in reconciler.history],
-                         ["locked", "suspended", "locked", "active"])
+        assert_rows(self, (
+            ('[o.status for o in (lock, suspend, resume, ...', self.assertEqual, lambda: [o.status for o in (lock, suspend, resume, unlock)], lambda: [TRANSITION] * 4),
+            ('[o.state.label for o in (lock, suspend, res...', self.assertEqual, lambda: [o.state.label for o in (lock, suspend, resume, unlock)], lambda: ['locked', 'suspended', 'locked', 'active']),
+            ('lock.state', self.assertEqual, lambda: lock.state, lambda: SessionState(False, True)),
+            ('suspend.state', self.assertEqual, lambda: suspend.state, lambda: SessionState(True, True)),
+            ('resume.state', self.assertEqual, lambda: resume.state, lambda: SessionState(False, True)),
+            ('unlock.state', self.assertEqual, lambda: unlock.state, lambda: SessionState(False, False)),
+            ('reconciler.accepted', self.assertEqual, lambda: reconciler.accepted, lambda: 4),
+            ('[o.state.label for o in reconciler.history]', self.assertEqual, lambda: [o.state.label for o in reconciler.history], lambda: ['locked', 'suspended', 'locked', 'active']),
+        ))
 
     def test_suspend_forces_locked_from_unlocked_start(self):
         reconciler = Reconciler(initial_locked=False)
@@ -68,14 +68,15 @@ class LockSessionEventTests(unittest.TestCase):
         stale_lock = reconciler.observe(event("lock", 95))
         fresh_unlock = reconciler.observe(event("unlock", 110))
 
-        self.assertEqual(locked.status, TRANSITION)
-        self.assertEqual(stale_unlock.status, STALE)
-        self.assertEqual(stale_lock.status, STALE)
-        self.assertEqual(fresh_unlock.status, TRANSITION)
-        self.assertEqual(reconciler.state.label, "active")
-        self.assertEqual(reconciler.accepted, 2)
-        self.assertEqual([o.status for o in reconciler.history],
-                         [TRANSITION, TRANSITION])
+        assert_rows(self, (
+            ('locked.status', self.assertEqual, lambda: locked.status, lambda: TRANSITION),
+            ('stale_unlock.status', self.assertEqual, lambda: stale_unlock.status, lambda: STALE),
+            ('stale_lock.status', self.assertEqual, lambda: stale_lock.status, lambda: STALE),
+            ('fresh_unlock.status', self.assertEqual, lambda: fresh_unlock.status, lambda: TRANSITION),
+            ('reconciler.state.label', self.assertEqual, lambda: reconciler.state.label, lambda: 'active'),
+            ('reconciler.accepted', self.assertEqual, lambda: reconciler.accepted, lambda: 2),
+            ('[o.status for o in reconciler.history]', self.assertEqual, lambda: [o.status for o in reconciler.history], lambda: [TRANSITION, TRANSITION]),
+        ))
 
     def test_stale_resume_cannot_clear_a_newer_suspend(self):
         reconciler = Reconciler(initial_locked=True)
@@ -88,12 +89,12 @@ class LockSessionEventTests(unittest.TestCase):
         reconciler = Reconciler(initial_locked=True)
         reconciler.observe(event("suspend", 1))
         deferred = reconciler.observe(event("unlock", 2))
-        self.assertEqual(deferred.status, DEFERRED)
-        self.assertEqual(reconciler.state, SessionState(True, True))
-        self.assertEqual(reconciler.observe(event("resume", 3)).state.label,
-                         "locked")
-        self.assertEqual(reconciler.observe(event("unlock", 4)).state.label,
-                         "active")
+        assert_rows(self, (
+            ('deferred.status', self.assertEqual, lambda: deferred.status, lambda: DEFERRED),
+            ('reconciler.state', self.assertEqual, lambda: reconciler.state, lambda: SessionState(True, True)),
+            ("reconciler.observe(event('resume', 3)).stat...", self.assertEqual, lambda: reconciler.observe(event('resume', 3)).state.label, lambda: 'locked'),
+            ("reconciler.observe(event('unlock', 4)).stat...", self.assertEqual, lambda: reconciler.observe(event('unlock', 4)).state.label, lambda: 'active'),
+        ))
 
     def test_duplicate_after_first_source_is_still_idempotent(self):
         reconciler = Reconciler(initial_locked=False)

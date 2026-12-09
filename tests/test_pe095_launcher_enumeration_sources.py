@@ -22,6 +22,8 @@ from unittest import mock
 
 from canopy_features.launcher import launcher_enumeration_sources as les
 
+from tests.hostile_values_support import _BadMapping
+
 
 # Leading-slash paths are absolute on both POSIX and Windows (ntpath.isabs
 # accepts a rooted path without a drive), so these fixtures run on CI too.
@@ -33,22 +35,6 @@ def _descriptor(role=les.ROLE_EXPLICIT, path=BASE, **extra):
     data = {"role": role, "path": path}
     data.update(extra)
     return data
-
-
-class _BadMapping(Mapping):
-    """A Mapping whose keys()/getitem disagree, to prove KeyError translation."""
-
-    def __init__(self, data):
-        self._data = data
-
-    def __iter__(self):
-        return iter(self._data)
-
-    def __len__(self):
-        return len(self._data)
-
-    def __getitem__(self, key):
-        raise KeyError(key)
 
 
 class _HostileGetitemMapping(Mapping):
@@ -142,6 +128,45 @@ class DescribeEnumerationSourcesTests(unittest.TestCase):
         self.assertEqual(len(les.FIXED_CLAIMS), len(expected))
 
     # ---- source container type gates -----------------------------------
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing input bound.
+    REJECTED_SOURCE_ROWS = (
+        # label, call that must be refused
+        ('test_rejects_too_many_sources_without_materializing_all',
+         lambda: les.describe_enumeration_sources([
+             _descriptor(path="/synthetic/d%d/applications" % i)
+             for i in range(les.MAX_SOURCES + 1)
+         ])),
+        ('test_rejects_duplicate_role_path_pair',
+         lambda: les.describe_enumeration_sources(
+             [_descriptor(), dict(_descriptor())])),
+        ('test_rejects_unknown_role',
+         lambda: les.describe_enumeration_sources([_descriptor(role="home")])),
+        ('test_rejects_relative_path',
+         lambda: les.describe_enumeration_sources(
+             [_descriptor(path="relative/applications")])),
+        ('test_rejects_dotdot_component',
+         lambda: les.describe_enumeration_sources(
+             [_descriptor(path="/synthetic/../outside/applications")])),
+        ('test_unreadable_mapping_raises_domain_error',
+         lambda: les.describe_enumeration_sources([_BadMapping(
+             {"role": les.ROLE_EXPLICIT, "path": BASE})])),
+        ('test_rejects_sum_over_max_total_entries',
+         lambda: les.describe_enumeration_sources(
+             [_descriptor(path=BASE, max_entries=6),
+              _descriptor(path=ALT, max_entries=6)],
+             max_total_entries=10)),
+        ('test_rejection_is_atomic_no_partial_snapshot',
+         lambda: les.describe_enumeration_sources(
+             [_descriptor(), _descriptor(path="relative/applications")])),
+    )
+
+    def test_rejected_source_rows(self):
+        for label, call in self.REJECTED_SOURCE_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(les.EnumerationSourceError):
+                    call()
+
     def test_rejects_unordered_or_scalar_source_containers(self):
         for bad in ({"hashable-sentinel"}, frozenset({"hashable-sentinel"}),
                     {0: _descriptor()}, "abc", b"abc", None, 7,
@@ -150,38 +175,12 @@ class DescribeEnumerationSourcesTests(unittest.TestCase):
                     self.assertRaises(les.EnumerationSourceError):
                 les.describe_enumeration_sources(bad)
 
-    def test_rejects_too_many_sources_without_materializing_all(self):
-        descriptors = [
-            _descriptor(path="/synthetic/d%d/applications" % i)
-            for i in range(les.MAX_SOURCES + 1)
-        ]
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources(descriptors)
-
-    def test_rejects_duplicate_role_path_pair(self):
-        dupe = _descriptor()
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources([dupe, dict(dupe)])
-
     def test_same_role_distinct_paths_is_allowed(self):
         snap = les.describe_enumeration_sources([
             _descriptor(path=BASE), _descriptor(path=ALT)])
         self.assertEqual(len(snap.sources), 2)
 
-    def test_rejects_unknown_role(self):
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources([_descriptor(role="home")])
-
     # ---- path gates -----------------------------------------------------
-    def test_rejects_relative_path(self):
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources(
-                [_descriptor(path="relative/applications")])
-
-    def test_rejects_dotdot_component(self):
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources(
-                [_descriptor(path="/synthetic/../outside/applications")])
 
     def test_rejects_control_and_unsafe_unicode_path(self):
         for path in (BASE + "\n", BASE + "\x7f", BASE + "\ud800",
@@ -213,11 +212,6 @@ class DescribeEnumerationSourcesTests(unittest.TestCase):
             with self.subTest(desc=sorted(map(str, desc))), \
                     self.assertRaises(les.EnumerationSourceError):
                 les.describe_enumeration_sources([desc])
-
-    def test_unreadable_mapping_raises_domain_error(self):
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources([_BadMapping(
-                {"role": les.ROLE_EXPLICIT, "path": BASE})])
 
     def test_hostile_getitem_exceptions_raise_domain_error(self):
         # Controls: each fixture exposes valid keys(), so the old narrow
@@ -287,19 +281,6 @@ class DescribeEnumerationSourcesTests(unittest.TestCase):
             max_entries_per_source=4)
         self.assertEqual(snap.max_total_entries, 8)
         self.assertEqual(snap.sources[0].max_entries, 4)
-
-    def test_rejects_sum_over_max_total_entries(self):
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources(
-                [_descriptor(path=BASE, max_entries=6),
-                 _descriptor(path=ALT, max_entries=6)],
-                max_total_entries=10)
-
-    def test_rejection_is_atomic_no_partial_snapshot(self):
-        good = _descriptor()
-        bad = _descriptor(path="relative/applications")
-        with self.assertRaises(les.EnumerationSourceError):
-            les.describe_enumeration_sources([good, bad])
 
     # ---- no side effects / scope boundary -------------------------------
     def test_no_filesystem_process_timer_or_network_side_effects(self):

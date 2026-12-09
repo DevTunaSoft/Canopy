@@ -89,55 +89,45 @@ class TestProjections(unittest.TestCase):
         )
         self.assertEqual(observation.source, "trusted-host")
 
-    def test_contradictory_source_rejected(self):
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(_event("normal", 2, source="other-host"))
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing event bound.
+    REJECTED_EVENT_ROWS = (
+        # label, event that must be refused
+        ('test_contradictory_source_rejected',
+         lambda: _event("normal", 2, source="other-host")),
+        ('test_unknown_window_field_rejected',
+         lambda: _event(fields=(("window_count", 2),))),
+        ('test_crash_field_is_not_reinterpreted',
+         lambda: _event(fields=(("state", "normal"), ("app_id", "files"),
+                               ("pid", 12)))),
+        ('test_duplicate_field_rejected',
+         lambda: _event(fields=(("state", "normal"), ("state", "minimized")))),
+        ('test_malformed_fields_type_rejected',
+         lambda: HostEvent(PROTOCOL_VERSION, contract.WINDOW_TOPIC, 1, [])),
+        ('test_capability_topic_rejected',
+         lambda: HostEvent(PROTOCOL_VERSION, CAPABILITIES_TOPIC, 1,
+                           (("state", "normal"),))),
+        ('test_wrong_protocol_version_rejected',
+         lambda: HostEvent(1, contract.WINDOW_TOPIC, 1, (("state", "normal"),))),
+        ('test_wrong_event_type_rejected',
+         lambda: {"state": "normal"}),
+        ('test_explicit_none_state_rejected',
+         lambda: _event(fields=(("state", None),))),
+    )
 
-    def test_unknown_window_field_rejected(self):
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(_event(fields=(("window_count", 2),)))
-
-    def test_crash_field_is_not_reinterpreted(self):
-        fields = (("state", "normal"), ("app_id", "files"), ("pid", 12))
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(_event(fields=fields))
-
-    def test_duplicate_field_rejected(self):
-        fields = (("state", "normal"), ("state", "minimized"))
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(_event(fields=fields))
-
-    def test_malformed_fields_type_rejected(self):
-        event = HostEvent(PROTOCOL_VERSION, contract.WINDOW_TOPIC, 1, [])
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(event)
-
-    def test_capability_topic_rejected(self):
-        event = HostEvent(PROTOCOL_VERSION, CAPABILITIES_TOPIC, 1,
-                          (("state", "normal"),))
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(event)
-
-    def test_wrong_protocol_version_rejected(self):
-        event = HostEvent(1, contract.WINDOW_TOPIC, 1, (("state", "normal"),))
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(event)
-
-    def test_wrong_event_type_rejected(self):
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event({"state": "normal"})
+    def test_rejected_event_rows(self):
+        # None is used by the helper to mean "field absent"; an explicitly
+        # published None value must be refused rather than read as no_facts.
+        for label, event in self.REJECTED_EVENT_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(contract.ActivationError):
+                    contract.from_host_event(event())
 
     def test_hostile_window_state_types_rejected(self):
         for value in (True, 1, [], "MINIMIZED", "minimized\n", "bogus"):
             with self.subTest(value=value):
                 with self.assertRaises(contract.ActivationError):
                     contract.from_host_event(_event(value))
-
-    def test_explicit_none_state_rejected(self):
-        # None is used by the helper to mean "field absent"; an explicitly
-        # published None value must be refused rather than read as no_facts.
-        with self.assertRaises(contract.ActivationError):
-            contract.from_host_event(_event(fields=(("state", None),)))
 
     def test_hostile_sequence_rejected(self):
         for value in (0, -1, True, 1.5, "1", contract.MAX_SEQUENCE + 1):

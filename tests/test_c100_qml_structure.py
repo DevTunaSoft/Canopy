@@ -35,8 +35,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOL = ROOT / "tools" / "qa" / "structural_balance.py"
-CLASSIC = ROOT / "prototype" / "classic"
+TOOL, CLASSIC = ROOT / "tools" / "qa" / "structural_balance.py", ROOT / "prototype" / "classic"
 
 _spec = importlib.util.spec_from_file_location("structural_balance", TOOL)
 assert _spec is not None and _spec.loader is not None
@@ -52,35 +51,26 @@ def analyze(source: str, name: str = "sample.qml"):
 class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
     """A brace inside text is not structure."""
 
-    def test_qml_string_with_closing_brace_does_not_fail(self):
-        source = 'Item {\n    text: "}"\n}\n'
-        report = analyze(source)
+    def assert_clean(self, source, name="sample.qml"):
+        """A delimiter inside text must not produce a structural error."""
+        report = analyze(source, name)
         self.assertEqual(report.errors, [])
 
-    def test_qml_string_with_open_brace_does_not_fail(self):
-        source = 'Item {\n    text: "{"\n}\n'
-        report = analyze(source)
-        self.assertEqual(report.errors, [])
+    # One row per former sibling method; the label is that method's name.
+    CLEAN_SNIPPET_ROWS_CASES = (
+        # label, source
+        ('test_qml_string_with_closing_brace_does_not_fail', 'Item {\n    text: "}"\n}\n'),
+        ('test_qml_string_with_open_brace_does_not_fail', 'Item {\n    text: "{"\n}\n'),
+        ('test_qml_escaped_quote_does_not_end_the_string', 'Item {\n    text: "a\\" } b"\n}\n'),
+        ('test_qml_line_comment_braces_are_ignored', 'Item {\n    // } } } unbalanced in a comment\n}\n'),
+        ('test_qml_block_comment_braces_are_ignored', 'Item {\n    /* { ( [ */\n}\n'),
+        ('test_qml_template_literal_braces_are_ignored', 'Item {\n    property string s: `{ } ( [`\n}\n'),
+    )
 
-    def test_qml_escaped_quote_does_not_end_the_string(self):
-        source = 'Item {\n    text: "a\\" } b"\n}\n'
-        report = analyze(source)
-        self.assertEqual(report.errors, [])
-
-    def test_qml_line_comment_braces_are_ignored(self):
-        source = "Item {\n    // } } } unbalanced in a comment\n}\n"
-        report = analyze(source)
-        self.assertEqual(report.errors, [])
-
-    def test_qml_block_comment_braces_are_ignored(self):
-        source = "Item {\n    /* { ( [ */\n}\n"
-        report = analyze(source)
-        self.assertEqual(report.errors, [])
-
-    def test_qml_template_literal_braces_are_ignored(self):
-        source = "Item {\n    property string s: `{ } ( [`\n}\n"
-        report = analyze(source)
-        self.assertEqual(report.errors, [])
+    def test_clean_snippet_rows(self):
+        for label, source in self.CLEAN_SNIPPET_ROWS_CASES:
+            with self.subTest(label):
+                self.assert_clean(source)
 
     def test_qml_template_interpolation_is_still_code(self):
         source = "Item {\n    property string s: `v ${foo(1}`\n}\n"
@@ -89,35 +79,21 @@ class TokenizerHidesNonCodeDelimiters(unittest.TestCase):
         self.assertIn("closes '('", report.errors[0].message)
         self.assertEqual(report.errors[0].line, 2)
 
-    def test_cpp_raw_string_with_braces_is_ignored(self):
-        source = 'const char *qml = R"QML({{{{ ( ( [ )QML";\nint f() { return 0; }\n'
-        report = analyze(source, "sample.cpp")
-        self.assertEqual(report.errors, [])
+    # One row per former sibling method; the label is that method's name.
+    CLEAN_ROWS_1_CASES = (
+        # label, source, name
+        ('test_cpp_raw_string_with_braces_is_ignored', 'const char *qml = R"QML({{{{ ( ( [ )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_raw_string_with_unbalanced_closers_is_ignored', 'const char *qml = R"QML(}}} ] ) )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_prefixed_cpp_raw_string_is_ignored', 'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_char_literal_brace_is_ignored', "char open = '{';\nchar close = '}';\nint f() { return 0; }\n", 'sample.cpp'),
+        ('test_cpp_line_comment_brace_is_ignored', '// } } } unbalanced in a comment\nint f() { return 0; }\n', 'sample.cpp'),
+        ('test_cpp_string_brace_is_ignored', 'const char *s = "} { ) ]";\nint f() { return 0; }\n', 'sample.cpp'),
+    )
 
-    def test_cpp_raw_string_with_unbalanced_closers_is_ignored(self):
-        source = 'const char *qml = R"QML(}}} ] ) )QML";\nint f() { return 0; }\n'
-        report = analyze(source, "sample.cpp")
-        self.assertEqual(report.errors, [])
-
-    def test_prefixed_cpp_raw_string_is_ignored(self):
-        source = 'const char8_t *qml = u8R"QML({{ )QML";\nint f() { return 0; }\n'
-        report = analyze(source, "sample.cpp")
-        self.assertEqual(report.errors, [])
-
-    def test_cpp_char_literal_brace_is_ignored(self):
-        source = "char open = '{';\nchar close = '}';\nint f() { return 0; }\n"
-        report = analyze(source, "sample.cpp")
-        self.assertEqual(report.errors, [])
-
-    def test_cpp_line_comment_brace_is_ignored(self):
-        source = "// } } } unbalanced in a comment\nint f() { return 0; }\n"
-        report = analyze(source, "sample.cpp")
-        self.assertEqual(report.errors, [])
-
-    def test_cpp_string_brace_is_ignored(self):
-        source = 'const char *s = "} { ) ]";\nint f() { return 0; }\n'
-        report = analyze(source, "sample.cpp")
-        self.assertEqual(report.errors, [])
+    def test_clean_rows_1(self):
+        for label, source, name in self.CLEAN_ROWS_1_CASES:
+            with self.subTest(label):
+                self.assert_clean(source, name)
 
     def test_masking_preserves_length_and_line_numbers(self):
         source = 'Item {\n    text: "}" // }\n}\n'
@@ -155,15 +131,13 @@ class BalanceReportsBraceLocations(unittest.TestCase):
         self.assertIn("      4 | }", context)
 
     def test_mismatched_bracket_names_both_positions(self):
-        source = "Item {\n    property var x: [1, 2}\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    property var x: [1, 2}\n}\n")
         self.assertEqual(len(report.errors), 1)
         self.assertIn("'}' closes '['", report.errors[0].message)
         self.assertEqual(report.errors[0].line, 2)
 
     def test_unclosed_parenthesis_reports_opener(self):
-        source = "int f() {\n    return (1 + 2;\n"
-        report = analyze(source, "sample.cpp")
+        report = analyze("int f() {\n    return (1 + 2;\n", "sample.cpp")
         self.assertEqual(len(report.errors), 1)
         self.assertEqual(report.errors[0].line, 2)
         self.assertIn("unclosed", report.errors[0].message)
@@ -173,22 +147,20 @@ class QmlIdStructure(unittest.TestCase):
     """Duplicate ids fail; delegate/Component shadowing only warns."""
 
     def test_duplicate_id_in_one_scope_fails(self):
-        source = "Item {\n    id: root\n    id: root\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    id: root\n    id: root\n}\n")
         self.assertEqual(len(report.errors), 1)
         self.assertEqual(report.errors[0].kind, "duplicate-id")
         self.assertEqual(report.errors[0].line, 3)
         self.assertIn("first declared at line 2", report.errors[0].message)
 
     def test_duplicate_id_in_sibling_objects_fails(self):
-        source = "Item {\n    id: root\n    Rectangle { id: root }\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    id: root\n    Rectangle { id: root }\n}\n")
         self.assertEqual(len(report.errors), 1)
         self.assertEqual(report.errors[0].kind, "duplicate-id")
         self.assertEqual(report.errors[0].line, 3)
 
     def test_delegate_id_shadow_is_warning_not_error(self):
-        source = (
+        report = analyze(
             "Item {\n"
             "    id: root\n"
             "    ListView {\n"
@@ -196,7 +168,6 @@ class QmlIdStructure(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        report = analyze(source)
         self.assertEqual(report.errors, [])
         self.assertEqual(len(report.warnings), 1)
         self.assertEqual(report.warnings[0].severity, "warning")
@@ -204,7 +175,7 @@ class QmlIdStructure(unittest.TestCase):
         self.assertEqual(report.warnings[0].line, 4)
 
     def test_component_id_shadow_is_warning_not_error(self):
-        source = (
+        report = analyze(
             "Item {\n"
             "    id: root\n"
             "    Component {\n"
@@ -212,25 +183,22 @@ class QmlIdStructure(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        report = analyze(source)
         self.assertEqual(report.errors, [])
         self.assertEqual(len(report.warnings), 1)
         self.assertIn("shadows outer id 'root'", report.warnings[0].message)
 
     def test_delegate_with_distinct_id_is_clean(self):
-        source = (
+        report = analyze(
             "Item {\n"
             "    id: root\n"
             "    ListView { delegate: Item { id: tile } }\n"
             "}\n"
         )
-        report = analyze(source)
         self.assertEqual(report.errors, [])
         self.assertEqual(report.warnings, [])
 
     def test_id_inside_comment_is_not_counted(self):
-        source = "Item {\n    id: root\n    // id: root\n}\n"
-        report = analyze(source)
+        report = analyze("Item {\n    id: root\n    // id: root\n}\n")
         self.assertEqual(report.errors, [])
         self.assertEqual(report.warnings, [])
 
@@ -247,8 +215,10 @@ class SurfaceAndRepository(unittest.TestCase):
 
     def test_default_surface_is_every_classic_qml_cpp_and_header(self):
         discovered = structural.discover(CLASSIC)
-        qml = [path for path in discovered if path.suffix == ".qml"]
-        native = [path for path in discovered if path.suffix in (".cpp", ".h")]
+        qml, native = (
+            [path for path in discovered if path.suffix == ".qml"],
+            [path for path in discovered if path.suffix in (".cpp", ".h")],
+        )
         self.assertEqual(len(discovered), len(qml) + len(native))
         self.assertGreaterEqual(len(qml), 14)
         self.assertGreaterEqual(len(native), 29)
@@ -283,10 +253,8 @@ class SurfaceAndRepository(unittest.TestCase):
         self.assertEqual(duplicates, [])
 
     def test_scan_is_fast_enough_to_run_before_a_commit(self):
-        files = structural.discover(CLASSIC)
-        started = time.perf_counter()
-        reports = structural.analyze_paths(files, ROOT)
-        elapsed = time.perf_counter() - started
+        files, started = structural.discover(CLASSIC), time.perf_counter()
+        reports, elapsed = structural.analyze_paths(files, ROOT), time.perf_counter() - started
         self.assertEqual(len(reports), len(files))
         self.assertLess(elapsed, 5.0)
 
@@ -310,8 +278,7 @@ class MergedCopyNegativeControls(unittest.TestCase):
         mutated = self.main[:last] + self.main[last + 1:]
         report = analyze(mutated, "Main.qml")
         self.assertEqual(len(report.errors), 1)
-        diagnostic = report.errors[0]
-        root_line = self.main[:self.main.find("{")].count("\n") + 1
+        diagnostic, root_line = report.errors[0], self.main[:self.main.find("{")].count("\n") + 1
         self.assertEqual(diagnostic.line, root_line)
         self.assertIn("unclosed", diagnostic.message)
         context = structural.context_block(mutated, diagnostic.line)

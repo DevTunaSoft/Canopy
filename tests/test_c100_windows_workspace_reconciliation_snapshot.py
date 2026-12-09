@@ -11,6 +11,7 @@ from canopy_features.reliability import screen_topology_change as topology
 from canopy_features.windows import window_close_intents as close
 from canopy_features.windows import workspace_inventory as inventory
 from tests.snapshot_support import encode as _encode, plain as _plain
+from tests.subtest_tables_support import assert_rows
 
 
 def _m():
@@ -56,17 +57,19 @@ class WorkspaceReconciliationSnapshotTests(unittest.TestCase):
     def test_composes_real_value_objects(self):
         record = _compose_clean()
         m = _m()
-        self.assertIsInstance(record, m.WorkspaceReconciliationSnapshot)
-        self.assertEqual(record.schema, m.SCHEMA)
-        self.assertEqual(record.workspace.workspace_count, 2)
-        self.assertEqual(record.workspace.identifiers, ("alpha", "beta"))
-        self.assertEqual(record.workspace.added, ("beta",))
-        self.assertEqual(record.workspace.renamed, ("alpha",))
-        self.assertEqual(record.workspace.removed, ())
-        self.assertEqual(record.display.sequence, 1)
-        self.assertEqual(record.display.monitor_count, 1)
-        self.assertEqual(record.close.statuses, (close.CLOSED,))
-        self.assertEqual(record.status, m.STATUS_ATTENTION)
+        assert_rows(self, (
+            ('record', self.assertIsInstance, lambda: record, lambda: m.WorkspaceReconciliationSnapshot),
+            ('record.schema', self.assertEqual, lambda: record.schema, lambda: m.SCHEMA),
+            ('record.workspace.workspace_count', self.assertEqual, lambda: record.workspace.workspace_count, lambda: 2),
+            ('record.workspace.identifiers', self.assertEqual, lambda: record.workspace.identifiers, lambda: ('alpha', 'beta')),
+            ('record.workspace.added', self.assertEqual, lambda: record.workspace.added, lambda: ('beta',)),
+            ('record.workspace.renamed', self.assertEqual, lambda: record.workspace.renamed, lambda: ('alpha',)),
+            ('record.workspace.removed', self.assertEqual, lambda: record.workspace.removed, lambda: ()),
+            ('record.display.sequence', self.assertEqual, lambda: record.display.sequence, lambda: 1),
+            ('record.display.monitor_count', self.assertEqual, lambda: record.display.monitor_count, lambda: 1),
+            ('record.close.statuses', self.assertEqual, lambda: record.close.statuses, lambda: (close.CLOSED,)),
+            ('record.status', self.assertEqual, lambda: record.status, lambda: m.STATUS_ATTENTION),
+        ))
 
     def test_record_and_nested_views_are_frozen(self):
         record = _compose_clean()
@@ -91,16 +94,12 @@ class WorkspaceReconciliationSnapshotTests(unittest.TestCase):
 
     def test_to_dict_key_order_is_fixed(self):
         view = _compose_clean().to_dict()
-        self.assertEqual(tuple(view), (
-            "schema", "status", "acceptance", "observation",
-            "workspace", "display", "close"))
-        self.assertEqual(tuple(view["workspace"]), (
-            "workspace_count", "identifiers", "problem_count",
-            "problem_reasons", "added", "removed", "renamed", "reordered"))
-        self.assertEqual(tuple(view["display"]), (
-            "sequence", "monitor_count", "action_kinds", "suspended"))
-        self.assertEqual(tuple(view["close"]), (
-            "decision_count", "window_ids", "statuses", "notes"))
+        assert_rows(self, (
+            ('tuple(view)', self.assertEqual, lambda: tuple(view), lambda: ('schema', 'status', 'acceptance', 'observation', 'workspace', 'display', 'close')),
+            ("tuple(view['workspace'])", self.assertEqual, lambda: tuple(view['workspace']), lambda: ('workspace_count', 'identifiers', 'problem_count', 'problem_reasons', 'added', 'removed', 'renamed', 'reordered')),
+            ("tuple(view['display'])", self.assertEqual, lambda: tuple(view['display']), lambda: ('sequence', 'monitor_count', 'action_kinds', 'suspended')),
+            ("tuple(view['close'])", self.assertEqual, lambda: tuple(view['close']), lambda: ('decision_count', 'window_ids', 'statuses', 'notes')),
+        ))
 
     def test_deterministic_bytes_for_equal_inputs(self):
         self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))

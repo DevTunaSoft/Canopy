@@ -122,13 +122,38 @@ if(Qt6Test_FOUND)
     set_tests_properties(canopy-file-manager-backend-test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
-# Opt-in Rust launch-allowlist boundary. DEFAULT OFF, and that is the point:
-# with the option off this block emits nothing at all - no cargo process, no
-# imported target, no link flags, no artifact - so the default build is the
-# build it was before this block existed. Nothing in the click path calls Rust;
-# the staticlib is linked only into the probe binary below, and
-# canopy-classic-spike does not link it.
-option(CANOPY_RUST_LAUNCH "Build rust/canopy-launch as a staticlib and its C++ probe" OFF)
+# Rust launch-allowlist boundary. DEFAULT ON, because an option no build path
+# turns on is an option CI never exercises. With it ON the shipped launcher's
+# table IS rust/canopy-launch: SystemAppLauncher.cpp's Rust branch reads it
+# through the C face, the C++ literal below it is not compiled, and
+# canopy-rust-launch-table-probe is the behavioural witness. With it OFF this
+# block emits nothing at all - no cargo process, no imported target, no link
+# flags, no compile definition, no artifact, no ctest entry - so
+# `-DCANOPY_RUST_LAUNCH=OFF` configures exactly the tree that predates this
+# block.
+#
+# option() never overwrites an existing cache entry, and .github/workflows/
+# classic-qt.yml restores build/classic (with its CMakeCache.txt) by a key whose
+# prefix does not include prototype/classic's sources. A tree configured before
+# this default flipped therefore keeps CANOPY_RUST_LAUNCH:BOOL=OFF, and every
+# job that reuses it would silently skip the Rust table - the exact failure this
+# default exists to end. The marker below makes the change one-time and
+# self-healing: while it is absent the stale cache entry is dropped so the new
+# default applies; once it is present an explicit -DCANOPY_RUST_LAUNCH=OFF is
+# honoured again (a tree that wants OFF configures once to establish the
+# default, then once more with OFF).
+if(NOT DEFINED CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED)
+    if(DEFINED CANOPY_RUST_LAUNCH AND NOT CANOPY_RUST_LAUNCH)
+        message(NOTICE
+            "CANOPY_RUST_LAUNCH was OFF in this build tree's cache; the new "
+            "default is ON, so the stale entry is dropped. Configure once more "
+            "with -DCANOPY_RUST_LAUNCH=OFF to keep it off in this tree.")
+        unset(CANOPY_RUST_LAUNCH CACHE)
+    endif()
+    set(CANOPY_RUST_LAUNCH_DEFAULT_ESTABLISHED ON CACHE INTERNAL
+        "the ON default for CANOPY_RUST_LAUNCH has been applied to this tree")
+endif()
+option(CANOPY_RUST_LAUNCH "Build rust/canopy-launch as a staticlib and its C++ probe" ON)
 
 if(CANOPY_RUST_LAUNCH)
     if(MSVC)
@@ -186,6 +211,54 @@ if(CANOPY_RUST_LAUNCH)
     set_target_properties(canopy-rust-launch-probe PROPERTIES WIN32_EXECUTABLE OFF)
     enable_testing()
     add_test(NAME canopy-rust-launch-probe COMMAND canopy-rust-launch-probe)
+
+    # With the option ON the shipped launcher reads this table: the definition
+    # selects SystemAppLauncher.cpp's Rust branch and the archive supplies the
+    # one call it makes. Off, neither the definition nor the archive exists.
+    target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_RUST_LAUNCH=1)
+    target_link_libraries(canopy-classic-spike PRIVATE canopy_rust_launch)
+
+    # The behavioural witness for the sentence above: it prints what the
+    # shipped launcher answers for every label and, on this side of the option,
+    # checks the table call and the launcher agree id for id. Compiled without
+    # the definition (see rust/canopy-launch/README.md) the same file prints the
+    # C++ literal; the two dumps must be byte-identical, which is what makes
+    # "the option only changes where the table is declared" a measurement.
+    add_executable(canopy-rust-launch-table-probe
+        tests/RustLaunchTableProbe.cpp
+        SystemAppLauncher.cpp SystemAppLauncher.h
+        SafeUriOpen.cpp SafeUriOpen.h)
+    target_include_directories(canopy-rust-launch-table-probe PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_RUST_LAUNCH=1)
+    target_link_libraries(canopy-rust-launch-table-probe PRIVATE Qt6::Core canopy_rust_launch)
+    if(TARGET PkgConfig::GIO_UNIX)
+        target_compile_definitions(canopy-rust-launch-table-probe PRIVATE CANOPY_HAVE_GIO=1)
+        target_link_libraries(canopy-rust-launch-table-probe PRIVATE PkgConfig::GIO_UNIX)
+    endif()
+    set_target_properties(canopy-rust-launch-table-probe PROPERTIES WIN32_EXECUTABLE OFF)
+    add_test(NAME canopy-rust-launch-table-probe COMMAND canopy-rust-launch-table-probe)
+
+    # The crates' own tests. Both are their own workspace root, so the Rust CI
+    # job's `cargo test --workspace` in rust/ never sees them and the 31 unit
+    # and source-parity tests below were executed by nothing. Registering the
+    # same `cargo test` as a CTest test puts them on the gate that already runs
+    # (tools/ci/run_qt_tests.sh -> ctest) without a .github/ change and without
+    # a new workspace member, which the dependency allowlist would reject.
+    #
+    # No CANOPY_RUST_TARGET here on purpose: the tests execute on the build
+    # host, so a cross --target would produce binaries this host cannot run.
+    # --locked keeps both crates' committed Cargo.lock authoritative.
+    set(_canopy_rust_launch_crate "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch")
+    add_test(NAME canopy-rust-launch-crate-tests
+        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/crate-tests"
+                "${CANOPY_CARGO_EXECUTABLE}" test --locked
+                --manifest-path "${_canopy_rust_launch_crate}/Cargo.toml")
+    set(_canopy_rust_capi_crate "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/canopy-launch-capi")
+    add_test(NAME canopy-rust-launch-capi-crate-tests
+        COMMAND ${CMAKE_COMMAND} -E env "CARGO_TARGET_DIR=${_canopy_rust_target_dir}/capi-tests"
+                "${CANOPY_CARGO_EXECUTABLE}" test --locked
+                --manifest-path "${_canopy_rust_capi_crate}/Cargo.toml")
 endif()
 
 # Offline truth table for every user-visible dock refusal sentence. These are

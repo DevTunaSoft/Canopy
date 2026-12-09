@@ -1,0 +1,3 @@
+CLASSIC_OVERLAY_EVENT open overlay=settings target= rank= 4
+CANOPY_SETTINGS_DOCK_PANEL_OPENED
+CANOPY_DOCK_ACTIVATED "Settings" panel

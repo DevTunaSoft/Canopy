@@ -47,6 +47,9 @@ from canopy_features.notifications.host_snapshot_producer import (
 )
 from canopy_features.notifications.panel_model import NotificationPanelModel
 from tests.notification_support import FakeStore
+from tests.subtest_tables_support import assert_rows
+
+from tests.source_scan_support import balanced_body
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -84,24 +87,6 @@ def render(*records):
     return NotificationPanelModel(FakeStore()).render(list(records))
 
 
-def balanced_body(source, header):
-    """Balanced-brace body of one QML function."""
-    if source.count(header) != 1:
-        raise AssertionError("%r found %d times" % (header, source.count(header)))
-    start = source.index(header)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening:index + 1]
-    raise AssertionError("unbalanced body for " + header)
-
-
 def centre_block():
     start = MAIN_QML.index("NotificationCenter {")
     block = MAIN_QML[start:]
@@ -111,10 +96,12 @@ def centre_block():
 class ProducerIsNotContentTests(unittest.TestCase):
     def test_source_is_the_fixed_producer_not_the_app_name(self):
         row = translate()
-        self.assertEqual(row.source, SOURCE)
-        self.assertEqual(row.source, "host-events")
-        self.assertEqual(row.app, APP)
-        self.assertNotEqual(row.source, row.app)
+        assert_rows(self, (
+            ('row.source', self.assertEqual, lambda: row.source, lambda: SOURCE),
+            ('row.source', self.assertEqual, lambda: row.source, lambda: 'host-events'),
+            ('row.app', self.assertEqual, lambda: row.app, lambda: APP),
+            ('row.source', self.assertNotEqual, lambda: row.source, lambda: row.app),
+        ))
 
     def test_as_dict_carries_the_seven_record_keys(self):
         row = translate()
@@ -155,10 +142,12 @@ class GateAdmitsOneProducerTests(unittest.TestCase):
         snapshot = compose([translate().as_dict()])
         self.assertEqual(len(snapshot.records), 1)
         wire = snapshot.records[0].as_dict()
-        self.assertEqual(wire["source"], "host-events")
-        self.assertEqual(wire["app"], APP)
-        self.assertEqual(wire["topic"], CATEGORY)
-        self.assertEqual(wire["arrival"], ARRIVAL)
+        assert_rows(self, (
+            ("wire['source']", self.assertEqual, lambda: wire['source'], lambda: 'host-events'),
+            ("wire['app']", self.assertEqual, lambda: wire['app'], lambda: APP),
+            ("wire['topic']", self.assertEqual, lambda: wire['topic'], lambda: CATEGORY),
+            ("wire['arrival']", self.assertEqual, lambda: wire['arrival'], lambda: ARRIVAL),
+        ))
 
     def test_gate_rejects_a_record_whose_producer_is_not_host_events(self):
         with self.assertRaises(SnapshotProducerError) as caught:
@@ -264,10 +253,12 @@ class QmlRecordContractTests(unittest.TestCase):
         # The buffer's gate is the same `compose()` as the snapshot producer,
         # and `app: undefined` would be a seventh key the gate refuses - which
         # would refuse every five-key host-event row, and its whole batch.
-        self.assertIn("projected.app = record.app", body)
-        self.assertIn("projected.arrival = record.arrival", body)
-        self.assertIn('typeof record.app !== "undefined"', body)
-        self.assertIn("panelModel.render(accepted)", body)
+        assert_rows(self, (
+            ("'projected.app = record.app'", self.assertIn, lambda: 'projected.app = record.app', lambda: body),
+            ("'projected.arrival = record.arrival'", self.assertIn, lambda: 'projected.arrival = record.arrival', lambda: body),
+            ("'typeof record.app !== 'undefined''", self.assertIn, lambda: 'typeof record.app !== "undefined"', lambda: body),
+            ("'panelModel.render(accepted)'", self.assertIn, lambda: 'panelModel.render(accepted)', lambda: body),
+        ))
 
     def test_delegate_draws_the_sender_and_the_arrival(self):
         start = CENTRE.index('objectName: "canopyNotificationRow"')
@@ -352,11 +343,13 @@ class EndToEndTests(unittest.TestCase):
         view = NotificationPanelModel(FakeStore()).render(snapshot)
         self.assertEqual(len(view.rows), 1)
         drawn = view.rows[0]
-        self.assertEqual(drawn.app, APP)
-        self.assertEqual(drawn.summary, SUMMARY)
-        self.assertEqual(drawn.body, BODY)
-        self.assertEqual(drawn.topic, CATEGORY)
-        self.assertEqual(drawn.arrival, ARRIVAL)
+        assert_rows(self, (
+            ('drawn.app', self.assertEqual, lambda: drawn.app, lambda: APP),
+            ('drawn.summary', self.assertEqual, lambda: drawn.summary, lambda: SUMMARY),
+            ('drawn.body', self.assertEqual, lambda: drawn.body, lambda: BODY),
+            ('drawn.topic', self.assertEqual, lambda: drawn.topic, lambda: CATEGORY),
+            ('drawn.arrival', self.assertEqual, lambda: drawn.arrival, lambda: ARRIVAL),
+        ))
         self.assertTrue(drawn.dismiss_available)
 
     def test_two_senders_are_two_rows_with_their_own_names(self):

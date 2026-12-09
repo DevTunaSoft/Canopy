@@ -27,6 +27,295 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
+
+// BEGIN POWER_STATUS_MAPPING_BLOCK
+// Qt-free total mapping for a Linux power_supply battery. Kept as a
+// self-contained block so the compiled self-test and the Python regression
+// harness execute exactly this code instead of a reimplementation.
+//
+// A Linux battery can report Charging, Discharging, Full, "Not charging",
+// Unknown or a firmware-specific spelling. Every one of those, plus a missing
+// battery and an unreadable status file, must produce a defined row. The
+// published QML token vocabulary stays charging/discharging/unknown; the
+// explicit state word, raw kernel spelling, percentage and mains/battery
+// decision are carried alongside it so no case collapses into an empty row.
+namespace canopy_power {
+
+struct Row {
+    bool present = false;
+    bool readable = false;
+    const char *state = "absent";
+    const char *token = "unknown";
+    const char *label = "No battery";
+    std::string raw;
+    bool percentKnown = false;
+    int percent = -1;
+    bool onBattery = false;
+    bool onMains = false;
+    std::string row;
+};
+
+inline bool printableAscii(const std::string &value)
+{
+    for (const unsigned char c : value) {
+        if (c < 0x20 || c > 0x7e)
+            return false;
+    }
+    return true;
+}
+
+inline std::string trimmedAndCollapsed(const std::string &value)
+{
+    std::string out;
+    bool pendingSpace = false;
+    for (const unsigned char c : value) {
+        if (std::isspace(c)) {
+            if (!out.empty())
+                pendingSpace = true;
+            continue;
+        }
+        if (pendingSpace) {
+            out.push_back(' ');
+            pendingSpace = false;
+        }
+        out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
+inline std::string lowerAscii(std::string value)
+{
+    for (char &c : value) {
+        const unsigned char code = static_cast<unsigned char>(c);
+        if (code >= 'A' && code <= 'Z')
+            c = static_cast<char>(code - 'A' + 'a');
+    }
+    return value;
+}
+
+inline std::string percentSuffix(bool known, int percent)
+{
+    if (!known)
+        return std::string();
+    return std::string(" · ") + std::to_string(percent) + "%";
+}
+
+inline Row mapBatteryStatus(bool present, bool statusReadable,
+                            const std::string &rawStatus,
+                            bool percentKnown, int percent)
+{
+    Row row;
+    row.present = present;
+    row.percentKnown = percentKnown && percent >= 0 && percent <= 100;
+    row.percent = row.percentKnown ? percent : -1;
+
+    if (!present) {
+        // Empty by design: a missing battery is neither unknown text nor a
+        // silent zero. It is its own explicit row.
+        row.readable = false;
+        row.state = "absent";
+        row.token = "unknown";
+        row.label = "No battery";
+        row.raw.clear();
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "No battery present";
+        return row;
+    }
+
+    const std::string clean = statusReadable
+        ? trimmedAndCollapsed(rawStatus) : std::string();
+    row.readable = statusReadable && (clean.empty() || printableAscii(clean));
+    const std::string suffix = percentSuffix(row.percentKnown, row.percent);
+
+    if (!row.readable) {
+        // The status file exists but could not be read or contained bytes
+        // that cannot be shown truthfully. Presence and capacity survive.
+        row.state = "unknown";
+        row.token = "unknown";
+        row.label = "Unknown";
+        row.raw.clear();
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "Battery present" + suffix + " · status unreadable";
+        return row;
+    }
+
+    row.raw = clean;
+    const std::string normalized = lowerAscii(clean);
+
+    if (normalized.empty()) {
+        // A readable but empty status file says nothing; it is not Charging.
+        row.state = "unknown";
+        row.token = "unknown";
+        row.label = "Unknown";
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "Battery present" + suffix + " · status empty";
+        return row;
+    }
+
+    if (normalized == "charging") {
+        row.state = "charging";
+        row.token = "charging";
+        row.label = "Charging";
+        row.onBattery = false;
+        row.onMains = true;
+        row.row = "Charging" + suffix;
+        return row;
+    }
+    if (normalized == "discharging") {
+        row.state = "discharging";
+        row.token = "discharging";
+        row.label = "On battery";
+        row.onBattery = true;
+        row.onMains = false;
+        row.row = "On battery" + suffix;
+        return row;
+    }
+    if (normalized == "full") {
+        // Plugged in and topped off: full on mains, not on battery.
+        row.state = "full";
+        row.token = "unknown";
+        row.label = "Full";
+        row.onBattery = false;
+        row.onMains = true;
+        row.row = "Full" + suffix;
+        return row;
+    }
+    if (normalized == "not charging") {
+        // Present on mains but held idle (for example a charge threshold).
+        row.state = "not-charging";
+        row.token = "unknown";
+        row.label = "Not charging";
+        row.onBattery = false;
+        row.onMains = true;
+        row.row = "Not charging" + suffix;
+        return row;
+    }
+    if (normalized == "unknown") {
+        // The kernel itself declined to say.
+        row.state = "unknown";
+        row.token = "unknown";
+        row.label = "Unknown";
+        row.onBattery = false;
+        row.onMains = false;
+        row.row = "Unknown" + suffix;
+        return row;
+    }
+
+    // Any other firmware spelling: its own explicit state, carrying the raw
+    // bounded string, never an empty row and never mistaken for absence.
+    row.state = "unrecognised";
+    row.token = "unknown";
+    row.label = "Unknown";
+    row.onBattery = false;
+    row.onMains = false;
+    row.row = "Unknown battery status \"" + clean + "\"" + suffix;
+    return row;
+}
+
+struct SelfTestCase {
+    const char *name;
+    bool present;
+    bool readable;
+    const char *raw;
+    bool percentKnown;
+    int percent;
+    const char *state;
+    const char *token;
+    const char *label;
+    bool onBattery;
+    bool onMains;
+    int outPercent;
+    const char *row;
+};
+
+inline const std::vector<SelfTestCase> &selfTestCases()
+{
+    static const std::vector<SelfTestCase> cases = {
+        {"charging_58", true, true, "Charging\n", true, 58,
+         "charging", "charging", "Charging", false, true, 58,
+         "Charging · 58%"},
+        {"discharging_87", true, true, "Discharging\n", true, 87,
+         "discharging", "discharging", "On battery", true, false, 87,
+         "On battery · 87%"},
+        {"full_100", true, true, "Full\n", true, 100,
+         "full", "unknown", "Full", false, true, 100, "Full · 100%"},
+        {"full_0", true, true, "Full", true, 0,
+         "full", "unknown", "Full", false, true, 0, "Full · 0%"},
+        {"full_1", true, true, "Full", true, 1,
+         "full", "unknown", "Full", false, true, 1, "Full · 1%"},
+        {"full_99", true, true, "Full", true, 99,
+         "full", "unknown", "Full", false, true, 99, "Full · 99%"},
+        {"not_charging_60", true, true, "Not charging\n", true, 60,
+         "not-charging", "unknown", "Not charging", false, true, 60,
+         "Not charging · 60%"},
+        {"not_charging_collapsed", true, true, " Not  charging \n", true, 60,
+         "not-charging", "unknown", "Not charging", false, true, 60,
+         "Not charging · 60%"},
+        {"kernel_unknown_50", true, true, "Unknown\n", true, 50,
+         "unknown", "unknown", "Unknown", false, false, 50,
+         "Unknown · 50%"},
+        {"vendor_73", true, true, "Vendor trickle\n", true, 73,
+         "unrecognised", "unknown", "Unknown", false, false, 73,
+         "Unknown battery status \"Vendor trickle\" · 73%"},
+        {"absent", false, false, "", false, -1,
+         "absent", "unknown", "No battery", false, false, -1,
+         "No battery present"},
+        {"unreadable", true, false, "", true, 41,
+         "unknown", "unknown", "Unknown", false, false, 41,
+         "Battery present · 41% · status unreadable"},
+        {"empty_status", true, true, "\n", true, 20,
+         "unknown", "unknown", "Unknown", false, false, 20,
+         "Battery present · 20% · status empty"},
+        {"nonprintable", true, false, "\x01Full", true, 20,
+         "unknown", "unknown", "Unknown", false, false, 20,
+         "Battery present · 20% · status unreadable"},
+        {"no_percent_full", true, true, "Full", false, -1,
+         "full", "unknown", "Full", false, true, -1, "Full"},
+        {"out_of_range_percent", true, true, "Full", true, 150,
+         "full", "unknown", "Full", false, true, -1, "Full"},
+    };
+    return cases;
+}
+
+inline int selfTest()
+{
+    int failures = 0;
+    for (const SelfTestCase &c : selfTestCases()) {
+        const Row row = mapBatteryStatus(c.present, c.readable, c.raw,
+                                         c.percentKnown, c.percent);
+        const bool ok = row.present == c.present
+            && row.state == std::string(c.state)
+            && row.token == std::string(c.token)
+            && row.label == std::string(c.label)
+            && row.onBattery == c.onBattery
+            && row.onMains == c.onMains
+            && row.percent == c.outPercent
+            && row.row == std::string(c.row);
+        if (!ok) {
+            ++failures;
+            std::printf("POWER_STATUS_MATRIX_CASE_FAIL: %s state=%s token=%s "
+                        "label=%s battery=%d mains=%d percent=%d row=%s\n",
+                        c.name, row.state, row.token, row.label,
+                        row.onBattery ? 1 : 0, row.onMains ? 1 : 0,
+                        row.percent, row.row.c_str());
+        }
+    }
+    if (failures != 0) {
+        std::printf("POWER_STATUS_MATRIX_SELF_TEST_FAIL: failures=%d\n",
+                    failures);
+        return 1;
+    }
+    std::printf("POWER_STATUS_MATRIX_SELF_TEST_PASS: cases=%d\n",
+                static_cast<int>(selfTestCases().size()));
+    return 0;
+}
+
+}  // namespace canopy_power
+// END POWER_STATUS_MAPPING_BLOCK
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -56,11 +345,13 @@
 #include <QPointer>
 #include <QShortcut>
 #include <QKeySequence>
+#include <QKeyEvent>
 #include <QCryptographicHash>
 #include <QFile>
 #include <QProcess>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QBuffer>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -77,6 +368,7 @@
 #include <QEvent>
 #include <QKeyEvent>
 #include <QElapsedTimer>
+#include <QLoggingCategory>
 
 #if defined(Q_OS_LINUX)
 // QNativeInterface::QX11Application: the xcb connection Qt's own platform
@@ -3546,6 +3838,432 @@ static QQuickItem *findDockTile(QQuickItem *parent, const QString &iconName) {
     return nullptr;
 }
 
+// ---------------------------------------------------------------------------
+// Offscreen interaction-contract self-tests.
+//
+// These run the compiled QML scene under QT_QPA_PLATFORM=offscreen. They do
+// not open a desktop session, capture pixels or claim acceptance: they only
+// execute the overlay stack and menu classification the source gates describe.
+// Every assertion prints one bounded PASS/FAIL line and a DONE summary; the
+// process exits non-zero on the first overlay violation or any menu
+// violation, so CI cannot read a green log from a failed contract.
+// ---------------------------------------------------------------------------
+
+static bool itemIsInside(const QQuickItem *item, const QQuickItem *ancestor) {
+    for (const QQuickItem *walk = item; walk; walk = walk->parentItem()) {
+        if (walk == ancestor)
+            return true;
+    }
+    return false;
+}
+
+static void sendEscapeKey(QQuickWindow *window, QQuickItem *target = nullptr) {
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier);
+    QObject *receiver = target ? static_cast<QObject *>(target)
+                               : static_cast<QObject *>(window);
+    QCoreApplication::sendEvent(receiver, &press);
+    QCoreApplication::sendEvent(receiver, &release);
+    QCoreApplication::processEvents();
+}
+
+// One bounded report shape shared by both new self-tests. The prefix decides
+// the marker family, so a CI log can grep exactly one contract at a time.
+struct InteractionContractReport {
+    QString prefix;
+    int checks = 0;
+    int failures = 0;
+
+    bool check(const QString &assertion, bool condition,
+               const QString &detail = QString()) {
+        ++checks;
+        if (condition) {
+            qInfo().noquote() << prefix + QStringLiteral("_PASS:") << assertion;
+            return true;
+        }
+        ++failures;
+        QString line = prefix + QStringLiteral("_FAIL:") + QLatin1Char(' ')
+                + assertion;
+        if (!detail.isEmpty())
+            line += QStringLiteral(" - ") + detail;
+        qCritical().noquote() << line;
+        return false;
+    }
+
+    int finish() {
+        qInfo().noquote() << prefix + QStringLiteral("_DONE:")
+                          << QStringLiteral("checks=%1 failures=%2")
+                                 .arg(checks).arg(failures);
+        return failures == 0 ? 0 : 1;
+    }
+};
+
+static bool hasNoArg(QObject *object, const char *method) {
+    return object
+        && object->metaObject()->indexOfMethod(
+               QByteArray(method) + QByteArray("()")) >= 0;
+}
+
+static bool invokeNoArg(QObject *object, const char *method) {
+    return hasNoArg(object, method)
+        && QMetaObject::invokeMethod(object, method, Qt::DirectConnection);
+}
+
+static int runOverlayContractSelfTest(
+    QQuickWindow *window,
+    const std::function<QQuickItem *()> &buildQuickControls,
+    const std::function<QQuickItem *()> &buildSettings) {
+    InteractionContractReport report{QStringLiteral("SELFTEST_OVERLAYS")};
+    if (!window) {
+        report.check(QStringLiteral("compiled window exists"), false);
+        return report.finish();
+    }
+    auto *content = window->contentItem();
+    auto *quick = findVisualItem(
+        content, QString::fromLatin1("canopyQuickControls") + QStringLiteral("Overlay"));
+    auto *launcher = findVisualItem(content,
+                                    QStringLiteral("canopyApplicationLauncher"));
+    auto *settings = findVisualItem(content,
+                                    QStringLiteral("canopySettingsPanel"));
+    auto *notifications = findVisualItem(
+        content, QStringLiteral("canopyNotificationCenterOverlay"));
+    // Quick controls and Settings are host panels built on first open, so the
+    // shipped scene at startup contains neither. Their absence here is the
+    // shipped state, not a missing overlay: build them through the same single
+    // build site the host open paths use, and assert on the real items.
+    if (!quick && buildQuickControls)
+        quick = buildQuickControls();
+    if (!settings && buildSettings)
+        settings = buildSettings();
+    auto *dockTile = findDockTile(content, QStringLiteral("Files"));
+
+    const QVector<QQuickItem *> overlays = {quick, launcher, settings,
+                                            notifications};
+    if (!report.check(QStringLiteral("all four overlays are present"),
+                      quick && launcher && settings && notifications,
+                      QStringLiteral("quick=%1 launcher=%2 settings=%3 "
+                                     "notifications=%4")
+                          .arg(quick != nullptr).arg(launcher != nullptr)
+                          .arg(settings != nullptr)
+                          .arg(notifications != nullptr))
+            || !report.check(QStringLiteral("a dock tile can hold resting focus"),
+                             dockTile != nullptr)
+            || !report.check(QStringLiteral("overlay open/close functions exist"),
+                             hasNoArg(quick, "openControls")
+                                 && hasNoArg(quick, "closeControls")
+                                 && hasNoArg(launcher, "openLauncher")
+                                 && hasNoArg(launcher, "closeLauncher")
+                                 && hasNoArg(settings, "openPanel")
+                                 && hasNoArg(settings, "closePanel")
+                                 && hasNoArg(notifications, "openCenter")
+                                 && hasNoArg(notifications, "closeCenter"))) {
+        return report.finish();
+    }
+
+    const auto opened = [](QQuickItem *overlay) {
+        return overlay && overlay->property("opened").toBool();
+    };
+    const auto openCount = [&]() {
+        int count = 0;
+        for (QQuickItem *overlay : overlays)
+            count += opened(overlay) ? 1 : 0;
+        return count;
+    };
+    const auto openNames = [&]() {
+        QStringList names;
+        if (opened(quick)) names << QStringLiteral("quick-controls");
+        if (opened(launcher)) names << QStringLiteral("launcher");
+        if (opened(settings)) names << QStringLiteral("settings");
+        if (opened(notifications)) names << QStringLiteral("notifications");
+        return names.join(QLatin1Char(','));
+    };
+    const auto exactlyOne = [&](QQuickItem *expected) {
+        return openCount() == 1 && opened(expected);
+    };
+    const auto focusInside = [&](QQuickItem *overlay) {
+        return overlay && itemIsInside(window->activeFocusItem(), overlay);
+    };
+
+    if (!report.check(QStringLiteral("exactly zero overlays before the sequence"),
+                      openCount() == 0, openNames())) {
+        return report.finish();
+    }
+
+    // Stack-owned overlays first: launcher, notifications, settings. The
+    // host-registered quick-controls panel is exercised separately below
+    // because it has no claim/release stack of its own.
+    window->requestActivate();
+    dockTile->forceActiveFocus(Qt::OtherFocusReason);
+    QCoreApplication::processEvents();
+    if (!report.check(QStringLiteral("focus rests on the Files dock tile"),
+                      window->activeFocusItem() == dockTile)) {
+        return report.finish();
+    }
+
+    if (!report.check(QStringLiteral("launcher opens"),
+                      invokeNoArg(launcher, "openLauncher") && opened(launcher)
+                          && launcher->isVisible())
+            || !report.check(QStringLiteral("launcher is the only overlay open"),
+                             exactlyOne(launcher), openNames())
+            || !report.check(QStringLiteral("focus moves into the launcher"),
+                             focusInside(launcher))) {
+        return report.finish();
+    }
+
+    if (!report.check(QStringLiteral("notifications open"),
+                      invokeNoArg(notifications, "openCenter")
+                          && opened(notifications)
+                          && notifications->isVisible())
+            || !report.check(QStringLiteral("opening notifications closed the launcher"),
+                             !opened(launcher), openNames())
+            || !report.check(QStringLiteral("notifications is the only overlay open"),
+                             exactlyOne(notifications), openNames())
+            || !report.check(QStringLiteral("focus moves into notifications"),
+                             focusInside(notifications))) {
+        return report.finish();
+    }
+
+    // Settings is registered from C++ (it is not a Main.qml child). QML's
+    // children traversal does not expose C++-registered siblings, so it is
+    // opened last: the stack it can see is launcher + notifications, and this
+    // is the order the compiled shell can honour today.
+    if (!report.check(QStringLiteral("settings opens"),
+                      invokeNoArg(settings, "openPanel") && opened(settings)
+                          && settings->isVisible())
+            || !report.check(QStringLiteral("opening settings closed notifications"),
+                             !opened(notifications), openNames())
+            || !report.check(QStringLiteral("settings is the only overlay open"),
+                             exactlyOne(settings), openNames())
+            || !report.check(QStringLiteral("focus moves into settings"),
+                             focusInside(settings))) {
+        return report.finish();
+    }
+
+    auto *storedPrevious = qvariant_cast<QQuickItem *>(
+        settings->property("previousFocusItem"));
+    if (!report.check(QStringLiteral("settings recorded the dock tile as previous focus"),
+                      storedPrevious == dockTile)) {
+        return report.finish();
+    }
+
+    // Escape precedence is only observable when a menu sits above an overlay.
+    // The menu is topmost; the first Escape must close it and leave Settings
+    // open. The second Escape then closes Settings.
+    auto *bar = findVisualItem(content, QStringLiteral("canopyShellMenuBar"));
+    const auto requestFileMenu = [bar]() {
+        QVariant result;
+        const bool invoked = bar
+            && QMetaObject::invokeMethod(
+                bar, "openOwnedMenu", Qt::DirectConnection,
+                Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, QStringLiteral("File")),
+                Q_ARG(QVariant, QVariant()));
+        return invoked && result.toBool();
+    };
+    requestFileMenu();
+    // The popup set is a deferred payload: the first request activates the
+    // loader and the bar replays it from onLoaded, so that call returns false
+    // with the request queued. Pump a bounded number of event turns, asking
+    // again once the set exists, and judge the contract on the menu's own
+    // visibility rather than that loader-timing return value.
+    QElapsedTimer menuWait;
+    menuWait.start();
+    QObject *fileMenu = nullptr;
+    while (menuWait.elapsed() < 1000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        fileMenu = window->findChild<QObject *>(QStringLiteral("canopyMenuFile"));
+        if (fileMenu && fileMenu->property("visible").toBool())
+            break;
+        if (fileMenu)
+            requestFileMenu();
+    }
+    const bool menuOpen = fileMenu && fileMenu->property("visible").toBool();
+    if (!report.check(QStringLiteral("File menu opens above settings"),
+                      menuOpen)) {
+        return report.finish();
+    }
+
+    sendEscapeKey(window);
+    const bool menuStillOpen = fileMenu
+            && fileMenu->property("visible").toBool();
+    if (!report.check(QStringLiteral("escape closed only the topmost menu"),
+                      !menuStillOpen && opened(settings),
+                      QStringLiteral("menu_visible=%1 open=%2")
+                          .arg(menuStillOpen).arg(openNames()))
+            || !report.check(QStringLiteral("window survived the menu escape"),
+                             window->isVisible())) {
+        return report.finish();
+    }
+
+    if (!focusInside(settings)) {
+        settings->forceActiveFocus(Qt::OtherFocusReason);
+        QCoreApplication::processEvents();
+    }
+    if (focusInside(settings))
+        sendEscapeKey(window);
+    else
+        sendEscapeKey(window, settings);
+    if (!report.check(QStringLiteral("escape closed settings"),
+                      !opened(settings), openNames())
+            || !report.check(QStringLiteral("no overlay remains open"),
+                             openCount() == 0, openNames())
+            || !report.check(QStringLiteral("window survived the overlay escape"),
+                             window->isVisible())
+            || !report.check(QStringLiteral("focus returned to the dock tile"),
+                             window->activeFocusItem() == dockTile)) {
+        return report.finish();
+    }
+
+    // The host-registered quick-controls panel does not claim the shared
+    // stack. Exercise its own open/Escape/close path with no other overlay
+    // open, and do not invent a focus-restoration contract it does not have.
+    if (!report.check(QStringLiteral("quick controls open"),
+                      invokeNoArg(quick, "openControls") && opened(quick)
+                          && quick->isVisible())
+            || !report.check(QStringLiteral("quick controls is the only overlay open"),
+                             exactlyOne(quick), openNames())
+            || !report.check(QStringLiteral("focus moves into quick controls"),
+                             focusInside(quick))) {
+        return report.finish();
+    }
+    sendEscapeKey(window);
+    if (!report.check(QStringLiteral("escape closed quick controls"),
+                      !opened(quick), openNames())
+            || !report.check(QStringLiteral("window survived the quick-controls escape"),
+                             window->isVisible())) {
+        return report.finish();
+    }
+    return report.finish();
+}
+
+// Minimal files-window surface for a fresh, deterministic menu popup set.
+// Classification must not depend on what happens to be in the live Files
+// window: every ACTS precondition is true here so a disabled ACTS entry is a
+// real contract violation rather than an honest runtime precondition.
+class ShellMenuFixtureFiles final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool visible MEMBER visible)
+    Q_PROPERTY(QString searchQuery MEMBER searchQuery)
+    Q_PROPERTY(bool canGoBack MEMBER canGoBack)
+    Q_PROPERTY(bool canGoUp MEMBER canGoUp)
+    Q_PROPERTY(QString currentPath MEMBER currentPath)
+public:
+    bool visible = true;
+    QString searchQuery = QStringLiteral("canopy");
+    bool canGoBack = true;
+    bool canGoUp = true;
+    QString currentPath = QStringLiteral("/home/canopy");
+};
+
+static int runMenuContractSelfTest(QQmlEngine &engine, QQuickWindow *window) {
+    InteractionContractReport report{QStringLiteral("SELFTEST_MENUS")};
+    ShellMenuFixtureFiles filesFixture;
+    QQmlComponent component(
+        &engine, QUrl(QStringLiteral("qrc:/Canopy/Classic/ShellMenuPopupSet.qml")));
+    if (!report.check(QStringLiteral("menu popup set instantiates"),
+                      component.isReady(), component.errorString())) {
+        return report.finish();
+    }
+    QVariantMap initial;
+    initial.insert(QStringLiteral("filesWindow"),
+                   QVariant::fromValue(static_cast<QObject *>(&filesFixture)));
+    initial.insert(QStringLiteral("homePath"), filesFixture.currentPath);
+    QObject *created = component.createWithInitialProperties(
+        initial, engine.rootContext());
+    auto *popupSet = qobject_cast<QQuickItem *>(created);
+    if (!report.check(QStringLiteral("menu popup set created an item"),
+                      popupSet != nullptr, component.errorString())) {
+        delete created;
+        return report.finish();
+    }
+    if (window && window->contentItem()) {
+        popupSet->setParent(window->contentItem());
+        popupSet->setParentItem(window->contentItem());
+    }
+    QCoreApplication::processEvents();
+
+    const QStringList menuNames = {
+        QStringLiteral("canopyMenuFile"), QStringLiteral("canopyMenuEdit"),
+        QStringLiteral("canopyMenuView"), QStringLiteral("canopyMenuGo"),
+        QStringLiteral("canopyMenuWindow"), QStringLiteral("canopyMenuHelp")
+    };
+    QStringList missingMenus;
+    for (const QString &name : menuNames) {
+        if (!popupSet->findChild<QObject *>(name))
+            missingMenus << name;
+    }
+    if (!report.check(QStringLiteral("all six menu popups exist"),
+                      missingMenus.isEmpty(), missingMenus.join(QLatin1Char(',')))) {
+        delete created;
+        return report.finish();
+    }
+
+    int itemCount = 0;
+    int actsCount = 0;
+    int disclosesCount = 0;
+    int disabledActs = 0;
+    int enabledDiscloses = 0;
+    int missingReasons = 0;
+    const auto children = popupSet->findChildren<QObject *>();
+    for (QObject *child : children) {
+        const QVariant outcomeValue = child->property("outcome");
+        if (!outcomeValue.isValid())
+            continue;
+        ++itemCount;
+        const QString outcome = outcomeValue.toString().trimmed().toLower();
+        const QString label = child->objectName().isEmpty()
+                ? child->property("text").toString()
+                : child->objectName();
+        const QString text = child->property("text").toString();
+        if (outcome == QStringLiteral("acts")) {
+            ++actsCount;
+            const bool enabled = child->property("enabled").toBool();
+            if (!enabled)
+                ++disabledActs;
+            report.check(QStringLiteral("item %1 reports ACTS and is enabled")
+                             .arg(label),
+                         enabled,
+                         QStringLiteral("text=%1 enabled=%2")
+                             .arg(text).arg(enabled));
+        } else if (outcome == QStringLiteral("discloses")) {
+            ++disclosesCount;
+            const QString reason =
+                child->property("disclosure").toString().trimmed();
+            const bool enabled = child->property("enabled").toBool();
+            if (reason.isEmpty())
+                ++missingReasons;
+            if (enabled)
+                ++enabledDiscloses;
+            report.check(QStringLiteral("item %1 reports DISCLOSES with a reason")
+                             .arg(label),
+                         !reason.isEmpty() && !enabled,
+                         QStringLiteral("reason=%1 enabled=%2")
+                             .arg(reason.left(60)).arg(enabled));
+        } else {
+            report.check(QStringLiteral("item %1 reports ACTS or DISCLOSES")
+                             .arg(label), false,
+                         QStringLiteral("outcome=%1").arg(outcomeValue.toString()));
+        }
+    }
+
+    report.check(QStringLiteral("menu item census is complete"),
+                 itemCount == 15, QStringLiteral("items=%1").arg(itemCount));
+    report.check(QStringLiteral("every ACTS item is enabled"),
+                 disabledActs == 0,
+                 QStringLiteral("disabled_acts=%1").arg(disabledActs));
+    report.check(QStringLiteral("every DISCLOSES item has a non-empty reason"),
+                 missingReasons == 0,
+                 QStringLiteral("missing_reasons=%1").arg(missingReasons));
+    report.check(QStringLiteral("no DISCLOSES item is enabled"),
+                 enabledDiscloses == 0,
+                 QStringLiteral("enabled_discloses=%1").arg(enabledDiscloses));
+    qInfo().noquote() << QStringLiteral("SELFTEST_MENUS_SUMMARY:")
+                      << QStringLiteral("items=%1 acts=%2 discloses=%3")
+                             .arg(itemCount).arg(actsCount).arg(disclosesCount);
+    delete created;
+    return report.finish();
+}
+
 // Compiled fixture for the three remaining named dock apps. It proves that
 // the exact frozen label reaches the single GIO bridge and that a refusal is
 // visible in the launcher footer. A hostile lookalike label is refused before
@@ -4198,6 +4916,30 @@ static void setTileProperty(QObject *object, const QString &name,
     object->setProperty(name.toUtf8().constData(), value);
 }
 
+// One short sentence per approved dock label. A screen reader reads this on
+// every arrow press, so it names what the tile does, not what the activation
+// gate is currently thinking.
+static QString dockTileAction(const QString &name)
+{
+    if (name == QStringLiteral("Browser"))
+        return QStringLiteral("opens the web browser");
+    if (name == QStringLiteral("Mail"))
+        return QStringLiteral("opens the mail application");
+    if (name == QStringLiteral("Files"))
+        return QStringLiteral("opens the Files preview");
+    if (name == QStringLiteral("Calendar"))
+        return QStringLiteral("opens the calendar application");
+    if (name == QStringLiteral("Photos"))
+        return QStringLiteral("opens the photo viewer");
+    if (name == QStringLiteral("Music"))
+        return QStringLiteral("opens the music player");
+    if (name == QStringLiteral("Terminal"))
+        return QStringLiteral("opens a terminal");
+    if (name == QStringLiteral("Settings"))
+        return QStringLiteral("opens the Settings panel in this window");
+    return QStringLiteral("opens this application");
+}
+
 // Apply trusted state to the frozen DockTile QObjects from the host. No
 // visual QML byte is changed: these are dynamic object properties and the
 // existing accessibility attached property, updated only on stateChanged.
@@ -4230,25 +4972,26 @@ static void updateDockActivationProperties(QQuickItem *root,
         setTileProperty(tile, QStringLiteral("windowActive"), active);
         setTileProperty(tile, QStringLiteral("activationIntent"), intent);
 
-        QString description;
+        // One sentence that says what the tile does. The previous wording
+        // described the activation gate ("available to launch", "preview
+        // only"), which contradicted eight tiles that really start a program.
+        // A stopped tile still names the one fact the gate holds: "no entry on
+        // this machine" and "launching is off" are different facts, and the
+        // not-installed word is guarded by the launcher opt-in the resolver
+        // already reads.
+        const QString action = dockTileAction(name);
+        QString description = action;
         if (!available)
-            description = name + QStringLiteral(" window activation state unavailable");
+            description = action + QStringLiteral("; window activation state unavailable");
         else if (active)
-            description = name + QStringLiteral(" active window");
+            description = action + QStringLiteral("; active window");
         else if (running)
-            description = name + QStringLiteral(" running; focus requires an explicit grant");
-        else if (intent == QStringLiteral("LAUNCH"))
-            description = name + QStringLiteral(" available to launch");
-        else if (intent == QStringLiteral("IGNORE"))
-            description = name + QStringLiteral(" activation ignored");
-        // A stopped REJECT is two different facts: no entry on this machine,
-        // or launching switched off. The tile used to call both "not
-        // installed", a claim about the machine the gate never made. The
-        // launcher opt-in the resolver already reads separates them.
-        else if (!state.launcherEnabled())
-            description = name + QStringLiteral(" preview only; launching is off in this session");
-        else
-            description = name + QStringLiteral(" preview only; not installed in this session");
+            description = action + QStringLiteral("; window running");
+        else if (intent != QStringLiteral("LAUNCH")
+                 && intent != QStringLiteral("IGNORE"))
+            description = !state.launcherEnabled()
+                    ? action + QStringLiteral("; launching is off in this session")
+                    : action + QStringLiteral("; no launcher entry in this session");
         QQmlProperty accessibleDescription(
             tile, QStringLiteral("Accessible.description"),
             QQmlEngine::contextForObject(tile));
@@ -5856,6 +6599,28 @@ public:
                       reading.available ? reading.detailKind : QString());
         result.insert(QStringLiteral("detail_value"),
                       reading.available ? reading.detailValue : QVariant());
+        if (domain == QStringLiteral("power")) {
+            // Additive metadata for the total power mapping. The row fields
+            // above keep the published QML vocabulary byte-identical for
+            // charging/discharging; these fields carry the cases the old
+            // three-token mapper could not express.
+            result.insert(QStringLiteral("power_present"), reading.powerPresent);
+            result.insert(QStringLiteral("power_state"), reading.powerState);
+            result.insert(QStringLiteral("power_state_label"), reading.powerLabel);
+            result.insert(QStringLiteral("power_row"), reading.powerRowText);
+            result.insert(QStringLiteral("power_raw_status"),
+                          reading.powerRawStatus);
+            result.insert(QStringLiteral("power_on_battery"),
+                          reading.powerOnBattery);
+            result.insert(QStringLiteral("power_on_mains"), reading.powerOnMains);
+        }
+        if (domain == QStringLiteral("session")) {
+            // Additive key consumed by diagnostics, ignored by trustedView:
+            // an unset type keeps a named reason instead of a default token.
+            result.insert(QStringLiteral("reason"),
+                          reading.available ? reading.reason
+                                            : QStringLiteral("session-unset"));
+        }
         return result;
     }
 
@@ -5864,16 +6629,73 @@ signals:
     // object and invalidate view() bindings without a timer or a second model.
     void viewChanged();
 
+public:
+    // Proves the read bound ignores a device's reported st_size and treats an
+    // over-limit read as truncation with a usable prefix. Real sysfs attributes
+    // report one page (4096 bytes) while "Full\n" is five bytes, so a
+    // stat-size comparison against a byte cap rejects a healthy battery.
+    static bool selfTestReadBound() {
+        class PageSizedBuffer final : public QBuffer {
+        public:
+            qint64 size() const override { return 4096; }
+        };
+        PageSizedBuffer shortDevice;
+        shortDevice.setData(QByteArrayLiteral("Full\n"));
+        // A QBuffer must be open before read(); setData() only stores the
+        // bytes. Without this the read fails with "device not open" and the
+        // proof below never runs.
+        if (!shortDevice.open(QIODevice::ReadOnly)) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: short device"
+                           " will not open";
+            return false;
+        }
+        QString reason;
+        const QString value = readDeviceBounded(shortDevice, 32, &reason);
+        if (!reason.isEmpty() || value != QStringLiteral("Full\n")) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: short device"
+                        << reason << value;
+            return false;
+        }
+        PageSizedBuffer longDevice;
+        longDevice.setData(QByteArray(64, 'x'));
+        if (!longDevice.open(QIODevice::ReadOnly)) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
+                           " will not open";
+            return false;
+        }
+        reason.clear();
+        const QString truncated = readDeviceBounded(longDevice, 32, &reason);
+        if (truncated.size() != 32
+                || reason != QStringLiteral("truncated")) {
+            qCritical() << "POWER_STATUS_MATRIX_READ_BOUND_FAIL: long device"
+                        << reason << truncated.size();
+            return false;
+        }
+        return true;
+    }
+
 private:
     struct Reading {
         bool available = false;
         QString status = QStringLiteral("unknown");
         QString detailKind;
         QVariant detailValue;
+        // Total power mapping metadata; defaults describe an absent battery.
+        bool powerPresent = false;
+        QString powerState = QStringLiteral("absent");
+        QString powerLabel = QStringLiteral("No battery");
+        QString powerRowText = QStringLiteral("No battery present");
+        QString powerRawStatus;
+        bool powerOnBattery = false;
+        bool powerOnMains = false;
         // Provenance of this exact row: `none` until a producer answers, then
         // the token of the producer that did (`host-status-file` for the Rust
         // probe, `host-status` for the in-process readers).
         QString source = QStringLiteral("none");
+        // Closed diagnostic reason for this snapshot (for example
+        // "session-unset"). Empty for unobserved domains; QML never renders
+        // it and keeps its existing disclosure.
+        QString reason;
     };
 
     static Reading unavailable() {
@@ -5920,6 +6742,33 @@ private:
         return m_network;
     }
 
+    // Bound the bytes actually read, never a device-reported size. sysfs
+    // attributes report st_size = 4096 (one page) while their content is a
+    // handful of bytes; trusting st_size against a 16/32-byte cap rejected a
+    // healthy BAT0 capacity/status read. A read longer than `limit` is
+    // truncation, not a refusal: the caller still receives the prefix that was
+    // read and learns the state from `reason`.
+    static QString readDeviceBounded(QIODevice &device, qint64 limit,
+                                     QString *reason) {
+        const QByteArray data = device.read(limit + 1);
+        const bool truncated = data.size() > limit;
+        const QByteArray kept =
+            truncated ? data.left(static_cast<qsizetype>(limit)) : data;
+        for (const char byte : kept) {
+            if (static_cast<unsigned char>(byte) > 0x7e) {
+                *reason = QStringLiteral("malformed-content");
+                return QString();
+            }
+        }
+        reason->clear();
+        if (truncated)
+            *reason = QStringLiteral("truncated");
+        return QString::fromLatin1(kept);
+    }
+
+    // The path wrapper keeps the four open-time states distinct and hands the
+    // open device to the single owner of the limit rule, so the bound is
+    // written once and this wrapper cannot drift from it.
     static QString readBounded(const QString &path, qint64 limit,
                                QString *reason) {
         const QFileInfo info(path);
@@ -5931,28 +6780,21 @@ private:
             *reason = QStringLiteral("not-regular-file");
             return QString();
         }
-        if (info.size() > limit) {
-            *reason = QStringLiteral("file-too-large");
-            return QString();
-        }
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
             *reason = QStringLiteral("file-unreadable");
             return QString();
         }
-        const QByteArray data = file.read(limit + 1);
+        const QString value = readDeviceBounded(file, limit, reason);
         file.close();
-        if (data.size() > limit) {
-            *reason = QStringLiteral("file-too-large");
-            return QString();
-        }
-        for (const char byte : data) {
-            if (static_cast<unsigned char>(byte) > 0x7e) {
-                *reason = QStringLiteral("malformed-content");
-                return QString();
-            }
-        }
-        return QString::fromLatin1(data);
+        return value;
+    }
+
+    // Truncation is a reported state, not a failure: the caller may still use
+    // the prefix it received. Every other reason means no usable bytes.
+    static bool readFailed(const QString &reason) {
+        return !reason.isEmpty()
+            && reason != QStringLiteral("truncated");
     }
 
     static QStringList listBounded(const QString &path, QString *reason) {
@@ -5973,8 +6815,27 @@ private:
 
     Reading probeNetwork() const {
         QString reason;
-        const QString route = readBounded(
+        QString route = readBounded(
             QStringLiteral("/proc/net/route"), 8192, &reason);
+        // 8192 bytes is roughly sixty-four route rows, which a host with VPN,
+        // container or multipath routes can exceed. /proc/net/route is a
+        // seq_file regenerated whole on every open, so one re-read at a bound
+        // above any real table is a fresh complete snapshot, not a
+        // continuation of a stream. 1 MiB is about eight thousand 127-byte
+        // rows: enough for every table this shell can meet, and still a single
+        // bounded read that never grows.
+        constexpr qint64 kRouteRetryLimit = 1024 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            route = readBounded(
+                QStringLiteral("/proc/net/route"), kRouteRetryLimit, &reason);
+        }
+        // A prefix is not a route table. A cut inside the default-route row
+        // leaves ten fields, so that row is skipped and `found` stays false --
+        // which used to render "disconnected" on a host that is online and
+        // typing. A cut before that row would do the same. Anything not read
+        // whole, including a still-truncated retry, is unobserved: never a
+        // confident status, and never a route that was not in the file.
         if (!reason.isEmpty())
             return unavailable();
         static const QRegularExpression hex32(
@@ -6025,8 +6886,21 @@ private:
 
     Reading probeAudio() const {
         QString reason;
-        const QString cards = readBounded(
+        QString cards = readBounded(
             QStringLiteral("/proc/asound/cards"), 4096, &reason);
+        // Same rule as the route table. A cut inside a card header fails the
+        // header pattern, so the card list used to disappear -- or, on a host
+        // with several cards, stop at an earlier one. The file is regenerated
+        // whole on open and 64 KiB holds 256 card blocks, the kernel's index
+        // maximum, so one re-read settles it; only a still-truncated retry is
+        // unobserved rather than an empty observation.
+        constexpr qint64 kCardsRetryLimit = 64 * 1024;
+        if (reason == QStringLiteral("truncated")) {
+            reason.clear();
+            cards = readBounded(
+                QStringLiteral("/proc/asound/cards"), kCardsRetryLimit,
+                &reason);
+        }
         if (!reason.isEmpty())
             return unavailable();
         static const QRegularExpression card(
@@ -6082,56 +6956,82 @@ private:
             QString typeReason;
             const QString kind = readBounded(
                 base + QStringLiteral("/type"), 32, &typeReason).trimmed();
-            if (!typeReason.isEmpty())
+            if (readFailed(typeReason))
                 continue;
             if (kind.toLower() != QStringLiteral("battery"))
                 continue;
+
+            // A missing or hostile capacity keeps the battery present; only
+            // the number becomes unknown. Presence is never traded away for a
+            // percentage, or a readable Full/Not charging status would vanish.
             QString capacityReason;
             const QString rawCapacity = readBounded(
                 base + QStringLiteral("/capacity"), 16,
                 &capacityReason).trimmed();
-            if (!capacityReason.isEmpty())
-                return unavailable();
-            bool ok = false;
-            const int percent = rawCapacity.toInt(&ok);
-            if (!ok || rawCapacity.isEmpty() || rawCapacity.size() > 3)
-                return unavailable();
-            if (percent < 0 || percent > 100)
-                return unavailable();
-            QString status = QStringLiteral("unknown");
+            bool percentKnown = false;
+            int percent = -1;
+            if (!readFailed(capacityReason)) {
+                bool ok = false;
+                const int parsed = rawCapacity.toInt(&ok);
+                if (ok && !rawCapacity.isEmpty()
+                        && rawCapacity.size() <= 3
+                        && parsed >= 0 && parsed <= 100) {
+                    percentKnown = true;
+                    percent = parsed;
+                }
+            }
+
+            // readBounded bounds the bytes actually read, so a sysfs st_size
+            // of 4096 no longer rejects the five-byte "Full\n" status file.
+            // A truncated read still yields usable bytes, so readFailed() —
+            // not an empty reason — decides whether the word can be trusted.
             QString statusReason;
             const QString rawStatus = readBounded(
-                base + QStringLiteral("/status"), 32,
-                &statusReason).trimmed().toLower().replace(
-                    QLatin1Char(' '), QLatin1Char('-'));
-            // The kernel names five battery states. "full" and "not-charging"
-            // are observations the vocabulary and both panels now carry; only
-            // a word nobody has classified stays "unknown".
-            if (statusReason.isEmpty()) {
-                if (rawStatus == QStringLiteral("charging"))
-                    status = QStringLiteral("charging");
-                else if (rawStatus == QStringLiteral("discharging"))
-                    status = QStringLiteral("discharging");
-                else if (rawStatus == QStringLiteral("full"))
-                    status = QStringLiteral("full");
-                else if (rawStatus == QStringLiteral("not-charging"))
-                    status = QStringLiteral("not_charging");
-            }
+                base + QStringLiteral("/status"), 32, &statusReason).trimmed();
+            const canopy_power::Row row = canopy_power::mapBatteryStatus(
+                true, !readFailed(statusReason), rawStatus.toStdString(),
+                percentKnown, percent);
+
             Reading reading;
             reading.available = true;
-            reading.status = status;
-            reading.detailKind = QStringLiteral("battery");
-            reading.detailValue = percent;
+            // The vocabulary widened on integration: `full` and `not_charging`
+            // are observations both panels now name (labelFor() here,
+            // powerStatusLabel() in SettingsPanel.qml). The total mapper keeps
+            // its three published tokens, so the two named observations are
+            // carried onto the wider vocabulary and every other state keeps
+            // the mapper's own token.
+            const QString stateToken = QString::fromLatin1(row.state);
+            if (stateToken == QStringLiteral("full")) {
+                reading.status = QStringLiteral("full");
+            } else if (stateToken == QStringLiteral("not-charging")) {
+                reading.status = QStringLiteral("not_charging");
+            } else {
+                reading.status = QString::fromLatin1(row.token);
+            }
+            if (percentKnown) {
+                reading.detailKind = QStringLiteral("battery");
+                reading.detailValue = percent;
+            }
+            reading.powerPresent = row.present;
+            reading.powerState = QString::fromLatin1(row.state);
+            reading.powerLabel = QString::fromLatin1(row.label);
+            reading.powerRowText = QString::fromStdString(row.row);
+            reading.powerRawStatus = QString::fromStdString(row.raw);
+            reading.powerOnBattery = row.onBattery;
+            reading.powerOnMains = row.onMains;
             return reading;
         }
         return unavailable();
     }
 
     Reading probeSession() const {
-        static const QSet<QString> sessionTypes = {
+        // Only these tokens name a desktop session. "tty" is deliberately
+        // absent: a console or SSH login is not a desktop session type, and
+        // over SSH XDG_SESSION_TYPE is commonly "tty" even when the machine's
+        // graphical session is X11 or Wayland.
+        static const QSet<QString> desktopSessionTypes = {
             QStringLiteral("x11"), QStringLiteral("wayland"),
-            QStringLiteral("tty"), QStringLiteral("mir"),
-            QStringLiteral("unspecified")};
+            QStringLiteral("mir"), QStringLiteral("unspecified")};
         static const QRegularExpression desktopToken(
             QStringLiteral("\\A[A-Za-z0-9_.-]{1,32}\\z"));
         const bool haveType = qEnvironmentVariableIsSet("XDG_SESSION_TYPE");
@@ -6142,10 +7042,23 @@ private:
         const QString rawDesktop = haveDesktop
             ? qEnvironmentVariable("XDG_CURRENT_DESKTOP") : QString();
         QString sessionType;
+        // Closed reason, never free text. The session type starts unset and
+        // only a declared desktop type can fill it; there is no fallback that
+        // turns an absent value into "tty".
+        QString reason = QStringLiteral("session-unset");
         if (haveType) {
             const QString candidate = rawType.trimmed().toLower();
-            if (candidate.size() <= 16 && sessionTypes.contains(candidate))
+            // A declared "tty" is a console login, not a desktop session
+            // type: it is refused instead of rendered as one.
+            if (candidate.size() <= 16
+                    && candidate != QStringLiteral("tty")
+                    && desktopSessionTypes.contains(candidate)) {
                 sessionType = candidate;
+                reason = QStringLiteral("ok");
+            } else if (!candidate.isEmpty()
+                       && candidate != QStringLiteral("tty")) {
+                reason = QStringLiteral("malformed-content");
+            }
         }
         QString desktop;
         if (haveDesktop) {
@@ -6154,20 +7067,24 @@ private:
             if (desktopToken.match(candidate).hasMatch())
                 desktop = candidate;
         }
-        if (sessionType.isEmpty() && desktop.isEmpty())
-            return unavailable();
         Reading reading;
         reading.available = true;
         // The provider has no lock signal on this path, so the honest token is
         // the current, running session; "locked" is never invented.
         reading.status = QStringLiteral("active");
+        reading.reason = reason;
         if (!desktop.isEmpty()) {
+            // The desktop name is a fact even when the type is unset; it is
+            // not a session type and does not fill one in.
             reading.detailKind = QStringLiteral("desktop");
             reading.detailValue = desktop;
-        } else {
+        } else if (!sessionType.isEmpty()) {
             reading.detailKind = QStringLiteral("session_type");
             reading.detailValue = sessionType;
         }
+        // With neither a declared desktop type nor a desktop name the row
+        // stays "Active" with no detail: no type is guessed, and the closed
+        // reason says why the type is unset.
         return reading;
     }
 
@@ -7430,6 +8347,20 @@ private:
 };
 
 int main(int argc, char *argv[]) {
+    // No-compositor self-test for the total power mapping and the sysfs read
+    // bound. Runs before QGuiApplication so a source/CI test needs no display.
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i])
+                == "--self-test-quick-controls-power-matrix") {
+            if (canopy_power::selfTest() != 0)
+                return 1;
+            if (!QuickControlsHostStatusBackend::selfTestReadBound())
+                return 1;
+            std::printf("POWER_STATUS_MATRIX_READ_BOUND_PASS: "
+                        "reported=4096 content=5 limit=32\n");
+            return 0;
+        }
+    }
     canopy_startup::StageClock startupStage;
     QGuiApplication app(argc, argv);
     startupStage.mark("gui_app_constructed");
@@ -7451,6 +8382,15 @@ int main(int argc, char *argv[]) {
     if (!cli.ok) {
         std::cerr << "CANOPY_CLI_INVALID_OPTIONS: " << cli.error << std::endl;
         return 2;
+    }
+    // The interaction self-tests must read as a bounded report in CI. Suppress
+    // Qt's per-control style warnings and QML binding noise for these two
+    // runs only; the assertions themselves use qInfo (PASS) and qCritical
+    // (FAIL), which remain visible.
+    if (args.contains(QStringLiteral("--self-test-overlays"))
+            || args.contains(QStringLiteral("--self-test-menus"))) {
+        QLoggingCategory::setFilterRules(
+            QStringLiteral("*.warning=false\n*.debug=false"));
     }
     if (args.contains(QStringLiteral("--self-test-native-host-events")))
         return NativeHostEventSource::selfTest();
@@ -8147,6 +9087,13 @@ int main(int argc, char *argv[]) {
         nativeDisplay.refreshFromScreens();
         engine.rootContext()->setContextProperty(
             QStringLiteral("canopyNativeDisplay"), &nativeDisplay);
+    }
+    if (args.contains(QStringLiteral("--self-test-menus"))) {
+        // Every menu entry must report ACTS or DISCLOSES, an ACTS entry must
+        // not be disabled, and a DISCLOSES entry must carry a reason. The
+        // popup set is instantiated fresh with all ACTS preconditions true,
+        // before Main.qml loads, so the report is not drowned by scene noise.
+        return runMenuContractSelfTest(engine, nullptr);
     }
     startupStage.mark("engine_context_ready");
     engine.load(QUrl(QStringLiteral("qrc:/Canopy/Classic/Main.qml")));
@@ -9603,6 +10550,16 @@ int main(int argc, char *argv[]) {
         qInfo() << "QUICK_CONTROLS_HOST_SELF_TEST_PASS: wired=ok details=ok "
                    "privileged=denied hostile=rejected visuals=unchanged";
         QTimer::singleShot(0, &app, &QCoreApplication::quit);
+    }
+    if (args.contains(QStringLiteral("--self-test-overlays"))) {
+        // Offscreen interaction contract: overlay exclusivity, Escape
+        // precedence and focus restoration on the compiled QML scene. The
+        // helper prints one PASS/FAIL line per assertion and exits non-zero
+        // on the first violation.
+        return runOverlayContractSelfTest(
+            window,
+            [&quickControlsPanel]() { return quickControlsPanel.get(); },
+            [&settingsPanel]() { return settingsPanel.get(); });
     }
     if (args.contains(QStringLiteral("--self-test-notification-center"))) {
         auto *center = findVisualItem(

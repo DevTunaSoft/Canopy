@@ -997,9 +997,12 @@ class GhClientTests(unittest.TestCase):
             "base": {"ref": TRUNK},
             "head": {"sha": sha("head", 894), "ref": "docs/example"},
         }, 894)
-        self.assertEqual(pull.state, "OPEN")
-        self.assertEqual(pull.merge_state, "unknown")
-        self.assertEqual(pull.head, sha("head", 894))
+        assert_rows(
+            self,
+            ("state", lambda: pull.state, "OPEN"),
+            ("merge_state", lambda: pull.merge_state, "unknown"),
+            ("head", lambda: pull.head, sha("head", 894)),
+        )
 
     def test_rest_merged_pull_is_closed_with_merged_at(self):
         """REST never says MERGED: a merged pull is closed with merged_at set."""

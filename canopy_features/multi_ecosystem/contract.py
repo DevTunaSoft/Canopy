@@ -60,27 +60,57 @@ SOURCE_HEADS = {
     "lacos_app_isolation": "f4ee9975ce49943c4ee1adf47e9648c21beab5ab",
 }
 
-# SHA-256 of representative upstream files at those exact heads (read-only).
-SOURCE_SHA256 = {
+# Where each cited upstream artifact is vendored in this tree.  The synthetic
+# snapshot keys its ``source_pins`` by these pathless ids, because a document
+# may not carry a path; every id resolves to a repository file here, so the
+# digests below pin committed bytes instead of a citation that nothing in this
+# tree can recompute.
+SOURCE_PATHS = {
     "lacos_sources:capability_manifest.py":
-        "91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983",
+        "canopy_features/software_sources/capability_manifest.py",
     "lacos_sources:source_probe.py":
-        "66685a317e745cddaf33f7c6d92b7d4fe195bc83716b43c55683ac292d981ade",
+        "canopy_features/software_sources/source_probe.py",
     "lacos_sources:manifest_valid.json":
-        "f0d656acb162d278a22ad790401e886727e71487df91f0b584314098e1977971",
+        "scratch/lacos_sources/fixtures/manifest_valid.json",
     "lacos_sources:probe_guest_synthetic.json":
-        "b10288558f997c4d729539c39e9993883758e2bdface7424ca254794fbf27524",
+        "scratch/lacos_sources/fixtures/probe_guest_synthetic.json",
     "lacos_atomic_updates:contract.py":
-        "65d4b2633e0387d6f87fc76f9087bb349011c2e3a8a2a9caa0c8a877f382ba6a",
+        "canopy_features/atomic_updates/contract.py",
     "lacos_atomic_updates:F001-ready-handoff.json":
-        "b5c82679ae5f990c8f0baf4717c50a08afbe8984c9a99c8fb12bd28c14da30a4",
+        "scratch/lacos_atomic_updates/fixtures/F001-ready-handoff.json",
     "lacos_backup_recovery:contract.py":
-        "2907afd1ce0183a4417fc4562cb3a875ac29c390f6a3e399995867fb54b1799b",
+        "canopy_features/backup_recovery/contract.py",
     "lacos_backup_recovery:manifest.json":
-        "56d9c543b0ff3662600d0645145c84a768f3d237c58b1131e2cddf02665885cc",
+        "scratch/lacos_backup_recovery/manifest.json",
     "lacos_app_isolation:policy.py":
-        "2c797e671fa8c305bae02c88ed005985914ea864da472aeec82d26cda9bc18d8",
+        "canopy_features/app_isolation/policy.py",
     "lacos_app_isolation:F001_valid_flatpak.json":
+        "scratch/lacos_app_isolation/fixtures/F001_valid_flatpak.json",
+}
+
+# SHA-256 of each vendored artifact at those exact heads (read-only), keyed by
+# the repository path that holds it, so tests/test_c100_pin_kind_contract.py
+# recomputes every entry from the file it names.
+SOURCE_SHA256 = {
+    "canopy_features/software_sources/capability_manifest.py":
+        "91ca6a8bd677c7a584b6c89ada7bb737b5c3a8bbe9da7b1c4cba21344df4d983",
+    "canopy_features/software_sources/source_probe.py":
+        "66685a317e745cddaf33f7c6d92b7d4fe195bc83716b43c55683ac292d981ade",
+    "scratch/lacos_sources/fixtures/manifest_valid.json":
+        "f0d656acb162d278a22ad790401e886727e71487df91f0b584314098e1977971",
+    "scratch/lacos_sources/fixtures/probe_guest_synthetic.json":
+        "b10288558f997c4d729539c39e9993883758e2bdface7424ca254794fbf27524",
+    "canopy_features/atomic_updates/contract.py":
+        "65d4b2633e0387d6f87fc76f9087bb349011c2e3a8a2a9caa0c8a877f382ba6a",
+    "scratch/lacos_atomic_updates/fixtures/F001-ready-handoff.json":
+        "b5c82679ae5f990c8f0baf4717c50a08afbe8984c9a99c8fb12bd28c14da30a4",
+    "canopy_features/backup_recovery/contract.py":
+        "2907afd1ce0183a4417fc4562cb3a875ac29c390f6a3e399995867fb54b1799b",
+    "scratch/lacos_backup_recovery/manifest.json":
+        "56d9c543b0ff3662600d0645145c84a768f3d237c58b1131e2cddf02665885cc",
+    "canopy_features/app_isolation/policy.py":
+        "2c797e671fa8c305bae02c88ed005985914ea864da472aeec82d26cda9bc18d8",
+    "scratch/lacos_app_isolation/fixtures/F001_valid_flatpak.json":
         "c2e48613911d140326cd4c566c28d6288031fcf2b3611da54616b19ad2b1738b",
 }
 

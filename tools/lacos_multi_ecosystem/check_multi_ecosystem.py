@@ -31,6 +31,7 @@ from canopy_features.multi_ecosystem import (  # noqa: E402
     FORBIDDEN_CAPABILITIES,
     MultiEcosystemError,
     SOURCE_HEADS,
+    SOURCE_PATHS,
     SOURCE_SHA256,
     build_capability_map,
     reject_duplicate_keys,
@@ -285,7 +286,9 @@ def _run_checks(checks, context):
                                           "gate": "NOT_RUN"}
             and view.runtime == "BLOCKED_NOT_RUN")
     _record(checks, "SNAPSHOT_CONSUMES_P0_PINS",
-            dict(view.source_pins) == SOURCE_SHA256
+            dict(view.source_pins) ==
+            {pin_id: SOURCE_SHA256[path]
+             for pin_id, path in SOURCE_PATHS.items()}
             and dict(view.source_heads) == SOURCE_HEADS)
     _record(checks, "SNAPSHOT_CONTRACT_GATES",
             view.contract_gates_ok

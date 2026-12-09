@@ -21,6 +21,7 @@ from canopy_features.multi_ecosystem import (  # noqa: E402
     MUTATING_CAPABILITIES,
     READ_ONLY_CAPABILITIES,
     SOURCE_HEADS,
+    SOURCE_PATHS,
     SOURCE_SHA256,
     MultiEcosystemError,
     build_capability_map,
@@ -66,7 +67,10 @@ class MultiEcosystemContractTests(unittest.TestCase):
     def test_synthetic_evidence_and_source_pins(self):
         self.assertEqual(list(self.view.evidence_labels),
                          ["STATIC SOURCE ONLY", "SYNTHETIC"])
-        self.assertEqual(dict(self.view.source_pins), SOURCE_SHA256)
+        self.assertEqual(
+            dict(self.view.source_pins),
+            {pin_id: SOURCE_SHA256[path]
+             for pin_id, path in SOURCE_PATHS.items()})
         self.assertEqual(dict(self.view.source_heads), SOURCE_HEADS)
 
     def test_deterministic_digest(self):

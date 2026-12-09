@@ -28,6 +28,7 @@ from .contract import (
     READ_ONLY_CAPABILITIES,
     REQUIRED_EVIDENCE_LABELS,
     SOURCE_HEADS,
+    SOURCE_PATHS,
     SOURCE_SHA256,
     MultiEcosystemError,
     bounded_text,
@@ -230,14 +231,14 @@ def _validate_labels(labels) -> Tuple[str, ...]:
 
 
 def _validate_pins(pins, heads) -> Tuple[Mapping[str, str], Mapping[str, str]]:
-    exact_keys(pins, SOURCE_SHA256, "SOURCE_PINS_INVALID")
+    exact_keys(pins, SOURCE_PATHS, "SOURCE_PINS_INVALID")
     exact_keys(heads, SOURCE_HEADS, "SOURCE_HEADS_INVALID")
     result_pins = {}
-    for key, expected in SOURCE_SHA256.items():
-        value = hex64(pins[key], "SOURCE_PIN_INVALID")
-        if value != expected:
+    for pin_id, path in SOURCE_PATHS.items():
+        value = hex64(pins[pin_id], "SOURCE_PIN_INVALID")
+        if value != SOURCE_SHA256[path]:
             raise MultiEcosystemError("SOURCE_PIN_INVALID")
-        result_pins[key] = value
+        result_pins[pin_id] = value
     result_heads = {}
     for key, expected in SOURCE_HEADS.items():
         value = hex40(heads[key], "SOURCE_HEAD_INVALID")

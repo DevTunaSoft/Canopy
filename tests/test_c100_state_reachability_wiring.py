@@ -359,13 +359,21 @@ class TheSettingsPanelAndTheHostAgreeOnOneStatusSource(unittest.TestCase):
         self.assertIn("return result;", body)
         self.assertIn("QStringLiteral(\"invalid-domain\")", body)
 
-    def test_the_four_settings_sentences_have_no_reader_here(self):
+    def test_the_four_settings_sentences_now_have_a_reader(self):
+        # #1044 lands the read-only rows, so each sentence exists in the panel
+        # *and* the function that returns it exists. Existence alone is not
+        # reachability: tests/test_c100_cross_panel_sentences.py drives
+        # hostStateSentence() for every domain and every no-status cause and
+        # compares the result with the quick-controls panel, which is the
+        # driver whose assertion is false with the state off.
+        self.assertTrue(panel_has_status_sentence(),
+                        "the four sentences need the function that returns them")
         for state, sentence in SETTINGS_SENTENCES.items():
             with self.subTest(state=state):
-                self.assertNotIn(
+                self.assertIn(
                     sentence, PANEL,
-                    "the sentence for %r now exists in the panel; reachability "
-                    "must be proven, not assumed" % state)
+                    "the sentence for %r is missing from the panel that now "
+                    "renders the read-only rows" % state)
 
     def test_the_settings_state_ledger(self):
         # #1009's rule: a claim needs a test that drives the transition and an

@@ -45,28 +45,46 @@ def assert_denied_invalid(test, preview):
 
 
 class DockActionPreviewReasonContradictionTests(unittest.TestCase):
-    def test_launch_action_with_focus_reason_denied(self):
-        preview = compose(ClickIntent(IntentKind.LAUNCH, FILES, "running"),
-                          running=False)
-        assert_denied_invalid(self, preview)
+    LAUNCH_ACTION_WITH_ROWS = (
+        (
+            'test_launch_action_with_focus_reason_denied',
+            'running',
+            False,
+        ),
+        (
+            'test_launch_action_with_ignore_reason_denied',
+            'launch-pending',
+            False,
+        ),
+        (
+            'test_launch_action_with_reject_reason_denied',
+            'untrusted-id',
+            False,
+        ),
+    )
 
-    def test_focus_action_with_launch_reason_denied(self):
-        preview = compose(ClickIntent(IntentKind.FOCUS, FILES, "installed"))
-        assert_denied_invalid(self, preview)
+    def test_launch_action_with_rows(self):
+        for label, *row in self.LAUNCH_ACTION_WITH_ROWS:
+            with self.subTest(label):
+                preview = compose(ClickIntent(IntentKind.LAUNCH, FILES, row[0]), running=row[1])
+                assert_denied_invalid(self, preview)
 
-    def test_launch_action_with_ignore_reason_denied(self):
-        preview = compose(ClickIntent(IntentKind.LAUNCH, FILES, "launch-pending"),
-                          running=False)
-        assert_denied_invalid(self, preview)
+    FOCUS_ACTION_WITH_ROWS = (
+        (
+            'test_focus_action_with_launch_reason_denied',
+            'installed',
+        ),
+        (
+            'test_focus_action_with_missing_target_reason_denied',
+            'missing-target',
+        ),
+    )
 
-    def test_focus_action_with_missing_target_reason_denied(self):
-        preview = compose(ClickIntent(IntentKind.FOCUS, FILES, "missing-target"))
-        assert_denied_invalid(self, preview)
-
-    def test_launch_action_with_reject_reason_denied(self):
-        preview = compose(ClickIntent(IntentKind.LAUNCH, FILES, "untrusted-id"),
-                          running=False)
-        assert_denied_invalid(self, preview)
+    def test_focus_action_with_rows(self):
+        for label, *row in self.FOCUS_ACTION_WITH_ROWS:
+            with self.subTest(label):
+                preview = compose(ClickIntent(IntentKind.FOCUS, FILES, row[0]))
+                assert_denied_invalid(self, preview)
 
     def test_unhashable_reason_container_denied(self):
         for bad in (["installed"], {"reason": "installed"}, {1, 2}):

@@ -24,7 +24,7 @@
 # Pass condition per tile: the dock's own activation line for the tile that
 # was clicked --
 #
-#     CANOPY_DOCK_ACTIVATED "<tile>" <outcome>
+#     CANOPY_DOCK_ACTIVATED "<tile>" <outcome> [<detail ...>]
 #
 # in the product's closed vocabulary:
 #   launched         the tile started its application
@@ -32,6 +32,10 @@
 #   preview          the tile toggled its in-window surface
 #   panel            the tile opened a panel/overlay
 #   refused:<reason> the tile refused, with a stable reason token
+# The optional detail suffix is evidence, not part of the outcome: since #1185
+# a launch carries `launch_window=...` and a Files preview carries
+# `opened`/`closed`. Only the outcome token is compared, and the whole line is
+# kept verbatim in the table.
 # A line naming another tile is MISATTRIBUTED (the click landed on a neighbour),
 # a line outside the vocabulary or of the wrong outcome against today's truth is
 # WRONG, and no activation line at all is SILENT. Every one of those fails.
@@ -119,7 +123,7 @@ TILES=(
 
 die() { printf '%s: error: %s\n' "$PROG" "$*" >&2; exit 2; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
-usage() { sed -n '2,67p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,/^set -euo pipefail$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 # ---------------------------------------------------------------------------
 # Settings.
@@ -264,7 +268,7 @@ geometry_fits() { # window-width window-height
 # The dock writes exactly one line per click (prototype/classic/main.cpp,
 # logDockActivated) and that line names the tile it belongs to:
 #
-#     CANOPY_DOCK_ACTIVATED "<tile>" <outcome>
+#     CANOPY_DOCK_ACTIVATED "<tile>" <outcome> [<detail ...>]
 #
 # so attribution is not guessed from which bridge happened to answer: the
 # product states it. The vocabulary is closed and is the product's own:
@@ -325,8 +329,10 @@ expected_for() { # tile-name
     return 1
 }
 
-# The one line format. One place turns a log line into an outcome.
-ACTIVATION_RE='^CANOPY_DOCK_ACTIVATED "([^"]+)" ([^[:space:]]+)$'
+# The one line format. One place turns a log line into an outcome. The detail
+# suffix is optional and ignored for classification: the outcome is the token
+# immediately after the quoted tile, never the last token on the line.
+ACTIVATION_RE='^CANOPY_DOCK_ACTIVATED "([^"]+)" ([^[:space:]]+)( .*)?$'
 
 is_outcome() { # outcome-token
     case "$1" in
@@ -370,7 +376,8 @@ classify_tile() { # tile slice
     local tile=$1 slice=$2 line other outcome
     TILE_STATUS=""; TILE_ACTUAL=""; TILE_LINE=""; TILE_REASON="none"
     if line=$(activation_for "$tile" "$slice"); then
-        outcome=${line##* }
+        [[ $line =~ $ACTIVATION_RE ]]
+        outcome=${BASH_REMATCH[2]}
         TILE_LINE=$line
         TILE_ACTUAL=$outcome
         is_outcome "$outcome" || {

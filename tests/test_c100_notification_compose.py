@@ -78,13 +78,13 @@ from tests.notification_support import FakeClock, FakeStore
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import function_body
+    from tests.qml_source_support import CLASSIC, ROOT, function_body
+    from tests.compiled_probe_cache import cached_build
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import function_body
+    from qml_source_support import CLASSIC, ROOT, function_body
+    from compiled_probe_cache import cached_build
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
 CENTRE_QML = CLASSIC / "NotificationCenter.qml"
 QML_TEXT = CENTRE_QML.read_text(encoding="utf-8")
 
@@ -122,7 +122,6 @@ def clock_label(epoch):
     hour = moment.hour % 12 or 12
     return "%d:%02d %s" % (hour, moment.minute,
                            "AM" if moment.hour < 12 else "PM")
-
 
 
 # ---------------------------------------------------------------------------
@@ -619,13 +618,15 @@ def _compile(folder: Path):
             include_args.append("-I" + str(module_dir))
     env = os.environ.copy()
     env["PATH"] = str(Path(gpp).parent) + os.pathsep + env.get("PATH", "")
-    built = run_required(
+    built = cached_build(
         [gpp, "-std=c++17", "-fPIC", *include_args, str(source),
          "-L" + libs, "-lQt6Quick", "-lQt6Qml", "-lQt6Gui", "-lQt6Core",
          "-o", str(binary)],
-        timeout=300, cwd=str(folder), env=env,
-        encoding="utf-8", errors="replace",
-        label="the compose probe compile")
+        cwd=str(folder), env=env, label="the compose probe compile",
+        run=lambda argv: run_required(
+            argv, timeout=300, cwd=str(folder), env=env,
+            encoding="utf-8", errors="replace",
+            label="the compose probe compile"))
     if built.returncode != 0:
         raise AssertionError("compose probe compile failed:\n"
                              + (built.stdout + built.stderr)[-4000:])

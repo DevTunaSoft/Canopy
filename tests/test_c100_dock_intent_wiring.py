@@ -191,29 +191,171 @@ UNGATED_BRIDGES = {
 # Re-pinned by hand for the trunk-dbae33e4 merge: main.cpp gains #1110's
 # published settings target registration and this branch removes ADR-0007's
 # retired emitter-less signals (settingsLaunchFailed/controlRequested), so the
-# merged bytes are neither side's. No pin kind covers these two constants: this
-# module's own byte check is the only thing that reads them, which is why the
-# value is written by hand with the merge as its proof.
+# merged bytes are neither side's.  At the time no PinKind covered these two
+# constants and the value was written by hand; they are ordinary pins now (see
+# the note under the tables below).
 # Old sha256: d1b85676576ca09741ec9e66686d685cd130c93c2b1aed91e7157e71c8d25e74
 # Old git blob: 46f9e2afd37f084cf5484ada390ab6c3861412cb
 # Merged bytes of the settings-target one-path branch over trunk 3755eb49
 # (this branch is the panel construction input; #1160 added the refusal text
-# and its card tests). No pin kind covers these two constants: this module's
-# own byte check is the only reader, so the value is written by hand with the
-# merge as its proof.
+# and its card tests).  No pin kind covered these two constants at the time, so
+# the value was written by hand with the merge as its proof.
 # Old sha256: 090110359cba7348576e4143a950465919ed86babaeda810c210fc78af717426
 # Old sha256: 5df9ded8be06a481c95f49f7bf7fd3c677a4041cc960d7fd1bac18d5d090a736
 # Old sha256: e644a4b5df699697c48283b0c5dcf2ecc2870e40a200da64ee80dcec45f6b3b2
+# Rebased 2026-12-09: this branch's scalar constants were superseded by
+# the path-keyed tables trunk introduced (#1061); the dict form is kept and the
+# digest is recomputed from the merged bytes by tools/qa/pin_refresh.py.
+# Old (this branch, dock accessible-name pass): 4d5c717f9d0aa426714d578add7fd0a17d5ad6f4106fac645549e2436d3bd6a9
+# Old blob (this branch): a09f7de17e2c6b8879c1c8614dda58dcbcc35da9
 # Old git blob: 6c13ed3924fb6a0b489170b07a0f680d04b525d2
 # Re-pinned by hand for the window-token fix: the merged bytes carry the
 # settings-target one-path input and the derived window token tables.
 # Old sha256: 724638c79f36a00e1b35ed7b6fe424a215713491b485c7afdfff24ff959f55ad
 # Old git blob: 235421f3bb97aca179da23aaca978e6e5e9965a4
-# Re-pinned by hand for the launch-observation line: the launch detail reports
-# launch_window=pending (with its bound) or launch_window=unattributable
-# instead of claiming not_found; no other byte of the launch path moved.
-MAIN_CPP_SHA256 = "a1b5ab4ba5b4143357f60bdb363103137984724d2323612589d0649141b7dc5f"
-MAIN_CPP_GIT_BLOB = "d419cb56945956f01ad7a6fb3b7702255fab8c94"
+# The launch detail no longer has a "cannot attribute" arm: every approved dock
+# label carries a compiled token, so the window detail is the observation's own
+# ending (found / late / not_found), and a launch no tile performed writes no
+# line at all.  See docs/decisions/ADR-0009-unmanaged-launch-silence.md.
+#
+# These two tables are keyed by the source path the digest covers, which is how
+# ``tools/qa/pin_audit.py`` binds them: kind ``file_sha256`` recomputes the
+# whole-file digest and kind ``git_blob_sha1`` the committed blob id.  They
+# used to be two scalars in this module's private namespace, so the audit
+# reported 48/48 green while this module was red and ``pin_refresh.py`` refused
+# to touch them.  A stale one now fails ``pin_audit.py check`` by name, and a
+# refresh is one command in its own commit:
+#
+#     python tools/qa/pin_refresh.py refresh --reason "<what moved, why>"
+MAIN_CPP_SHA256 = {
+    # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
+    # the launch-window resolution in main.cpp, so both main.cpp pins describe
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
+    # Pin refreshed by tools/qa/pin_refresh.py: the refusal-text sweep merged
+    # onto integration 375aa505: main.cpp gains the Settings, Files-preview
+    # and Trash refusal sentences while #1220 removed the canAttribute and
+    # unattributable arm from the same file
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head: the launcher
+    # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
+    # markers now emit at the state each keyboard step asserts
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
+    # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
+    # its own line with its own token instead of the absence one; the merged
+    # bytes also carry #1228's launcher self-test markers
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    "prototype/classic/main.cpp":
+        "c4604c3a59741f30025fe43daf5f155c3dce78b1200ab3f1412e11e63a79cae3",
+}
+MAIN_CPP_GIT_BLOB_SHA1 = {
+    # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
+    # the launch-window resolution in main.cpp, so both main.cpp pins describe
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk b67dce97 into
+    # the Files-escape branch: the integration head rewrote main.cpp and
+    # PreviewWindow.qml around the Files close key; digests recomputed from
+    # the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: the unreachable
+    # launch_window=unattributable arm and canAttribute() are removed: every
+    # dock tile has a token, so the window detail is the observation's own
+    # ending and a launch no tile performed writes no activation line
+    # Pin refreshed by tools/qa/pin_refresh.py: the refusal-text sweep merged
+    # onto integration 375aa505: main.cpp gains the Settings, Files-preview
+    # and Trash refusal sentences while #1220 removed the canAttribute and
+    # unattributable arm from the same file
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp gained the five
+    # per-step keyboard markers on top of the integration head: the launcher
+    # search-field, first-tile grid, dismissal, reopen and dock Browser-focus
+    # markers now emit at the state each keyboard step asserts
+    # Pin refreshed by tools/qa/pin_refresh.py: Refusal::HiddenEntry:
+    # main.cpp's Browser and Mail bridges answer a present-but-hidden entry on
+    # its own line with its own token instead of the absence one; the merged
+    # bytes also carry #1228's launcher self-test markers
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of #1005 onto 85e51734:
+    # main.cpp gains the session-row reason field beside the trunk's source
+    # field and refuses tty as a desktop session type; no display-response,
+    # geometry, QML or approved-art byte changed.
+    # Pin refreshed by tools/qa/pin_refresh.py: the branch is re-deepened onto
+    # integration 15bae618 as part of the main.cpp serial chain, so main.cpp
+    # holds integration's file plus the power-status mapping block and the
+    # three main.cpp digests moved
+    # Pin refreshed by tools/qa/pin_refresh.py: probePower now carries full
+    # and not_charging onto the widened vocabulary, so the main.cpp bytes
+    # moved again and its three digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: opening the page-sized QBuffer
+    # before the read-bound proof moves main.cpp bytes, so its three recorded
+    # digests follow
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a6e2e1d6 into
+    # the offscreen overlay/menu contract branch: main.cpp gains #1005's
+    # session-row reason field beside the source field and refuses tty as a
+    # desktop session type, and the merged bytes carry the lazy-panel overlay
+    # fix; no display-response, dock geometry, QML or approved-art byte
+    # changed
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk 6397b5ce (#872)
+    # into fix/938-deepen-20261207: the merged main.cpp carries the overlay
+    # and menu self-test bytes beside the power-status mapping block and the
+    # opened-buffer read-bound proof, so both main.cpp tables follow the
+    # merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Lane 5 second re-sync of #1035
+    # onto trunk 99761609: the union keeps trunk's
+    # readBounded->readDeviceBounded delegation and carries the
+    # truncated-but-usable policy into readDeviceBounded; digests recomputed
+    # from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebase of the dock
+    # accessible-name pass onto e4a3e273: main.cpp announces each tile's
+    # action (dockTileAction) while keeping trunk's launcher-opt-in two-fact
+    # branch, and DockTile.qml carries #1184's focus ring beside the new tile
+    # text; digests recomputed from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
+    # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
+    # the digests follow the merged bytes
+    "prototype/classic/main.cpp": "700147d0c5b35485321c9524cc732a46f33cdb9e",
+}
 
 
 @dataclass(frozen=True)
@@ -503,12 +645,18 @@ class SingleConsultTests(unittest.TestCase):
 class UnchangedBehaviourTests(unittest.TestCase):
     def test_main_cpp_bytes_are_the_base_bytes(self):
         import hashlib as _hashlib
+        # The tables are keyed by the path the audit recomputes, so this module
+        # and ``tools/qa/pin_audit.py`` read one recorded value, not two.
+        relative = MAIN_CPP.relative_to(ROOT).as_posix()
+        self.assertIn(relative, MAIN_CPP_SHA256)
+        self.assertIn(relative, MAIN_CPP_GIT_BLOB_SHA1)
         payload = MAIN_CPP.read_bytes()
-        self.assertEqual(_hashlib.sha256(payload).hexdigest(), MAIN_CPP_SHA256)
+        self.assertEqual(_hashlib.sha256(payload).hexdigest(),
+                         MAIN_CPP_SHA256[relative])
         # git blob id: sha1("blob <len>\\0" + bytes)
         header = b"blob %d\0" % len(payload)
         self.assertEqual(_hashlib.sha1(header + payload).hexdigest(),
-                         MAIN_CPP_GIT_BLOB)
+                         MAIN_CPP_GIT_BLOB_SHA1[relative])
 
     def test_the_five_production_tiles_resolve_as_before(self):
         state = ShellState()

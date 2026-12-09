@@ -58,6 +58,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -229,9 +230,13 @@ def _harness():
                    + compile_args
                    + [source.as_posix(), GATE_CPP.as_posix(), "-o", exe.as_posix()]
                    + link_args)
-        built = run_required(command, COMPILE_TIMEOUT_SECONDS,
-                             label="Qt6 SafeUriOpen harness compile",
-                             cwd=str(work), env=env)
+        built = cached_build(
+            command, cwd=str(work), env=env,
+            label="Qt6 SafeUriOpen harness compile",
+            run=lambda argv: run_required(
+                argv, COMPILE_TIMEOUT_SECONDS,
+                label="Qt6 SafeUriOpen harness compile",
+                cwd=str(work), env=env))
         if built.returncode != 0 or not exe.is_file():
             raise AssertionError("SafeUriOpen harness failed to compile (rc=%s): %s"
                                  % (built.returncode, built.stderr[-1500:]))

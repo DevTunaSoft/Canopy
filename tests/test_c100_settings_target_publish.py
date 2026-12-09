@@ -43,15 +43,22 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
-    from tests.qml_source_support import function_block
+    from tests.qml_source_support import CLASSIC, ROOT, function_block, normalized
+    from tests.compiled_probe_cache import cached_build
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
-    from qml_source_support import function_block
+    from qml_source_support import CLASSIC, ROOT, function_block, normalized
+    from compiled_probe_cache import cached_build
 
 from canopy_features.system import settings_targets
+from tests.subtest_tables_support import forbid_each, require_each, require_values
 
-ROOT = Path(__file__).resolve().parents[1]
-CLASSIC = ROOT / "prototype" / "classic"
+try:
+    from tests.qt_toolchain_support import default_compiler
+except ImportError:
+    from qt_toolchain_support import default_compiler
+
+
 MAIN_CPP = CLASSIC / "main.cpp"
 PANEL = CLASSIC / "SettingsPanel.qml"
 PIN_FILE = ROOT / "tests" / "test_native_display_response.py"
@@ -65,10 +72,6 @@ REGISTRATION = (
     'QStringLiteral("canopySettingsTarget"), resolvedSettingsTarget);'
 )
 NODE = shutil.which("node")
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
 
 
 def main_source() -> str:
@@ -137,20 +140,10 @@ def cpp_string(name: str) -> str:
     return match.group(1)
 
 
-def _compiler():
-    for name in (os.environ.get("CXX"), "g++", "clang++", "c++"):
-        if not name:
-            continue
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
-
-
 def _toolchain_env():
     """Windows toolchains need their own bin dir on PATH for cc1plus/DLLs."""
     env = os.environ.copy()
-    compiler = _compiler()
+    compiler = default_compiler()
     if compiler:
         env["PATH"] = str(Path(compiler).parent) + os.pathsep + env.get("PATH", "")
     return env
@@ -202,23 +195,28 @@ int main(int argc, char **argv)
 ''').replace("\x1f", "\\x1f")
 
 
-@unittest.skipIf(_compiler() is None, "no C++ compiler available on this host")
+@unittest.skipIf(default_compiler() is None, "no C++ compiler available on this host")
+
+
 class CompiledResolverTests(unittest.TestCase):
     """The shipped C++ resolver, compiled from main.cpp and executed."""
 
     @classmethod
     def setUpClass(cls):
-        compiler = _compiler()
+        compiler = default_compiler()
         assert compiler is not None
         cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-settings-target-")
         source = Path(cls.tmp.name) / "settings_target_harness.cpp"
         source.write_text(_harness_source(), encoding="utf-8", newline="\n")
         cls.binary = Path(cls.tmp.name) / "settings_target_harness"
-        completed = run_bounded(
+        completed = cached_build(
             [compiler, "-std=c++17", "-O0", str(source), "-o",
              str(cls.binary)],
-            timeout=120, env=_toolchain_env(),
-            label="settings target harness compile")
+            env=_toolchain_env(),
+            label="settings target harness compile",
+            run=lambda argv: run_bounded(
+                argv, timeout=120, env=_toolchain_env(),
+                label="settings target harness compile"))
         if completed.returncode != 0:
             raise AssertionError("harness did not compile:\n"
                                  + completed.stderr)
@@ -249,14 +247,16 @@ class CompiledResolverTests(unittest.TestCase):
     def test_known_row_is_the_page_decision(self):
         result = self.resolve(requested="audio",
                               reported=["kcm_pulseaudio"])
-        self.assertEqual(result["status"], "module")
-        self.assertEqual(result["reason"], "module-targeted")
-        self.assertEqual(result["domain"], "audio")
-        self.assertEqual(result["title"], "Sound")
-        self.assertEqual(result["module"], "kcm_pulseaudio")
-        self.assertEqual(result["argv_count"], "2")
-        self.assertEqual(result["argv_module"], "kcm_pulseaudio")
-        self.assertEqual(result["desktop_id"], "systemsettings.desktop")
+        require_values(self, result, (
+            ("status", "module"),
+            ("reason", "module-targeted"),
+            ("domain", "audio"),
+            ("title", "Sound"),
+            ("module", "kcm_pulseaudio"),
+            ("argv_count", "2"),
+            ("argv_module", "kcm_pulseaudio"),
+            ("desktop_id", "systemsettings.desktop"),
+        ))
         self.assertEqual(result["disclosure"],
                          "System Settings opened on the Sound page.")
 
@@ -270,26 +270,24 @@ class CompiledResolverTests(unittest.TestCase):
 
     def test_sound_alias_resolves_the_canonical_audio_row(self):
         result = self.resolve(requested="sound", reported=["kcm_pulseaudio"])
-        self.assertEqual(result["status"], "module")
-        self.assertEqual(result["domain"], "audio")
-        self.assertEqual(result["module"], "kcm_pulseaudio")
+        require_values(self, result, (("status", "module"), ("domain", "audio"), ("module", "kcm_pulseaudio")))
 
     def test_unknown_row_is_refused_not_home(self):
         result = self.resolve(requested="printer", reported=["kcm_pulseaudio"])
-        self.assertEqual(result["status"], "refused")
-        self.assertEqual(result["reason"], "unknown-domain")
-        self.assertEqual(result["module"], "<null>")
-        self.assertEqual(result["domain"], "<null>")
-        self.assertEqual(result["title"], "<null>")
-        self.assertEqual(result["argv_count"], "1")
-        self.assertEqual(result["argv_module"], "")
+        require_values(self, result, (
+            ("status", "refused"),
+            ("reason", "unknown-domain"),
+            ("module", "<null>"),
+            ("domain", "<null>"),
+            ("title", "<null>"),
+            ("argv_count", "1"),
+            ("argv_module", ""),
+        ))
         self.assertIn("nothing was opened", result["disclosure"])
 
     def test_empty_token_is_refused(self):
         result = self.resolve(requested="", reported=["kcm_pulseaudio"])
-        self.assertEqual(result["status"], "refused")
-        self.assertEqual(result["argv_count"], "1")
-        self.assertEqual(result["module"], "<null>")
+        require_values(self, result, (("status", "refused"), ("argv_count", "1"), ("module", "<null>")))
 
     def test_padded_token_is_refused_not_repaired(self):
         for requested in (" audio", "audio ", "\taudio"):
@@ -301,26 +299,28 @@ class CompiledResolverTests(unittest.TestCase):
     def test_no_request_is_home_not_refusal(self):
         result = self.resolve(present=False, requested="",
                               reported=["kcm_pulseaudio"])
-        self.assertEqual(result["status"], "control-centre")
-        self.assertEqual(result["reason"], "no-row-requested")
-        self.assertEqual(result["argv_count"], "1")
-        self.assertEqual(result["module"], "<null>")
+        require_values(self, result, (
+            ("status", "control-centre"),
+            ("reason", "no-row-requested"),
+            ("argv_count", "1"),
+            ("module", "<null>"),
+        ))
 
     def test_missing_module_list_falls_back_to_home(self):
         result = self.resolve(requested="audio", list_supplied=False)
-        self.assertEqual(result["status"], "control-centre")
-        self.assertEqual(result["reason"], "module-list-unavailable")
-        self.assertEqual(result["argv_count"], "1")
+        require_values(self, result, (
+            ("status", "control-centre"),
+            ("reason", "module-list-unavailable"),
+            ("argv_count", "1"),
+        ))
 
     def test_empty_module_report_falls_back_to_home(self):
         result = self.resolve(requested="audio", reported=[])
-        self.assertEqual(result["status"], "control-centre")
-        self.assertEqual(result["reason"], "module-list-unavailable")
+        require_values(self, result, (("status", "control-centre"), ("reason", "module-list-unavailable")))
 
     def test_absent_module_is_named_not_guessed(self):
         result = self.resolve(requested="power", reported=["kcm_pulseaudio"])
-        self.assertEqual(result["status"], "control-centre")
-        self.assertEqual(result["reason"], "module-not-installed")
+        require_values(self, result, (("status", "control-centre"), ("reason", "module-not-installed")))
         self.assertIn("does not provide the Power settings page",
                       result["disclosure"])
 
@@ -328,8 +328,7 @@ class CompiledResolverTests(unittest.TestCase):
         result = self.resolve(
             requested="audio",
             reported=["not_a_module", "kcm_PulseAudio", "kcm_pulseaudio"])
-        self.assertEqual(result["status"], "module")
-        self.assertEqual(result["argv_module"], "kcm_pulseaudio")
+        require_values(self, result, (("status", "module"), ("argv_module", "kcm_pulseaudio")))
 
 
 class PublicationOrderTests(unittest.TestCase):
@@ -357,8 +356,7 @@ class PublicationOrderTests(unittest.TestCase):
             'QStringLiteral("canopySettingsTargetLauncher"), '
             '&settingsTargetLaunch);',
             'QStringLiteral("canopyFileManagerBackend"), &fileManagerBackend);')
-        self.assertIn("canopySettingsTarget", block)
-        self.assertIn("resolvedSettingsTarget", block)
+        require_each(self, block, ("canopySettingsTarget", "resolvedSettingsTarget"))
 
     def test_registration_is_plain_data_not_an_instruction(self):
         block = publish_block()
@@ -424,9 +422,7 @@ class TableParityTests(unittest.TestCase):
         block = publish_block()
         body = block[block.index("static inline Decision refused("):
                      block.index("static inline Decision home(")]
-        self.assertNotIn("hasModule", body)
-        self.assertNotIn("hasArgument", body)
-        self.assertNotIn("kProgram", body)
+        forbid_each(self, body, ("hasModule", "hasArgument", "kProgram"))
 
     def test_table_parity_is_not_self_referential(self):
         # The Python side is read from the module, never restated in this test.
@@ -466,8 +462,7 @@ class PinTests(unittest.TestCase):
 
     def test_pin_test_is_the_one_that_reads_the_whole_file(self):
         source = normalized(PIN_FILE.read_text(encoding="utf-8"))
-        self.assertIn("read_bytes()", source)
-        self.assertIn("MERGED_SHA256", source)
+        require_each(self, source, ("read_bytes()", "MERGED_SHA256"))
 
 
 class NegativeControlTests(unittest.TestCase):
@@ -504,7 +499,6 @@ def cpp_rows_from(block: str):
     if rows != python_rows():
         raise AssertionError("table diverged from settings_targets")
     return rows
-
 
 
 def run_node(script: str):
@@ -632,8 +626,7 @@ openPanel();
 out = {claims: claims, refreshes: refreshes, opened: opened};
 """ % self.open_panel
         result = run_node(script)
-        self.assertEqual(result["claims"], 1)
-        self.assertEqual(result["refreshes"], 1)
+        require_values(self, result, (("claims", 1), ("refreshes", 1)))
         self.assertTrue(result["opened"])
 
     def test_the_bridge_still_has_exactly_one_open_call(self):
@@ -646,8 +639,7 @@ out = {claims: claims, refreshes: refreshes, opened: opened};
 
     def test_publishing_registers_no_second_opener(self):
         block = publish_block()
-        self.assertNotIn("SettingsDockLaunchBridge", block)
-        self.assertNotIn("openPanel", block)
+        forbid_each(self, block, ("SettingsDockLaunchBridge", "openPanel"))
 
 
 if __name__ == "__main__":

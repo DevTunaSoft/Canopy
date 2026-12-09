@@ -46,12 +46,11 @@ from canopy_features.system.quick_controls_state import Observation
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import qml_function
+    from tests.qml_source_support import ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import qml_function
+    from qml_source_support import ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
 QUICK = (ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml").read_text(
     encoding="utf-8")
 
@@ -175,7 +174,6 @@ def audio_view(volume, card_name="PCH"):
                 "detail_value": volume.percent}
     return {"status": "unknown", "detail_kind": "audio_card",
             "detail_value": card_name}
-
 
 
 def render_sentences(views):

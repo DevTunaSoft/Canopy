@@ -17,6 +17,7 @@ namespace {
 using Refusal = SystemAppLauncher::Refusal;
 
 const QString kNotInstalled = QStringLiteral("is not installed");
+const QString kHidden = QStringLiteral("hidden from this session");
 const QString kCouldNotLaunch = QStringLiteral("could not be launched");
 const QString kLaunchingOff = QStringLiteral("system app launching is off");
 const QString kNoEntrySupport = QStringLiteral("no desktop entry support");
@@ -44,6 +45,35 @@ private slots:
         // Negative control: absence may not borrow either other cause.
         QVERIFY(!contains(sentence, kLaunchingOff));
         QVERIFY(!contains(sentence, kCouldNotLaunch));
+    }
+
+    void theEndorsedCalendarSentenceIsUnchanged()
+    {
+        // The guest measured this sentence and the owner endorsed it. Calendar
+        // has no allowlisted entry on that guest, so its answer is NotInstalled
+        // and this change may not alter one byte of what the person reads.
+        const QString sentence = DockRefusalText::launchRefusal(
+            QStringLiteral("Calendar"), Refusal::NotInstalled);
+        QCOMPARE(sentence,
+                 QStringLiteral("Calendar is not installed on this system"));
+    }
+
+    void aHiddenEntryIsPresentAndIsNeverCalledAbsent()
+    {
+        // The conflation this arm exists for: an allowlisted entry that GIO
+        // says this session should not show is presence, not absence. The
+        // sentence must name the exclusion and must not deny the program.
+        const QString sentence = DockRefusalText::launchRefusal(
+            QStringLiteral("Photos"), Refusal::HiddenEntry);
+        QVERIFY2(contains(sentence, kHidden), qPrintable(sentence));
+        // Negative control: the "not installed" sentence is the one thing a
+        // hidden-but-present program may never produce, and it is also the
+        // only sentence that may contain the word at all.
+        QVERIFY2(!contains(sentence, kNotInstalled), qPrintable(sentence));
+        QVERIFY2(!contains(sentence, QStringLiteral("install")),
+                 qPrintable(sentence));
+        QVERIFY(!contains(sentence, kCouldNotLaunch));
+        QVERIFY(!contains(sentence, kLaunchingOff));
     }
 
     void disabledNeverClaimsAbsenceOrAFailedLaunch()
@@ -86,6 +116,7 @@ private slots:
         QTest::newRow("reject/no-grant") << int(Refusal::None) << "REJECT";
         QTest::newRow("focus/no-window") << int(Refusal::None) << "FOCUS";
         QTest::newRow("reject/installed") << int(Refusal::NotInstalled) << "REJECT";
+        QTest::newRow("reject/hidden") << int(Refusal::HiddenEntry) << "REJECT";
         QTest::newRow("ignore/disabled") << int(Refusal::Disabled) << "IGNORE";
         QTest::newRow("focus/unsupported") << int(Refusal::Unsupported) << "FOCUS";
     }
@@ -136,6 +167,8 @@ private slots:
         QTest::addColumn<QString>("forbidden");
         QTest::newRow("not installed")
             << int(Refusal::NotInstalled) << kNotInstalled << kLaunchingOff;
+        QTest::newRow("present but hidden")
+            << int(Refusal::HiddenEntry) << kHidden << kNotInstalled;
         QTest::newRow("disabled")
             << int(Refusal::Disabled) << kLaunchingOff << kNotInstalled;
         QTest::newRow("unsupported")
@@ -165,6 +198,7 @@ private slots:
         QTest::addColumn<int>("refusal");
         QTest::newRow("running/disabled") << true << int(Refusal::Disabled);
         QTest::newRow("stopped/not installed") << false << int(Refusal::NotInstalled);
+        QTest::newRow("stopped/hidden") << false << int(Refusal::HiddenEntry);
         QTest::newRow("stopped/candidate") << false << int(Refusal::None);
     }
 
@@ -186,8 +220,8 @@ private slots:
     void noSentenceClaimsACauseItsFactsDoNotSupport()
     {
         const QVector<Refusal> refusals = {
-            Refusal::None, Refusal::NotInstalled, Refusal::Disabled,
-            Refusal::Unsupported};
+            Refusal::None, Refusal::NotInstalled, Refusal::HiddenEntry,
+            Refusal::Disabled, Refusal::Unsupported};
         const QStringList intents = {QStringLiteral("LAUNCH"),
                                      QStringLiteral("FOCUS"),
                                      QStringLiteral("REJECT"),
@@ -214,6 +248,13 @@ private slots:
                         if (ready && running)
                             QVERIFY2(!contains(sentence, kCouldNotLaunch),
                                      where.constData());
+                        // "hidden from this session" is a fact about the
+                        // session's app list, so it may only appear when the
+                        // launcher said HiddenEntry on a stopped, trusted tile.
+                        QVERIFY2(contains(sentence, kHidden)
+                                     == (ready && !running
+                                         && refusal == Refusal::HiddenEntry),
+                                 where.constData());
                         // "launching is off" is a fact about the launcher, so
                         // it may only appear when the launcher said Disabled.
                         QVERIFY2(contains(sentence, kLaunchingOff)
@@ -238,8 +279,8 @@ private slots:
     void everySentenceNamesTheTile()
     {
         const QVector<Refusal> refusals = {
-            Refusal::None, Refusal::NotInstalled, Refusal::Disabled,
-            Refusal::Unsupported};
+            Refusal::None, Refusal::NotInstalled, Refusal::HiddenEntry,
+            Refusal::Disabled, Refusal::Unsupported};
         for (const Refusal refusal : refusals) {
             for (const bool running : {false, true}) {
                 for (const bool ready : {false, true}) {

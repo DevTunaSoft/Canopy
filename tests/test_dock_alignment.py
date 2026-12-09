@@ -5,39 +5,39 @@ The C++ Qt screenshot smoke test additionally measures all eight image rectangle
 from pathlib import Path
 import unittest
 
+from tests.subtest_tables_support import require_each
+
 ROOT = Path(__file__).resolve().parents[1] / "prototype" / "classic"
 
 
 class DockAlignmentTests(unittest.TestCase):
     def test_icon_geometry_is_centered_not_top_aligned(self):
         tile = (ROOT / "DockTile.qml").read_text(encoding="utf-8")
-        self.assertIn("width: 58", tile)
-        self.assertIn("height: 70", tile)
-        self.assertIn("width: 54", tile)
-        self.assertIn("height: 54", tile)
+        require_each(self, tile, (
+            "width: 58", "height: 70", "width: 54", "height: 54",
+            "anchors.bottomMargin: 2", 'source: tile.iconUrl',
+        ))
         self.assertEqual(tile.count("anchors.centerIn: parent"), 2)
         self.assertNotIn("anchors.topMargin: 2", tile)
-        self.assertIn("anchors.bottomMargin: 2", tile)
-        self.assertIn('source: tile.iconUrl', tile)
 
     def test_all_eight_real_qt_image_boxes_are_checked(self):
         source = (ROOT / "main.cpp").read_text(encoding="utf-8")
-        self.assertIn('findVisualItem(button, QStringLiteral("canopyDockIcon"))', source)
-        self.assertIn('qAbs(iconMidX - buttonMidX) > 0.75', source)
-        self.assertIn('qAbs(iconMidY - buttonMidY) > 0.75', source)
-        self.assertIn('qAbs(iconMidY - dock->height() / 2) > 1.0', source)
-        self.assertIn('SELF_TEST_FAIL: dock icon optical alignment', source)
-        self.assertIn('SELF_TEST_PASS: dock icons horizontally/vertically centred', source)
-        self.assertIn('QStringLiteral("Trash")', source)
-        self.assertIn('QStringLiteral("Settings")', source)
-        self.assertIn('QStringLiteral("Browser")', source)
+        require_each(self, source, (
+            'findVisualItem(button, QStringLiteral("canopyDockIcon"))',
+            'qAbs(iconMidX - buttonMidX) > 0.75', 'qAbs(iconMidY - buttonMidY) > 0.75',
+            'qAbs(iconMidY - dock->height() / 2) > 1.0',
+            'SELF_TEST_FAIL: dock icon optical alignment',
+            'SELF_TEST_PASS: dock icons horizontally/vertically centred',
+            'QStringLiteral("Trash")', 'QStringLiteral("Settings")',
+            'QStringLiteral("Browser")',
+        ))
 
     def test_rounded_source_verified_artwork_unchanged(self):
         provider = (ROOT / "RoundedDockIconProvider.cpp").read_text(encoding="utf-8")
-        self.assertIn('painter.setClipPath(outline)', provider)
-        self.assertIn('Qt::KeepAspectRatio', provider)
-        self.assertIn('m_images.insert(id, rendered)', provider)
-        self.assertIn('allCornersClipped()', provider)
+        require_each(self, provider, (
+            'painter.setClipPath(outline)', 'Qt::KeepAspectRatio',
+            'm_images.insert(id, rendered)', 'allCornersClipped()',
+        ))
         self.assertNotIn('QFile::remove', provider)
 
 

@@ -35,16 +35,31 @@ SOURCE_SHA256 = {
     # re-checked at TIP by fake_gio_launch_fixture/run_fixture.sh, which exports
     # `git show $TIP:prototype/classic/SystemAppLauncher.cpp` and runs
     # `sha256sum -c expected-source-sha256.txt` on the exported bytes.
+    #
+    # Refreshed for the CANOPY_RUST_LAUNCH table branch: the file gained one
+    # guarded include and a `#ifdef CANOPY_RUST_LAUNCH` branch in
+    # candidatesFor(). The decision, the GIO calls and the refusal text did not
+    # move, but the fixture must be re-run at this PR's tip before its logs are
+    # cited again; the digest proves bytes, not that the run happened.
+    #
+    # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
+    # resolved and answers Refusal::HiddenEntry instead of folding it into
+    # NotInstalled. The GIO call sequence is unchanged (one new / should_show
+    # per id, in the same order), so the eleven case assertions and their call
+    # counts still describe the binary the fixture builds; the bytes moved, and
+    # both copies of this pin move with them.
     "SystemAppLauncher.cpp": (
-        "34bf2238b7e0fd97280a0bd9618f096617c499d40550c2e8d69f2a31eefe873d"
+        "8e3a0dd2d6a5341d0445f4dfd8cabd97c6fb7f93d605692f2109f58ceb872f9d"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
-    # instead of guessing from canLaunch(). No existing entry point changed:
-    # SystemAppLauncher.cpp, which holds every launch decision, still matches
-    # the hash above, so the fixture's launch path is the source it proved.
+    # instead of guessing from canLaunch(), and later moved candidatesFor() to
+    # the public section for the opt-in table probe. No entry point changed
+    # meaning and no inline body changed: SystemAppLauncher.cpp's decision
+    # path still matches the hash above, so the fixture's launch path is the
+    # source it proved.
     "SystemAppLauncher.h": (
-        "1f83346b10f7e06695be6440421dbecf7ca8062d70b9e87a892138a4c23607fe"
+        "356eab533dd7b3673bb995b55da9c6341c375a7848a2478452baf35014c0c7ba"
     ),
 }
 

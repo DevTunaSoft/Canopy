@@ -57,10 +57,19 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
+    from tests.compiled_probe_cache import cached_build
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
+    from compiled_probe_cache import cached_build
 
 from canopy_features.system import settings_targets
+
+from tests.source_scan_support import _strip_comment
+
+try:
+    from tests.qt_toolchain_support import default_compiler
+except ImportError:
+    from qt_toolchain_support import default_compiler
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,27 +100,6 @@ NOT_A_MODULE_ID = 7
 
 def _source():
     return MAIN.read_text(encoding="utf-8")
-
-
-def _strip_comment(line):
-    """Drop a ``//`` comment that is not inside a string literal."""
-    in_string = False
-    index = 0
-    while index < len(line):
-        char = line[index]
-        if in_string:
-            if char == "\\":
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
-        else:
-            if char == '"':
-                in_string = True
-            elif char == "/" and line[index + 1:index + 2] == "/":
-                return line[:index]
-        index += 1
-    return line
 
 
 def _code():
@@ -153,16 +141,6 @@ def _function_body(code, signature):
     raise AssertionError("unbalanced block: " + signature)
 
 
-def _compiler():
-    for name in (os.environ.get("CXX"), "g++", "clang++", "c++"):
-        if not name:
-            continue
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
-
-
 def _compile_harness(directory, compiler):
     """Compile the real guard block with a tiny main(); return the executable."""
     harness = (
@@ -184,11 +162,12 @@ def _compile_harness(directory, compiler):
     source = Path(directory) / "settings_argv_guard_harness.cpp"
     source.write_text(harness, encoding="utf-8", newline="\n")
     binary = Path(directory) / "settings_argv_guard_harness"
-    completed = run_bounded(
+    completed = cached_build(
         [compiler, "-std=c++17", "-Wall", "-Wextra", "-O0",
          str(source), "-o", str(binary)],
-        timeout=120, label="settings argv guard compile",
-    )
+        label="settings argv guard compile",
+        run=lambda argv: run_bounded(
+            argv, timeout=120, label="settings argv guard compile"))
     if completed.returncode != 0:
         raise AssertionError(
             "CANOPY_SETTINGS_ARGV_COMPILE_BLOCKED: the extracted guard block "
@@ -394,14 +373,14 @@ class AllowlistIsOneProgramBySourceTests(unittest.TestCase):
                       '&settingsTargetLaunch);', main)
 
 
-@unittest.skipUnless(_compiler(), "no C++17 compiler available on this host")
+@unittest.skipUnless(default_compiler(), "no C++17 compiler available on this host")
 class CompiledGuardTests(unittest.TestCase):
     """Execute the real C++ decide(), extracted from main.cpp, not a mirror."""
 
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-settings-argv-")
-        cls.binary = str(_compile_harness(cls.tmp.name, _compiler()))
+        cls.binary = str(_compile_harness(cls.tmp.name, default_compiler()))
 
     @classmethod
     def tearDownClass(cls):

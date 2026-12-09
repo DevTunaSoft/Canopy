@@ -252,7 +252,10 @@ def _dbus_flags(pkg_config, compilers=()):
             prefix = (_pkg_config_query(pkg_config, "--variable=prefix",
                                         "dbus-1")
                       or _prefix_of_flags(flags))
-            return flags, prefix
+            # pkg-config answers from its own ``bin/`` in some builds
+            # (``<prefix>/bin/..``); report the directory it names, not a
+            # traversal, because that is what a caller prints and compares.
+            return flags, os.path.normpath(prefix) if prefix else None
     roots = []
     for compiler in compilers:
         if compiler:

@@ -24,9 +24,16 @@ CLASSIC = ROOT / "prototype" / "classic"
 SETTINGS = CLASSIC / "SettingsPanel.qml"
 OVERLAY = CLASSIC / "QuickControlsOverlay.qml"
 
-# SHA-256 of every byte from the first `visible: opened` line to EOF at the
-# exact base tip 7535c0e9bc030d8fdf500967e56e385530bede96. All geometry,
-# colours, fonts, object names, labels and component order live in this half.
+# SHA-256 of every byte from the first `visible: opened` line to EOF for the
+# owned QML blobs at PR head 395cced2c2be3bf91e7b9f113754d26638b43287
+# (unchanged by the remediation commit). The only byte delta from the base
+# pins (38f1cf15… / 257e00bb…) is `Accessible.*` name/description lines added
+# below the boundary by the owned a11y change; no geometry, colour, font,
+# object name, label or component-order line changed. The complementary
+# rendered-input projection (all `Accessible.*` lines removed) stays byte
+# frozen and is pinned by tests/test_classic_status_a11y.py and by
+# scratch/native_a11y_qml/verify_owned_a11y_qml.py. Test-only sync; no
+# visual source was edited here.
 RENDERED_VISUAL_SHA256 = {
     # Pin refreshed for the power vocabulary: the no-options badge now reads
     # rowBadgeFor(modelData), so a Row that carries a real host observation
@@ -46,7 +53,16 @@ RENDERED_VISUAL_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
+    # additions on SettingsPanel.qml and the union merge with trunk change the
+    # two rendered-visual digests; no colour, geometry, font, elision or
+    # component order moved
     "SettingsPanel.qml":
+        # Merged 2026-12-09 (#752 rebased): five Accessible.name additions on
+        # SettingsPanel.qml (subheading, row title, option button, unavailable
+        # button, Open system Settings button). No colour, geometry, font,
+        # elision or component order moved.
+        # Old pin (HEAD, pre-merge): e5520ba7705c453014148cc98d36f3a71e725f65f68150b644adca6d2dc2c1c5
         # Merged with the post-#1114 trunk: the no-options badge now reads
         # rowBadgeFor(modelData) through rowBadgeText(), so a Row that carries a
         # real host observation says "Read-only" instead of "Unavailable" and
@@ -58,12 +74,25 @@ RENDERED_VISUAL_SHA256 = {
         # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
         # Old pin (HEAD): b82c5e666d03ab33a5a9992d0ee067a20879187d2b3fc34fbdf36deeb1519555
         # Old pin (origin/integration/canopy-plasma6-20261127): fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795
-        "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010",
+        "b96eb9753d5e693f290c6dbb83667b2db8d5e4fa51865a8d7b3e17bf28aa3151",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
+    # Old pin (HEAD, pre-merge): 19349a4fdd952bc9a83d24ea644e5ea84dbd512ad9f2be1f76074c67dddcda0c
+    # Pin refreshed by tools/qa/pin_refresh.py: #752's five Accessible.name
+    # additions on SettingsPanel.qml and the union merge with trunk change the
+    # two rendered-visual digests; no colour, geometry, font, elision or
+    # component order moved
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml: #752
+    # removes the duplicate Accessible.name/description on the per-domain
+    # title and host-status labels; no colour, geometry, font, elision or
+    # visible string moved
+    # Pin refreshed by tools/qa/pin_refresh.py: QuickControlsOverlay.qml: #752
+    # removes the duplicate Accessible.name/description on the per-domain
+    # title, host-status and button content labels; no colour, geometry, font,
+    # elision or visible string moved
     "QuickControlsOverlay.qml":
-        "19a48af870650d946f77ec4c557202019258d1500a7fe1535f8d6ec993f50993",
+        "0d2a0b7c66b7796528a6561cd159280aab32963170d5d1036ff44c1573159612",
 }
 
 FORBIDDEN = (

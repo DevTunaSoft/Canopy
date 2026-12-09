@@ -42,7 +42,6 @@ BINARY_NAMES = ("canopy-classic-spike", "canopy-classic-spike.exe")
 # is the session *control's* disclosure; a status line may never be one.
 CONTROL_DISCLOSURE = "privileged host changes are not performed"
 
-ROW_LINE = re.compile(r"^(QUICK_CONTROLS_HOST_ROW|SETTINGS_ROW): (.*)$", re.M)
 
 
 def _decode(data: bytes) -> str:

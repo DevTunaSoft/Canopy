@@ -35,7 +35,6 @@ ESCAPE_ORDER = (
 # Numeric rank used by the QML stack. Menu is a Popup and quick controls are
 # host-registered, so they are not declared in the three owned files, but the
 # owned files must rank around them consistently.
-FIXED_RANKS = {"menu": 1, "quick controls": 3}
 
 OVERLAYS = {
     "LauncherOverlay.qml": {

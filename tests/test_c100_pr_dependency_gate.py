@@ -2,7 +2,6 @@
 
 Run: python -m unittest tests.test_c100_pr_dependency_gate -v
 """
-import ast
 import io
 import json
 from pathlib import Path
@@ -12,6 +11,14 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from tools.qa import pr_dependency_gate as gate
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_canopy_release_gate import (
+    GATE_FORBIDDEN_ATTRS, GATE_FORBIDDEN_IMPORTS, GatePurityMixin,
+)
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_canopy_release_gate import (
+        GATE_FORBIDDEN_ATTRS, GATE_FORBIDDEN_IMPORTS, GatePurityMixin,
+    )
 
 BASE = "integration/canopy-classic-20261123"
 SHA_A = "a" * 40
@@ -375,28 +382,14 @@ class JsonFileTests(unittest.TestCase):
         self.assertIn("QT_PR_DEPENDENCY_FAIL:", err.getvalue())
 
 
-class PurityTests(unittest.TestCase):
+class PurityTests(GatePurityMixin, unittest.TestCase):
+    PURE_MODULE = gate
+    PURE_ALLOWED = frozenset({"argparse", "json", "os", "pathlib", "re", "stat", "sys"})
+    PURE_FORBIDDEN = GATE_FORBIDDEN_IMPORTS | {"importlib", "urllib", "requests"}
+    PURE_FORBIDDEN_ATTRS = GATE_FORBIDDEN_ATTRS | {"urlopen", "geteuid"}
+
     def test_no_network_process_or_repo_io(self):
-        source = Path(gate.__file__).resolve().read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        allowed = {"argparse", "json", "os", "pathlib", "re", "stat", "sys"}
-        forbidden = {
-            "time", "random", "subprocess", "socket", "threading", "datetime",
-            "multiprocessing", "ctypes", "importlib", "urllib", "requests",
-        }
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    top = alias.name.split(".")[0]
-                    self.assertNotIn(top, forbidden)
-                    self.assertIn(top, allowed)
-            elif isinstance(node, ast.ImportFrom):
-                top = (node.module or "").split(".")[0]
-                self.assertNotIn(top, forbidden)
-                self.assertIn(top, allowed)
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                self.assertNotIn(node.func.attr, {"system", "popen", "Popen",
-                                                  "urlopen", "geteuid"})
+        self.assert_gate_is_pure()
 
 
 if __name__ == "__main__":

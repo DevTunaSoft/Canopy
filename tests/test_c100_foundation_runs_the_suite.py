@@ -94,11 +94,7 @@ def _steps(*names: str) -> tuple[cf.Step, ...]:
     return tuple(cf.Step(name, (sys.executable, "--version"), kinds.get(name, "cli")) for name in names)
 
 
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
+from tests.subtest_tables_support import require_each
 
 
 class FakeRunner:

@@ -131,13 +131,6 @@ class FakeGitHub:
         self.trunk_sha = sha("trunk", self.trunk_moves)
         return self.trunk_sha
 
-    def push_head(self, number: int, label: str = "push") -> str:
-        pull = self.pulls[number]
-        pull.head = sha("head", number, label, pull.syncs)
-        pull.checks = "pending"
-        pull.pending_polls = 1
-        return pull.head
-
     # -- capabilities ------------------------------------------------------
 
     def trunk_head(self) -> str:

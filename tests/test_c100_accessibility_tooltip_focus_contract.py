@@ -10,36 +10,33 @@ from canopy_features.accessibility import tooltip_focus_contract as contract
 
 
 class TooltipFocusContractTests(unittest.TestCase):
-    def test_pointer_hover_shows_tooltip(self):
-        result = contract.describe_tooltip(
-            contract.TooltipInput(hovered=True, active_focus=False),
-            accessible_name="Files preview",
-        )
-        self.assertTrue(result.visible)
-        self.assertTrue(result.via_pointer)
-        self.assertFalse(result.via_keyboard)
-
-    def test_keyboard_focus_without_hover_shows_tooltip(self):
+    # One row per former sibling method: the label is that method's name, the
+    # first two columns are that method's own trigger state, the last three are
+    # the visibility it asserted. ``tooltip_visible`` is the same predicate as
+    # ``describe_tooltip``, so each row demands the two agree.
+    TOOLTIP_ROWS = (
+        # label, hovered, active_focus, visible, via_pointer, via_keyboard
+        ('test_pointer_hover_shows_tooltip', True, False, True, True, False),
         # Absent hover: pointer never entered the control.
-        result = contract.describe_tooltip(
-            contract.TooltipInput(hovered=False, active_focus=True),
-            accessible_name="Files preview",
-        )
-        self.assertTrue(result.visible)
-        self.assertTrue(result.via_keyboard)
-        self.assertFalse(result.via_pointer)
-
-    def test_focus_lost_and_hover_absent_hides_tooltip(self):
+        ('test_keyboard_focus_without_hover_shows_tooltip', False, True,
+         True, False, True),
         # Focus lost: the control is neither hovered nor focused.
-        result = contract.describe_tooltip(
-            contract.TooltipInput(hovered=False, active_focus=False),
-            accessible_name="Files preview",
-        )
-        self.assertFalse(result.visible)
-        self.assertFalse(result.via_keyboard)
-        self.assertFalse(result.via_pointer)
-        self.assertFalse(contract.tooltip_visible(
-            contract.TooltipInput(hovered=False, active_focus=False)))
+        ('test_focus_lost_and_hover_absent_hides_tooltip', False, False,
+         False, False, False),
+        ('test_both_hover_and_focus_report_both_triggers', True, True,
+         True, True, True),
+    )
+
+    def test_tooltip_visibility_matrix(self):
+        for label, hovered, focus, visible, pointer, keyboard in self.TOOLTIP_ROWS:
+            with self.subTest(label):
+                state = contract.TooltipInput(hovered=hovered, active_focus=focus)
+                result = contract.describe_tooltip(
+                    state, accessible_name="Files preview")
+                self.assertEqual(result.visible, visible)
+                self.assertEqual(result.via_pointer, pointer)
+                self.assertEqual(result.via_keyboard, keyboard)
+                self.assertEqual(contract.tooltip_visible(state), visible)
 
     def test_disabled_or_empty_text_never_shows(self):
         for state in (
@@ -52,15 +49,6 @@ class TooltipFocusContractTests(unittest.TestCase):
                     state, accessible_name="Files preview")
                 self.assertFalse(result.visible)
                 self.assertFalse(result.via_keyboard)
-
-    def test_both_hover_and_focus_report_both_triggers(self):
-        result = contract.describe_tooltip(
-            contract.TooltipInput(hovered=True, active_focus=True),
-            accessible_name="Files preview",
-        )
-        self.assertTrue(result.visible)
-        self.assertTrue(result.via_pointer)
-        self.assertTrue(result.via_keyboard)
 
     def test_accessible_label_persists_when_tooltip_hidden(self):
         result = contract.describe_tooltip(

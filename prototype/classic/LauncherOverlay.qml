@@ -69,6 +69,13 @@ FocusScope {
     property var launcherDiscovery: null
     readonly property bool discoveryActive: launcherDiscovery !== null
         && launcherDiscovery.active
+    // Opt-in startup attribution. canopyStartupClock exists only when the
+    // compiled host is run with CANOPY_STARTUP_TIMING; otherwise this is one
+    // boolean test and nothing is printed.
+    function startupMark(name) {
+        if (typeof canopyStartupClock !== "undefined" && canopyStartupClock.enabled)
+            canopyStartupClock.mark(name)
+    }
     function startApplicationDiscovery() {
         if (typeof canopyLauncherCatalog === "undefined"
                 || canopyLauncherCatalog.active)
@@ -82,13 +89,23 @@ FocusScope {
             launcherDiscovery = Qt.createQmlObject(
                 "import Canopy.Classic 1.0; LauncherBackend {}",
                 launcher, "canopyLauncherDiscovery")
+            // The XDG scan is synchronous. These two marks bound it exactly so
+            // the startup log can say how much of engine.load it accounts for.
+            startupMark("launcher_discovery_start")
             launcherDiscovery.refresh([])
+            startupMark("launcher_discovery_done")
+            if (typeof canopyStartupClock !== "undefined"
+                    && canopyStartupClock.enabled)
+                canopyStartupClock.count("launcher_entries",
+                                         launcherDiscovery.count)
         } catch (error) {
             console.warn("CANOPY_LAUNCHER_DISCOVERY_UNAVAILABLE: " + error)
             launcherDiscovery = null
         }
     }
-    Component.onCompleted: launcher.startApplicationDiscovery()
+    Component.onCompleted: {
+        launcher.startupMark("launcher")
+    }
     readonly property string visibleStatus: {
         const hinted = launcher.feedback(launcher.selectionMessage)
         if (hinted.length > 0)
@@ -220,8 +237,57 @@ FocusScope {
     // Availability comes from the host bridge, never from a local guess.
     signal applicationSelected(string applicationName)
 
-    function isInstalled(name) {
-        return canopySystemLaunchEnabled && canopySystemLauncher.canLaunch(name)
+    // The launcher's own answer for this label. Nothing here is inferred from
+    // a boolean: canLaunch() is false for "not installed", "launching is off"
+    // and "no desktop-entry support", and a sentence composed from it cannot
+    // tell those apart - which is how a tile once said "not installed" for an
+    // installed program and "could not be launched" for one never handed to
+    // GIO. An older host without the refusal() probe answers "" and the panel
+    // falls back to the one true statement it can make: no bridge is connected.
+    function refusalToken(name) {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(name)
+        return typeof token === "string" ? token : ""
+    }
+
+    // One visible sentence per refusal, each naming the condition the launcher
+    // actually reported.
+    function launchRefusalLine(name) {
+        switch (refusalToken(name)) {
+        case "not-installed":
+            return name + " is not installed on this system"
+        case "hidden":
+            // The entry exists; the session excludes it. Claiming absence here
+            // would be false about the machine.
+            return name + " is present but hidden from this session"
+        case "disabled":
+            return name + " cannot be launched: system app launching is off in this session"
+        case "unsupported":
+            return name + " cannot be launched: this build has no desktop entry support"
+        case "available":
+            // A candidate exists and the start attempt is what failed.
+            return name + " could not be launched"
+        }
+        return name + " is not connected in this preview"
+    }
+
+    // Spoken form of the same answer, for the tile's own announcement.
+    function launchRefusalDescription(name) {
+        switch (refusalToken(name)) {
+        case "available":
+            return "Launches with the system application bridge"
+        case "not-installed":
+            return "Not installed on this system"
+        case "hidden":
+            return "Present but hidden from this session"
+        case "disabled":
+            return "Cannot launch: system app launching is off in this session"
+        case "unsupported":
+            return "Cannot launch: this build has no desktop entry support"
+        }
+        return "No system application bridge in this preview"
     }
 
     // ---- Explicit overlay focus stack ------------------------------------
@@ -473,6 +539,11 @@ FocusScope {
     function openLauncher() {
         searchField.text = ""
         selectionMessage = ""
+        // First open pays the one bounded XDG scan. It used to run in
+        // Component.onCompleted, inside engine.load, so every desktop entry
+        // delayed the first frame although the launcher starts hidden. The
+        // scan itself is unchanged; only its moment moved.
+        launcher.startApplicationDiscovery()
         launcher.claimOverlayFocus()
     }
     function closeLauncher() {
@@ -505,10 +576,9 @@ FocusScope {
             closeLauncher()
             return
         }
-        selectionMessage = name + " is not connected in this preview"
-        // Distinguish an installed app that failed from one not present.
-        if (isInstalled(name))
-            selectionMessage = name + " could not be launched"
+        // Distinguish an installed app that failed from one not present, and
+        // both from a launcher that never ran: the host answers which it is.
+        selectionMessage = launchRefusalLine(name)
     }
 
     Rectangle {
@@ -637,7 +707,6 @@ FocusScope {
                     currentIndex = 0
             }
             Item {
-                id: gridSurface
                 objectName: "canopyLauncherGridSurface"
                 visible: !launcher.catalogueEmpty
                 width: grid.columns * grid.cellWidth
@@ -664,9 +733,7 @@ FocusScope {
                         hoverEnabled: true
                         activeFocusOnTab: true
                         Accessible.name: "Select " + modelData.title
-                        Accessible.description: launcher.isInstalled(modelData.title)
-                                ? "Launches with the system application bridge"
-                                : "Not installed on this system"
+                        Accessible.description: launcher.launchRefusalDescription(modelData.title)
                         ToolTip.visible: hovered
                         ToolTip.text: modelData.title
                         onClicked: launcher.choose(modelData.title)

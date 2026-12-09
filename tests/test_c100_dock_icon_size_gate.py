@@ -54,14 +54,17 @@ COMPILE_TIMEOUT_SECONDS = 240
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-PROVIDER = CLASSIC / "RoundedDockIconProvider.cpp"
-HEADER = CLASSIC / "RoundedDockIconProvider.h"
-APPROVED = CLASSIC / "assets" / "approved"
-APPROVED_MANIFEST = APPROVED / "manifest.json"
-
-FIVE = ("browser", "mail", "files", "terminal", "settings")
-MAX_PACK_FILE_BYTES = 3_000_000
-MIN_PACK_FILE_BYTES = 100
+PROVIDER, HEADER, APPROVED = (
+    CLASSIC / "RoundedDockIconProvider.cpp",
+    CLASSIC / "RoundedDockIconProvider.h",
+    CLASSIC / "assets" / "approved",
+)
+APPROVED_MANIFEST, FIVE, MAX_PACK_FILE_BYTES, MIN_PACK_FILE_BYTES = (
+    APPROVED / "manifest.json",
+    ("browser", "mail", "files", "terminal", "settings"),
+    3_000_000,
+    100,
+)
 
 REASONS = ("undeclared", "missing", "symlink", "oversize", "undersize",
            "unreadable", "digest", "undecodable")
@@ -232,6 +235,24 @@ def _which(name: str, extra: list[Path]) -> str | None:
     return None
 
 
+def _which_beside(name: str, directories: list[Path]) -> str | None:
+    """*name* from *directories* first, ``PATH`` only after.
+
+    The compiler has to be the one installed with the Qt that provides these
+    libraries.  ``_which`` searches ``PATH`` first, and on a host with a second
+    mingw-w64 in front of the Qt prefix that picks a driver whose CRT support
+    archive does not match this Qt -- ld then resolves ``-lmingw32`` to the Qt
+    prefix's ``libmingw32.a`` and reports ``_gnu_exception_handler`` as
+    undefined.  The Qt prefix wins here for that reason.
+    """
+    for directory in directories:
+        for suffix in ("", ".exe"):
+            candidate = directory / (name + suffix)
+            if candidate.is_file():
+                return str(candidate)
+    return shutil.which(name)
+
+
 class Toolchain:
     """Local Qt C++ toolchain used to build the behavioural harness."""
 
@@ -242,17 +263,17 @@ class Toolchain:
             raise unittest.SkipTest(
                 "NOT_RUN: no qmake/qmake6 on this host, so the compiled "
                 "RoundedDockIconProvider harness cannot be built")
-        self.qmake = qmake
-        self.env = dict(os.environ)
-        self.qt_bins = Path(self._query("QT_INSTALL_BINS"))
-        self.qt_libexecs = Path(self._query("QT_INSTALL_LIBEXECS"))
+        self.qmake, self.env = qmake, dict(os.environ)
+        self.qt_bins, self.qt_libexecs = (
+            Path(self._query("QT_INSTALL_BINS")),
+            Path(self._query("QT_INSTALL_LIBEXECS")),
+        )
         dirs = [self.qt_bins, self.qt_libexecs] + extra
         self.path = os.pathsep.join(str(d) for d in dirs)
         self.env["PATH"] = self.path + os.pathsep + self.env.get("PATH", "")
-        rcc = _which("rcc", dirs)
-        pkgconfig = _which("pkg-config", dirs)
-        cxx = (_which("g++", dirs) or _which("c++", dirs)
-               or _which("clang++", dirs))
+        rcc, pkgconfig = _which("rcc", dirs), _which("pkg-config", dirs)
+        cxx = (_which_beside("g++", dirs) or _which_beside("c++", dirs)
+               or _which_beside("clang++", dirs))
         missing = [name for name, value in
                    (("rcc", rcc), ("pkg-config", pkgconfig),
                     ("C++ compiler", cxx)) if value is None]
@@ -411,8 +432,7 @@ class DockIconSizeGateBehavior(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tc = Toolchain()
-        cls.work = Path(tempfile.mkdtemp(prefix="canopy-dock-gate-"))
+        cls.tc, cls.work = Toolchain(), Path(tempfile.mkdtemp(prefix="canopy-dock-gate-"))
         (cls.work / "harness.cpp").write_text(HARNESS, encoding="utf-8")
         shutil.copyfile(APPROVED_MANIFEST, cls.work / "manifest.json")
         (cls.work / "manifest.qrc").write_text(QRC, encoding="utf-8")

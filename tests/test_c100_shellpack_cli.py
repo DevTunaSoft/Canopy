@@ -21,10 +21,12 @@ import unittest
 
 from canopy_features.shellpack import cli
 
-QML = b"import QtQuick 2.15\nItem {}\n"
-CARD = b"import QtQuick\nRectangle {}\n"
-PACK_ID = "org.example.shell.demo"
-VERSION = "1.0.0"
+QML, CARD, PACK_ID, VERSION = (
+    b"import QtQuick 2.15\nItem {}\n",
+    b"import QtQuick\nRectangle {}\n",
+    "org.example.shell.demo",
+    "1.0.0",
+)
 
 STATE_KEYS = {
     "verb",
@@ -62,6 +64,27 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
+def forbid_each(case, container, needles):
+    """Assert no needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertNotIn(needle, container)
+
+
+def require_values(case, view, rows):
+    """Assert ``view[key]`` equals each table value (one subTest row each)."""
+    for key, value in rows:
+        with case.subTest(key=key):
+            case.assertEqual(view[key], value)
+
+
 class ShellPackCliTests(unittest.TestCase):
     """Shared fixture: a real pack root, a real target and real temporary files."""
 
@@ -73,8 +96,10 @@ class ShellPackCliTests(unittest.TestCase):
         self.base = Path(self._temporary.name)
         self.pack = self.base / "pack"
         self.pack.mkdir()
-        self.target = self.base / "pool" / PACK_ID / VERSION
-        self.files = {"ui/Main.qml": QML, "ui/widgets/Card.qml": CARD}
+        self.target, self.files = (
+            self.base / "pool" / PACK_ID / VERSION,
+            {"ui/Main.qml": QML, "ui/widgets/Card.qml": CARD},
+        )
         self.modes = {path: "0644" for path in self.files}
 
     # -- fixtures ---------------------------------------------------------
@@ -94,8 +119,7 @@ class ShellPackCliTests(unittest.TestCase):
         api_minimum=1,
         digests=None,
     ) -> dict:
-        files = files or self.files
-        modes = modes or self.modes
+        files, modes = files or self.files, modes or self.modes
         digests = digests or {}
         return {
             "id": PACK_ID,
@@ -256,10 +280,10 @@ class ShellPackCliTests(unittest.TestCase):
         (self.target / "ui" / "Extra.qml").write_bytes(b"extra\n")
         code, out, err = self.run_cli("status", str(self.target))
         self.assertEqual(code, 1, err)
-        self.assertIn("status: present-unverified", out.splitlines())
-        self.assertIn("refusal: INSTALL_VERIFY_EXTRA", out.splitlines())
-        self.assertIn("path: ui/Extra.qml", out.splitlines())
-        self.assertIn("files: 3", out.splitlines())
+        require_each(self, out.splitlines(), (
+            "status: present-unverified", "refusal: INSTALL_VERIFY_EXTRA",
+            "path: ui/Extra.qml", "files: 3",
+        ))
         self.assertIn(
             "message: installed tree has unowned entry ui/Extra.qml",
             out.splitlines(),
@@ -272,8 +296,7 @@ class ShellPackCliTests(unittest.TestCase):
         (self.target / "ui" / "widgets" / "Card.qml").unlink()
         code, out, err = self.run_cli("status", str(self.target))
         self.assertEqual(code, 1, err)
-        self.assertIn("refusal: INSTALL_VERIFY_MISSING", out.splitlines())
-        self.assertIn("path: ui/widgets/Card.qml", out.splitlines())
+        require_each(self, out.splitlines(), ("refusal: INSTALL_VERIFY_MISSING", "path: ui/widgets/Card.qml"))
         self.assertIn(
             "message: installed file is missing: ui/widgets/Card.qml",
             out.splitlines(),
@@ -291,10 +314,9 @@ class ShellPackCliTests(unittest.TestCase):
         self.write_journal(document, self.target)
         code, out, err = self.run_cli("status", str(self.target))
         self.assertEqual(code, 1, err)
-        self.assertIn("status: present-unverified", out.splitlines())
-        self.assertIn("api: 3", out.splitlines())
-        self.assertIn("refusal: API_TOO_NEW", out.splitlines())
-        self.assertIn("path: -", out.splitlines())
+        require_each(self, out.splitlines(), (
+            "status: present-unverified", "api: 3", "refusal: API_TOO_NEW", "path: -",
+        ))
         self.assertIn(
             "message: prepared pack needs API 3 but host maximum is 2",
             out.splitlines(),
@@ -326,8 +348,9 @@ class ShellPackCliTests(unittest.TestCase):
         self.target.write_bytes(b"not a directory")
         code, out, err = self.run_cli("status", str(self.target))
         self.assertEqual(code, 1, err)
-        self.assertIn("status: present-but-unreadable", out.splitlines())
-        self.assertIn("refusal: ROOT_NOT_DIRECTORY", out.splitlines())
+        require_each(self, out.splitlines(), (
+            "status: present-but-unreadable", "refusal: ROOT_NOT_DIRECTORY",
+        ))
         self.assert_clean(out, err)
 
     def test_status_never_writes(self):
@@ -345,10 +368,8 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertEqual(set(payload), STATE_KEYS)
-        self.assertEqual(payload["verb"], "status")
-        self.assertEqual(payload["status"], "present-verified")
+        require_values(self, payload, (("verb", "status"), ("status", "present-verified"), ("file_count", 2)))
         self.assertEqual(payload["pack_id"], PACK_ID)
-        self.assertEqual(payload["file_count"], 2)
         self.assertEqual(payload["total_bytes"], len(QML) + len(CARD))
         self.assertIsNone(payload["refusal_code"])
         self.assertIsNone(payload["offending_path"])
@@ -374,9 +395,10 @@ class ShellPackCliTests(unittest.TestCase):
         )
         code, out, err = self.run_cli("verify", str(self.target))
         self.assertEqual(code, 1, err)
-        self.assertIn("status: present-unverified", out.splitlines())
-        self.assertIn("refusal: INSTALL_VERIFY_DIGEST", out.splitlines())
-        self.assertIn("path: ui/Main.qml", out.splitlines())
+        require_each(self, out.splitlines(), (
+            "status: present-unverified", "refusal: INSTALL_VERIFY_DIGEST",
+            "path: ui/Main.qml",
+        ))
         self.assert_clean(out, err)
 
     def test_verify_absent_root_exits_one(self):
@@ -391,8 +413,7 @@ class ShellPackCliTests(unittest.TestCase):
         (self.target / "ui" / "Extra.qml").write_bytes(b"extra\n")
         code, out, err = self.run_cli("verify", str(self.target))
         self.assertEqual(code, 1, err)
-        self.assertIn("refusal: INSTALL_VERIFY_EXTRA", out.splitlines())
-        self.assertIn("path: ui/Extra.qml", out.splitlines())
+        require_each(self, out.splitlines(), ("refusal: INSTALL_VERIFY_EXTRA", "path: ui/Extra.qml"))
         self.assert_clean(out, err)
 
     def test_verify_api_too_new_exits_one(self):
@@ -494,8 +515,7 @@ class ShellPackCliTests(unittest.TestCase):
             "--trust", "third-party",
         )
         self.assertEqual(code, 1, err)
-        self.assertIn("refusal: PACK_ROOT_UNAVAILABLE", out.splitlines())
-        self.assertIn("path: -", out.splitlines())
+        require_each(self, out.splitlines(), ("refusal: PACK_ROOT_UNAVAILABLE", "path: -"))
         self.assert_clean(out, err)
 
     def test_install_existing_target_reports_code_and_absolute_path(self):
@@ -506,8 +526,7 @@ class ShellPackCliTests(unittest.TestCase):
             "--trust", "third-party",
         )
         self.assertEqual(code, 1, err)
-        self.assertIn("outcome: REFUSED", out.splitlines())
-        self.assertIn("refusal: TARGET_EXISTS", out.splitlines())
+        require_each(self, out.splitlines(), ("outcome: REFUSED", "refusal: TARGET_EXISTS"))
         self.assertIn("path: %s" % self.target.as_posix(), out.splitlines())
         self.assertIn(
             "message: install root already exists: %s"
@@ -524,9 +543,7 @@ class ShellPackCliTests(unittest.TestCase):
             "--trust", "third-party",
         )
         self.assertEqual(code, 1, err)
-        self.assertIn("refusal: LOADER_REFUSED", out.splitlines())
-        self.assertIn("reason: API_TOO_NEW", out.splitlines())
-        self.assertIn("path: -", out.splitlines())
+        require_each(self, out.splitlines(), ("refusal: LOADER_REFUSED", "reason: API_TOO_NEW", "path: -"))
         self.assertIn(
             "message: pack needs API 3 but host maximum is 2", out.splitlines()
         )
@@ -543,9 +560,9 @@ class ShellPackCliTests(unittest.TestCase):
             "--trust", "third-party",
         )
         self.assertEqual(code, 1, err)
-        self.assertIn("refusal: LOADER_REFUSED", out.splitlines())
-        self.assertIn("reason: DIGEST_MISMATCH", out.splitlines())
-        self.assertIn("path: ui/Main.qml", out.splitlines())
+        require_each(self, out.splitlines(), (
+            "refusal: LOADER_REFUSED", "reason: DIGEST_MISMATCH", "path: ui/Main.qml",
+        ))
         self.assertIn(
             "message: digest mismatch for ui/Main.qml", out.splitlines()
         )
@@ -629,11 +646,13 @@ class ShellPackCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertEqual(set(payload), INSTALL_KEYS)
-        self.assertEqual(payload["verb"], "install")
+        require_values(self, payload, (
+            ("verb", "install"),
+            ("outcome", "INSTALLED"),
+            ("status", "present-verified"),
+        ))
         self.assertTrue(payload["ok"])
-        self.assertEqual(payload["outcome"], "INSTALLED")
         self.assertEqual(payload["pack"], PACK_ID)
-        self.assertEqual(payload["status"], "present-verified")
         self.assertEqual(payload["applied"], ["ui/Main.qml", "ui/widgets/Card.qml"])
         self.assertTrue(payload["journal"].endswith(".journal"))
         self.assertIsNone(payload["refusal"])
@@ -650,8 +669,7 @@ class ShellPackCliTests(unittest.TestCase):
         payload = json.loads(out)
         self.assertEqual(set(payload), INSTALL_KEYS)
         self.assertFalse(payload["ok"])
-        self.assertEqual(payload["outcome"], "REFUSED")
-        self.assertEqual(payload["refusal"], "TARGET_EXISTS")
+        require_values(self, payload, (("outcome", "REFUSED"), ("refusal", "TARGET_EXISTS")))
         self.assertEqual(payload["path"], self.target.as_posix())
         self.assertEqual(len(out.splitlines()), 1)
 
@@ -679,9 +697,8 @@ class ShellPackCliTests(unittest.TestCase):
             set(payload),
             {"verb", "ok", "outcome", "refusal", "path", "message"},
         )
-        self.assertEqual(payload["verb"], "recover")
+        require_values(self, payload, (("verb", "recover"), ("refusal", "RECOVERY_UNAVAILABLE")))
         self.assertFalse(payload["ok"])
-        self.assertEqual(payload["refusal"], "RECOVERY_UNAVAILABLE")
         self.assertIn("recovery is not available", payload["message"])
         self.assertEqual(len(out.splitlines()), 1)
 
@@ -689,8 +706,7 @@ class ShellPackCliTests(unittest.TestCase):
 
     def test_source_imports_no_shell_and_no_colour_library(self):
         source = Path(cli.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        imported = set()
+        tree, imported = ast.parse(source), set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
@@ -706,8 +722,7 @@ class ShellPackCliTests(unittest.TestCase):
         )
         for forbidden in ("subprocess", "shlex", "pty", "termcolor", "colorama"):
             self.assertNotIn(forbidden, imported)
-        self.assertNotIn("os.system(", source)
-        self.assertNotIn("os.popen(", source)
+        forbid_each(self, source, ("os.system(", "os.popen("))
 
     def test_unknown_verb_exits_two_without_a_traceback(self):
         code, out, err = self.run_cli("frobnicate", str(self.target))

@@ -28,8 +28,15 @@ ADAPTER = CLASSIC / "WindowActivationIndicators.qml"
 # one decision-only accessor (liveWindowFor) and no behaviour change to any
 # existing method.
 # Digests are over LF-normalized whole-file bytes.
-PR573_HEADER_SHA = "4941ca1d16ef1d29a2daf0beffe284d235e864af397eff88e3f309b58c4fbaf1"
-PR573_SOURCE_SHA = "4a57ecfeaba115c3b874cfc7bb59fdfbe65622295af442a3c7ca5640c4304336"
+# Resynced for the dead-code sweep: runningPidCount() was dead (no caller,
+# no string reference), so its declaration and definition left the component.
+# No behaviour of any surviving method changed.
+# Resynced for the refusal-text sweep: one read-only accessor
+# (launcherEnabled) exposes the opt-in resolveActivation already reads, so a
+# dock description can tell "not installed" from "launching is off" instead of
+# calling both "not installed". No existing method changed.
+PR573_HEADER_SHA = "2959d329861d704a3bf460289f9a99a80f9c0d9f2a447bc0e64be9321d2d7d5d"
+PR573_SOURCE_SHA = "635b47c9aa6da1baf075c045e754377a4164c5929e054b3a0f697b08158c030e"
 
 
 class ClassicWindowActivationHostTests(unittest.TestCase):
@@ -116,16 +123,50 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
     def test_unavailable_and_refused_intents_are_disclosed(self):
         cpp = self.cpp
         for marker in (
-                "window activation state unavailable",
-                "is running; focus is unavailable",
-                "activation ignored: launcher disabled",
-                "could not be launched",
                 # The refusal text is still composed by the shared helper, but
                 # it is now shown on the dock's one status card.
-                "m_disclosure->show(activationRefusal(m_state, name, intent))",
+                "m_disclosure->show(activationRefusal(m_state, m_launcher, name, intent))",
                 "state.applySnapshot(QVariantMap());  // clear every indicator"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, cpp)
+        # The four sentences live in the one pure table main.cpp delegates to;
+        # that is what keeps the compiled arms and the offline truth-table test
+        # from drifting apart.
+        composer = (CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
+        for marker in ("window activation state unavailable",
+                       "is running; focus is unavailable",
+                       "activation ignored: launcher disabled",
+                       "could not be launched"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, composer)
+
+    def test_a_stopped_tile_names_the_cause_the_gate_holds(self):
+        # REJECT is both "no entry on this machine" and "launching is off".
+        # The description used to call both "not installed", a machine claim
+        # the gate never made; each branch now names the fact the resolver
+        # already reads, and the not-installed claim is guarded by the opt-in.
+        block = self.cpp[self.cpp.index(
+            "static void updateDockActivationProperties"):]
+        block = block[:block.index("\n}\n")]
+        self.assertIn(
+            'QStringLiteral(" preview only; launching is off in this session")',
+            block)
+        self.assertIn(
+            'QStringLiteral(" preview only; not installed in this session")',
+            block)
+        off_branch = block.index("!state.launcherEnabled()")
+        not_installed = block.index(
+            "preview only; not installed in this session")
+        self.assertLess(off_branch, not_installed,
+                        "the not-installed sentence must sit behind the "
+                        "launcher opt-in check")
+        # The accessor the branch depends on exists and is read-only.
+        header = HEADER.read_text(encoding="utf-8")
+        self.assertIn("Q_INVOKABLE bool launcherEnabled() const;", header)
+        self.assertIn("bool m_launcherEnabled = false;", header)
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn("bool WindowActivationState::launcherEnabled() const",
+                      source)
 
     def test_compiled_host_selftest_covers_live_closed_and_fail_closed(self):
         cpp = self.cpp
@@ -153,7 +194,11 @@ class ClassicWindowActivationHostTests(unittest.TestCase):
         self.assertIn("QtObject {", adapter)
         self.assertIn("canopyWindowActivationState", adapter)
         self.assertIn("readonly property int sequence", adapter)
-        self.assertIn('return "REJECT"', adapter)
+        # Fail-closed now lives in the host: main.cpp sets "REJECT" itself when
+        # indicatorsAvailable is false (updateDockActivationProperties). The
+        # adapter is pure data, so it declares no callable and returns nothing.
+        self.assertNotIn("return ", adapter)
+        self.assertNotIn("function ", adapter)
         self.assertIn("indicatorsAvailable", adapter)
         for forbidden in ("Rectangle", "Image", "Timer", "Animation", ".png",
                           ".svg", "QProcess", "QQmlComponent"):

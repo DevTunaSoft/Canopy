@@ -163,8 +163,8 @@ class ScriptShapeTests(SandboxCase):
         # produce output while it thinks, so exit status -- not a schedule --
         # is the thing to wait on.  A wall clock here would fail the suite for
         # being slow on a loaded host, which is the class of false failure this
-        # module exists to catch.  The runs that *do* spawn a tree keep the
-        # wall-clock bound.
+        # module exists to catch.  The runs that spawn a tree wait the same
+        # way: their exit status is the signal and only silence is bounded.
         result = load_safety.run_guarded([BASH, "-n", str(SCRIPT)])
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -198,40 +198,50 @@ class ArgumentRefusalTests(SandboxCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         return result
 
-    def test_skip_without_reason_is_refused(self):
-        result = self.assert_refused("--skip", "capture")
-        self.assertIn("requires a reason", result.stderr)
+    # One row per former sibling method; the label is that method's name.
+    SKIP_WITHOUT_REASON_ROWS_CASES = (
+        # label, actual, expected, actual2
+        ('test_skip_without_reason_is_refused', '--skip', 'capture', 'requires a reason'),
+        ('test_only_unknown_step_is_refused', '--only', 'deploy', 'unknown step'),
+        ('test_reason_without_skip_is_refused', '--reason', 'because', '--skip'),
+    )
+
+    def test_skip_without_reason_rows(self):
+        for label, actual, expected, actual2 in self.SKIP_WITHOUT_REASON_ROWS_CASES:
+            with self.subTest(label):
+                result = self.assert_refused(actual, expected)
+                self.assertIn(actual2, result.stderr)
 
     def test_refused_skip_executes_nothing_and_writes_no_record(self):
         self.harness.run("--skip", "capture")
         self.assertEqual(self.harness.trace_lines(), [])
         self.assertFalse(self.harness.out.exists())
 
-    def test_skip_unknown_step_is_refused(self):
-        result = self.assert_refused("--skip", "deploy", "--reason", "x")
-        self.assertIn("unknown step", result.stderr)
+    # One row per former sibling method; the label is that method's name.
+    ONLY_ONE_STEP_ROWS_CASES = (
+        # label, actual, expected, v2, v3, actual2
+        ('test_skip_unknown_step_is_refused', '--skip', 'deploy', '--reason', 'x', 'unknown step'),
+        ('test_only_accepts_one_step', '--only', 'doctor', '--only', 'doctor', 'one step'),
+    )
 
-    def test_only_unknown_step_is_refused(self):
-        result = self.assert_refused("--only", "deploy")
-        self.assertIn("unknown step", result.stderr)
+    def test_only_one_step_rows(self):
+        for label, actual, expected, v2, v3, actual2 in self.ONLY_ONE_STEP_ROWS_CASES:
+            with self.subTest(label):
+                result = self.assert_refused(actual, expected, v2, v3)
+                self.assertIn(actual2, result.stderr)
 
-    def test_reason_without_skip_is_refused(self):
-        result = self.assert_refused("--reason", "because")
-        self.assertIn("--skip", result.stderr)
+    # One row per former sibling method; the label is that method's name.
+    SKIP_AND_ONLY_SAME_STEP_ROWS_CASES = (
+        # label, actual, expected, v2, v3, v4, v5, actual2
+        ('test_skip_and_only_the_same_step_is_refused', '--only', 'doctor', '--skip', 'doctor', '--reason', 'debug', 'cannot --skip doctor'),
+        ('test_a_second_skip_without_its_own_reason_is_refused', '--skip', 'capture', '--skip', 'bundle', '--reason', 'one reason', 'requires a reason'),
+    )
 
-    def test_only_accepts_one_step(self):
-        result = self.assert_refused("--only", "doctor", "--only", "doctor")
-        self.assertIn("one step", result.stderr)
-
-    def test_skip_and_only_the_same_step_is_refused(self):
-        result = self.assert_refused("--only", "doctor", "--skip", "doctor",
-                                     "--reason", "debug")
-        self.assertIn("cannot --skip doctor", result.stderr)
-
-    def test_a_second_skip_without_its_own_reason_is_refused(self):
-        result = self.assert_refused("--skip", "capture", "--skip", "bundle",
-                                     "--reason", "one reason")
-        self.assertIn("requires a reason", result.stderr)
+    def test_skip_and_only_same_step_rows(self):
+        for label, actual, expected, v2, v3, v4, v5, actual2 in self.SKIP_AND_ONLY_SAME_STEP_ROWS_CASES:
+            with self.subTest(label):
+                result = self.assert_refused(actual, expected, v2, v3, v4, v5)
+                self.assertIn(actual2, result.stderr)
 
     def test_missing_skip_value_is_refused(self):
         self.assert_refused("--skip")

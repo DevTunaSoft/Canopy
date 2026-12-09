@@ -288,21 +288,25 @@ FocusScope {
         if (!candidate || typeof candidate.probeOutcome !== "function")
             return ""
         var token = candidate.probeOutcome()
-        return typeof token === "string" && /^probe-[a-z]{2,12}$/.test(token)
+        // `schema` refusals extend the vocabulary with one hyphenated segment
+        // (`probe-schema-absent`), so the shape is "one or two lowercase words".
+        return typeof token === "string" && /^probe-[a-z]+(?:-[a-z]+)?$/.test(token)
                 ? token : ""
     }
 
     // One fixed sentence per outcome. This is the only place the panel names a
     // binary, and every branch is reachable only from the token above, never
-    // from child output: `probe-ok` names the probe, `probe-absent` names the
-    // absent binary as absent, and a run that started but produced no usable
-    // document names what it did instead of blaming the host.
+    // from child output: `probe-ok` names the probe, `probe-absent` names a
+    // binary that never started (absent, not executable, or refused by the
+    // loader -- the run cannot tell those apart), and a run that started but
+    // produced no usable document names what it did instead of blaming the
+    // host.
     function probeSentence(token) {
         switch (token) {
         case "probe-ok":
             return ""
         case "probe-absent":
-            return "canopy-status is not installed — these rows come from the built-in reader"
+            return "canopy-status could not be started — these rows come from the built-in reader"
         case "probe-exit":
             return "canopy-status exited without a document — these rows come from the built-in reader"
         case "probe-timeout":
@@ -313,6 +317,14 @@ FocusScope {
             return "canopy-status sent text that is not its document — these rows come from the built-in reader"
         case "probe-contract":
             return "canopy-status sent a document outside the status contract — these rows come from the built-in reader"
+        // A version refusal names the version, not the contract: which side is
+        // behind is the one thing the operator can act on.
+        case "probe-schema-absent":
+            return "canopy-status sent no status schema version — these rows come from the built-in reader"
+        case "probe-schema-older":
+            return "canopy-status speaks an older status schema than this panel reads — these rows come from the built-in reader"
+        case "probe-schema-newer":
+            return "canopy-status speaks a newer status schema than this panel reads — these rows come from the built-in reader"
         default:
             return ""
         }
@@ -356,9 +368,6 @@ FocusScope {
             return "Status comes from the host; unavailable controls stay disabled"
         return "No host control backend · every control is unavailable"
     }
-
-    signal controlRequested(string domain, string action)
-    signal settingsLaunchFailed(string domain)
 
     // ND-041 state binding only. The compiled shell registers the read-only
     // host controller as `canopyHostState` and injects the same object as
@@ -469,6 +478,35 @@ FocusScope {
                 && canopySystemLauncher.canLaunch(settingsApp)
     }
 
+    // Why the Settings app cannot be opened, from the launcher's own answer.
+    // "host control bridge disabled" used to be printed whenever bridgeReady()
+    // was false - including for a machine with no Settings desktop entry and
+    // for a build with no entry support at all, where the bridge is not the
+    // reason anything failed.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "hidden":
+            return "the Settings program is hidden from this session"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state.
     function fallbackView(domain) {
@@ -489,7 +527,7 @@ FocusScope {
                 allowed: ready,
                 reason: ready ? "ok" : "bridge-disabled",
                 disclosure: ready ? "Available"
-                                  : "Unavailable — host control bridge disabled"
+                                  : "Unavailable — " + settingsUnavailableLine()
             }
         }
     }
@@ -643,7 +681,6 @@ FocusScope {
         if (!canOpenSettings(domain)) {
             selectionMessage = titleFor(domain) + " settings "
                     + viewFor(domain).settings.disclosure
-            settingsLaunchFailed(domain)
             return
         }
         // Existing host bridge only. No process API, shell command or privilege.
@@ -653,7 +690,6 @@ FocusScope {
         } else {
             selectionMessage = "Settings bridge could not open "
                     + titleFor(domain).toLowerCase()
-            settingsLaunchFailed(domain)
         }
     }
 
@@ -664,7 +700,6 @@ FocusScope {
         }
         var action = actionFor(domain)
         var accepted = actionBridge.request(domain, action)
-        controlRequested(domain, action)
         selectionMessage = accepted
                 ? titleFor(domain) + " request accepted by host"
                 : titleFor(domain) + " request refused by host"
@@ -1076,7 +1111,6 @@ FocusScope {
             Repeater {
                 model: quickControls.domains
                 delegate: Rectangle {
-                    id: controlRow
                     required property string modelData
                     objectName: "canopyQuickControlRow"
                     width: rows.width

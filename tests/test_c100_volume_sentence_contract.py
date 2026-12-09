@@ -45,10 +45,11 @@ from pathlib import Path
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_bounded
+    from tests.qml_source_support import ROOT, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_bounded
+    from qml_source_support import ROOT, qml_function
 
-ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
 
 #: Head of `#1105`, the commit this contract was written against. The branch
@@ -141,23 +142,6 @@ def flat(text: str) -> str:
 # --------------------------------------------------------------------------
 # The panel under node
 # --------------------------------------------------------------------------
-def qml_function(source: str, name: str) -> str:
-    """One top-level QML function, by its own 4-space declaration.
-
-    Same extractor as ``tests/test_c100_state_reachability_wiring.py``: the
-    panel's text is executed, not re-written in Python.
-    """
-    lines = source.replace("\r\n", "\n").split("\n")
-    starts = [index for index, line in enumerate(lines)
-              if line.startswith("    function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    block = [lines[starts[0]]]
-    for line in lines[starts[0] + 1:]:
-        block.append(line)
-        if line == "    }":
-            return "\n".join(block)
-    raise AssertionError("unterminated function " + name)
 
 
 def js_literal(value) -> str:

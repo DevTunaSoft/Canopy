@@ -1,0 +1,20 @@
+diff --git a/.github/workflows/foundation.yml b/.github/workflows/foundation.yml
+index 91fdc4b0..f7a82daf 100644
+--- a/.github/workflows/foundation.yml
++++ b/.github/workflows/foundation.yml
+@@ -23,3 +23,15 @@ jobs:
+         # Run the same command locally. `--shape-only` is a fast shape check
+         # and is never the green verdict.
+         run: python tools/check_foundation.py
++      # `tools/check_foundation.py` writes the claim report to
++      # `$RUNNER_TEMP/pr-claim-report.json` whenever it had a body to read.
++      # Uploading it is what survives the runner: without this step the record
++      # an `UNVERIFIABLE: pr-claim-check` line points at is deleted with the job.
++      - name: Upload the PR claim record
++        if: always()
++        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
++        with:
++          name: pr-claim-record
++          path: ${{ runner.temp }}/pr-claim-report.json
++          if-no-files-found: ignore
++          retention-days: 7

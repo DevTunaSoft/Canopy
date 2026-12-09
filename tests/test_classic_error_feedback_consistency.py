@@ -15,6 +15,7 @@ CLASSIC = ROOT / "prototype" / "classic"
 LAUNCHER = (CLASSIC / "LauncherOverlay.qml").read_text(encoding="utf-8")
 FILES = (CLASSIC / "PreviewWindow.qml").read_text(encoding="utf-8")
 HOST = (CLASSIC / "main.cpp").read_text(encoding="utf-8")
+COMPOSER = (CLASSIC / "DockRefusalText.cpp").read_text(encoding="utf-8")
 
 HINT = "Check availability, then try again"
 SEPARATOR = " · "
@@ -22,17 +23,18 @@ SEPARATOR = " · "
 # Accessibility contract owned by PR #685: the status label's accessible name
 # is the rendered text, and its role is AlertMessage (QML role 8). Alert is a
 # C++ Event enum (2); using it as a QML role silently yields MenuBar.
-DYNAMIC_STATUS_NAME = "Accessible.name: fileManagerStatusLabel.text"
-LEGACY_STATUS_NAME = 'Accessible.name: "File manager launch status"'
-ALERT_MESSAGE_ROLE = "Accessible.role: Accessible.AlertMessage"
-ALERT_EVENT_ROLE = "Accessible.role: Accessible.Alert"
-QT_GUARD = "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)"
+DYNAMIC_STATUS_NAME, LEGACY_STATUS_NAME, ALERT_MESSAGE_ROLE, ALERT_EVENT_ROLE, QT_GUARD = (
+    "Accessible.name: fileManagerStatusLabel.text",
+    'Accessible.name: "File manager launch status"',
+    "Accessible.role: Accessible.AlertMessage",
+    "Accessible.role: Accessible.Alert",
+    "#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)",
+)
 
 
 def class_body(source: str, declaration: str) -> str:
     """Return the balanced ``{...}`` body that starts at ``declaration``."""
-    opening = source.index("{", source.index(declaration))
-    depth = 0
+    opening, depth = source.index("{", source.index(declaration)), 0
     for index in range(opening, len(source)):
         depth += {"{": 1, "}": -1}.get(source[index], 0)
         if depth == 0:
@@ -113,23 +115,27 @@ class ClassicErrorFeedbackConsistencyTests(unittest.TestCase):
         self.assertIn('id: fileManagerStatusLabel', FILES)
         self.assertIn('objectName: "canopyFileManagerStatus"', FILES)
         self.assertIn("return preview.feedback(status)", FILES)
-        self.assertIn('"File manager unavailable"', FILES)
+        # The footer's unavailable line is derived from the host's own refusal
+        # answer; the old constant named a cause the footer never checked.
+        self.assertIn("preview.fileManagerUnavailableLine", FILES)
+        self.assertNotIn('"File manager unavailable"', FILES)
         self.assertIn(DYNAMIC_STATUS_NAME, FILES)
         self.assertNotIn(LEGACY_STATUS_NAME, FILES)
         assert_dynamic_status_a11y(status_label_block(FILES))
 
     def test_dock_launcher_and_files_refusals_still_reach_the_boundary(self):
-        # The host text is read-only here: compiled self-tests assert those
-        # exact substrings. The QML boundary is what makes them actionable.
-        for marker in ("Files could not be launched",
-                       " could not be launched"):
-            with self.subTest(dock=marker):
-                self.assertIn(marker, HOST)
-        # Browser and Mail no longer carry a hardcoded sentence. They answer
-        # through the one composer, which prefixes the label it was handed, so
-        # losing that call would leave the tile silent: pinned here.
+        # The sentence table moved into one pure composer (DockRefusalText) that
+        # main.cpp delegates to; the QML boundary is what makes them
+        # actionable. Pin both halves: the delegation in the host, the arms in
+        # the composer.
+        self.assertIn("DockRefusalText::launchRefusal", HOST)
+        self.assertIn("could not be launched", COMPOSER)
+        # Browser, Mail and Files no longer carry a hardcoded sentence. They
+        # answer through the one composer, which prefixes the label it was
+        # handed, so losing that call would leave the tile silent: pinned here.
         for declaration in ("class BrowserDockLaunchBridge final : public QObject",
-                            "class MailDockLaunchBridge final : public QObject"):
+                            "class MailDockLaunchBridge final : public QObject",
+                            "class FilesDockLaunchBridge final : public QObject"):
             with self.subTest(composed=declaration):
                 self.assertIn("launchRefusalSentence(m_launcher, name)",
                               class_body(HOST, declaration))
@@ -154,10 +160,13 @@ class ClassicErrorFeedbackConsistencyTests(unittest.TestCase):
             with self.subTest(launcher=marker):
                 self.assertIn(marker, LAUNCHER)
         for marker in ('"File manager not opened — invalid target"',
-                       '"File manager not opened — bridge unavailable"',
                        '"File manager could not be launched"'):
             with self.subTest(files=marker):
                 self.assertIn(marker, FILES)
+        # The unavailable sentence is derived from the host's own answer, so
+        # "bridge unavailable" cannot be printed for a missing file manager.
+        self.assertIn("preview.fileManagerUnavailableLine", FILES)
+        self.assertNotIn('"File manager not opened — bridge unavailable"', FILES)
 
     def test_success_notices_are_not_relabelled_as_failures(self):
         self.assertIn('"Opened system file manager"', FILES)

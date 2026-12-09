@@ -16,9 +16,10 @@ to every property the serial gate had, plus the two the sharded runner creates:
   the suite or takes the lock;
 * a second gate on the same host is refused, naming the holder, using the
   repository's existing lock primitive (``tools/qa/integrator_lock.py``);
-* the units measured to change outcome with host load are named in the output,
-  and when one of them is the only failure the verdict says ``LOAD_SENSITIVE``
-  -- neither a pass nor a product failure.
+* the load-sensitive verdict is driven by a table, and the production table is
+  empty because the units that used to flip now wait for a child signal; the
+  mechanism is exercised with an injected unit so it stays proved, and a
+  failure in a converted unit is a product failure, not "load".
 
 The end-to-end cases run the real CLI against the real ``tools/run_tests.py``
 in a throwaway tree whose other CI steps are stubs, so argv wiring, the JSON
@@ -45,8 +46,10 @@ TOOL = Path(cf.__file__).resolve()
 RUNNER = TOOL.parent / "run_tests.py"
 RUNNER_SOURCE = RUNNER.read_text(encoding="utf-8")
 
-LS_MODULE = "test_c100_launcher_runtime_catalog"
-LS_CLASS = "test_c100_acceptance_script_contract_capture.StubCaptureTests"
+LS_MODULE = "test_synthetic_load_module"
+LS_CLASS = "test_synthetic_load_module.SyntheticStubCaptureTests"
+LS_REASON = ("setUpClass drives a stubbed capture under a fixed internal timeout; "
+             "measured to flip between an idle and a busy host")
 
 
 def _write_shape_files(root: Path) -> None:
@@ -79,6 +82,13 @@ def cli_step(name="asset-pins", code=0):
 
 def suite_step():
     return cf.Step(cf.SUITE_STEP, (sys.executable, "-c", "pass"), "sharded")
+
+
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
 
 
 class FakeShardedRunner:
@@ -160,8 +170,10 @@ class StateMatrixTests(GateCase):
             patched_state=(["docs/QUALITY.md has no numeric state-matrix row"], ""),
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: docs/QUALITY.md has no numeric state-matrix row", output)
-        self.assertIn("FAIL: foundation gate is RED", output)
+        require_each(self, output, (
+            "FAIL: docs/QUALITY.md has no numeric state-matrix row",
+            "FAIL: foundation gate is RED",
+        ))
         self.assertFalse(runner.calls, "the suite must not run past a failed state check")
 
     def test_the_state_matrix_summary_prints_before_the_pass_line(self):
@@ -246,14 +258,14 @@ class ShardedPassTests(GateCase):
             report, discovered=["test_demo.Demo.test_a", "test_demo.Demo.test_b"]
         )
         self.assertEqual(code, 0, text)
-        self.assertIn("STEP suite: ok (2.5s) — 8 shard(s), 2 tests run", text)
-        self.assertIn("PASS: foundation files", text)
+        require_each(self, text, (
+            "STEP suite: ok (2.5s) — 8 shard(s), 2 tests run", "PASS: foundation files",
+        ))
 
     def test_no_suite_step_is_not_a_pass(self):
         code, text, runner = self.run_gate(steps=(cli_step(),))
         self.assertEqual(code, 1)
-        self.assertIn("no suite step", text)
-        self.assertIn("FAIL: foundation gate is RED", text)
+        require_each(self, text, ("no suite step", "FAIL: foundation gate is RED"))
         self.assertNotIn("PASS:", text)
         self.assertEqual(runner.calls, [], "nothing should run when the suite step is absent")
 
@@ -280,8 +292,10 @@ class ShardVerdictTests(GateCase):
     def test_missing_report_names_the_runner_exit(self):
         code, text, _ = self.run_gate(None, code=7, write_report=False, steps=(suite_step(),))
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: the sharded runner wrote no report file (runner exit 7)", text)
-        self.assertIn("FAIL: foundation gate is RED (1 of 1 step(s) failed)", text)
+        require_each(self, text, (
+            "FAIL: suite: the sharded runner wrote no report file (runner exit 7)",
+            "FAIL: foundation gate is RED (1 of 1 step(s) failed)",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_shard_with_no_verdict_fails_and_names_the_shard(self):
@@ -306,9 +320,10 @@ class ShardVerdictTests(GateCase):
         ]
         code, text, _ = self.run_gate(report, discovered=discovered)
         self.assertEqual(code, 1)
-        self.assertIn("2 discovered test(s) never executed", text)
-        self.assertIn("test_demo.Demo.test_b", text)
-        self.assertIn("test_demo.Demo.test_c", text)
+        require_each(self, text, (
+            "2 discovered test(s) never executed", "test_demo.Demo.test_b",
+            "test_demo.Demo.test_c",
+        ))
         self.assertNotIn("PASS:", text)
 
     def test_setupclass_skip_excuses_only_its_own_class(self):
@@ -325,9 +340,7 @@ class ShardVerdictTests(GateCase):
         ]
         code, text, _ = self.run_gate(report, discovered=discovered)
         self.assertEqual(code, 0, text)
-        self.assertIn("2 covered by a setUpClass skip", text)
-        self.assertIn("0 never executed", text)
-        self.assertIn("PASS:", text)
+        require_each(self, text, ("2 covered by a setUpClass skip", "0 never executed", "PASS:"))
 
     def test_zero_tests_is_not_a_pass(self):
         code, text, _ = self.run_gate(payload([]), discovered=[])
@@ -350,8 +363,7 @@ class ShardVerdictTests(GateCase):
             report, code=0, discovered=["test_demo.Demo.test_red"]
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo.test_red", text)
-        self.assertIn("AssertionError: 1 != 2", text)
+        require_each(self, text, ("FAIL: suite: test_demo.Demo.test_red", "AssertionError: 1 != 2"))
         self.assertNotIn("PASS:", text)
 
     def test_nonzero_exit_with_a_clean_report_names_the_exit(self):
@@ -375,9 +387,11 @@ class SerialConfirmationTests(GateCase):
             confirmed=set(),
         )
         self.assertEqual(code, 0, output)
-        self.assertIn("SHARD_ONLY: test_demo.Demo.test_red", output)
+        require_each(self, output, (
+            "SHARD_ONLY: test_demo.Demo.test_red",
+            "1 test(s) failed only under sharding",
+        ))
         self.assertNotIn("FAIL: suite: test_demo.Demo.test_red", output)
-        self.assertIn("1 test(s) failed only under sharding", output)
 
     def test_a_failure_that_reproduces_without_shards_stays_red(self):
         code, output, _ = self.run_gate(
@@ -390,8 +404,10 @@ class SerialConfirmationTests(GateCase):
             confirmed={"test_demo.Demo.test_red"},
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: test_demo.Demo.test_red", output)
-        self.assertIn("FAIL: foundation gate is RED (1 of 1 step(s) failed)", output)
+        require_each(self, output, (
+            "FAIL: suite: test_demo.Demo.test_red",
+            "FAIL: foundation gate is RED (1 of 1 step(s) failed)",
+        ))
 
     def test_an_unattributable_rerun_keeps_every_failure(self):
         code, output, _ = self.run_gate(
@@ -465,51 +481,100 @@ class RedTests(unittest.TestCase):
 class LoadSensitiveTests(GateCase):
     """A load-dependent outcome is neither a pass nor a product failure."""
 
-    def test_units_are_named_on_a_passing_run(self):
+    def listed_unit(self, module=LS_MODULE, cls=LS_CLASS):
+        """Install a measured load-sensitive unit for the duration of one test.
+
+        The production table is empty, so the mechanism needs a unit that still
+        flips: injecting a synthetic one keeps it proved without reintroducing a
+        name the gate would then use to excuse a real failure.
+        """
+        from unittest import mock
+
+        for table, entry in ((cf.LOAD_SENSITIVE_MODULES, {module: LS_REASON}),
+                             (cf.LOAD_SENSITIVE_CLASSES, {cls: LS_REASON})):
+            patcher = mock.patch.dict(table, entry)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return module, cls
+
+    def test_no_production_unit_is_listed_as_load_sensitive(self):
+        # The three units this table used to name carried fixed internal
+        # timeouts; they now wait for a child signal, so a busy host no longer
+        # flips them. A stale entry would report a real defect as the machine's
+        # load, which is the one thing this verdict must never do.
+        self.assertEqual(cf.LOAD_SENSITIVE_MODULES, {})
+        self.assertEqual(cf.LOAD_SENSITIVE_CLASSES, {})
+        report = payload([record("test_demo.Demo.test_a")])
+        code, text, _ = self.run_gate(report, discovered=["test_demo.Demo.test_a"])
+        self.assertEqual(code, 0, text)
+        self.assertIn("LOAD_SENSITIVE units: none", text)
+        for converted in ("test_c100_launcher_runtime_catalog",
+                          "test_c100_acceptance_run_script",
+                          "test_c100_acceptance_script_contract_capture"
+                          ".StubCaptureTests"):
+            self.assertNotIn(converted, text,
+                             "a converted unit must not be excused as load")
+
+    def test_a_listed_unit_is_named_on_a_passing_run(self):
+        module, cls = self.listed_unit()
         report = payload([record("test_demo.Demo.test_a")])
         code, text, _ = self.run_gate(report, discovered=["test_demo.Demo.test_a"])
         self.assertEqual(code, 0, text)
         self.assertIn("LOAD_SENSITIVE units", text)
-        self.assertIn("test_c100_launcher_runtime_catalog —", text)
-        self.assertIn("test_c100_acceptance_run_script —", text)
-        self.assertIn(LS_CLASS, text)
+        self.assertIn(f"{module} —", text)
+        self.assertIn(cls, text)
+        self.assertIn(LS_REASON, text)
 
     def test_only_failure_is_reported_as_load_sensitive_not_as_a_pass_or_product_failure(self):
-        report = payload([record(f"{LS_MODULE}.SomeTests.test_compile", "failure", "timed out")])
+        module, _cls = self.listed_unit()
+        report = payload([record(f"{module}.SomeTests.test_compile", "failure", "timed out")])
         code, text, _ = self.run_gate(
-            report, code=1, discovered=[f"{LS_MODULE}.SomeTests.test_compile"]
+            report, code=1, discovered=[f"{module}.SomeTests.test_compile"]
         )
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: suite: LOAD_SENSITIVE only", text)
-        self.assertIn("neither a pass nor a product failure", text)
-        self.assertIn("LOAD_SENSITIVE: test_c100_launcher_runtime_catalog", text)
-        self.assertNotIn(f"FAIL: suite: {LS_MODULE}", text)
+        require_each(self, text, ("FAIL: suite: LOAD_SENSITIVE only", "neither a pass nor a product failure"))
+        self.assertIn(f"LOAD_SENSITIVE: {module}", text)
+        self.assertNotIn(f"FAIL: suite: {module}", text)
         self.assertNotIn("PASS:", text)
 
     def test_class_fixture_failure_is_load_sensitive(self):
-        test_id = f"{LS_CLASS}.test_capture_manifest"
+        _module, cls = self.listed_unit()
+        test_id = f"{cls}.test_capture_manifest"
         report = payload([record(test_id, "error", "AssertionError: stub capture failed")])
         code, text, _ = self.run_gate(report, code=1, discovered=[test_id])
         self.assertEqual(code, 1)
         self.assertIn("FAIL: suite: LOAD_SENSITIVE only", text)
-        self.assertIn(LS_CLASS, text)
+        self.assertIn(cls, text)
 
     def test_product_failure_alongside_load_sensitivity_names_the_product_failure(self):
+        module, _cls = self.listed_unit()
         report = payload(
             [
-                record(f"{LS_MODULE}.SomeTests.test_compile", "failure", "timed out"),
+                record(f"{module}.SomeTests.test_compile", "failure", "timed out"),
                 record("test_demo.Demo.test_red", "failure", "AssertionError: 1 != 2"),
             ]
         )
         code, text, _ = self.run_gate(
             report,
             code=1,
-            discovered=[f"{LS_MODULE}.SomeTests.test_compile", "test_demo.Demo.test_red"],
+            discovered=[f"{module}.SomeTests.test_compile", "test_demo.Demo.test_red"],
         )
         self.assertEqual(code, 1)
         self.assertIn("FAIL: suite: test_demo.Demo.test_red", text)
-        self.assertIn("LOAD_SENSITIVE: test_c100_launcher_runtime_catalog", text)
+        self.assertIn(f"LOAD_SENSITIVE: {module}", text)
         self.assertNotIn("LOAD_SENSITIVE only", text)
+
+    def test_a_converted_unit_failure_is_a_product_failure(self):
+        # Not a style point: an entry that outlived its fixed timeout would
+        # relabel a real regression in the catalogue compile or the acceptance
+        # replay as the host's load, and the gate would not name it as a defect.
+        test_id = ("test_c100_launcher_runtime_catalog.RuntimeCatalogCompiledTests"
+                   ".test_compiled_model_consumes_python_snapshot_and_fails_closed")
+        report = payload([record(test_id, "failure", "ChildWentSilent: no output for 600s")])
+        code, text, _ = self.run_gate(report, code=1, discovered=[test_id])
+        self.assertEqual(code, 1)
+        self.assertIn(f"FAIL: suite: {test_id}", text)
+        self.assertNotIn(f"LOAD_SENSITIVE: {test_id}", text)
 
 
 class LockTests(GateCase):
@@ -526,9 +591,10 @@ class LockTests(GateCase):
         report = payload([record("test_demo.Demo.test_a")])
         code, text, runner = self.run_gate(report, discovered=["test_demo.Demo.test_a"])
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: gate lock held by pid", text)
-        self.assertIn("owner foundation-gate", text)
-        self.assertIn("FAIL: foundation gate did not run (another gate holds the lock)", text)
+        require_each(self, text, (
+            "FAIL: gate lock held by pid", "owner foundation-gate",
+            "FAIL: foundation gate did not run (another gate holds the lock)",
+        ))
         self.assertNotIn("PASS:", text)
         self.assertEqual(runner.calls, [], "the suite must not start while the lock is held")
 
@@ -631,6 +697,15 @@ class EndToEndTests(unittest.TestCase):
         # (an empty script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
+        # Every registered contract gate is a CLI step; a throwaway tree has no
+        # `canopy_features` package and no committed fixtures, so each gets an
+        # empty stub that exits 0.  Reading `cf.GATE_SCRIPTS` keeps this list
+        # from going stale the next time a gate is wired into the job.
+        for _name, _script, _tail in cf.GATE_SCRIPTS:
+            stub = self.root / _script
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text("", encoding="utf-8")
+
         # The real sharded runner: argv wiring, the JSON report and the
         # per-test records are all the production code path.
         (tools / "run_tests.py").write_text(RUNNER_SOURCE, encoding="utf-8")
@@ -655,10 +730,8 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, combined)
-        self.assertIn("STEP suite: ok", combined)
+        require_each(self, combined, ("STEP suite: ok", "PASS: foundation files", "4 tests run"))
         self.assertRegex(combined, r"STEP suite: ok \(\d+\.\d+s\) — \d+ shard\(s\), 4 tests run")
-        self.assertIn("PASS: foundation files", combined)
-        self.assertIn("4 tests run", combined)
         self.assertFalse(self.lock.exists())
 
     def test_red_tree_exits_non_zero_and_names_the_failing_test(self):
@@ -672,8 +745,9 @@ class EndToEndTests(unittest.TestCase):
         result = self._cli()
         combined = result.stdout + result.stderr
         self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("FAIL: suite: test_red.RedTests.test_red", combined)
-        self.assertIn("FAIL: foundation gate is RED", combined)
+        require_each(self, combined, (
+            "FAIL: suite: test_red.RedTests.test_red", "FAIL: foundation gate is RED",
+        ))
         self.assertNotIn("PASS: foundation files", combined)
 
     def test_runner_argv_carries_the_json_report_flag(self):

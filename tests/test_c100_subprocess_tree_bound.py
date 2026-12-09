@@ -618,6 +618,14 @@ class TreeSpawningContractTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8-sig" if bom else "utf-8")
         return path
 
+    def sites(self, name: str, source: str):
+        """Write one synthetic module and return its direct, timed call sites."""
+        return timed_direct_sites(self.write(name, source))
+
+    def verdicts(self, name: str, source: str):
+        """The scanner's verdict for every direct, timed call in ``source``."""
+        return [site.verdict for site in self.sites(name, source)]
+
     # -- one question, one answer: this contract is not the other one ------
 
     def test_the_two_contracts_answer_different_questions(self):
@@ -635,11 +643,10 @@ class TreeSpawningContractTests(unittest.TestCase):
 
     def test_a_tree_spawner_nested_in_another_is_one_site(self):
         """``bash -c 'python child.py'`` is one call, not two."""
-        sample = self.write("synthetic_nested.py",
-                            "import subprocess\n"
-                            "subprocess.run(['bash', '-c', 'python child.py'],"
-                            " timeout=30)\n")
-        sites = timed_direct_sites(sample)
+        sites = self.sites("synthetic_nested.py",
+                           "import subprocess\n"
+                           "subprocess.run(['bash', '-c', 'python child.py'],"
+                           " timeout=30)\n")
         self.assertEqual([(site.line, site.verdict) for site in sites],
                          [(2, "tree")])
         self.assertEqual(len(tree_bound_offenders({"synthetic_nested.py": sites})), 1)
@@ -714,76 +721,72 @@ class TreeSpawningContractTests(unittest.TestCase):
         self.assertIn("Windows", message)
 
     def test_scanner_flags_bash_with_a_timeout(self):
-        sample = self.write("synthetic_bash.py",
-                            "import subprocess\n"
-                            "subprocess.run(['bash', '-c', 'true'], timeout=30)\n")
-        sites = timed_direct_sites(sample)
+        sites = self.sites("synthetic_bash.py",
+                           "import subprocess\n"
+                           "subprocess.run(['bash', '-c', 'true'], timeout=30)\n")
         self.assertEqual([(site.line, site.verdict) for site in sites],
                          [(2, "tree")])
         self.assertIn("run_bounded()", tree_bound_offenders({"synthetic_bash.py": sites})[0])
 
     def test_scanner_flags_the_interpreter_with_a_timeout(self):
-        sample = self.write("synthetic_python.py",
-                            "import subprocess, sys\n"
-                            "subprocess.run([sys.executable, '-c', 'pass'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
+        self.assertEqual(self.verdicts(
+            "synthetic_python.py",
+            "import subprocess, sys\n"
+            "subprocess.run([sys.executable, '-c', 'pass'], timeout=30)\n"), ["tree"])
 
     def test_scanner_flags_a_compiler_driver_with_a_timeout(self):
-        sample = self.write("synthetic_compiler.py",
-                            "import subprocess\n"
-                            "subprocess.run(['g++', '-c', 'a.cpp'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
+        self.assertEqual(self.verdicts(
+            "synthetic_compiler.py",
+            "import subprocess\n"
+            "subprocess.run(['g++', '-c', 'a.cpp'], timeout=30)\n"), ["tree"])
 
     def test_scanner_follows_a_local_argv_variable(self):
-        sample = self.write("synthetic_local_argv.py",
-                            "import subprocess\n"
-                            "def probe():\n"
-                            "    command = ['bash', '-c', 'true']\n"
-                            "    return subprocess.run(command, timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
+        self.assertEqual(self.verdicts(
+            "synthetic_local_argv.py",
+            "import subprocess\n"
+            "def probe():\n"
+            "    command = ['bash', '-c', 'true']\n"
+            "    return subprocess.run(command, timeout=30)\n"), ["tree"])
 
     def test_scanner_follows_a_concatenated_argv(self):
-        sample = self.write("synthetic_binop_argv.py",
-                            "import subprocess\n"
-                            "subprocess.run(['bash'] + ['-c', 'true'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
+        self.assertEqual(self.verdicts(
+            "synthetic_binop_argv.py",
+            "import subprocess\n"
+            "subprocess.run(['bash'] + ['-c', 'true'], timeout=30)\n"), ["tree"])
 
     def test_scanner_resolves_a_shell_constant_found_by_which(self):
-        sample = self.write("synthetic_which.py",
-                            "import shutil, subprocess\n"
-                            "BASH = shutil.which('bash')\n"
-                            "subprocess.run([BASH, '-c', 'true'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)], ["tree"])
+        self.assertEqual(self.verdicts(
+            "synthetic_which.py",
+            "import shutil, subprocess\n"
+            "BASH = shutil.which('bash')\n"
+            "subprocess.run([BASH, '-c', 'true'], timeout=30)\n"), ["tree"])
 
     def test_scanner_accepts_a_known_leaf_program(self):
-        sample = self.write("synthetic_git.py",
-                            "import subprocess\n"
-                            "subprocess.run(['git', 'ls-tree', 'HEAD'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)],
-                         ["known-leaf"])
+        self.assertEqual(self.verdicts(
+            "synthetic_git.py",
+            "import subprocess\n"
+            "subprocess.run(['git', 'ls-tree', 'HEAD'], timeout=30)\n"),
+            ["known-leaf"])
 
     def test_scanner_requires_a_declaration_for_an_unprovable_child(self):
-        sample = self.write("synthetic_unproven.py",
-                            "import subprocess\n"
-                            "def probe(binary):\n"
-                            "    return subprocess.run([str(binary)], timeout=30)\n")
-        sites = timed_direct_sites(sample)
+        sites = self.sites("synthetic_unproven.py",
+                           "import subprocess\n"
+                           "def probe(binary):\n"
+                           "    return subprocess.run([str(binary)], timeout=30)\n")
         self.assertEqual([site.verdict for site in sites], ["undeclared"])
         offenders = tree_bound_offenders({"synthetic_unproven.py": sites})
         self.assertIn("cannot prove this child is a leaf", offenders[0])
 
     def test_scanner_accepts_a_declared_leaf_child(self):
-        sample = self.write(
+        sites = self.sites(
             "synthetic_declared.py",
             "import subprocess\n"
             "def probe(binary):\n"
             "    # bounds: leaf qtest - the compiled QTest probe cannot spawn: its\n"
             "    # source is fixed in this module and has no process-creation call.\n"
             "    return subprocess.run([str(binary), '-o', 'r.txt'], timeout=30)\n")
-        self.assertEqual([site.verdict for site in timed_direct_sites(sample)],
-                         ["declared-leaf"])
-        self.assertEqual(tree_bound_offenders({"synthetic_declared.py":
-                                               timed_direct_sites(sample)}), [])
+        self.assertEqual([site.verdict for site in sites], ["declared-leaf"])
+        self.assertEqual(tree_bound_offenders({"synthetic_declared.py": sites}), [])
 
     def test_a_declaration_on_the_call_line_is_honoured(self):
         sample = self.write(
@@ -797,13 +800,12 @@ class TreeSpawningContractTests(unittest.TestCase):
                          ["declared-leaf"])
 
     def test_a_declaration_cannot_excuse_a_tree_program(self):
-        sample = self.write(
+        sites = self.sites(
             "synthetic_lying.py",
             "import subprocess\n"
             "# bounds: leaf bash - bash cannot spawn here because the command is\n"
             "# short and the test is in a hurry, which is not a property of bash.\n"
             "subprocess.run(['bash', '-c', 'true'], timeout=30)\n")
-        sites = timed_direct_sites(sample)
         self.assertEqual([site.verdict for site in sites], ["tree"])
         problems = leaf_directive_problems({"synthetic_lying.py": sites})
         self.assertTrue(any("cannot be excused" in problem for problem in problems),
@@ -857,22 +859,95 @@ class ProcessTreeControlTests(unittest.TestCase):
         self.script.write_text(GRANDCHILD, encoding="utf-8")
         self.beat = self.work / "heartbeat.txt"
         self.pid_file = self.work / "grandchild.pid"
-        self.command = "%s %s %s %s & wait" % (
-            shlex.quote(sys.executable), shlex.quote(str(self.script)),
-            shlex.quote(str(self.beat)), shlex.quote(str(self.pid_file)))
+        self._attempt_pid_files = []
+        self.command = self._leak_command(self.beat, self.pid_file)
         self.addCleanup(self._reap_leftovers)
+
+    def _leak_command(self, beat, pid_file):
+        """The fixture child: fork a grandchild that records itself, then wait."""
+        return "%s %s %s %s & wait" % (
+            shlex.quote(sys.executable), shlex.quote(str(self.script)),
+            shlex.quote(str(beat)), shlex.quote(str(pid_file)))
 
     def _reap_leftovers(self):
         """Never let a deliberate leak outlive the test that proved it."""
-        pid = self.pid_file.read_text(encoding="utf-8").strip() \
-            if self.pid_file.exists() else ""
-        if pid.isdigit() and process_exists(int(pid)):
-            reap_tree(int(pid))
+        for pid_file in [self.pid_file, *self._attempt_pid_files]:
+            pid = self._pid_from(pid_file)
+            if pid is not None and process_exists(pid):
+                reap_tree(pid)
+
+    @staticmethod
+    def _pid_from(pid_file):
+        try:
+            text = pid_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        return int(text) if text.isdigit() else None
 
     def grandchild_pid(self):
-        text = self.pid_file.read_text(encoding="utf-8").strip() \
-            if self.pid_file.exists() else ""
-        return int(text) if text.isdigit() else None
+        """The pid recorded on attempt 0's path; other tests use that path."""
+        return self._pid_from(self.pid_file)
+
+    def run_old_bound_until_a_leak_exists(self, attempts=3):
+        """Return the ``(pid, beat)`` the old bound leaked, or fail.
+
+        ``run_with_discarded_output`` is bounded from the moment it launches
+        bash, and bash must fork the grandchild inside that bound.  On a
+        saturated host a process creation can be held past it, so the bound
+        expires before the fork exists: there is no leak to observe, but the
+        experiment also never ran.  Re-run the same experiment with the same
+        bound and the same assertions -- never a longer bound, which would
+        change the claim.  A real change to the leak still fails: the pid
+        write precedes any kill, and every caller checks liveness on the pid
+        that survived.
+
+        Each attempt writes to its own files, so a grandchild from an
+        abandoned attempt (a late pid write) cannot be read as this attempt's;
+        every attempt's pid file is reaped at cleanup.
+        """
+        for attempt in range(attempts):
+            if attempt == 0:
+                beat, pid_file = self.beat, self.pid_file
+            else:
+                beat = self.work / ("heartbeat.attempt-%d.txt" % attempt)
+                pid_file = self.work / ("grandchild.attempt-%d.pid" % attempt)
+                self._attempt_pid_files.append(pid_file)
+            started = time.time()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_with_discarded_output(
+                    [BASH, "-c", self._leak_command(beat, pid_file)],
+                    TREE_BOUND_SECONDS)
+            self.assertLess(time.time() - started,
+                            TREE_BOUND_SECONDS + KILL_SLACK,
+                            "the discarded-output call did not return at its bound")
+            # The pid file is an event, not a postcondition of the call: the
+            # grandchild writes it after its interpreter has started, which on
+            # a loaded host is after the bound has already expired.  10s is a
+            # hang ceiling for a writer that is already running.
+            deadline = time.time() + 10.0
+            while time.time() < deadline:
+                pid = self._pid_from(pid_file)
+                if pid is not None:
+                    return pid, beat
+                time.sleep(0.05)
+        self.fail("the old bound left no grandchild in %d attempts: the %gs "
+                  "bound expired before bash forked in every one"
+                  % (attempts, TREE_BOUND_SECONDS))
+
+    def wait_for_beat_change(self, beat, before, deadline_seconds=60.0):
+        """Wait for the heartbeat to advance past *before*, or return ``None``.
+
+        The heartbeat is an event produced by the leaked grandchild; a fixed
+        window asserts that the host scheduled it inside that window, which is
+        false on a loaded runner.  Wait for the event, with a hang ceiling.
+        """
+        deadline = time.time() + deadline_seconds
+        while time.time() < deadline:
+            text = read_beat(beat)
+            if text != before:
+                return text
+            time.sleep(0.02)
+        return None
 
     def start_child(self):
         """Start the child under the old bound's process handling, no pipes."""
@@ -943,35 +1018,22 @@ class ProcessTreeControlTests(unittest.TestCase):
     # -- the old bound: a leak --------------------------------------------
 
     def test_old_bound_leaks_the_grandchild_when_output_is_discarded(self):
-        started = time.time()
-        with self.assertRaises(subprocess.TimeoutExpired):
-            run_with_discarded_output([BASH, "-c", self.command],
-                                      TREE_BOUND_SECONDS)
-        elapsed = time.time() - started
-        self.assertLess(elapsed, TREE_BOUND_SECONDS + KILL_SLACK,
-                        "the discarded-output call did not return at its bound")
-        pid = self.grandchild_pid()
-        self.assertIsNotNone(pid, "the grandchild never recorded its pid")
+        pid, beat = self.run_old_bound_until_a_leak_exists()
         self.assertTrue(process_exists(pid),
                         "the grandchild is gone; the leak this module names did "
                         "not reproduce")
-        before = read_beat(self.beat)
-        time.sleep(0.6)
-        self.assertNotEqual(before, read_beat(self.beat),
-                            "the leaked grandchild is not running")
+        before = read_beat(beat)
+        self.assertIsNotNone(self.wait_for_beat_change(beat, before),
+                             "the leaked grandchild is not running")
 
     def test_old_bound_leak_is_a_live_process_and_not_a_stale_pid(self):
-        with self.assertRaises(subprocess.TimeoutExpired):
-            run_with_discarded_output([BASH, "-c", self.command],
-                                      TREE_BOUND_SECONDS)
-        pid = self.grandchild_pid()
-        self.assertIsNotNone(pid)
+        pid, _beat = self.run_old_bound_until_a_leak_exists()
         self.assertTrue(process_exists(pid),
                         "a pid that no longer exists proves nothing about a leak")
         reap_tree(pid)
-        time.sleep(0.3)
-        self.assertFalse(process_exists(pid),
-                         "the control could not reclaim the tree it leaked")
+        self.assertTrue(
+            wait_for_exit(pid),
+            "the control could not reclaim the tree it leaked")
 
     # -- the new bound: the tree goes -------------------------------------
 

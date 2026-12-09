@@ -15,8 +15,9 @@ from unittest.mock import patch
 
 from canopy_features.apps import window_activation_producer as producer
 from canopy_features.windows import focus_intents as focus
-from canopy_features.windows import switcher_state as switcher
 from canopy_features.windows import workspace_inventory as inventory
+from tests.snapshot_support import switcher_snapshot
+from tests.subtest_tables_support import assert_rows
 
 SOURCE = Path(producer.__file__)
 
@@ -54,19 +55,13 @@ def _focus_activation_failed():
     return broker, policy
 
 
-def _switcher():
-    state = switcher.SwitcherState([10, 20, 30], current=10)
-    state.begin()
-    state.next()
-    return state.snapshot()
-
 
 def _compose(**overrides):
     broker, policy = _focus()
     kwargs = dict(backend="x11", sequence=7, launcher_enabled=True,
                   installed=("Files", "Mail"))
     kwargs.update(overrides)
-    return producer.compose(_inventory(), broker, _switcher(),
+    return producer.compose(_inventory(), broker, switcher_snapshot(),
                             policy=policy, **kwargs)
 
 
@@ -74,21 +69,23 @@ class TrustedSchemaTests(unittest.TestCase):
     def test_emits_exact_trusted_host_schema(self):
         record = _compose()
         view = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        self.assertEqual(tuple(view), producer.HOST_KEYS)
-        self.assertEqual(frozenset(view), CPP_REQUIRED_KEYS)
-        self.assertIs(type(view["schema"]), int)
-        self.assertEqual(view["schema"], 1)
-        self.assertIs(type(view["sequence"]), int)
-        self.assertEqual(view["sequence"], 7)
-        self.assertIs(type(view["backend"]), str)
-        self.assertEqual(view["backend"], "x11")
-        self.assertIs(type(view["negotiation"]), str)
-        self.assertIs(type(view["launcherEnabled"]), bool)
-        self.assertEqual(view["installed"], ("Mail", "Files"))
-        self.assertEqual(view["owners"], ())
-        self.assertEqual(view["grants"], ())
-        self.assertNotIn("focus", view)
+        assert_rows(self, (
+            ('view', self.assertIsInstance, lambda: view, lambda: MappingProxyType),
+            ('tuple(view)', self.assertEqual, lambda: tuple(view), lambda: producer.HOST_KEYS),
+            ('frozenset(view)', self.assertEqual, lambda: frozenset(view), lambda: CPP_REQUIRED_KEYS),
+            ("type(view['schema'])", self.assertIs, lambda: type(view['schema']), lambda: int),
+            ("view['schema']", self.assertEqual, lambda: view['schema'], lambda: 1),
+            ("type(view['sequence'])", self.assertIs, lambda: type(view['sequence']), lambda: int),
+            ("view['sequence']", self.assertEqual, lambda: view['sequence'], lambda: 7),
+            ("type(view['backend'])", self.assertIs, lambda: type(view['backend']), lambda: str),
+            ("view['backend']", self.assertEqual, lambda: view['backend'], lambda: 'x11'),
+            ("type(view['negotiation'])", self.assertIs, lambda: type(view['negotiation']), lambda: str),
+            ("type(view['launcherEnabled'])", self.assertIs, lambda: type(view['launcherEnabled']), lambda: bool),
+            ("view['installed']", self.assertEqual, lambda: view['installed'], lambda: ('Mail', 'Files')),
+            ("view['owners']", self.assertEqual, lambda: view['owners'], lambda: ()),
+            ("view['grants']", self.assertEqual, lambda: view['grants'], lambda: ()),
+            ("'focus'", self.assertNotIn, lambda: 'focus', lambda: view),
+        ))
 
     def test_negotiation_mirrors_known_backend(self):
         for backend, expected in (("x11", "SUPPORTED"),
@@ -107,10 +104,12 @@ class TrustedSchemaTests(unittest.TestCase):
 
     def test_no_process_window_or_permission_telemetry_invented(self):
         payload = json.loads(_compose().to_json_bytes().decode("utf-8"))
-        self.assertEqual(payload["owners"], [])
-        self.assertEqual(payload["grants"], [])
-        self.assertNotIn("focus", payload)
-        self.assertEqual(frozenset(payload), CPP_REQUIRED_KEYS)
+        assert_rows(self, (
+            ("payload['owners']", self.assertEqual, lambda: payload['owners'], lambda: []),
+            ("payload['grants']", self.assertEqual, lambda: payload['grants'], lambda: []),
+            ("'focus'", self.assertNotIn, lambda: 'focus', lambda: payload),
+            ('frozenset(payload)', self.assertEqual, lambda: frozenset(payload), lambda: CPP_REQUIRED_KEYS),
+        ))
 
     def test_record_frozen_and_view_fresh_read_only(self):
         record = _compose()
@@ -136,14 +135,14 @@ class TrustedSchemaTests(unittest.TestCase):
     def test_blocked_focus_decision_is_not_republished(self):
         broker, policy = _focus(grant=False)
         with self.assertRaises(producer.ProducerError):
-            producer.compose(_inventory(), broker, _switcher(),
+            producer.compose(_inventory(), broker, switcher_snapshot(),
                              backend="x11", sequence=1, launcher_enabled=True,
                              installed=("Files",), policy=policy)
 
     def test_activation_failed_decision_is_not_republished(self):
         broker, policy = _focus_activation_failed()
         with self.assertRaises(producer.ProducerError):
-            producer.compose(_inventory(), broker, _switcher(),
+            producer.compose(_inventory(), broker, switcher_snapshot(),
                              backend="x11", sequence=1, launcher_enabled=True,
                              installed=("Files",), policy=policy)
 
@@ -188,14 +187,14 @@ class HostileInputTests(unittest.TestCase):
     def test_hostile_contract_objects_fail_closed(self):
         broker, policy = _focus()
         cases = (
-            (None, broker, _switcher(), policy),
-            ({}, broker, _switcher(), policy),
-            ("workspace", broker, _switcher(), policy),
-            (_inventory(), None, _switcher(), policy),
-            (_inventory(), {}, _switcher(), policy),
+            (None, broker, switcher_snapshot(), policy),
+            ({}, broker, switcher_snapshot(), policy),
+            ("workspace", broker, switcher_snapshot(), policy),
+            (_inventory(), None, switcher_snapshot(), policy),
+            (_inventory(), {}, switcher_snapshot(), policy),
             (_inventory(), broker, None, policy),
             (_inventory(), broker, [], policy),
-            (_inventory(), broker, _switcher(), "policy"),
+            (_inventory(), broker, switcher_snapshot(), "policy"),
         )
         for workspace, focus_broker, switcher_state, pol in cases:
             with self.subTest(workspace=type(workspace).__name__,

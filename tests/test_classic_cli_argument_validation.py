@@ -20,8 +20,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
-HEADER = CLASSIC / "cli_argument_validation.h"
-MAIN = CLASSIC / "main.cpp"
+HEADER, MAIN = CLASSIC / "cli_argument_validation.h", CLASSIC / "main.cpp"
 
 VALUE_OPTIONS = frozenset({
     "--approved-art-dir",
@@ -34,6 +33,7 @@ VALUE_OPTIONS = frozenset({
     "--self-test-size",
     "--self-test-screenshot",
     "--self-test-launcher-screenshot",
+    "--self-test-settings-entrypoint",
 })
 
 HARNESS = r"""
@@ -77,10 +77,12 @@ def _compiler():
 
 COMPILE_BLOCKED_MARKER = "HARNESS_COMPILE_BLOCKED"
 COMPILE_ATTEMPT_LIMIT = 2
-COMPILE_TIMEOUT_SECONDS = 90
-DIAGNOSTICS_ENV = "CANOPY_CLI_COMPILE_DIAGNOSTICS_DIR"
-UCRT64_BIN = "C:/msys64/ucrt64/bin"
-DIAGNOSTICS_FILENAME = "compile_diagnostics.json"
+COMPILE_TIMEOUT_SECONDS, DIAGNOSTICS_ENV, UCRT64_BIN, DIAGNOSTICS_FILENAME = (
+    90,
+    "CANOPY_CLI_COMPILE_DIAGNOSTICS_DIR",
+    "C:/msys64/ucrt64/bin",
+    "compile_diagnostics.json",
+)
 
 
 def _compile_environment():
@@ -159,10 +161,12 @@ def _compile_harness(workspace, compiler, env, runner=subprocess.run,
     workspace = Path(workspace)
     diagnostics_root = (Path(diagnostics_dir) if diagnostics_dir is not None
                         else _diagnostics_directory(workspace))
-    target_name = "harness.exe" if os.name == "nt" else "harness"
-    attempts = []
-    binary = None
-    diagnostics = None
+    target_name, attempts, binary, diagnostics = (
+        "harness.exe" if os.name == "nt" else "harness",
+        [],
+        None,
+        None,
+    )
     for number in range(1, COMPILE_ATTEMPT_LIMIT + 1):
         workdir = (workspace if number == 1
                    else workspace / ("retry-private-%02d" % number))
@@ -209,8 +213,10 @@ class CliValidatorSourceTests(unittest.TestCase):
     def test_all_declared_options_are_in_the_validator_allowlist(self):
         if not HEADER.is_file():
             self.skipTest("validator header absent; see test_validator_header_exists")
-        main_text = MAIN.read_text(encoding="utf-8")
-        header_text = HEADER.read_text(encoding="utf-8")
+        main_text, header_text = (
+            MAIN.read_text(encoding="utf-8"),
+            HEADER.read_text(encoding="utf-8"),
+        )
         declared = set(re.findall(r'"(--[A-Za-z0-9][A-Za-z0-9_-]*)"', main_text))
         declared.discard("--help")
         self.assertTrue(declared, "no Classic options found in main.cpp")
@@ -231,13 +237,14 @@ class CliValidatorRuntimeTests(unittest.TestCase):
         if not HEADER.is_file():
             raise unittest.SkipTest(
                 "validator header absent; see test_validator_header_exists")
-        compiler = _compiler()
-        env = _compile_environment()
-        cls.tmp = tempfile.TemporaryDirectory(prefix="canopy-cli-validation-")
+        compiler, env, cls.tmp = (
+            _compiler(),
+            _compile_environment(),
+            tempfile.TemporaryDirectory(prefix="canopy-cli-validation-"),
+        )
         cls.dir = Path(cls.tmp.name)
         binary, attempts, diagnostics = _compile_harness(cls.dir, compiler, env)
-        cls.compile_diagnostics = str(diagnostics)
-        cls.compile_attempts = attempts
+        cls.compile_diagnostics, cls.compile_attempts = str(diagnostics), attempts
         if binary is None:
             raise AssertionError(
                 COMPILE_BLOCKED_MARKER
@@ -354,9 +361,11 @@ class CompileHarnessDiagnosticTests(unittest.TestCase):
             root = Path(tmp)
             tool_dir = root / "ucrt64" / "bin"
             tool_dir.mkdir(parents=True)
-            absent_dir = root / "not-present" / "bin"
-            first = str(root / "first")
-            second = "/probe/second"
+            absent_dir, first, second = (
+                root / "not-present" / "bin",
+                str(root / "first"),
+                "/probe/second",
+            )
             # A duplicate and a trailing-separator alias must collapse to one.
             probe_path = os.pathsep.join(
                 [first, second, str(tool_dir) + os.sep, str(tool_dir)])
@@ -407,8 +416,10 @@ class CompileHarnessDiagnosticTests(unittest.TestCase):
             binary, attempts, diagnostics = _compile_harness(
                 workspace, "/probe/g++", {"PATH": "/probe/bin"},
                 runner=failing_runner, diagnostics_dir=workspace)
-            payload = json.loads(Path(diagnostics).read_text(encoding="utf-8"))
-            marker = workspace / (COMPILE_BLOCKED_MARKER + ".txt")
+            payload, marker = (
+                json.loads(Path(diagnostics).read_text(encoding="utf-8")),
+                workspace / (COMPILE_BLOCKED_MARKER + ".txt"),
+            )
             self.assertIsNone(binary)
             self.assertEqual(len(attempts), COMPILE_ATTEMPT_LIMIT)
             self.assertEqual(len(set(calls)), COMPILE_ATTEMPT_LIMIT)

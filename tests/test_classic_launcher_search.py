@@ -20,6 +20,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 from tests.qt_toolchain_support import build_failure_report, toolchain_env
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 
@@ -272,9 +273,13 @@ class LauncherSearchCompiledTests(unittest.TestCase):
                            "-I" + str(MODEL.parent), str(source_file),
                            "-L" + libs, *extra_sources, "-o", str(binary)]
             def compile_once():
-                built = run_required(compile_cmd, 180, cwd=str(work), text=False,
-                                     label="g++ compiled launcher search probe",
-                                     env=toolchain_env(gpp))
+                built = cached_build(
+                    compile_cmd, cwd=str(work), env=toolchain_env(gpp),
+                    label="g++ compiled launcher search probe",
+                    run=lambda argv: run_required(
+                        argv, 180, cwd=str(work), text=False,
+                        label="g++ compiled launcher search probe",
+                        env=toolchain_env(gpp)))
                 built.stdout = (built.stdout or b"") + (built.stderr or b"")
                 return built
             built = compile_once()

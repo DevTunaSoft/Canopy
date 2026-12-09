@@ -54,6 +54,7 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from tests.qml_source_support import normalized
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -116,10 +117,6 @@ LEGACY_OVERLAY_Z = {
 # fails, and a stale entry fails too.
 LEGACY_RANK_LITERALS, SENTINEL_RANK = set(), 1000
 SENTINEL_PRIORITIES, Z_BASE = {99, SENTINEL_RANK}, 100
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
 
 
 def scrub(source: str, blank_strings: bool) -> str:

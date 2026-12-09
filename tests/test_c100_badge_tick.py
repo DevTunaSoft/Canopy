@@ -25,6 +25,7 @@ from canopy_features.notifications.badge_tick import (
 )
 
 import importlib.util
+from tests.notification_support import UNSET, ident, row
 
 if importlib.util.find_spec(
         "canopy_features.notifications.badge_document") is None:
@@ -32,21 +33,8 @@ if importlib.util.find_spec(
 else:
     from canopy_features.notifications import badge_document as BADGE_DOCUMENT
 
-UNSET = object()
 MAIL = "org.canopy.mail"
 CHAT = "org.canopy.chat"
-
-
-def ident(label):
-    """A stable 64-hex identity, the shape the panel model emits."""
-    return hashlib.sha256(label.encode("utf-8")).hexdigest()
-
-
-def row(app, label, urgency=UNSET):
-    value = {"app_id": app, "identity": ident(label) if label else label}
-    if urgency is not UNSET:
-        value["urgency"] = urgency
-    return value
 
 
 def one_row(label="m1", app=MAIL, urgency=UNSET):

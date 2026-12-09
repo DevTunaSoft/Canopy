@@ -14,32 +14,18 @@ import re
 import unittest
 from pathlib import Path
 
+from tests.source_scan_support import braced_block_inner
+
 ROOT = Path(__file__).resolve().parents[1]
 MAIN_CPP = ROOT / "prototype" / "classic" / "main.cpp"
 QUICK_CONTROLS_QML = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
-
-
-def _block(source, signature):
-    """Return the text between the first ``{`` after ``signature`` and its match."""
-    start = source.index(signature)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening + 1:index]
-    raise AssertionError("unbalanced braces after: " + signature)
 
 
 class SessionTypeSourceContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = MAIN_CPP.read_text(encoding="utf-8")
-        cls.session = _block(cls.source, "Reading probeSession() const {")
+        cls.session = braced_block_inner(cls.source, "Reading probeSession() const {")
 
     def test_reads_only_the_two_xdg_environment_keys(self):
         # Precedence source: the compiled path has exactly two inputs, both
@@ -123,8 +109,8 @@ class SessionTypeSourceContractTests(unittest.TestCase):
     def test_view_exposes_the_session_reason_additively(self):
         backend_start = self.source.index(
             "class QuickControlsHostStatusBackend")
-        view = _block(self.source[backend_start:],
-                      "Q_INVOKABLE QVariantMap view(const QString &domain) const {")
+        view = braced_block_inner(self.source[backend_start:],
+                                 "Q_INVOKABLE QVariantMap view(const QString &domain) const {")
         self.assertIn('domain == QStringLiteral("session")', view)
         self.assertIn('result.insert(QStringLiteral("reason")', view)
         self.assertIn('QStringLiteral("session-unset")', view)
@@ -132,7 +118,7 @@ class SessionTypeSourceContractTests(unittest.TestCase):
 
     def test_qml_renders_the_label_when_no_type_detail_exists(self):
         qml = QUICK_CONTROLS_QML.read_text(encoding="utf-8")
-        observed = _block(qml, "function observedSentence(domain, view) {")
+        observed = braced_block_inner(qml, "function observedSentence(domain, view) {")
         self.assertIn("return label", observed)
         self.assertNotIn('"tty"', observed,
                          "QML must never gain a tty branch of its own")

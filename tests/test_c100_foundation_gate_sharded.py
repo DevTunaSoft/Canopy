@@ -34,6 +34,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tests.fixture_files_support import write_shape_files
+from tests.subtest_tables_support import require_each
 from tools import check_foundation as cf
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
@@ -50,14 +52,6 @@ LS_MODULE = "test_synthetic_load_module"
 LS_CLASS = "test_synthetic_load_module.SyntheticStubCaptureTests"
 LS_REASON = ("setUpClass drives a stubbed capture under a fixed internal timeout; "
              "measured to flip between an idle and a busy host")
-
-
-def _write_shape_files(root: Path) -> None:
-    for relative in cf.REQUIRED:
-        path = root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# Example\n", encoding="utf-8")
-    (root / "README.md").write_text(f"# Canopy\n{TAGLINE}\n", encoding="utf-8")
 
 
 def record(test_id, outcome="success", message=""):
@@ -82,13 +76,6 @@ def cli_step(name="asset-pins", code=0):
 
 def suite_step():
     return cf.Step(cf.SUITE_STEP, (sys.executable, "-c", "pass"), "sharded")
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
 
 
 class FakeShardedRunner:
@@ -117,7 +104,7 @@ class GateCase(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        write_shape_files(self.root, cf.REQUIRED, cf.TAGLINE)
         self.lock = self.root / "gate.lock"
 
     def run_gate(self, report=None, *, code=0, discovered=None, steps=None, seconds=2.5,
@@ -669,7 +656,7 @@ class EndToEndTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        write_shape_files(self.root, cf.REQUIRED, cf.TAGLINE)
         self.lock = self.root / "gate.lock"
         tests = self.root / "tests"
         tests.mkdir()

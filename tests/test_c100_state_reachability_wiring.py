@@ -45,6 +45,8 @@ from pathlib import Path
 
 from canopy_features.quick_controls import host_status_provider as provider
 
+from tests.source_scan_support import braced_block
+
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
@@ -71,22 +73,6 @@ SETTINGS_SENTENCES = {
 }
 
 
-def cpp_function_body(source: str, signature: str) -> str:
-    """The braces-delimited body of one C++ member, comments excluded by start."""
-    start = source.index(signature)
-    opening = source.index("{", start)
-    depth = 0
-    for index in range(opening, len(source)):
-        char = source[index]
-        if char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return source[opening:index + 1]
-    raise AssertionError("unbalanced body for " + signature)
-
-
 def settings_initial_block() -> str:
     """The QVariantMap main.cpp hands to the settings panel at creation."""
     start = MAIN.index("// Classic settings panel:")
@@ -111,7 +97,7 @@ def panel_has_status_sentence() -> bool:
 def status_backend_view_body() -> str:
     """The compiled probe's view(), which every panel consumes."""
     start = MAIN.index("class QuickControlsHostStatusBackend")
-    return cpp_function_body(
+    return braced_block(
         MAIN[start:], "Q_INVOKABLE QVariantMap view(const QString &domain) const")
 
 
@@ -194,7 +180,7 @@ class TheCompiledAudioProbeCannotCarryVolume(unittest.TestCase):
     """Probe inputs and detail shape, read from the compiled probe itself."""
 
     def setUp(self):
-        self.body = cpp_function_body(MAIN, "Reading probeAudio() const")
+        self.body = braced_block(MAIN, "Reading probeAudio() const")
 
     def test_the_probe_reads_exactly_one_declared_file(self):
         # One declared path, any number of re-reads. A truncated read of a

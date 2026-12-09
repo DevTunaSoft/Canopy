@@ -25,6 +25,13 @@ if str(TOOLS) not in sys.path:
 import baseline_common as bc  # noqa: E402
 import build_baseline as bb  # noqa: E402
 
+from tests.subtest_tables_support import (
+    require_each,
+    forbid_each,
+)
+
+from tests.source_scan_support import _unbalanced_quote_lines
+
 TEMPLATE = TOOLS / "templates" / "main.qml"
 METADATA_TEMPLATE = TOOLS / "templates" / "metadata.json.template"
 
@@ -50,45 +57,6 @@ def _staged_package(temporary: Path) -> Path:
     binary.write_bytes(b"stub-binary-not-executed")
     return bb._stage(ROOT, TOOLS, temporary / "out", binary,
                      bc.sha256_bytes(b"stub-binary-not-executed"), assets, [])
-
-
-def _unbalanced_quote_lines(text: str) -> list[int]:
-    """Line numbers whose double-quote count is odd (a string spanning lines).
-
-    QML tolerates a line break inside a quoted string, so a literal that is
-    accidentally split compiles and still ships. It is never intended here, so
-    the contract treats it as a failure.
-    """
-    body = text.split("*/", 1)[-1]
-    offenders = []
-    for index, line in enumerate(body.splitlines(), start=1):
-        code = line.split("//", 1)[0]
-        quotes = 0
-        escaped = False
-        for char in code:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quotes += 1
-        if quotes % 2:
-            offenders.append(index)
-    return offenders
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class AppletIdentityTests(unittest.TestCase):

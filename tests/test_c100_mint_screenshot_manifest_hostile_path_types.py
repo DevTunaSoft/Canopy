@@ -13,12 +13,7 @@ from pathlib import Path
 from canopy_features.mint import screenshot_capture_manifest as scm
 from tests.fixture_files_support import png_bytes as _png
 
-
-class _BadFspath:
-    """Bounded hostile path-like: __fspath__ returns the wrong type."""
-
-    def __fspath__(self):
-        return 123
+from tests.hostile_values_support import _BadFspath
 
 
 class _BytesFspath:

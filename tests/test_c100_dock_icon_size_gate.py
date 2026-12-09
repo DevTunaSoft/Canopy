@@ -42,6 +42,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
+from tests.compiled_probe_cache import cached_build
 
 # Measured per site over three runs of this module at this tip (2026-12-04,
 # loaded host): the slowest tool child took 7.10 s and the C++ compile 109.0 s
@@ -450,8 +451,11 @@ class DockIconSizeGateBehavior(unittest.TestCase):
                     "-o", str(cls.binary), *cls.tc.libs])
         # The compiler spawns cc1plus and ld; run_required is run_bounded plus
         # a named timeout, so a killed tree fails here by command and bound.
-        built = run_required(command, COMPILE_TIMEOUT_SECONDS,
-                             label="dock gate harness compile", env=cls.tc.env)
+        built = cached_build(
+            command, env=cls.tc.env, label="dock gate harness compile",
+            run=lambda argv: run_required(argv, COMPILE_TIMEOUT_SECONDS,
+                                          label="dock gate harness compile",
+                                          env=cls.tc.env))
         if built.returncode != 0:
             raise AssertionError("harness build failed:\n" + built.stderr[-4000:])
         cls.pack_good = cls.work / "pack_good"

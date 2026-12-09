@@ -57,8 +57,10 @@ from pathlib import Path
 
 try:
     from tests.test_c100_subprocess_bounds import run_bounded
+    from tests.compiled_probe_cache import cached_build
 except ImportError:  # discovery with tests/ itself on the path
     from test_c100_subprocess_bounds import run_bounded
+    from compiled_probe_cache import cached_build
 
 from canopy_features.system import settings_targets
 
@@ -160,11 +162,12 @@ def _compile_harness(directory, compiler):
     source = Path(directory) / "settings_argv_guard_harness.cpp"
     source.write_text(harness, encoding="utf-8", newline="\n")
     binary = Path(directory) / "settings_argv_guard_harness"
-    completed = run_bounded(
+    completed = cached_build(
         [compiler, "-std=c++17", "-Wall", "-Wextra", "-O0",
          str(source), "-o", str(binary)],
-        timeout=120, label="settings argv guard compile",
-    )
+        label="settings argv guard compile",
+        run=lambda argv: run_bounded(
+            argv, timeout=120, label="settings argv guard compile"))
     if completed.returncode != 0:
         raise AssertionError(
             "CANOPY_SETTINGS_ARGV_COMPILE_BLOCKED: the extracted guard block "

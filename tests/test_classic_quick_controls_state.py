@@ -1626,23 +1626,5 @@ class HostStatusWiringTests(unittest.TestCase):
                              QML, label="kind")
 
 
-# ---------------------------------------------------------------------------
-# Dock tooltip must not paint over an overlay that opens while it is visible.
-#
-# A tooltip is a separate always-on-top window, so hiding it once when a
-# surface opens is not enough: the visibility has to be a function of the
-# overlay state. DockTile.qml reads the same overlay-open state the menu bar
-# dismisses its tooltip for (ShellMenuBar.dismissToolTip, #842).
-# ---------------------------------------------------------------------------
-DOCK_TILE = (ROOT / "prototype" / "classic" / "DockTile.qml").read_text(
-    encoding="utf-8")
-OVERLAY_SURFACES = (
-    "canopyApplicationLauncher",
-    "canopyNotificationCenterOverlay",
-    "canopyQuickControlsOverlay",
-    "canopySettingsPanel",
-)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,10 @@
 """Deterministic evidence gate for the synthetic fake-GIO launch fixture.
 
 Reads the logs produced by tools/qa/fake_gio_launch_fixture/run_fixture.sh and
-fails closed unless all twelve cases, the six desktop-ID mappings, the four
-GIO refusal paths, the no-GIO refusal and the unmodified production source
-hashes are exactly as contracted. The emitted JSON is explicitly labelled
+fails closed unless all fifteen cases, the six desktop-ID mappings, the
+capability order/fallback/negative cases, the four GIO refusal paths, the
+no-GIO refusal and the unmodified production source hashes are exactly as
+contracted. The emitted JSON is explicitly labelled
 SYNTHETIC / not Mint; it is not real-GIO, desktop, visual or screen-reader
 evidence.
 """
@@ -44,12 +45,13 @@ SOURCE_SHA256 = {
     #
     # Refreshed for the hidden-entry arm: refusalFor() remembers that an entry
     # resolved and answers Refusal::HiddenEntry instead of folding it into
-    # NotInstalled. The GIO call sequence is unchanged (one new / should_show
-    # per id, in the same order), so the eleven case assertions and their call
-    # counts still describe the binary the fixture builds; the bytes moved, and
-    # both copies of this pin move with them.
+    # NotInstalled. Refreshed again for the capability fallback: a tile probes
+    # its approved ids first and consults the desktop registry only when none
+    # of them is usable, so the six mapping cases and their call counts are
+    # unchanged and three new cases describe the fallback. Both copies of this
+    # pin move with the bytes.
     "SystemAppLauncher.cpp": (
-        "8e3a0dd2d6a5341d0445f4dfd8cabd97c6fb7f93d605692f2109f58ceb872f9d"
+        "4c02dccae88ff0a34e6e50a6b2436d36525771d97df4477cef623be06c6c6f2f"
     ),
     # The header gained one inline Q_INVOKABLE delegate (refusal(name) ->
     # refusalToken(refusalFor(name))) so QML can read the launcher's own answer
@@ -59,7 +61,7 @@ SOURCE_SHA256 = {
     # path still matches the hash above, so the fixture's launch path is the
     # source it proved.
     "SystemAppLauncher.h": (
-        "356eab533dd7b3673bb995b55da9c6341c375a7848a2478452baf35014c0c7ba"
+        "6c0dce4282117fa96bd47e80de717f50557a46088fdaf35f94a3cd131db1969b"
     ),
 }
 
@@ -96,6 +98,12 @@ EXPECTED_REFUSAL_DETAILS = {
     "refusal:opt-in-disabled": "gio_calls=0",
     "refusal:unknown-action": "gio_calls=0 message=1",
     "refusal:unavailable": "can=0 launch=0 new_calls=12",
+    "capability:fixed-ids-win": "can=1 launch=1 capability_queries=0",
+    "capability:resolves-the-image-calendar":
+        "can=1 launch=1 id=org.kde.korganizer.desktop attributed=Calendar "
+        "table_first=1",
+    "refusal:capability-rejects-a-mail-client":
+        "can=0 launch=0 launch_calls=0 asked=1",
     "refusal:launch-failure-no-fallback": "can=1 launch=0 launch_calls=1",
     "refusal:no-gio-fallback-build": "7 labels x (canLaunch,launch) all false",
 }
@@ -104,6 +112,9 @@ FIXTURE_CASE_NAMES = list(EXPECTED_MAPPING_CALLS) + [
     "refusal:opt-in-disabled",
     "refusal:unknown-action",
     "refusal:unavailable",
+    "capability:fixed-ids-win",
+    "capability:resolves-the-image-calendar",
+    "refusal:capability-rejects-a-mail-client",
     "refusal:launch-failure-no-fallback",
 ]
 FALLBACK_CASE_NAMES = ["refusal:no-gio-fallback-build"]
@@ -212,7 +223,7 @@ def assess(log_dir: Path, verify_sources: bool = True) -> dict:
 
     fixture_cases = _parse_report(
         fixture_text, FIXTURE_CASE_NAMES,
-        "SUMMARY: cases=11 result=ALL_PASS", "gio-fixture.log",
+        "SUMMARY: cases=14 result=ALL_PASS", "gio-fixture.log",
     )
     fallback_cases = _parse_report(
         fallback_text, FALLBACK_CASE_NAMES,

@@ -208,6 +208,93 @@ bool launchFailureNoFallback(const QString &logPath) {
                .arg(countPrefix(actual, QStringLiteral("launch "))));
     return passed;
 }
+
+// Order proof: a measured family still wins. With the GNOME entry installed
+// next to a KDE calendar, the dock starts the GNOME one and never asks the
+// registry what else could open a calendar.
+bool capabilityOrder(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("org.gnome.Calendar.desktop,org.kde.korganizer.desktop",
+                       "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Calendar"));
+    const bool launched = launcher.launch(QStringLiteral("Calendar"));
+    const QStringList actual = readLog(logPath);
+    const int queries = countPrefix(actual, QStringLiteral("default_for_type "))
+        + countPrefix(actual, QStringLiteral("all_for_type "));
+    const bool passed = canLaunch && launched
+        && actual.contains(QStringLiteral("launch org.gnome.Calendar.desktop"))
+        && !actual.contains(QStringLiteral("launch org.kde.korganizer.desktop"))
+        && queries == 0;
+    report(QStringLiteral("capability:fixed-ids-win"), passed,
+           QStringLiteral("can=%1 launch=%2 capability_queries=%3")
+               .arg(canLaunch).arg(launched).arg(queries));
+    return passed;
+}
+
+// The defect this exists for: the image's own calendar has an id the table
+// never names. The dock must start it, and the window it opens must be
+// attributable to the Calendar tile, or the tile would launch an app it could
+// never raise.
+bool capabilityFallback(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("org.kde.korganizer.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*org.kde.korganizer.desktop|Office;Calendar;|korganizer");
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Calendar"));
+    const bool launched = launcher.launch(QStringLiteral("Calendar"));
+    const QString attributed =
+        SystemAppLauncher::capabilityAppForToken(QStringLiteral("korganizer"));
+    const QStringList actual = readLog(logPath);
+    const int tableProbe = actual.indexOf(
+        QStringLiteral("new org.gnome.Calendar.desktop"));
+    const int capabilityProbe = actual.indexOf(
+        QStringLiteral("default_for_type text/calendar"));
+    const bool passed = canLaunch && launched
+        && actual.contains(QStringLiteral("launch org.kde.korganizer.desktop"))
+        && attributed == QStringLiteral("Calendar")
+        && tableProbe >= 0 && capabilityProbe > tableProbe;
+    report(QStringLiteral("capability:resolves-the-image-calendar"), passed,
+           QStringLiteral("can=%1 launch=%2 id=org.kde.korganizer.desktop "
+                          "attributed=%3 table_first=%4")
+               .arg(canLaunch).arg(launched).arg(attributed)
+               .arg(capabilityProbe > tableProbe ? 1 : 0));
+    return passed;
+}
+
+// The false positive the pair exists to stop: a mail client is the session's
+// default handler for text/calendar (it writes .ics files) and is not a
+// calendar. The tile must refuse rather than open the mail client.
+bool capabilityRejectsMailClient(const QString &logPath) {
+    fake_gio_reset_log();
+    fake_gio_configure("thunderbird.desktop", "", qPrintable(logPath));
+    fake_gio_configure_type(
+        "text/calendar", "*thunderbird.desktop|Network;Email;|thunderbird");
+    capturedMessages.clear();
+
+    SystemAppLauncher launcher(true);
+    const bool canLaunch = launcher.canLaunch(QStringLiteral("Calendar"));
+    const bool launched = launcher.launch(QStringLiteral("Calendar"));
+    const QStringList actual = readLog(logPath);
+    const int launches = countPrefix(actual, QStringLiteral("launch "));
+    const int asked = countPrefix(actual, QStringLiteral("default_for_type "))
+        + countPrefix(actual, QStringLiteral("all_for_type "));
+    const bool passed = !canLaunch && !launched && launches == 0 && asked > 0
+        && hasMessage(QStringLiteral("CANOPY_APP_LAUNCH_UNAVAILABLE: ")
+                      + QStringLiteral("\"Calendar\""));
+    report(QStringLiteral("refusal:capability-rejects-a-mail-client"), passed,
+           QStringLiteral("can=%1 launch=%2 launch_calls=%3 asked=%4")
+               .arg(canLaunch).arg(launched).arg(launches)
+               .arg(asked > 0 ? 1 : 0));
+    return passed;
+}
 #endif
 
 bool gioLessFallback() {
@@ -263,6 +350,12 @@ int main(int argc, char **argv) {
     allPassed = unknownActionRefusal(logPath) && allPassed;
     ++cases;
     allPassed = unavailableRefusal(logPath) && allPassed;
+    ++cases;
+    allPassed = capabilityOrder(logPath) && allPassed;
+    ++cases;
+    allPassed = capabilityFallback(logPath) && allPassed;
+    ++cases;
+    allPassed = capabilityRejectsMailClient(logPath) && allPassed;
     ++cases;
     allPassed = launchFailureNoFallback(logPath) && allPassed;
     ++cases;

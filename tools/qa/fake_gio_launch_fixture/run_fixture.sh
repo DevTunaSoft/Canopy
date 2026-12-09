@@ -2,7 +2,7 @@
 # Bounded, deterministic fake-GIO fixture runner for Canopy Classic.
 # Reads production sources from a git object only (default HEAD), verifies
 # their exact SHA-256, builds two Qt6::Core binaries against a fake GIO shim,
-# and gates on 11 mapping/refusal cases + 1 no-GIO refusal case.
+# and gates on 14 mapping/refusal/capability cases + 1 no-GIO refusal case.
 #
 # No GLib/GIO dev package, desktop database, real launch or X server is used.
 # No tracked repository file is written: exports and logs live under OUTPUT_DIR.
@@ -106,7 +106,7 @@ LOG_NATIVE="$(to_native "$LOG")"
   | tee "$OUTPUT_DIR/gio-fallback.log"
 
 echo "STAGE 5: verify all case summaries"
-grep -q 'SUMMARY: cases=11 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
+grep -q 'SUMMARY: cases=14 result=ALL_PASS' "$OUTPUT_DIR/gio-fixture.log"
 grep -q 'SUMMARY: cases=1 result=ALL_PASS' "$OUTPUT_DIR/gio-fallback.log"
 cp "$LOG" "$OUTPUT_DIR/fake-gio-call-log.txt"
 
@@ -117,4 +117,4 @@ fi
 
 echo "CLASSIFICATION: SYNTHETIC fake GIO shim; no real GLib/GIO, no desktop database"
 echo "NOT_MINT: no Linux Mint guest, real desktop session or application launch here"
-echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 4 GIO refusals, 1 no-GIO refusal"
+echo "GIO_LAUNCH_FIXTURE_PASS: 6 dock mappings, 1 fallback order, 3 capability cases, 4 GIO refusals, 1 no-GIO refusal"

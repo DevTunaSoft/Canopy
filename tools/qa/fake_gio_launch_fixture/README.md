@@ -2,8 +2,8 @@
 
 Additive CI tooling under `tools/qa/`. It compiles the **unmodified**
 `prototype/classic/SystemAppLauncher.{h,cpp}` from a git object against a
-deterministic fake GIO static library and asserts exact desktop-ID mapping and
-refusal behaviour. No GLib/GIO dev package, desktop database, X server, real
+deterministic fake GIO static library and asserts exact desktop-ID mapping, the
+capability fallback order and refusal behaviour. No GLib/GIO dev package, desktop database, X server, real
 application process, production source, QML, asset or visual change is involved.
 
 The separate workflow `.github/workflows/classic-launch-fixture.yml` runs this
@@ -18,7 +18,7 @@ never touches `classic-qt.yml` or the active icon-gate fix.
 | `run_fixture.sh` | Export → SHA-256 verify → configure → build → run → gate |
 | `expected-source-sha256.txt` | Pinned unmodified production source hashes |
 | `fake_gio/` | Minimal fake GIO declarations and call-logging shim |
-| `harness/system_app_launcher_fixture.cpp` | 11 mapping/refusal cases + 1 no-GIO case |
+| `harness/system_app_launcher_fixture.cpp` | 14 mapping/refusal/capability cases + 1 no-GIO case |
 | `../fake_gio_evidence_gate.py` | Text-level evidence gate; emits labelled JSON |
 | `../../../tests/test_fake_gio_evidence_gate.py` | Deterministic gate tests |
 
@@ -42,6 +42,18 @@ and refusals: opt-in disabled (zero GIO calls), unknown free-form action
 failure (`CANOPY_APP_LAUNCH_FAILED`, one `launch` call, no fallback) and a
 second binary compiled without `CANOPY_HAVE_GIO` where all seven probed labels
 return false from both `canLaunch` and `launch`.
+
+Capability fallback (Calendar):
+
+| Case | Scripted registry | Expected |
+| --- | --- | --- |
+| `capability:fixed-ids-win` | GNOME entry installed, KDE entry also registered | the GNOME id launches; zero `default_for_type`/`all_for_type` queries |
+| `capability:resolves-the-image-calendar` | only `org.kde.korganizer.desktop`, `Categories=Office;Calendar;` | that id launches after the table is probed, and `capabilityAppForToken("korganizer")` answers `Calendar` |
+| `refusal:capability-rejects-a-mail-client` | only Thunderbird, default for `text/calendar`, `Categories=Network;Email;` | refuses, zero `launch` calls: a mail client is not a calendar |
+
+The registry answers are scripted per case (`fake_gio_configure_type()`), and
+the call log names every query, so a case proves both that the lookup happened
+and that it did not happen where an approved id answered.
 
 ## Evidence labels
 

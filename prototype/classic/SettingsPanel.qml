@@ -307,6 +307,7 @@ FocusScope {
                 // notification signal simply updates on its next read.
             }
         }
+    }
 
     // The choices a row may actually draw. The vocabulary above is the
     // contract's value domain; whether a button can be set is the adapter's

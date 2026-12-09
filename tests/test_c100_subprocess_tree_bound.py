@@ -889,9 +889,23 @@ class ProcessTreeControlTests(unittest.TestCase):
             return None
         return int(text) if text.isdigit() else None
 
-    def grandchild_pid(self):
-        """The pid recorded on attempt 0's path; other tests use that path."""
-        return self._pid_from(self.pid_file)
+    def wait_for_grandchild_pid(self, deadline_seconds=10.0):
+        """The pid the grandchild recorded, waited for as an event, or ``None``.
+
+        The pid file is written by the grandchild's interpreter, not by the
+        bound that killed the child: on a saturated host that interpreter
+        starts after the bound expired, so reading the file the instant a call
+        returns asserts that the host scheduled the fork inside the bound.
+        Wait for the event, with a hang ceiling for a writer already running;
+        a kill that landed before the writer started leaves no pid to claim.
+        """
+        deadline = time.time() + deadline_seconds
+        while time.time() < deadline:
+            pid = self._pid_from(self.pid_file)
+            if pid is not None:
+                return pid
+            time.sleep(0.05)
+        return None
 
     def run_old_bound_until_a_leak_exists(self, attempts=3):
         """Return the ``(pid, beat)`` the old bound leaked, or fail.
@@ -977,7 +991,7 @@ class ProcessTreeControlTests(unittest.TestCase):
 
     def test_the_child_really_spawns_a_grandchild(self):
         proc = self.start_child()
-        pid = self.grandchild_pid()
+        pid = self.wait_for_grandchild_pid()
         self.assertIsNotNone(pid, "the grandchild never recorded its pid")
         self.assertNotEqual(pid, proc.pid, "the pid is the child, not a grandchild")
         first = read_beat(self.beat)
@@ -1057,7 +1071,7 @@ class ProcessTreeControlTests(unittest.TestCase):
                              timeout=TREE_BOUND_SECONDS,
                              label="bash spawning a grandchild that holds stdout")
         self.assertEqual(result.returncode, -9)
-        pid = self.grandchild_pid()
+        pid = self.wait_for_grandchild_pid()
         self.assertIsNotNone(pid, "the grandchild never recorded its pid")
         self.assertTrue(wait_for_exit(pid),
                         "the grandchild outlived the bound that killed its tree")
@@ -1080,7 +1094,7 @@ class ProcessTreeControlTests(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("the tree control", message)
         self.assertIn("did not finish", message)
-        pid = self.grandchild_pid()
+        pid = self.wait_for_grandchild_pid()
         self.assertIsNotNone(pid)
         self.assertTrue(wait_for_exit(pid), "run_required left the tree behind")
 

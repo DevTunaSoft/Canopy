@@ -137,6 +137,12 @@ def _mutate_manifest(out: Path, mutate) -> dict:
     return manifest
 
 
+def _grow_archive(out: Path) -> None:
+    """Append bytes to the package archive, so its recorded digest no longer holds."""
+    archive = next((Path(out) / "dist").glob("*.tar.gz"))
+    archive.write_bytes(archive.read_bytes() + b"tamper")
+
+
 class RefusalAssertions(unittest.TestCase):
     """Ask a builder entry point to refuse, and read the reason it gave."""
 
@@ -324,20 +330,29 @@ class ManifestProofTests(ArtifactFixture):
 class VerifyModeTests(ArtifactFixture):
     """Verify mode proves a package, and fails closed with a named reason."""
 
-    #: (message fragments the refusal must name, damage to a fresh package)
+    #: (label, damage to a fresh package, the verifying entry point, fragments)
     TAMPER_ROWS = (
         ("verify:member_sha256_mismatch:",
          lambda out: _mutate_manifest(
-             out, lambda m: m["package"]["members"][0].update(sha256="0" * 64))),
+             out, lambda m: m["package"]["members"][0].update(sha256="0" * 64)),
+         bb.verify_package, ("verify:member_sha256_mismatch:",)),
         ("verify:binary_sha256_mismatch",
-         lambda out: _mutate_manifest(out, lambda m: m["binary"].update(sha256="0" * 64))),
+         lambda out: _mutate_manifest(out, lambda m: m["binary"].update(sha256="0" * 64)),
+         bb.verify_package, ("verify:binary_sha256_mismatch",)),
         ("verify:icon_sha256_mismatch:",
          # Corrupt the first icon in whatever order the manifest wrote them.
          lambda out: _mutate_manifest(
              out, lambda m: m["approved_assets"]["icons"].update(
-                 {sorted(m["approved_assets"]["icons"])[0]: "1" * 64}))),
-        ("verify:manifest_incomplete", "tool_versions.cmake",
-         lambda out: _mutate_manifest(out, lambda m: m["tool_versions"].pop("cmake"))),
+                 {sorted(m["approved_assets"]["icons"])[0]: "1" * 64})),
+         bb.verify_package, ("verify:icon_sha256_mismatch:",)),
+        ("verify:manifest_incomplete",
+         lambda out: _mutate_manifest(out, lambda m: m["tool_versions"].pop("cmake")),
+         bb.verify_package, ("verify:manifest_incomplete", "tool_versions.cmake")),
+        ("test_verify_fails_when_the_archive_bytes_change", _grow_archive,
+         bb.verify_package, ("verify:archive_sha256_mismatch",)),
+        ("test_verify_fails_on_a_wrong_expected_commit", None,
+         lambda out: bb.verify_package(out, expected_commit=PREVIOUS_COMMIT),
+         ("verify:source_commit_mismatch",)),
     )
 
     def test_verify_passes_on_the_package_and_on_its_archive(self):
@@ -349,23 +364,14 @@ class VerifyModeTests(ArtifactFixture):
         self.assertEqual(bb.verify_package(self.result["archive"])["verdict"], "PASS")
 
     def test_verify_fails_closed_with_a_named_reason(self):
-        for row in self.TAMPER_ROWS:
-            with self.subTest(row[0]):
+        for label, damage, verify, fragments in self.TAMPER_ROWS:
+            with self.subTest(label):
                 self.setUp()  # each row needs an untampered package
-                row[-1](self.out)
-                message = self.refusal(bb.verify_package, self.out)
-                for fragment in row[:-1]:
+                if damage is not None:
+                    damage(self.out)
+                message = self.refusal(verify, self.out)
+                for fragment in fragments:
                     self.assertIn(fragment, message)
-
-    def test_verify_fails_when_the_archive_bytes_change(self):
-        with open(self.result["archive"], "ab") as stream:
-            stream.write(b"tamper")
-        self.assertIn("verify:archive_sha256_mismatch",
-                      self.refusal(bb.verify_package, self.out))
-
-    def test_verify_fails_on_a_wrong_expected_commit(self):
-        self.assertIn("verify:source_commit_mismatch", self.refusal(
-            lambda: bb.verify_package(self.out, expected_commit=PREVIOUS_COMMIT)))
 
     def test_verify_command_line_reports_pass_and_fail_by_name(self):
         stdout, stderr = io.StringIO(), io.StringIO()

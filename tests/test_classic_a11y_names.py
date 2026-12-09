@@ -26,7 +26,15 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.qml_source_support import (
+    ROOT,
+    block_body,
+    instances,
+    mutate_once,
+    property_expression,
+    string_property,
+    strip_comments)
+
 POPUP_SET = ROOT / "prototype" / "classic" / "ShellMenuPopupSet.qml"
 
 MENU_TITLES = ("File", "Edit", "View", "Go", "Window", "Help")
@@ -71,66 +79,6 @@ TEXT_SAMPLES = {
 }
 
 
-def strip_comments(text):
-    """Drop // and /* */ comments without touching string contents."""
-    out = []
-    i = 0
-    quote = None
-    while i < len(text):
-        char = text[i]
-        if quote:
-            out.append(char)
-            if char == "\\" and i + 1 < len(text):
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if char == quote:
-                quote = None
-            i += 1
-            continue
-        if char in "\"'":
-            quote = char
-            out.append(char)
-            i += 1
-            continue
-        if text.startswith("//", i):
-            while i < len(text) and text[i] != "\n":
-                i += 1
-            continue
-        if text.startswith("/*", i):
-            close = text.find("*/", i + 2)
-            i = len(text) if close < 0 else close + 2
-            continue
-        out.append(char)
-        i += 1
-    return "".join(out)
-
-
-def block_body(text, open_brace):
-    """Return the text between a balanced pair of braces and its end index."""
-    depth = 0
-    i = open_brace
-    while i < len(text):
-        char = text[i]
-        if char == '"':
-            i += 1
-            while i < len(text):
-                if text[i] == "\\":
-                    i += 2
-                    continue
-                if text[i] == '"':
-                    break
-                i += 1
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return text[open_brace + 1:i], i
-        i += 1
-    raise AssertionError("unbalanced braces at offset %d" % open_brace)
-
-
 def component_body(source, kind):
     match = COMPONENT_RES[kind].search(source)
     if not match:
@@ -140,39 +88,8 @@ def component_body(source, kind):
     return body
 
 
-def string_property(body, name):
-    match = re.search(r'(?m)^[ \t]*%s:\s*"([^"]*)"' % re.escape(name), body)
-    return match.group(1) if match else ""
-
-
-def property_expression(body, name):
-    """Return a (possibly multi-line) property value, whitespace-normalised."""
-    match = re.search(r"(?m)^[ \t]*%s:[ \t]*(.+)$" % re.escape(name), body)
-    if not match:
-        return ""
-    value = [match.group(1)]
-    # A binding may continue on following, more-indented lines.
-    lines = body[match.end():].splitlines()[1:]
-    for line in lines:
-        if not line.strip():
-            break
-        if re.match(r"^[ \t]*(?:Accessible\.|property |readonly |id:|[a-zA-Z]+\.[a-zA-Z]+:|[a-zA-Z]+:)", line):
-            break
-        value.append(line)
-    return " ".join(part.strip() for part in value).strip()
-
-
 def has_property(body, name):
     return re.search(r"(?m)^[ \t]*%s:" % re.escape(name), body) is not None
-
-
-def instances(body, pattern):
-    found = []
-    for match in pattern.finditer(body):
-        open_brace = body.index("{", match.start())
-        child, _ = block_body(body, open_brace)
-        found.append(child)
-    return found
 
 
 def parse(source_text):
@@ -333,15 +250,6 @@ def check_a11y(source_text):
     return parsed
 
 
-def _mutate(text, old, new):
-    if text.count(old) != 1:
-        raise AssertionError("negative control needle is not unique: %r" % old)
-    mutated = text.replace(old, new, 1)
-    if mutated == text:
-        raise AssertionError("negative control mutated nothing")
-    return mutated
-
-
 class ClassicA11yNameTests(unittest.TestCase):
     def setUp(self):
         self.text = POPUP_SET.read_text(encoding="utf-8")
@@ -383,6 +291,26 @@ class ClassicA11yNameTests(unittest.TestCase):
             with self.subTest(item=item["objectName"]):
                 self.assertNotIn("Accessible.role:", item["body"])
                 self.assertNotIn("Accessible.name:", item["body"])
+    # One row per former sibling method; the label is that method's name.
+    HOSTILE_NAME_ROWS = (
+        # label, text the mutation replaces, its replacement
+        ('test_missing_role_is_rejected', ITEM_ROLE + "\n", ""),
+        ('test_private_contradicting_name_is_rejected',
+         '            text: "Open Files"\n',
+         '            text: "Open Files"\n'
+         '            Accessible.name: "Show browser"\n'),
+        ('test_reasonless_disclosure_is_rejected',
+         '            disclosure: "The search field cannot take focus from a menu"\n'
+         '            text: "Find"',
+         '            text: "Find"'),
+    )
+
+    def test_hostile_name_rows(self):
+        for label, old, new in self.HOSTILE_NAME_ROWS:
+            with self.subTest(label):
+                hostile = mutate_once(self.text, old, new)
+                with self.assertRaises(AssertionError):
+                    check_a11y(hostile)
 
     def test_no_entry_name_contradicts_its_visible_label(self):
         for item in self.items:
@@ -441,31 +369,11 @@ class ClassicA11yNameTests(unittest.TestCase):
         self.assertEqual(ANNOTATED_TOTAL, 19)
         self.assertEqual(self.text.count("MenuRule {}"), separators)
 
-    def test_missing_role_is_rejected(self):
-        hostile = _mutate(self.text, ITEM_ROLE + "\n", "")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
-    def test_private_contradicting_name_is_rejected(self):
-        hostile = _mutate(
-            self.text,
-            '            text: "Open Files"\n',
-            '            text: "Open Files"\n'
-            '            Accessible.name: "Show browser"\n')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
-    def test_reasonless_disclosure_is_rejected(self):
-        hostile = _mutate(
-            self.text,
-            '            disclosure: "The search field cannot take focus from a menu"\n'
-            '            text: "Find"',
-            '            text: "Find"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
     def test_new_unannotated_separator_is_rejected(self):
-        hostile = _mutate(
+        hostile = mutate_once(
             self.text,
             '        MenuRule {}\n        PremiumMenuItem {\n'
             '            objectName: "canopyMenuWindowClose"',

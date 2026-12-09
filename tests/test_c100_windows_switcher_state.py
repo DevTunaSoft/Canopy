@@ -9,6 +9,7 @@ from pathlib import Path
 from canopy_features.windows.switcher_state import (
     MAX_WINDOWS, SwitcherError, SwitcherState, SwitchState,
 )
+from tests.subtest_tables_support import assert_rows
 
 SOURCE = (Path(__file__).resolve().parents[1] /
           "canopy_features" / "windows" / "switcher_state.py")
@@ -21,27 +22,33 @@ class SwitcherStateTests(unittest.TestCase):
         self.assertIsNone(state.selected)
         self.assertEqual(state.begin(), "a")
         self.assertTrue(state.active)
-        self.assertEqual(state.next(), "b")
-        self.assertEqual(state.next(), "c")
-        self.assertEqual(state.previous(), "b")
-        self.assertEqual(state.confirm(), "b")
-        self.assertEqual(state.current, "b")
+        assert_rows(self, (
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'b'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'c'),
+            ('state.previous()', self.assertEqual, lambda: state.previous(), lambda: 'b'),
+            ('state.confirm()', self.assertEqual, lambda: state.confirm(), lambda: 'b'),
+            ('state.current', self.assertEqual, lambda: state.current, lambda: 'b'),
+        ))
         self.assertFalse(state.active)
         self.assertIsNone(state.selected)
 
     def test_next_wraps_from_last_to_first(self):
         state = SwitcherState(["a", "b", "c"], current="c")
-        self.assertEqual(state.begin(), "c")
-        self.assertEqual(state.next(), "a")
-        self.assertEqual(state.next(), "b")
-        self.assertEqual(state.next(), "c")
+        assert_rows(self, (
+            ('state.begin()', self.assertEqual, lambda: state.begin(), lambda: 'c'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'a'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'b'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'c'),
+        ))
 
     def test_previous_wraps_from_first_to_last(self):
         state = SwitcherState(["a", "b", "c"], current="a")
-        self.assertEqual(state.begin(), "a")
-        self.assertEqual(state.previous(), "c")
-        self.assertEqual(state.previous(), "b")
-        self.assertEqual(state.previous(), "a")
+        assert_rows(self, (
+            ('state.begin()', self.assertEqual, lambda: state.begin(), lambda: 'a'),
+            ('state.previous()', self.assertEqual, lambda: state.previous(), lambda: 'c'),
+            ('state.previous()', self.assertEqual, lambda: state.previous(), lambda: 'b'),
+            ('state.previous()', self.assertEqual, lambda: state.previous(), lambda: 'a'),
+        ))
 
     def test_cancel_keeps_current_and_ends_cycle(self):
         state = SwitcherState(["a", "b"], current="a")
@@ -59,10 +66,12 @@ class SwitcherStateTests(unittest.TestCase):
         state.next()
         self.assertEqual(state.selected, "c")  # last window selected
         self.assertTrue(state.remove("c"))
-        self.assertEqual(state.order, ("a", "b"))
-        self.assertEqual(state.selected, "a")  # successor wraps to first
-        self.assertEqual(state.next(), "b")
-        self.assertEqual(state.next(), "a")
+        assert_rows(self, (
+            ('state.order', self.assertEqual, lambda: state.order, lambda: ('a', 'b')),
+            ('state.selected', self.assertEqual, lambda: state.selected, lambda: 'a'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'b'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'a'),
+        ))
 
     def test_non_selected_window_dies_keeps_selection_and_wrap(self):
         state = SwitcherState(["a", "b", "c", "d"], current="a")
@@ -71,10 +80,12 @@ class SwitcherStateTests(unittest.TestCase):
         state.next()
         self.assertEqual(state.selected, "c")
         self.assertTrue(state.remove("a"))  # an earlier window dies
-        self.assertEqual(state.selected, "c")
-        self.assertEqual(state.order, ("b", "c", "d"))
-        self.assertEqual(state.next(), "d")
-        self.assertEqual(state.next(), "b")  # wraps over survivors
+        assert_rows(self, (
+            ('state.selected', self.assertEqual, lambda: state.selected, lambda: 'c'),
+            ('state.order', self.assertEqual, lambda: state.order, lambda: ('b', 'c', 'd')),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'd'),
+            ('state.next()', self.assertEqual, lambda: state.next(), lambda: 'b'),
+        ))
 
     def test_current_window_dies_updates_focus_deterministically(self):
         state = SwitcherState(["a", "b", "c"], current="a")

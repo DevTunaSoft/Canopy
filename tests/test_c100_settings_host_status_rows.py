@@ -13,6 +13,12 @@ Static, source-level gates for the one owned QML panel. They prove that:
   * Notifications keeps its existing, still-true sentence;
   * the panel's layout literals are untouched.
 
+The cases below are rows of one table. Each row keeps the method name it used
+to carry as its ``subTest`` label, so a failure still names the case, and each
+row performs exactly the assertions its method performed: same assert method,
+same arguments, same number of runs. The fixture is the panel text, which no
+row writes, so a row cannot damage the next one; ``setUpClass`` reads it once.
+
 SYNTHETIC / NOT_RUN: no Qt compilation, desktop session or device read is
 claimed here.
 """
@@ -61,6 +67,9 @@ LAYOUT_LITERALS = (
     'objectName: "canopySettingsRow"',
 )
 
+DOMAINS_IN_SOURCE = re.compile(
+    r"readonly property var statusDomains: \[(.*?)\]", re.S)
+
 
 def normalized(source: str) -> str:
     return source.replace("\r\n", "\n")
@@ -90,208 +99,202 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.raw = SETTINGS.read_text(encoding="utf-8")
         cls.qml = normalized(cls.raw)
+        cls.match = DOMAINS_IN_SOURCE.search(cls.qml)
+        cls.listed = (re.findall(r'"([a-z_]+)"', cls.match.group(1))
+                      if cls.match else None)
+        cls.domains_text = cls.match.group(1) if cls.match else None
 
-    # ---- Four domains bind a real state ---------------------------------
+    # One row per former method. A check is (assert method, arguments, block):
+    # ``block`` is the function whose body is scanned, None for the whole panel
+    # and "code" for the panel without its comment lines. A ``$name`` argument
+    # is a value ``setUpClass`` derived from the panel.
+    ROWS = (
+        ("test_status_domains_are_exactly_the_four_probed_domains", (
+            ("assertIn", ("statusDomains.indexOf(key) >= 0",), "isStatusDomain"),
+            ("assertIsNotNone", ("$match",), None),
+            ("bare", ("$match",), None),
+            ("assertEqual", ("$listed",
+                             ["network", "audio", "power", "session"]), None),
+        )),
+        ("test_view_for_binds_host_rows_before_the_preference_adapter", (
+            ("assertIn", ("if (isStatusDomain(key))",), "viewFor"),
+            ("assertIn", ("return hostStatusRow(key)",), "viewFor"),
+            ("assertIn", ("return preferenceViewFor(key)",), "viewFor"),
+            ("indexLess", ("return hostStatusRow(key)",
+                           "return preferenceViewFor(key)"), "viewFor"),
+        )),
+        ("test_host_row_is_read_only_and_carries_no_value", (
+            ("assertIn", ('value: ""',), "hostStatusRow"),
+            ("assertIn", ("available: false",), "hostStatusRow"),
+            ("assertIn", ("disclosure: hostStateSentence(key)",), "hostStatusRow"),
+            ("assertIn", ("readOnly: reading.state === hostStateObserved",),
+             "hostStatusRow"),
+            ("assertNotIn", ("onClicked",), "hostStatusRow"),
+            ("assertNotIn", ("setPreference",), "hostStatusRow"),
+            ("assertNotIn", ("canSet",), "hostStatusRow"),
+            ("assertNotIn", ("Button {",), "hostStatusRow"),
+        )),
+        ("test_network_state_includes_the_interface_when_connected", (
+            ("assertIn", ('if (key === "network")',), "hostStateSentence"),
+            ("assertIn", ("hostStatusLabel(view.status)",), "hostStateSentence"),
+            ("assertIn", ('view.status === "connected"',), "hostStateSentence"),
+            ("assertIn", ('view.detail_kind === "interface"',), "hostStateSentence"),
+            ("assertIn", ('state += " · " + view.detail_value',),
+             "hostStateSentence"),
+        )),
+        ("test_network_connected_and_not_connected_labels", (
+            ("assertIn", ('case "connected": return "Connected"',),
+             "hostStatusLabel"),
+            ("assertIn", ('case "disconnected": return "Not connected"',),
+             "hostStatusLabel"),
+        )),
+        ("test_audio_state_says_present_with_the_card", (
+            ("assertIn", ('return "Sound card present · " + view.detail_value',),
+             "audioStatusLabel"),
+            ("assertIn", ('return "Sound card present"',), "audioStatusLabel"),
+            ("assertIn", ('if (view.status === "muted")',), "audioStatusLabel"),
+            ("assertIn", ('return "Muted"',), "audioStatusLabel"),
+            ("assertIn", ('if (view.status === "unmuted")',), "audioStatusLabel"),
+            ("assertIn", ('return "Sound on"',), "audioStatusLabel"),
+        )),
+        ("test_power_state_binds_all_five_statuses", (
+            ("assertIn", ('case "charging": return "Charging"',),
+             "powerStatusLabel"),
+            ("assertIn", ('case "discharging": return "On battery"',),
+             "powerStatusLabel"),
+            ("assertIn", ('case "full": return "Fully charged"',),
+             "powerStatusLabel"),
+            ("assertIn", ('case "not_charging": return "Plugged in, not charging"',),
+             "powerStatusLabel"),
+            ("assertIn", ('default: return ""',), "powerStatusLabel"),
+        )),
+        ("test_power_state_appends_a_bounded_percentage", (
+            ("assertIn", ('if (key === "power")',), "hostStateSentence"),
+            ("assertIn", ("boundedPercent(view.detail_value)",),
+             "hostStateSentence"),
+            ("assertIn", ('state += " · " + view.detail_value + "%"',),
+             "hostStateSentence"),
+        )),
+        ("test_session_state_binds_type_desktop_and_lock", (
+            ("assertIn", ("hostStatusLabel(view.status)",), "sessionStatusLabel"),
+            ("assertIn", ('view.detail_kind === "desktop"',), "sessionStatusLabel"),
+            ("assertIn", ('view.detail_kind === "session_type"',),
+             "sessionStatusLabel"),
+            ("assertIn", ('case "active": return "Active"',), "hostStatusLabel"),
+            ("assertIn", ('case "locked": return "Locked"',), "hostStatusLabel"),
+            ("assertIn", ('case "suspended": return "Suspended"',),
+             "hostStatusLabel"),
+        )),
+        ("test_read_only_marker_exists_and_is_unambiguous", (
+            ("assertIn", ('readonly property string readonlyMarker: "Read-only"',),
+             None),
+            ("assertIn", ("viewFor(key).readOnly === true ? readonlyMarker",),
+             "rowBadgeFor"),
+            ("assertIn", ("rowBadgeText(key)",), "rowBadgeFor"),
+            ("assertIn", ('return "Unavailable"',), "rowBadgeText"),
+        )),
+        ("test_row_badge_is_bound_instead_of_the_hardcoded_word", (
+            ("assertIn", ("text: settingsPanel.rowBadgeFor(modelData)",), None),
+            ("assertNotIn", ('text: "Unavailable"',), None),
+            ("assertIn", ("Accessible.name: settingsPanel.titleFor(modelData)",),
+             None),
+            ("assertIn", ("+ settingsPanel.rowBadgeFor(",), None),
+        )),
+        ("test_absent_and_unreadable_are_different_sentences", (
+            ("assertIn", ('"Unavailable — no host status source is connected"',),
+             None),
+            ("assertIn", ('"Unavailable — host status could not be read"',), None),
+            ("assertNotEqual", ('"Unavailable — no host status source is connected"',
+                                '"Unavailable — host status could not be read"'),
+             None),
+            ("assertIn", ("if (reading.state === hostStateAbsent)",),
+             "hostStateSentence"),
+            ("assertIn", ("return hostStatusAbsent",), "hostStateSentence"),
+            ("assertIn", ("return hostUnreportedSentence(key)",),
+             "hostStateSentence"),
+            ("assertIn", ("return hostStatusUnreadable",), "hostUnreportedSentence"),
+        )),
+        ("test_absent_is_only_used_when_no_adapter_is_registered", (
+            ("assertIn", ("if (adapter === null)",), "hostReading"),
+            ("assertIn", ("return { state: hostStateAbsent }",), "hostReading"),
+            ("assertIn", ("return { state: hostStateUnreadable }",), "hostReading"),
+            ("assertIn", ("return { state: hostStateUnreported }",), "hostReading"),
+        )),
+        ("test_unreported_readings_name_the_domain_not_a_guess", (
+            ("assertIn", ('"Unavailable — no network status was observed"',),
+             "hostUnreportedSentence"),
+            ("assertIn", ('"Unavailable — no sound device was observed"',),
+             "hostUnreportedSentence"),
+            ("assertIn", ('"Unavailable — no battery was observed"',),
+             "hostUnreportedSentence"),
+            ("assertIn", ('"Unavailable — no session status was observed"',),
+             "hostUnreportedSentence"),
+        )),
+        ("test_notifications_is_not_a_status_domain", (
+            ("assertNotIn", ("notifications",), "isStatusDomain"),
+            ("assertIsNotNone", ("$match",), None),
+            ("assertNotIn", ("notifications",), "$domains_text"),
+            ("assertIn", ("return preferenceViewFor(key)",), None),
+        )),
+        ("test_a_view_that_offers_a_control_is_refused", (
+            ("assertIn", ("!boundedDecision(supplied.control)",),
+             "trustedHostView"),
+            ("assertIn", ("supplied.control.allowed !== false",),
+             "trustedHostView"),
+            ("assertIn", ("return null",), "trustedHostView"),
+            ("assertIn", ("/^[a-z0-9_.:-]*$/.test(supplied.source)",),
+             "trustedHostView"),
+        )),
+        ("test_no_polling_transport_or_privileged_call",
+         tuple(("assertNotIn", (word,), "code") for word in FORBIDDEN)),
+        ("test_one_bounded_probe_per_open_and_no_timer", (
+            ("countEqual", ("refreshHostStatus()", 1), "openPanel"),
+            ("indexLess", ("refreshHostStatus()", "refreshStore()"), "openPanel"),
+            ("assertIn", ('typeof adapter.refresh === "function"',),
+             "refreshHostStatus"),
+            ("assertIn", ("adapter.refresh()",), "refreshHostStatus"),
+            ("assertNotIn", ("Timer",), None),
+        )),
+        ("test_every_layout_literal_is_unchanged",
+         tuple(("assertIn", (literal,), None) for literal in LAYOUT_LITERALS)),
+        ("test_row_count_and_key_order_are_unchanged", (
+            ("assertIn", ('readonly property var keys: [\n        '
+                          '"reduced_motion", "network", "audio", "power",\n'
+                          '        "session", "shell_pack", "notifications", '
+                          '"theme"\n    ]',), None),
+            ("assertIn", ("readonly property int rowCount: keys.length",), None),
+        )),
+    )
 
-    def test_status_domains_are_exactly_the_four_probed_domains(self):
-        block = function_block(self.qml, "isStatusDomain")
-        self.assertIn("statusDomains.indexOf(key) >= 0", block)
-        domains = re.search(
-            r"readonly property var statusDomains: \[(.*?)\]",
-            self.qml, re.S)
-        self.assertIsNotNone(domains)
-        assert domains is not None
-        listed = re.findall(r'"([a-z_]+)"', domains.group(1))
-        self.assertEqual(listed, ["network", "audio", "power", "session"])
+    def _value(self, value):
+        if isinstance(value, str) and value.startswith("$"):
+            return getattr(self, value[1:])
+        return value
 
-    def test_view_for_binds_host_rows_before_the_preference_adapter(self):
-        block = function_block(self.qml, "viewFor")
-        self.assertIn("if (isStatusDomain(key))", block)
-        self.assertIn("return hostStatusRow(key)", block)
-        self.assertIn("return preferenceViewFor(key)", block)
-        self.assertLess(block.index("return hostStatusRow(key)"),
-                        block.index("return preferenceViewFor(key)"))
+    def _block(self, source):
+        if source == "code":
+            return code_only(self.qml)
+        if isinstance(source, str) and source.startswith("$"):
+            return self._value(source)
+        return self.qml if source is None else function_block(self.qml, source)
 
-    def test_host_row_is_read_only_and_carries_no_value(self):
-        block = function_block(self.qml, "hostStatusRow")
-        for marker in ('value: ""', "available: false",
-                       "disclosure: hostStateSentence(key)",
-                       "readOnly: reading.state === hostStateObserved"):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, block)
-        # Nothing in the row construction may offer an action.
-        for forbidden in ("onClicked", "setPreference", "canSet", "Button {"):
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, block)
-
-    def test_network_state_includes_the_interface_when_connected(self):
-        block = function_block(self.qml, "hostStateSentence")
-        self.assertIn('if (key === "network")', block)
-        self.assertIn("hostStatusLabel(view.status)", block)
-        self.assertIn('view.status === "connected"', block)
-        self.assertIn('view.detail_kind === "interface"', block)
-        self.assertIn('state += " · " + view.detail_value', block)
-
-    def test_network_connected_and_not_connected_labels(self):
-        block = function_block(self.qml, "hostStatusLabel")
-        self.assertIn('case "connected": return "Connected"', block)
-        self.assertIn('case "disconnected": return "Not connected"', block)
-
-    def test_audio_state_says_present_with_the_card(self):
-        block = function_block(self.qml, "audioStatusLabel")
-        self.assertIn('return "Sound card present · " + view.detail_value',
-                      block)
-        self.assertIn('return "Sound card present"', block)
-        self.assertIn('if (view.status === "muted")', block)
-        self.assertIn('return "Muted"', block)
-        self.assertIn('if (view.status === "unmuted")', block)
-        self.assertIn('return "Sound on"', block)
-
-    def test_power_state_binds_all_five_statuses(self):
-        # The panel quotes the shared power vocabulary
-        # (canopy_features.system.quick_controls_state.STATUS_LABELS), so a
-        # kernel word maps to exactly one sentence and an unnamed token to "".
-        block = function_block(self.qml, "powerStatusLabel")
-        for token, label in (("charging", "Charging"),
-                             ("discharging", "On battery"),
-                             ("full", "Fully charged"),
-                             ("not_charging", "Plugged in, not charging")):
-            with self.subTest(token=token):
-                self.assertIn('case "%s": return "%s"' % (token, label), block)
-        self.assertIn('default: return ""', block)
-
-    def test_power_state_appends_a_bounded_percentage(self):
-        block = function_block(self.qml, "hostStateSentence")
-        self.assertIn('if (key === "power")', block)
-        self.assertIn("boundedPercent(view.detail_value)", block)
-        self.assertIn('state += " · " + view.detail_value + "%"', block)
-
-    def test_session_state_binds_type_desktop_and_lock(self):
-        block = function_block(self.qml, "sessionStatusLabel")
-        self.assertIn("hostStatusLabel(view.status)", block)
-        self.assertIn('view.detail_kind === "desktop"', block)
-        self.assertIn('view.detail_kind === "session_type"', block)
-        labels = function_block(self.qml, "hostStatusLabel")
-        self.assertIn('case "active": return "Active"', labels)
-        self.assertIn('case "locked": return "Locked"', labels)
-        self.assertIn('case "suspended": return "Suspended"', labels)
-
-    # ---- The read-only marker -------------------------------------------
-
-    def test_read_only_marker_exists_and_is_unambiguous(self):
-        self.assertIn('readonly property string readonlyMarker: "Read-only"',
-                      self.qml)
-        badge = function_block(self.qml, "rowBadgeFor")
-        self.assertIn('viewFor(key).readOnly === true ? readonlyMarker',
-                      badge)
-        # The fallback word lives in the one vocabulary rowBadgeText() owns, so
-        # the badge beside the row and the word a screen reader hears cannot
-        # drift apart.
-        self.assertIn("rowBadgeText(key)", badge)
-        self.assertIn('return "Unavailable"',
-                      function_block(self.qml, "rowBadgeText"))
-
-    def test_row_badge_is_bound_instead_of_the_hardcoded_word(self):
-        self.assertIn("text: settingsPanel.rowBadgeFor(modelData)", self.qml)
-        self.assertNotIn('text: "Unavailable"', self.qml)
-        self.assertIn('Accessible.name: settingsPanel.titleFor(modelData)',
-                      self.qml)
-        self.assertIn("+ settingsPanel.rowBadgeFor(", self.qml)
-
-    # ---- Absent versus unreadable ---------------------------------------
-
-    def test_absent_and_unreadable_are_different_sentences(self):
-        # Two different failures, two different words: nothing is registered
-        # (absent) versus a registered probe that answered with nothing usable
-        # (unreadable). Only the first is a sentence of its own; an unreadable
-        # reading names the observation that is missing, the same sentence
-        # quick controls builds for the same reading, so the two panels cannot
-        # describe one probe two ways. The second word stays the vocabulary's
-        # name for the no-usable-reading case (and the unreported fallback).
-        absent = ('"Unavailable — no host status source is connected"')
-        unreadable = ('"Unavailable — host status could not be read"')
-        self.assertIn(absent, self.qml)
-        self.assertIn(unreadable, self.qml)
-        self.assertNotEqual(absent, unreadable)
-        block = function_block(self.qml, "hostStateSentence")
-        self.assertIn("if (reading.state === hostStateAbsent)", block)
-        self.assertIn("return hostStatusAbsent", block)
-        self.assertIn("return hostUnreportedSentence(key)", block)
-        fallback = function_block(self.qml, "hostUnreportedSentence")
-        self.assertIn("return hostStatusUnreadable", fallback)
-
-    def test_absent_is_only_used_when_no_adapter_is_registered(self):
-        block = function_block(self.qml, "hostReading")
-        self.assertIn("if (adapter === null)", block)
-        self.assertIn("return { state: hostStateAbsent }", block)
-        self.assertIn("return { state: hostStateUnreadable }", block)
-        self.assertIn("return { state: hostStateUnreported }", block)
-
-    def test_unreported_readings_name_the_domain_not_a_guess(self):
-        block = function_block(self.qml, "hostUnreportedSentence")
-        for sentence in (
-                '"Unavailable — no network status was observed"',
-                '"Unavailable — no sound device was observed"',
-                '"Unavailable — no battery was observed"',
-                '"Unavailable — no session status was observed"'):
-            with self.subTest(sentence=sentence):
-                self.assertIn(sentence, block)
-
-    # ---- Notifications stays untouched ----------------------------------
-
-    def test_notifications_is_not_a_status_domain(self):
-        block = function_block(self.qml, "isStatusDomain")
-        self.assertNotIn("notifications", block)
-        domains = re.search(
-            r"readonly property var statusDomains: \[(.*?)\]",
-            self.qml, re.S)
-        self.assertIsNotNone(domains)
-        assert domains is not None
-        self.assertNotIn("notifications", domains.group(1))
-        # Notifications still resolves through the preferences adapter, whose
-        # sentence ("no host control interface") remains true: no service is
-        # connected for it.
-        self.assertIn("return preferenceViewFor(key)", self.qml)
-
-    # ---- Reading is not changing ----------------------------------------
-
-    def test_a_view_that_offers_a_control_is_refused(self):
-        block = function_block(self.qml, "trustedHostView")
-        self.assertIn("!boundedDecision(supplied.control)", block)
-        self.assertIn("supplied.control.allowed !== false", block)
-        self.assertIn("return null", block)
-        self.assertIn("/^[a-z0-9_.:-]*$/.test(supplied.source)", block)
-
-    def test_no_polling_transport_or_privileged_call(self):
-        code = code_only(self.qml)
-        for forbidden in FORBIDDEN:
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code)
-
-    def test_one_bounded_probe_per_open_and_no_timer(self):
-        block = function_block(self.qml, "openPanel")
-        self.assertEqual(block.count("refreshHostStatus()"), 1)
-        self.assertLess(block.index("refreshHostStatus()"),
-                        block.index("refreshStore()"))
-        refresh = function_block(self.qml, "refreshHostStatus")
-        self.assertIn('typeof adapter.refresh === "function"', refresh)
-        self.assertIn("adapter.refresh()", refresh)
-        self.assertNotIn("Timer", self.qml)
-
-    # ---- Layout literals are unchanged ----------------------------------
-
-    def test_every_layout_literal_is_unchanged(self):
-        for literal in LAYOUT_LITERALS:
-            with self.subTest(literal=literal):
-                self.assertIn(literal, self.qml)
-
-    def test_row_count_and_key_order_are_unchanged(self):
-        self.assertIn('readonly property var keys: [\n        '
-                      '"reduced_motion", "network", "audio", "power",\n'
-                      '        "session", "shell_pack", "notifications", '
-                      '"theme"\n    ]', self.qml)
-        self.assertIn("readonly property int rowCount: keys.length",
-                      self.qml)
+    def test_each_row_keeps_its_case_and_its_assertions(self):
+        for label, checks in self.ROWS:
+            with self.subTest(label=label):
+                for kind, arguments, source in checks:
+                    block = self._block(source)
+                    if kind in ("assertIn", "assertNotIn"):
+                        getattr(self, kind)(self._value(arguments[0]), block)
+                    elif kind == "countEqual":
+                        self.assertEqual(block.count(arguments[0]), arguments[1])
+                    elif kind == "indexLess":
+                        self.assertLess(block.index(arguments[0]),
+                                        block.index(arguments[1]))
+                    elif kind == "bare":
+                        assert self._value(arguments[0]) is not None
+                    else:
+                        getattr(self, kind)(
+                            *[self._value(argument) for argument in arguments])
 
 
 if __name__ == "__main__":

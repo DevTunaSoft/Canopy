@@ -22,6 +22,11 @@ other. The only literal table here is ``SHARED_VOCABULARY``: the vocabulary
 pinned once, as the contract both panels must quote. Every other assertion is
 a comparison between the two files.
 
+The sibling cases are rows of one table: each row keeps the method name it used
+to carry as its ``subTest`` label, and each check keeps the assert method, its
+arguments and the number of runs the method performed. A row that mutates a
+panel calls ``setUp`` first, so no row inherits another row's binding.
+
 Scope: source-level only. Nothing here compiles Qt, opens a window, probes a
 host or claims Mint/screen-reader acceptance. A QML runtime is NOT_RUN; the
 compiled panels are read as text, exactly as the other C100 source gates do.
@@ -64,6 +69,10 @@ from tools.qa.qml_js_lexer import (
     settings_sentence,
 )
 
+CONTROL_SIDE = {"fallbackView", "trustedDecision", "trustedView",
+                "defaultControlDisclosure", "disclosureForReason",
+                "disclosureFor", "controlState", "stateFor"}
+
 
 class _Panels(unittest.TestCase):
     """Loads both files fresh for each test: bindings never leak between tests."""
@@ -90,6 +99,13 @@ class _Panels(unittest.TestCase):
                      "hostStatusUnreadable", "hostUnreportedSentence",
                      "hostStateSentence", "rowBadgeText")
 
+    def _copy(self, scratch, name):
+        target = Path(scratch) / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((ROOT / name).read_text(encoding="utf-8"),
+                          encoding="utf-8")
+        return target
+
     def assert_same(self, quick_value, settings_value, what, detail=""):
         if quick_value != settings_value:
             self.fail("%s disagrees about the %s: %s says %r; %s says %r.%s"
@@ -97,32 +113,289 @@ class _Panels(unittest.TestCase):
                          SETTINGS_NAME, settings_value,
                          (" " + detail) if detail else ""))
 
+class SentenceTests(_Panels):
+    """Positive comparisons: one row per former method."""
 
-class ExtractionTests(_Panels):
-    """The gate reads the files; it does not restate them."""
+    # -- the row table ---------------------------------------------------
+    def _panel(self, which):
+        return self.quick if which == "q" else self.settings
 
-    def test_quick_controls_declares_the_shared_status_vocabulary(self):
-        self.require(self.quick, "readonlyMarker", "statusSourceAbsent",
-                     "statusSourceUnreadable", "unreportedStatusFor",
-                     "sentenceFor")
-        self.assertEqual(self.quick.properties["readonlyMarker"],
-                         SHARED_VOCABULARY["badge"])
+    def _value(self, spec, context):
+        if not isinstance(spec, tuple) or not spec:
+            return spec
+        tag = spec[0]
+        if tag == "prop":
+            return getattr(self._panel(spec[1]), "properties")[spec[2]]
+        if tag == "call":
+            arguments = tuple(self._format(a, context) for a in spec[3:])
+            return self._panel(spec[1]).call(spec[2], *arguments)
+        if tag == "vocab":
+            value = SHARED_VOCABULARY[spec[1]]
+            return value if len(spec) == 2 else value[self._format(spec[2],
+                                                                   context)]
+        if tag == "qs":
+            return quick_sentence(self.quick, self._format(spec[1], context),
+                                  spec[2])
+        if tag == "ss":
+            return settings_sentence(self.settings,
+                                     self._format(spec[1], context),
+                                     cause=spec[2], observed=spec[3])
+        if tag == "qns":
+            return quick_no_status(self.quick, self._format(spec[1], context),
+                                   spec[2])
+        if tag == "strip":
+            return _strip_badge_prefix(self._value(spec[1], context),
+                                       SHARED_VOCABULARY["badge"])
+        if tag == "acc":
+            return accessible_composition(self._panel(spec[1]))
+        if tag == "badge":
+            return quick_badge_node(self.quick)
+        if tag == "item":
+            return self._value(spec[1], context)[spec[2]]
+        if tag == "reach":
+            return self._panel(spec[1]).reachable(spec[2])
+        if tag == "src":
+            return self._panel(spec[1]).call_source(spec[2])
+        self.fail("unknown value spec %r" % (spec,))
 
-    def test_settings_declares_the_same_shared_status_vocabulary(self):
-        self.require(self.settings, "readonlyMarker", "hostStatusAbsent",
-                     "hostStatusUnreadable", "hostUnreportedSentence",
-                     "hostStateSentence")
-        self.assertEqual(self.settings.properties["readonlyMarker"],
-                         SHARED_VOCABULARY["badge"])
+    def _format(self, value, context):
+        return value.format(**context) if isinstance(value, str) else value
 
-    def test_both_panels_describe_the_same_four_domains(self):
-        self.require(self.quick, "domains")
-        self.require(self.settings, "statusDomains")
-        self.assert_same(self.quick.properties["domains"],
-                         self.settings.properties["statusDomains"],
-                         "set of described domains")
-        self.assertEqual(self.quick.properties["domains"],
-                         SHARED_VOCABULARY["domains"])
+    def _apply(self, check, context):
+        kind = check[0]
+        if kind == "each":
+            for domain in SHARED_VOCABULARY["domains"]:
+                for inner in check[1]:
+                    self._apply(inner, dict(context, domain=domain))
+            return
+        if kind == "each_cause":
+            for cause in NO_STATUS_CAUSES:
+                for domain in SHARED_VOCABULARY["domains"]:
+                    for inner in check[1]:
+                        self._apply(inner, dict(context, domain=domain,
+                                                cause=cause))
+            return
+        if kind == "require_vocabulary":
+            self.require_vocabulary()
+            return
+        if kind == "require":
+            self.require(self._panel(check[1]), *check[2])
+            return
+        values = [self._value(argument, context) for argument in check[1:]]
+        if kind == "same":
+            self.assert_same(values[0], values[1],
+                             self._format(values[2], context),
+                             self._format(values[3], context) if len(values) > 3
+                             else "")
+        elif kind == "equal":
+            self.assertEqual(*values)
+        elif kind == "ne":
+            self.assertNotEqual(*values)
+        elif kind == "in":
+            self.assertIn(*values)
+        elif kind == "notin":
+            self.assertNotIn(*values)
+        elif kind == "true":
+            self.assertTrue(*values)
+        elif kind == "startswith":
+            self.assertTrue(values[0].startswith(values[1]))
+        elif kind == "no_problems":
+            problems = compare_read_only_state(self.quick, self.settings)
+            self.assertEqual([], [problem.flat() for problem in problems],
+                             "the two panels describe the same read-only row "
+                             "differently:\n"
+                             + "\n".join(problem.flat() for problem in problems))
+        elif kind == "noun_each":
+            noun = check[1][context["domain"]]
+            sentence = self._value(check[2], context)
+            self.assertIn(noun, sentence)
+            self.assertTrue(sentence.startswith("Unavailable — no "))
+        elif kind == "separator":
+            for state in ("read-only", "unreported"):
+                sentence = (quick_sentence(self.quick, context["domain"], state)
+                            if state == "read-only" else
+                            self.quick.call("unreportedStatusFor",
+                                            context["domain"]))
+                if " · " in sentence:
+                    self.assertIn(SHARED_VOCABULARY["detail_separator"],
+                                  sentence)
+        elif kind == "source_notin":
+            panel = self._panel(check[1])
+            for name in panel.reachable(check[2]):
+                if name not in check[3]:
+                    self.assertNotIn(
+                        CONTROL_DISCLOSURE, panel.call_source(name),
+                        "%s carries the control disclosure %r inside status "
+                        "function %s()." % (panel.name, CONTROL_DISCLOSURE,
+                                            name))
+        elif kind == "bind_viewfor":
+            self.settings.bind("viewFor", lambda key: {
+                "key": key, "title": key, "value": "", "available": False,
+                "disclosure": "", "readOnly": True, "source": "host-status"})
+        elif kind == "same_parts":
+            quick = accessible_composition(self.quick)
+            settings = accessible_composition(self.settings)
+            self.assert_same(
+                quick["row_parts"], settings["row_parts"], "row announcement",
+                "%s (%s) and %s (%s) do not announce the same parts in the "
+                "same order." % (QUICK_NAME, quick["composer"], SETTINGS_NAME,
+                                 settings["composer"]))
+        else:
+            self.fail("unknown check %r" % (kind,))
+
+    ROWS = (
+        ("test_quick_controls_declares_the_shared_status_vocabulary", (
+            ("require", "q", ("readonlyMarker", "statusSourceAbsent",
+                              "statusSourceUnreadable", "unreportedStatusFor",
+                              "sentenceFor")),
+            ("equal", ("prop", "q", "readonlyMarker"), ("vocab", "badge")),
+        )),
+        ("test_settings_declares_the_same_shared_status_vocabulary", (
+            ("require", "s", ("readonlyMarker", "hostStatusAbsent",
+                              "hostStatusUnreadable", "hostUnreportedSentence",
+                              "hostStateSentence")),
+            ("equal", ("prop", "s", "readonlyMarker"), ("vocab", "badge")),
+        )),
+        ("test_both_panels_describe_the_same_four_domains", (
+            ("require", "q", ("domains",)),
+            ("require", "s", ("statusDomains",)),
+            ("same", ("prop", "q", "domains"), ("prop", "s", "statusDomains"),
+             "set of described domains"),
+            ("equal", ("prop", "q", "domains"), ("vocab", "domains")),
+        )),
+        ("test_badge_word_is_one_word_in_both_panels", (
+            ("require_vocabulary",),
+            ("same", ("prop", "q", "readonlyMarker"),
+             ("prop", "s", "readonlyMarker"), "badge word"),
+            ("same", ("call", "q", "stateLabel", "read-only"),
+             ("prop", "s", "readonlyMarker"), "badge word"),
+            ("equal", ("vocab", "badge"), "Read-only"),
+        )),
+        ("test_settings_badge_comes_from_its_own_constant", (
+            ("require_vocabulary",),
+            ("bind_viewfor",),
+            ("same", ("prop", "s", "readonlyMarker"),
+             ("call", "s", "rowBadgeText", "network"),
+             "badge word inside " + SETTINGS_NAME,
+             "the row badge restates the word instead of using readonlyMarker, "
+             "so the two can drift apart."),
+        )),
+        ("test_status_source_sentences_are_identical", (
+            ("require_vocabulary",),
+            ("same", ("prop", "q", "statusSourceAbsent"),
+             ("prop", "s", "hostStatusAbsent"),
+             "sentence for an absent status source"),
+            ("same", ("prop", "q", "statusSourceUnreadable"),
+             ("prop", "s", "hostStatusUnreadable"),
+             "sentence for an unreadable status source"),
+            ("same", ("prop", "q", "statusSourceAbsent"), ("vocab", "absent"),
+             "pinned absent sentence"),
+            ("same", ("prop", "q", "statusSourceUnreadable"),
+             ("vocab", "unreadable"), "pinned unreadable sentence"),
+        )),
+        ("test_unreported_sentence_matches_per_domain", (
+            ("require_vocabulary",),
+            ("each", (
+                ("same", ("call", "q", "unreportedStatusFor", "{domain}"),
+                 ("call", "s", "hostUnreportedSentence", "{domain}"),
+                 "no-status sentence for {domain}"),
+                ("same", ("call", "q", "unreportedStatusFor", "{domain}"),
+                 ("vocab", "unreported", "{domain}"),
+                 "pinned no-status sentence for {domain}"),
+            )),
+        )),
+        ("test_no_status_sentence_matches_for_every_cause", (
+            ("require_vocabulary",),
+            ("each_cause", (
+                ("same", ("qns", "{domain}", "{cause}"),
+                 ("ss", "{domain}", "{cause}", False),
+                 "no-status sentence for {domain} ({cause})"),
+            )),
+        )),
+        ("test_no_status_sentence_names_the_domain_not_a_guess", (
+            ("require_vocabulary",),
+            ("each", (
+                ("noun_each", {"network": "network", "audio": "sound device",
+                               "power": "battery", "session": "session"},
+                 ("call", "q", "unreportedStatusFor", "{domain}")),
+            )),
+        )),
+        ("test_observation_under_the_badge_matches", (
+            ("require_vocabulary",),
+            ("each", (
+                ("same", ("strip", ("qs", "{domain}", "read-only")),
+                 ("strip", ("ss", "{domain}", None, True)),
+                 "observation for {domain}"),
+            )),
+        )),
+        ("test_read_only_row_says_the_same_thing", (
+            ("require_vocabulary",),
+            ("no_problems",),
+        )),
+        ("test_status_present_and_controllable_keeps_the_same_words", (
+            ("require_vocabulary",),
+            ("each", (
+                ("same", ("strip", ("qs", "{domain}", "available")),
+                 ("strip", ("ss", "{domain}", None, True)),
+                 "sentence for a controllable {domain}"),
+            )),
+        )),
+        ("test_detail_values_use_one_separator", (
+            ("require_vocabulary",),
+            ("each", (("separator",),)),
+        )),
+        ("test_control_disclosure_is_unreachable_from_the_quick_status_line", (
+            ("require", "q", ("statusFor", "sentenceFor")),
+            ("notin", "disclosureFor", ("reach", "q", "statusFor")),
+            ("source_notin", "q", "statusFor", CONTROL_SIDE),
+        )),
+        ("test_control_disclosure_is_unreachable_from_the_settings_status_line", (
+            ("require", "s", ("hostStateSentence",)),
+            ("source_notin", "s", "hostStateSentence", ()),
+        )),
+        ("test_no_status_sentence_is_never_the_control_disclosure", (
+            ("require_vocabulary",),
+            ("each_cause", (
+                ("ne", ("qns", "{domain}", "{cause}"), CONTROL_DISCLOSURE),
+                ("equal", ("ss", "{domain}", "{cause}", False),
+                 ("qns", "{domain}", "{cause}")),
+            )),
+        )),
+        ("test_the_disclosure_still_belongs_to_the_control", (
+            ("require", "q", ("disclosureFor",)),
+            ("in", "disclosure", ("src", "q", "disclosureFor")),
+        )),
+        ("test_row_announcement_has_the_same_three_parts", (
+            ("require", "q", ("statusFor",)),
+            ("require", "s", ("rowAccessibleName",)),
+            ("equal", ("item", ("acc", "s"), "row_parts"),
+             ["title", "badge", "sentence"]),
+            ("same_parts",),
+        )),
+        ("test_row_announcement_uses_the_same_separator", (
+            ("require", "q", ("statusFor",)),
+            ("require", "s", ("rowAccessibleName",)),
+            ("equal", ("item", ("acc", "s"), "separator"),
+             ("item", ("badge",), "separator")),
+        )),
+        ("test_badge_node_announces_the_badge_before_the_domain", (
+            ("require", "q", ("stateLabel",)),
+            ("equal", ("item", ("badge",), "parts"), ["badge", "title"]),
+            ("equal", ("vocab", "badge_separator"),
+             ("item", ("badge",), "separator")),
+        )),
+    )
+
+    def test_each_row_keeps_its_case_and_its_assertions(self):
+        for label, checks in self.ROWS:
+            with self.subTest(label=label):
+                self.setUp()
+                for check in checks:
+                    self._apply(check, {})
+
+
+class ExtractionMutationTests(_Panels):
+    """The gate reads the sentence from the file, not from a table in the test."""
 
     def test_extraction_follows_the_file_not_a_hardcoded_table(self):
         self.require(self.settings, "hostUnreportedSentence")
@@ -139,222 +412,8 @@ class ExtractionTests(_Panels):
                 "edit in a scratch copy has to change what it extracts")
 
 
-class VocabularyTests(_Panels):
-    def test_badge_word_is_one_word_in_both_panels(self):
-        self.require_vocabulary()
-        self.assert_same(self.quick.properties["readonlyMarker"],
-                         self.settings.properties["readonlyMarker"],
-                         "badge word")
-        self.assert_same(self.quick.call("stateLabel", "read-only"),
-                         self.settings.properties["readonlyMarker"],
-                         "badge word")
-        self.assertEqual(SHARED_VOCABULARY["badge"], "Read-only")
-
-    def test_settings_badge_comes_from_its_own_constant(self):
-        """One panel, one badge word: the row badge must not restate it."""
-        self.require_vocabulary()
-        self.settings.bind("viewFor", lambda key: {
-            "key": key, "title": key, "value": "", "available": False,
-            "disclosure": "", "readOnly": True, "source": "host-status"})
-        self.assert_same(self.settings.properties["readonlyMarker"],
-                         self.settings.call("rowBadgeText", "network"),
-                         "badge word inside %s" % SETTINGS_NAME,
-                         "the row badge restates the word instead of using "
-                         "readonlyMarker, so the two can drift apart.")
-
-    def test_status_source_sentences_are_identical(self):
-        self.require_vocabulary()
-        self.assert_same(self.quick.properties["statusSourceAbsent"],
-                         self.settings.properties["hostStatusAbsent"],
-                         "sentence for an absent status source")
-        self.assert_same(self.quick.properties["statusSourceUnreadable"],
-                         self.settings.properties["hostStatusUnreadable"],
-                         "sentence for an unreadable status source")
-        self.assert_same(self.quick.properties["statusSourceAbsent"],
-                         SHARED_VOCABULARY["absent"],
-                         "pinned absent sentence")
-        self.assert_same(self.quick.properties["statusSourceUnreadable"],
-                         SHARED_VOCABULARY["unreadable"],
-                         "pinned unreadable sentence")
-
-    def test_unreported_sentence_matches_per_domain(self):
-        self.require_vocabulary()
-        for domain in SHARED_VOCABULARY["domains"]:
-            with self.subTest(domain=domain):
-                quick = self.quick.call("unreportedStatusFor", domain)
-                settings = self.settings.call("hostUnreportedSentence", domain)
-                self.assert_same(quick, settings,
-                                 "no-status sentence for %s" % domain)
-                self.assert_same(quick, SHARED_VOCABULARY["unreported"][domain],
-                                 "pinned no-status sentence for %s" % domain)
-
-    def test_no_status_sentence_matches_for_every_cause(self):
-        self.require_vocabulary()
-        for domain in SHARED_VOCABULARY["domains"]:
-            for cause in NO_STATUS_CAUSES:
-                with self.subTest(domain=domain, cause=cause):
-                    quick = quick_no_status(self.quick, domain, cause)
-                    settings = settings_sentence(
-                        self.settings, domain, cause=cause, observed=False)
-                    self.assert_same(
-                        quick, settings,
-                        "no-status sentence for %s (%s)" % (domain, cause))
-
-    def test_no_status_sentence_names_the_domain_not_a_guess(self):
-        self.require_vocabulary()
-        nouns = {"network": "network", "audio": "sound device",
-                 "power": "battery", "session": "session"}
-        for domain in SHARED_VOCABULARY["domains"]:
-            sentence = self.quick.call("unreportedStatusFor", domain)
-            with self.subTest(domain=domain):
-                self.assertIn(nouns[domain], sentence)
-                self.assertTrue(sentence.startswith("Unavailable — no "))
-
-
-class StateSentenceTests(_Panels):
-    def test_observation_under_the_badge_matches(self):
-        self.require_vocabulary()
-        badge = SHARED_VOCABULARY["badge"]
-        for domain in SHARED_VOCABULARY["domains"]:
-            with self.subTest(domain=domain):
-                quick = quick_sentence(self.quick, domain, "read-only")
-                settings = settings_sentence(self.settings, domain)
-                self.assert_same(_strip_badge_prefix(quick, badge),
-                                 _strip_badge_prefix(settings, badge),
-                                 "observation for %s" % domain)
-
-    def test_read_only_row_says_the_same_thing(self):
-        self.require_vocabulary()
-        problems = compare_read_only_state(self.quick, self.settings)
-        self.assertEqual(
-            [], [problem.flat() for problem in problems],
-            "the two panels describe the same read-only row differently:\n"
-            + "\n".join(problem.flat() for problem in problems))
-
-    def test_status_present_and_controllable_keeps_the_same_words(self):
-        self.require_vocabulary()
-        for domain in SHARED_VOCABULARY["domains"]:
-            with self.subTest(domain=domain):
-                quick = quick_sentence(self.quick, domain, "available")
-                settings = settings_sentence(self.settings, domain)
-                self.assert_same(
-                    _strip_badge_prefix(quick, SHARED_VOCABULARY["badge"]),
-                    _strip_badge_prefix(settings, SHARED_VOCABULARY["badge"]),
-                    "sentence for a controllable %s" % domain)
-
-    def test_detail_values_use_one_separator(self):
-        self.require_vocabulary()
-        for domain in SHARED_VOCABULARY["domains"]:
-            with self.subTest(domain=domain):
-                for sentence in (quick_sentence(self.quick, domain, "read-only"),
-                                 self.quick.call("unreportedStatusFor",
-                                                 domain)):
-                    if " · " in sentence:
-                        self.assertIn(SHARED_VOCABULARY["detail_separator"],
-                                      sentence)
-
-
-class DisclosureTests(_Panels):
-    """A control disclosure describes a control; a status line never says it."""
-
-    def test_control_disclosure_is_unreachable_from_the_quick_status_line(self):
-        self.require(self.quick, "statusFor", "sentenceFor")
-        reachable = self.quick.reachable("statusFor")
-        self.assertNotIn(
-            "disclosureFor", reachable,
-            "%s builds its status line through disclosureFor(); that sentence "
-            "describes the control, not the host's status." % QUICK_NAME)
-        # Only the functions that produce the row's status text are scanned:
-        # the control-decision helpers legitimately name the disclosure they
-        # attach to the button.
-        for name in self.status_text_functions(self.quick):
-            self.assertNotIn(
-                CONTROL_DISCLOSURE, self.quick.call_source(name),
-                "%s carries the control disclosure %r inside status function "
-                "%s()." % (QUICK_NAME, CONTROL_DISCLOSURE, name))
-
-    def status_text_functions(self, panel):
-        reachable = panel.reachable("statusFor")
-        control_side = {"fallbackView", "trustedDecision", "trustedView",
-                        "defaultControlDisclosure", "disclosureForReason",
-                        "disclosureFor", "controlState", "stateFor"}
-        return [name for name in reachable if name not in control_side]
-
-    def test_control_disclosure_is_unreachable_from_the_settings_status_line(self):
-        self.require(self.settings, "hostStateSentence")
-        reachable = self.settings.reachable("hostStateSentence")
-        for name in reachable:
-            self.assertNotIn(
-                CONTROL_DISCLOSURE, self.settings.call_source(name),
-                "%s carries the control disclosure %r inside status function "
-                "%s()." % (SETTINGS_NAME, CONTROL_DISCLOSURE, name))
-
-    def test_no_status_sentence_is_never_the_control_disclosure(self):
-        self.require_vocabulary()
-        for domain in SHARED_VOCABULARY["domains"]:
-            for cause in NO_STATUS_CAUSES:
-                with self.subTest(domain=domain, cause=cause):
-                    sentence = quick_no_status(self.quick, domain, cause)
-                    self.assertNotEqual(sentence, CONTROL_DISCLOSURE)
-                    self.assertEqual(
-                        settings_sentence(self.settings, domain, cause=cause,
-                                          observed=False),
-                        sentence)
-
-    def test_the_disclosure_still_belongs_to_the_control(self):
-        self.require(self.quick, "disclosureFor")
-        self.assertIn("disclosure", self.quick.call_source("disclosureFor"),
-                      "%s must keep the control disclosure on the control"
-                      % QUICK_NAME)
-
-
-class AccessibleNameTests(_Panels):
-    def test_row_announcement_has_the_same_three_parts(self):
-        self.require(self.quick, "statusFor")
-        self.require(self.settings, "rowAccessibleName")
-        quick = accessible_composition(self.quick)
-        settings = accessible_composition(self.settings)
-        self.assertEqual(
-            ["title", "badge", "sentence"], settings["row_parts"],
-            "%s composes its row name from %r" % (SETTINGS_NAME,
-                                                  settings["row_parts"]))
-        self.assert_same(
-            quick["row_parts"], settings["row_parts"],
-            "row announcement",
-            "%s (%s) and %s (%s) do not announce the same parts in the same "
-            "order." % (QUICK_NAME, quick["composer"], SETTINGS_NAME,
-                        settings["composer"]))
-
-    def test_row_announcement_uses_the_same_separator(self):
-        self.require(self.quick, "statusFor")
-        self.require(self.settings, "rowAccessibleName")
-        settings = accessible_composition(self.settings)
-        badge = quick_badge_node(self.quick)
-        self.assertEqual(
-            settings["separator"], badge["separator"],
-            "%s joins a row's parts with %r; %s joins the badge to the "
-            "domain with %r." % (SETTINGS_NAME, settings["separator"],
-                                 QUICK_NAME, badge["separator"]))
-
-    def test_badge_node_announces_the_badge_before_the_domain(self):
-        self.require(self.quick, "stateLabel")
-        node = quick_badge_node(self.quick)
-        self.assertEqual(["badge", "title"], node["parts"],
-                         "%s announces its badge as %r"
-                         % (QUICK_NAME, node["parts"]))
-        self.assertEqual(SHARED_VOCABULARY["badge_separator"],
-                         node["separator"])
-
-
 class GateFailureTests(_Panels):
     """The gate has to be able to fail: mutate a scratch copy by one word."""
-
-    def _copy(self, scratch, name):
-        target = Path(scratch) / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text((ROOT / name).read_text(encoding="utf-8"),
-                          encoding="utf-8")
-        return target
 
     def test_gate_fails_on_a_one_word_divergence(self):
         self.require_vocabulary()
@@ -448,3 +507,7 @@ class GateFailureTests(_Panels):
                          and entry[3] == domain]),
                     "the gate must evaluate the no-status sentence for %s "
                     "from all %d causes" % (domain, len(NO_STATUS_CAUSES)))
+
+
+if __name__ == "__main__":
+    unittest.main()

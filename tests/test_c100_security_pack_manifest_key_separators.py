@@ -13,28 +13,13 @@ import unittest
 
 from canopy_features.security.pack_manifest_metadata import to_safe_metadata
 from tools.check_shell_pack import PackValidationError
+from tests.fixture_files_support import valid_pack_manifest
 
-
-def valid_manifest():
-    """Schema-shaped, untrusted metadata mapping with legitimate keys only."""
-    return {
-        "manifest_version": 1,
-        "id": "com.community.calm.desktop",
-        "name": "Calm Desktop",
-        "description": "An original Canopy presentation pack",
-        "shell_api": 1,
-        "kind": "presentation",
-        "ui_engine": "qt-qml",
-        "entrypoint": "ui/Main.qml",
-        "capabilities": ["dock", "app-launcher"],
-        "switch_strategy": "same-session",
-        "permissions": [],
-    }
 
 
 class AlternateSeparatorKeyTests(unittest.TestCase):
     def setUp(self):
-        self.manifest = valid_manifest()
+        self.manifest = valid_pack_manifest()
 
     def assert_key_rejected(self, key):
         manifest = dict(self.manifest)

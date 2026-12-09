@@ -22,11 +22,13 @@ from canopy_features.software_sources.capability_manifest import (
 from canopy_features.software_center import pointer_consumer as pc
 from tools.lacos_software_center import check_pointers as cp
 
-ROOT = Path(__file__).resolve().parents[1]
-RUN_ID = "run-" + "a" * 28
-INSTALL_ID = "inst-center-001"
-BUNDLE = "b" * 64
-ECOSYSTEM = "flatpak_flathub"
+ROOT, RUN_ID, INSTALL_ID, BUNDLE, ECOSYSTEM = (
+    Path(__file__).resolve().parents[1],
+    "run-" + "a" * 28,
+    "inst-center-001",
+    "b" * 64,
+    "flatpak_flathub",
+)
 DIGEST = "d" * 64
 
 
@@ -78,8 +80,7 @@ class PointerConsumptionTests(unittest.TestCase):
         }
 
     def write(self, name, document):
-        raw = canonical_bytes(document)
-        path = self.root / name
+        raw, path = canonical_bytes(document), self.root / name
         path.write_bytes(raw)
         return path, digest_bytes(raw)
 
@@ -101,8 +102,10 @@ class PointerConsumptionTests(unittest.TestCase):
         return health_path, install_path, health, install, pins
 
     def args(self, pins, health=None, install=None):
-        health = health or self.root / cp.HEALTH_NAME
-        install = install or self.root / cp.INSTALL_NAME
+        health, install = (
+            health or self.root / cp.HEALTH_NAME,
+            install or self.root / cp.INSTALL_NAME,
+        )
         return argparse_like(health, install, pins)
 
     def assert_code(self, fn, code):
@@ -114,8 +117,10 @@ class PointerConsumptionTests(unittest.TestCase):
 
     def test_valid_published_pointers_produce_read_only_view(self):
         _, _, health, install, pins = self.fixture()
-        before = (copy.deepcopy(health), copy.deepcopy(install))
-        view = pc.consume_published_pointers(health, install, pins)
+        before, view = (
+            (copy.deepcopy(health), copy.deepcopy(install)),
+            pc.consume_published_pointers(health, install, pins),
+        )
         self.assertEqual(view.status, "CONSUMED_READ_ONLY")
         self.assertEqual(view.guest_acceptance, pc.NOT_RUN)
         self.assertEqual(tuple(view.evidence_labels), pc.EVIDENCE_LABELS)
@@ -134,8 +139,10 @@ class PointerConsumptionTests(unittest.TestCase):
 
     def test_cli_pins_and_verify_are_read_only_and_pass(self):
         health_path, install_path, _, _, pins = self.fixture()
-        before = (health_path.read_bytes(), install_path.read_bytes())
-        args = self.args(pins, health_path, install_path)
+        before, args = (
+            (health_path.read_bytes(), install_path.read_bytes()),
+            self.args(pins, health_path, install_path),
+        )
         self.assertEqual(
             cp.main(["pins", "--health", str(health_path),
                      "--install", str(install_path)]), 0)
@@ -336,8 +343,7 @@ class PointerConsumptionTests(unittest.TestCase):
             pc.POINTER_STALE)
 
     def test_install_naming_an_older_health_pointer_fails_closed(self):
-        health = self.health(generation=3)
-        older = self.health(generation=2)
+        health, older = self.health(generation=3), self.health(generation=2)
         healthy_path, healthy_digest = self.write(cp.HEALTH_NAME, health)
         older_path, older_digest = self.write("older_health.json", older)
         install = self.install(older_digest)
@@ -368,9 +374,7 @@ class PointerConsumptionTests(unittest.TestCase):
 
     def test_consumer_module_is_pure_and_has_no_write_surface(self):
         source = (ROOT / "canopy_features/software_center/pointer_consumer.py")
-        tree = ast.parse(source.read_text(encoding="utf-8"))
-        roots = set()
-        calls = set()
+        tree, roots, calls = ast.parse(source.read_text(encoding="utf-8")), set(), set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 roots.update(alias.name.split(".")[0] for alias in node.names)

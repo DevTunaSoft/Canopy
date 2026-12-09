@@ -32,7 +32,6 @@ import atexit
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,6 +47,11 @@ QT_PREFIX_ENV = "CANOPY_NOTIFICATION_QT6_PREFIX"
 MSYS_UCRT64 = Path("C:/msys64/ucrt64")
 COMPILE_TIMEOUT_SECONDS = 180
 RUN_TIMEOUT_SECONDS = 120
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_bounded
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_bounded
 
 HEADER = BACKEND_H.read_text(encoding="utf-8")
 BACKEND = BACKEND_CPP.read_text(encoding="utf-8")
@@ -254,13 +258,16 @@ def _qt_toolchain():
                             ["-L" + (prefix / "lib").as_posix(), "-lQt6Core"],
                             [str(prefix / "bin")])
     if shutil.which("pkg-config"):
-        probe = subprocess.run(["pkg-config", "--exists", "Qt6Core"], capture_output=True)
+        probe = run_bounded(["pkg-config", "--exists", "Qt6Core"], RUN_TIMEOUT_SECONDS,
+                            label="pkg-config --exists Qt6Core")
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
         if probe.returncode == 0 and compiler:
-            cflags = subprocess.run(["pkg-config", "--cflags", "Qt6Core"],
-                                    capture_output=True, text=True).stdout.split()
-            libs = subprocess.run(["pkg-config", "--libs", "Qt6Core"],
-                                  capture_output=True, text=True).stdout.split()
+            cflags = run_bounded(["pkg-config", "--cflags", "Qt6Core"],
+                                 RUN_TIMEOUT_SECONDS,
+                                 label="pkg-config --cflags Qt6Core").stdout.split()
+            libs = run_bounded(["pkg-config", "--libs", "Qt6Core"],
+                               RUN_TIMEOUT_SECONDS,
+                               label="pkg-config --libs Qt6Core").stdout.split()
             return (compiler, cflags, libs, [])
     return None
 
@@ -287,8 +294,9 @@ def _harness():
                    + compile_args
                    + [source.as_posix(), "-o", exe.as_posix()]
                    + link_args)
-        built = subprocess.run(command, cwd=str(work), capture_output=True, text=True,
-                               timeout=COMPILE_TIMEOUT_SECONDS, env=env)
+        built = run_bounded(command, COMPILE_TIMEOUT_SECONDS,
+                            label="notification parse harness compile",
+                            cwd=str(work), env=env)
         if built.returncode != 0 or not exe.is_file():
             raise AssertionError("notification parse harness failed to compile (rc=%s): %s"
                                  % (built.returncode, built.stderr[-2000:]))
@@ -304,8 +312,9 @@ def _utf16(text):
 def _run(lines):
     exe, env = _harness()
     payload = ("\n".join(lines) + "\n").encode("utf-8")
-    run = subprocess.run([str(exe)], input=payload, capture_output=True,
-                         timeout=RUN_TIMEOUT_SECONDS, env=env)
+    run = run_bounded([str(exe)], RUN_TIMEOUT_SECONDS,
+                      label="notification parse harness",
+                      input=payload, text=False, env=env)
     rows = run.stdout.decode("utf-8", "replace").splitlines()
     if run.returncode != 0 or len(rows) != len(lines):
         raise AssertionError("harness protocol failure: rc=%s rows=%d expected=%d stderr=%r"

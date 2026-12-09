@@ -4,43 +4,44 @@ import QtQuick.Layouts
 
 // Classic notification centre. Fail closed by construction: no notification
 // daemon, no D-Bus/notification-daemon call, no socket, no process, no OS
-// polling and no invented rows. Two bounded sources can supply records, and
-// only these two:
+// polling and no invented rows. The only accepted input is an explicit,
+// trusted host source that reports itself connected and supplies bounded
+// records tied to an ALREADY DEFINED canopy_core.host_events topic. The
+// preview host source is disconnected, so the panel always opens to a visible
+// disclosure and zero rows. A real host may inject a trusted
+// canopy_features.notifications.host_event_source.TrustedHostEventSource as
+// controller: every row then comes from a HostEvent delivered by the existing
+// canopy_core.host_events bus. Opening, refreshing and closing are real local
+// actions; no row claims an action Classic cannot perform.
 //
-//   host     an explicit, trusted host source that reports itself connected
-//            and supplies records tied to an ALREADY DEFINED
-//            canopy_core.host_events topic. The preview host source is
-//            disconnected, so a real host must inject
-//            canopy_features.notifications.host_event_source.TrustedHostEventSource
-//            as controller; every row then comes from a HostEvent delivered
-//            by the existing canopy_core.host_events bus.
-//   service  the session-bus notification stream read by NotificationBackend
-//            (C++, Qt D-Bus only) and exposed as one bounded list. QML opens
-//            no bus, resolves no message field and runs nothing; it copies
-//            rows the backend already bounded and reports the state the
-//            backend already knows.
+// RENDERING IS THE MODEL'S DECISION. The host also injects
+// canopy_features.notifications.panel_model.NotificationPanelModel as
+// `panelModel`. Its render() joins the trusted snapshot with the persisted
+// dismissals and returns the only rows this file will draw, in the model's
+// order. QML never filters, reorders or invents a row: a row the model did not
+// return is not drawn, and the count in the caption is the model's rendered
+// count, not the raw host list length. The two empty states are distinct and
+// the model's own counts choose between them:
+//   empty          nothing was delivered at all; the panel says there is
+//                  nothing to show
+//   all-dismissed  rows were delivered but the model rendered none of them
+//                  because every one is dismissed; the panel says so
+// Dismissal is asked of the model (dismiss(identity)) and the centre is then
+// re-rendered from it; QML never removes a row from a list by itself. A
+// degraded dismissal store is reported through the model's own status line,
+// never hidden.
 //
-// The centre is an explicit three-state machine over ONE bounded model:
-//   empty         no entries at all; the panel states that no notification
-//                 service is connected yet and names that missing piece
-//   has-items     at least one entry is not dismissed; the count and the
-//                 newest-first list are shown
-//   all-dismissed entries remain in the model but every one is dismissed;
-//                 the panel says so and offers to clear them
-// Only add, dismiss, dismissAll and clearDismissed mutate the model. Every
-// field, including timestamp, is supplied by the caller; the model never
-// reads a time source, formats one or invents data of its own. Reload is
-// snapshot ingestion: it constructs a fresh model from whichever source is
-// live, through the same checks and into the same three states. Opening,
-// refreshing and closing are real local actions; no row claims an action
-// Classic cannot perform.
-//
-// The service source is honest about its reach, and that gap is data rather
-// than a second empty state: a session-bus client cannot see another
-// application's Notify call, and a Qt build without a bus message filter
-// reports notify-filter-unavailable. Either reason travels as `reason` into
-// the empty state above, which says why the panel is empty instead of
-// pretending it can observe the bus or filling itself with invented rows.
+// ARRIVAL IS NOT A DISPLAY EVENT. The model injected as `panelModel` is the
+// row authority and MAY buffer: the product model is
+// canopy_features.notifications.notification_buffer.BufferedNotificationPanelModel,
+// which keeps what the arrival gate admitted while this centre was closed, so
+// opening later shows what happened. `captureArrivals()` is the entry point the
+// shell calls from the arrival path; it never sets `opened` or claims focus,
+// and `visible: opened` is the only thing that puts a row on screen. It renders
+// as it captures, so the badge is current before the panel is looked at. This
+// file makes no claim that every injected model retains anything: the compiled
+// preview registers a read-only bridge that holds no rows, and the centre
+// reports exactly the rows that model rendered - no more and no fewer.
 FocusScope {
     id: notificationCenter
     objectName: "canopyNotificationCenterOverlay"
@@ -61,22 +62,44 @@ FocusScope {
     ]
     readonly property string hostEventSource: "host-events"
     readonly property int maxItems: 12
-    // Live session-bus stream: the bounded model exposed by NotificationBackend
-    // (QML singleton). Never a network, process or shell call. A Qt that does
-    // not register the singleton leaves this null, and the panel keeps the host
-    // disclosure instead of failing to load.
+    // Live session-bus stream: the bounded list NotificationBackend already
+    // parsed and capped, exposed as the QML singleton. QML opens no bus and
+    // resolves no message field; it copies rows the backend bounded and
+    // reports the state the backend already knows. A Qt that does not register
+    // the singleton leaves this null, and the panel keeps its host disclosure
+    // instead of failing to load.
     readonly property var serviceSource:
         typeof NotificationBackend !== "undefined" ? NotificationBackend : null
     readonly property int maxServiceItems: 50
+    // Which source the last read came from: "host" or "service". Both feed the
+    // same panel model, so this only chooses the empty-state wording.
+    property string lastSource: "none"
+    // The buffer keeps at most this many rows
+    // (notification_buffer.MAX_BUFFERED). It is the panel's draw bound too: a
+    // buffered row the model returned is never rejected for being old, so the
+    // badge and the list can never disagree about what is buffered.
+    readonly property int maxBufferedRows: 200
     readonly property string noSourceDisclosure:
         "Unavailable — no host notification source"
     readonly property string invalidSourceDisclosure:
         "Unavailable — invalid host notification source"
+    readonly property string noPanelModelDisclosure:
+        "Unavailable — no notification panel model"
+    readonly property string invalidPanelModelDisclosure:
+        "Unavailable — invalid notification panel model"
 
-    // Which source produced the current model: "host", "service" or "none".
-    // Only the row ids and the empty-state wording depend on it; both sources
-    // feed the same three-state model below.
-    property string lastSource: "none"
+    readonly property bool controllerPresent:
+        controller !== null && typeof controller !== "undefined"
+        && typeof controller.snapshot === "function"
+    // The model is the row authority, so its absence fails closed before the
+    // host snapshot is even read.
+    readonly property bool panelModelPresent:
+        panelModel !== null && typeof panelModel !== "undefined"
+        && typeof panelModel.render === "function"
+        && typeof panelModel.dismiss === "function"
+    // Only an "ok" read means a connected source; every refusal keeps the
+    // refresh control disabled.
+    readonly property bool sourceConnected: reason === "ok"
 
     // The empty state has to say why it is empty. With no host notification
     // service connected yet, that is the missing piece, stated once, without
@@ -84,232 +107,50 @@ FocusScope {
     readonly property string emptyStateMessage:
         "No notifications — Classic has no notification service connected yet"
 
-    // All entries ever accepted from a caller, dismissed ones included. The
-    // visible list is derived below; a dismissed entry leaves it at once.
-    property var notificationModel: []
+    // Optional notification panel-model adapter. The ONLY source of the rows
+    // this centre draws is
+    // canopy_features.notifications.panel_model.NotificationPanelModel: it
+    // decides the order, which rows are dismissed and how many are rendered.
+    // Its contract is exactly the rendered view it returns:
+    //   render(rows) -> { rows, status, status_line, degraded, truncated }
+    //   dismiss(identity) -> bool
+    // QML never filters, reorders or invents a row. A row the model does not
+    // return is never drawn, whatever the host snapshot contained.
+    property var panelModel: null
 
-    // NOTIFICATION-MODEL-BEGIN
-    // Pure JS module. It owns no state: every function takes the current
-    // array and returns either a new array or the same array when it refuses.
-    // Four mutations only: add, dismiss, dismissAll, clearDismissed.
-    // fromRecords is a snapshot constructor, not a mutation.
-    readonly property var notificationStore: ({
-        stateEmpty: "empty",
-        stateHasItems: "has-items",
-        stateAllDismissed: "all-dismissed",
+    // Rows exactly as the model rendered them, in the model's order. This is
+    // the ListView model and the only row source in this file.
+    property var panelRows: []
+    // Host rows handed to the model on the last read. This is not a render
+    // decision: it exists only to tell the two empty states apart.
+    property int deliveredCount: 0
+    property string panelStatusLine: ""
 
-        emptyModel: function () {
-            return []
-        },
+    // The badge count the centre displays is the model's rendered count, never
+    // the length of the raw host list. The model renders the buffer, so this is
+    // what is buffered and unread: a dismissed row is not counted, because the
+    // model did not render it, and a row that arrived while the centre was
+    // closed is counted, because the buffer kept it.
+    readonly property int itemCount: panelRows.length
+    // Dismissals are the model's, so the only count derivable here is what
+    // the model withheld.
+    readonly property int dismissedCount: Math.max(0, deliveredCount - itemCount)
 
-        stateOf: function (items) {
-            var shown = 0
-            for (var i = 0; i < items.length; ++i) {
-                if (items[i] && items[i].dismissed !== true)
-                    ++shown
-            }
-            if (shown > 0)
-                return "has-items"
-            if (items.length > 0)
-                return "all-dismissed"
+    // The model's view decides the state; no local predicate does:
+    //   rows rendered                     -> has-items
+    //   nothing rendered, something delivered -> all-dismissed
+    //   nothing delivered at all          -> empty
+    readonly property string notificationState: {
+        if (reason !== "ok")
             return "empty"
-        },
-
-        visibleItems: function (items) {
-            var shown = []
-            for (var i = 0; i < items.length; ++i) {
-                if (items[i] && items[i].dismissed !== true)
-                    shown.push(items[i])
-            }
-            return shown
-        },
-
-        // Every model field is checked here. timestamp is an opaque string
-        // supplied by the caller (for example an ISO-8601 instant); empty
-        // means the caller did not report one, and the model never fills it.
-        accepts: function (notification) {
-            if (!notification || typeof notification !== "object")
-                return false
-            if (typeof notification.id !== "string"
-                    || notification.id.length < 1
-                    || notification.id.length > 64)
-                return false
-            if (typeof notification.app !== "string"
-                    || notification.app.length < 1
-                    || notification.app.length > 64)
-                return false
-            if (typeof notification.summary !== "string"
-                    || notification.summary.length < 1
-                    || notification.summary.length > 120)
-                return false
-            if (typeof notification.body !== "string"
-                    || notification.body.length > 280)
-                return false
-            if (typeof notification.timestamp !== "string"
-                    || notification.timestamp.length > 64)
-                return false
-            var text = notification.id + notification.app
-                    + notification.summary + notification.body
-                    + notification.timestamp
-            for (var i = 0; i < text.length; ++i) {
-                var code = text.charCodeAt(i)
-                if (code < 32 || code === 127)
-                    return false
-            }
-            return true
-        },
-
-        add: function (items, notification) {
-            if (!notificationStore.accepts(notification))
-                return items
-            for (var i = 0; i < items.length; ++i) {
-                if (items[i] && items[i].id === notification.id)
-                    return items
-            }
-            var entry = {
-                id: notification.id,
-                app: notification.app,
-                summary: notification.summary,
-                body: notification.body,
-                timestamp: notification.timestamp,
-                dismissed: false
-            }
-            var next = items.slice(0)
-            var at = 0
-            // Newest first: the caller's timestamp decides the position, and
-            // an equal timestamp puts the newly added entry on top.
-            while (at < next.length && next[at].timestamp > entry.timestamp)
-                ++at
-            next.splice(at, 0, entry)
-            return next
-        },
-
-        dismiss: function (items, identifier) {
-            if (typeof identifier !== "string")
-                return items
-            var next = []
-            var changed = false
-            for (var i = 0; i < items.length; ++i) {
-                var item = items[i]
-                if (!item)
-                    continue
-                if (item.id === identifier && item.dismissed !== true) {
-                    next.push({
-                        id: item.id,
-                        app: item.app,
-                        summary: item.summary,
-                        body: item.body,
-                        timestamp: item.timestamp,
-                        dismissed: true
-                    })
-                    changed = true
-                } else {
-                    next.push(item)
-                }
-            }
-            return changed ? next : items
-        },
-
-        dismissAll: function (items) {
-            var next = []
-            var changed = false
-            for (var i = 0; i < items.length; ++i) {
-                var item = items[i]
-                if (!item)
-                    continue
-                if (item.dismissed !== true) {
-                    next.push({
-                        id: item.id,
-                        app: item.app,
-                        summary: item.summary,
-                        body: item.body,
-                        timestamp: item.timestamp,
-                        dismissed: true
-                    })
-                    changed = true
-                } else {
-                    next.push(item)
-                }
-            }
-            return changed ? next : items
-        },
-
-        clearDismissed: function (items) {
-            var next = []
-            for (var i = 0; i < items.length; ++i) {
-                var item = items[i]
-                if (item && item.dismissed !== true)
-                    next.push(item)
-            }
-            return next.length === items.length ? items : next
-        },
-
-        // Snapshot constructor. The source reports newest first, so the
-        // entries are folded in reverse to keep that order for equal
-        // timestamps while the insertion rule above stays newest-first.
-        fromRecords: function (entries, dismissedIds) {
-            var out = notificationStore.emptyModel()
-            for (var i = entries.length - 1; i >= 0; --i) {
-                var next = notificationStore.add(out, entries[i])
-                if (next !== out)
-                    out = next
-            }
-            if (dismissedIds) {
-                for (var key in dismissedIds) {
-                    if (dismissedIds[key] === true)
-                        out = notificationStore.dismiss(out, key)
-                }
-            }
-            return out
-        }
-    })
-    // NOTIFICATION-MODEL-END
-
-    // NOTIFICATION-MUTATIONS-BEGIN
-    function addNotification(notification) {
-        var next = notificationStore.add(notificationModel, notification)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
+        if (itemCount > 0)
+            return "has-items"
+        if (deliveredCount > 0)
+            return "all-dismissed"
+        return "empty"
     }
-    function dismissNotification(identifier) {
-        var next = notificationStore.dismiss(notificationModel, identifier)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
-    }
-    function dismissAllNotifications() {
-        var next = notificationStore.dismissAll(notificationModel)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
-    }
-    function clearDismissedNotifications() {
-        var next = notificationStore.clearDismissed(notificationModel)
-        if (next === notificationModel)
-            return false
-        notificationModel = next
-        return true
-    }
-    // NOTIFICATION-MUTATIONS-END
-
-    readonly property var visibleNotifications:
-        notificationStore.visibleItems(notificationModel)
-    readonly property string notificationState:
-        notificationStore.stateOf(notificationModel)
-    readonly property int itemCount: visibleNotifications.length
-    readonly property int dismissedCount: notificationModel.length - itemCount
-    readonly property bool sourceConnected: reason === "ok"
-    readonly property bool controllerPresent:
-        controller !== null && typeof controller !== "undefined"
-        && typeof controller.snapshot === "function"
 
     property string reason: "no-host-notification-source"
-
-    signal notificationSelected(string identifier)
 
     function connectedFromController() {
         if (!controllerPresent)
@@ -359,16 +200,32 @@ FocusScope {
         if (typeof record.id !== "string" || record.id.length < 1
                 || record.id.length > 64)
             return false
-        if (typeof record.topic !== "string"
-                || contractTopics.indexOf(record.topic) < 0)
-            return false
+        // The producer identity is fixed and is the only gate field. The
+        // application name rides in `app`, never in `source`, so a sender
+        // cannot impersonate the trusted producer.
         if (record.source !== hostEventSource)
             return false
+        var isNotification = typeof record.app !== "undefined"
+        if (isNotification) {
+            if (typeof record.app !== "string" || record.app.length > 64)
+                return false
+            if (typeof record.arrival !== "number"
+                    || record.arrival < 0 || record.arrival > 4102444800)
+                return false
+            if (typeof record.topic !== "string" || record.topic.length > 64)
+                return false
+        } else {
+            if (typeof record.topic !== "string"
+                    || contractTopics.indexOf(record.topic) < 0)
+                return false
+        }
         if (typeof record.title !== "string" || record.title.length > 120
                 || typeof record.body !== "string" || record.body.length > 280)
             return false
         // Refuse control characters before any text reaches a label.
         var text = record.id + record.title + record.body + record.topic
+        if (isNotification)
+            text += record.app
         for (var i = 0; i < text.length; ++i) {
             var code = text.charCodeAt(i)
             if (code < 32 || code === 127)
@@ -405,65 +262,63 @@ FocusScope {
         return true
     }
 
-    // A host record is copied field by field into the model's six fields;
-    // nothing is added that the host did not report.
-    function hostEntry(record) {
-        return {
-            id: record.id,
-            app: typeof record.app === "string" ? record.app : hostEventSource,
-            summary: record.title,
-            body: record.body,
-            timestamp: typeof record.timestamp === "string"
-                       ? record.timestamp : ""
-        }
-    }
-
-    // The same copy for a bus row. The backend reports the receipt instant as
-    // epoch milliseconds, so the panel pins it to one ISO-8601 string: the
-    // model still receives a caller-supplied literal and reads no time source
-    // of its own. A summary-less notification keeps its text visible by
+    // A bus row is projected into the same five keys a host row carries, plus
+    // its sender and arrival, so the panel model renders both through one join.
+    // The backend reports the receipt instant in epoch milliseconds and the
+    // delegate draws epoch seconds: that conversion is the only arithmetic
+    // here, and no message field is resolved beyond the bounded copy. The id
+    // is the service-assigned notification id, which is the only stable name
+    // the bus offers. A summary-less notification keeps its text visible by
     // promoting the body to the headline, so no accepted row is silently
     // dropped.
-    function serviceTimestamp(receivedAtMs) {
-        try {
-            return new Date(receivedAtMs).toISOString()
-        } catch (error) {
-            return ""
-        }
-    }
-
-    function serviceEntry(record) {
+    function serviceRow(record) {
         return {
             id: String(record.id),
+            title: record.summary !== "" ? record.summary : record.body,
+            body: record.summary !== "" ? record.body : "",
+            source: "service",
+            topic: "",
             app: typeof record.appName === "string" && record.appName !== ""
                  ? record.appName : "Unnamed application",
-            summary: record.summary !== "" ? record.summary : record.body,
-            body: record.summary !== "" ? record.body : "",
-            timestamp: serviceTimestamp(record.receivedAtMs)
+            arrival: Math.floor(record.receivedAtMs / 1000)
         }
     }
 
-    // The empty state has to say why it is empty, and the reason is data: the
-    // same three-state line explains a missing host, a rejected report, a
-    // missing session bus and a build that cannot observe another
-    // application's notifications. No second empty path is grown for the bus.
+    // Two empty states, two different sentences. Which one is shown is the
+    // model's call: it renders no rows either way, and only the delivered
+    // count separates "everything is dismissed" from "nothing was delivered".
     function emptyStateLine() {
         if (reason === "invalid-host-notification-source"
                 || reason === "invalid-notification-service")
             return "No notifications — the notification service rejected its last report"
+        if (reason === "invalid-notification-panel-model")
+            return "No notifications — the notification panel model rejected its last view"
         if (reason === "dbus-session-missing")
             return "No notifications — no session bus is available to read"
         if (reason === "notify-filter-unavailable")
             return "No notifications — Classic cannot see notifications sent to another application"
-        if (reason === "ok")
-            return lastSource === "service"
-                   ? "No notifications — the session bus reports none"
-                   : "No notifications — the connected notification service reports none"
+        if (reason === "ok") {
+            if (lastSource === "service")
+                return "No notifications — the session bus reports none"
+            return "No notifications — nothing is waiting"
+        }
         return emptyStateMessage
     }
 
-    // One honest line per state. The count is part of the line whenever the
-    // model holds anything, so the overlay never shows a bare list.
+    // Spoken form of the empty state; it names the same one reason the
+    // visible line names, never a second, different claim.
+    function emptyStateDescription() {
+        if (reason === "ok")
+            return lastSource === "service"
+                   ? "No session-bus notifications — nothing is shown"
+                   : "Nothing is waiting — no notifications are buffered"
+        if (reason === "no-host-notification-source")
+            return "No host notification source — nothing is shown"
+        return emptyMessage()
+    }
+
+    // One honest line per state. The count is the model's rendered count, so
+    // the caption and the list can never disagree.
     function composeStateLine() {
         if (notificationState === "has-items") {
             if (itemCount === 1)
@@ -476,9 +331,73 @@ FocusScope {
     }
     readonly property string stateText: composeStateLine()
 
+    // One announced node per notification row: the title and the body, each
+    // stated once. The visible app label stays ignored so a screen reader does
+    // not hear the same row as three separate stops, and the dismiss action
+    // names the title it removes.
+    function rowAccessibleName(row) {
+        if (!row || typeof row.summary !== "string"
+                || typeof row.body !== "string")
+            return ""
+        if (row.body === "")
+            return row.summary
+        return row.summary + " — " + row.body
+    }
+
+    // The model's rendered view is accepted whole or rejected whole. A row the
+    // model did not return is never added back, and a malformed row rejects
+    // the view instead of being dropped here.
+    function validPanelRow(row) {
+        if (!row || typeof row !== "object")
+            return false
+        if (row.identity !== null && typeof row.identity !== "undefined"
+                && (typeof row.identity !== "string"
+                    || row.identity.length !== 64))
+            return false
+        if (typeof row.app !== "string" || typeof row.summary !== "string"
+                || typeof row.body !== "string" || typeof row.topic !== "string"
+                || typeof row.reason !== "string")
+            return false
+        if (typeof row.dismiss_available !== "boolean")
+            return false
+        // Arrival is optional (host-event rows predate it). When the model
+        // supplies one it must be a non-negative epoch second.
+        if (row.arrival !== null && typeof row.arrival !== "undefined"
+                && (typeof row.arrival !== "number" || row.arrival < 0))
+            return false
+        var text = row.app + row.summary + row.body + row.topic
+        for (var i = 0; i < text.length; ++i) {
+            var code = text.charCodeAt(i)
+            if (code < 32 || code === 127)
+                return false
+        }
+        return true
+    }
+
+    function validPanelView(view) {
+        if (!view || typeof view !== "object" || !Array.isArray(view.rows))
+            return false
+        if (view.rows.length > maxBufferedRows)
+            return false
+        for (var i = 0; i < view.rows.length; ++i) {
+            if (!validPanelRow(view.rows[i]))
+                return false
+        }
+        return true
+    }
+
+    // Fail closed: no source, no panel model, bad input or a bad view leaves
+    // zero rows on screen and names the one reason once.
+    function clearPanel() {
+        panelRows = []
+        deliveredCount = 0
+        panelStatusLine = ""
+        return false
+    }
+
     // A connected trusted host is preferred. It reports its own contract, so
     // a host that cannot honour it is simply absent, never half-read.
-    function readHostSource() {
+    function readHostReading() {
         if (!connectedFromController() || !contractMatchesController())
             return null
         var supplied
@@ -490,11 +409,11 @@ FocusScope {
         return { source: "host", state: "ok", supplied: supplied }
     }
 
-    // With no host, the backend's own bounded list is the source. Its
+    // With no host, the backend's own bounded list is the reading. Its
     // connected flag and reason are copied unchanged: the panel never guesses
     // a service name, asks who owns it, or reports a state the backend did not
     // report. A Qt that did not register the singleton has no source at all.
-    function readServiceSource() {
+    function readServiceReading() {
         var service = serviceSource
         if (!service || typeof service.notifications === "undefined")
             return { source: "none", state: "no-host-notification-source",
@@ -515,63 +434,147 @@ FocusScope {
     }
 
     function readLiveSource() {
-        var host = readHostSource()
-        return host !== null ? host : readServiceSource()
+        var host = readHostReading()
+        return host !== null ? host : readServiceReading()
     }
 
     // One bounded read; never called on a timer. Whichever source is live, the
-    // rows pass the same bounds check, the same record gate and the same
-    // snapshot constructor, so there is exactly one ingestion path and one
-    // empty state. A malformed reading rejects the whole snapshot instead of
-    // showing a partial, plausible-looking list.
+    // rows pass the same bounds check, the same record gate and the same panel
+    // model render. Any malformed record rejects the whole snapshot instead of
+    // showing a partial, plausible-looking list. Snapshot ingestion re-renders
+    // the model, so a disconnected source leaves nothing stale on screen.
     function reload() {
         var reading = readLiveSource()
         lastSource = reading.source
+        if (reading.source === "none") {
+            reason = "no-host-notification-source"
+            return clearPanel()
+        }
+        if (!panelModelPresent) {
+            reason = "no-notification-panel-model"
+            return clearPanel()
+        }
         if (reading.state !== "ok") {
-            notificationModel = notificationStore.emptyModel()
             reason = reading.state
-            return false
+            return clearPanel()
         }
         var supplied = reading.supplied
         if (!Array.isArray(supplied)
-                || (reading.source === "service"
-                    && supplied.length > maxServiceItems)
-                || (reading.source === "host"
-                    && supplied.length > maxItems)) {
-            notificationModel = notificationStore.emptyModel()
-            // One refusal, named for whichever source produced the reading:
-            // the host contract owns the base token, the bus its own.
+                || (reading.source === "service" && supplied.length > maxServiceItems)
+                || (reading.source === "host" && supplied.length > maxItems)) {
             reason = "invalid-host-notification-source"
             if (reading.source === "service")
                 reason = "invalid-notification-service"
-            return false
+            return clearPanel()
         }
         var accepted = []
         var seenIds = Object.create(null)
         for (var i = 0; i < supplied.length; ++i) {
             var record = supplied[i]
-            var valid = reading.source === "service"
-                        ? validServiceRecord(record)
-                        : validRecord(record)
-            if (!valid || seenIds[record.id] === true) {
-                notificationModel = notificationStore.emptyModel()
+            var wellFormed = reading.source === "service"
+                             ? validServiceRecord(record)
+                             : validRecord(record)
+            if (!wellFormed || seenIds[record.id] === true) {
                 reason = "invalid-host-notification-source"
                 if (reading.source === "service")
                     reason = "invalid-notification-service"
-                return false
+                return clearPanel()
             }
             seenIds[record.id] = true
-            accepted.push(reading.source === "service"
-                          ? serviceEntry(record)
-                          : hostEntry(record))
+            if (reading.source === "service") {
+                accepted.push(serviceRow(record))
+                continue
+            }
+            var projected = {
+                id: record.id,
+                title: record.title,
+                body: record.body,
+                source: record.source,
+                topic: record.topic
+            }
+            // A host-event record keeps its exact five-key shape. Copying the
+            // sender and the arrival unconditionally would hand the arrival
+            // gate `app: undefined` - an undefined value is still a key - and a
+            // seven-key record whose `app` is not text refuses the WHOLE batch.
+            // A notification record carries both, so it is projected with both.
+            if (typeof record.app !== "undefined") {
+                projected.app = record.app
+                projected.arrival = record.arrival
+            }
+            accepted.push(projected)
         }
-        var dismissedIds = Object.create(null)
-        for (var j = 0; j < notificationModel.length; ++j) {
-            if (notificationModel[j].dismissed === true)
-                dismissedIds[notificationModel[j].id] = true
+        var view = null
+        try {
+            view = panelModel.render(accepted)
+        } catch (error) {
+            view = null
         }
-        notificationModel = notificationStore.fromRecords(accepted, dismissedIds)
+        if (!validPanelView(view)) {
+            reason = "invalid-notification-panel-model"
+            return clearPanel()
+        }
+        // The model's rows are bound as-is; the model's count is the count.
+        panelRows = view.rows
+        deliveredCount = accepted.length
+        panelStatusLine = typeof view.status_line === "string"
+                         ? view.status_line : ""
         reason = "ok"
+        return true
+    }
+
+    // Arrival is not a display event. The shell calls this from the host's
+    // arrival path, whether the centre is open or closed: the model admits what
+    // the arrival gate accepted into its buffer, so a later open shows it. It
+    // never sets `opened`, never claims focus, never draws -- `visible: opened`
+    // is the only thing that puts a row on screen -- and it reads the source
+    // once, through the same bounded read the open path uses. No timer, no
+    // poll: this is called on an arrival, not per frame.
+    function captureArrivals() {
+        return reload()
+    }
+
+    // Dismissal is the model's decision. QML asks the model once and re-reads
+    // it; it never removes a row from a list by itself.
+    function dismissNotification(identity) {
+        if (!panelModelPresent || typeof identity !== "string")
+            return false
+        var dismissed = false
+        try {
+            dismissed = panelModel.dismiss(identity) === true
+        } catch (error) {
+            return false
+        }
+        if (!dismissed)
+            return false
+        notificationCenter.reload()
+        notificationCenter.focusAfterDismiss(dismissFocusIndex)
+        return true
+    }
+
+    // Keyboard dismissal enters here: the delegate records its row index
+    // immediately before asking for the model's decision, so focusAfterDismiss
+    // can put focus on that row's replacement instead of losing it with the
+    // removed delegate. The public dismissNotification(identity) signature and
+    // the model contract are unchanged.
+    function dismissRow(identity, rowIndex) {
+        dismissFocusIndex = (typeof rowIndex === "number" && rowIndex >= 0)
+                            ? Math.floor(rowIndex) : 0
+        return notificationCenter.dismissNotification(identity)
+    }
+
+    function dismissAllNotifications() {
+        if (!panelModelPresent)
+            return false
+        for (var i = 0; i < panelRows.length; ++i) {
+            if (typeof panelRows[i].identity !== "string")
+                continue
+            try {
+                panelModel.dismiss(panelRows[i].identity)
+            } catch (error) {
+                return false
+            }
+        }
+        notificationCenter.reload()
         return true
     }
 
@@ -580,26 +583,41 @@ FocusScope {
             return noSourceDisclosure
         if (reason === "invalid-host-notification-source")
             return invalidSourceDisclosure
+        if (reason === "no-notification-panel-model")
+            return noPanelModelDisclosure
+        if (reason === "invalid-notification-panel-model")
+            return invalidPanelModelDisclosure
         if (reason === "invalid-notification-service")
             return "Unavailable — the notification service supplied malformed records"
         if (reason === "dbus-session-missing")
             return "Unavailable — no D-Bus session bus for notifications"
         if (reason === "notify-filter-unavailable")
             return "Unavailable — this Qt build cannot observe another application's notifications"
-        // A connected source with zero rows is explained once, by the empty
-        // state below, so the status line never repeats.
+        // A degraded dismissal store is the model's own status line, shown
+        // verbatim rather than paraphrased.
+        if (reason === "ok" && panelStatusLine !== "")
+            return panelStatusLine
         return ""
     }
 
     function openCenter() {
+        if (opened)
+            return
         notificationCenter.claimOverlayFocus()
         notificationCenter.reload()
     }
     function closeCenter() {
         return notificationCenter.closeTopmostOverlay()
     }
-    function dismissCenter() {
+    // One close, one event. The reason names the trigger: "topmost" when
+    // Escape reached this overlay, "peer" when an overlay opened above it.
+    function dismissCenter(reason) {
+        if (!opened)
+            return
+        if (reason === undefined)
+            reason = "peer"
         opened = false
+        overlayStackEvent("close", overlayId, reason)
         notificationCenter.releaseOverlayFocus()
     }
     function toggleCenter() {
@@ -609,20 +627,6 @@ FocusScope {
             openCenter()
     }
 
-    // Live rows while the panel is open. No timer: the backend emits only when
-    // it accepted or dropped a bounded call, and the same reload() reads it.
-    Connections {
-        target: notificationCenter.serviceSource
-        function onNotificationsChanged() {
-            if (notificationCenter.opened)
-                notificationCenter.reload()
-        }
-        function onStateChanged() {
-            if (notificationCenter.opened)
-                notificationCenter.reload()
-        }
-    }
-
     // ---- Explicit overlay focus stack ------------------------------------
     // Escape precedence, topmost first: menu, launcher, quick controls,
     // settings, notifications. One owner is held by one shared stack
@@ -630,7 +634,17 @@ FocusScope {
     readonly property string overlayId: "notifications"
     readonly property int escapePrecedence: 5
     property Item previousFocusItem: null
+    // Row index for the keyboard dismissal currently re-rendering; set by
+    // dismissRow() immediately before the model decision.
+    property int dismissFocusIndex: 0
+    // Optional host handoff: the dock tile focus falls back to when the centre
+    // was not opened from a dock tile. The host knows the dock; when it injects
+    // this, the handback never looks inside the dock for a tile.
+    property Item dockFocusTarget: null
     property bool siblingWatchConnected: false
+
+    // Observable handoff: "open"/"close"/"focus" plus overlay and target.
+    signal overlayStackEvent(string action, string overlay, string target)
 
     Theme { id: focusTheme }
 
@@ -640,7 +654,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -674,6 +687,58 @@ FocusScope {
                 return found
         }
         return null
+    }
+
+    function overlayItem(id) {
+        if (id === "launcher")
+            return findOverlayItem(overlayHost(), "canopyApplicationLauncher")
+        if (id === "quick_controls")
+            return findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
+        if (id === "settings")
+            return findOverlayItem(overlayHost(), "canopySettingsPanel")
+        if (id === "notifications")
+            return findOverlayItem(overlayHost(), "canopyNotificationCenterOverlay")
+        return null
+    }
+
+    // True when the item is somewhere inside the dock, so the handback can
+    // name that move "dock" rather than "opener". This asks the dock's own
+    // parent chain; it never names a tile.
+    function dockContains(item) {
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        while (item && dock) {
+            if (item === dock)
+                return true
+            item = item.parent
+        }
+        return false
+    }
+
+    // The first tile of the dock, decided by the dock's own content order.
+    // The dock repeats its tiles from one delegate, so its first entry is the
+    // first tile: this file names no tile type and compares no objectName to
+    // find it. A host that injects dockFocusTarget supplies the tile directly
+    // and the dock is never entered at all.
+    function dockTile() {
+        if (dockFocusTarget)
+            return dockFocusTarget
+        var dock = findOverlayItem(overlayHost(), "canopyDock")
+        if (!dock)
+            return null
+        function firstRepeated(item) {
+            if (!item)
+                return null
+            if (typeof item.itemAt === "function" && item.count > 0)
+                return item.itemAt(0)
+            var children = item.children || []
+            for (var i = 0; i < children.length; ++i) {
+                var found = firstRepeated(children[i])
+                if (found)
+                    return found
+            }
+            return null
+        }
+        return firstRepeated(dock)
     }
 
     function menusOwner(item) {
@@ -742,15 +807,28 @@ FocusScope {
         return collectFocusTargets(notificationCenter, [])
     }
 
+    // Focus enters only through the first tab stop of an already-open panel.
+    // `opened` is true before this runs and the root is `focus: opened`, so a
+    // hidden panel can neither hold nor take focus: no closed surface grabs
+    // it, and there is no Component.onCompleted or timer that could.
     function focusFirst() {
+        if (!notificationCenter.opened)
+            return false
         var targets = focusTargets()
         if (targets.length > 0)
             targets[0].forceActiveFocus()
         else
             notificationCenter.forceActiveFocus()
+        return true
     }
 
+    // Tab walks this panel's own stops in reading order — each notification
+    // row, then its dismiss action — and wraps, like the other Classic
+    // overlays. Wrapping is not a trap: Escape is handled by this same focus
+    // scope, so the panel is always dismissable without a pointer.
     function focusCycle(step) {
+        if (!notificationCenter.opened)
+            return false
         var targets = focusTargets()
         if (targets.length === 0)
             return false
@@ -771,6 +849,30 @@ FocusScope {
         return focusCycle(-1)
     }
 
+    // Keyboard dismissal removes the delegate that had focus when the model
+    // re-renders. Move focus deliberately instead of letting it fall to
+    // nowhere: the row that took the dismissed row's place (its next
+    // neighbour), otherwise the new last row, otherwise the Close control.
+    // The panel stays open; dismissing a row is not a close.
+    function focusAfterDismiss(rowIndex) {
+        if (!notificationCenter.opened)
+            return false
+        if (panelRows.length === 0) {
+            closeButton.forceActiveFocus()
+            return true
+        }
+        var target = Math.max(0, Math.min(rowIndex, panelRows.length - 1))
+        // forceLayout creates the delegates the model reset just invalidated,
+        // so itemAtIndex below names a real, focusable row.
+        rows.forceLayout()
+        var item = rows.itemAtIndex(target)
+        if (item)
+            item.forceActiveFocus()
+        else
+            closeButton.forceActiveFocus()
+        return true
+    }
+
     function claimOverlayFocus() {
         var stack = overlayStack()
         if (stack) {
@@ -786,15 +888,52 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 notificationCenter.dismissCenter()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
+        // Capture the opener before taking focus, so the handoff has a target.
         previousFocusItem = Window.window ? Window.window.activeFocusItem : null
         opened = true
         focusFirst()
+        overlayStackEvent("open", overlayId, "")
         watchSiblingOverlays()
+    }
+
+    // A handback target must be a live, enabled, visible item outside this
+    // panel. The opener may be a dock tile or the affordance that opened the
+    // panel; either way it is a real focusable element the user can see, never
+    // the window root and never the panel that is closing.
+    function validHandbackTarget(item) {
+        if (!item || item === notificationCenter || item.visible !== true
+                || item.enabled !== true)
+            return false
+        // The window's content item is the root, not an element a keyboard
+        // user can act from: handing focus to it looks like losing focus.
+        if (Window.window && item === Window.window.contentItem)
+            return false
+        var node = item
+        while (node) {
+            if (node === notificationCenter)
+                return false
+            node = node.parent
+        }
+        return true
+    }
+
+    // Last resort: the first shell tab stop outside this panel (a menu bar
+    // button, a dock tile, a window control). Returns null when the shell
+    // exposes none, and the caller then moves no focus at all.
+    function shellFocusFallback() {
+        var host = overlayHost()
+        if (!host)
+            return null
+        var targets = collectFocusTargets(host, [])
+        for (var i = 0; i < targets.length; ++i) {
+            if (validHandbackTarget(targets[i]))
+                return targets[i]
+        }
+        return null
     }
 
     function releaseOverlayFocus() {
@@ -802,36 +941,64 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 99
+        }
+        // Documented handback order, one observable event per step: the
+        // overlay beneath, then the element that opened this panel — the dock
+        // tile or the affordance, reported as "dock" or "opener" — then the
+        // dock's first tile, then the first shell tab stop. Focus is never
+        // handed to the window root and never left on this hidden overlay.
+        var beneath = topmostOverlay()
+        if (beneath !== "") {
+            var item = overlayItem(beneath)
+            if (item) {
+                item.forceActiveFocus()
+                overlayStackEvent("focus", overlayId, beneath)
+                return
             }
         }
-        if (previousFocusItem && previousFocusItem.visible === true
-                && previousFocusItem.enabled === true)
+        // The opener the user came from: the dock tile when the dock opened
+        // the panel, otherwise the affordance that did.
+        if (previousFocusItem && validHandbackTarget(previousFocusItem)) {
             previousFocusItem.forceActiveFocus()
+            overlayStackEvent("focus", overlayId,
+                              dockContains(previousFocusItem) ? "dock"
+                                                             : "opener")
+            previousFocusItem = null
+            return
+        }
         previousFocusItem = null
+        var dock = dockTile()
+        if (dock) {
+            dock.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "dock")
+            return
+        }
+        var shell = shellFocusFallback()
+        if (shell) {
+            shell.forceActiveFocus()
+            overlayStackEvent("focus", overlayId, "shell")
+            return
+        }
+        // Nothing outside this panel can take focus. Moving it to the window
+        // root would strand a keyboard user, so leave the last decision to the
+        // shell and report it honestly.
+        overlayStackEvent("focus", overlayId, "none")
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        var quick = findOverlayItem(overlayHost(), "canopyQuickControlsOverlay")
-        if (quick && quick.opened === true && 3 < bestPriority) {
-            best = "quick_controls"
-            bestPriority = 3
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -839,7 +1006,7 @@ FocusScope {
             return true
         var top = topmostOverlay()
         if (top === overlayId) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         if (top === "quick_controls") {
@@ -855,7 +1022,7 @@ FocusScope {
             return true
         }
         if (notificationCenter.opened) {
-            notificationCenter.dismissCenter()
+            notificationCenter.dismissCenter("topmost")
             return true
         }
         return false
@@ -977,14 +1144,10 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
                 Accessible.name: text
-                // The exact fail-closed source reason, for assistive tech,
-                // without repeating it as a second visible sentence.
+                // The exact fail-closed reason, for assistive tech, without
+                // repeating it as a second visible sentence.
                 Accessible.description:
-                    notificationCenter.reason === "ok"
-                    ? (notificationCenter.lastSource === "service"
-                       ? "No session-bus notifications — nothing is shown"
-                       : "No host notification source — nothing is shown")
-                    : notificationCenter.emptyMessage()
+                    notificationCenter.emptyStateDescription()
             }
         }
 
@@ -1015,13 +1178,6 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     Accessible.name: text
                 }
-                Button {
-                    objectName: "canopyNotificationClearDismissedButton"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Clear dismissed"
-                    Accessible.name: "Clear dismissed notifications"
-                    onClicked: notificationCenter.clearDismissedNotifications()
-                }
             }
         }
 
@@ -1039,8 +1195,15 @@ FocusScope {
             clip: true
             spacing: 8
             visible: notificationCenter.notificationState === "has-items"
-            model: notificationCenter.visibleNotifications
+            // The model's rendered rows are the model's order. Nothing here
+            // filters, reorders or adds a row.
+            model: notificationCenter.panelRows
             ScrollBar.vertical: ScrollBar { }
+            // The list is one announced grouping. Its name is the heading the
+            // user reads, so the spoken name and the visible title cannot
+            // drift into two different sentences.
+            Accessible.role: Accessible.List
+            Accessible.name: heading.text
 
             delegate: Rectangle {
                 id: notificationRow
@@ -1052,6 +1215,18 @@ FocusScope {
                 color: "#ffffff"
                 border.width: 1
                 border.color: "#d6e4ee"
+                // Keyboard: the row itself is a tab stop, first in the
+                // reading order of its own contents, so Tab lands on the row
+                // before its dismiss action.
+                activeFocusOnTab: true
+                // One announced node per row: title and body, each stated
+                // once. The three visible labels below stay ignored so the
+                // same fields are not announced again as separate stops.
+                // A focusable Rectangle has no implicit role, so the row names
+                // its own: without this the one node a screen reader lands on
+                // is announced as an untyped client.
+                Accessible.role: Accessible.ListItem
+                Accessible.name: notificationCenter.rowAccessibleName(modelData)
 
                 Column {
                     anchors.left: parent.left
@@ -1062,14 +1237,20 @@ FocusScope {
                     spacing: 2
                     Label {
                         width: parent.width
-                        text: notificationRow.modelData.timestamp !== ""
-                              ? notificationRow.modelData.app + " · "
-                                + notificationRow.modelData.timestamp
-                              : notificationRow.modelData.app
+                        // The sender and the arrival time share one line, using
+                        // the same separator and time pattern as the top bar
+                        // (Qt.formatTime(currentTime, "h:mm AP")).
+                        text: notificationRow.modelData.app
+                              + (notificationRow.modelData.arrival !== null
+                                 && typeof notificationRow.modelData.arrival !== "undefined"
+                                 ? " · " + Qt.formatTime(
+                                       new Date(notificationRow.modelData.arrival * 1000),
+                                       "h:mm AP")
+                                 : "")
                         color: "#5687b3"
                         font.pixelSize: 10
                         elide: Text.ElideRight
-                        Accessible.name: text
+                        Accessible.ignored: true
                     }
                     Label {
                         width: parent.width
@@ -1078,7 +1259,7 @@ FocusScope {
                         font.pixelSize: 12
                         font.weight: Font.Medium
                         elide: Text.ElideRight
-                        Accessible.name: text
+                        Accessible.ignored: true
                     }
                     Label {
                         width: parent.width
@@ -1086,7 +1267,7 @@ FocusScope {
                         color: "#69798b"
                         font.pixelSize: 11
                         elide: Text.ElideRight
-                        Accessible.name: text
+                        Accessible.ignored: true
                     }
                 }
                 Button {
@@ -1096,10 +1277,46 @@ FocusScope {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Dismiss"
+                    // The model decides whether a row can be dismissed at all.
+                    visible: notificationRow.modelData.dismiss_available
+                    // Second stop in the row's reading order, and it says
+                    // which notification it removes rather than only
+                    // "Dismiss".
+                    activeFocusOnTab: true
+                    // The dismissal is a real button, and its role is stated
+                    // here instead of inferred from the QML base type, so the
+                    // role cannot disappear with a restyle of the delegate.
+                    Accessible.role: Accessible.Button
                     Accessible.name: "Dismiss "
                         + notificationRow.modelData.summary
-                    onClicked: notificationCenter.dismissNotification(
-                        notificationRow.modelData.id)
+                    onClicked: notificationCenter.dismissRow(
+                        notificationRow.modelData.identity, index)
+                    // Visible ring bound to activeFocus; the fill and the
+                    // button's own geometry are unchanged.
+                    Rectangle {
+                        objectName: "canopyNotificationDismissFocusRing"
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        radius: 8
+                        color: "transparent"
+                        border.width: 2
+                        border.color: focusTheme.accent
+                        visible: dismissButton.activeFocus
+                    }
+                }
+
+                // Visible row ring, bound to activeFocus. It is the last child
+                // so it paints over the row's content, and it is an outline
+                // (transparent fill) so geometry, spacing and fill stay.
+                Rectangle {
+                    objectName: "canopyNotificationRowFocusRing"
+                    anchors.fill: parent
+                    anchors.margins: -2
+                    radius: notificationRow.radius + 2
+                    color: "transparent"
+                    border.width: 2
+                    border.color: focusTheme.accent
+                    visible: notificationRow.activeFocus
                 }
             }
         }
@@ -1142,8 +1359,26 @@ FocusScope {
                 objectName: "canopyNotificationDismissAllButton"
                 text: "Dismiss all"
                 enabled: notificationCenter.notificationState === "has-items"
+                // A dismissal is a keyboard action, not a pointer-only one.
+                // Without this the button is filtered out of
+                // collectFocusTargets(), and because Tab wraps inside the
+                // panel's own cycle there is no other way to reach it.
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
                 Accessible.name: "Dismiss all notifications"
+                Accessible.description: enabled ? "Remove every notification in this list" : ""
                 onClicked: notificationCenter.dismissAllNotifications()
+                // The same visible focus ring the two neighbouring footer
+                // buttons use, from the same tokens: no new colour, no new
+                // geometry, no size change.
+                background: Rectangle {
+                    radius: 8
+                    color: dismissAllButton.activeFocus ? focusTheme.tileHover
+                                                        : focusTheme.tile
+                    border.width: dismissAllButton.activeFocus ? 2 : 1
+                    border.color: dismissAllButton.activeFocus ? focusTheme.accent
+                                                               : "#b7d0dce8"
+                }
             }
             Button {
                 id: closeButton

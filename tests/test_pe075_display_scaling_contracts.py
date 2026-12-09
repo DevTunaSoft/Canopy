@@ -16,6 +16,7 @@ from canopy_features.dock.display_geometry_contract import validate_dock_bounds
 from canopy_features.dock.display_scaling_contract import (
     MAX_SCALE, DisplayScalingError, logical_size_from_physical, validate_scale,
 )
+from tests.subtest_tables_support import assert_rows
 
 REASON_DPI = "logical_dpi_changed"
 REASON_SAME_LOGICAL_SIZE = "logical_size_unchanged"
@@ -89,10 +90,12 @@ class LogicalDpiBoundaryTests(unittest.TestCase):
             EVENT_DPI_CHANGED, connector="DP-1", width=1920, height=1080,
             scale=2.0))
 
-        self.assertEqual(plan.kind, "relayout")
-        self.assertEqual(plan.reason, REASON_DPI)
-        self.assertEqual(plan.size, (960, 540))
-        self.assertEqual(response.last_safe_size, (960, 540))
+        assert_rows(self, (
+            ('plan.kind', self.assertEqual, lambda: plan.kind, lambda: 'relayout'),
+            ('plan.reason', self.assertEqual, lambda: plan.reason, lambda: REASON_DPI),
+            ('plan.size', self.assertEqual, lambda: plan.size, lambda: (960, 540)),
+            ('response.last_safe_size', self.assertEqual, lambda: response.last_safe_size, lambda: (960, 540)),
+        ))
         self.assertTrue(validate_dock_bounds(*plan.size).ok)
 
     def test_dpi_change_never_leaks_physical_pixels_into_layout(self):
@@ -101,10 +104,12 @@ class LogicalDpiBoundaryTests(unittest.TestCase):
             EVENT_DPI_CHANGED, connector="HDMI-1", width=1920, height=1080,
             scale=1.5))
 
-        self.assertEqual(plan.size, (1200, 720))
-        self.assertLessEqual(plan.size[0], ROOT_WIDTH)
-        self.assertLessEqual(plan.size[1], ROOT_HEIGHT)
-        self.assertNotEqual(plan.size, (1920, 1080))
+        assert_rows(self, (
+            ('plan.size', self.assertEqual, lambda: plan.size, lambda: (1200, 720)),
+            ('plan.size[0]', self.assertLessEqual, lambda: plan.size[0], lambda: ROOT_WIDTH),
+            ('plan.size[1]', self.assertLessEqual, lambda: plan.size[1], lambda: ROOT_HEIGHT),
+            ('plan.size', self.assertNotEqual, lambda: plan.size, lambda: (1920, 1080)),
+        ))
         self.assertTrue(validate_dock_bounds(*plan.size, scale=1.5).ok)
 
     def test_below_minimum_logical_screen_holds_last_safe_layout(self):
@@ -114,10 +119,12 @@ class LogicalDpiBoundaryTests(unittest.TestCase):
         plan = response.handle(DisplayEvent(
             EVENT_DPI_CHANGED, width=900, height=600, scale=2.0))
 
-        self.assertEqual(plan.kind, "hold")
-        self.assertEqual(plan.reason, "below_minimum")
-        self.assertEqual(plan.size, (960, 540))
-        self.assertEqual(response.last_safe_size, (960, 540))
+        assert_rows(self, (
+            ('plan.kind', self.assertEqual, lambda: plan.kind, lambda: 'hold'),
+            ('plan.reason', self.assertEqual, lambda: plan.reason, lambda: 'below_minimum'),
+            ('plan.size', self.assertEqual, lambda: plan.size, lambda: (960, 540)),
+            ('response.last_safe_size', self.assertEqual, lambda: response.last_safe_size, lambda: (960, 540)),
+        ))
 
     def test_same_logical_size_is_no_op_even_when_dpi_signal_differs(self):
         response = DisplayChangeResponse()
@@ -128,13 +135,15 @@ class LogicalDpiBoundaryTests(unittest.TestCase):
         third = response.handle(DisplayEvent(
             EVENT_DPI_CHANGED, width=1920, height=1080, scale=2.0))
 
-        self.assertEqual(first.size, (960, 540))
-        self.assertEqual(second.kind, "no_op")
-        self.assertEqual(second.reason, REASON_SAME_LOGICAL_SIZE)
-        self.assertEqual(second.size, first.size)
-        self.assertEqual(third.kind, "no_op")
-        self.assertEqual(third.reason, REASON_SAME_LOGICAL_SIZE)
-        self.assertEqual(len(response.history), 3)
+        assert_rows(self, (
+            ('first.size', self.assertEqual, lambda: first.size, lambda: (960, 540)),
+            ('second.kind', self.assertEqual, lambda: second.kind, lambda: 'no_op'),
+            ('second.reason', self.assertEqual, lambda: second.reason, lambda: REASON_SAME_LOGICAL_SIZE),
+            ('second.size', self.assertEqual, lambda: second.size, lambda: first.size),
+            ('third.kind', self.assertEqual, lambda: third.kind, lambda: 'no_op'),
+            ('third.reason', self.assertEqual, lambda: third.reason, lambda: REASON_SAME_LOGICAL_SIZE),
+            ('len(response.history)', self.assertEqual, lambda: len(response.history), lambda: 3),
+        ))
 
     def test_hostile_dpi_events_never_raise_and_are_delivered_as_holds(self):
         response = DisplayChangeResponse()

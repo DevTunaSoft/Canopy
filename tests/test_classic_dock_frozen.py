@@ -7,14 +7,33 @@ These checks supplement, not replace, real same-binary Qt pixel diff.
 """
 import hashlib
 from pathlib import Path
-import subprocess
+import re
 import unittest
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 0.80 s, the median child
+# 0.35 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
 APPROVED_DOCK_FNV64 = 0x4ac162b6d0fd5d40
-DOCK_TILE_GIT_BLOB_SHA1 = "07dbf4f447eb0a67f8df5e15948d40559539cc6e"
+DOCK_TILE_GIT_BLOB_SHA1 = "5c27e21caafaa1738a7b8ad3bbe4553eb48614e6"
 APPROVED_MANIFEST_GIT_BLOB_SHA1 = "b120dc891a614ddbc5ef863514424112c02efee6"
+# DockTile.qml minus its three text lines (accessible name, description,
+# tooltip) and the icon image's own Accessible.name. This is the pre-fix
+# value and must NOT move with an accessible-name change: an unchanged
+# skeleton is the proof that geometry, colour, font, elision and art inputs
+# were not touched. The name is deliberately not a SHA256/SHA1-suffixed
+# constant, so the pin census count stays where the roster pins it.
+DOCK_TILE_VISUAL_SKELETON = "8f985a5ed36267177db037f0cd78a644dd7ed652f0992b9aecb6ce8d6d2e0918"
 
 
 def git_blob_sha1(content):
@@ -34,8 +53,10 @@ class FrozenClassicDockTests(unittest.TestCase):
         # Read the committed blob, not the working-tree bytes: core.autocrlf
         # may convert line endings on Windows without changing the asset.
         def committed(relative):
-            return subprocess.check_output(
-                ["git", "-C", str(ROOT), "show", "HEAD:" + relative])
+            return run_required(
+                ["git", "-C", str(ROOT), "show", "HEAD:" + relative],
+                CHILD_TIMEOUT_SECONDS, label="git show " + relative,
+                text=False).stdout
 
         tile = committed("prototype/classic/DockTile.qml")
         manifest = committed("prototype/classic/assets/approved/manifest.json")
@@ -86,6 +107,31 @@ class FrozenClassicDockTests(unittest.TestCase):
         self.assertIn('objectName: "canopyLauncherIcon"', overlay)
         self.assertIn("qAbs(imageMidX - item->width() / 2) > 0.75", source)
 
+    def test_only_the_tiles_text_lines_changed(self):
+        # Visual-lock proof for the accessible-name fix: drop exactly the
+        # three text lines (plus the icon image's own Accessible.name) and the
+        # rest of the committed tile must still hash to the pre-fix value.
+        # Every rendered input - width, height, padding, radii, colours,
+        # anchors, margins, font, fill mode, icon URL - lives in those bytes.
+        raw = run_required(
+            ["git", "-C", str(ROOT), "show",
+             "HEAD:prototype/classic/DockTile.qml"],
+            CHILD_TIMEOUT_SECONDS, label="git show DockTile.qml",
+            text=False).stdout
+        text = raw.decode("utf-8").replace("\r\n", "\n")
+        text_lines = re.compile(
+            r"^\s*(Accessible\.name:|Accessible\.description:"
+            r"|ToolTip\.text:)")
+        kept, dropped = [], 0
+        for line in text.split("\n"):
+            if text_lines.match(line):
+                dropped += 1
+                continue
+            kept.append(line)
+        self.assertEqual(dropped, 4)
+        self.assertEqual(
+            hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest(),
+            DOCK_TILE_VISUAL_SKELETON)
 
 if __name__ == "__main__":
     unittest.main()

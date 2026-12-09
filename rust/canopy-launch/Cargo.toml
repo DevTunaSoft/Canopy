@@ -1,0 +1,24 @@
+[package]
+name = "canopy-launch"
+description = "Shadow of the Classic dock launch allowlist and its refusal sentences; no consumer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+repository = "https://github.com/DevTunaSoft/Canopy"
+publish = false
+
+# Its own workspace root. The shared `rust/Cargo.toml` workspace is pinned by
+# `.github/workflows/rust.yml`'s dependency allowlist, and joining it would need
+# a `.github/` change this lane does not own. Keeping the crate separate also
+# means `cargo test --all-targets` over the shared workspace is untouched: no
+# new member, no new target, nothing to admit.
+[workspace]
+
+# Intentionally empty, exactly like the other crates in this lane. A dependency
+# here would be a supply-chain decision for a table of string literals.
+[dependencies]
+
+# The shared workspace turns this on; keep the archive's arithmetic identical
+# to the workspace build it would join.
+[profile.release]
+overflow-checks = true

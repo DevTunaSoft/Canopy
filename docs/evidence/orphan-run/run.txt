@@ -1,0 +1,109 @@
+********* Start testing of FileManagerBackendTest *********
+Config: Using QtTest library 6.12.0, Qt 6.12.0 (x86_64-little_endian-llp64 shared (dynamic) release build; by GCC 16.2.0), windows 11
+INFO   : FileManagerBackendTest::initTestCase() entering
+PASS   : FileManagerBackendTest::initTestCase()
+INFO   : FileManagerBackendTest::orderedProbeIsExplicitAndStartsWithDolphin() entering
+INFO   : FileManagerBackendTest::orderedProbeIsExplicitAndStartsWithDolphin() QCOMPARE(names.first(), QStringLiteral("dolphin"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(89) : message location
+INFO   : FileManagerBackendTest::orderedProbeIsExplicitAndStartsWithDolphin() QCOMPARE(names.last(), QStringLiteral("xdg-open"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(90) : message location
+INFO   : FileManagerBackendTest::orderedProbeIsExplicitAndStartsWithDolphin() QCOMPARE(names, QStringList({QStringLiteral("dolphin"), QStringLiteral("nautilus"), QStringLiteral("nemo"), QStringLiteral("thunar"), QStringLiteral("caja"), QStringLiteral("pcmanfm-qt"), QStringLiteral("pcmanfm"), QStringLiteral("spacefm"), QStringLiteral("xdg-open")}))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(91) : message location
+PASS   : FileManagerBackendTest::orderedProbeIsExplicitAndStartsWithDolphin()
+INFO   : FileManagerBackendTest::availableWhenBackendIsPresent() entering
+INFO   : FileManagerBackendTest::availableWhenBackendIsPresent() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(102) : message location
+INFO   : FileManagerBackendTest::availableWhenBackendIsPresent() QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("dolphin")), true) .isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(103) : message location
+INFO   : FileManagerBackendTest::availableWhenBackendIsPresent() QVERIFY(backend.available())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(108) : message location
+INFO   : FileManagerBackendTest::availableWhenBackendIsPresent() QCOMPARE(backend.backendLabel(), QStringLiteral("Dolphin"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(109) : message location
+INFO   : FileManagerBackendTest::availableWhenBackendIsPresent() QCOMPARE(backend.reason(), QStringLiteral("File manager backend ready: Dolphin"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(110) : message location
+PASS   : FileManagerBackendTest::availableWhenBackendIsPresent()
+INFO   : FileManagerBackendTest::unavailableWhenNoBackendExists() entering
+INFO   : FileManagerBackendTest::unavailableWhenNoBackendExists() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(116) : message location
+INFO   : FileManagerBackendTest::unavailableWhenNoBackendExists() QVERIFY(!backend.available())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(120) : message location
+INFO   : FileManagerBackendTest::unavailableWhenNoBackendExists() QVERIFY(backend.backendLabel().isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(121) : message location
+INFO   : FileManagerBackendTest::unavailableWhenNoBackendExists() QVERIFY(reason.startsWith(QStringLiteral("No file manager backend found")))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(123) : message location
+PASS   : FileManagerBackendTest::unavailableWhenNoBackendExists()
+INFO   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported() entering
+INFO   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(130) : message location
+INFO   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported() QVERIFY(!writeFake(directory.path(), QStringLiteral("dolphin"), false).isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(132) : message location
+INFO   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported() QVERIFY(!backend.available())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(136) : message location
+INFO   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported() QVERIFY(reason.contains(QStringLiteral("dolphin is present but not executable")))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(138) : message location
+PASS   : FileManagerBackendTest::presentButNotExecutableIsRefusedAndReported()
+INFO   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder() entering
+INFO   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(145) : message location
+INFO   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder() QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("nemo")), true) .isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(146) : message location
+INFO   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder() QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("dolphin")), true) .isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(148) : message location
+INFO   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder() QVERIFY(backend.available())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(153) : message location
+INFO   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder() QCOMPARE(backend.backendLabel(), QStringLiteral("Dolphin"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(154) : message location
+PASS   : FileManagerBackendTest::probePrefersTheFirstCandidateInOrder()
+INFO   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() entering
+INFO   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(160) : message location
+INFO   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("dolphin")), true) .isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(161) : message location
+INFO   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() QVERIFY(!backend.available())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(166) : message location
+QWARN  : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() CANOPY_FILE_MANAGER_DISABLED
+INFO   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() QVERIFY(!backend.open())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(167) : message location
+INFO   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen() QVERIFY(backend.reason().contains(QStringLiteral("--enable-system-apps")))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(168) : message location
+PASS   : FileManagerBackendTest::disabledBackendIsNeverAvailableAndRefusesToOpen()
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() entering
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(174) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+INFO   : FileManagerBackendTest::reasonNamesEveryProbedProgram() QVERIFY(reason.contains(name))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(180) : message location
+PASS   : FileManagerBackendTest::reasonNamesEveryProbedProgram()
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() entering
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() QVERIFY(directory.isValid())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(190) : message location
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() QVERIFY(!writeFake(directory.path(), QStringLiteral("dolphin"), false).isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(191) : message location
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() QVERIFY(!writeFake(directory.path(), commandFileName(QStringLiteral("nemo")), true) .isEmpty())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(192) : message location
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() QVERIFY(backend.available())
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(197) : message location
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() QCOMPARE(backend.backendLabel(), QStringLiteral("Files"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(198) : message location
+INFO   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend() QCOMPARE(backend.reason(), QStringLiteral("File manager backend ready: Files"))
+C:/Users/X1/scratch/wt-orphan-tests-20261206/prototype/classic/tests/FileManagerBackendTest.cpp(199) : message location
+PASS   : FileManagerBackendTest::nonExecutableCandidateNeverBecomesTheBackend()
+INFO   : FileManagerBackendTest::cleanupTestCase() entering
+PASS   : FileManagerBackendTest::cleanupTestCase()
+Totals: 10 passed, 0 failed, 0 skipped, 0 blacklisted, 1253ms
+********* Finished testing of FileManagerBackendTest *********

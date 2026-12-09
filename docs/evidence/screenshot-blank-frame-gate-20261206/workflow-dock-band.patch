@@ -1,0 +1,39 @@
+diff --git a/.github/workflows/classic-qt.yml b/.github/workflows/classic-qt.yml
+index 0c5ddb81..b40a97a4 100644
+--- a/.github/workflows/classic-qt.yml
++++ b/.github/workflows/classic-qt.yml
+@@ -430,7 +430,8 @@ jobs:
+             exit 1
+           fi
+           python3 tools/check_screenshot.py \
+-            test-artifacts/five-pack-runtime-1200x750.png 1200 750
++            test-artifacts/five-pack-runtime-1200x750.png 1200 750 \
++            --region 0,620,1200,750
+ 
+       - name: Verify five-dock gates and CI pack contracts
+         run: python3 -m unittest tests.test_five_dock_centering tests.test_five_dock_centering_pixels tests.test_five_dock_centering_pack tests.test_five_production_pack_version_gate tests.test_classic_five_icon_runtime_mode -v
+@@ -450,11 +451,11 @@ jobs:
+         run: |
+           mkdir -p test-artifacts
+           timeout 40s xvfb-run -a ./build/classic/canopy-classic-spike --approved-art-dir prototype/classic/assets/approved --self-test-approved --self-test-size 1920x1080 --self-test-screenshot test-artifacts/classic-1920x1080.png
+-          python3 tools/check_screenshot.py test-artifacts/classic-1920x1080.png 1920 1080
++          python3 tools/check_screenshot.py test-artifacts/classic-1920x1080.png 1920 1080 --region 0,950,1920,1080
+           timeout 40s xvfb-run -a ./build/classic/canopy-classic-spike --approved-art-dir prototype/classic/assets/approved --self-test-approved --self-test-size 1200x750 --self-test-screenshot test-artifacts/classic-1200x750.png
+-          python3 tools/check_screenshot.py test-artifacts/classic-1200x750.png 1200 750
++          python3 tools/check_screenshot.py test-artifacts/classic-1200x750.png 1200 750 --region 0,620,1200,750
+           timeout 40s xvfb-run -a ./build/classic/canopy-classic-spike --approved-art-dir prototype/classic/assets/approved --self-test-approved --self-test-size 760x500 --self-test-screenshot test-artifacts/classic-760x500.png
+-          python3 tools/check_screenshot.py test-artifacts/classic-760x500.png 760 500
++          python3 tools/check_screenshot.py test-artifacts/classic-760x500.png 760 500 --region 0,370,760,500
+           sha256sum test-artifacts/*.png > test-artifacts/screenshot-sha256.txt
+ 
+       - name: Verify bounded frozen-icon identity with the staged v3 pack
+@@ -475,7 +476,8 @@ jobs:
+             --pack-log "test-artifacts/dock-five-center-$size.log" \
+             --output "test-artifacts/dock-five-center-activation-$size.json"
+           python3 tools/check_screenshot.py \
+-            "test-artifacts/dock-five-center-$size.png" 1200 750
++            "test-artifacts/dock-five-center-$size.png" 1200 750 \
++            --region 0,620,1200,750
+           # The ordinary startup already selects v3 five-center. Comparing it
+           # with the explicit flag proves activation; frozen artwork and every
+           # non-icon pixel stay locked (bounded compositing jitter excepted).

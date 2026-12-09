@@ -21,6 +21,11 @@ from canopy_features.reliability.theme_transition_rollback import (
     ThemeTransitionRollback,
 )
 
+from tests.hostile_values_support import (
+    HostileBool,
+    HostileIter,
+)
+
 _UNSAFE_LABELS = (
     "Ga\x1bme",      # Cc: escape control
     "Ga\x85me",      # Cc: C1 NEL
@@ -32,20 +37,6 @@ _UNSAFE_LABELS = (
     "Ga\u0378me",    # Cn: unassigned
     "Ga\ud800me",    # Cs: lone surrogate
 )
-
-
-class HostileBool(str):
-    """Bounded string-like label with a hostile truthiness override."""
-
-    def __bool__(self):
-        raise RuntimeError("hostile bool")
-
-
-class HostileIter(str):
-    """Bounded string-like label with a hostile iteration override."""
-
-    def __iter__(self):
-        raise RuntimeError("hostile iter")
 
 
 def make_ledger():

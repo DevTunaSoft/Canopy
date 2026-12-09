@@ -21,6 +21,7 @@ from canopy_core.shell_host import (
     LifecycleError, MAX_LINES_PER_DRAIN, MAX_PID, ShellHost, StopResult,
     process_is_alive,
 )
+from tests.subtest_tables_support import assert_rows
 
 MARKER = "CANOPY_WINDOW_READY"
 
@@ -183,10 +184,12 @@ class StartPathTests(unittest.TestCase):
 
         self.assertEqual(handle.status, STARTED)
         self.assertTrue(handle.started)
-        self.assertEqual(handle.pid, 4242)
-        self.assertEqual(handle.marker, "")
-        self.assertEqual(handle.elapsed, 0.25)
-        self.assertEqual(handle.polls, 0)
+        assert_rows(self, (
+            ('handle.pid', self.assertEqual, lambda: handle.pid, lambda: 4242),
+            ('handle.marker', self.assertEqual, lambda: handle.marker, lambda: ''),
+            ('handle.elapsed', self.assertEqual, lambda: handle.elapsed, lambda: 0.25),
+            ('handle.polls', self.assertEqual, lambda: handle.polls, lambda: 0),
+        ))
         self.assertFalse(handle.ready)
 
     def test_start_passes_argv_tuple_to_the_injected_runner(self):
@@ -300,12 +303,14 @@ class StaleLockTests(unittest.TestCase):
 
         handle = life.start(runner)
 
-        self.assertEqual(handle.status, LIVE_LOCK)
-        self.assertEqual(handle.previous_lock_pid, 31337)
-        self.assertIn("31337", handle.note)
-        self.assertEqual(handle.note, "refused: lock names live pid 31337")
-        self.assertEqual(runner.calls, 0)
-        self.assertEqual(lock.removals, 0)
+        assert_rows(self, (
+            ('handle.status', self.assertEqual, lambda: handle.status, lambda: LIVE_LOCK),
+            ('handle.previous_lock_pid', self.assertEqual, lambda: handle.previous_lock_pid, lambda: 31337),
+            ("'31337'", self.assertIn, lambda: '31337', lambda: handle.note),
+            ('handle.note', self.assertEqual, lambda: handle.note, lambda: 'refused: lock names live pid 31337'),
+            ('runner.calls', self.assertEqual, lambda: runner.calls, lambda: 0),
+            ('lock.removals', self.assertEqual, lambda: lock.removals, lambda: 0),
+        ))
 
     def test_unreadable_lock_is_removed_and_recorded(self):
         lock = FakeLock("this is not a lock")
@@ -347,10 +352,12 @@ class ReadinessTests(unittest.TestCase):
 
         self.assertEqual(handle.status, READY)
         self.assertTrue(handle.ready)
-        self.assertEqual(handle.marker, MARKER)
-        self.assertEqual(handle.polls, 1)
-        self.assertEqual(handle.last_line, MARKER + " id=42")
-        self.assertEqual(handle.elapsed, 0.0)
+        assert_rows(self, (
+            ('handle.marker', self.assertEqual, lambda: handle.marker, lambda: MARKER),
+            ('handle.polls', self.assertEqual, lambda: handle.polls, lambda: 1),
+            ('handle.last_line', self.assertEqual, lambda: handle.last_line, lambda: MARKER + ' id=42'),
+            ('handle.elapsed', self.assertEqual, lambda: handle.elapsed, lambda: 0.0),
+        ))
 
     def test_ready_after_several_polls(self):
         clock = FakeClock()
@@ -382,11 +389,13 @@ class ReadinessTests(unittest.TestCase):
 
         handle = life.wait_ready(MARKER, 0.5, 0.25)
 
-        self.assertEqual(handle.status, NOT_READY)
-        self.assertEqual(handle.polls, 3)
-        self.assertEqual(handle.last_line, "loading modules")
-        self.assertEqual(handle.elapsed, 0.5)
-        self.assertEqual(handle.marker, "")
+        assert_rows(self, (
+            ('handle.status', self.assertEqual, lambda: handle.status, lambda: NOT_READY),
+            ('handle.polls', self.assertEqual, lambda: handle.polls, lambda: 3),
+            ('handle.last_line', self.assertEqual, lambda: handle.last_line, lambda: 'loading modules'),
+            ('handle.elapsed', self.assertEqual, lambda: handle.elapsed, lambda: 0.5),
+            ('handle.marker', self.assertEqual, lambda: handle.marker, lambda: ''),
+        ))
 
     def test_timeout_never_reports_ready_without_the_marker(self):
         life = make_lifecycle()
@@ -420,12 +429,13 @@ class ReadinessTests(unittest.TestCase):
 
         handle = life.wait_ready(MARKER, 1.0, 0.25)
 
-        self.assertEqual(handle.status, EXITED)
-        self.assertEqual(handle.exit_code, 9)
-        self.assertEqual(handle.marker, "")
-        self.assertEqual(handle.last_line, "booting")
-        self.assertEqual(handle.note,
-                         "process exited before the readiness marker")
+        assert_rows(self, (
+            ('handle.status', self.assertEqual, lambda: handle.status, lambda: EXITED),
+            ('handle.exit_code', self.assertEqual, lambda: handle.exit_code, lambda: 9),
+            ('handle.marker', self.assertEqual, lambda: handle.marker, lambda: ''),
+            ('handle.last_line', self.assertEqual, lambda: handle.last_line, lambda: 'booting'),
+            ('handle.note', self.assertEqual, lambda: handle.note, lambda: 'process exited before the readiness marker'),
+        ))
 
     def test_cancel_before_the_marker_returns_cancelled(self):
         life = make_lifecycle()
@@ -510,11 +520,13 @@ class StopPathTests(unittest.TestCase):
 
         result = life.stop(grace=0.5, kill_wait=0.25)
 
-        self.assertEqual(result.status, STOPPED_GRACEFUL)
-        self.assertEqual(result.exit_code, 0)
-        self.assertEqual(child.terminated, 1)
-        self.assertEqual(child.killed, 0)
-        self.assertEqual(child.waits, [0.5])
+        assert_rows(self, (
+            ('result.status', self.assertEqual, lambda: result.status, lambda: STOPPED_GRACEFUL),
+            ('result.exit_code', self.assertEqual, lambda: result.exit_code, lambda: 0),
+            ('child.terminated', self.assertEqual, lambda: child.terminated, lambda: 1),
+            ('child.killed', self.assertEqual, lambda: child.killed, lambda: 0),
+            ('child.waits', self.assertEqual, lambda: child.waits, lambda: [0.5]),
+        ))
         self.assertTrue(child.closed)
         self.assertTrue(result.exited)
 
@@ -525,10 +537,12 @@ class StopPathTests(unittest.TestCase):
 
         result = life.stop(grace=0.5, kill_wait=0.25)
 
-        self.assertEqual(result.status, STOPPED_KILLED)
-        self.assertEqual(child.terminated, 1)
-        self.assertEqual(child.killed, 1)
-        self.assertEqual(result.exit_code, -9)
+        assert_rows(self, (
+            ('result.status', self.assertEqual, lambda: result.status, lambda: STOPPED_KILLED),
+            ('child.terminated', self.assertEqual, lambda: child.terminated, lambda: 1),
+            ('child.killed', self.assertEqual, lambda: child.killed, lambda: 1),
+            ('result.exit_code', self.assertEqual, lambda: result.exit_code, lambda: -9),
+        ))
         self.assertTrue(result.exited)
         self.assertEqual(child.waits, [0.5, 0.25])
 
@@ -592,10 +606,12 @@ class OutputBoundTests(unittest.TestCase):
 
         handle = life.wait_ready(MARKER, 0.25, 0.25)
 
-        self.assertEqual(handle.status, NOT_READY)
-        self.assertEqual(handle.last_line, "LAST")
-        self.assertLessEqual(len(life.output.encode("utf-8")), 32)
-        self.assertGreaterEqual(life.dropped_lines, 1)
+        assert_rows(self, (
+            ('handle.status', self.assertEqual, lambda: handle.status, lambda: NOT_READY),
+            ('handle.last_line', self.assertEqual, lambda: handle.last_line, lambda: 'LAST'),
+            ("len(life.output.encode('utf-8'))", self.assertLessEqual, lambda: len(life.output.encode('utf-8')), lambda: 32),
+            ('life.dropped_lines', self.assertGreaterEqual, lambda: life.dropped_lines, lambda: 1),
+        ))
         self.assertTrue(life.output_truncated)
 
     def test_line_count_bound_keeps_only_the_tail(self):

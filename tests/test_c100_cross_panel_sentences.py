@@ -613,6 +613,13 @@ def _evaluate(node, env):
             return -value
         return value
     if kind == "typeof":
+        # JavaScript's typeof is the one operator that can name an undeclared
+        # binding: `typeof canopyHostStatus` is how a panel asks whether the
+        # host registered the probe, so an unknown name is "undefined" here
+        # too, never MissingSymbol.
+        if isinstance(node[1], tuple) and node[1][0] == "id" \
+                and node[1][1] not in env:
+            return "undefined"
         value = _evaluate(node[1], env)
         if value is None:
             return "undefined"

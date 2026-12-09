@@ -142,7 +142,7 @@ measures the wall and does not cross it.
 ```
 python tools/qa/ci_capacity.py --limit 500 --open-prs 75
 python tools/qa/ci_capacity.py --limit 500 --open-prs 75 --json
-python -m unittest tests.test_ci_capacity -v   # 28 offline tests, no gh calls
+python -m unittest tests.test_ci_capacity -v   # 18 offline test methods, no gh calls
 ```
 
 The tool makes no network call except `gh run list --json`; fixture run lists

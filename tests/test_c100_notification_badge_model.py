@@ -4,7 +4,6 @@ No real notification centre, dismissal store, Qt object or QML is exercised;
 the panel's rendered rows are plain mappings or the frozen value objects the
 panel model documents.
 """
-import hashlib
 import unittest
 from dataclasses import dataclass
 
@@ -33,20 +32,8 @@ from canopy_features.notifications.badge_model import (
     BadgeView,
     build_badge,
 )
-
-UNSET = object()
-
-
-def ident(label):
-    """A stable 64-hex identity, the shape the panel model emits."""
-    return hashlib.sha256(label.encode("utf-8")).hexdigest()
-
-
-def row(app, label, urgency=UNSET):
-    value = {"app_id": app, "identity": ident(label) if label else label}
-    if urgency is not UNSET:
-        value["urgency"] = urgency
-    return value
+from tests.notification_support import ident, row
+from tests.subtest_tables_support import assert_rows
 
 
 def render_all(rows):
@@ -72,13 +59,14 @@ class CountTests(unittest.TestCase):
         rows = [row("org.canopy.mail", "m1"), row("org.canopy.mail", "m2"),
                 row("org.canopy.chat", "c1")]
         view = build_badge(rows, render_all(rows))
-        self.assertEqual(view.status, STATUS_OK)
-        self.assertEqual(view.counts, {"org.canopy.mail": 2,
-                                       "org.canopy.chat": 1})
-        self.assertEqual(view.total, 3)
-        self.assertEqual(view.count("org.canopy.mail"), 2)
-        self.assertEqual(view.count("org.canopy.chat"), 1)
-        self.assertEqual(view.count("org.canopy.absent"), 0)
+        assert_rows(self, (
+            ('view.status', self.assertEqual, lambda: view.status, lambda: STATUS_OK),
+            ('view.counts', self.assertEqual, lambda: view.counts, lambda: {'org.canopy.mail': 2, 'org.canopy.chat': 1}),
+            ('view.total', self.assertEqual, lambda: view.total, lambda: 3),
+            ("view.count('org.canopy.mail')", self.assertEqual, lambda: view.count('org.canopy.mail'), lambda: 2),
+            ("view.count('org.canopy.chat')", self.assertEqual, lambda: view.count('org.canopy.chat'), lambda: 1),
+            ("view.count('org.canopy.absent')", self.assertEqual, lambda: view.count('org.canopy.absent'), lambda: 0),
+        ))
 
     def test_total_is_the_sum_of_per_application_counts(self):
         rows = [row("a", "a1"), row("a", "a2"), row("b", "b1"),
@@ -124,10 +112,12 @@ class DismissalFilteringTests(unittest.TestCase):
     def test_all_dismissed_reports_zero_not_the_inbox(self):
         rows = [row("mail", "m1", "urgent"), row("chat", "c1", "urgent")]
         view = build_badge(rows, [])
-        self.assertEqual((view.status, view.reason), (STATUS_OK, REASON_NONE))
-        self.assertEqual((view.total, view.badges), (0, ()))
-        self.assertEqual(view.unrendered, 2)
-        self.assertEqual(view.status_line, "")
+        assert_rows(self, (
+            ('(view.status, view.reason)', self.assertEqual, lambda: (view.status, view.reason), lambda: (STATUS_OK, REASON_NONE)),
+            ('(view.total, view.badges)', self.assertEqual, lambda: (view.total, view.badges), lambda: (0, ())),
+            ('view.unrendered', self.assertEqual, lambda: view.unrendered, lambda: 2),
+            ('view.status_line', self.assertEqual, lambda: view.status_line, lambda: ''),
+        ))
 
     def test_unrendered_urgent_row_never_counts(self):
         rows = [row("mail", "m1", "urgent"), row("mail", "m2", "urgent")]
@@ -154,10 +144,12 @@ class DismissalFilteringTests(unittest.TestCase):
     def test_identity_rendered_under_another_application_is_not_counted(self):
         rows = [row("mail", "m1")]
         view = build_badge(rows, [{"identity": ident("m1"), "app": "chat"}])
-        self.assertEqual(view.total, 0)
-        self.assertEqual(view.unrendered, 1)
-        self.assertEqual(len(view.notices), 1)
-        self.assertIn("different application id", view.notices[0])
+        assert_rows(self, (
+            ('view.total', self.assertEqual, lambda: view.total, lambda: 0),
+            ('view.unrendered', self.assertEqual, lambda: view.unrendered, lambda: 1),
+            ('len(view.notices)', self.assertEqual, lambda: len(view.notices), lambda: 1),
+            ("'different application id'", self.assertIn, lambda: 'different application id', lambda: view.notices[0]),
+        ))
 
     def test_frozen_panel_row_objects_are_accepted_as_rendered_rows(self):
         rows = [row("mail", "m1"), row("chat", "c1")]
@@ -186,11 +178,13 @@ class UrgencyTests(unittest.TestCase):
         rows = [row("mail", "m1", "critical"), row("mail", "m2", "critical"),
                 row("chat", "c1", "URGENT")]
         view = build_badge(rows, render_all(rows))
-        self.assertEqual(view.total, 3)
-        self.assertEqual(sum(badge.urgent for badge in view.badges), 0)
-        self.assertEqual(len(view.notices), 1)
-        self.assertIn("unknown urgency", view.notices[0])
-        self.assertIn("counted as normal", view.notices[0])
+        assert_rows(self, (
+            ('view.total', self.assertEqual, lambda: view.total, lambda: 3),
+            ('sum((badge.urgent for badge in view.badges))', self.assertEqual, lambda: sum((badge.urgent for badge in view.badges)), lambda: 0),
+            ('len(view.notices)', self.assertEqual, lambda: len(view.notices), lambda: 1),
+            ("'unknown urgency'", self.assertIn, lambda: 'unknown urgency', lambda: view.notices[0]),
+            ("'counted as normal'", self.assertIn, lambda: 'counted as normal', lambda: view.notices[0]),
+        ))
 
     def test_missing_urgency_is_normal_without_a_notice(self):
         rows = [row("mail", "m1")]
@@ -209,13 +203,12 @@ class StaleAndAbsentRenderedTests(unittest.TestCase):
         view = build_badge(rows, [
             {"identity": ident("other1"), "app": "mail"},
             {"identity": ident("other2"), "app": "chat"}])
-        self.assertEqual((view.status, view.reason),
-                         (STATUS_STALE, REASON_RENDERED_STALE))
-        self.assertEqual((view.total, view.badges), (0, ()))
-        self.assertEqual(view.unrendered, 3)
-        self.assertEqual(view.status_line,
-                         "Badge unavailable - the notification centre "
-                         "rendered rows are stale")
+        assert_rows(self, (
+            ('(view.status, view.reason)', self.assertEqual, lambda: (view.status, view.reason), lambda: (STATUS_STALE, REASON_RENDERED_STALE)),
+            ('(view.total, view.badges)', self.assertEqual, lambda: (view.total, view.badges), lambda: (0, ())),
+            ('view.unrendered', self.assertEqual, lambda: view.unrendered, lambda: 3),
+            ('view.status_line', self.assertEqual, lambda: view.status_line, lambda: 'Badge unavailable - the notification centre rendered rows are stale'),
+        ))
 
     def test_stale_list_never_counts_everything(self):
         rows = [row("mail", "m%d" % i, "urgent") for i in range(10)]

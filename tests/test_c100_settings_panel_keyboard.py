@@ -31,6 +31,8 @@ import re
 import unittest
 from pathlib import Path
 
+from tests.qml_source_support import code_only, element_block, function_block, normalized
+
 ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "prototype" / "classic" / "SettingsPanel.qml"
 
@@ -39,56 +41,6 @@ DISCLOSURE = "canopySettingsDisclosure"
 OPTION = "canopySettingsOptionButton"
 ROW_RING = "canopySettingsRowFocusRing"
 DISCLOSURE_RING = "canopySettingsDisclosureFocusRing"
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Drop // comments so a comment cannot satisfy a code assertion."""
-    return "\n".join(re.sub(r"//.*$", "", line) for line in source.split("\n"))
-
-
-def function_block(source: str, name: str) -> str:
-    lines = normalized(source).split("\n")
-    starts = [i for i, line in enumerate(lines)
-              if line.strip().startswith("function " + name + "(")]
-    if len(starts) != 1:
-        raise AssertionError("%s found %d times" % (name, len(starts)))
-    depth = 0
-    for index in range(starts[0], len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > starts[0]:
-            return "\n".join(lines[starts[0]:index + 1])
-    raise AssertionError("unbalanced function " + name)
-
-
-def element_block(source: str, object_name: str) -> str:
-    """The balanced QML element that declares ``objectName`` once, or ""."""
-    lines = normalized(source).split("\n")
-    hits = [i for i, line in enumerate(lines)
-            if 'objectName: "%s"' % object_name in line]
-    if not hits:
-        # Absent is reported by each test's assertion, not by setUpClass, so a
-        # regression names the behaviour it broke.
-        return ""
-    if len(hits) > 1:
-        raise AssertionError("%s found %d times" % (object_name, len(hits)))
-    start = None
-    for i in range(hits[0], -1, -1):
-        if re.search(r"^\s*(?:delegate:\s*)?"
-                     r"(Rectangle|Label|Item|Button|FocusScope)\s*\{", lines[i]):
-            start = i
-            break
-    if start is None:
-        raise AssertionError("no element start for " + object_name)
-    depth = 0
-    for index in range(start, len(lines)):
-        depth += lines[index].count("{") - lines[index].count("}")
-        if depth == 0 and index > start:
-            return "\n".join(lines[start:index + 1])
-    raise AssertionError("unbalanced element " + object_name)
 
 
 class SettingsKeyboardSources(unittest.TestCase):
@@ -288,13 +240,12 @@ class AnnouncementTests(SettingsKeyboardSources):
         self.assertIn("var parts = [titleFor(key), rowBadgeText(key)]", name)
         self.assertIn("var sentence = rowSentence(key)", name)
         self.assertIn("parts.push(sentence)", name)
-        # One separator for the whole row, and the same one the quick-controls
-        # badge uses between its word and its domain. The cross-panel gate
-        # (tests/test_c100_cross_panel_sentences.py) requires the two panels to
-        # join a row's parts identically, so the separator is the em dash and
-        # not a comma.
+        # The separator is a cross-panel contract, not this module's choice.
+        # #1044 reconciles it to quick controls' " — " in the same commit that
+        # changes the QML, as the register at
+        # docs/evidence/banned-tests-audit-20261206.md anticipated.
         self.assertIn('parts.join(" — ")', name)
-        # One phrase, not three nodes joined by newlines.
+        # One comma-separated phrase, not three nodes joined by newlines.
         self.assertNotIn('"\\n"', name)
 
     def test_a_read_only_row_states_its_badge(self):

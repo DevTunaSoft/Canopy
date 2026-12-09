@@ -36,6 +36,7 @@ from canopy_features.windows.virtual_desktop_switch_contract import (
     SwitchRequestError,
     VirtualDesktopSwitchRecorder,
 )
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,19 +52,21 @@ class RecorderContractTests(unittest.TestCase):
         result = self.recorder.emit("session.state.changed", {"state": "active"})
         record = self.recorder.request(
             result.event, kind=KIND_IDENTIFIER, target="workspace-2", label="Dev")
-        self.assertEqual(record.status, STATUS_RECORDED)
-        self.assertEqual(record.reason, REASON_RECORDED)
-        self.assertEqual(record.schema, SCHEMA)
-        self.assertEqual(record.source, SOURCE)
-        self.assertEqual(record.topic, "session.state.changed")
-        self.assertEqual(record.sequence, result.event.sequence)
-        self.assertEqual(record.kind, KIND_IDENTIFIER)
-        self.assertEqual(record.target, "workspace-2")
-        self.assertEqual(record.label, "Dev")
-        self.assertEqual(record.acceptance, ACCEPTANCE_NOT_ESTABLISHED)
-        self.assertEqual(record.observation, OBSERVATION_NOT_PERFORMED)
-        self.assertEqual(record.wm_requests, WM_REQUESTS)
-        self.assertIs(record.polling, POLLING_ENABLED)
+        assert_rows(self, (
+            ('record.status', self.assertEqual, lambda: record.status, lambda: STATUS_RECORDED),
+            ('record.reason', self.assertEqual, lambda: record.reason, lambda: REASON_RECORDED),
+            ('record.schema', self.assertEqual, lambda: record.schema, lambda: SCHEMA),
+            ('record.source', self.assertEqual, lambda: record.source, lambda: SOURCE),
+            ('record.topic', self.assertEqual, lambda: record.topic, lambda: 'session.state.changed'),
+            ('record.sequence', self.assertEqual, lambda: record.sequence, lambda: result.event.sequence),
+            ('record.kind', self.assertEqual, lambda: record.kind, lambda: KIND_IDENTIFIER),
+            ('record.target', self.assertEqual, lambda: record.target, lambda: 'workspace-2'),
+            ('record.label', self.assertEqual, lambda: record.label, lambda: 'Dev'),
+            ('record.acceptance', self.assertEqual, lambda: record.acceptance, lambda: ACCEPTANCE_NOT_ESTABLISHED),
+            ('record.observation', self.assertEqual, lambda: record.observation, lambda: OBSERVATION_NOT_PERFORMED),
+            ('record.wm_requests', self.assertEqual, lambda: record.wm_requests, lambda: WM_REQUESTS),
+            ('record.polling', self.assertIs, lambda: record.polling, lambda: POLLING_ENABLED),
+        ))
         snapshot = self.recorder.snapshot()
         self.assertEqual(len(snapshot), 1)
         self.assertIsInstance(snapshot[0], MappingProxyType)
@@ -75,11 +78,12 @@ class RecorderContractTests(unittest.TestCase):
         index = self.recorder.request(first.event, kind=KIND_INDEX, target=3)
         direction = self.recorder.request(second.event, kind=KIND_DIRECTION,
                                           target="next")
-        self.assertEqual((index.kind, index.target), (KIND_INDEX, 3))
-        self.assertEqual((direction.kind, direction.target),
-                         (KIND_DIRECTION, "next"))
-        self.assertEqual(direction.label, "")
-        self.assertEqual(len(self.recorder.snapshot()), 2)
+        assert_rows(self, (
+            ('(index.kind, index.target)', self.assertEqual, lambda: (index.kind, index.target), lambda: (KIND_INDEX, 3)),
+            ('(direction.kind, direction.target)', self.assertEqual, lambda: (direction.kind, direction.target), lambda: (KIND_DIRECTION, 'next')),
+            ('direction.label', self.assertEqual, lambda: direction.label, lambda: ''),
+            ('len(self.recorder.snapshot())', self.assertEqual, lambda: len(self.recorder.snapshot()), lambda: 2),
+        ))
 
     def test_snapshot_is_bounded_and_newest_first(self):
         for index in range(MAX_REQUESTS + 2):
@@ -99,11 +103,13 @@ class RecorderContractTests(unittest.TestCase):
         result = self.recorder.emit("session.state.changed", {"state": "active"})
         first = self.recorder.request(result.event, kind=KIND_INDEX, target=1)
         second = self.recorder.request(result.event, kind=KIND_INDEX, target=1)
-        self.assertEqual(first.status, STATUS_RECORDED)
-        self.assertEqual(second.status, STATUS_IGNORED)
-        self.assertEqual(second.reason, REASON_DUPLICATE)
-        self.assertEqual(self.recorder.ignored_count, 1)
-        self.assertEqual(len(self.recorder.snapshot()), 1)
+        assert_rows(self, (
+            ('first.status', self.assertEqual, lambda: first.status, lambda: STATUS_RECORDED),
+            ('second.status', self.assertEqual, lambda: second.status, lambda: STATUS_IGNORED),
+            ('second.reason', self.assertEqual, lambda: second.reason, lambda: REASON_DUPLICATE),
+            ('self.recorder.ignored_count', self.assertEqual, lambda: self.recorder.ignored_count, lambda: 1),
+            ('len(self.recorder.snapshot())', self.assertEqual, lambda: len(self.recorder.snapshot()), lambda: 1),
+        ))
 
     def test_same_event_can_record_distinct_targets(self):
         result = self.recorder.emit("session.state.changed", {"state": "active"})

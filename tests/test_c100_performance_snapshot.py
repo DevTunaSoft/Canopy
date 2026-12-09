@@ -15,6 +15,7 @@ from canopy_features.performance.performance_snapshot import (
     EVIDENCE_KINDS, MAX_PROVENANCE_VALUES, NOT_ESTABLISHED, SCHEMA,
     SnapshotError, compose_snapshot,
 )
+from tests.subtest_tables_support import assert_rows
 
 
 def frame():
@@ -48,10 +49,12 @@ class PerformanceSnapshotTests(unittest.TestCase):
         for field in ("frame_pacing", "memory_growth", "launch_latency",
                       "pss_kib"):
             self.assertIsNone(getattr(snap, field))
-        self.assertIs(snap.measurement_performed, False)
-        self.assertIs(snap.real_hardware_measured, False)
-        self.assertEqual(snap.linux_mint_acceptance, NOT_ESTABLISHED)
-        self.assertEqual(snap.owner_visual_approval, NOT_ESTABLISHED)
+        assert_rows(self, (
+            ('snap.measurement_performed', self.assertIs, lambda: snap.measurement_performed, lambda: False),
+            ('snap.real_hardware_measured', self.assertIs, lambda: snap.real_hardware_measured, lambda: False),
+            ('snap.linux_mint_acceptance', self.assertEqual, lambda: snap.linux_mint_acceptance, lambda: NOT_ESTABLISHED),
+            ('snap.owner_visual_approval', self.assertEqual, lambda: snap.owner_visual_approval, lambda: NOT_ESTABLISHED),
+        ))
 
     def test_record_is_frozen(self):
         with self.assertRaises(FrozenInstanceError):
@@ -67,11 +70,12 @@ class PerformanceSnapshotTests(unittest.TestCase):
     def test_frame_pacing_embedded(self):
         report = frame()
         snap = compose_snapshot(frame_pacing=report)
-        self.assertIs(snap.frame_pacing, report)
-        self.assertEqual(snap.evidence_count, 1)
-        self.assertEqual(snap.as_dict()["frame_pacing"]["backend"], "default")
-        self.assertIs(snap.as_dict()["frame_pacing"]["real_gpu_measurement"],
-                      False)
+        assert_rows(self, (
+            ('snap.frame_pacing', self.assertIs, lambda: snap.frame_pacing, lambda: report),
+            ('snap.evidence_count', self.assertEqual, lambda: snap.evidence_count, lambda: 1),
+            ("snap.as_dict()['frame_pacing']['backend']", self.assertEqual, lambda: snap.as_dict()['frame_pacing']['backend'], lambda: 'default'),
+            ("snap.as_dict()['frame_pacing']['real_gpu_me...", self.assertIs, lambda: snap.as_dict()['frame_pacing']['real_gpu_measurement'], lambda: False),
+        ))
 
     def test_frame_pacing_wrong_type_fails_closed(self):
         for bad in ({}, [], "report", 7, True):
@@ -81,14 +85,12 @@ class PerformanceSnapshotTests(unittest.TestCase):
     def test_memory_projection_exact_keys_and_immutable(self):
         snap = compose_snapshot(memory_growth=memory())
         projected = snap.memory_growth
-        self.assertIsInstance(projected, MappingProxyType)
-        self.assertEqual(set(projected), {
-            "start_kib", "end_kib", "delta_kib", "interactions",
-            "sample_count", "peak_kib", "min_kib", "delta_percent",
-            "mean_growth_per_interaction_kib", "status",
-        })
-        self.assertEqual(projected["delta_kib"], 1000)
-        self.assertEqual(projected["status"], "ok")
+        assert_rows(self, (
+            ('projected', self.assertIsInstance, lambda: projected, lambda: MappingProxyType),
+            ('set(projected)', self.assertEqual, lambda: set(projected), lambda: {'start_kib', 'end_kib', 'delta_kib', 'interactions', 'sample_count', 'peak_kib', 'min_kib', 'delta_percent', 'mean_growth_per_interaction_kib', 'status'}),
+            ("projected['delta_kib']", self.assertEqual, lambda: projected['delta_kib'], lambda: 1000),
+            ("projected['status']", self.assertEqual, lambda: projected['status'], lambda: 'ok'),
+        ))
         with self.assertRaises(TypeError):
             projected["delta_kib"] = 0
 
@@ -131,13 +133,14 @@ class PerformanceSnapshotTests(unittest.TestCase):
     def test_launch_projection_exact_schema_and_immutable(self):
         snap = compose_snapshot(launch_latency=launch())
         projected = snap.launch_latency
-        self.assertIsInstance(projected, MappingProxyType)
-        self.assertEqual(set(projected), {"schema", "cold", "warm",
-                                          "provenance"})
-        self.assertEqual(projected["schema"], LAUNCH_SCHEMA)
-        self.assertIsInstance(projected["cold"], MappingProxyType)
-        self.assertEqual(projected["warm"]["count"], 1)
-        self.assertEqual(projected["provenance"]["sample_count"], 2)
+        assert_rows(self, (
+            ('projected', self.assertIsInstance, lambda: projected, lambda: MappingProxyType),
+            ('set(projected)', self.assertEqual, lambda: set(projected), lambda: {'schema', 'cold', 'warm', 'provenance'}),
+            ("projected['schema']", self.assertEqual, lambda: projected['schema'], lambda: LAUNCH_SCHEMA),
+            ("projected['cold']", self.assertIsInstance, lambda: projected['cold'], lambda: MappingProxyType),
+            ("projected['warm']['count']", self.assertEqual, lambda: projected['warm']['count'], lambda: 1),
+            ("projected['provenance']['sample_count']", self.assertEqual, lambda: projected['provenance']['sample_count'], lambda: 2),
+        ))
         with self.assertRaises(TypeError):
             projected["schema"] = 99
         self.assertEqual(json.dumps(snap.as_dict(), sort_keys=True),
@@ -162,12 +165,13 @@ class PerformanceSnapshotTests(unittest.TestCase):
     def test_launch_excluded_entries_are_immutable(self):
         snap = compose_snapshot(launch_latency=launch(with_excluded=True))
         excluded = snap.launch_latency["provenance"]["excluded"]
-        self.assertIsInstance(excluded, tuple)
-        self.assertEqual(len(excluded), 1)
-        self.assertIsInstance(excluded[0], MappingProxyType)
-        self.assertEqual(set(excluded[0]), {"kind", "reason", "source",
-                                            "clock"})
-        self.assertEqual(excluded[0]["reason"], "missing_timestamp")
+        assert_rows(self, (
+            ('excluded', self.assertIsInstance, lambda: excluded, lambda: tuple),
+            ('len(excluded)', self.assertEqual, lambda: len(excluded), lambda: 1),
+            ('excluded[0]', self.assertIsInstance, lambda: excluded[0], lambda: MappingProxyType),
+            ('set(excluded[0])', self.assertEqual, lambda: set(excluded[0]), lambda: {'kind', 'reason', 'source', 'clock'}),
+            ("excluded[0]['reason']", self.assertEqual, lambda: excluded[0]['reason'], lambda: 'missing_timestamp'),
+        ))
         with self.assertRaises(TypeError):
             excluded[0]["reason"] = "PASSED"
 

@@ -54,6 +54,11 @@ if PROTOCOL_VERSION != 2 or FEEDBACK_TOPIC not in HOST_EVENT_TOPICS:
     raise RuntimeError("host event contract changed; feedback adapter must be reviewed")  # pragma: no cover
 
 # Exactly the native_file_open fixed messages; no caller text is ever echoed.
+# `handler_missing` is the host's *exec lookup* result (the handler could not be
+# found when the host tried to start it). It is not a package-state query, so
+# the sentence must not claim the package is "not installed": a handler can be
+# absent from PATH, be named by a stale default, or exist under a path this
+# process cannot reach, and all three print the same true sentence now.
 FEEDBACK = {
     REASON_HOME_UNAVAILABLE: "Your home folder is unavailable; nothing was opened.",
     REASON_INVALID_PATH: "That item has an invalid path; nothing was opened.",
@@ -64,7 +69,8 @@ FEEDBACK = {
     REASON_OUTSIDE_HOME: "Only items in your home folder can be opened here.",
     REASON_HANDLER_UNAVAILABLE: "No supported default-app handler is available.",
     REASON_PERMISSION_DENIED: "Permission was denied; nothing was opened.",
-    REASON_HANDLER_MISSING: "The default application handler is not installed.",
+    REASON_HANDLER_MISSING:
+        "The default application handler could not be found on this system.",
     REASON_NO_DEFAULT_APP: "No default application is configured for this item.",
     REASON_OPEN_FAILED: "The system could not open this item.",
     REASON_CANCELLED: "Opening this item was cancelled.",

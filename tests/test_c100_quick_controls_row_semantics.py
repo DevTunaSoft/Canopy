@@ -15,14 +15,17 @@ not the observed *status*. This gate freezes the split:
 
 * a row with a status reads ``Read-only`` (the SettingsPanel marker) and shows
   the status itself as its detail;
-* a row without a status reads the SettingsPanel sentence for the missing
-  source — it never borrows the control's disclosure;
+* a row without a status names the observation that is missing (or, when no
+  adapter is registered, says no status source is connected) — it never
+  borrows the control's disclosure;
 * a row with a control is never ``Read-only``, and a row with neither says
   both plainly;
 * ``Unavailable — no host control interface`` survives only as the control
   disclosure.
 
-Also pinned here: the status words are SettingsPanel.qml's, byte for byte.
+Also pinned here: the status words are the vocabulary trunk's SettingsPanel
+and QuickControlsOverlay both publish; the cross-file test compares against
+what that panel actually exposes.
 
 This gate is STATIC / SYNTHETIC. It reads checked-in QML, never compiles Qt,
 never starts a session and makes no Mint, screen-reader or AT-SPI claim.
@@ -42,15 +45,12 @@ QML = OVERLAY_PATH.read_text(encoding="utf-8")
 
 DOMAINS = ("network", "audio", "power", "session")
 
-# The settings panel's read-only vocabulary, quoted from SettingsPanel.qml
-# (feat/settings-host-status-20261204, a5a380bf) where it is published as
-# `readonlyMarker`, `hostStatusAbsent`, `hostStatusUnreadable`,
-# `hostStatusLabel()` and `hostUnreportedSentence()`. When that panel is on the
-# branch, the cross-file tests below compare against it directly instead of
-# against this copy.
+# The settings panel's read-only vocabulary. Trunk publishes `readonlyMarker`
+# and `powerStatusLabel()`; this overlay mirrors them and owns its own bounded
+# missing-observation sentences for the three rows the panel does not speak
+# for. The cross-file test below compares against the panel's real surface.
 SETTINGS_READONLY = "Read-only"
 SETTINGS_ABSENT = "Unavailable — no host status source is connected"
-SETTINGS_UNREADABLE = "Unavailable — host status could not be read"
 SETTINGS_UNREPORTED = {
     "network": "Unavailable — no network status was observed",
     "audio": "Unavailable — no sound device was observed",
@@ -64,6 +64,11 @@ SETTINGS_STATUS_WORDS = {
     "unmuted": "Sound on",
     "charging": "Charging",
     "discharging": "On battery",
+    # The fifth and sixth kernel battery states shipped by the recent power
+    # vocabulary (#1107). Trunk's labelForStatus() publishes them; this gate
+    # must not narrow that vocabulary back to four words.
+    "full": "Fully charged",
+    "not_charging": "Plugged in, not charging",
     "active": "Active",
     "locked": "Locked",
     "suspended": "Suspended",
@@ -305,17 +310,19 @@ class RowSemanticsTests(unittest.TestCase):
                 self.assertIn("no host status source is connected", joined)
                 self.assertIn("no host control interface", joined)
 
-    def test_the_missing_status_sentences_are_the_settings_panels(self):
+    def test_a_missing_status_names_what_was_not_observed(self):
         self.assertEqual(property_value("readonlyMarker"), SETTINGS_READONLY)
         self.assertEqual(property_value("statusSourceAbsent"), SETTINGS_ABSENT)
-        self.assertEqual(property_value("statusSourceUnreadable"),
-                         SETTINGS_UNREADABLE)
         self.assertEqual(unreported(), SETTINGS_UNREPORTED)
         source = function_body("statusSourceSentence")
         self.assertIn("if (!adapterPresentFor(domain))", source)
         self.assertIn("return statusSourceAbsent", source)
-        self.assertIn('viewFor(domain).source === "none"', source)
-        self.assertIn("return statusSourceUnreadable", source)
+        # A registered probe that runs and finds no battery/card is not a read
+        # failure: it names the absent observation instead of claiming an
+        # error, and a live observation is never re-labelled "nothing".
+        self.assertIn("return unreportedStatusFor(domain)", source)
+        self.assertNotIn('source === "none"', source)
+        self.assertNotIn("statusSourceUnreadable", source)
 
     def test_the_status_words_are_the_settings_panels_word_for_word(self):
         self.assertEqual(observed_labels(), SETTINGS_STATUS_WORDS)
@@ -324,15 +331,36 @@ class RowSemanticsTests(unittest.TestCase):
         panel = SETTINGS_PATH.read_text(encoding="utf-8")
         if "readonlyMarker" not in panel:
             # The read-only settings work has not reached this base yet. The
-            # literals above are that panel's own sentences, quoted; the
-            # vocabulary test above already holds the shared status words.
+            # literals above are the overlay's own bounded sentences.
             return
-        for literal in (SETTINGS_READONLY, SETTINGS_ABSENT, SETTINGS_UNREADABLE,
-                        *SETTINGS_UNREPORTED.values()):
-            with self.subTest(literal=literal):
-                self.assertIn('"%s"' % literal, panel)
-        panel_words = case_table(function_body_in(panel, "hostStatusLabel"))
-        self.assertEqual(panel_words, SETTINGS_STATUS_WORDS)
+        self.assertEqual(
+            property_value_in(panel, "readonlyMarker"), SETTINGS_READONLY)
+        # Trunk's SettingsPanel publishes one shared power vocabulary, not a
+        # per-domain status API: hostStateSentence(key) is deliberately "" for
+        # every key except "power". Compare the words the panel actually
+        # publishes and leave the generic missing-status sentences to the
+        # overlay, which owns the row's status line.
+        panel_power = case_table(function_body_in(panel, "powerStatusLabel"))
+        self.assertTrue(panel_power)
+        for token, word in panel_power.items():
+            with self.subTest(token=token):
+                self.assertEqual(word, SETTINGS_STATUS_WORDS[token])
+        self.assertIn("function hostStateSentence(key)", panel)
+        # One row is one announced node: title, badge and sentence are joined
+        # with the em dash, the separator the overlay's row text and its
+        # accessibility name both use. The cross-panel gate
+        # (tests/test_c100_cross_panel_sentences.py) requires the two panels to
+        # join a row's parts identically, so the comma cannot come back.
+        self.assertIn('parts.join(" — ")', panel)
+
+
+def property_value_in(source: str, name: str) -> str:
+    match = re.search(
+        r'readonly property string %s:\s*\n?\s*"([^"]*)"' % re.escape(name),
+        source)
+    if match is None:
+        raise AssertionError("missing QML property: " + name)
+    return match.group(1)
 
 
 def function_body_in(source: str, name: str) -> str:

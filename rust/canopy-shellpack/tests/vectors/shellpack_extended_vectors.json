@@ -1,0 +1,2769 @@
+{
+  "source": "synthetic edge matrix, verdicts from canopy_features/shellpack/loader.py",
+  "py_loader_sha256": "437dd19746651798e3c4455bc6cc7807f643e5bbbb2d0e368d5d825e1e4353cb",
+  "case_count": 92,
+  "cases": [
+    {
+      "name": "ext_id_128_chars",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.c\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_id_129_chars",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.c\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ID_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_id_uppercase",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"Org.example.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ID_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_id_two_labels",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ID_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_id_empty_label",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org..demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ID_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_id_leading_digit_label",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.1demo.x\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ID_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_version_max",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"999999.999999.999999\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_version_seven_digits",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1000000.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "VERSION_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_version_leading_zero",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"01.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "VERSION_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_version_two_parts",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "VERSION_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_zero",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 0, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_MINIMUM_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_10000",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 10000, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_10001",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 10001, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_MINIMUM_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_float",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1.0, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_MINIMUM_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_true",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": true, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_MINIMUM_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_string",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": \"1\", \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_MINIMUM_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_huge_integer",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 100000000000000000000, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_MINIMUM_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_trust_case",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"First-Party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "TRUST_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_trust_null",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": null, \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "TRUST_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_files_empty",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": []}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "FILES_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_files_257",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/F0.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F1.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F2.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F3.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F4.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F5.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F6.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F7.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F8.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F9.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F10.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F11.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F12.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F13.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F14.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F15.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F16.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F17.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F18.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F19.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F20.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F21.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F22.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F23.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F24.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F25.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F26.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F27.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F28.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F29.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F30.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F31.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F32.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F33.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F34.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F35.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F36.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F37.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F38.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F39.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F40.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F41.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F42.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F43.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F44.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F45.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F46.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F47.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F48.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F49.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F50.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F51.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F52.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F53.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F54.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F55.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F56.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F57.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F58.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F59.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F60.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F61.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F62.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F63.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F64.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F65.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F66.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F67.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F68.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F69.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F70.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F71.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F72.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F73.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F74.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F75.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F76.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F77.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F78.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F79.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F80.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F81.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F82.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F83.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F84.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F85.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F86.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F87.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F88.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F89.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F90.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F91.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F92.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F93.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F94.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F95.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F96.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F97.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F98.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F99.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F100.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F101.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F102.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F103.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F104.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F105.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F106.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F107.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F108.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F109.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F110.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F111.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F112.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F113.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F114.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F115.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F116.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F117.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F118.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F119.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F120.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F121.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F122.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F123.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F124.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F125.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F126.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F127.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F128.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F129.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F130.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F131.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F132.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F133.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F134.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F135.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F136.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F137.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F138.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F139.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F140.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F141.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F142.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F143.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F144.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F145.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F146.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F147.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F148.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F149.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F150.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F151.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F152.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F153.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F154.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F155.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F156.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F157.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F158.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F159.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F160.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F161.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F162.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F163.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F164.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F165.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F166.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F167.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F168.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F169.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F170.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F171.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F172.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F173.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F174.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F175.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F176.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F177.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F178.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F179.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F180.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F181.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F182.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F183.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F184.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F185.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F186.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F187.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F188.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F189.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F190.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F191.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F192.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F193.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F194.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F195.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F196.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F197.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F198.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F199.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F200.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F201.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F202.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F203.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F204.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F205.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F206.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F207.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F208.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F209.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F210.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F211.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F212.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F213.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F214.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F215.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F216.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F217.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F218.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F219.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F220.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F221.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F222.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F223.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F224.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F225.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F226.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F227.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F228.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F229.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F230.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F231.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F232.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F233.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F234.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F235.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F236.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F237.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F238.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F239.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F240.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F241.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F242.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F243.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F244.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F245.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F246.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F247.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F248.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F249.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F250.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F251.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F252.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F253.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F254.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F255.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/F256.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "FILES_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_files_object",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": {}}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "FILES_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_file_missing_path",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "FILE_ENTRY_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_file_missing_mode",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MODE_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_file_missing_sha",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "DIGEST_MISSING",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_file_extra_benign",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\", \"author\": \"x\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "UNKNOWN_FIELD",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_file_extra_exec",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\", \"exec\": \"sh\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "CAPABILITY_FIELD_CLAIM",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_mode_zero",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0000\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_mode_five_chars",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"06444\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MODE_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_mode_eight",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0844\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MODE_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_digest_uppercase",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"EA1F682614183EBD31489503A526A7B9F9FF0531EBD33D8EFA28799B0E3BEB64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "DIGEST_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_digest_null",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": null, \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "DIGEST_MISSING",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_digest_short",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ab\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "DIGEST_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_missing_files_field",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\"}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MISSING_FIELD",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_missing_id_and_version",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MISSING_FIELD",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_extra_cap_hooks",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}], \"hooks\": []}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "CAPABILITY_FIELD_CLAIM",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_extra_cap_camel",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}], \"execHook\": \"x\"}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "CAPABILITY_FIELD_CLAIM",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_extra_cap_dotted",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}], \"my.permissions\": []}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "CAPABILITY_FIELD_CLAIM",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_extra_benign_author",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}], \"author\": \"x\"}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "UNKNOWN_FIELD",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_extra_unicode_key",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}], \"caf\\u00e9\": 1}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "UNKNOWN_FIELD",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_duplicate_nested_key",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\":\"org.example.demo\",\"version\":\"1.0.0\",\"api_minimum\":1,\"trust\":\"third-party\",\"files\":[{\"path\":\"ui/Main.qml\",\"path\":\"ui/Main.qml\",\"sha256\":\"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\",\"mode\":\"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "DUPLICATE_FIELD",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_nan_constant",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\":NaN}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MANIFEST_MALFORMED",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_trailing_comma",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\":\"org.example.demo\",}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MANIFEST_MALFORMED",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_bom",
+      "phase": "parse",
+      "manifest": {
+        "text": "\ufeff{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MANIFEST_MALFORMED",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_escaped_unicode_id",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.sh\\u0065ll.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_id_raw_unicode",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.sh\\u00e9ll\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ID_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_plus_number",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"api_minimum\":+1}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "MANIFEST_MALFORMED",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_baseline_valid",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_dot_hidden",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \".hidden\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_underscore",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"_x/y.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_dotdot_middle",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"a/../b\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_double_slash",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"a//b\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_240_chars",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/ddddddddddddddddddddddddddddddddddddddddddddd\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_241_chars",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc/dddddddddddddddddddddddddddddddddddddddddddddd\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_part_65",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_space",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main copy.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_tab",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main\\t.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_path_unicode",
+      "phase": "parse",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"\\u00fci/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_relative",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROOT_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_double_slash",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "//server/share",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROOT_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_drive_bare",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "C:",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROOT_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_drive_root",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "C:/",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_dotdot",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/../demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROOT_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_install_inside",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/packs/demo/installed",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROOT_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_root_install_equal",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/packs/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROOT_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_host_zero",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 0,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "HOST_API_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_host_10001",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 10001,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "HOST_API_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_host_10000",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 10000,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_symlink_entry",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/link",
+          "kind": "symlink",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PACK_SYMLINK",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_other_entry",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/fifo",
+          "kind": "other",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PACK_ENTRY_NOT_REGULAR",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_declared_is_directory",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "directory",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PACK_FILE_MISSING",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_size_exact_max",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_size_over_max",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 1048577,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PACK_FILE_TOO_LARGE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_total_exact",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Part0.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part1.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part2.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part3.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part4.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part5.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part6.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part7.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Part0.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part1.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part2.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part3.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part4.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part5.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part6.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part7.qml",
+          "kind": "file",
+          "size": 1048576,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_total_over",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Part0.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part1.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part2.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part3.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part4.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part5.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part6.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part7.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/Part8.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Part0.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part1.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part2.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part3.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part4.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part5.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part6.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part7.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        },
+        {
+          "path": "ui/Part8.qml",
+          "kind": "file",
+          "size": 1000000,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PACK_TOO_LARGE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_entry_bad_digest",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "NOPE",
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "INVENTORY_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_entry_bad_mode",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 65536
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "INVENTORY_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_entry_duplicate",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "INVENTORY_INVALID",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_entry_bad_path",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "../x",
+          "kind": "file",
+          "size": 1,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": null
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_exec_qml_uppercase_suffix",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.QML\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0755\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "EXECUTABLE_QML_UNTRUSTED",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_exec_non_qml",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/main.js\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0755\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/main.js",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_equal_host",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 2, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_api_above_by_one",
+      "phase": "prepare",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 2, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 1,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "API_TOO_NEW",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_verify_extra_directory",
+      "phase": "verify",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui",
+          "kind": "directory",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_verify_extra_symlink",
+      "phase": "verify",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/link",
+          "kind": "symlink",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "INSTALL_VERIFY_EXTRA",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_verify_owned_directory",
+      "phase": "verify",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "directory",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "INSTALL_VERIFY_KIND",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_verify_mode_with_type_bits",
+      "phase": "verify",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 33188
+        }
+      ],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_verify_mode_extra_bits",
+      "phase": "verify",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 2541
+        }
+      ],
+      "applied_paths": [],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "INSTALL_VERIFY_MODE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_rollback_unsafe_journal",
+      "phase": "rollback",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/widgets/Card.qml\", \"sha256\": \"6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4\", \"mode\": \"0600\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/widgets/Card.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/widgets/Card.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4",
+          "mode": 420
+        }
+      ],
+      "applied_paths": [
+        "../escape"
+      ],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "PATH_ESCAPE",
+        "operations": []
+      }
+    },
+    {
+      "name": "ext_rollback_absent_file",
+      "phase": "rollback",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/widgets/Card.qml\", \"sha256\": \"6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4\", \"mode\": \"0600\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/widgets/Card.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [],
+      "applied_paths": [
+        "ui/Main.qml"
+      ],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": [
+          {
+            "kind": "REMOVE_DIRECTORY",
+            "path": "/state/demo/ui",
+            "source": null,
+            "sha256": null,
+            "mode": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ext_rollback_duplicate_journal",
+      "phase": "rollback",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/widgets/Card.qml\", \"sha256\": \"6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4\", \"mode\": \"0600\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/widgets/Card.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/widgets/Card.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4",
+          "mode": 420
+        }
+      ],
+      "applied_paths": [
+        "ui/Main.qml",
+        "ui/Main.qml"
+      ],
+      "forged": null,
+      "expected": {
+        "ok": true,
+        "reason": null,
+        "operations": [
+          {
+            "kind": "REMOVE_FILE",
+            "path": "/state/demo/ui/Main.qml",
+            "source": null,
+            "sha256": null,
+            "mode": null
+          },
+          {
+            "kind": "REMOVE_DIRECTORY",
+            "path": "/state/demo/ui",
+            "source": null,
+            "sha256": null,
+            "mode": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "ext_rollback_directory_entry",
+      "phase": "rollback",
+      "manifest": {
+        "text": "{\"id\": \"org.example.shell.demo\", \"version\": \"1.0.0\", \"api_minimum\": 1, \"trust\": \"third-party\", \"files\": [{\"path\": \"ui/Main.qml\", \"sha256\": \"ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64\", \"mode\": \"0644\"}, {\"path\": \"ui/widgets/Card.qml\", \"sha256\": \"6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4\", \"mode\": \"0600\"}]}"
+      },
+      "host_api_max": 2,
+      "pack_root": "/packs/demo",
+      "install_root": "/state/demo",
+      "pack_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "ea1f682614183ebd31489503a526a7b9f9ff0531ebd33d8efa28799b0e3beb64",
+          "mode": 420
+        },
+        {
+          "path": "ui/widgets/Card.qml",
+          "kind": "file",
+          "size": 28,
+          "sha256": "6ca3af944dca304e9f9f146824a7384ca3e49b0f3529fe7a3be2765082d818e4",
+          "mode": 420
+        }
+      ],
+      "installed_entries": [
+        {
+          "path": "ui/Main.qml",
+          "kind": "directory",
+          "size": 0,
+          "sha256": null,
+          "mode": null
+        }
+      ],
+      "applied_paths": [
+        "ui/Main.qml"
+      ],
+      "forged": null,
+      "expected": {
+        "ok": false,
+        "reason": "ROLLBACK_MODIFIED_FILE",
+        "operations": []
+      }
+    }
+  ]
+}

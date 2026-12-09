@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.load_safety import run_guarded
+
 from tests.acceptance_script_contract_support import (
     BASH,
     EXIT_CODE_MAX,
@@ -36,15 +38,14 @@ from tests.acceptance_script_contract_support import (
     platform_name,
     signal_exit_code,
 )
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
     def test_bash_syntax_is_valid(self):
         if BASH is None:
             self.skipTest("bash is not available")
-        result = subprocess.run(
-            [BASH, "-n", SCRIPT.as_posix()],
-            capture_output=True, text=True, timeout=30)
+        result = run_guarded([BASH, "-n", SCRIPT])
         self.assert_succeeded(result)
 
     def test_each_required_setting_has_flag_and_environment_variable(self):
@@ -101,10 +102,10 @@ class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
 
     def test_manifest_records_harness_identity(self):
         text = _script_text()
-        self.assertIn('HARNESS_VERSION="', text)
-        self.assertIn('"harness_version"', text)
-        self.assertIn('"capture_script_sha256"', text)
-        self.assertIn('SCRIPT_SHA256=$(sha256_file "$0")', text)
+        require_each(self, text, (
+            'HARNESS_VERSION="', '"harness_version"', '"capture_script_sha256"',
+            'SCRIPT_SHA256=$(sha256_file "$0")',
+        ))
 
     def test_screenshot_metadata_is_read_after_fsync(self):
         body = _script_text().split('for row in "${STATES[@]}"', 1)[1]
@@ -117,12 +118,9 @@ class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
 
     def test_verify_mode_is_documented_and_parsed(self):
         text = _script_text()
-        self.assertIn("--verify) VERIFY=1", text)
-        self.assertIn("--manifest) MANIFEST=", text)
+        require_each(self, text, ("--verify) VERIFY=1", "--manifest) MANIFEST="))
         usage = text.split("usage()", 1)[0]
-        self.assertIn("--verify", usage)
-        self.assertIn("--manifest", usage)
-        self.assertIn("no guest, no VM, no SSH", usage)
+        require_each(self, usage, ("--verify", "--manifest", "no guest, no VM, no SSH"))
 
     def test_verify_runs_before_capture_settings_are_required(self):
         text = _script_text()
@@ -140,30 +138,22 @@ class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
 
     def test_png_dimension_reader_checks_signature_and_ihdr(self):
         text = _script_text()
-        self.assertIn("89504e470d0a1a0a", text)
-        self.assertIn("49484452", text)
-        self.assertIn("-N24", text)
+        require_each(self, text, ("89504e470d0a1a0a", "49484452", "-N24"))
 
     def test_opt_in_flag_is_wired_through(self):
         text = _script_text()
-        self.assertIn("--enable-system-apps)", text)
-        self.assertIn('--enable-system-apps', text)
-        self.assertIn("ENABLE_SYSTEM_APPS=1", text)
+        require_each(self, text, ("--enable-system-apps)", '--enable-system-apps', "ENABLE_SYSTEM_APPS=1"))
 
     def test_cleanup_kills_app_and_releases_guest_and_build_lock(self):
         text = _script_text()
         self.assertRegex(text, r"trap finalize EXIT INT TERM")
         finalize = text.split("finalize() {", 1)[1].split("\ntrap finalize", 1)[0]
-        self.assertIn("guest kill", finalize)
-        self.assertIn("inhibit-stop", finalize)
-        self.assertIn("guest unlock", finalize)
-        self.assertIn("release_build_lock", finalize)
+        require_each(self, finalize, ("guest kill", "inhibit-stop", "guest unlock", "release_build_lock"))
         self.assertIn("rm -f \"$BUILD_LOCK\"", text)
 
     def test_window_is_selected_by_geometry_and_pid_not_first_match(self):
         text = _script_text()
-        self.assertIn("xdotool getwindowgeometry --shell", text)
-        self.assertIn("xdotool getwindowpid", text)
+        require_each(self, text, ("xdotool getwindowgeometry --shell", "xdotool getwindowpid"))
         self.assertRegex(text, r'WIDTH:-0}" -gt 100')
         self.assertRegex(text, r'HEIGHT:-0}" -gt 100')
 
@@ -174,9 +164,9 @@ class ScriptContractTests(ExitContractAssertions, unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text.lower())
         self.assertEqual(text.count("**One line"), 3)
-        self.assertIn("sudo loginctl unlock-sessions", text)
-        self.assertIn("sudo chvt 1", text)
-        self.assertIn("canopy-classic-spike.lock", text)
+        require_each(self, text, (
+            "sudo loginctl unlock-sessions", "sudo chvt 1", "canopy-classic-spike.lock",
+        ))
 
     def test_howto_stays_under_eighty_lines(self):
         self.assertLess(len(HOWTO.read_text(encoding="utf-8").splitlines()), 80)
@@ -195,8 +185,7 @@ class MenuGeometryTests(unittest.TestCase):
 
     def test_no_hardcoded_menu_offsets_remain(self):
         text = _script_text()
-        self.assertNotIn("46 12", text)
-        self.assertNotIn("120 12", text)
+        forbid_each(self, text, ("46 12", "120 12"))
         self.assertNotRegex(text, r'guest click "\$WINDOW" \d')
 
     def test_trigger_text_does_not_claim_a_pixel_offset(self):
@@ -208,13 +197,11 @@ class MenuGeometryTests(unittest.TestCase):
 
     def test_a_missing_button_fails_the_state_by_name(self):
         text = _script_text()
-        self.assertIn("reason=button_unmeasured", text)
-        self.assertIn('die "state $state failed: $DERIVE_REASON"', text)
+        require_each(self, text, ("reason=button_unmeasured", 'die "state $state failed: $DERIVE_REASON"'))
 
     def test_measurement_is_required_before_any_click_at(self):
         measure = _function_body("measure_menu_required")
-        self.assertIn("derive_button_target", measure)
-        self.assertIn("reason=measure_unavailable", measure)
+        require_each(self, measure, ("derive_button_target", "reason=measure_unavailable"))
         first = _function_body("setup_02_menu_first")
         self.assertLess(first.index("measure_menu_required"),
                         first.index("guest click-at"))
@@ -275,8 +262,7 @@ class ExitStatusMappingTests(unittest.TestCase):
         self.assertEqual(decode_exit(3840, PLATFORM_WINDOWS), ("signal", 15))
         self.assertEqual(decode_exit(2, PLATFORM_POSIX), ("exit", 2))
         self.assertEqual(decode_exit(-15, PLATFORM_POSIX), ("signal", 15))
-        self.assertIn("SIGTERM", describe_exit(3840, PLATFORM_WINDOWS))
-        self.assertIn("3840", describe_exit(3840, PLATFORM_WINDOWS))
+        require_each(self, describe_exit(3840, PLATFORM_WINDOWS), ("SIGTERM", "3840"))
 
     def test_the_host_maps_to_one_named_platform(self):
         self.assertIn(THIS_PLATFORM, (PLATFORM_POSIX, PLATFORM_WINDOWS))
@@ -320,9 +306,7 @@ class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
         return path
 
     def _run(self, *argv):
-        return subprocess.run(
-            [BASH, *argv], capture_output=True, text=True, timeout=120,
-            env=self._env())
+        return run_guarded([BASH, *argv], env=self._env())
 
     def test_a_genuine_success_is_exit_zero(self):
         result = self._run(SCRIPT.as_posix(), "--help")
@@ -333,8 +317,7 @@ class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
         result = self._run(SCRIPT.as_posix())
         self.assert_refused(result)
         self.assertEqual(decode_exit(result.returncode), ("exit", 2))
-        self.assertIn("error:", result.stderr)
-        self.assertIn("--ssh-host", result.stderr)
+        require_each(self, result.stderr, ("error:", "--ssh-host"))
 
     def test_a_signal_terminated_script_is_a_signal_not_a_refusal(self):
         path = self._probe("kill -TERM $$\nsleep 5")
@@ -356,13 +339,15 @@ class ExitStatusObservationTests(ExitContractAssertions, unittest.TestCase):
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, env=self._env())
         try:
+            # READY is the signal that the probe reached its sleep; the kill is
+            # the signal that ends it. No duration is waited for.
             self.assertEqual(proc.stdout.readline().strip(), b"READY")
             proc.kill()
-            code = proc.wait(timeout=60)
+            code = proc.wait()
         finally:
             if proc.poll() is None:
                 proc.kill()
-                proc.wait(timeout=60)
+                proc.wait()
             proc.stdout.close()
             proc.stderr.close()
         self.assertEqual(code, -signal.SIGKILL)
@@ -389,8 +374,8 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
             for flag, _env, value in REQUIRED:
                 if flag != omitted_flag:
                     argv += [flag, value]
-            result = subprocess.run(
-                argv, capture_output=True, text=True, timeout=30, env=env)
+            result = run_guarded(
+                argv, env=env)
             self.assert_refused(result)
             self.assertIn("missing", result.stderr.lower())
             self.assertIn(omitted_flag, result.stderr)
@@ -402,13 +387,9 @@ class FailClosedTests(ExitContractAssertions, unittest.TestCase):
             self.skipTest("bash is not available")
         env = {key: value for key, value in os.environ.items()
                if not key.startswith("CANOPY_")}
-        result = subprocess.run(
-            [BASH, SCRIPT.as_posix(), "--help"],
-            capture_output=True, text=True, timeout=30, env=env)
+        result = run_guarded([BASH, SCRIPT, "--help"], env=env)
         self.assert_succeeded(result)
-        self.assertIn("--ssh-host", result.stdout)
-        self.assertIn("--verify", result.stdout)
-
+        require_each(self, result.stdout, ("--ssh-host", "--verify"))
 
 
 def _missing_test(flag):
@@ -423,8 +404,6 @@ for _flag in [row[0] for row in REQUIRED]:
     setattr(FailClosedTests,
             "test_missing_" + _flag.lstrip("-").replace("-", "_"),
             _missing_test(_flag))
-
-
 
 
 if __name__ == "__main__":

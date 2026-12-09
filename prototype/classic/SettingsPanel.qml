@@ -20,6 +20,17 @@ FocusScope {
     property var controller: null
     property string settingsApp: "Settings"
     property string selectionMessage: ""
+    // The resolver's decision for the Open Settings action, if a caller has
+    // one: the shape settings_targets.resolve_settings_target() returns, i.e.
+    // { status: "module" | "control-centre" | "refused",
+    //   argv: ["systemsettings"] | ["systemsettings", "kcm_..."],
+    //   module: "kcm_...", title: "Network", reason: "module-targeted" }.
+    // Null means "no target": this panel's single button then means the
+    // control centre home, which is what its label has always said. A supplied
+    // but unreadable target is refused, never retargeted to the home.
+    property var settingsTarget: null
+    readonly property string settingsProgram: "systemsettings"
+    readonly property int settingsModuleMaxChars: 60
     // Bumped after every read or save attempt. Every row binds through
     // viewFor(), which reads this property, so a rejected write re-evaluates
     // the row against the durable value instead of leaving a stale check mark.
@@ -30,9 +41,13 @@ FocusScope {
     ]
     readonly property int rowCount: keys.length
 
+    // UNHANDLED-INTENT: preference_change — no consumer in this tree. The
+    // save itself is performed above by setValue(); which component owns
+    // propagating a QML-originated save to dependent policies is an open
+    // owner decision, recorded in
+    // docs/decisions/ADR-0007-unhandled-intents.md#preference_change.
+    // Do not add a handler here without that decision.
     signal preferenceChanged(string key, string value)
-    signal preferenceSaveFailed(string key, string value)
-    signal settingsLaunchFailed(string key)
 
     // ND-041 state binding only. The compiled shell registers the same
     // read-only preference bridge as `canopySettingsPreferences` and injects it
@@ -58,13 +73,99 @@ FocusScope {
         return null
     }
 
+    // The argv-shaped settings entry (`SettingsTargetLaunch` in main.cpp,
+    // published as `canopySettingsTargetLauncher`). Both slots are required:
+    // a build that publishes only one of them cannot route a page or the home
+    // without guessing, so it counts as no entry at all.
+    function settingsEntryAvailable() {
+        return typeof canopySettingsTargetLauncher !== "undefined"
+                && canopySettingsTargetLauncher !== null
+                && typeof canopySettingsTargetLauncher.launchProgram === "function"
+                && typeof canopySettingsTargetLauncher.launchControlCentre === "function"
+    }
+
+    // Four readings of settingsTarget, three of them visible states:
+    //   "page"    a resolver page target: <program> <module>, module well formed
+    //   "home"    the resolver's control centre target: <program> and no module
+    //   "absent"  no target supplied: the button means the control centre home
+    //   "invalid" a target was supplied and cannot be read: refuse, never
+    //             retarget to the home. A page request never degrades.
+    function settingsTargetState() {
+        var target = settingsTarget
+        if (target === null || target === undefined)
+            return "absent"
+        if (typeof target !== "object")
+            return "invalid"
+        var argv = target.argv
+        if (!argv || typeof argv.length !== "number")
+            return "invalid"
+        if (argv.length < 1 || argv.length > 2 || argv[0] !== settingsProgram)
+            return "invalid"
+        if (argv.length === 1)
+            return "home"
+        var module = argv[1]
+        if (typeof module !== "string"
+                || module.length < 5
+                || module.length > 4 + settingsModuleMaxChars)
+            return "invalid"
+        if (!/^kcm_[a-z0-9_]+$/.test(module))
+            return "invalid"
+        return "page"
+    }
+
+    // The page's name for the status line: the resolver's bounded title when it
+    // supplied one, otherwise the module id. Never a fabricated page name.
+    function settingsPageLabel() {
+        var target = settingsTarget
+        var module = settingsTargetState() === "page" ? target.argv[1] : ""
+        var title = (target && typeof target === "object"
+                && typeof target.title === "string") ? target.title : ""
+        if (title.length > 0 && title.length <= 64)
+            return title
+        return module
+    }
+
     function bridgeReady() {
-        return typeof canopySystemLaunchEnabled !== "undefined"
-                && canopySystemLaunchEnabled === true
-                && typeof canopySystemLauncher !== "undefined"
+        if (typeof canopySystemLaunchEnabled === "undefined"
+                || canopySystemLaunchEnabled !== true)
+            return false
+        if (settingsEntryAvailable())
+            return true
+        // A build without the argv entry can still offer the dock-label
+        // launcher. The button stays clickable so the refusal is shown and
+        // spoken instead of being a dead, disabled control.
+        return typeof canopySystemLauncher !== "undefined"
                 && canopySystemLauncher !== null
                 && typeof canopySystemLauncher.canLaunch === "function"
                 && canopySystemLauncher.canLaunch(settingsApp)
+    }
+
+    // Why the system Settings app cannot be opened, from the launcher's own
+    // answer. "host control bridge disabled" used to be printed whenever
+    // bridgeReady() was false - including when no Settings entry exists or the
+    // build has no entry support, where the bridge is not the cause at all.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "hidden":
+            return "the Settings program is hidden from this session"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
     }
 
     function titleFor(key) {
@@ -78,6 +179,24 @@ FocusScope {
         case "notifications": return "Notifications"
         case "theme": return "Appearance"
         default: return "Unknown"
+        }
+    }
+
+    // ---- The one power vocabulary both panels quote ----------------------
+    // Power is the only settings row whose state is an observation rather than
+    // a preference. Its words come from STATUS_LABELS in
+    // canopy_features/system/quick_controls_state.py, which QuickControlsOverlay
+    // mirrors in labelForStatus(); this panel maps the same five tokens through
+    // one function instead of inventing a battery word in the row code. A
+    // token the vocabulary does not name yields "" (no information), never a
+    // guessed label.
+    function powerStatusLabel(status) {
+        switch (status) {
+        case "charging": return "Charging"
+        case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
+        default: return ""
         }
     }
 
@@ -95,7 +214,6 @@ FocusScope {
     // shared with the quick-controls overlay. This panel reads it only to
     // describe the host: no row gains a control, and a view that offers one is
     // refused outright, so a read-only row can never become an action.
-    property var hostStatus: null
     readonly property var statusDomains: [
         "network", "audio", "power", "session"
     ]
@@ -117,20 +235,11 @@ FocusScope {
         return statusDomains.indexOf(key) >= 0
     }
 
-    function trustedHostStatus(candidate) {
-        return candidate !== null
-                && typeof candidate === "object"
-                && typeof candidate.view === "function"
-                ? candidate : null
-    }
-
     function hostStatusAdapter() {
-        var injected = trustedHostStatus(hostStatus)
-        if (injected)
-            return injected
-        if (typeof canopyHostStatus !== "undefined")
-            return trustedHostStatus(canopyHostStatus)
-        return null
+        if (typeof canopyHostStatus === "undefined" || canopyHostStatus === null)
+            return null
+        return typeof canopyHostStatus.view === "function"
+                ? canopyHostStatus : null
     }
 
     function hostStatusLabel(status) {
@@ -258,25 +367,6 @@ FocusScope {
                 && Math.floor(value) === value
     }
 
-    // The five kernel battery states get five distinct sentences. Charging
-    // and discharging arrive as tokens; "Full" and "Not charging" arrive as
-    // the bounded raw kernel detail, because neither is charging and neither
-    // is on battery. Anything else keeps the honest "Battery present" plus the
-    // percentage the probe actually read.
-    function powerStatusLabel(view) {
-        var detail = typeof view.detail === "string"
-                ? view.detail.trim().toLowerCase() : ""
-        if (detail === "full")
-            return "Full"
-        if (detail === "not charging")
-            return "Not charging"
-        if (view.status === "charging")
-            return "Charging"
-        if (view.status === "discharging")
-            return "On battery"
-        return "Battery present"
-    }
-
     // The probe publishes volume as ``detail_kind``/``detail_value`` for the
     // audio domain exactly as it does for battery and interface. Quick
     // controls already reads it; this panel must quote the same detail or the
@@ -330,11 +420,42 @@ FocusScope {
     // say it twice. Quick controls keeps the badge and the sentence apart and
     // this panel now quotes the same sentence verbatim.
     function hostStateSentence(key) {
+        if (key === "power") {
+            // The Power row is the one row whose words are a closed vocabulary:
+            // the token and the label the probe published must agree, so a
+            // hostile or stale probe cannot rename a state. An observed row
+            // never borrows another word, and an unknown battery stays unknown.
+            var adapter = hostStatusAdapter()
+            if (adapter !== null) {
+                var view = null
+                try {
+                    view = adapter.view("power")
+                } catch (error) {
+                    return ""
+                }
+                if (view && typeof view === "object"
+                        && view.domain === "power") {
+                    var label = powerStatusLabel(view.status)
+                    if (label === "" || view.status_label !== label)
+                        return ""
+                    var value = view.detail_value
+                    if (view.detail_kind === "battery"
+                            && typeof value === "number"
+                            && value >= 0 && value <= 100
+                            && Math.floor(value) === value)
+                        return label + " · " + value + "%"
+                    return label
+                }
+            }
+        }
         var reading = hostReading(key)
         if (reading.state === hostStateAbsent)
             return hostStatusAbsent
-        if (reading.state === hostStateUnreadable)
-            return hostStatusUnreadable
+        // A registered probe that answered with nothing usable is not reported
+        // as a different state here: the row names the observation that is
+        // missing, which is the same sentence quick controls builds for the
+        // same reading. hostStatusUnreadable stays the vocabulary's name for
+        // the no-usable-reading case (and the unreported fallback).
         if (reading.state !== hostStateObserved)
             return hostUnreportedSentence(key)
         var view = reading.view
@@ -347,7 +468,7 @@ FocusScope {
         } else if (key === "audio") {
             state = audioStatusLabel(view)
         } else if (key === "power") {
-            state = powerStatusLabel(view)
+            state = hostStatusLabel(view.status)
             if (boundedPercent(view.detail_value))
                 state += " · " + view.detail_value + "%"
         } else if (key === "session") {
@@ -371,9 +492,13 @@ FocusScope {
     }
 
     // Stable fallback used when no trusted model is registered. It describes
-    // absence instead of inventing state or writing any durable value.
-    function fallbackView(key) {
-        var closed = "Unavailable — no persisted preference store"
+    // absence instead of inventing state or writing any durable value. The
+    // caller passes the condition it actually observed: "no store" and "a
+    // store answered with a row this panel cannot read" are different facts
+    // and used to share one sentence.
+    function fallbackView(key, reason) {
+        var closed = typeof reason === "string" && reason.length > 0
+                ? reason : "Unavailable — no persisted preference store"
         return {
             key: key,
             title: titleFor(key),
@@ -392,6 +517,19 @@ FocusScope {
         // one bounded probe pass too.
         if (storeRevision < 0)
             return fallbackView(key)
+        if (key === "power") {
+            var power = hostStateSentence("power")
+            if (power !== "")
+                return {
+                    key: "power",
+                    title: titleFor("power"),
+                    value: "",
+                    available: false,
+                    readOnly: true,
+                    disclosure: power,
+                    source: "host-status"
+                }
+        }
         if (isStatusDomain(key))
             return hostStatusRow(key)
         return preferenceViewFor(key)
@@ -416,7 +554,9 @@ FocusScope {
     }
 
     function rowBadgeFor(key) {
-        return viewFor(key).readOnly === true ? readonlyMarker : "Unavailable"
+        var badge = viewFor(key).readOnly === true ? readonlyMarker
+                : rowBadgeText(key)
+        return badge
     }
 
     function preferenceViewFor(key) {
@@ -441,15 +581,26 @@ FocusScope {
                     && supplied.source.length <= 64
                     && /^[\x20-\x7e]*$/.test(supplied.source)) {
                 const allowed = allowedValues(key)
-                // Unavailable rows must carry no value at all; a stored value
-                // is accepted only for the one contract-backed key.
-                const valueFits = allowed.length === 0
-                        ? supplied.value === ""
-                        : (supplied.available
-                           && allowed.indexOf(supplied.value) >= 0)
+                // An unavailable row must carry no value at all; a stored
+                // value is accepted only for a key the adapter reports
+                // available and whose vocabulary owns the value. Absence is
+                // the same shape for every key: a row with a value vocabulary
+                // that the adapter reports unavailable is still absent, so its
+                // own bounded sentence is accepted instead of being replaced
+                // by the no-store fallback below (which would claim a store
+                // the panel is in fact reading).
+                const valueFits = supplied.available
+                        ? (allowed.length === 0
+                           || allowed.indexOf(supplied.value) >= 0)
+                        : supplied.value === ""
                 if (valueFits)
                     return supplied
             }
+            // The store exists and answered, but not with a row this panel can
+            // read. Saying "no persisted preference store" here would name a
+            // condition that is false.
+            return fallbackView(key,
+                "Unavailable — the preferences store returned an unreadable row")
         }
         return fallbackView(key)
     }
@@ -519,24 +670,56 @@ FocusScope {
         }
         selectionMessage = titleFor(key) + " — "
                 + failureReason(preferencesController())
-        preferenceSaveFailed(key, value)
         return false
     }
 
+    // Open Settings. One action, one executor, exactly one call:
+    //   * a resolver page target -> launchProgram(program, [module])
+    //   * the control centre home (or no target) -> launchControlCentre()
+    //   * no host entry at all -> a visible refusal, and nothing is started
+    // A page that the entry refuses is reported as a failed page. It is never
+    // retried on the home slot: that would open a different page than the one
+    // the row resolved, which is the defect this routing exists to remove.
     function openSystemSettings() {
-        if (!bridgeReady()) {
-            selectionMessage = "System Settings — "
-                    + "Unavailable — host control bridge disabled"
-            settingsLaunchFailed("system_settings")
+        // #1110's route wins this hunk. The entry guard is the precondition
+        // for dereferencing the published target below, and its sentence names
+        // exactly the fact it checked: settingsEntryAvailable() is false only
+        // when this build published no argv settings entry, so the string
+        // cannot appear while its stated cause is false. The branch's guard
+        // cannot sit here: it fell through to the dock-label launch path
+        // ADR-0007 removed and emitted a signal the merged panel no longer
+        // declares. This branch's derived refusal line still answers the one
+        // surface left in this panel -- the Settings button's spoken
+        // description -- and QuickControlsOverlay's disclosure reads its own.
+        if (!settingsEntryAvailable()) {
+            selectionMessage = "System Settings — Unavailable — this build has "
+                    + "no settings-page launch entry"
             return
         }
-        // Existing opt-in host bridge only: no process API or shell command.
-        if (canopySystemLauncher.launch(settingsApp))
-            selectionMessage = "Opened system Settings through the host bridge"
-        else {
-            selectionMessage = "Settings bridge could not open system Settings"
-            settingsLaunchFailed("system_settings")
+        var state = settingsTargetState()
+        if (state === "invalid") {
+            selectionMessage = "System Settings — Unavailable — the resolved "
+                    + "settings target could not be read; nothing was opened"
+            return
         }
+        if (state === "page") {
+            var module = settingsTarget.argv[1]
+            var page = settingsPageLabel()
+            if (canopySettingsTargetLauncher.launchProgram(settingsProgram,
+                                                           [module])) {
+                selectionMessage = "Opened the " + page
+                        + " settings page through the host bridge"
+                return
+            }
+            selectionMessage = "System Settings — could not open the " + page
+                    + " page; nothing was opened"
+            return
+        }
+        if (canopySettingsTargetLauncher.launchControlCentre()) {
+            selectionMessage = "Opened system Settings through the host bridge"
+            return
+        }
+        selectionMessage = "Settings bridge could not open system Settings"
     }
 
     function openPanel() {
@@ -591,7 +774,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 99
         property var handlers: ({})
         property var meta: ({})
     }
@@ -819,9 +1001,8 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 settingsPanel.dismissPanel()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeUnownedOverlays()
         // Capture the opener before this panel takes focus: after
@@ -879,10 +1060,8 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 1000
-            }
         }
         // Documented handback order, one observable event per step: the
         // overlay beneath, then the element that opened this panel — the dock
@@ -927,20 +1106,18 @@ FocusScope {
         overlayStackEvent("focus", overlayId, "none")
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -1139,7 +1316,7 @@ FocusScope {
 
                             Repeater {
                                 id: optionButtons
-                                model: settingsPanel.allowedValues(modelData)
+                                model: settingsPanel.settableValues(modelData)
                                 delegate: Button {
                                     id: optionButton
                                     required property string modelData
@@ -1160,7 +1337,15 @@ FocusScope {
                                                    settingRow.modelData).value === modelData
                                     hoverEnabled: true
                                     activeFocusOnTab: true
-                                    Accessible.name: text + " reduced motion"
+                                    // The choice names itself and the row it
+                                    // belongs to. Deriving the row's title
+                                    // here keeps the announcement true for any
+                                    // row that gains a vocabulary; a fixed
+                                    // setting name would describe reduced
+                                    // motion on the Appearance row too.
+                                    Accessible.name: text + " "
+                                            + settingsPanel.titleFor(
+                                                  settingRow.modelData)
                                     Accessible.description: disclosureLabel.text
                                     onClicked: settingsPanel.setValue(
                                                    settingRow.modelData, modelData)
@@ -1203,7 +1388,8 @@ FocusScope {
                                 enabled: false
                                 Accessible.name: settingsPanel.titleFor(modelData)
                                         + " "
-                                        + settingsPanel.rowBadgeFor(modelData)
+                                        + settingsPanel.rowBadgeFor(
+                                              modelData).toLowerCase()
                                 Accessible.description: disclosureLabel.text
                                 background: Rectangle {
                                     radius: 8
@@ -1287,7 +1473,7 @@ FocusScope {
             Accessible.name: text
             Accessible.description: enabled
                     ? "Opens the system Settings app through the host bridge"
-                    : "Unavailable — host control bridge disabled"
+                    : "Unavailable — " + settingsPanel.settingsUnavailableLine()
             onClicked: settingsPanel.openSystemSettings()
             Keys.onTabPressed: function(event) {
                 settingsPanel.focusCycleNext()

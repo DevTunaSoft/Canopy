@@ -210,14 +210,18 @@ FocusScope {
 
     // The status half of the row: why there is no status to show. Same words
     // and same order as SettingsPanel.qml's hostStateSentence(), because both
-    // panels are describing the same probe.
+    // panels are describing the same probe. A registered probe that ran and
+    // found nothing is not a read failure — it is the absence of a
+    // network/sound/battery/session observation, and the row says exactly
+    // which one. Only a domain with no trusted adapter at all gets the
+    // "no source is connected" sentence.
     function statusSourceSentence(domain) {
         if (!adapterPresentFor(domain))
             return statusSourceAbsent
-        // A registered probe that still refuses a bounded view did not report
-        // "nothing"; it could not be read.
-        if (viewFor(domain).source === "none")
-            return statusSourceUnreadable
+        // Defensive: a caller that hands UNAVAILABLE a live observation still
+        // gets the observation, never "nothing was observed".
+        if (viewFor(domain).observed === true)
+            return observedSentence(domain, viewFor(domain))
         return unreportedStatusFor(domain)
     }
 
@@ -287,6 +291,61 @@ FocusScope {
         return parts.join(" — ")
     }
 
+    // Which reader produced the rows the panel is showing, as the child run
+    // named itself. The token is the compiled backend's closed `probe-*`
+    // vocabulary and nothing else: an object that is not that backend, or a
+    // string outside the vocabulary, yields "" and the panel says nothing about
+    // a probe it did not run.
+    function probeOutcome() {
+        var candidate = hostStatus
+        if (!candidate || typeof candidate.probeOutcome !== "function")
+            candidate = typeof canopyHostStatus !== "undefined"
+                    ? canopyHostStatus : null
+        if (!candidate || typeof candidate.probeOutcome !== "function")
+            return ""
+        var token = candidate.probeOutcome()
+        // `schema` refusals extend the vocabulary with one hyphenated segment
+        // (`probe-schema-absent`), so the shape is "one or two lowercase words".
+        return typeof token === "string" && /^probe-[a-z]+(?:-[a-z]+)?$/.test(token)
+                ? token : ""
+    }
+
+    // One fixed sentence per outcome. This is the only place the panel names a
+    // binary, and every branch is reachable only from the token above, never
+    // from child output: `probe-ok` names the probe, `probe-absent` names a
+    // binary that never started (absent, not executable, or refused by the
+    // loader -- the run cannot tell those apart), and a run that started but
+    // produced no usable document names what it did instead of blaming the
+    // host.
+    function probeSentence(token) {
+        switch (token) {
+        case "probe-ok":
+            return ""
+        case "probe-absent":
+            return "canopy-status could not be started — these rows come from the built-in reader"
+        case "probe-exit":
+            return "canopy-status exited without a document — these rows come from the built-in reader"
+        case "probe-timeout":
+            return "canopy-status did not answer in 250 ms — these rows come from the built-in reader"
+        case "probe-oversized":
+            return "canopy-status sent more than 4096 bytes — these rows come from the built-in reader"
+        case "probe-unparsable":
+            return "canopy-status sent text that is not its document — these rows come from the built-in reader"
+        case "probe-contract":
+            return "canopy-status sent a document outside the status contract — these rows come from the built-in reader"
+        // A version refusal names the version, not the contract: which side is
+        // behind is the one thing the operator can act on.
+        case "probe-schema-absent":
+            return "canopy-status sent no status schema version — these rows come from the built-in reader"
+        case "probe-schema-older":
+            return "canopy-status speaks an older status schema than this panel reads — these rows come from the built-in reader"
+        case "probe-schema-newer":
+            return "canopy-status speaks a newer status schema than this panel reads — these rows come from the built-in reader"
+        default:
+            return ""
+        }
+    }
+
     // Panel-level summary of the same mapping: one sentence that explains
     // what the whole panel currently means instead of leaving four identical
     // "unknown" rows to look broken.
@@ -308,16 +367,23 @@ FocusScope {
         if (pending > 0)
             return "Waiting for the host · " + pending + " pending · "
                     + available + " available"
+        // Provenance before the generic sentence: when the probe did not answer,
+        // the panel names which reader produced these rows instead of leaving a
+        // fixed "host status" line that says nothing about the missing binary.
+        var provenance = probeSentence(probeOutcome())
+        if (provenance !== "")
+            return provenance
         if (observed > 0)
-            return "Read-only host status · controls stay disabled"
+            return "Read-only host status from canopy-status · controls stay disabled"
+        if (probeOutcome() === "probe-ok")
+            // The document was this contract and every row in it is a refusal.
+            // That is the probe's own answer, not an absent host.
+            return "canopy-status answered; every row it reports is unknown"
         if (!adapterPresentFor(domains[0]) && !adapterPresentFor(domains[1])
                 && !adapterPresentFor(domains[2]) && !adapterPresentFor(domains[3]))
             return "Status comes from the host; unavailable controls stay disabled"
         return "No host control backend · every control is unavailable"
     }
-
-    signal controlRequested(string domain, string action)
-    signal settingsLaunchFailed(string domain)
 
     // ND-041 state binding only. The compiled shell registers the read-only
     // host controller as `canopyHostState` and injects the same object as
@@ -332,6 +398,9 @@ FocusScope {
                 ? candidate : null
     }
 
+    // Mirrors STATUS_LABELS in canopy_features/system/quick_controls_state.py.
+    // One state, one word, in both panels: "Full" is not "Charging" and it is
+    // certainly not "unknown".
     function labelForStatus(status) {
         switch (status) {
         case "connected": return "Connected"
@@ -340,6 +409,8 @@ FocusScope {
         case "unmuted": return "Sound on"
         case "charging": return "Charging"
         case "discharging": return "On battery"
+        case "full": return "Fully charged"
+        case "not_charging": return "Plugged in, not charging"
         case "active": return "Active"
         case "locked": return "Locked"
         case "suspended": return "Suspended"
@@ -361,6 +432,7 @@ FocusScope {
             return status === "muted" || status === "unmuted"
         case "power":
             return status === "charging" || status === "discharging"
+                    || status === "full" || status === "not_charging"
         case "session":
             return status === "active" || status === "locked"
                     || status === "suspended"
@@ -422,6 +494,35 @@ FocusScope {
                 && canopySystemLauncher.canLaunch(settingsApp)
     }
 
+    // Why the Settings app cannot be opened, from the launcher's own answer.
+    // "host control bridge disabled" used to be printed whenever bridgeReady()
+    // was false - including for a machine with no Settings desktop entry and
+    // for a build with no entry support at all, where the bridge is not the
+    // reason anything failed.
+    function settingsRefusalToken() {
+        if (typeof canopySystemLauncher === "undefined" || !canopySystemLauncher
+                || typeof canopySystemLauncher.refusal !== "function")
+            return ""
+        var token = canopySystemLauncher.refusal(settingsApp)
+        return typeof token === "string" ? token : ""
+    }
+
+    function settingsUnavailableLine() {
+        switch (settingsRefusalToken()) {
+        case "disabled":
+            return "system app launching is off in this session"
+        case "not-installed":
+            return "no Settings program is installed"
+        case "hidden":
+            return "the Settings program is hidden from this session"
+        case "unsupported":
+            return "this build has no desktop entry support"
+        case "available":
+            return "the Settings program could not be started"
+        }
+        return "no system application bridge is connected"
+    }
+
     // Stable fallback used when no trusted model is registered. It describes
     // absence instead of inventing state.
     function fallbackView(domain) {
@@ -442,7 +543,7 @@ FocusScope {
                 allowed: ready,
                 reason: ready ? "ok" : "bridge-disabled",
                 disclosure: ready ? "Available"
-                                  : "Unavailable — host control bridge disabled"
+                                  : "Unavailable — " + settingsUnavailableLine()
             }
         }
     }
@@ -596,7 +697,6 @@ FocusScope {
         if (!canOpenSettings(domain)) {
             selectionMessage = titleFor(domain) + " settings "
                     + viewFor(domain).settings.disclosure
-            settingsLaunchFailed(domain)
             return
         }
         // Existing host bridge only. No process API, shell command or privilege.
@@ -606,7 +706,6 @@ FocusScope {
         } else {
             selectionMessage = "Settings bridge could not open "
                     + titleFor(domain).toLowerCase()
-            settingsLaunchFailed(domain)
         }
     }
 
@@ -617,7 +716,6 @@ FocusScope {
         }
         var action = actionFor(domain)
         var accepted = actionBridge.request(domain, action)
-        controlRequested(domain, action)
         selectionMessage = accepted
                 ? titleFor(domain) + " request accepted by host"
                 : titleFor(domain) + " request refused by host"
@@ -688,7 +786,6 @@ FocusScope {
     QtObject {
         id: localOverlayFocusStack
         property string owner: ""
-        property int priority: 1000
         property var handlers: ({})
         property var meta: ({})
     }
@@ -841,9 +938,8 @@ FocusScope {
             stack.handlers[overlayId] = function() {
                 quickControls.dismissControls()
             }
-            stack.meta[overlayId] = { priority: escapePrecedence, open: true }
+            stack.meta[overlayId] = { open: true }
             stack.owner = overlayId
-            stack.priority = escapePrecedence
         }
         closeShellMenus()
         // Capture the opener before taking focus, so the handoff has a target.
@@ -858,10 +954,8 @@ FocusScope {
         if (stack) {
             delete stack.handlers[overlayId]
             delete stack.meta[overlayId]
-            if (stack.owner === overlayId) {
+            if (stack.owner === overlayId)
                 stack.owner = ""
-                stack.priority = 1000
-            }
         }
         // Documented chain, one observable event per step: the overlay
         // beneath, then the dock tile (a Button, so the step is visible),
@@ -896,20 +990,18 @@ FocusScope {
         }
     }
 
+    // The one answer to "which overlay is on top" is the owner the claim
+    // wrote. The rank scan this replaces was a second authority: it could
+    // agree with the owner only while exactly one overlay was open, and the
+    // launcher and the notification centre additionally forced quick controls
+    // to a literal rank 3 whenever it was visible, including a copy the host
+    // never ranked. Reading the owner cannot disagree with itself.
     function topmostOverlay() {
-        var best = ""
-        var bestPriority = 1000
         var stack = overlayStack()
-        if (stack) {
-            for (var key in stack.meta) {
-                var meta = stack.meta[key]
-                if (meta.open === true && meta.priority < bestPriority) {
-                    best = key
-                    bestPriority = meta.priority
-                }
-            }
-        }
-        return best
+        if (!stack || stack.owner === "")
+            return ""
+        var entry = stack.meta[stack.owner]
+        return (entry && entry.open === true) ? stack.owner : ""
     }
 
     function closeTopmostOverlay() {
@@ -1035,7 +1127,6 @@ FocusScope {
             Repeater {
                 model: quickControls.domains
                 delegate: Rectangle {
-                    id: controlRow
                     required property string modelData
                     objectName: "canopyQuickControlRow"
                     width: rows.width

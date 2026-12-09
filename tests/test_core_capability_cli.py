@@ -45,8 +45,27 @@ class CapabilityCliTests(unittest.TestCase):
             self.assertNotIn(marker, text)
 
     def test_deterministic_repeated_calls(self):
-        self.assertEqual(run_cli()[1], run_cli()[1])
-        self.assertEqual(run_cli()[1], run_cli()[1])
+        expected = {
+            "capability_activated": False,
+            "component_count": 8,
+            "component_tokens": EXPECTED_TOKENS,
+            "desktop_claim": False,
+            "desktop_session_started": False,
+            "io_performed": False,
+            "linux_mint_acceptance_proven": False,
+            "measurement_performed": False,
+            "owner_visual_approval": False,
+            "process_launched": False,
+            "real_hardware_measured": False,
+            "release_approved": False,
+            "schema": 1,
+            "status": "CAPABILITY_REPORT",
+            "window_geometry_read": False,
+        }
+        for _ in range(2):
+            code, text = run_cli()
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(text), expected)
 
     def test_report_is_frozen_and_typed(self):
         report = cli.build_report()

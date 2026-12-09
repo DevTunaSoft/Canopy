@@ -148,15 +148,17 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
         self.assertIn('return "Sound on"', block)
 
     def test_power_state_binds_all_five_statuses(self):
+        # The panel quotes the shared power vocabulary
+        # (canopy_features.system.quick_controls_state.STATUS_LABELS), so a
+        # kernel word maps to exactly one sentence and an unnamed token to "".
         block = function_block(self.qml, "powerStatusLabel")
-        for label in ('"Charging"', '"On battery"', '"Full"',
-                      '"Not charging"', '"Battery present"'):
-            with self.subTest(label=label):
-                self.assertIn("return " + label, block)
-        self.assertIn('detail === "full"', block)
-        self.assertIn('detail === "not charging"', block)
-        self.assertIn('view.status === "charging"', block)
-        self.assertIn('view.status === "discharging"', block)
+        for token, label in (("charging", "Charging"),
+                             ("discharging", "On battery"),
+                             ("full", "Fully charged"),
+                             ("not_charging", "Plugged in, not charging")):
+            with self.subTest(token=token):
+                self.assertIn('case "%s": return "%s"' % (token, label), block)
+        self.assertIn('default: return ""', block)
 
     def test_power_state_appends_a_bounded_percentage(self):
         block = function_block(self.qml, "hostStateSentence")
@@ -182,18 +184,30 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
         badge = function_block(self.qml, "rowBadgeFor")
         self.assertIn('viewFor(key).readOnly === true ? readonlyMarker',
                       badge)
-        self.assertIn('"Unavailable"', badge)
+        # The fallback word lives in the one vocabulary rowBadgeText() owns, so
+        # the badge beside the row and the word a screen reader hears cannot
+        # drift apart.
+        self.assertIn("rowBadgeText(key)", badge)
+        self.assertIn('return "Unavailable"',
+                      function_block(self.qml, "rowBadgeText"))
 
     def test_row_badge_is_bound_instead_of_the_hardcoded_word(self):
         self.assertIn("text: settingsPanel.rowBadgeFor(modelData)", self.qml)
         self.assertNotIn('text: "Unavailable"', self.qml)
         self.assertIn('Accessible.name: settingsPanel.titleFor(modelData)',
                       self.qml)
-        self.assertIn("+ settingsPanel.rowBadgeFor(modelData)", self.qml)
+        self.assertIn("+ settingsPanel.rowBadgeFor(", self.qml)
 
     # ---- Absent versus unreadable ---------------------------------------
 
     def test_absent_and_unreadable_are_different_sentences(self):
+        # Two different failures, two different words: nothing is registered
+        # (absent) versus a registered probe that answered with nothing usable
+        # (unreadable). Only the first is a sentence of its own; an unreadable
+        # reading names the observation that is missing, the same sentence
+        # quick controls builds for the same reading, so the two panels cannot
+        # describe one probe two ways. The second word stays the vocabulary's
+        # name for the no-usable-reading case (and the unreported fallback).
         absent = ('"Unavailable — no host status source is connected"')
         unreadable = ('"Unavailable — host status could not be read"')
         self.assertIn(absent, self.qml)
@@ -201,9 +215,10 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
         self.assertNotEqual(absent, unreadable)
         block = function_block(self.qml, "hostStateSentence")
         self.assertIn("if (reading.state === hostStateAbsent)", block)
-        self.assertIn("if (reading.state === hostStateUnreadable)", block)
         self.assertIn("return hostStatusAbsent", block)
-        self.assertIn("return hostStatusUnreadable", block)
+        self.assertIn("return hostUnreportedSentence(key)", block)
+        fallback = function_block(self.qml, "hostUnreportedSentence")
+        self.assertIn("return hostStatusUnreadable", fallback)
 
     def test_absent_is_only_used_when_no_adapter_is_registered(self):
         block = function_block(self.qml, "hostReading")

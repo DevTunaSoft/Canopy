@@ -296,8 +296,11 @@ MAIN_CPP_SHA256 = {
     # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
     # constants are replaced by the trunk path-keyed tables. Digests
     # recomputed from the merged bytes, not chosen.
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
     "prototype/classic/main.cpp":
-        "526dfd29bf60e8deef5ec2eb64cee5800ecee97024bf13a8fa8644d20d2c3d5c",
+        "2f3194051cf858c6aa2fcf022d5b18d94b0a92baf65d941a0b27402468ab4d70",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -368,7 +371,10 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
     # constants are replaced by the trunk path-keyed tables. Digests
     # recomputed from the merged bytes, not chosen.
-    "prototype/classic/main.cpp": "3375ab9d9415a57d9f23e04941a0e0a192f7444a",
+    # Pin refreshed by tools/qa/pin_refresh.py: main.cpp asks the launcher's
+    # capability map after its compiled tables miss, so a window a capability
+    # entry opens is attributed to its tile
+    "prototype/classic/main.cpp": "1d4e70d5f1fd58b22c36d7e9648c386747c1083a",
 }
 
 

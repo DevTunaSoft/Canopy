@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-from tests.assert_containers_support import (
+from tests.subtest_tables_support import (
     require_each,
     forbid_each,
 )

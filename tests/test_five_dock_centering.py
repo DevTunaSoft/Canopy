@@ -14,7 +14,7 @@ from tests.five_dock_centering_support import (
     WORKFLOW,
 )
 
-from tests.assert_containers_support import (
+from tests.subtest_tables_support import (
     require_each,
     forbid_each,
 )

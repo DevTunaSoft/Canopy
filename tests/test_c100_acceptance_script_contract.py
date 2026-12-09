@@ -38,11 +38,7 @@ from tests.acceptance_script_contract_support import (
     platform_name,
     signal_exit_code,
 )
-
-from tests.assert_containers_support import (
-    require_each,
-    forbid_each,
-)
+from tests.subtest_tables_support import forbid_each, require_each
 
 
 class ScriptContractTests(ExitContractAssertions, unittest.TestCase):

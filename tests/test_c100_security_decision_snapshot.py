@@ -22,7 +22,7 @@ from canopy_features.security.security_decision_snapshot import (
     snapshot,
 )
 
-from tests.assert_containers_support import require_values
+from tests.subtest_tables_support import require_values
 
 NEGATIVE_CLAIMS = (
     "launch_authorized", "process_launched", "release_approved",

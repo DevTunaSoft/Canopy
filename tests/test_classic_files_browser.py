@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 import unittest
 
-from tests.assert_containers_support import require_each
+from tests.subtest_tables_support import require_each
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"

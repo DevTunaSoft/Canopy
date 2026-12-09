@@ -81,7 +81,7 @@ from tests.qt_toolchain_support import build_failure_report
 from tests.qt_toolchain_support import qt_toolchain as _toolchain
 from tests.qt_toolchain_support import undefined_references
 
-from tests.assert_containers_support import (
+from tests.subtest_tables_support import (
     require_each,
     require_values,
 )

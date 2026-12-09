@@ -4,7 +4,6 @@ No real notification centre, dismissal store, Qt object or QML is exercised;
 the panel's rendered rows are plain mappings or the frozen value objects the
 panel model documents.
 """
-import hashlib
 import unittest
 from dataclasses import dataclass
 
@@ -33,21 +32,8 @@ from canopy_features.notifications.badge_model import (
     BadgeView,
     build_badge,
 )
+from tests.notification_support import ident, row
 from tests.subtest_tables_support import assert_rows
-
-UNSET = object()
-
-
-def ident(label):
-    """A stable 64-hex identity, the shape the panel model emits."""
-    return hashlib.sha256(label.encode("utf-8")).hexdigest()
-
-
-def row(app, label, urgency=UNSET):
-    value = {"app_id": app, "identity": ident(label) if label else label}
-    if urgency is not UNSET:
-        value["urgency"] = urgency
-    return value
 
 
 def render_all(rows):

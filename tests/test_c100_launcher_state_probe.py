@@ -22,7 +22,7 @@ import unittest
 
 from tools.qa import launcher_state_probe as probe
 
-from tests.assert_containers_support import (
+from tests.subtest_tables_support import (
     require_each,
     forbid_each,
     require_values,

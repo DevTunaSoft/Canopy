@@ -5,7 +5,7 @@ The C++ Qt screenshot smoke test additionally measures all eight image rectangle
 from pathlib import Path
 import unittest
 
-from tests.assert_containers_support import require_each
+from tests.subtest_tables_support import require_each
 
 ROOT = Path(__file__).resolve().parents[1] / "prototype" / "classic"
 

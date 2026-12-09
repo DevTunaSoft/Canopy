@@ -40,7 +40,7 @@ from tests.qml_source_support import (
     function_block,
     normalized)
 
-from tests.assert_containers_support import (
+from tests.subtest_tables_support import (
     require_each,
     forbid_each,
 )

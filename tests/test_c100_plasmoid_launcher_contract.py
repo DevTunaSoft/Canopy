@@ -25,7 +25,7 @@ if str(TOOLS) not in sys.path:
 import baseline_common as bc  # noqa: E402
 import build_baseline as bb  # noqa: E402
 
-from tests.assert_containers_support import (
+from tests.subtest_tables_support import (
     require_each,
     forbid_each,
 )

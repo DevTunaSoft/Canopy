@@ -15,7 +15,7 @@ from canopy_features.installer.installer_plan_snapshot import (
     MAX_OWNED_FILES, SCHEMA, InstallerPlanSnapshot, SnapshotError, snapshot,
 )
 
-from tests.assert_containers_support import require_values
+from tests.subtest_tables_support import require_values
 
 NEGATIVE_CLAIMS = (
     "filesystem_verified", "binary_verified", "uninstall_executed",

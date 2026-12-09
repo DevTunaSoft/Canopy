@@ -33,7 +33,7 @@ from canopy_features.notifications.panel_model import (
 from tests.notification_support import FakeStore
 from tests.qml_source_support import ROOT, function_body
 
-from tests.assert_containers_support import require_each
+from tests.subtest_tables_support import require_each
 
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")

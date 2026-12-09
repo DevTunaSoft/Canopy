@@ -316,6 +316,26 @@ class ReadBoundGateTests(unittest.TestCase):
         root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_OK})
         result = preflight.check_read_bound(root)
         self.assertEqual(result.status, preflight.PASS, result.detail)
+    # One row per former sibling method; the label is that method's name.
+    READ_BOUND_REFUSAL_ROWS = (
+        # label, tree the check runs over, expected status, needle in the detail
+        ('test_a_missing_helper_is_a_named_fail',
+         {"prototype/classic/main.cpp": READ_BOUND_NO_HELPER},
+         preflight.FAIL, "readBounded"),
+        ('test_an_unbounded_read_fails',
+         {"prototype/classic/main.cpp": READ_BOUND_UNBOUNDED},
+         preflight.FAIL, "no limit"),
+        ('test_a_missing_source_is_a_named_fail',
+         {"README.md": "# Canopy\n"}, preflight.FAIL,
+         "prototype/classic/main.cpp"),
+    )
+
+    def test_read_bound_refusal_rows(self):
+        for label, files, status, needle in self.READ_BOUND_REFUSAL_ROWS:
+            with self.subTest(label):
+                result = preflight.check_read_bound(build_tree(self, files))
+                self.assertEqual(result.status, status)
+                self.assertIn(needle, result.detail)
 
     def test_a_stat_size_gate_is_a_warn_at_its_line(self):
         root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_STAT_GATE})
@@ -327,23 +347,8 @@ class ReadBoundGateTests(unittest.TestCase):
             "        if (info.size() > limit) {") + 1
         self.assertIn("prototype/classic/main.cpp:%d" % line, result.detail)
 
-    def test_a_missing_helper_is_a_named_fail(self):
-        root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_NO_HELPER})
-        result = preflight.check_read_bound(root)
-        self.assertEqual(result.status, preflight.FAIL)
-        self.assertIn("readBounded", result.detail)
 
-    def test_an_unbounded_read_fails(self):
-        root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_UNBOUNDED})
-        result = preflight.check_read_bound(root)
-        self.assertEqual(result.status, preflight.FAIL)
-        self.assertIn("no limit", result.detail)
 
-    def test_a_missing_source_is_a_named_fail(self):
-        root = build_tree(self, {"README.md": "# Canopy\n"})
-        result = preflight.check_read_bound(root)
-        self.assertEqual(result.status, preflight.FAIL)
-        self.assertIn("prototype/classic/main.cpp", result.detail)
 
     def test_the_delegated_shape_passes_and_names_the_delegate(self):
         root = build_tree(self, {"prototype/classic/main.cpp": READ_BOUND_DELEGATED})

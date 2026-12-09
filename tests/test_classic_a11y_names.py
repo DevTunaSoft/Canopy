@@ -291,6 +291,26 @@ class ClassicA11yNameTests(unittest.TestCase):
             with self.subTest(item=item["objectName"]):
                 self.assertNotIn("Accessible.role:", item["body"])
                 self.assertNotIn("Accessible.name:", item["body"])
+    # One row per former sibling method; the label is that method's name.
+    HOSTILE_NAME_ROWS = (
+        # label, text the mutation replaces, its replacement
+        ('test_missing_role_is_rejected', ITEM_ROLE + "\n", ""),
+        ('test_private_contradicting_name_is_rejected',
+         '            text: "Open Files"\n',
+         '            text: "Open Files"\n'
+         '            Accessible.name: "Show browser"\n'),
+        ('test_reasonless_disclosure_is_rejected',
+         '            disclosure: "The search field cannot take focus from a menu"\n'
+         '            text: "Find"',
+         '            text: "Find"'),
+    )
+
+    def test_hostile_name_rows(self):
+        for label, old, new in self.HOSTILE_NAME_ROWS:
+            with self.subTest(label):
+                hostile = mutate_once(self.text, old, new)
+                with self.assertRaises(AssertionError):
+                    check_a11y(hostile)
 
     def test_no_entry_name_contradicts_its_visible_label(self):
         for item in self.items:
@@ -349,28 +369,8 @@ class ClassicA11yNameTests(unittest.TestCase):
         self.assertEqual(ANNOTATED_TOTAL, 19)
         self.assertEqual(self.text.count("MenuRule {}"), separators)
 
-    def test_missing_role_is_rejected(self):
-        hostile = mutate_once(self.text, ITEM_ROLE + "\n", "")
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
-    def test_private_contradicting_name_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            '            text: "Open Files"\n',
-            '            text: "Open Files"\n'
-            '            Accessible.name: "Show browser"\n')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
-    def test_reasonless_disclosure_is_rejected(self):
-        hostile = mutate_once(
-            self.text,
-            '            disclosure: "The search field cannot take focus from a menu"\n'
-            '            text: "Find"',
-            '            text: "Find"')
-        with self.assertRaises(AssertionError):
-            check_a11y(hostile)
 
     def test_new_unannotated_separator_is_rejected(self):
         hostile = mutate_once(

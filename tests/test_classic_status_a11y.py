@@ -255,6 +255,10 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Theme.qml adds the light/dark palettes and reduced-motion router
     # Pin refreshed by tools/qa/pin_refresh.py: theme-apply rebase: the
     # guarded theme reload on open moves the SettingsPanel visual projection
+    # Pin refreshed by tools/qa/pin_refresh.py: SettingsPanel.qml regains the
+    # closing brace the c423eed8 trunk merge dropped from notifyThemeChanged;
+    # the projection is line based, so restoring a non-visual line moves it
+    # without any colour, token or geometry change
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -290,7 +294,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # bytes (#1110's route plus #1165's badge replace one control group).
         # Old pin (HEAD): fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b
         # Old pin (origin/integration/canopy-plasma6-20261127): d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c
-        "f801fa3be5fabbaf9b6b149209b4dea3060a517b7ff4be71a72e659b66ae8c98",
+        "9acef264deee2a95267c8718b5e77a6e3436c671aa74cb6920a8f5ac4f819957",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

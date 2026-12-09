@@ -45,6 +45,12 @@ evaluator validates the snapshot, not a live system. The five P0 ecosystem
 manifests remain `flatpak_flathub`, `apt_deb`, `pacman`, `dnf_rpm` and
 `rootless_podman_oci`.
 
+Each entry of that pin set is keyed by the repository path that holds the
+vendored artifact, so `tests/test_c100_pin_kind_contract.py` recomputes all ten
+from the bytes on disk; `SOURCE_PATHS` maps the pathless ids the snapshot uses
+onto those paths, and a drift in any vendored artifact fails the pin-kind
+contract, not only the snapshot assertion.
+
 ## Capability map
 
 The evaluator accepts one bounded document (≤ 8192 canonical characters, depth

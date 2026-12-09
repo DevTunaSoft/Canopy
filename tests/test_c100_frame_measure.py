@@ -26,6 +26,7 @@ except ImportError:  # pragma: no cover - only the direct-script path
 # pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
 CHILD_TIMEOUT_SECONDS = 30
 
+from tests.subtest_tables_support import require_each, require_values
 from tools.qa import frame_measure as fm
 from tools.qa.visual_regression import encode_png
 
@@ -62,20 +63,6 @@ def with_ring(width, height, block, colour=(255, 255, 255), ring_colour=(5, 5, 5
             index = (row * width + column) * 3
             buffer[index:index + 3] = bytes(colour)
     return bytes(buffer)
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
 
 
 class FrameTestCase(unittest.TestCase):

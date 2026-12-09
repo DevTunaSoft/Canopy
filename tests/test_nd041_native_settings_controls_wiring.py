@@ -17,7 +17,7 @@ from pathlib import Path
 from canopy_features.accessibility import reduced_motion_contract
 from canopy_features.settings.persisted_preferences import KEYS
 from canopy_features.system.quick_controls_state import DISCLOSURES, STATUS_LABELS
-from tests.qml_source_support import function_block
+from tests.qml_source_support import code_without_comment_lines, function_block, normalized
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -71,15 +71,6 @@ FORBIDDEN = (
     "LocalStorage", "NetworkRequest", "XmlHttp", "Qt.openUrlExternally",
     "QProcess", "Process {", "socket", "dbus", "systemd", "pkexec", "sudo ",
 )
-
-
-def code_only(source: str) -> str:
-    return "\n".join(line for line in normalized(source).split("\n")
-                     if not line.lstrip().startswith("//"))
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
 
 
 def rendered_visual_half(source: str) -> str:
@@ -159,7 +150,7 @@ class SettingsWiringTests(unittest.TestCase):
     def test_no_polling_transport_or_privileged_write(self):
         for forbidden in FORBIDDEN:
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code_only(self.qml))
+                self.assertNotIn(forbidden, code_without_comment_lines(self.qml))
 
 
 class QuickControlsWiringTests(unittest.TestCase):
@@ -215,7 +206,7 @@ class QuickControlsWiringTests(unittest.TestCase):
     def test_no_polling_transport_or_privileged_action_change(self):
         for forbidden in FORBIDDEN:
             with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, code_only(self.qml))
+                self.assertNotIn(forbidden, code_without_comment_lines(self.qml))
         actions = function_block(self.qml, "actionFor")
         for action in ("toggle_wifi", "toggle_mute", "suspend", "lock"):
             self.assertIn('return "%s"' % action, actions)

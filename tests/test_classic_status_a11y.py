@@ -193,6 +193,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # land #1213: digest recomputed from the merged bytes of
     # origin/integration/canopy-plasma6-20261127
+    # Pin refreshed by tools/qa/pin_refresh.py: merge of trunk a4edc667 into
+    # the cross-panel sentence branch: digests recomputed from the merged
+    # bytes of the overlay and main.cpp
     "QuickControlsOverlay.qml":
         # Pin refreshed for the power vocabulary: labelForStatus() names the
         # fifth kernel state ("Fully charged", "Plugged in, not charging") and
@@ -246,7 +249,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # Old pin (branch): b7bcf960a01dd6e62e25af7d2834248e5fb158a9b5f3826dfa03db2c0ee0ef24
         # Old pin (HEAD): 6780dd39cd67a0b9ce38a4d580e7d2cf5c41ac337a991947457fcb67c6cde978
         # Old pin (origin/integration/canopy-plasma6-20261127): d3b539fa12dcff1159625ddc9a2e629c029d0c69fe444e98414c2d40481bd3b9
-        "1faa45a148cc8ab6bb364af18f7910890e4ba9f66ddb5ac392d95deca707f3b3",
+        "efaea2862c923a99e2f633de22f8cebef691b27a15adcc6db8ec8b97ad45a714",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -267,6 +270,9 @@ BASE_VISUAL_PROJECTION_SHA256 = {
     # (LauncherOverlay, PreviewWindow, SettingsPanel, QuickControlsOverlay)
     # and main.cpp's machine-fact guards changed, so their pinned digests move
     # with them.
+    # Pin refreshed by tools/qa/pin_refresh.py: the settings session row
+    # states its three facts separately over merged bytes, so one visible line
+    # becomes three; no colour, geometry, font or elision moved
     "SettingsPanel.qml":
         # Same non-visual overlay-order change on the trunk; rendered half
         # identical (trunk pin 24a0a7478e452794fcf59e294005e2685a7dbf205de26b6aa1c0972c29509127).
@@ -302,7 +308,11 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # bytes (#1110's route plus #1165's badge replace one control group).
         # Old pin (HEAD): fb700e7596a4f36aaea6ac4df4387cbfdf600aee012e905a3105ce73bf7e4c7b
         # Old pin (origin/integration/canopy-plasma6-20261127): d145719df5857bccbb8291db1708b813f862745435787bdbcb6a89c62b03917c
-        "f90478125276b8341057d4f4851f933773d6e8b1c6a51a5eda10e0b640dc712e",
+        # Same reconciliation on the settings half: the status line drops the
+        # repeated "Read-only — " prefix and the sound row appends its bounded
+        # volume detail. Rendered text only; geometry, colours, fonts and the
+        # row delegate are unchanged.
+        "1b4000ed97916090794ef8ea48fda0b6a67f06960449e82e68739d453b5f37a6",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

@@ -74,7 +74,13 @@ RENDERED_VISUAL_SHA256 = {
         # 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b
         # Old pin (HEAD): b82c5e666d03ab33a5a9992d0ee067a20879187d2b3fc34fbdf36deeb1519555
         # Old pin (origin/integration/canopy-plasma6-20261127): fdaca09c3ed3422363edf1ad86ac89481338ab3c92fc42e3dd048095f3fcd795
-        "b96eb9753d5e693f290c6dbb83667b2db8d5e4fa51865a8d7b3e17bf28aa3151",
+        # Pin refreshed for the cross-panel sentence reconciliation (#1044)
+        # merged with #752's secondary-label names: the settings row's status
+        # line no longer repeats the badge word, the sound row carries its
+        # bounded volume detail, and the row title stays `Accessible.ignored`
+        # because the row already announces its composed name. No colour,
+        # geometry, font, object name or component order changed.
+        "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
@@ -92,7 +98,11 @@ RENDERED_VISUAL_SHA256 = {
     # title, host-status and button content labels; no colour, geometry, font,
     # elision or visible string moved
     "QuickControlsOverlay.qml":
-        "0d2a0b7c66b7796528a6561cd159280aab32963170d5d1036ff44c1573159612",
+        # Same reconciliation, quick-controls half, merged with #752's
+        # removal of the duplicate per-domain names: the row's status line
+        # names the missing observation and the composed accessible name is
+        # joined with the em dash. Rendered text only.
+        "ad7ce6d29b6c1a48ea845d72ec1cba9879e353e6caa2a17dfd3c267fd34ee763",
 }
 
 FORBIDDEN = (

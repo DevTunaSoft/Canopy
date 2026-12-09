@@ -90,6 +90,19 @@ class ScreenReaderMetadataTests(unittest.TestCase):
         self.assertEqual([(issue.element, issue.code) for issue in issues],
                          [("bad", EMPTY_NAME)])
 
+    def test_classic_style_metadata_matches_source_conventions(self):
+        # Shapes mirror Accessible.name / objectName in the Classic Qt source.
+        elements = [
+            {"objectName": "canopyLauncher", "role": "button",
+             "name": "Canopy penguin launcher"},
+            {"objectName": "canopyDockTile", "role": "button",
+             "name": "Files",
+             "description": "opens the Files preview"},
+            {"objectName": "canopyMenuFileOpen", "role": "menuItem",
+             "name": "Open Files window"},
+            {"objectName": "canopyMenuFileSeparator", "role": "menuSeparator"},
+        ]
+        self.assertEqual(self.codes(elements), [])
 
     def test_validation_is_pure_and_deterministic(self):
         elements = [{"role": "button", "name": ""}]

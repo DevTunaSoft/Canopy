@@ -1112,6 +1112,8 @@ FocusScope {
             wrapMode: Text.WordWrap
             horizontalAlignment: Text.AlignHCenter
             width: panel.width - 40
+            Accessible.name: text
+            Accessible.description: "Host-reported status; unavailable controls stay disabled"
         }
 
         Column {

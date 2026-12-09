@@ -92,14 +92,17 @@ PANEL_FUNCTIONS = (
 #: 213f35d2638fe52b03baaa435c5f1f78cbf069af4f12378e5011aaa6a2e8607b (base).
 #: Re-pinned by hand after the merge: tools/qa/pin_audit.py records
 #: rendered-half-sha256 as a kind it does not recompute, so no audit catches
-#: this value and the merge commit is the proof. Refreshed again for the
-#: cross-panel sentence reconciliation: the status line drops the repeated
-#: read-only prefix and the sound row appends its bounded volume detail. Text
-#: only; geometry, colours, fonts and component order are unchanged. The
-#: digest matches tests/test_nd041_native_settings_controls_wiring.py, which
-#: hashes the same half from the other end.
+#: this value and the merge commit is the proof. Refreshed for the cross-panel
+#: sentence reconciliation (#1044) merged with #752's secondary-label names:
+#: the status line drops the repeated read-only prefix, the sound row appends
+#: its bounded volume detail, and the row title stays `Accessible.ignored`
+#: because the row already announces the composed domain+badge+sentence name.
+#: Text only; geometry, colours, fonts and component order are unchanged. The
+#: digest below is computed over the merged bytes and equals the
+#: `SettingsPanel.qml` entry in tests/test_nd041_native_settings_controls_wiring.py,
+#: which hashes the same half from the other end.
 RENDERED_VISUAL_SHA256 = (
-    "d64a3f89a32fe448787d2e048d9f017f973ff3a06864275b2fdaa9d2b4e7c47b"
+    "13db6f0f08021e0de7c90f869fe48a667598490d7b9d77316afd805e3c57239f"
 )
 
 

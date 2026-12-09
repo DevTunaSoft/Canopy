@@ -776,10 +776,17 @@ FocusScope {
     function openControls() {
         if (opened)
             return
+        // Measurement only: one mark before the refresh and one after the
+        // focus claim. With startup timing off each is one property read and
+        // nothing is printed.
+        var clock = (typeof canopyStartupClock !== "undefined"
+                     && canopyStartupClock.enabled) ? canopyStartupClock : null
+        if (clock) clock.mark("qc_open_enter")
         refreshHostStatus()
         opened = true
         selectionMessage = ""
         quickControls.claimOverlayFocus()
+        if (clock) clock.mark("qc_open_done")
     }
     function closeControls() {
         // Escape arrives only on the focused overlay, so a topmost this overlay

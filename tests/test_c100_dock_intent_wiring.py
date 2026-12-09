@@ -289,8 +289,15 @@ MAIN_CPP_SHA256 = {
     # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
     # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
     # the digests follow the merged bytes
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
     "prototype/classic/main.cpp":
-        "c4604c3a59741f30025fe43daf5f155c3dce78b1200ab3f1412e11e63a79cae3",
+        "526dfd29bf60e8deef5ec2eb64cee5800ecee97024bf13a8fa8644d20d2c3d5c",
 }
 MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: the integration head rewrote
@@ -354,7 +361,14 @@ MAIN_CPP_GIT_BLOB_SHA1 = {
     # Pin refreshed by tools/qa/pin_refresh.py: rebased 1180: main.cpp keeps
     # the launcher-opt-in branch explicit (!state.launcherEnabled() first) and
     # the digests follow the merged bytes
-    "prototype/classic/main.cpp": "700147d0c5b35485321c9524cc732a46f33cdb9e",
+    # Pin refreshed by tools/qa/pin_refresh.py: Rebased #1213 (Quick Controls
+    # first-open instrument) onto trunk f7812aeb: the union keeps #1180's
+    # named-action/launcher-opt-in behaviour and adds the opt-in open-panel
+    # probe plus four build marks to main.cpp, and two clock marks to
+    # QuickControlsOverlay.qml above visible: opened; the scalar MAIN_CPP
+    # constants are replaced by the trunk path-keyed tables. Digests
+    # recomputed from the merged bytes, not chosen.
+    "prototype/classic/main.cpp": "3375ab9d9415a57d9f23e04941a0e0a192f7444a",
 }
 
 

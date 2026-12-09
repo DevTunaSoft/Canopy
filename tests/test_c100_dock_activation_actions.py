@@ -71,7 +71,6 @@ CLASSIC = ROOT / "prototype" / "classic"
 MAIN_QML_PATH = CLASSIC / "Main.qml"
 MAIN_CPP_PATH = CLASSIC / "main.cpp"
 COMPOSER_CPP_PATH = CLASSIC / "DockRefusalText.cpp"
-DOCK_TILE_PATH = CLASSIC / "DockTile.qml"
 
 sys.path.insert(0, str(ROOT))
 from canopy_features.system.launch_allowlist import parse_table  # noqa: E402

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.fixture_files_support import write_shape_files
 import tools.check_foundation as cf
 from tools.qa import pr_claim_check as pcc
 
@@ -38,15 +39,6 @@ def pull_event(body, number=PR_NUMBER, state="open", merged_at=None,
             "head": {"sha": head},
         },
     }
-
-
-def _write_shape_files(root):
-    for relative in cf.REQUIRED:
-        path = root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# Example\n", encoding="utf-8")
-    (root / "README.md").write_text(
-        "# Canopy\n" + cf.TAGLINE + "\n", encoding="utf-8")
 
 
 def suite_step():
@@ -376,7 +368,7 @@ class GateWiringTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        _write_shape_files(self.root)
+        write_shape_files(self.root, cf.REQUIRED, cf.TAGLINE)
 
     def _event(self, body, **kwargs):
         path = self.root / "event.json"

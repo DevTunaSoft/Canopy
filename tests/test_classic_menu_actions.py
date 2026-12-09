@@ -375,7 +375,8 @@ class ClassicMenuActionTests(unittest.TestCase):
         with self.assertRaises(AssertionError) as raised:
             check_menus(_replace_once(self.text, old, new))
         self.assertIn(needle, str(raised.exception))
-    # One row per former sibling method; the label is that method's name.
+    # One row per former method: the text to replace, what replaces it, and the
+    # reason the gate must name.  The label is the method name it replaced.
     REJECTED_ROWS = (
         # label, the text the mutation replaces, its replacement, and the needle
         # the refusal must name
@@ -417,19 +418,10 @@ class ClassicMenuActionTests(unittest.TestCase):
          'contract'),
     )
 
-    def test_rejected_rows(self):
+    def test_each_forbidden_mutation_is_rejected_with_its_reason(self):
         for label, old, new, needle in self.REJECTED_ROWS:
             with self.subTest(label):
                 self.rejected(old, new, needle)
-
-
-
-
-
-
-
-
-
 
 
 if __name__ == "__main__":

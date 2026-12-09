@@ -100,26 +100,6 @@ def manifest_dict(report):
     }
 
 
-def probe_dict(report):
-    return {
-        "status": report.status,
-        "context": report.context,
-        "evidence_class": report.evidence_class,
-        "guest_acceptance": report.guest_acceptance,
-        "decisions": [
-            {
-                "ecosystem": d.ecosystem,
-                "status": d.status,
-                "reasons": list(d.reasons),
-                "capabilities": sorted(d.capabilities),
-            }
-            for d in report.decisions
-        ],
-        "grants": {key: list(value) for key, value in report.grants.items()},
-        "reasons": list(report.reasons),
-    }
-
-
 def _record(checks, name, passed):
     checks.append((name, "PASS" if passed else "FAIL"))
 

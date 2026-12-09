@@ -267,6 +267,197 @@ pub unsafe extern "C" fn canopy_launch_decide_with_hidden(
     )
 }
 
+/// Build one validated launch plan from a single presence sheet.
+///
+/// This is the entry point that cannot express the two-list hybrid: `presence`
+/// is one NUL-terminated string whose non-empty lines are `+<desktop-id>` when
+/// the session shows the entry or `-<desktop-id>` when it resolves but is
+/// hidden. There is no second, optional list to pass `NULL` to, and naming one
+/// id twice is [`crate::plan::PlanError::DuplicateId`], so "present but hidden"
+/// can never be silently folded into "not installed".
+///
+/// On success `0` is returned and all three outputs describe the same plan:
+/// `out` carries the refusal code and static token, `id_out` the launchable id
+/// or an empty string, and `sentence_out` the one sentence that refusal earns.
+/// The id and sentence buffers are always written NUL-terminated; a call whose
+/// answer or rendered sentence does not fit returns `-1` instead of a partial
+/// plan. A rejected sheet (`-1`) leaves `out` at `-1`/`"invalid"` and the first
+/// byte of both buffers NUL.
+///
+/// `presence` may be empty (the resolver found no entry) but must not be
+/// `NULL`: this entry has no "the caller cannot tell" mode. A caller that
+/// genuinely cannot distinguish hidden entries keeps using
+/// [`canopy_launch_decide`], whose answer is unchanged.
+///
+/// # Safety
+///
+/// `label` and `presence` must be NUL-terminated and readable for their length;
+/// `out` must be writable for one [`CanopyLaunchRefusal`]; `id_out` and
+/// `sentence_out` must each be writable for their stated byte capacity, which
+/// must be non-zero.
+#[no_mangle]
+pub unsafe extern "C" fn canopy_launch_plan(
+    label: *const c_char,
+    enabled: c_int,
+    supported: c_int,
+    presence: *const c_char,
+    out: *mut CanopyLaunchRefusal,
+    id_out: *mut c_char,
+    id_cap: usize,
+    sentence_out: *mut c_char,
+    sentence_cap: usize,
+) -> c_int {
+    clear_last_error();
+    match catch_unwind(AssertUnwindSafe(|| {
+        plan_body(
+            label,
+            enabled,
+            supported,
+            presence,
+            out,
+            id_out,
+            id_cap,
+            sentence_out,
+            sentence_cap,
+        )
+    })) {
+        Ok(code) => code,
+        Err(payload) => {
+            fail_closed_plan(&*payload, out, id_out, id_cap, sentence_out, sentence_cap)
+        }
+    }
+}
+
+/// The plan body, with no guard around it.
+///
+/// Safe to call only from [`canopy_launch_plan`], which owns the pointer
+/// contract and the unwind boundary.
+unsafe fn plan_body(
+    label: *const c_char,
+    enabled: c_int,
+    supported: c_int,
+    presence: *const c_char,
+    out: *mut CanopyLaunchRefusal,
+    id_out: *mut c_char,
+    id_cap: usize,
+    sentence_out: *mut c_char,
+    sentence_cap: usize,
+) -> c_int {
+    #[cfg(test)]
+    injected::maybe(injected::BEFORE_DECISION);
+
+    if out.is_null()
+        || id_out.is_null()
+        || id_cap == 0
+        || sentence_out.is_null()
+        || sentence_cap == 0
+    {
+        return -1;
+    }
+    // SAFETY: `out` is writable for one struct; each buffer is non-null with a
+    // non-zero capacity, so its first byte is a valid write.
+    unsafe {
+        *out = invalid_refusal();
+        *id_out = 0;
+        *sentence_out = 0;
+    }
+
+    if label.is_null() || presence.is_null() {
+        return -1;
+    }
+    // SAFETY: both pointers are non-null and NUL-terminated by contract.
+    let (label, presence) = unsafe {
+        (
+            CStr::from_ptr(label).to_str(),
+            CStr::from_ptr(presence).to_str(),
+        )
+    };
+    let (Ok(label), Ok(presence)) = (label, presence) else {
+        return -1;
+    };
+
+    let availability = if supported == 0 {
+        Availability::Unsupported
+    } else if enabled == 0 {
+        Availability::Disabled
+    } else {
+        Availability::Enabled
+    };
+    let plan = match crate::plan::launch_plan(label, availability, presence) {
+        Ok(plan) => plan,
+        // A rejected sheet is not a decision: no sentence may be rendered from
+        // it, so the fail-closed outputs written above stand.
+        Err(_) => return -1,
+    };
+
+    let (code, token) = match plan.refusal() {
+        Refusal::None => (0, AVAILABLE),
+        Refusal::NotInstalled => (1, NOT_INSTALLED),
+        Refusal::HiddenEntry => (4, HIDDEN),
+        Refusal::Disabled => (2, DISABLED),
+        Refusal::Unsupported => (3, UNSUPPORTED),
+    };
+    let sentence = plan.sentence();
+    let id = plan.desktop_id();
+    // A plan promises the id it may launch and the sentence its refusal earns.
+    // If either does not fit, refuse the whole call: a caller that read a valid
+    // code but no sentence would be free to invent one.
+    if id.is_some_and(|id| id_cap <= id.len()) || sentence_cap <= sentence.len() {
+        return -1;
+    }
+
+    // SAFETY: `out` is writable for one struct, `id_cap` exceeds the id length
+    // (or there is no id) and `sentence_cap` exceeds the sentence length, so
+    // each NUL lands inside its buffer.
+    unsafe {
+        *out = CanopyLaunchRefusal {
+            refusal: code,
+            token: token.as_ptr().cast(),
+        };
+        if let Some(id) = id {
+            let bytes = id.as_bytes();
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), id_out.cast::<u8>(), bytes.len());
+            *id_out.add(bytes.len()) = 0;
+        }
+        let bytes = sentence.as_bytes();
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), sentence_out.cast::<u8>(), bytes.len());
+        *sentence_out.add(bytes.len()) = 0;
+    }
+
+    #[cfg(test)]
+    injected::maybe(injected::AFTER_SUCCESS);
+
+    0
+}
+
+/// The fail-closed result for [`canopy_launch_plan`]: all three outputs are
+/// overwritten, including the sentence buffer the decision entries do not have.
+fn fail_closed_plan(
+    payload: &(dyn Any + Send),
+    out: *mut CanopyLaunchRefusal,
+    id_out: *mut c_char,
+    id_cap: usize,
+    sentence_out: *mut c_char,
+    sentence_cap: usize,
+) -> c_int {
+    record_panic(payload);
+    if !out.is_null() {
+        // SAFETY: the caller contract says `out` is writable for one struct.
+        unsafe { *out = invalid_refusal() };
+    }
+    if !id_out.is_null() && id_cap > 0 {
+        // SAFETY: the caller contract says `id_out` is writable for `id_cap`
+        // bytes, and `id_cap` is non-zero here.
+        unsafe { *id_out = 0 };
+    }
+    if !sentence_out.is_null() && sentence_cap > 0 {
+        // SAFETY: the caller contract says `sentence_out` is writable for
+        // `sentence_cap` bytes, and `sentence_cap` is non-zero here.
+        unsafe { *sentence_out = 0 };
+    }
+    -1
+}
+
 /// Run a decision body behind the unwind boundary both decision entries share.
 ///
 /// Safe to call only from an `extern "C"` entry point, which owns the pointer
@@ -1035,6 +1226,161 @@ mod tests {
         assert_eq!(out.refusal, -1);
         assert_eq!(token_text(out.token), "invalid");
         assert_eq!(id[0], 0, "no id may be reported from a failed call");
+    }
+
+    /// The plan entry is the decision entry plus the two values a caller must
+    /// not recompute. This helper drives it the way C does.
+    fn plan_call(
+        label: &[u8],
+        enabled: c_int,
+        supported: c_int,
+        presence: Option<&[u8]>,
+        id_cap: usize,
+        sentence_cap: usize,
+    ) -> (c_int, CanopyLaunchRefusal, Vec<u8>, Vec<u8>) {
+        let mut out = refusal();
+        let mut id = vec![0u8; 128];
+        let mut sentence = vec![0u8; 128];
+        let rc = unsafe {
+            canopy_launch_plan(
+                label.as_ptr().cast(),
+                enabled,
+                supported,
+                presence.map_or(std::ptr::null(), |text| text.as_ptr().cast()),
+                &mut out,
+                id.as_mut_ptr().cast(),
+                id_cap,
+                sentence.as_mut_ptr().cast(),
+                sentence_cap,
+            )
+        };
+        (rc, out, id, sentence)
+    }
+
+    fn text_of(buffer: &[u8]) -> String {
+        std::ffi::CStr::from_bytes_until_nul(buffer)
+            .expect("the boundary NUL-terminates every buffer")
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// Every declared id is one plan in one direction: `+id` launches it,
+    /// `-id` reports it as present and hidden, and the id it names is the one
+    /// the decision fold would name.
+    #[test]
+    fn every_declared_id_plans_in_both_directions() {
+        for (label, ids) in crate::allowlist::CANDIDATE_IDS {
+            let label = CString::new(label).expect("label");
+            let label_text = label.to_str().expect("label is UTF-8");
+            for id in ids {
+                let visible = CString::new(format!("+{id}\n")).expect("sheet");
+                let (rc, out, id_buf, sentence) =
+                    plan_call(label.as_bytes(), 1, 1, Some(visible.as_bytes()), 128, 128);
+                assert_eq!(rc, 0, "{label_text:?} +{id}");
+                assert_eq!(out.refusal, 0, "{label_text:?} +{id}");
+                assert_eq!(
+                    text_of(&sentence),
+                    format!("{label_text} could not be launched")
+                );
+                assert_eq!(text_of(&id_buf), *id, "{label_text:?} +{id}");
+
+                let hidden = CString::new(format!("-{id}\n")).expect("sheet");
+                let (rc, out, id_buf, sentence) =
+                    plan_call(label.as_bytes(), 1, 1, Some(hidden.as_bytes()), 128, 128);
+                assert_eq!(rc, 0, "{label_text:?} -{id}");
+                assert_eq!(out.refusal, 4, "{label_text:?} -{id}");
+                assert_eq!(
+                    text_of(&sentence),
+                    format!("{label_text} is present but hidden from this session")
+                );
+                assert_eq!(text_of(&id_buf), "", "{label_text:?} -{id} may name no id");
+            }
+        }
+    }
+
+    /// The single-sheet contract: one id cannot be said to be both visible and
+    /// hidden. The old two-list entry resolves that as "visibility wins"; a
+    /// plan refuses it, because a hybrid caller is exactly the defect this
+    /// entry point exists to make unrepresentable.
+    #[test]
+    fn a_duplicate_presence_sheet_is_a_failure_not_a_plan() {
+        let label = c"Browser";
+        let sheet = c"+firefox.desktop\n-firefox.desktop\n";
+        let (rc, out, id, sentence) =
+            plan_call(label.to_bytes(), 1, 1, Some(sheet.to_bytes()), 128, 128);
+        assert_eq!(rc, -1);
+        assert_eq!(out.refusal, -1);
+        assert_eq!(text_of(&id), "");
+        assert_eq!(text_of(&sentence), "");
+    }
+
+    /// No presence argument has no plan. A NULL here must not be read as an
+    /// empty sheet: that is the exact substitution the old hybrid made.
+    #[test]
+    fn a_null_presence_sheet_has_no_plan() {
+        let label = c"Browser";
+        let (rc, out, id, sentence) = plan_call(label.to_bytes(), 1, 1, None, 128, 128);
+        assert_eq!(rc, -1);
+        assert_eq!(out.refusal, -1);
+        assert_eq!(text_of(&id), "");
+        assert_eq!(text_of(&sentence), "");
+    }
+
+    /// A successful plan promises the id and the sentence. A buffer that cannot
+    /// hold either refuses the whole call rather than returning half a plan.
+    #[test]
+    fn a_plan_that_does_not_fit_is_fail_closed() {
+        let label = c"Browser";
+        let sheet = c"+firefox.desktop\n";
+        let (rc, out, id, sentence) =
+            plan_call(label.to_bytes(), 1, 1, Some(sheet.to_bytes()), 4, 128);
+        assert_eq!((rc, out.refusal), (-1, -1));
+        assert_eq!(text_of(&id), "");
+        assert_eq!(text_of(&sentence), "");
+
+        let (rc, out, id, sentence) =
+            plan_call(label.to_bytes(), 1, 1, Some(sheet.to_bytes()), 128, 4);
+        assert_eq!((rc, out.refusal), (-1, -1));
+        assert_eq!(text_of(&id), "");
+        assert_eq!(text_of(&sentence), "");
+    }
+
+    /// An unavailable or disabled build still plans, but it never claims a
+    /// visible entry: the refusal order is the decision entry's order.
+    #[test]
+    fn availability_outranks_the_presence_sheet() {
+        let label = c"Browser";
+        let sheet = c"+firefox.desktop\n";
+        for (enabled, supported, want) in [(1, 0, 3), (0, 1, 2)] {
+            let (rc, out, id, sentence) = plan_call(
+                label.to_bytes(),
+                enabled,
+                supported,
+                Some(sheet.to_bytes()),
+                128,
+                128,
+            );
+            assert_eq!(rc, 0);
+            assert_eq!(out.refusal, want);
+            assert_eq!(text_of(&id), "");
+            assert!(!text_of(&sentence).is_empty());
+        }
+    }
+
+    /// A panic after the plan wrote its answer leaves no valid answer behind,
+    /// including in the sentence buffer the older entries do not have.
+    #[test]
+    fn a_panic_after_a_plan_success_does_not_leave_one() {
+        let label = c"Browser";
+        let sheet = c"+firefox.desktop\n";
+        injected::arm(injected::AFTER_SUCCESS);
+        let (rc, out, id, sentence) =
+            plan_call(label.to_bytes(), 1, 1, Some(sheet.to_bytes()), 128, 128);
+        injected::disarm();
+        assert_eq!(rc, -1, "a caught panic must not return a decision");
+        assert_eq!(out.refusal, -1);
+        assert_eq!(text_of(&id), "");
+        assert_eq!(text_of(&sentence), "");
     }
 
     /// The old behaviour, proved where it can be proved: a panic that leaves an

@@ -259,8 +259,8 @@ if(CANOPY_RUST_LAUNCH)
     add_test(NAME canopy-rust-launch-table-probe COMMAND canopy-rust-launch-table-probe)
 
     # The crates' own tests. Both are their own workspace root, so the Rust CI
-    # job's `cargo test --workspace` in rust/ never sees them and the 31 unit
-    # and source-parity tests below were executed by nothing. Registering the
+    # job's `cargo test --workspace` in rust/ never sees them and their unit
+    # and source-parity tests were executed by nothing. Registering the
     # same `cargo test` as a CTest test puts them on the gate that already runs
     # (tools/ci/run_qt_tests.sh -> ctest) without a .github/ change and without
     # a new workspace member, which the dependency allowlist would reject.

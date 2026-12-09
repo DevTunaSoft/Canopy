@@ -353,8 +353,18 @@ def plan_install(home, binary, *, art=None, wallpaper=None, terminal=None,
 
 def _installed_state(snapshot):
     """Return and validate exact bytes of an installed, owned entry."""
-    if not snapshot["safe"] or snapshot["status"] != "INSTALLED":
-        raise RecoveryPlanError("owned entry is not installed and exact")
+    if not snapshot["safe"]:
+        # ``safe`` is "no reason found": a checksum mismatch or an unexpected
+        # path is not the same as an absent entry, so name the recorded reasons.
+        raise RecoveryPlanError(
+            "owned entry state is not exact-owned: "
+            + "; ".join(snapshot["reasons"] or ["unspecified"]))
+    if snapshot["status"] != "INSTALLED":
+        # ``status`` also reports MODIFIED_OR_UNMANAGED, which is not absence;
+        # name the state that failed instead of claiming nothing is installed.
+        raise RecoveryPlanError(
+            "owned entry is not in the exact-owned installed state: "
+            + snapshot["status"])
     entry = _decoded(snapshot["desktop"]["payload_base64"],
                      MAX_DESKTOP_BYTES, "desktop")
     marker = _decoded(snapshot["manifest"]["payload_base64"],

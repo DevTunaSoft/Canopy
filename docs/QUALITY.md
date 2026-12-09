@@ -5,8 +5,8 @@ each one, what edit it stops, where it lives, what evidence it reads, and the
 defect that put it there. Start from the row that matches your change; a gate
 you cannot find here will not protect you.
 
-Verified against `integration/canopy-plasma6-20261127` `b67dce97`, merged into
-this branch on 2026-12-07. Every path below resolves at that commit, and every
+Verified against `integration/canopy-plasma6-20261127` `6424af24`, merged into
+this branch on 2026-12-08. Every path below resolves at that commit, and every
 named constant, command and test module was read there. The **Checked** column
 says how far the row was re-derived:
 
@@ -40,10 +40,10 @@ those checks ran there.
 No compiler, no network, no VM. These read files and compare bytes, ASTs or
 hashes. They are the gates you can run before you commit.
 
-The suite these run inside is 602 `tests/test_*.py` modules (643 files under
-`tests/`). Timing is not re-measured here: the last recorded figures in
-`docs/ARCHITECTURE.md` predate this tip, so treat any wall-clock number in this
-page as a historical note, not a measurement at `b67dce97`.
+The suite these run inside is 618 `tests/test_*.py` modules (663 files under
+`tests/`). Timing is not re-measured here: the suite's wall clock is printed by
+the gate on its `STEP suite` line, and any figure on this page is a historical
+note, not a measurement at `6424af24`.
 
 | Gate | Prevents | Lives in | Reads | Motivated by | Checked |
 |---|---|---|---|---|---|
@@ -69,7 +69,7 @@ page as a historical note, not a measurement at `b67dce97`.
 | PR claim check | a PR body claiming *N tests*, all-checks-green, a commit or a guest run that GitHub does not support | `tools/qa/pr_claim_check.py`, called by `tools/check_foundation.py` | artifact + network: the PR body, `headRefOid`, check-run counts and job logs | three bodies claimed a full suite when only a targeted module ran, one said every check was green while `qt-evidence` was pending, one described a guest run nobody performed | tree |
 | State matrix coverage | an interactive state that no test claims, an inflated coverage count, or a docs figure that drifts from the tool | `tools/qa/state_matrix.py` enumerates; `tools/qa/state_matrix_verify.py` audits every claim in `tools/qa/state_claims.json`; `tools/check_foundation.py` fails when the table below disagrees | fixture: a claims ledger; every cell is COVERED, MISSING or IMPOSSIBLE with a named claimant, and a claim is honest only when its cited test drives the transition and asserts something false while the state is off | a menu that never opened, an overlay opened underneath another, Escape closing nothing — each a state the author did not have in mind; the ledger now proves one covered state and calls the rest missing | tree+run |
 | Shell Pack manifest and trust | a manifest of the wrong shape, a path escaping the pack, a symlink, a digest or mode mismatch, an executable untrusted QML, a rollback that would delete unowned content | `tools/check_shell_pack.py`, `tests/test_check_shell_pack.py`, `tests/test_c100_shellpack_loader.py` | source text + manifest JSON: declared entrypoint, permissions, digests, modes | the pack contract is a trust *declaration*; the checker refuses shape and path tricks before anything is installed and never executes pack code | tree |
-| Feature contract modules | a behaviour regression in one subsystem (dock, launcher, notifications, settings, accessibility, windows, security) | `tests/test_*.py` — 602 modules | source text, plus a fixture where the module needs one | each module's docstring names its own defect and the pull request that fixed it; this page does not restate 602 rows | tree |
+| Feature contract modules | a behaviour regression in one subsystem (dock, launcher, notifications, settings, accessibility, windows, security) | `tests/test_*.py` — 618 modules | source text, plus a fixture where the module needs one | each module's docstring names its own defect and the pull request that fixed it; this page does not restate 618 rows | tree |
 
 ## Group 2 — fixture or artifact
 
@@ -83,8 +83,8 @@ remaining costs in this group are historical notes, not measurements at this tip
 |---|---|---|---|---|---|
 | Fake-GIO launch fixture | a desktop-id mapping or a GIO refusal changing silently, the no-GIO build launching, or the tested production source not being the pinned source | `.github/workflows/classic-launch-fixture.yml`; `tools/qa/fake_gio_launch_fixture/run_fixture.sh`; `tools/qa/fake_gio_evidence_gate.py` | fixture: **11 mapping/refusal cases plus 1 no-GIO refusal** (twelve total), six mappings, four refusals, SHA-256 of `SystemAppLauncher.cpp/.h` | a shim's mappings and refusals are not exercised by a real GIO run in CI, so the fixture pins them case by case; the gate labels its output SYNTHETIC and pins the production source hashes it compiled against | tree |
 | Classic user menu | a registration that cannot be reversed, an invalid desktop entry, a modified-file overwrite | `.github/workflows/classic-user-menu.yml`; `tests/test_classic_preview_menu.py`; `tools/register_classic_preview.py` | artifact: a real executable in a disposable XDG home, then `desktop-file-validate` and `install` / `status` / `uninstall` | a preview registration writes into the user's XDG home, so the gate proves the remove leg and refuses a modified file instead of overwriting it | tree |
-| Acceptance capture contract | the capture script losing a flag's fail-closed check, a state trigger disappearing, or a screenshot whose bytes do not match the manifest digest | `tools/qa/capture_classic_acceptance.sh`; `tests/test_c100_acceptance_script_contract.py`, `…_capture.py`, `…_guest.py`; `tests/acceptance_script_contract_support.py` | artifact: a manifest with per-state `screenshot_sha256` over eight named states, recomputed by the script's own `verify` mode | a capture could be described in a report without the frames being the named states; the manifest records a digest per state and `verify` recomputes it, and it also carries the capture script's own digest | tree |
-| Acceptance bundle | a report turning an absent or failed part into "verified" | `tools/qa/acceptance_bundle.py`; `tests/test_c100_acceptance_bundle.py`; called by `tools/qa/acceptance_run.sh` | artifact: manifest, startup log, before/after PNGs, build SHA — each optional, each named `missing` when absent | "six verified behaviours" survived a run where four parts failed or were never produced; the bundle has no code path that synthesises a part. No workflow runs `acceptance_run.sh` | tree |
+| Acceptance capture contract | the capture script losing a flag's fail-closed check, a state trigger disappearing, a screenshot whose bytes do not match the manifest digest, or the manifest's harness digest being absent, not a sha256, or a digest of a different capture script | `tools/qa/capture_classic_acceptance.sh`; `tests/test_c100_acceptance_script_contract.py`, `…_capture.py`, `…_guest.py`; `tests/acceptance_script_contract_support.py` | artifact: a manifest with per-state `screenshot_sha256` over eight named states, recomputed by the script's own `verify` mode, and `capture_script_sha256` compared with the digest of the script running the check | a capture could be described in a report without the frames being the named states; the manifest records a digest per state and `verify` recomputes it, and it also carries the capture script's own digest — which `verify` now compares instead of printing | tree |
+| Acceptance bundle | a report turning an absent or failed part into "verified" | `tools/qa/acceptance_bundle.py`; `tests/test_c100_acceptance_bundle.py`; called by `tools/qa/acceptance_run.sh` | artifact: manifest, startup log, before/after PNGs, build SHA — each optional, each named `missing` when absent; `parts.capture_manifest.capture_script` reports `match` / `mismatch` / `stale` / `absent_from_manifest` with both digests | "six verified behaviours" survived a run where four parts failed or were never produced; the bundle has no code path that synthesises a part. No workflow runs `acceptance_run.sh` | tree |
 | Visual gate (real frames) | a changed frame passing because the area thresholds are blind to a thin defect | `tools/qa/visual_gate.py`; `tests/fixtures/visual_gate/`; `tests/test_c100_visual_gate.py` | fixture: committed PNG pairs, a 64-column grid, `MIN_CHANGED_PIXELS = 24` at `PIXEL_DELTA = 8.0` | the two-pixel-wide popup edge: 480 pixels change, all by more than 8 units, and all three merged area thresholds still pass. Re-running the fixture here prints `changed_pixels = 480`, `changed_cells = 8`, `changed_ratio = 0.003472`, `mean_delta = 0.055556`, `max_cell_delta = 16`: the merged thresholds PASS and only `min_changed_pixels` fails | tree+run |
 | Screenshot dimension check | a capture of the wrong size or a truncated PNG being filed as evidence | `tools/check_screenshot.py`, `tests/test_check_screenshot_content.py` (inside `qt-evidence`) | artifact: PNG IHDR/chunk walk, no Pillow | the CI capture has to prove 1920x1080, 1200x750 and 760x500 frames are real PNGs; a wrong-size frame is a failed run, not a smaller picture | tree |
 | Fault-injection regressions | a host-contention failure being classified as a product failure, or a classifier that reports PASS on a failure log | `tests/test_ci_fault_injection_regressions.py` (Foundation step `fault-injection`) | fixture: synthetic logs around Windows child-start `0xC0000142` | the 2026-11-28 full-suite failure: 22 failures and 18 errors from child-process start under host contention, triaged as a product defect | tree |
@@ -92,19 +92,40 @@ remaining costs in this group are historical notes, not measurements at this tip
 | Host doctor | a run starting on a broken host: `pip` from another interpreter, a live build lock, a pruned VM key, no Rust toolchain, an unelevated shell | `tools/doctor.py`, `tests/test_c100_doctor.py` | host: **14 checks** (python, git, tree, gates, cmake, ninja, compiler, qt, rust, disk, lock, vm key, vm, elevation), each timeout-bounded and read-only | the runbook's step zero exists because each of those traps had already cost a session; the exit code is about the machine, not about the run | tree |
 | Doctor dormant-gate audit | a gate file that no workflow, tool, foundation step or test calls, and which therefore cannot fail anything | `tools/doctor.py` — `gate_inventory()` / `check_gates()`; `tests/test_c100_doctor_dormant_gates.py` | source text: a scan of `tools/`, `.github/workflows/`, `tools/check_foundation.py` and `tests/`, with doc mentions deliberately not counted as callers | an orphan gate reads like protection in a directory listing; the audit names the file and fails the row. The three gates this page calls `unverified` are exactly its target class | **unverified** — `tools/doctor.py` is not run by any workflow, so the inventory is a local tool and its own audit cannot fail a PR |
 
+## Digests in the acceptance record: compared or recorded
+
+A field named `*_sha256` invites a reader to assume something checked it. Three
+of the four digests an acceptance run records are compared; one cannot be here.
+The difference is written down because a verification-shaped field that is never
+verified is worse than an absent one — it reads as a gate and is only a note.
+
+| Recorded digest | Compared with | Verdict when it disagrees |
+|---|---|---|
+| `states[].screenshot_sha256` | the PNG on disk, re-hashed by `--verify` and by `acceptance_bundle.py` | `screenshot_sha256_mismatch` (fails) |
+| `capture_script_sha256` | the digest of `tools/qa/capture_classic_acceptance.sh` at the moment of the check, named in the failure as `script=` | `capture_script_digest_mismatch` (the value is not a sha256), `capture_script_digest_stale` (a real digest of a different script), `capture_script_digest_missing` (not recorded); each fails and prints the recorded and actual values |
+| `build.binary_sha256` | nothing on this host: the binary is on the guest, so only the manifest's value and the startup log's value are compared with each other | `binary_sha256_disagrees` in `acceptance_bundle.py`; otherwise recorded only |
+| `build.git_sha` | `--build-sha`, when the caller supplies it | `build_sha_disagrees`, or `build_sha_not_recorded_in_any_artifact` when nothing corroborates it |
+
+`capture_script_sha256` was the field that was written and printed but never
+compared: a manifest claiming `deadbeef` verified `OK`, so runbook step 45's
+"repeat after any change" had no gate behind it. It is now compared in both
+places that read a manifest, and the two guest-side digests are labelled
+informational in the code that writes them instead of being left to look
+checked.
+
 ## Group 3 — compiled build
 
 These need Qt 6, CMake, Ninja and a C++ compiler, and the Rust rows need cargo.
 A job that cannot get them must fail closed, never report a skip as a pass.
 This change ran no build, so every row in this group is verified as **wiring**
-only: the workflow text was read at `b67dce97`, not executed here.
+only: the workflow text was read at `6424af24`, not executed here.
 
 | Gate | Prevents | Lives in | Reads | Motivated by | Checked |
 |---|---|---|---|---|---|
 | Configure and compile | a C++/QML change that source contracts accept but the compiler rejects | `.github/workflows/classic-qt.yml` — `cmake -S prototype/classic -B build/classic -G Ninja`, then `cmake --build` | compiled: the real Qt 6 build | a QML property and a C++ caller can agree in text and still not compile; the build is the only gate that links them | wiring |
 | Compiled Qt tests and SafeUriOpen matrix | a registered ctest name that never ran, a skipped test, or the SafeUriOpen behaviour matrix skipping because the toolchain was absent | `tools/ci/run_qt_tests.sh` — four ctest names (`canopy-safe-uri-open-test`, `canopy_single_instance_guard`, `canopy-dock-refusal-text-test`, `canopy-file-manager-backend-test`), the `ctest -N` set must equal the executed set, then the matrix with zero skips, `--require-toolchain` | compiled behaviour: the built test binaries, then JUnit parsing | "PR #832 changed SafeUriOpen and nothing in CI executed it": the binaries were compiled and thrown away. `canopy-dock-refusal-text-test` and `canopy-file-manager-backend-test` were wired for the same reason | wiring |
 | Compiled runtime evidence | the five-icon pack falling back or mismatching, a launcher marker absent, no window under Xvfb, a screenshot of the wrong size, frozen-icon pixels moving, an idle sample failing | `.github/workflows/classic-qt.yml` — staged v3 pack, real-GIO markers, `tools/qt_smoke.py`, three `--self-test-screenshot` captures checked by `tools/check_screenshot.py`, frozen-icon identity, `tools/measure_qt.py … --seconds 300` | compiled + artifact: a running binary, marker files, PNGs, a 300 s idle sample | the top-bar menu self-test was green while a real click painted nothing; an offscreen self-test is not a click and Xvfb is not a desktop | wiring |
-| Rust lane | compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test | `.github/workflows/rust.yml` — toolchain check, `cargo tree --locked`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --all-targets`, `cargo test --doc` | compiled: the Rust workspace (`canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-launch`, `canopy-status`) | the workspace is dependency-free by contract; the gate checks the resolved tree, not just `Cargo.toml`. At `b67dce97` the workflow parses again — the markers an earlier revision carried are gone, and `tests/test_c100_no_conflict_markers.py` now guards that class | wiring |
+| Rust lane | compiler drift from `rust/rust-toolchain.toml`, a third-party dependency, a fmt or clippy failure, a failing test | `.github/workflows/rust.yml` — toolchain check, `cargo tree --locked`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --all-targets`, `cargo test --doc` | compiled: the Rust workspace (`canopy-core`, `canopy-contracts`, `canopy-evidence`, `canopy-shellpack`); `canopy-launch`, `canopy-launch-capi` and `canopy-status` are outside it | the workspace is dependency-free by contract; the gate checks the resolved tree, not just `Cargo.toml`. At `6424af24` the workflow parses again — the markers an earlier revision carried are gone, and `tests/test_c100_no_conflict_markers.py` now guards that class | wiring |
 
 ## The foundation gate: fast, and how it stays honest
 
@@ -153,6 +174,26 @@ could not observe, an Actions warning annotation and the job-summary section
 repeat it, and the report is written to `$RUNNER_TEMP/pr-claim-report.json`
 (`PR_CLAIM_CHECK_RECORD` overrides the path). A required check that verified none
 of the body's claims must not be indistinguishable from one that verified them.
+
+That verdict only means something if the job actually looked, and the CI job
+did not: `foundation.yml` grants `contents: read` only and exports no token to a
+step, so every `gh api` call the checker can make is uncalled. What a job inside
+its own run can observe is bounded, and the gate now says which case it is in:
+
+* a **named** check's verdict, once that check has finished (`checks: read`);
+* the suite count, which CI prints only as the sharded runner's `N tests run`
+  line in a finished job's log (`actions: read`) — never as `Ran N tests`; a
+  module's `Ran 9 tests` from another job is not the suite's total and cannot
+  refute it;
+* **not** the aggregate `all checks pass`: the gate's own check run is still in
+  flight and the other workflows' checks do not exist yet, so that claim is
+  `UNVERIFIABLE` with the number of unsettled checks, never `CONTRADICTED`.
+
+`docs/evidence/claim-gate-ci-observables.patch` is the owner-gated workflow
+change (permissions, `GITHUB_TOKEN`, and a `claims` job after the suite that
+runs `--claims-only`); it is not applied. Until it is, the gate prints the
+refusal it got — no token, no `gh`, or `HTTP 403` — rather than implying the
+head has no checks.
 
 ## State matrix coverage
 
@@ -240,8 +281,12 @@ sysfs attribute reports `st_size` 4096 while holding five bytes; a file can also
 change between the `stat` and the read.
 
 Fixed at this tip: `canopy_features/installer/autostart_consent.py` no longer
-consults `st_size` (its module comment states the rule), and the favorites,
-owner-icon manifest and dock-icon packs each have a byte-judged gate.
+consults `st_size` (its module comment states the rule), the favorites,
+owner-icon manifest and dock-icon packs each have a byte-judged gate, and the
+C++ reader now delegates its bound: `readBounded()` at `main.cpp:6739` opens the
+path and hands the open device to `readDeviceBounded()`, which reads
+`limit + 1` bytes and decides on the bytes returned. `tools/qa/doctor_preflight.py`'s
+`read-bound` gate follows that one delegation and reports PASS at `:6739`.
 
 Still live:
 
@@ -281,13 +326,13 @@ the audit.
 ### 4. A refusal blaming the wrong cause
 
 A refusal collapses several causes into one message, so the reader debugs the
-wrong thing. `prototype/classic/main.cpp:7768` still logs
+wrong thing. `prototype/classic/main.cpp:8632` still logs
 `TERMINAL_REFINEMENT_FAIL: unsafe or missing PNG` for a candidate that is
 missing, is not a regular file, is a symlink, or whose byte size falls outside
 256..5,000,000 — those checks share one `if`, and `candidate.size()` is metadata
 read before the file. The pixel and corner failures now have their own sentences
-(`expected square 256-2048px PNG` at `:7777`, `image lacks transparent corners`
-at `:7787`), so only the metadata fold remains.
+(`expected square 256-2048px PNG` at `:8641`, `image lacks transparent corners`
+at `:8651`), so only the metadata fold remains.
 
 What changed: `tests/test_refusal_truth_audit.py` gates the QML refusal
 sentences and the shared C++ `DockRefusalText` table by constructing the
@@ -420,8 +465,11 @@ is shaped as agreed; they cannot say it runs.
 2. That a screen reader announces the row. Every accessibility gate is static.
 3. That the app launches the application a tile names, on a real desktop. The
    GIO fixtures prove a shim and one `Exec` line, not an installed application.
-4. That the acceptance frames show the eight named states. Digests prove the
-   bytes are the ones recorded, not what they are pictures of.
+4. That the acceptance frames show the eight named states, or that the capture
+   came from this commit. The screenshot digests prove the bytes are the ones
+   recorded and `--verify` now compares the manifest's harness digest with the
+   script running the check, so an edited image and an old harness both fail by
+   name; nothing ties the capture to a commit or judges what the frame shows.
 5. That a Shell Pack is trusted or signed. `trust` is a declaration; no
    signature is verified and no pack code is executed.
 6. That idle memory and CPU meet the 200 MiB / 1% budgets. `measure_qt.py`
@@ -433,7 +481,7 @@ is shaped as agreed; they cannot say it runs.
 
 ## Gates announced but not on this trunk
 
-Three things a reader may expect to find, and their status at `b67dce97`:
+Three things a reader may expect to find, and their status at `6424af24`:
 
 | Gate | Would live at | Status |
 |---|---|---|

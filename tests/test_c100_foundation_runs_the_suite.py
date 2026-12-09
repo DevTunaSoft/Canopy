@@ -34,8 +34,7 @@ try:  # direct execution: tests/ is sys.path[0], tests is not importable
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
 
-TAGLINE = "The Familiar Feel. The Freedom of Linux."
-TOOL = Path(cf.__file__).resolve()
+TAGLINE, TOOL = "The Familiar Feel. The Freedom of Linux.", Path(cf.__file__).resolve()
 
 PASSING_SUITE = textwrap.dedent(
     """\
@@ -106,8 +105,7 @@ class FakeRunner:
     """Stand-in for subprocess execution: canned output per step name."""
 
     def __init__(self, outputs, codes=None):
-        self.outputs = outputs
-        self.codes = codes or {}
+        self.outputs, self.codes = outputs, codes or {}
         self.calls: list[str] = []
 
     def __call__(self, step, cwd=None, log_dir=None, echo=None):
@@ -129,8 +127,7 @@ class GateAggregationTests(unittest.TestCase):
         _write_shape_files(self.root)
 
     def _gate(self, outputs, codes=None, **kwargs):
-        buf = io.StringIO()
-        runner = FakeRunner(outputs, codes)
+        buf, runner = io.StringIO(), FakeRunner(outputs, codes)
         code = cf.run_gate(
             self.root,
             steps=_steps(*outputs),
@@ -318,8 +315,7 @@ class ShapeOnlyTests(unittest.TestCase):
 
     def test_shape_only_wording_in_process(self):
         buf = io.StringIO()
-        code = cf.run_gate(self.root, shape_only=True, out=buf)
-        lines = buf.getvalue().splitlines()
+        code, lines = cf.run_gate(self.root, shape_only=True, out=buf), buf.getvalue().splitlines()
         self.assertEqual(code, 0)
         self.assertEqual(lines[-1], "SHAPE PASS (suite not run)")
 
@@ -339,8 +335,7 @@ class ShapeOnlyTests(unittest.TestCase):
         self.assertNotIn("PASS (suite not run)", result.stdout)
 
     def test_shape_only_runs_no_suite_step(self):
-        buf = io.StringIO()
-        runner = FakeRunner({"suite": PASSING_SUITE})
+        buf, runner = io.StringIO(), FakeRunner({"suite": PASSING_SUITE})
         cf.run_gate(
             self.root,
             shape_only=True,
@@ -388,6 +383,16 @@ class EndToEndTests(unittest.TestCase):
         # script exits 0).
         (tools / "ci").mkdir()
         (tools / "ci" / "build_status_probe.py").write_text("", encoding="utf-8")
+        # Every registered contract gate is a CLI step too.  A throwaway tree has
+        # no `canopy_features` package and no committed fixtures, so each gets an
+        # empty stub that exits 0 -- the same treatment as the FOSS and asset
+        # tools above.  Reading `cf.GATE_SCRIPTS` keeps this list from going
+        # stale the next time a gate is wired into the foundation job.
+        for _name, _script, _tail in cf.GATE_SCRIPTS:
+            stub = self.root / _script
+            stub.parent.mkdir(parents=True, exist_ok=True)
+            stub.write_text("", encoding="utf-8")
+
         # The suite step is the real sharded runner (#1125), so the end-to-end
         # cases exercise the production code path rather than a stub.
         (tools / "run_tests.py").write_text(

@@ -386,15 +386,66 @@ FocusScope {
         return "Sound card present"
     }
 
-    function sessionStatusLabel(view) {
-        var label = hostStatusLabel(view.status)
-        if (view.detail_kind === "desktop"
-                && typeof view.detail_value === "string")
-            return label + " · " + view.detail_value
+    // The session row states its three facts as three separate statements, in
+    // the same words and the same order as QuickControlsOverlay.qml. A legacy
+    // "label · value" sentence is what let an X11 session display "Active ·
+    // tty" — one fact read as another — so a desktop name is no longer accepted
+    // as a session type and no statement borrows another field's value. Only
+    // fixed labels and bounded tokens contribute; an unlisted token is the
+    // honest "unspecified" and a field the view does not carry stays "unknown".
+    function sessionTypeStatementFor(token) {
+        switch (token) {
+        case "x11": return "X11 session"
+        case "wayland": return "Wayland session"
+        case "tty": return "tty session"
+        case "mir": return "Mir session"
+        case "unspecified": return "Session type unspecified"
+        default: return ""
+        }
+    }
+
+    function sessionTypeToken(view) {
+        if (typeof view.session_type === "string"
+                && sessionTypeStatementFor(view.session_type) !== "")
+            return view.session_type
         if (view.detail_kind === "session_type"
-                && typeof view.detail_value === "string")
-            return label + " · " + view.detail_value
-        return label
+                && typeof view.detail_value === "string"
+                && sessionTypeStatementFor(view.detail_value) !== "")
+            return view.detail_value
+        return ""
+    }
+
+    function sessionTypeStatement(view) {
+        var statement = sessionTypeStatementFor(sessionTypeToken(view))
+        return statement === "" ? "Session type unknown" : statement
+    }
+
+    function sessionSeatStatement(view) {
+        if (typeof view.seat === "string"
+                && /^[A-Za-z0-9_.:-]{1,64}$/.test(view.seat))
+            return "Seat " + view.seat
+        return "Seat unknown"
+    }
+
+    function sessionLockStatement(view) {
+        if (view.locked === true)
+            return "Locked"
+        if (view.locked === false)
+            return "Unlocked"
+        return "Lock state unknown"
+    }
+
+    function sessionStatement(view) {
+        return sessionTypeStatement(view) + " · " + sessionSeatStatement(view)
+                + " · " + sessionLockStatement(view)
+    }
+
+    function sessionStatusLabel(view) {
+        // Same split the quick controls shipped: the two legacy session detail
+        // kinds describe the session, not a merged status line.
+        if (view.detail_kind === "desktop" || view.detail_kind === "session_type")
+            return sessionStatement(view)
+        return hostStatusLabel(view.status)
     }
 
     // The probe answered, but it observed nothing for this domain. Naming the

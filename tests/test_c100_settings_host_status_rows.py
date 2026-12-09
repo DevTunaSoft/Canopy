@@ -176,14 +176,21 @@ class SettingsHostStatusRowsTests(unittest.TestCase):
              "hostStateSentence"),
         )),
         ("test_session_state_binds_type_desktop_and_lock", (
-            ("assertIn", ("hostStatusLabel(view.status)",), "sessionStatusLabel"),
+            # Trunk states the session's three facts as three statements in the
+            # quick controls; this panel quotes the same three rather than
+            # folding them into one "label · detail" line, which is how an X11
+            # session used to read "Active · tty".
             ("assertIn", ('view.detail_kind === "desktop"',), "sessionStatusLabel"),
             ("assertIn", ('view.detail_kind === "session_type"',),
              "sessionStatusLabel"),
+            ("assertIn", ("return sessionStatement(view)",), "sessionStatusLabel"),
+            ("assertIn", ('case "x11": return "X11 session"',),
+             "sessionTypeStatementFor"),
+            ("assertIn", ('return statement === "" ? "Session type unknown" '
+                          ": statement",), "sessionTypeStatement"),
+            ("assertIn", ('return "Seat " + view.seat',), "sessionSeatStatement"),
+            ("assertIn", ('return "Lock state unknown"',), "sessionLockStatement"),
             ("assertIn", ('case "active": return "Active"',), "hostStatusLabel"),
-            ("assertIn", ('case "locked": return "Locked"',), "hostStatusLabel"),
-            ("assertIn", ('case "suspended": return "Suspended"',),
-             "hostStatusLabel"),
         )),
         ("test_read_only_marker_exists_and_is_unambiguous", (
             ("assertIn", ('readonly property string readonlyMarker: "Read-only"',),

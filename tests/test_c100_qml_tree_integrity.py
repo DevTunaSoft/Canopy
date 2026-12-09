@@ -29,8 +29,11 @@ What is reported but not failed (classification is heuristic):
   name could not be classified. The real tree asserts this report is empty, so
   the limit is visible instead of silently ignored.
 
-The analyzer lives in this test file on purpose: it is test-only scaffolding,
-not a shipped parser.
+The analyzer's text scanner — blanking comments and string literals without
+moving an offset — is ``tools/qa/qml_js_lexer.mask``: the same reader the
+cross-panel and quick-controls gates execute panel functions with. It lives
+under ``tools/qa/`` because it is a tool, not a test, and because the suite
+cost is measured over ``tests/test_*.py`` only.
 """
 from dataclasses import dataclass, field
 import os
@@ -38,6 +41,8 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+
+from tools.qa.qml_js_lexer import mask
 
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parent
@@ -232,50 +237,6 @@ def _tempdir():
     )
 
 
-def _blank_comments_and_strings(text):
-    """Replace comments and string bodies with spaces, keeping every offset.
-
-    Offsets are preserved so a match index still maps to the original line.
-    Newlines inside block comments are kept so line numbers stay correct.
-    """
-    out = list(text)
-    index, length = 0, len(text)
-    while index < length:
-        char = text[index]
-        if char == "/" and index + 1 < length and text[index + 1] == "/":
-            end = text.find("\n", index)
-            end = length if end == -1 else end
-            for position in range(index, end):
-                out[position] = " "
-            index = end
-        elif char == "/" and index + 1 < length and text[index + 1] == "*":
-            end = text.find("*/", index + 2)
-            end = length if end == -1 else end + 2
-            for position in range(index, end):
-                if out[position] != "\n":
-                    out[position] = " "
-            index = end
-        elif char in "\"'`":
-            quote, end = char, index + 1
-            while end < length:
-                if text[end] == "\\":
-                    end += 2
-                    continue
-                if text[end] == quote:
-                    end += 1
-                    break
-                if text[end] == "\n":
-                    break
-                end += 1
-            for position in range(index, min(end, length)):
-                if out[position] != "\n":
-                    out[position] = " "
-            index = end
-        else:
-            index += 1
-    return "".join(out)
-
-
 def _line_of(text, offset):
     return text.count("\n", 0, offset) + 1
 
@@ -348,7 +309,7 @@ def _parse_file(path, root, findings):
         )
         return None
 
-    masked = _blank_comments_and_strings(raw)
+    masked = mask(raw)
     parsed = ParsedFile(path=path, relpath=_rel(path, root))
     parsed.line_count = raw.count("\n") + 1
     parsed.imports = _parse_imports(raw, masked)
@@ -1026,7 +987,7 @@ class RealTreeTests(unittest.TestCase):
 def _all_type_usages(root):
     usages = []
     for path in sorted(root.glob("*.qml")):
-        masked = _blank_comments_and_strings(path.read_text(encoding="utf-8"))
+        masked = mask(path.read_text(encoding="utf-8"))
         usages.extend(
             (match.group(1), _line_of(masked, match.start()))
             for match in TYPE_USAGE.finditer(masked)

@@ -1,4 +1,4 @@
-"""The Rust launch boundary is opt-in, and the default build never sees it.
+"""The Rust launch boundary is ON by default, and OFF still changes nothing.
 
 ``prototype/classic/CMakeLists.txt`` carries a ``CANOPY_RUST_LAUNCH`` option. With
 it ON the shipped launcher's allowlist IS ``rust/canopy-launch``: the option
@@ -6,12 +6,17 @@ builds the staticlib, defines ``CANOPY_RUST_LAUNCH`` for the classic target and
 links the archive, and ``SystemAppLauncher::candidatesFor()`` reads it. This
 module holds the facts that make that safe to leave in the tree:
 
-1. the option defaults to ``OFF``, so the default configure is unchanged;
+1. the option defaults to ``ON``, so the build CI configures is the build that
+   exercises the Rust table, its two probes and both crates' own tests;
 2. every cargo/imported-target/link/define statement is inside its ``if(...)``
-   block, so an OFF configure does not invoke cargo, add a link line or change
-   a compile definition;
+   block, so an explicit ``-DCANOPY_RUST_LAUNCH=OFF`` configure still invokes no
+   cargo, adds no link line, changes no compile definition and registers no
+   ctest entry;
 3. the classic target links the staticlib only inside that block - with the
-   option OFF there is no link and the C++ literal is the only table.
+   option OFF there is no link and the C++ literal is the only table;
+4. both crates' ``cargo test`` runs are registered as CTest tests inside that
+   block. The crates are their own workspace roots, so the Rust workflow's
+   ``cargo test --workspace`` cannot reach them; the Qt gate is what runs them.
 
 It reads the source; it never runs CMake. The byte-level proof that an OFF build
 is unchanged is a build artefact, not something a unit test can assert.
@@ -52,22 +57,28 @@ def block_body(text: str) -> str:
 
 
 class RustLaunchOptionTests(unittest.TestCase):
-    def test_the_option_defaults_off_and_nothing_cargo_runs_outside_it(self):
-        """Default OFF, and OFF means nothing is even declared.
+    def test_the_option_defaults_on_and_nothing_cargo_runs_outside_it(self):
+        """Default ON, and OFF means nothing is even declared.
 
-        Two facts, one method: an option that defaults OFF but leaks a cargo
-        command outside its block still runs cargo on every configure.
+        Two facts, one method: an option that defaults ON but leaks a cargo
+        command outside its block would run cargo on a configure that asked for
+        the C++-only tree, and a gate nobody configures is a gate nobody runs.
         """
         text = cmake_text()
-        self.assertEqual(option_default(text), "OFF")
+        self.assertEqual(option_default(text), "ON")
 
         body = block_body(text)
         for token in ("add_custom_command", "canopy_rust_launch",
-                      "CANOPY_CARGO_EXECUTABLE", "canopy-rust-launch-probe"):
+                      "CANOPY_CARGO_EXECUTABLE", "canopy-rust-launch-probe",
+                      "add_test(NAME canopy-rust-launch-crate-tests",
+                      "add_test(NAME canopy-rust-launch-capi-crate-tests"):
             self.assertIn(token, body)
+        # The crates are their own workspace roots, so the Rust workflow cannot
+        # reach them: if these two ctest entries are absent, 31 tests run never.
         outside = text.replace(body, "")
         for token in ("add_custom_command", "CANOPY_CARGO_EXECUTABLE",
-                      "canopy_rust_launch", "canopy-rust-launch-probe"):
+                      "canopy_rust_launch", "canopy-rust-launch-probe",
+                      "canopy-rust-launch-crate-tests"):
             self.assertNotIn(token, outside,
                              f"{token} is reachable with {OPTION}=OFF")
 

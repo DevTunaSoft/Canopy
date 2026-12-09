@@ -476,10 +476,11 @@ class SerialDetectionTests(RunnerTestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module.detect_serial_reasons(path)
-
-    def test_flags_a_bound_socket(self):
-        reasons = self.reasons(
-            """
+    # One row per former sibling method; the label is that method's name.
+    DETECTION_ROWS = (
+        # label, synthetic module source, the reason the detector must name
+        ('test_flags_a_bound_socket',
+         """
             import socket
             import unittest
 
@@ -489,13 +490,10 @@ class SerialDetectionTests(RunnerTestCase):
                     sock = socket.socket()
                     sock.bind(("127.0.0.1", 47831))
                     sock.close()
-            """
-        )
-        self.assertIn("binds a fixed port", reasons)
-
-    def test_flags_a_git_worktree(self):
-        reasons = self.reasons(
-            """
+            """,
+         "binds a fixed port"),
+        ('test_flags_a_git_worktree',
+         """
             import subprocess
             import unittest
 
@@ -503,17 +501,10 @@ class SerialDetectionTests(RunnerTestCase):
             class UsesWorktree(unittest.TestCase):
                 def test_worktree(self):
                     subprocess.run(["git", "worktree", "add", "x"], check=False)
-            """
-        )
-        self.assertIn("creates a git worktree", reasons)
-
-    def test_flags_a_sys_modules_eviction(self):
-        # A module that drops an imported entry hands every later module in
-        # the same shard a second copy of the file; the runner must keep it
-        # out of the parallel shards (PE-063: test_core_capabilities evicted
-        # dock_pinned_items and six dock preview isinstance checks failed).
-        reasons = self.reasons(
-            """
+            """,
+         "creates a git worktree"),
+        ('test_flags_a_sys_modules_eviction',
+         """
             import sys
             import unittest
 
@@ -521,13 +512,10 @@ class SerialDetectionTests(RunnerTestCase):
             class Evicts(unittest.TestCase):
                 def test_pop(self):
                     sys.modules.pop("canopy_features.dock.dock_pinned_items", None)
-            """
-        )
-        self.assertIn("replaces entries in sys.modules", reasons)
-
-    def test_flags_deleting_a_sys_modules_entry(self):
-        reasons = self.reasons(
-            """
+            """,
+         "replaces entries in sys.modules"),
+        ('test_flags_deleting_a_sys_modules_entry',
+         """
             import sys
             import unittest
 
@@ -535,9 +523,19 @@ class SerialDetectionTests(RunnerTestCase):
             class Evicts(unittest.TestCase):
                 def test_delete(self):
                     del sys.modules["canopy_features.dock.dock_pinned_items"]
-            """
-        )
-        self.assertIn("replaces entries in sys.modules", reasons)
+            """,
+         "replaces entries in sys.modules"),
+    )
+
+    def test_detection_rows(self):
+        for label, source, reason in self.DETECTION_ROWS:
+            with self.subTest(label):
+                reasons = self.reasons(source)
+                self.assertIn(reason, reasons)
+
+
+
+
 
     def test_hostile_path_strings_are_not_serial(self):
         reasons = self.reasons(

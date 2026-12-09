@@ -22,10 +22,17 @@ qt_add_qml_module(canopy-classic-spike
 # Classic notification stream: Qt DBus only (no Widgets, no shell, no process).
 # Qt6DBus is optional at configure time; without it NotificationBackend still
 # compiles and reports the honest unavailable state instead of failing the build.
+# The module is optional and QUIET on purpose. The CI image installs
+# qt6-base-dev, which ships the Qt6DBus CMake package, and the compiled binary
+# already loads libQt6DBus.so.6 through Qt6::Gui. A build without the dev
+# module (or a platform where QtDBus is not built) must compile the fail-closed
+# stub instead of failing to link, so nothing here is REQUIRED and no CI step
+# installs a package it did not install before.
 find_package(Qt6 6.4 QUIET COMPONENTS DBus)
 if(Qt6DBus_FOUND)
     target_compile_definitions(canopy-classic-spike PRIVATE CANOPY_HAVE_QTDBUS=1)
     target_link_libraries(canopy-classic-spike PRIVATE Qt6::DBus)
+    message(STATUS "Qt6 DBus present: notification transport compiled (binding is contract-gated)")
 else()
     message(STATUS "Qt6 DBus absent: notification stream reports unavailable")
 endif()

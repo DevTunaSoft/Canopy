@@ -288,32 +288,39 @@ class MetadataAndBuilderTests(unittest.TestCase):
             staged = (root / "contents/ui/main.qml").read_text(encoding="utf-8")
             self.assertEqual(staged, _qml())
 
-    def test_builder_gate_rejects_qml_that_lost_the_running_flag(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = _staged_package(Path(temporary))
-            qml = _qml().replace("property bool appRunning: false\n", "")
-            (root / "contents/ui/main.qml").write_text(qml, encoding="utf-8")
-            with self.assertRaises(bb.BuildError):
-                bb.verify_applet_launcher(root)
+    BUILDER_GATE_REJECTS_ROWS = (
+        (
+            'test_builder_gate_rejects_qml_that_lost_the_running_flag',
+            'property bool appRunning: false\n',
+            '',
+            'contents/ui/main.qml',
+            'utf-8',
+        ),
+        (
+            'test_builder_gate_rejects_a_sub_second_timer',
+            'interval: 1000',
+            'interval: 100',
+            'contents/ui/main.qml',
+            'utf-8',
+        ),
+        (
+            'test_builder_gate_rejects_a_process_table_read_in_code',
+            'engine: "executable"',
+            'engine: "executable"\n        // synthetic probe\n        readonly property string probe: "/proc/self/status"',
+            'contents/ui/main.qml',
+            'utf-8',
+        ),
+    )
 
-    def test_builder_gate_rejects_a_sub_second_timer(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = _staged_package(Path(temporary))
-            qml = _qml().replace("interval: 1000", "interval: 100")
-            (root / "contents/ui/main.qml").write_text(qml, encoding="utf-8")
-            with self.assertRaises(bb.BuildError):
-                bb.verify_applet_launcher(root)
-
-    def test_builder_gate_rejects_a_process_table_read_in_code(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = _staged_package(Path(temporary))
-            qml = _qml().replace(
-                'engine: "executable"',
-                'engine: "executable"\n        // synthetic probe\n'
-                '        readonly property string probe: "/proc/self/status"')
-            (root / "contents/ui/main.qml").write_text(qml, encoding="utf-8")
-            with self.assertRaises(bb.BuildError):
-                bb.verify_applet_launcher(root)
+    def test_builder_gate_rejects_rows(self):
+        for label, *row in self.BUILDER_GATE_REJECTS_ROWS:
+            with self.subTest(label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = _staged_package(Path(temporary))
+                    qml = _qml().replace(row[0], row[1])
+                    (root / row[2]).write_text(qml, encoding=row[3])
+                    with self.assertRaises(bb.BuildError):
+                        bb.verify_applet_launcher(root)
 
     def test_builder_gate_rejects_metadata_without_the_running_signal(self):
         with tempfile.TemporaryDirectory() as temporary:

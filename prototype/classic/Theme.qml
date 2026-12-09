@@ -179,9 +179,9 @@ Item {
         return value === "reduce" || value === "full" ? value : "unset"
     }
 
-    function resolveReducedMotion(user, native) {
+    function resolveReducedMotion(user, host) {
         const u = normalizeMotion(user)
-        const n = normalizeMotion(native)
+        const n = normalizeMotion(host)
         if (u === "reduce")
             return true
         if (u === "full")

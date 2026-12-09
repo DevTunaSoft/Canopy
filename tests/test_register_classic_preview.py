@@ -83,8 +83,13 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
         desktop.write_bytes(desktop.read_bytes() + b"user edit\n")
         with patch("tools.register_classic_preview._effective_uid",
                    return_value=1000):
-            with self.assertRaisesRegex(planner.RecoveryPlanError,
-                                        "not installed and exact"):
+            # A user-edited entry is present, not absent: the refusal names the
+            # reason the snapshot actually recorded. Pinned whole, so a message
+            # that claims the entry is missing cannot satisfy this assertion.
+            with self.assertRaisesRegex(
+                    planner.RecoveryPlanError,
+                    r"^owned entry state is not exact-owned: "
+                    r"ownership_checksum_mismatch$"):
                 menu.uninstall(self.home, dry_run=True)
         self.assertTrue(desktop.is_file())
 

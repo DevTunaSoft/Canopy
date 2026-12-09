@@ -794,7 +794,11 @@ def unregister(root: object, app_id: object) -> str:
     if state == DUPLICATE:
         raise DuplicateEntryError("duplicate entries; removed nothing")
     if state != REGISTERED:
-        raise ConsentError("not exact-byte owned; removed nothing")
+        # ``UNSAFE`` covers an unsafe object elsewhere in the directory, so the
+        # sentence names the reported state instead of asserting this entry is
+        # not owned -- that claim was never checked here.
+        raise ConsentError(
+            "not in the exact-byte owned state (%s); removed nothing" % state)
     paths = _paths(root)
     target = paths["autostart"] / (app_id + ".desktop")
     ownership = _read_ownership(paths)

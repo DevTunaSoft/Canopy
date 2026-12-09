@@ -40,6 +40,20 @@ F8's test was updated (`test_c100_guest_click_round.py:717-721,760-765,820-836`)
 `trash_present` now needs `Trash/files`, and a new `trash_no_files` case proves
 `Trash/` without `files/` is `consistent`, not a contradiction.
 
+F7's sentence is asserted in two places, because the same refusal reaches two
+entry points: `canopy_features/mint/install_recovery_plan.py:plan_uninstall`
+directly (`tests/test_mint_install_recovery_plan.py:171-188`) and through the
+CLI's dry run (`tools/register_classic_preview.py:307` →
+`tests/test_register_classic_preview.py:82-95`). Both assertions pin a whole
+sentence now. The second one still pinned `not installed and exact` — the
+wording F7 removed — so the change was half-propagated: the sentence improved
+and one of its two assertions kept demanding the false claim. It is updated to
+`^owned entry state is not exact-owned: ownership_checksum_mismatch$`; the
+first case of the direct test pins
+`^owned entry is not in the exact-owned installed state: NOT_INSTALLED$`.
+Anchoring both ends is deliberate: the old sentence must not be able to satisfy
+either assertion, and a message that adds or drops a recorded reason fails.
+
 ## Ledger — reported, deliberately not patched (5)
 
 **L1 `Refusal::NotADirectory` for `manifest.json` that is not a regular file.**

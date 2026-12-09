@@ -2,12 +2,13 @@
  * rust/canopy-launch-capi/src/capi.rs. Build target: the imported staticlib
  * `canopy_rust_launch`, which only exists when CMake's CANOPY_RUST_LAUNCH is ON.
  *
-/* Five functions: decide one label (with or without the hidden entries named),
- * list the ids the table may start for it, explain the last failure, and count
- * the table reads this thread made. They answer with the table's own answer;
- * none of them launches anything, and a panic inside any of them is caught here
- * and reported as -1 rather than allowed to abort the shell. The read counter
- * is a diagnostic for the opt-in probe and changes no answer.
+/* Six functions: decide one label (with or without the hidden entries named),
+ * build one validated plan from a single presence sheet, list the ids the table
+ * may start for it, explain the last failure, and count the table reads this
+ * thread made. They answer with the table's own answer; none of them launches
+ * anything, and a panic inside any of them is caught here and reported as -1
+ * rather than allowed to abort the shell. The read counter is a diagnostic for
+ * the opt-in probe and changes no answer.
  */
 #ifndef CANOPY_LAUNCH_H
 #define CANOPY_LAUNCH_H
@@ -78,6 +79,32 @@ int canopy_launch_decide_with_hidden(const char *label, int enabled,
                                      const char *hidden,
                                      canopy_launch_refusal *out, char *id_out,
                                      size_t id_cap);
+
+/* Build one validated launch plan from a single presence sheet.
+ *
+ *   presence    one NUL-terminated string. Each non-empty line is either
+ *               "+<desktop-id>" (the resolver found it and the session shows
+ *               it) or "-<desktop-id>" (the resolver found it and the session
+ *               hides it). A blank line states nothing. There is deliberately
+ *               no second, optional list: naming one id twice is an error, so
+ *               "visible and hidden at once" cannot be expressed. NULL is an
+ *               argument failure, never an empty sheet.
+ *   out         receives the refusal code and its static token.
+ *   id_out      receives the launchable id and a NUL, or just a NUL when the
+ *               plan may not launch. id_cap must be non-zero.
+ *   sentence_out receives the one sentence the refusal earns, NUL-terminated.
+ *               sentence_cap must be non-zero.
+ *
+ * Returns 0 on success, -1 when no plan was produced: a null pointer, a
+ * non-UTF-8 argument, a sheet that names an id outside the label's row, a
+ * duplicate id, a line without a '+'/'-' marker, or an answer/sentence that
+ * does not fit its buffer. On -1 out is {-1, "invalid"} and the first byte of
+ * both buffers is NUL; no partial plan is ever returned. A panic is caught at
+ * the Rust boundary and reported the same way. */
+int canopy_launch_plan(const char *label, int enabled, int supported,
+                       const char *presence, canopy_launch_refusal *out,
+                       char *id_out, size_t id_cap,
+                       char *sentence_out, size_t sentence_cap);
 
 /* The ids the table may start for one label, in launch order.
  *

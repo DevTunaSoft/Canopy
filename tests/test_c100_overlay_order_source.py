@@ -33,6 +33,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+from tests.qml_source_support import normalized, scanned_code_only as code_only
 
 ROOT = Path(__file__).resolve().parents[1]
 CLASSIC = ROOT / "prototype" / "classic"
@@ -71,40 +72,6 @@ FILE_OVERLAY_ID = {
     "NotificationCenter.qml": "notifications",
     "ShellMenuBar.qml": None,
 }
-
-
-def normalized(source: str) -> str:
-    return source.replace("\r\n", "\n")
-
-
-def code_only(source: str) -> str:
-    """Remove ``//`` comments outside strings, keeping line numbers stable."""
-    kept = []
-    for line in normalized(source).split("\n"):
-        result, in_string, index = [], False, 0
-        while index < len(line):
-            character = line[index]
-            if in_string:
-                result.append(character)
-                if character == "\\" and index + 1 < len(line):
-                    result.append(line[index + 1])
-                    index += 2
-                    continue
-                if character == '"':
-                    in_string = False
-                index += 1
-                continue
-            if character == '"':
-                in_string = True
-                result.append(character)
-                index += 1
-                continue
-            if character == "/" and line[index:index + 2] == "//":
-                break
-            result.append(character)
-            index += 1
-        kept.append("".join(result))
-    return "\n".join(kept)
 
 
 def body_of(source: str, opening: re.Match[str], label: str) -> tuple[str, int]:

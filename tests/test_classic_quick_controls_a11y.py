@@ -64,6 +64,7 @@ from tests.qml_source_support import (
     block_containing,
     instances,
     mutate_once,
+    string_property,
     strip_comments)
 
 OVERLAY = ROOT / "prototype" / "classic" / "QuickControlsOverlay.qml"
@@ -105,11 +106,6 @@ def sub_block(body: str, key: str, kind: str = "Rectangle") -> str:
     open_brace = body.index("{", match.start())
     child, _ = block_body(body, open_brace)
     return child
-
-
-def string_property(body: str, name: str) -> str:
-    match = re.search(r'(?m)^[ \t]*%s:\s*"([^"]*)"' % re.escape(name), body)
-    return match.group(1) if match else ""
 
 
 def property_expression(body: str, name: str) -> str:

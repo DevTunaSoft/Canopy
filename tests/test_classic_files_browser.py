@@ -8,15 +8,10 @@ import re
 from pathlib import Path
 import unittest
 
+from tests.assert_containers_support import require_each
+
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "prototype" / "classic"
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
 
 
 class ClassicFilesBrowserSourceTests(unittest.TestCase):

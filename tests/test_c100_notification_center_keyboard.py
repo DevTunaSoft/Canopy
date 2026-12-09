@@ -40,6 +40,11 @@ from tests.qml_source_support import (
     function_block,
     normalized)
 
+from tests.assert_containers_support import (
+    require_each,
+    forbid_each,
+)
+
 OVERLAY = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 
 ROW = "canopyNotificationRow"
@@ -47,20 +52,6 @@ DISMISS = "canopyNotificationDismissButton"
 ROW_RING = "canopyNotificationRowFocusRing"
 DISMISS_RING = "canopyNotificationDismissFocusRing"
 CLOSE = "canopyNotificationCloseButton"
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class NotificationKeyboardSources(unittest.TestCase):

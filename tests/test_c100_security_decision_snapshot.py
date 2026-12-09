@@ -22,6 +22,8 @@ from canopy_features.security.security_decision_snapshot import (
     snapshot,
 )
 
+from tests.assert_containers_support import require_values
+
 NEGATIVE_CLAIMS = (
     "launch_authorized", "process_launched", "release_approved",
     "linux_mint_acceptance_proven", "real_hardware_measured",
@@ -58,13 +60,6 @@ def record(uri_intent="https://example.org/", argv=("eog", "--fullscreen"),
 
 def compose(rec):
     return snapshot(rec).as_dict()
-
-
-def require_values(case, view, rows):
-    """Assert ``view[key]`` equals each table value (one subTest row each)."""
-    for key, value in rows:
-        with case.subTest(key=key):
-            case.assertEqual(view[key], value)
 
 
 class RealCompositionTests(unittest.TestCase):

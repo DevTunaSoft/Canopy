@@ -33,6 +33,8 @@ from canopy_features.notifications.panel_model import (
 from tests.notification_support import FakeStore
 from tests.qml_source_support import ROOT, function_body
 
+from tests.assert_containers_support import require_each
+
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
 
@@ -124,13 +126,6 @@ def row(identifier: str, title: str = "Catalogue changed") -> dict:
 def viewed(store: FakeStore, *rows) -> PanelView:
     model = NotificationPanelModel(store)
     return model.render(list(rows))
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
 
 
 class RenderSourceTests(unittest.TestCase):

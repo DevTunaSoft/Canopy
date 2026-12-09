@@ -6,6 +6,11 @@ bound to the explicit filesPreview interface and reject stale demo copy.
 import unittest
 from pathlib import Path
 
+from tests.assert_containers_support import (
+    require_each,
+    forbid_each,
+)
+
 ROOT = Path(__file__).resolve().parents[1] / "prototype" / "classic"
 MAIN = (ROOT / "Main.qml").read_text(encoding="utf-8")
 # The six approved popups now live in a deferred QML document. Source
@@ -15,20 +20,6 @@ MENUS = ((ROOT / "ShellMenuBar.qml").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "LauncherOverlay.qml").read_text(encoding="utf-8")
 
 MENU_NAMES = ("File", "Edit", "View", "Go", "Window", "Help")
-
-
-def require_each(case, container, needles):
-    """Assert every needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertIn(needle, container)
-
-
-def forbid_each(case, container, needles):
-    """Assert no needle appears in ``container`` (one subTest row each)."""
-    for needle in needles:
-        with case.subTest(needle=needle):
-            case.assertNotIn(needle, container)
 
 
 class ClassicShellMenuContracts(unittest.TestCase):

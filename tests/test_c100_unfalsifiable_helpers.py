@@ -67,31 +67,31 @@ class DirectShapeTests(unittest.TestCase):
         )
         self.assertEqual(item.classification, "tautology")
 
-    def test_different_arguments_are_not_a_tautology(self):
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    self.assertEqual(render(one), render(two))\n"
-        ), [])
-
-    def test_different_receivers_are_not_a_tautology(self):
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    self.assertEqual(left.read_bytes(), right.read_bytes())\n"
-        ), [])
-
-    def test_equality_without_a_call_is_not_reported(self):
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    self.assertEqual(value, value)\n"
-        ), [])
-
-    def test_assert_not_equal_is_out_of_scope(self):
+    DIFFERENT_ARGUMENTS_ARE_NOT_A_TAUTOLOGY_ROWS = (
+        (
+            'test_different_arguments_are_not_a_tautology',
+            'def test_x(self):\n    self.assertEqual(render(one), render(two))\n',
+        ),
+        (
+            'test_different_receivers_are_not_a_tautology',
+            'def test_x(self):\n    self.assertEqual(left.read_bytes(), right.read_bytes())\n',
+        ),
+        (
+            'test_equality_without_a_call_is_not_reported',
+            'def test_x(self):\n    self.assertEqual(value, value)\n',
+        ),
         # The mirror defect (an assertion that can never pass) is a different
         # class; this audit only reports assertions that can never fail.
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    self.assertNotEqual(render(record), render(record))\n"
-        ), [])
+        (
+            'test_assert_not_equal_is_out_of_scope',
+            'def test_x(self):\n    self.assertNotEqual(render(record), render(record))\n',
+        ),
+    )
+
+    def test_different_arguments_are_not_a_tautology_rows(self):
+        for label, *row in self.DIFFERENT_ARGUMENTS_ARE_NOT_A_TAUTOLOGY_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0]), [])
 
 
 class IndirectShapeTests(unittest.TestCase):
@@ -103,43 +103,44 @@ class IndirectShapeTests(unittest.TestCase):
         )
         self.assertEqual((item.shape, item.classification), ("variable-rebind", "tautology"))
 
-    def test_variable_rebind_in_reverse_order(self):
-        item = one(
-            "def test_x(self):\n"
-            "    expected = render(record)\n"
-            "    self.assertEqual(expected, render(record))\n"
-        )
-        self.assertEqual(item.classification, "tautology")
+    VARIABLE_REBIND_IN_REVERSE_ORDER_ROWS = (
+        (
+            'test_variable_rebind_in_reverse_order',
+            'def test_x(self):\n    expected = render(record)\n    self.assertEqual(expected, render(record))\n',
+            'tautology',
+        ),
+        (
+            'test_rebinding_without_intervening_work_is_a_tautology',
+            'def test_x(self):\n    first = render(record)\n    self.assertEqual(render(record), first)\n',
+            'tautology',
+        ),
+    )
 
-    def test_rebinding_without_intervening_work_is_a_tautology(self):
-        item = one(
-            "def test_x(self):\n"
-            "    first = render(record)\n"
-            "    self.assertEqual(render(record), first)\n"
-        )
-        self.assertEqual(item.classification, "tautology")
+    def test_variable_rebind_in_reverse_order_rows(self):
+        for label, *row in self.VARIABLE_REBIND_IN_REVERSE_ORDER_ROWS:
+            with self.subTest(label):
+                item = one(row[0])
+                self.assertEqual(item.classification, row[1])
 
-    def test_before_after_snapshot_with_intervening_work_is_excluded(self):
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    before = path.read_bytes()\n"
-            "    render(record)\n"
-            "    self.assertEqual(path.read_bytes(), before)\n"
-        ), [])
+    BEFORE_AFTER_SNAPSHOT_WITH_INTERVENING_WORK_IS_EXCLUDED_ROWS = (
+        (
+            'test_before_after_snapshot_with_intervening_work_is_excluded',
+            'def test_x(self):\n    before = path.read_bytes()\n    render(record)\n    self.assertEqual(path.read_bytes(), before)\n',
+        ),
+        (
+            'test_prior_snapshot_name_is_excluded_even_adjacent',
+            'def test_x(self):\n    original = path.read_bytes()\n    self.assertEqual(path.read_bytes(), original)\n',
+        ),
+        (
+            'test_invariant_test_name_excludes_adjacent_rebind',
+            'def test_x_never_writes(self):\n    first = path.read_bytes()\n    self.assertEqual(path.read_bytes(), first)\n',
+        ),
+    )
 
-    def test_prior_snapshot_name_is_excluded_even_adjacent(self):
-        self.assertEqual(findings(
-            "def test_x(self):\n"
-            "    original = path.read_bytes()\n"
-            "    self.assertEqual(path.read_bytes(), original)\n"
-        ), [])
-
-    def test_invariant_test_name_excludes_adjacent_rebind(self):
-        self.assertEqual(findings(
-            "def test_x_never_writes(self):\n"
-            "    first = path.read_bytes()\n"
-            "    self.assertEqual(path.read_bytes(), first)\n"
-        ), [])
+    def test_before_after_snapshot_with_intervening_work_is_excluded_rows(self):
+        for label, *row in self.BEFORE_AFTER_SNAPSHOT_WITH_INTERVENING_WORK_IS_EXCLUDED_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0]), [])
 
 
 class HelperShapeTests(unittest.TestCase):
@@ -208,21 +209,21 @@ class FixtureShapeTests(unittest.TestCase):
         self.assertEqual(results[0].shape, "setup-fixture")
         self.assertEqual(results[0].classification, "self-referential")
 
-    def test_fixture_used_only_to_build_input_is_not_an_oracle(self):
-        self.assertEqual(findings(
-            "def record():\n"
-            "    return WindowRecord(1, 'nemo')\n"
-            "def test_x(self):\n"
-            "    self.assertEqual(classify(record()), ResolvedRole('app', True))\n"
-        ), [])
+    FIXTURE_USED_ONLY_TO_BUILD_INPUT_IS_NOT_AN_ORACLE_ROWS = (
+        (
+            'test_fixture_used_only_to_build_input_is_not_an_oracle',
+            "def record():\n    return WindowRecord(1, 'nemo')\ndef test_x(self):\n    self.assertEqual(classify(record()), ResolvedRole('app', True))\n",
+        ),
+        (
+            'test_constructor_only_helper_is_not_an_oracle',
+            "def manifest():\n    return ReleaseManifest('1.0')\ndef test_x(self):\n    self.assertEqual(ReleaseManifest.from_mapping(data), manifest())\n",
+        ),
+    )
 
-    def test_constructor_only_helper_is_not_an_oracle(self):
-        self.assertEqual(findings(
-            "def manifest():\n"
-            "    return ReleaseManifest('1.0')\n"
-            "def test_x(self):\n"
-            "    self.assertEqual(ReleaseManifest.from_mapping(data), manifest())\n"
-        ), [])
+    def test_fixture_used_only_to_build_input_is_not_an_oracle_rows(self):
+        for label, *row in self.FIXTURE_USED_ONLY_TO_BUILD_INPUT_IS_NOT_AN_ORACLE_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0]), [])
 
 
 class RoundTripTests(unittest.TestCase):
@@ -234,34 +235,42 @@ class RoundTripTests(unittest.TestCase):
         )
         self.assertEqual((item.shape, item.classification), ("round-trip", "legitimate"))
 
-    def test_round_trip_through_a_named_wire_value_is_legitimate(self):
-        item = one(
-            "def test_round_trip_through_wire(self):\n"
-            "    wire = to_wire(record)\n"
-            "    self.assertEqual(from_wire(wire), wire)\n"
-        )
-        self.assertEqual(item.classification, "legitimate")
-
-    def test_flat_call_in_a_round_trip_named_test_is_not_legitimate(self):
+    ROUND_TRIP_THROUGH_A_NAMED_WIRE_VALUE_IS_LEGITIMATE_ROWS = (
+        (
+            'test_round_trip_through_a_named_wire_value_is_legitimate',
+            'def test_round_trip_through_wire(self):\n    wire = to_wire(record)\n    self.assertEqual(from_wire(wire), wire)\n',
+            'legitimate',
+        ),
         # A test whose name contains "round_trip" does not make every assertion
         # a round trip: the oracle must still be the input, not a second call.
-        item = one(
-            "def test_round_trip(self):\n"
-            "    self.assertEqual(render(record), render(record))\n"
-        )
-        self.assertEqual(item.classification, "tautology")
+        (
+            'test_flat_call_in_a_round_trip_named_test_is_not_legitimate',
+            'def test_round_trip(self):\n    self.assertEqual(render(record), render(record))\n',
+            'tautology',
+        ),
+    )
 
-    def test_literal_oracle_with_a_flat_call_is_not_a_round_trip(self):
-        self.assertEqual(findings(
-            "def test_round_trip(self):\n"
-            "    self.assertEqual('INSTALLED', status(home))\n"
-        ), [])
+    def test_round_trip_through_a_named_wire_value_is_legitimate_rows(self):
+        for label, *row in self.ROUND_TRIP_THROUGH_A_NAMED_WIRE_VALUE_IS_LEGITIMATE_ROWS:
+            with self.subTest(label):
+                item = one(row[0])
+                self.assertEqual(item.classification, row[1])
 
-    def test_idempotence_is_not_reported_as_a_tautology(self):
-        self.assertEqual(findings(
-            "def test_normalise_is_idempotent(self):\n"
-            "    self.assertEqual(normalise(normalise(text)), normalise(text))\n"
-        ), [])
+    LITERAL_ORACLE_WITH_A_FLAT_CALL_IS_NOT_A_ROUND_TRIP_ROWS = (
+        (
+            'test_literal_oracle_with_a_flat_call_is_not_a_round_trip',
+            "def test_round_trip(self):\n    self.assertEqual('INSTALLED', status(home))\n",
+        ),
+        (
+            'test_idempotence_is_not_reported_as_a_tautology',
+            'def test_normalise_is_idempotent(self):\n    self.assertEqual(normalise(normalise(text)), normalise(text))\n',
+        ),
+    )
+
+    def test_literal_oracle_with_a_flat_call_is_not_a_round_trip_rows(self):
+        for label, *row in self.LITERAL_ORACLE_WITH_A_FLAT_CALL_IS_NOT_A_ROUND_TRIP_ROWS:
+            with self.subTest(label):
+                self.assertEqual(findings(row[0]), [])
 
 
 class ReportTests(unittest.TestCase):

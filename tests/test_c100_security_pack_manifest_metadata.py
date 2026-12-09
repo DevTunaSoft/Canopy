@@ -26,7 +26,6 @@ ROOT = Path(__file__).resolve().parents[1]
 STARTER = ROOT / "examples" / "shell-pack-starter"
 
 
-
 class DataOnlyMetadataTests(unittest.TestCase):
     def setUp(self):
         self.manifest = valid_pack_manifest()
@@ -121,16 +120,37 @@ class DataOnlyMetadataTests(unittest.TestCase):
                 self.manifest["description"] = bad
                 self.reject("URI in metadata value")
 
-    def test_traversal_in_list_value_rejected(self):
-        self.reject_field("extra", ["ok", "..\\..\\outside"], "path traversal")
+    TRAVERSAL_IN_LIST_VALUE_REJECTED_ROWS = (
+        (
+            'test_traversal_in_list_value_rejected',
+            'extra',
+            'ok',
+            '..\\..\\outside',
+            'path traversal',
+        ),
+        (
+            'test_unknown_capability_rejected',
+            'capabilities',
+            'dock',
+            'root-access',
+            'invalid capabilities',
+        ),
+        (
+            'test_duplicate_capabilities_rejected',
+            'capabilities',
+            'dock',
+            'dock',
+            'invalid capabilities',
+        ),
+    )
+
+    def test_traversal_in_list_value_rejected_rows(self):
+        for label, *row in self.TRAVERSAL_IN_LIST_VALUE_REJECTED_ROWS:
+            with self.subTest(label):
+                self.setUp()
+                self.reject_field(row[0], [row[1], row[2]], row[3])
 
     # --- strict display-field extraction and bounds --------------------------
-
-    def test_unknown_capability_rejected(self):
-        self.reject_field("capabilities", ["dock", "root-access"], "invalid capabilities")
-
-    def test_duplicate_capabilities_rejected(self):
-        self.reject_field("capabilities", ["dock", "dock"], "invalid capabilities")
 
     def test_too_many_fields_rejected(self):
         for index in range(MAX_FIELDS):
@@ -229,7 +249,6 @@ class SafeMetadataFromPackTests(unittest.TestCase):
                 self.write_manifest(manifest)
                 with self.assertRaises(PackValidationError):
                     safe_metadata_from_pack(self.pack)
-
 
 
 if __name__ == "__main__":

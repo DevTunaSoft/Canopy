@@ -47,20 +47,24 @@ from canopy_features.notifications import host_snapshot_producer
 from canopy_features.settings import preferences_store
 from canopy_features.settings import shell_pack_selection
 from canopy_features.windows import native_window_management
+from tests.fixture_files_support import write_metadata_pack as _write_pack
 
-ALPHA = "org.example.alpha"
-BETA = "org.example.beta"
-DUPLICATE = "org.example.duplicate"
-
-SEAM_REGISTRY = "registry->launcher-catalogue"
-SEAM_PREFERENCES = "preferences-store->settings-panel"
-SEAM_NOTIFICATION_PANEL = "notification-rows->panel-model"
+ALPHA, BETA, DUPLICATE, SEAM_REGISTRY, SEAM_PREFERENCES, SEAM_NOTIFICATION_PANEL = (
+    "org.example.alpha",
+    "org.example.beta",
+    "org.example.duplicate",
+    "registry->launcher-catalogue",
+    "preferences-store->settings-panel",
+    "notification-rows->panel-model",
+)
 SEAM_DOCK_PINS = "dock-pin-order->dock-presentation"
 SEAM_WINDOW_BRIDGE = "window-contract->dock-active-window"
-SEAM_WINDOW_EWMH = "window-contract-ewmh-allowlist"
-SEAM_PACK_STATUS = "shell-pack-inventory->host-status"
-SEAM_NOTIFICATION_BADGE = "notification-rows->centre-badge"
-SEAM_LAUNCHER_CHAIN = "desktop-entry->launcher-catalogue->search"
+SEAM_WINDOW_EWMH, SEAM_PACK_STATUS, SEAM_NOTIFICATION_BADGE, SEAM_LAUNCHER_CHAIN = (
+    "window-contract-ewmh-allowlist",
+    "shell-pack-inventory->host-status",
+    "notification-rows->centre-badge",
+    "desktop-entry->launcher-catalogue->search",
+)
 
 # Every seam names the modules that must be importable for it to run.
 SEAM_MODULES = {
@@ -123,36 +127,10 @@ class _DummyPresentation:
         return None
 
 
-def _write_pack(root, dirname, pack_id, capabilities=("dock",)):
-    """Create one valid metadata-only Shell Pack fixture under ``root``."""
-    directory = root / dirname
-    (directory / "ui").mkdir(parents=True)
-    (directory / "ui" / "Main.qml").write_text(
-        "// composition fixture; never loaded\n", encoding="utf-8")
-    manifest = {
-        "manifest_version": 1,
-        "id": pack_id,
-        "name": pack_id.rsplit(".", 1)[-1].title(),
-        "description": "Composition test fixture pack",
-        "shell_api": 1,
-        "kind": "presentation",
-        "ui_engine": "qt-qml",
-        "entrypoint": "ui/Main.qml",
-        "capabilities": list(capabilities),
-        "switch_strategy": "same-session",
-        "permissions": [],
-    }
-    (directory / "manifest.json").write_text(
-        json.dumps(manifest), encoding="utf-8")
-    return directory
-
-
 class ShellCompositionTests(unittest.TestCase):
     """One test per seam plus a self-check over the seam ledger."""
 
-    seam_state = {}
-    ran = set()
-    skipped = {}
+    seam_state, ran, skipped = {}, set(), {}
 
     @classmethod
     def setUpClass(cls):
@@ -168,9 +146,7 @@ class ShellCompositionTests(unittest.TestCase):
                     "skipped", "module absent at this head: " + ", ".join(missing))
             else:
                 state[seam] = ("ran", "")
-        cls.seam_state = state
-        cls.ran = set()
-        cls.skipped = {}
+        cls.seam_state, cls.ran, cls.skipped = state, set(), {}
 
     def _skip(self, seam, reason):
         type(self).skipped[seam] = reason

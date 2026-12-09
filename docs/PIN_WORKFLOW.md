@@ -10,9 +10,19 @@ of an approved state, not a cache to update until CI is green.
 |---|---|---|---|
 | Projection | `BASE_VISUAL_PROJECTION_SHA256`, `tests/test_classic_status_a11y.py:45` | The five Classic QML panels with every `Accessible.*` line and the A11Y-ANNOUNCE block removed; `visual_projection()` line 90 sha256s the UTF-8 text. | A rendered byte moved, or a raw digest was pasted in. It is line based, so removing a continuation line of an `Accessible` binding also moves it. |
 | Rendered half | `RENDERED_VISUAL_SHA256`, `tests/test_nd041_native_settings_controls_wiring.py:29` | `SettingsPanel.qml` and `QuickControlsOverlay.qml` from the first `visible: opened` line to EOF; `rendered_visual_half()` line 52 sha256s that half. | Geometry, colour, font, label or order moved below the boundary, or the boundary line moved. Above it is state wiring only. |
-| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 209. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
-| Git blob | `pinned`, `tests/test_classic_qt_source.py:59` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1` line 91 reads `git show`, not the working tree. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
+| Raw sha256 | `MERGED_SHA256`, `tests/test_native_display_response.py:26`; `MAIN_CPP_SHA256`, `tests/test_c100_dock_intent_wiring.py` | Whole-file bytes of 8 paths: four display modules, `main.cpp`, its test, a vectors JSON and the doc; `test_merged_display_modules_byte_identical_at_tip` line 209. The dock-intent table records one path, `main.cpp`, the same way. | Any byte changed, comments and whitespace included. It cannot tell visual from nonvisual. |
+| Git blob | `pinned`, `tests/test_classic_qt_source.py:59`; `MAIN_CPP_GIT_BLOB_SHA1`, `tests/test_c100_dock_intent_wiring.py` | SHA-1 of `HEAD:<path>` for 12 approved art and manifest paths; `committed_blob_sha1` line 91 reads `git show`, not the working tree. The dock-intent table pins `main.cpp` the same way. | The commit's bytes differ, by content or line endings. A working-tree digest is the wrong value. `DockTile.qml` and `manifest.json` also carry scalar git-blob pins in `tests/test_classic_dock_frozen.py`. |
 | Protected asset | `PROTECTED_FILES`, `tools/protected_asset_guard.py:37` | SHA-256 plus exact byte count for 12 owner-approved files; `sha256_file()` line 117, `check()` line 128. | Approved artwork or theme bytes moved, or a substitute, symlink, missing or extra file appeared. The guard fails closed. |
+
+A whole-file digest belongs in a table keyed by the path it covers, so the
+audit can recompute it. A scalar constant that names its file only in a comment
+is either recomputed by `tools/qa/pin_audit.py` or listed in `GAP` in
+`tests/test_c100_pin_audit_live.py` -- and the second list is visible to the
+census but invisible to `check`. That is how the dock-intent module's `main.cpp`
+digest failed in CI five times in one trunk day while the audit printed 48/48:
+`check` never recomputed it, so no one saw it go stale. `MAIN_CPP_SHA256` and
+`MAIN_CPP_GIT_BLOB_SHA1` are tables now, and `pin_refresh.py` moves both in one
+refresh commit.
 
 ## A change does not refresh its own pin
 
@@ -72,6 +82,65 @@ the integrator owns the value.
    Repeat for the remaining N-1.
 5. Never carry a branch's digest forward. After a merge the file is a new blob;
    the next PR's recorded value is stale by definition.
+
+### Resolving the pin conflict itself
+
+Step 3's "recompute the digest from the merge result and edit only the pin
+line" is mechanical now:
+
+```
+python tools/qa/pin_merge_resolve.py \
+    --reason "the merged panel carries #1234's keyboard contract and #1250's
+              deleted declaration, so neither side's projection describes it"
+```
+
+With no module argument it scans every sha256 pin module that still carries
+conflict markers. For each conflicted entry it:
+
+- names the entry and the file it pins;
+- recomputes the digest from that file's bytes in the working tree, using the
+  module's own `visual_projection()` / `rendered_visual_half()` exactly as
+  `pin_audit.py` does -- the merge result, not a branch value;
+- keeps the comment lines from both sides of the conflict, and records each
+  side's old digest as an `# Old pin (<side>)` line rather than dropping it;
+- prints a table of ours / theirs / merged for each entry.
+
+A conflict block whose two sides are only provenance comments records no value
+of its own, and those comments normally sit *above* the key of the next entry.
+The tool merges them in place and writes no digest for them; inventing one for
+the entry above would put a bare string literal in the dict, and the table would
+stop parsing. If the entry those comments describe also moved, the block that
+holds its value conflicts too, and that is the block the digest is written into.
+After a resolution that had comment-only blocks, `pin_audit.py check` is what
+proves the table is current.
+
+Every rewrite is proved before it is written -- no marker survives, the file
+parses, each written entry reads back as the value written, every preserved
+comment is still present -- and if a write fails part-way, every file this run
+already wrote is restored byte for byte.
+
+A conflict set is **not** all-or-nothing. Each module is attempted on its own:
+the ones this tool owns are resolved, and a module it does not own -- a wiring
+test that carries no pin table, or a pin table whose conflict it cannot prove --
+is left exactly as git left it, markers and all, and named. That run exits 3
+and its stdout ends with `PIN-RESOLVE RESULT: partial resolved=N remaining=M`
+and `PIN-RESOLVE REMAINING: <path> ...`. Only the named paths need a human; the
+rest of the merge is finished and does not have to be redone. Exit 1 means
+nothing at all could be resolved and nothing was written -- the message names
+every remaining path and why. Exit 2 means the tool itself failed (an
+unreadable module, or a write that was rolled back). Resolved files are written
+clean and left **unstaged**: staging, committing and finishing the merge stay
+the caller's, because a resolver that also commits hides which half it decided.
+
+It leaves a module unresolved when the pinned file itself still carries
+conflict markers: a digest over a file with `<<<<<<<` in it is meaningless.
+Resolve the QML conflict first, then rerun it. It also leaves unresolved a
+conflict outside a table it may rewrite (git-blob and protected-asset pins are
+owner-gated), a block that carries code rather than comments and a digest, and a
+value block that follows a value already recorded for the same key.
+It does not decide that the change was approved; the merge review still owns
+that, and the resolution belongs in the merge commit or the refresh commit
+that follows it (never folded into the change being reviewed).
 
 **Measured, 2026-12-04.** `prototype/classic/main.cpp`, pinned at
 `tests/test_native_display_response.py:58`:
@@ -225,7 +294,20 @@ Any value here, or `PIN_TIP_COMMIT`, moves only after the owner decides and the 
 ```
 python tools/qa/pin_audit.py report
 python tools/qa/pin_audit.py check
+python tools/qa/pin_refresh.py check
+python tools/qa/pin_merge_resolve.py --reason "<sentence>" [PATH ...]
 ```
+
+`pin_merge_resolve` takes the whole conflict set, not just the pin modules:
+anything it does not own is reported on the `PIN-RESOLVE REMAINING:` line and
+exit 3, so a lander can report the modules it resolved and hand only the named
+paths to a human instead of aborting the merge it could mostly finish. Its exit
+codes are 0 (all resolved), 1 (nothing resolved, nothing written), 2 (the tool
+failed) and 3 (partial). A lander acting on 3 should read the `REMAINING:` line,
+log those paths verbatim, and skip the PR as "needs a human for these files"
+rather than as a tool failure. It cannot commit the resolved modules -- git
+refuses a commit while any path is still unmerged -- so 3 buys a distinct,
+honest outcome and a precise list, not a resumable worktree.
 
 `report` prints every pin with its recorded and computed value plus a
 copy-paste replacement; it exits 0 even when stale. `check` exits 1 on stale
@@ -249,6 +331,14 @@ PIN_KIND_CONTRACT_FAILURE
 ```
 
 If either tool path is absent on your checkout, it has not reached your branch; run the owning test modules instead of hand-computing.
+
+None of the commands above is the foundation verdict. After a pin refresh run
+`python tools/check_foundation.py`: it runs the shape checks and then the same
+`python -m unittest discover -s tests -v` suite the `foundation` job runs,
+prints `PASS` only when both pass, and exits non-zero naming the failing test
+otherwise. `python tools/check_foundation.py --shape-only` prints
+`SHAPE PASS (suite not run)`; it is a fast shape check and is not a green
+verdict for a pin change.
 
 ## Worked example
 

@@ -5,7 +5,6 @@ These are offline tests. Native Mint session acceptance remains NOT_RUN.
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,6 +12,18 @@ from unittest.mock import patch
 
 from canopy_features.mint import install_recovery_plan as planner
 from tools import register_classic_preview as menu
+
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
+# Measured per site over three runs of this module at this tip (2026-12-04,
+# loaded host): the slowest child took 1.28 s, the median child
+# 0.77 s.  The bound is six times the median, never less than twice the
+# slowest observation, rounded up to a 30 s multiple; the per-site table is
+# pinned in tests/test_c100_subprocess_bounds.py (MEASUREMENTS).
+CHILD_TIMEOUT_SECONDS = 30
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "register_classic_preview.py"
@@ -28,8 +39,7 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
         self.binary = self.base / "canopy-classic"
         self.binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         self.binary.chmod(0o755)
-        self.marker = self.base / "binary-was-executed"
-        self.paths = menu.paths(self.home)
+        self.marker, self.paths = self.base / "binary-was-executed", menu.paths(self.home)
 
     def install(self):
         with patch("tools.register_classic_preview._effective_uid",
@@ -40,9 +50,10 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
         env = dict(os.environ)
         env["XDG_DATA_HOME"] = str(self.home)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        return subprocess.run([sys.executable, "-B", str(TOOL), *argv],
-                              capture_output=True, text=True, env=env,
-                              check=False)
+        return run_required([sys.executable, "-B", str(TOOL), *argv],
+                            CHILD_TIMEOUT_SECONDS,
+                            label="register_classic_preview " + " ".join(argv),
+                            env=env)
 
     def test_install_dry_run_returns_the_planner_plan_without_writes(self):
         with patch("tools.register_classic_preview._effective_uid",
@@ -99,8 +110,7 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
 
     def test_cli_uninstall_dry_run_preserves_the_entry(self):
         desktop = self.install()
-        before = desktop.read_bytes()
-        result = self.run_cli("uninstall", "--dry-run")
+        before, result = desktop.read_bytes(), self.run_cli("uninstall", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CANOPY_PREVIEW_DRY_RUN:", result.stdout)
         self.assertEqual(desktop.read_bytes(), before)
@@ -112,8 +122,7 @@ class RegisterClassicPreviewDryRunTests(unittest.TestCase):
             plan = menu.install(self.home, self.binary, dry_run=True)
         valid = self.base / "valid-plan.json"
         valid.write_text(json.dumps(plan, sort_keys=True), encoding="utf-8")
-        before = valid.read_bytes()
-        result = self.run_cli("verify-plan", "--plan", str(valid))
+        before, result = valid.read_bytes(), self.run_cli("verify-plan", "--plan", str(valid))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("CANOPY_PREVIEW_VERIFY: PASS", result.stdout)
         corrupt = json.loads(json.dumps(plan))

@@ -109,6 +109,13 @@ def _staged_package(temporary: Path) -> Path:
                      bc.sha256_bytes(b"stub-binary-not-executed"), assets, [])
 
 
+def require_each(case, container, needles):
+    """Assert every needle appears in ``container`` (one subTest row each)."""
+    for needle in needles:
+        with case.subTest(needle=needle):
+            case.assertIn(needle, container)
+
+
 class IdleContractTests(unittest.TestCase):
     def test_idle_tooltip_is_the_unchanged_baseline_sentence(self):
         tooltip = _tooltip()
@@ -133,9 +140,11 @@ class IdleContractTests(unittest.TestCase):
 class RunningStateTests(unittest.TestCase):
     def test_running_tooltip_says_running_and_the_click_is_inert(self):
         tooltip = _tooltip()
-        self.assertIn("if (appRunning)", tooltip)
-        self.assertIn("Canopy Classic is running (started from this panel item).", tooltip)
-        self.assertIn("A click does nothing while it runs.", tooltip)
+        require_each(self, tooltip, (
+            "if (appRunning)",
+            "Canopy Classic is running (started from this panel item).",
+            "A click does nothing while it runs.",
+        ))
 
     def test_running_tooltip_admits_it_cannot_see_processes_it_did_not_start(self):
         self.assertIn(HONEST_SENTENCE, _tooltip())
@@ -166,8 +175,10 @@ class RunningStateTests(unittest.TestCase):
 
     def test_exit_callback_clears_running_and_the_in_flight_guard(self):
         exit_body = _exit_handler()
-        self.assertIn("canopyLauncher.appRunning = false", exit_body)
-        self.assertIn("canopyLauncher.launchInFlight = false", exit_body)
+        require_each(self, exit_body, (
+            "canopyLauncher.appRunning = false",
+            "canopyLauncher.launchInFlight = false",
+        ))
         self.assertLess(exit_body.index("canopyLauncher.appRunning = false"),
                         exit_body.index("disconnectSource(sourceName)"))
 
@@ -183,27 +194,29 @@ class RunningStateTests(unittest.TestCase):
 
     def test_readiness_tick_returns_to_idle_if_the_launch_never_reached_the_binary(self):
         body = _reconcile()
-        self.assertIn("if (!launchInFlight)", body)
-        self.assertIn("if (launcher.connectedSources.length > 0)", body)
-        self.assertIn("appRunning = false", body)
-        self.assertIn("launchInFlight = false", body)
-        self.assertIn('launchFailure = "launch did not start"', body)
+        require_each(self, body, (
+            "if (!launchInFlight)", "if (launcher.connectedSources.length > 0)",
+            "appRunning = false", "launchInFlight = false",
+            'launchFailure = "launch did not start"',
+        ))
 
     def test_running_state_is_visible_without_changing_mark_label_or_size(self):
         text = _qml()
-        self.assertIn("id: runningUnderline", text)
-        self.assertIn("visible: canopyLauncher.appRunning", text)
+        require_each(self, text, (
+            "id: runningUnderline", "visible: canopyLauncher.appRunning",
+            "readonly property string labelText: \"Canopy\"",
+            "text: canopyLauncher.labelText", "sourceSize.width: 18",
+            "implicitHeight: Math.max(24, faceRow.implicitHeight + 6)",
+            "implicitWidth: Math.max(80, faceRow.implicitWidth + 10)",
+        ))
         # The idle contract is untouched: 18 px mark, short label, same floors.
-        self.assertIn("readonly property string labelText: \"Canopy\"", text)
-        self.assertIn("text: canopyLauncher.labelText", text)
-        self.assertIn("sourceSize.width: 18", text)
-        self.assertIn("implicitHeight: Math.max(24, faceRow.implicitHeight + 6)", text)
-        self.assertIn("implicitWidth: Math.max(80, faceRow.implicitWidth + 10)", text)
 
     def test_running_state_is_announced_to_accessibility_and_the_cursor(self):
         text = _qml()
-        self.assertIn('"Canopy Classic launcher, running"', text)
-        self.assertIn("This applet cannot see processes it did not start.", text)
+        require_each(self, text, (
+            '"Canopy Classic launcher, running"',
+            "This applet cannot see processes it did not start.",
+        ))
         self.assertIn("cursorShape: canopyLauncher.appRunning ? Qt.ArrowCursor : Qt.PointingHandCursor",
                       text)
 
@@ -218,16 +231,18 @@ class TimerContractTests(unittest.TestCase):
 
     def test_readiness_tick_is_single_shot_not_a_repeating_poll(self):
         timer = _timer()
-        self.assertIn("interval: 1000", timer)
-        self.assertIn("repeat: false", timer)
+        require_each(self, timer, (
+            "interval: 1000", "repeat: false",
+            "onTriggered: canopyLauncher.reconcileOwnedLaunch()",
+        ))
         self.assertNotIn("repeat: true", timer)
-        self.assertIn("onTriggered: canopyLauncher.reconcileOwnedLaunch()", timer)
 
     def test_readiness_tick_cannot_run_while_the_item_is_not_in_a_panel(self):
         timer = _timer()
-        self.assertIn("running: canopyLauncher.launchInFlight", timer)
-        self.assertIn("canopyLauncher.width > 0", timer)
-        self.assertIn("canopyLauncher.height > 0", timer)
+        require_each(self, timer, (
+            "running: canopyLauncher.launchInFlight", "canopyLauncher.width > 0",
+            "canopyLauncher.height > 0",
+        ))
 
     def test_qml_code_does_not_read_the_process_table_or_shell_out_to_ps(self):
         # Drop whole-line comments: the header explains why the table is not
@@ -313,10 +328,10 @@ class MetadataAndBuilderTests(unittest.TestCase):
 
     def test_docstring_states_the_signal_and_its_limit(self):
         docstring = _docstring()
-        self.assertIn("exit callback of the child it started itself", docstring)
-        self.assertIn("does not poll /proc", docstring)
-        self.assertIn("cannot see a Canopy process it did not start", docstring)
-        self.assertIn("never faster than 1 Hz", docstring)
+        require_each(self, docstring, (
+            "exit callback of the child it started itself", "does not poll /proc",
+            "cannot see a Canopy process it did not start", "never faster than 1 Hz",
+        ))
 
 
 if __name__ == "__main__":

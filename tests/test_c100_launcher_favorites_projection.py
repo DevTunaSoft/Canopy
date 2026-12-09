@@ -165,15 +165,68 @@ class FavoritesTests(unittest.TestCase):
 
 
 class InputValidationTests(unittest.TestCase):
+    # One row per former sibling method; the label is that method's name and the
+    # row body is that method's own call with the differing argument bound.
+    REFUSED_CALL_ROWS = (
+        # label, call that must be refused
+        (
+            'test_query_too_long',
+            lambda: proj.project_results("a" * (MAX_QUERY_CHARS + 1), CATALOG),
+        ),
+        (
+            'test_catalog_empty_rejected',
+            lambda: proj.project_results("fire", []),
+        ),
+        (
+            'test_catalog_invalid_app_id_rejected',
+            lambda: proj.project_results("fire", [("bad id!", "Alpha")]),
+        ),
+        (
+            'test_catalog_duplicate_app_id_rejected',
+            lambda: proj.project_results("fire", [
+                ("org.example.A", "Alpha"),
+                ("org.example.A", "Beta"),
+            ]),
+        ),
+        (
+            'test_catalog_oversized_rejected',
+            lambda: proj.project_results("", [
+                (f"org.example.App{i}", f"App{i}")
+                for i in range(MAX_CANDIDATES + 1)
+            ]),
+        ),
+        (
+            'test_title_wrong_type_rejected',
+            lambda: proj.project_results("fire", [("org.example.A", 5)]),
+        ),
+        (
+            'test_title_too_long_rejected',
+            lambda: proj.project_results("fire", [("org.example.A", "a" * 257)]),
+        ),
+        (
+            'test_favorites_invalid_id_rejected',
+            lambda: proj.project_results("fire", CATALOG, favorites=["bad id!"]),
+        ),
+        (
+            'test_favorites_over_bound_rejected',
+            lambda: proj.project_results(
+                "fire", CATALOG,
+                favorites=[f"org.example.App{i}" for i in range(17)],
+            ),
+        ),
+    )
+
+    def test_refused_call_rows(self):
+        for label, call in self.REFUSED_CALL_ROWS:
+            with self.subTest(label):
+                with self.assertRaises(proj.ProjectionError):
+                    call()
+
     def test_query_wrong_type(self):
         for bad in (None, 5, b"fire", [], {}):
             with self.subTest(bad=bad):
                 with self.assertRaises(proj.ProjectionError):
                     proj.project_results(bad, CATALOG)
-
-    def test_query_too_long(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("a" * (MAX_QUERY_CHARS + 1), CATALOG)
 
     def test_limit_wrong_type(self):
         for bad in (True, False, "4", 4.0, None):
@@ -193,10 +246,6 @@ class InputValidationTests(unittest.TestCase):
                 with self.assertRaises(proj.ProjectionError):
                     proj.project_results("fire", bad)
 
-    def test_catalog_empty_rejected(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", [])
-
     def test_catalog_malformed_entry_rejected(self):
         for bad in (
             ["org.example.A", "Alpha", "extra"],
@@ -207,46 +256,11 @@ class InputValidationTests(unittest.TestCase):
                 with self.assertRaises(proj.ProjectionError):
                     proj.project_results("fire", [bad])
 
-    def test_catalog_invalid_app_id_rejected(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", [("bad id!", "Alpha")])
-
-    def test_catalog_duplicate_app_id_rejected(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", [
-                ("org.example.A", "Alpha"),
-                ("org.example.A", "Beta"),
-            ])
-
-    def test_catalog_oversized_rejected(self):
-        big = [(f"org.example.App{i}", f"App{i}")
-               for i in range(MAX_CANDIDATES + 1)]
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("", big)
-
-    def test_title_wrong_type_rejected(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", [("org.example.A", 5)])
-
-    def test_title_too_long_rejected(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", [("org.example.A", "a" * 257)])
-
     def test_favorites_wrong_type_rejected(self):
         for bad in ("org.example.A", 5, {1, 2}):
             with self.subTest(bad=bad):
                 with self.assertRaises(proj.ProjectionError):
                     proj.project_results("fire", CATALOG, favorites=bad)
-
-    def test_favorites_invalid_id_rejected(self):
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", CATALOG,
-                                 favorites=["bad id!"])
-
-    def test_favorites_over_bound_rejected(self):
-        many = [f"org.example.App{i}" for i in range(17)]
-        with self.assertRaises(proj.ProjectionError):
-            proj.project_results("fire", CATALOG, favorites=many)
 
 
 class AgreementGateTests(unittest.TestCase):

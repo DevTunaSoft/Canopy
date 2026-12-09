@@ -45,15 +45,18 @@ class EveryDomainRequestsItsPageTests(unittest.TestCase):
         self.assertEqual(launch.argv, ("systemsettings", "kcm_pulseaudio"))
         self.assertEqual(launch.status, targets.STATUS_MODULE)
 
-    def test_power_requests_the_energy_module(self):
-        launch = launcher.settings_launch_for_domain("power", REPORTED)
-        self.assertEqual(
-            launch.argv, ("systemsettings", "kcm_powerdevilprofilesconfig")
-        )
+    # One row per former sibling method; the label is that method's name.
+    POWER_REQUESTS_ENERGY_ROWS_CASES = (
+        # label, v0, v1, v2
+        ('test_power_requests_the_energy_module', 'power', 'systemsettings', 'kcm_powerdevilprofilesconfig'),
+        ('test_session_requests_the_desktop_session_module', 'session', 'systemsettings', 'kcm_smserver'),
+    )
 
-    def test_session_requests_the_desktop_session_module(self):
-        launch = launcher.settings_launch_for_domain("session", REPORTED)
-        self.assertEqual(launch.argv, ("systemsettings", "kcm_smserver"))
+    def test_power_requests_energy_rows(self):
+        for label, v0, v1, v2 in self.POWER_REQUESTS_ENERGY_ROWS_CASES:
+            with self.subTest(label):
+                launch = launcher.settings_launch_for_domain(v0, REPORTED)
+                self.assertEqual(launch.argv, (v1, v2))
 
     def test_sound_synonym_reaches_the_same_argv_as_audio(self):
         by_alias = launcher.settings_launch_for_domain("sound", REPORTED)
@@ -152,20 +155,24 @@ class UnknownDomainIsRefusedByNameTests(unittest.TestCase):
         self.assertEqual(launch.reason, targets.REASON_UNKNOWN_DOMAIN)
         self.assertEqual(launch.argv, ())
 
-    def test_non_string_domain_is_refused(self):
-        launch = launcher.settings_launch_for_domain(42, REPORTED)
-        self.assertEqual(launch.status, targets.STATUS_REFUSED)
-        self.assertEqual(launch.argv, ())
+    # One row per former sibling method; the label is that method's name.
+    NON_STRING_DOMAIN_ROWS_CASES = (
+        # label, v0
+        ('test_non_string_domain_is_refused', 42),
+        ('test_dock_label_is_not_a_domain_token', 'Settings'),
+    )
+
+    def test_non_string_domain_rows(self):
+        for label, v0 in self.NON_STRING_DOMAIN_ROWS_CASES:
+            with self.subTest(label):
+                launch = launcher.settings_launch_for_domain(v0, REPORTED)
+                self.assertEqual(launch.status, targets.STATUS_REFUSED)
+                self.assertEqual(launch.argv, ())
 
     def test_empty_domain_is_refused(self):
         launch = launcher.settings_launch_for_domain("", REPORTED)
         self.assertEqual(launch.status, targets.STATUS_REFUSED)
         self.assertEqual(launch.reason, targets.REASON_UNKNOWN_DOMAIN)
-
-    def test_dock_label_is_not_a_domain_token(self):
-        launch = launcher.settings_launch_for_domain("Settings", REPORTED)
-        self.assertEqual(launch.status, targets.STATUS_REFUSED)
-        self.assertEqual(launch.argv, ())
 
     def test_malformed_decision_is_refused_with_its_own_reason(self):
         launch = launcher.request_settings_launch(object())
@@ -185,19 +192,18 @@ class ArgvShapeIsEnforcedTests(unittest.TestCase):
     def test_zero_elements_are_refused(self):
         self.assertIsNone(launcher.validate_settings_argv(()))
 
-    def test_space_in_the_module_is_refused(self):
-        self.assertIsNone(
-            launcher.validate_settings_argv(
-                ("systemsettings", "kcm_pulseaudio kcm_powerdevilprofilesconfig")
-            )
-        )
+    # One row per former sibling method; the label is that method's name.
+    BYTES_ELEMENT_ROWS_CASES = (
+        # label, v0, v1
+        ('test_space_in_the_module_is_refused', 'systemsettings', 'kcm_pulseaudio kcm_powerdevilprofilesconfig'),
+        ('test_space_in_the_program_is_refused', 'systemsettings --list', 'kcm_pulseaudio'),
+        ('test_bytes_element_is_refused', 'systemsettings', b'kcm_pulseaudio'),
+    )
 
-    def test_space_in_the_program_is_refused(self):
-        self.assertIsNone(
-            launcher.validate_settings_argv(
-                ("systemsettings --list", "kcm_pulseaudio")
-            )
-        )
+    def test_bytes_element_rows(self):
+        for label, v0, v1 in self.BYTES_ELEMENT_ROWS_CASES:
+            with self.subTest(label):
+                self.assertIsNone(launcher.validate_settings_argv((v0, v1)))
 
     def test_single_smuggled_token_is_refused(self):
         self.assertIsNone(
@@ -224,13 +230,6 @@ class ArgvShapeIsEnforcedTests(unittest.TestCase):
     def test_list_is_not_an_argv_tuple(self):
         self.assertIsNone(
             launcher.validate_settings_argv(["systemsettings", "kcm_pulseaudio"])
-        )
-
-    def test_bytes_element_is_refused(self):
-        self.assertIsNone(
-            launcher.validate_settings_argv(
-                ("systemsettings", b"kcm_pulseaudio")
-            )
         )
 
     def test_desktop_id_is_not_a_launch_input(self):
@@ -395,24 +394,29 @@ class NoNewExecSurfaceTests(unittest.TestCase):
         self.assertNotIn("systemsettings.desktop", launcher.SETTINGS_CANDIDATES)
         self.assertNotIn(".desktop", launcher.SETTINGS_DOCK_LABEL)
 
-    def test_compiled_launcher_is_declared_argv_incapable(self):
+    def test_dock_label_entry_is_still_declared_argv_incapable(self):
         capability = launcher.launcher_capability()
-        self.assertFalse(capability.accepts_argv)
-        self.assertFalse(capability.arguments_delivered)
-        self.assertFalse(capability.can_carry_module)
-        self.assertEqual(capability.accepts, "dock-label")
+        dock_label = capability.entry("dock-label")
+        self.assertFalse(dock_label.accepts_argv)
+        self.assertFalse(dock_label.arguments_delivered)
+        self.assertFalse(dock_label.can_carry_module)
+        self.assertEqual(dock_label.accepts, "dock-label")
+        self.assertEqual(capability.entry("settings-argv").accepts_argv, True)
         self.assertEqual(capability.settings_label, "Settings")
         self.assertEqual(capability.bridge, "gio")
         self.assertEqual(capability.settings_candidates,
                          launcher.SETTINGS_CANDIDATES)
 
     def test_capability_bridge_is_plain_data(self):
-        self.assertEqual(
-            launcher.launcher_capability().to_dict()["can_carry_module"], False
-        )
-        self.assertFalse(launcher.LAUNCHER_ARGV_CAPABLE)
-        self.assertFalse(launcher.LAUNCHER_ARGUMENTS_DELIVERED)
-        self.assertEqual(launcher.LAUNCHER_ACCEPTS, "dock-label")
+        capability = launcher.launcher_capability().to_dict()
+        self.assertIs(capability["can_carry_module"], True)
+        self.assertIs(capability["entries"]["dock-label"]["can_carry_module"],
+                      False)
+        self.assertIs(capability["entries"]["settings-argv"]
+                      ["can_carry_module"], True)
+        self.assertTrue(launcher.LAUNCHER_ARGV_CAPABLE)
+        self.assertTrue(launcher.LAUNCHER_ARGUMENTS_DELIVERED)
+        self.assertEqual(launcher.LAUNCHER_ACCEPTS, "argv+dock-label")
 
     def test_launch_record_holds_no_privileged_action(self):
         launch = launcher.settings_launch_for_domain("power", REPORTED)

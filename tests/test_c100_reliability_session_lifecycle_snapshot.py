@@ -18,15 +18,8 @@ from canopy_features.reliability import lock_session_events as lock
 from canopy_features.reliability import session_lifecycle_snapshot as snapshot
 from canopy_features.reliability import theme_transition_rollback as theme
 from canopy_features.windows import focus_intents as focus
-
-
-def _plain(value):
-    """Recursively turn MappingProxyType views into plain dicts for JSON."""
-    if isinstance(value, MappingProxyType):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    return value
+from tests.snapshot_support import encode as _encode, plain as _plain
+from tests.subtest_tables_support import assert_rows
 
 
 def _clean_parts():
@@ -41,23 +34,20 @@ def _compose_clean():
     return snapshot.compose(*_clean_parts())
 
 
-def _encode(record):
-    return json.dumps(_plain(record.to_dict()), sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
-
-
 class SessionLifecycleSnapshotTests(unittest.TestCase):
     def test_composes_real_state_models(self):
         record = _compose_clean()
-        self.assertIsInstance(record, snapshot.SessionLifecycleSnapshot)
-        self.assertEqual(record.schema, snapshot.SCHEMA)
-        self.assertEqual(record.status, snapshot.STATUS_OK)
-        self.assertIsInstance(record.session, snapshot.SessionView)
-        self.assertIsInstance(record.theme, snapshot.ThemeView)
-        self.assertIsInstance(record.focus, snapshot.FocusView)
-        self.assertEqual(record.session.label, "active")
-        self.assertEqual(record.session.accepted, 0)
-        self.assertEqual(record.theme.state, theme.IDLE)
+        assert_rows(self, (
+            ('record', self.assertIsInstance, lambda: record, lambda: snapshot.SessionLifecycleSnapshot),
+            ('record.schema', self.assertEqual, lambda: record.schema, lambda: snapshot.SCHEMA),
+            ('record.status', self.assertEqual, lambda: record.status, lambda: snapshot.STATUS_OK),
+            ('record.session', self.assertIsInstance, lambda: record.session, lambda: snapshot.SessionView),
+            ('record.theme', self.assertIsInstance, lambda: record.theme, lambda: snapshot.ThemeView),
+            ('record.focus', self.assertIsInstance, lambda: record.focus, lambda: snapshot.FocusView),
+            ('record.session.label', self.assertEqual, lambda: record.session.label, lambda: 'active'),
+            ('record.session.accepted', self.assertEqual, lambda: record.session.accepted, lambda: 0),
+            ('record.theme.state', self.assertEqual, lambda: record.theme.state, lambda: theme.IDLE),
+        ))
         self.assertIsNone(record.theme.active)
         self.assertEqual(record.focus.live_windows, 0)
         self.assertEqual(record.focus.grant_count, 0)
@@ -72,10 +62,12 @@ class SessionLifecycleSnapshotTests(unittest.TestCase):
     def test_to_dict_is_a_fresh_read_only_view(self):
         record = _compose_clean()
         view = record.to_dict()
-        self.assertIsInstance(view, MappingProxyType)
-        self.assertIsInstance(view["session"], MappingProxyType)
-        self.assertIsInstance(view["theme"], MappingProxyType)
-        self.assertIsInstance(view["focus"], MappingProxyType)
+        assert_rows(self, (
+            ('view', self.assertIsInstance, lambda: view, lambda: MappingProxyType),
+            ("view['session']", self.assertIsInstance, lambda: view['session'], lambda: MappingProxyType),
+            ("view['theme']", self.assertIsInstance, lambda: view['theme'], lambda: MappingProxyType),
+            ("view['focus']", self.assertIsInstance, lambda: view['focus'], lambda: MappingProxyType),
+        ))
         with self.assertRaises(TypeError):
             view["status"] = "mutated"
         with self.assertRaises(TypeError):
@@ -87,16 +79,12 @@ class SessionLifecycleSnapshotTests(unittest.TestCase):
     def test_to_dict_key_order_is_fixed(self):
         record = _compose_clean()
         view = record.to_dict()
-        self.assertEqual(tuple(view), (
-            "schema", "status", "acceptance", "event_observation",
-            "session", "theme", "focus"))
-        self.assertEqual(tuple(view["session"]), (
-            "label", "suspended", "locked", "accepted", "recent_statuses"))
-        self.assertEqual(tuple(view["theme"]), (
-            "state", "active", "candidate", "single_owner",
-            "live_resource_count", "abandoned"))
-        self.assertEqual(tuple(view["focus"]), (
-            "live_windows", "grant_count", "recent_statuses"))
+        assert_rows(self, (
+            ('tuple(view)', self.assertEqual, lambda: tuple(view), lambda: ('schema', 'status', 'acceptance', 'event_observation', 'session', 'theme', 'focus')),
+            ("tuple(view['session'])", self.assertEqual, lambda: tuple(view['session']), lambda: ('label', 'suspended', 'locked', 'accepted', 'recent_statuses')),
+            ("tuple(view['theme'])", self.assertEqual, lambda: tuple(view['theme']), lambda: ('state', 'active', 'candidate', 'single_owner', 'live_resource_count', 'abandoned')),
+            ("tuple(view['focus'])", self.assertEqual, lambda: tuple(view['focus']), lambda: ('live_windows', 'grant_count', 'recent_statuses')),
+        ))
 
     def test_deterministic_bytes_for_equal_inputs(self):
         self.assertEqual(_encode(_compose_clean()), _encode(_compose_clean()))
@@ -288,11 +276,12 @@ class SessionLifecycleSnapshotTests(unittest.TestCase):
         broker.request_focus(focus.FocusIntent("b.app", ref))
         record = snapshot.compose(session, ledger, broker)
         encoded = _encode(record)
-        self.assertEqual(record.acceptance, snapshot.ACCEPTANCE_NOT_ESTABLISHED)
-        self.assertEqual(record.event_observation,
-                         snapshot.EVENT_OBSERVATION_NOT_PERFORMED)
-        self.assertIn(b'"acceptance":"NOT_ESTABLISHED"', encoded)
-        self.assertIn(b'"event_observation":"NOT_PERFORMED"', encoded)
+        assert_rows(self, (
+            ('record.acceptance', self.assertEqual, lambda: record.acceptance, lambda: snapshot.ACCEPTANCE_NOT_ESTABLISHED),
+            ('record.event_observation', self.assertEqual, lambda: record.event_observation, lambda: snapshot.EVENT_OBSERVATION_NOT_PERFORMED),
+            ("b''acceptance':'NOT_ESTABLISHED''", self.assertIn, lambda: b'"acceptance":"NOT_ESTABLISHED"', lambda: encoded),
+            ("b''event_observation':'NOT_PERFORMED''", self.assertIn, lambda: b'"event_observation":"NOT_PERFORMED"', lambda: encoded),
+        ))
         for forbidden in (b"APPROVED", b"MINT_RAN", b"QT_ACCEPTED",
                           b"OBSERVED", b"PROVEN"):
             self.assertNotIn(forbidden, encoded)

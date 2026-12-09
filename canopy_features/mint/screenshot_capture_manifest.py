@@ -4,12 +4,14 @@ Read-only: this module never captures, launches Qt, or changes the desktop.
 It reuses tools.mint_classic_qt_smoke for PNG integrity and safe hashing.
 A green unit test is not proof of a real Mint capture or a working desktop.
 """
+import errno
 import hashlib
 import json
 import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 import re
+import stat
 
 from tools import mint_classic_qt_smoke as qt
 
@@ -150,11 +152,45 @@ def build_manifest(captures, *, binary=None, expected_sha256=None):
     return payload
 
 
+def _reject_symlink_target(target):
+    """Refuse a symlink final component on hosts without ``O_NOFOLLOW``.
+
+    POSIX keeps the atomic ``O_NOFOLLOW | O_EXCL`` open below. Windows has no
+    ``O_NOFOLLOW``, and ``O_CREAT | O_EXCL`` alone follows a *dangling*
+    symlink, so inspect the final component without dereferencing it and fail
+    closed before creating any file. A non-symlink path is left to ``os.open``
+    so existing-target and normal-path semantics stay unchanged.
+    """
+    try:
+        mode = os.lstat(target).st_mode
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise FileExistsError(
+            errno.EEXIST, "manifest target cannot be verified", os.fspath(target)
+        ) from exc
+    if stat.S_ISLNK(mode):
+        raise FileExistsError(
+            errno.EEXIST, "manifest target is a symlink", os.fspath(target)
+        )
+
+
 def write_manifest(path, manifest):
-    """Write canonical manifest bytes to a new file; never overwrite."""
+    """Write canonical manifest bytes to a new file; never overwrite.
+
+    On POSIX the atomic ``O_NOFOLLOW | O_EXCL`` open rejects symlinks and
+    races. Where ``O_NOFOLLOW`` is unavailable (notably Windows), a bounded
+    ``lstat`` preflight refuses symlink output paths instead of writing
+    through them.
+    """
     data = serialize(manifest)
     target = Path(_path_arg(path, "manifest target"))
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if nofollow:
+        flags |= nofollow
+    else:
+        _reject_symlink_target(target)
     descriptor = os.open(target, flags, 0o600)
     with os.fdopen(descriptor, "wb") as stream:
         stream.write(data)

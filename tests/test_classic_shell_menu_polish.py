@@ -8,6 +8,7 @@ states and disabled disclosure come only from existing Theme tokens.
 import re
 import unittest
 from pathlib import Path
+from tests.subtest_tables_support import assert_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 BAR = (ROOT / "prototype" / "classic" / "ShellMenuBar.qml").read_text(encoding="utf-8")
@@ -32,19 +33,17 @@ ACTION_OBJECT_NAMES = (
 
 class ClassicShellMenuPolishContracts(unittest.TestCase):
     def test_bar_supplies_existing_theme_to_deferred_popup(self):
-        self.assertIn('objectName: "canopyShellMenuBar"', BAR)
-        self.assertIn("Theme { id: menuTheme }", BAR)
-        self.assertIn(
-            "menusLoader.item.menuPaletteSource = Qt.binding(function() { return menuTheme })",
-            BAR)
-        self.assertIn("menusLoader.item.presentation", BAR)
-        self.assertIn("readonly property var menuPresentation:", BAR)
-        self.assertIn("property var menuPaletteSource: null", POPUP)
-        self.assertIn("Theme { id: fallbackPalette }", POPUP)
-        self.assertIn(
-            "readonly property var effectivePalette: menuPaletteSource || fallbackPalette",
-            POPUP)
-        self.assertIn("readonly property var presentation: menuPresentation", POPUP)
+        assert_rows(self, (
+            ("'objectName: 'canopyShellMenuBar''", self.assertIn, lambda: 'objectName: "canopyShellMenuBar"', lambda: BAR),
+            ("'Theme { id: menuTheme }'", self.assertIn, lambda: 'Theme { id: menuTheme }', lambda: BAR),
+            ("'menusLoader.item.menuPaletteSource = Qt.bi...", self.assertIn, lambda: 'menusLoader.item.menuPaletteSource = Qt.binding(function() { return menuTheme })', lambda: BAR),
+            ("'menusLoader.item.presentation'", self.assertIn, lambda: 'menusLoader.item.presentation', lambda: BAR),
+            ("'readonly property var menuPresentation:'", self.assertIn, lambda: 'readonly property var menuPresentation:', lambda: BAR),
+            ("'property var menuPaletteSource: null'", self.assertIn, lambda: 'property var menuPaletteSource: null', lambda: POPUP),
+            ("'Theme { id: fallbackPalette }'", self.assertIn, lambda: 'Theme { id: fallbackPalette }', lambda: POPUP),
+            ("'readonly property var effectivePalette: me...", self.assertIn, lambda: 'readonly property var effectivePalette: menuPaletteSource || fallbackPalette', lambda: POPUP),
+            ("'readonly property var presentation: menuPr...", self.assertIn, lambda: 'readonly property var presentation: menuPresentation', lambda: POPUP),
+        ))
         # The explicit filesPreview bridge and signals are untouched.
         for text in ("property var filesWindow: null",
                      'property string homePath: "Home"',
@@ -99,12 +98,14 @@ class ClassicShellMenuPolishContracts(unittest.TestCase):
         for stale in ("leftPadding: 8", "rightPadding: 8", "topPadding: 5"):
             with self.subTest(stale=stale):
                 self.assertNotIn(stale, POPUP)
-        self.assertEqual(POPUP.count("component PremiumMenuItem: MenuItem {"), 1)
-        self.assertEqual(POPUP.count("PremiumMenuItem {"), 15)
-        self.assertEqual(POPUP.count("component PremiumMenu: Menu {"), 1)
-        self.assertEqual(POPUP.count("PremiumMenu {"), 6)
-        self.assertEqual(POPUP.count("MenuSeparator {}"), 4)
-        self.assertNotIn("PremiumSeparator", POPUP)
+        assert_rows(self, (
+            ("POPUP.count('component PremiumMenuItem: Men...", self.assertEqual, lambda: POPUP.count('component PremiumMenuItem: MenuItem {'), lambda: 1),
+            ("POPUP.count('PremiumMenuItem {')", self.assertEqual, lambda: POPUP.count('PremiumMenuItem {'), lambda: 15),
+            ("POPUP.count('component PremiumMenu: Menu {')", self.assertEqual, lambda: POPUP.count('component PremiumMenu: Menu {'), lambda: 1),
+            ("POPUP.count('PremiumMenu {')", self.assertEqual, lambda: POPUP.count('PremiumMenu {'), lambda: 6),
+            ("POPUP.count('MenuRule {}')", self.assertEqual, lambda: POPUP.count('MenuRule {}'), lambda: 4),
+            ("'PremiumSeparator'", self.assertNotIn, lambda: 'PremiumSeparator', lambda: POPUP),
+        ))
 
     def test_hover_pressed_focus_states_are_distinct_and_token_backed(self):
         self.assertIn("hoverEnabled: true", POPUP)
@@ -140,21 +141,14 @@ class ClassicShellMenuPolishContracts(unittest.TestCase):
                 self.assertIn(mapping.replace("\r\n", "\n"), POPUP.replace("\r\n", "\n"))
 
     def test_disabled_entries_disclose_unavailability(self):
-        self.assertIn(
-            'Accessible.description: enabled ? "Activate " + text : text + " (unavailable)"',
-            POPUP)
-        self.assertIn(
-            'text: premiumItem.text + (premiumItem.enabled ? "" : " (unavailable)")',
-            POPUP)
-        self.assertIn(
-            "color: !premiumItem.enabled ? menuPresentation.mutedTextColor", POPUP)
-        self.assertIn(
-            "readonly property color mutedTextColor: shellMenus.effectivePalette.muted",
-            POPUP)
-        self.assertIn(
-            "opacity: premiumItem.enabled ? 1 : menuPresentation.disabledOpacity",
-            POPUP)
-        self.assertIn("enabled: false\n            text: shellMenus.filesWindow", POPUP.replace("\r\n", "\n"))
+        assert_rows(self, (
+            ("'Accessible.description: enabled ? 'Activat...", self.assertIn, lambda: 'Accessible.description: enabled ? "Activate " + text : text + " (unavailable)"', lambda: POPUP),
+            ("'text: premiumItem.text + (premiumItem.enab...", self.assertIn, lambda: 'text: premiumItem.text + (premiumItem.enabled ? "" : " (unavailable)")', lambda: POPUP),
+            ("'color: !premiumItem.enabled ? menuPresenta...", self.assertIn, lambda: 'color: !premiumItem.enabled ? menuPresentation.mutedTextColor', lambda: POPUP),
+            ("'readonly property color mutedTextColor: sh...", self.assertIn, lambda: 'readonly property color mutedTextColor: shellMenus.effectivePalette.muted', lambda: POPUP),
+            ("'opacity: premiumItem.enabled ? 1 : menuPre...", self.assertIn, lambda: 'opacity: premiumItem.enabled ? 1 : menuPresentation.disabledOpacity', lambda: POPUP),
+            ("'enabled: false\\n            text: shellMen...", self.assertIn, lambda: 'enabled: false\n            text: shellMenus.filesWindow', lambda: POPUP.replace('\r\n', '\n')),
+        ))
         for binding in (
             "enabled: shellMenus.filesWindow && shellMenus.filesWindow.visible",
             "enabled: shellMenus.filesWindow && shellMenus.filesWindow.canGoBack",

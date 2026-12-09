@@ -133,7 +133,7 @@ suites); they are real runs with exact exit code 0, not synthesized counts.
 
 - Measured: `SYNTHETIC` Python unit tests and a `SYNTHETIC` QML harness under
   offscreen software rendering; no sustained idle PSS/CPU sampling was done.
-- `NOT_RUN`: real-Mint idle PSS/CPU, compositor wakeups and screen-reader
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups and screen-reader
   output. Screen-reader behavior is unchanged from the existing overlay: the
   same `Accessible.name` and `Accessible.description` bindings are retained on
   the same controls, and no new announcement is introduced.
@@ -150,10 +150,10 @@ suites); they are real runs with exact exit code 0, not synthesized counts.
   `prototype/classic/main.cpp` (which Hermes owns); this change deliberately
   does not touch it. Until that injection exists, the product binary shows the
   fail-closed disclosure, which is truthful, not a live host reading.
-- No Linux Mint NetworkManager/PulseAudio/UPower/logind query was performed.
+- No KDE Plasma 6/KWin NetworkManager/PulseAudio/UPower/logind query was performed.
   This work consumes bounded observations from already-defined contracts; it
   does not discover hardware or perform a privileged host change.
-- No owner visual approval, real Mint acceptance, screen-reader session test or
+- No owner visual approval, real KDE Plasma 6/KWin acceptance, screen-reader session test or
   merge authorization is claimed.
 
 ---
@@ -221,6 +221,23 @@ applies and the Settings bridge is unavailable in these runs.
 | New targeted tests | `python -m unittest discover -s tests -p 'test_quick_controls_host_injection.py'` | 12 tests PASS (`test_quick_controls_host_injection.py` pinned below) |
 | Full suite | `PYTHONPATH=<worktree> python -m unittest discover -s tests -p 'test_*.py'` | Pristine base at exact `b5a15b2c8a3d712d0141bac83845a23ded47696f`: **3436 tests, OK (skipped=45), 1265.704 s**, exit 0, log SHA-256 `30503ff30cab86571c553507900dceea709b5846edabe2de47ff0b7be041c4de`; candidate at the same tip with this change: **3448 tests, OK (skipped=45), 655.670 s**, exit 0, log SHA-256 `e0aacec069cd0530284022e8b7d9208ddb12aac4f28d2bfaa0ba1c4077162848`. Delta: +12 tests, identical skip count, empty FAIL/ERROR name sets on both sides. |
 
+#### Correction (2026-12-06): the fourth row's sentence
+
+The fixture row above recorded `Unknown — no host status` as the fourth row's
+text. That was the overlay's older status mapping, not a promise: the row now
+names the observation it is missing. On a host that exports no
+`XDG_SESSION_TYPE`/`XDG_CURRENT_DESKTOP` it reads `Unavailable — no session
+status was observed`; on a host that exports one it reads `Active · <desktop>`.
+
+The fixture itself was the defect. It demanded the session control's
+*disclosure* (`Unavailable — privileged host changes are not performed`) on a
+row whose text is a *status* line, so a host with no session environment — an
+honest absence — was reported as `row 3 …` and exit 1. It now asks the read-only
+probe what it observed, compares the row against that fact, prints each row and
+the host-dependence classification, and rejects a deliberately dishonest row
+before it reports `QUICK_CONTROLS_HOST_SELF_TEST_PASS`. `tests/test_classic_host_self_test_rows.py`
+runs this on the host and asserts the honest shape.
+
 #### Three screenshots (compiled binary, approved art, offscreen)
 
 Each invocation used `--approved-art-dir <art> --self-test-approved
@@ -257,7 +274,7 @@ panel state. These are scoped offscreen render checks, not owner visual approval
 
 - Measured: `SYNTHETIC` Python contract tests and a `SYNTHETIC` compiled
   offscreen self-test; no sustained idle PSS/CPU sampling was done.
-- `NOT_RUN`: real-Mint idle PSS/CPU, compositor wakeups and screen-reader
+- `NOT_RUN`: real-KDE Plasma 6/KWin idle PSS/CPU, compositor wakeups and screen-reader
   output. Screen-reader bindings are unchanged: the same
   `Accessible.name`/`Accessible.description` on the same rows, no new
   announcement.
@@ -272,6 +289,6 @@ panel state. These are scoped offscreen render checks, not owner visual approval
   observations delivered in-process through the same API a trusted host uses;
   they are **not** real NetworkManager/PulseAudio/UPower/logind readings, which
   would require forbidden transports or privileged access.
-- No Linux Mint acceptance, owner visual approval, screen-reader session test
+- No KDE Plasma 6/KWin acceptance, owner visual approval, screen-reader session test
   or merge authorization is claimed. CMake is intentionally unchanged: the
   controller is defined in `main.cpp`, which the existing target already builds.

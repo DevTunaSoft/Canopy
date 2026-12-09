@@ -43,7 +43,7 @@ A complete acceptance pass should include:
 - Per-icon visual bounds and spacing observed in a running Qt scene.
 - An explicit human visual decision; clean CI and edge-centroid numbers
   are not sufficient.
-- A true Linux Mint guest test separately from the Ubuntu CI renderer.
+- A true KDE Plasma 6/KWin guest test separately from the Ubuntu CI renderer.
 
 The audit is independent of the unfinished Qt PR #100 and can be used by
 the owner's own reviewers or any other contributor without downloading

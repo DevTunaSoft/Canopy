@@ -69,7 +69,7 @@ python tools/qa/stale_base_gate.py --snapshot /absolute/path/snapshot.json
 
 Exit `0` = PASS, `1` = findings (FAIL), `2` = malformed snapshot or usage error.
 On exit `2` the report is not emitted and a fixed `MALFORMED_SNAPSHOT` token is
-written to stderr. The report hardcodes `merge`, `release`, `visual` and `mint`
+written to stderr. The report hardcodes `merge`, `release`, `visual` and `legacy_target`
 approvals to `false`: a PASS is a narrow source-fact check, never merge or
 release authorization.
 
@@ -91,4 +91,4 @@ PYTHONPATH=<repo-root> python -m unittest discover -s tests -p 'test_stale_base_
 Resource impact: the gate allocates at most two bounded dicts per sibling and
 one 131072-byte read buffer (`SYNTHETIC` micro-workload; no real-desktop RSS
 measurement). Screen-reader behavior: `NOT_RUN` — no UI surface is touched.
-Real Mint runtime, compiled Qt and CI-on-guest behavior: `NOT_RUN`.
+Real KDE Plasma 6/KWin runtime, compiled Qt and CI-on-guest behavior: `NOT_RUN`.

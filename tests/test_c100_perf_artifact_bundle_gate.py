@@ -15,6 +15,11 @@ from tools.qa import perf_artifact_bundle_gate as gate
 from canopy_features.performance.frame_pacing import parse_frame_times
 from canopy_features.performance.performance_snapshot import compose_snapshot
 
+try:  # direct execution: tests/ is sys.path[0], tests is not importable
+    from tests.test_c100_subprocess_bounds import run_required
+except ImportError:  # pragma: no cover - only the direct-script path
+    from test_c100_subprocess_bounds import run_required
+
 SOURCE = "f" * 40
 BINARY = "e" * 64
 CLAIM_KEYS = (
@@ -260,41 +265,38 @@ class PinTests(unittest.TestCase):
 
 
 class SubValidatorTests(unittest.TestCase):
-    def test_claim_flipped_snapshot_rejected(self):
-        artifact = _snapshot()
-        artifact["measurement_performed"] = True
-        with self.assertRaises(gate.BundleError):
-            gate.evaluate_bundle(_bundle(snapshots=[artifact]))
 
-    def test_hardware_claim_flip_rejected(self):
-        artifact = _snapshot()
-        artifact["real_hardware_measured"] = True
-        with self.assertRaises(gate.BundleError):
-            gate.evaluate_bundle(_bundle(snapshots=[artifact]))
+    # One row per former sibling method; the label is that method's name.
+    CLAIM_FLIPPED_SNAPSHOT_REFUSALS_CASES = (
+        # label, value, v1
+        ('test_claim_flipped_snapshot_rejected', True, 'measurement_performed'),
+        ('test_hardware_claim_flip_rejected', True, 'real_hardware_measured'),
+        ('test_schema_drifted_snapshot_rejected', 2, 'schema'),
+        ('test_injected_snapshot_key_rejected', True, 'approved'),
+    )
 
-    def test_schema_drifted_snapshot_rejected(self):
-        artifact = _snapshot()
-        artifact["schema"] = 2
-        with self.assertRaises(gate.BundleError):
-            gate.evaluate_bundle(_bundle(snapshots=[artifact]))
+    def test_claim_flipped_snapshot_refusals(self):
+        for label, value, v1 in self.CLAIM_FLIPPED_SNAPSHOT_REFUSALS_CASES:
+            with self.subTest(label):
+                artifact = _snapshot()
+                artifact[v1] = value
+                with self.assertRaises(gate.BundleError):
+                    gate.evaluate_bundle(_bundle(snapshots=[artifact]))
 
-    def test_injected_snapshot_key_rejected(self):
-        artifact = _snapshot()
-        artifact["approved"] = True
-        with self.assertRaises(gate.BundleError):
-            gate.evaluate_bundle(_bundle(snapshots=[artifact]))
+    # One row per former sibling method; the label is that method's name.
+    DRIFTED_BASELINE_SCHEMA_REFUSALS_CASES = (
+        # label, value, v1
+        ('test_out_of_range_baseline_rejected', 5000.0, 'cpu_percent_one_core'),
+        ('test_drifted_baseline_schema_rejected', 2, 'schema'),
+    )
 
-    def test_out_of_range_baseline_rejected(self):
-        evidence = _short()
-        evidence["cpu_percent_one_core"] = 5000.0
-        with self.assertRaises(gate.BundleError):
-            gate.evaluate_bundle(_bundle(baselines=[evidence]))
-
-    def test_drifted_baseline_schema_rejected(self):
-        evidence = _short()
-        evidence["schema"] = 2
-        with self.assertRaises(gate.BundleError):
-            gate.evaluate_bundle(_bundle(baselines=[evidence]))
+    def test_drifted_baseline_schema_refusals(self):
+        for label, value, v1 in self.DRIFTED_BASELINE_SCHEMA_REFUSALS_CASES:
+            with self.subTest(label):
+                evidence = _short()
+                evidence[v1] = value
+                with self.assertRaises(gate.BundleError):
+                    gate.evaluate_bundle(_bundle(baselines=[evidence]))
 
     def test_fixed_errors_never_echo_caller_values(self):
         sentinel = "LEAK_THIS_SENTINEL"
@@ -332,13 +334,18 @@ class JsonFileBoundaryTests(unittest.TestCase):
                 with self.assertRaises(gate.BundleError):
                     gate.validate_bundle_json(value)
 
-    def test_malformed_json_rejected(self):
-        with self.assertRaises(gate.BundleError):
-            gate.validate_bundle_json(b"{not json")
+    # One row per former sibling method; the label is that method's name.
+    MALFORMED_JSON_ROWS_CASES = (
+        # label, v0
+        ('test_malformed_json_rejected', b'{not json'),
+        ('test_nonfinite_constant_rejected', b'{"x": NaN}'),
+    )
 
-    def test_nonfinite_constant_rejected(self):
-        with self.assertRaises(gate.BundleError):
-            gate.validate_bundle_json(b'{"x": NaN}')
+    def test_malformed_json_rows(self):
+        for label, v0 in self.MALFORMED_JSON_ROWS_CASES:
+            with self.subTest(label):
+                with self.assertRaises(gate.BundleError):
+                    gate.validate_bundle_json(v0)
 
     def test_deeply_nested_json_translated(self):
         depth = 15_000
@@ -411,10 +418,9 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "bundle.json"
             path.write_bytes(payload)
-            return subprocess.run(
-                [sys.executable, str(self.module), str(path)],
-                cwd=str(self.repo), capture_output=True, text=True, timeout=60,
-            )
+            return run_required(
+                [sys.executable, str(self.module), str(path)], 60,
+                cwd=str(self.repo), label="python " + Path(self.module).name)
 
     def test_cli_success(self):
         payload = json.dumps(_bundle(baselines=[_short()])).encode("utf-8")

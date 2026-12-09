@@ -1,0 +1,32 @@
+{
+    "KPlugin": {
+        "Id": "org.kde.plasma.canopyclassic",
+        "Name": "Canopy Classic",
+        "Description": "Native Plasma 6 Canopy Classic development baseline (pinned source, compiled binary, approved assets). No release or visual acceptance claim.",
+        "Icon": "canopy-classic",
+        "Category": "Desktop",
+        "Version": "@PACKAGE_VERSION@",
+        "License": "GPL-2.0-or-later",
+        "Authors": [
+            {
+                "Name": "Canopy Classic",
+                "Email": ""
+            }
+        ]
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Canopy-Role": "PANEL_LAUNCHER_APPLET",
+    "X-Canopy-Not": "DESKTOP_CONTAINMENT;NOT_A_SHELL",
+    "X-Canopy-Containment-Note": "A Plasma desktop containment's contents/ui/main.qml root item must be of type ContainmentItem; this package's root is PlasmoidItem and is only ever installed as a panel applet.",
+    "X-Canopy-Mark": "contents/approved/brand/penguin-launcher.svg",
+    "X-Canopy-Launch-Program": "contents/bin/canopy-classic-spike",
+    "X-Canopy-Running-Signal": "LAUNCHED_CHILD_EXIT_CALLBACK",
+    "X-Canopy-Process-Visibility": "OWN_CHILD_ONLY;SESSION_LOCAL",
+    "X-Canopy-Running-Poll-Max-Hz": "1",
+    "X-Canopy-Source-Commit": "@SOURCE_SHA@",
+    "X-Canopy-Source-Tree": "@TREE_SHA@",
+    "X-Canopy-Binary-SHA256": "@BINARY_SHA@",
+    "X-Canopy-Wallpaper-SHA256": "@WALLPAPER_SHA@",
+    "X-Canopy-Scope": "DEVELOPMENT_BASELINE_ONLY;NO_RELEASE;NO_VISUAL_APPROVAL"
+}

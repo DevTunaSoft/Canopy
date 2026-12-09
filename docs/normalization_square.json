@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "kind": "normalization-record-reconstructed-from-verified-evidence",
+  "status": "RECONSTRUCTED_NOT_ORIGINAL",
+  "record_scope": "Documentation record only. No artwork, manifest, QML, wallpaper, dock pin or runtime path is changed.",
+  "original_scratch_record": {
+    "path": "scratch/normalization_square.json",
+    "state": "ABSENT",
+    "sha256": null,
+    "note": "The file cited by docs/CLASSIC_OWNER_ICONS_OPTIN.md was absent at exact tip f1186683a0bc35d12870fcf87555841ec031e96b. This record is not a recovered original."
+  },
+  "source_zip": {
+    "path": "C:/Users/X1/Downloads/Canopy_Tux_Transparent_Icons.zip",
+    "sha256": "d84916fbe66f05821167c73b3fa5bde1a039547fb6f5d7969c666b1f2457415d"
+  },
+  "authoritative_master_manifest": {
+    "path": "prototype/classic/assets/owner_icons_20261126/manifest.json",
+    "sha256": "98890a2e13dd2b8a349effd93118f5d3e67a839a38c3d2a7766b88ca54d4642b"
+  },
+  "normalization": {
+    "alpha_threshold": 8,
+    "crop_alpha_bbox": true,
+    "resize": {"width": 1120, "height": 1120},
+    "canvas": {"width": 1254, "height": 1254, "offset": 67},
+    "byte_level_rederivation": "NOT_PROVEN",
+    "note": "ZIP -> master byte-level re-derivation was not reproduced for all eight masters; the ZIP SHA, master SHAs, docs and git blobs remain the authoritative provenance chain."
+  },
+  "evidence": [
+    {
+      "name": "agent140_icon_provenance.md",
+      "path": "C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_visual_correction_20261129/agent140_icon_provenance.md",
+      "sha256": "d4d9f4756ae21c58a5952f921bfd56587fdb3a78c8e4ddb676e12887d120aa76",
+      "availability": "SCRATCH_MAY_BE_PRUNED"
+    },
+    {
+      "name": "normalization_reproduce.py",
+      "path": "C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_visual_correction_20261129/normalization_reproduce.py",
+      "sha256": "9b528a1d5e4182893246a444a40c11d805ea837f06b8d4cd6b41caa66be6cd0b",
+      "availability": "SCRATCH_MAY_BE_PRUNED"
+    },
+    {
+      "name": "normalization_reproduction.json",
+      "path": "C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_visual_correction_20261129/normalization_reproduction.json",
+      "sha256": "824f6f4f92ff7da374f1ff5c1ebcb0a234df101d5cfcbd2f469222779d888971",
+      "availability": "SCRATCH_MAY_BE_PRUNED"
+    },
+    {
+      "name": "zip_master_pixel_comparison.json",
+      "path": "C:/Users/X1/AppData/Local/hermes/cache/scratch/canopy_visual_correction_20261129/zip_master_pixel_comparison.json",
+      "sha256": "4f236ea68ec6c9242e9579e8c53faf069dcad0271b311ff3a571c94786a258f4",
+      "availability": "SCRATCH_MAY_BE_PRUNED"
+    }
+  ],
+  "icons": [
+    {"name": "Browser",   "master_sha256": "a6fc7c60e418cd4b7ea2c9d96141c2ebbc0e237f14d69550327d6735fd3dd6e9", "alpha_bbox": [67, 67, 1186, 1187], "zip_alpha_bbox": [33, 77, 1201, 1175], "lanczos_candidate_pixel_sha256": "022abb2d6745ce528264f716ccd9f2937c3f9d2f6adb70bb9a93f17f28e31039", "decoded_pixels_identical": false},
+    {"name": "Mail",      "master_sha256": "5e7cff302bc2ff1f0ada410f7b74db7e9ebb8e76894c28ed1257c5752531d08a", "alpha_bbox": [67, 67, 1187, 1186], "zip_alpha_bbox": [56, 115, 1208, 1134], "lanczos_candidate_pixel_sha256": "d43b11a0c15b15f3b09a7eaaea82bf559a272ccf6093455fb77c39eef306ec7f", "decoded_pixels_identical": false},
+    {"name": "Files",     "master_sha256": "cb3282b4b246f720b0125fab0432135560acb9084ec5b1c3588dc1766713a31f", "alpha_bbox": [67, 67, 1187, 1187], "zip_alpha_bbox": [120, 97, 1142, 1180], "lanczos_candidate_pixel_sha256": "f843fd5d69bf29e8382238fbd0add539cfd80671fa5fa29dd384439ef2124d63", "decoded_pixels_identical": false},
+    {"name": "Calendar",  "master_sha256": "093af486630b972395a47b4b1732c89a5fb9f1badf984f1c3d8e8b9e6e8bf267", "alpha_bbox": [67, 67, 1187, 1187], "zip_alpha_bbox": [18, 66, 1238, 1198], "lanczos_candidate_pixel_sha256": "19fe5b637513affbe6cfe0910474df53f616466351f09d2b2eccb011992d4dad", "decoded_pixels_identical": false},
+    {"name": "Photos",    "master_sha256": "2dde5b6084d17efb85efe97bf1d55d9b70b9ff3c62f89defee2bbbe4461a6df2", "alpha_bbox": [67, 67, 1187, 1187], "zip_alpha_bbox": [119, 124, 1134, 1108], "lanczos_candidate_pixel_sha256": "a8604a40ecc67dc5498d8b99de075e0990a3314f70ed38b7564b22a251319965", "decoded_pixels_identical": false},
+    {"name": "Music",     "master_sha256": "be3dfeffaf0d51f8f72a005963b1f940a7cea8b996319ab66eff5dd23eb9eb62", "alpha_bbox": [67, 67, 1187, 1187], "zip_alpha_bbox": [57, 78, 1199, 1174], "lanczos_candidate_pixel_sha256": "093eec0e8dd0d3ee5f9db08ae9efdf4402f72b8f111f60558824370d254a9434", "decoded_pixels_identical": false},
+    {"name": "Terminal",  "master_sha256": "e9cc4b2787c1200e16f71e2058a21a9308e84dcebadd451bdb933d05e1b126cc", "alpha_bbox": [67, 67, 1187, 1187], "zip_alpha_bbox": [134, 187, 1135, 1101], "lanczos_candidate_pixel_sha256": "e55370fdae28643222bd61157cef4adfc8e6dee45b1b030cf7a481e05ec5d37a", "decoded_pixels_identical": false},
+    {"name": "Settings",  "master_sha256": "9b790a50a4c04eb7d579c4b9fe54e0d9b2d0d3fd0b45d58b1fa5bf256dd971d9", "alpha_bbox": [67, 67, 1187, 1187], "zip_alpha_bbox": [50, 67, 1212, 1175], "lanczos_candidate_pixel_sha256": "27077d68076d4467dbe3a0363509f53fe547391e5131cee5e170d9a1829fbe44", "decoded_pixels_identical": false}
+  ],
+  "gates": {
+    "visual_acceptance": "AWAITING_OWNER_FINAL_VISUAL_ACCEPTANCE",
+    "redistribution_license": "NOT_PROVEN",
+    "runtime_substitution_authorized": false,
+    "approved_three_frozen": ["Calendar", "Photos", "Music"]
+  }
+}

@@ -29,7 +29,7 @@ module:
   the PE-086 scope;
 - does not observe a window, launch a process, poll, tick a timer, use a
   thread, clock, socket, environment variable or file, and creates no Qt
-  object. No compiled consumer is wired here and no Mint acceptance is claimed.
+  object. No compiled consumer is wired here and no KDE Plasma 6/KWin acceptance is claimed.
 
 ## Event shape
 
@@ -89,7 +89,7 @@ and performs no polling or background work.
 - the module imports no OS/Qt/thread/socket/time module (AST-level guard).
 
 These are offline, deterministic checks. They do not compile Qt, run a desktop
-session, observe a compositor or claim Linux Mint acceptance.
+session, observe a compositor or claim KDE Plasma 6/KWin acceptance.
 
 ## Resource / evidence note
 
@@ -97,7 +97,7 @@ session, observe a compositor or claim Linux Mint acceptance.
   the targeted unittest run (≤1024 events, one indicator allocation per batch).
   No wall-clock or RSS target is asserted for this pure composition layer.
 - `NOT_RUN`: real desktop/runtime PSS and CPU, compiled Qt self-tests, real WM
-  notification delivery and Linux Mint acceptance were not run.
+  notification delivery and KDE Plasma 6/KWin acceptance were not run.
 - `screen-reader`: not applicable — the module emits no announcement and
   changes no accessibility metadata.
 - Exact head SHA, targeted-test output and SHA-256 digests for this evidence

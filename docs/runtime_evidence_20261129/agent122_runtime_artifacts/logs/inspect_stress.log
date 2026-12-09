@@ -1,0 +1,43 @@
+=== STATE 2026-11-29T03:43:03+00:00
+113506 /usr/bin/kwin_x11 --replace
+113528 /usr/bin/plasmashell --no-respawn
+151263 /home/canopy/canopy_runtime_3980d27/build/canopy-classic-spike
+=== KWIN_METHODS
+  interface org.kde.KWin {
+  interface org.freedesktop.DBus.Properties {
+  interface org.freedesktop.DBus.Introspectable {
+  interface org.freedesktop.DBus.Peer {
+=== SCREENSAVER_METHODS
+  interface org.freedesktop.ScreenSaver {
+  interface org.kde.screensaver {
+  interface org.freedesktop.DBus.Properties {
+  interface org.freedesktop.DBus.Introspectable {
+  interface org.freedesktop.DBus.Peer {
+=== LOGIN_SESSIONS
+1085 1000 canopy seat0 112645 user          tty1 no -
+1149  107 sddm   seat0 126332 greeter       tty2 no -
+1150  107 sddm   -     126363 manager-early -    no -
+1163  107 sddm   seat0 128705 greeter       tty3 no -
+1175  107 sddm   seat0 129562 greeter       tty4 no -
+1278 1000 canopy -     135221 user          -    no -
+1457 1000 canopy -     151219 user          -    no -
+1482 1000 canopy -     152626 user          -    no -
+  62 1000 canopy -     4390   manager       -    no -
+Type=x11
+Class=user
+Active=yes
+State=active
+=== SYSTEMD_USER
+active
+active
+=== DISPLAY
+Screen 0: minimum 320 x 200, current 1920 x 1080, maximum 16384 x 16384
+VGA-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm
+   1024x768      59.95 +  60.00  
+   1920x1080     60.00* 
+   1600x1200     60.00  
+=== CANOPY_WINDOW
+PID=151263
+0x01000013 -1 113528 canopy-plasma6 Desktop @ QRect(0,0 1024x768) 
+0x0100002a -1 113528 canopy-plasma6 plasmashell
+0x0340000e  0 151263 canopy-plasma6 Canopy Classic — Technology Spike — Canopy Classic Spike

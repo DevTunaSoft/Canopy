@@ -73,10 +73,10 @@ from pathlib import Path
 
 try:  # direct execution: tests/ is sys.path[0], tests is not importable
     from tests.test_c100_subprocess_bounds import run_required
-    from tests.qml_source_support import ROOT, qml_function
+    from tests.qml_source_support import ROOT, function_body, qml_function
 except ImportError:  # pragma: no cover - only the direct-script path
     from test_c100_subprocess_bounds import run_required
-    from qml_source_support import ROOT, qml_function
+    from qml_source_support import ROOT, function_body, qml_function
 
 QML_PATH = ROOT / "prototype" / "classic" / "NotificationCenter.qml"
 QML = QML_PATH.read_text(encoding="utf-8")
@@ -87,25 +87,6 @@ FREEZE_PATH = ROOT / "tests" / "test_c100_notification_center_model_wiring.py"
 # do not match, and neither does the registered carrier lookup, which compares
 # against its own parameter (``item.objectName === name``).
 OBJECT_NAME_LITERAL = re.compile(r"objectName\s*===?\s*[\"']")
-
-
-def function_body(source: str, header: str) -> str:
-    """Balanced-brace body of one QML/JS function, or fail closed."""
-    if source.count(header) != 1:
-        raise AssertionError("header %r found %d times"
-                             % (header, source.count(header)))
-    start = source.index(header)
-    brace = source.index("{", start)
-    depth = 0
-    for index in range(brace, len(source)):
-        character = source[index]
-        if character == "{":
-            depth += 1
-        elif character == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace + 1:index]
-    raise AssertionError("unbalanced function body for " + header)
 
 
 def string_literals(source: str) -> list[str]:

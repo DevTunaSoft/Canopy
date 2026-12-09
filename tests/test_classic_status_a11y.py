@@ -232,7 +232,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # sentence reconciliation: the row keeps one composed name and the
         # status line drops the repeated badge prefix. Rendered text only;
         # geometry, colours, fonts and component order are unchanged.
-        "baeaabdc28f6bab6d8391d1079becce42d6e164479aa5581cdd909403ca0e9af",
+        "7b54387165e53e21cef0061add7032d106ede101267c71278918e79280899b88",
     # Pin resolved from a merge conflict by tools/qa/pin_merge_resolve.py:
     # merge of trunk dbae33e4 into the refusal-truth branch: digest recomputed
     # from the merged bytes
@@ -292,7 +292,7 @@ BASE_VISUAL_PROJECTION_SHA256 = {
         # repeated "Read-only — " prefix and the sound row appends its bounded
         # volume detail. Rendered text only; geometry, colours, fonts and the
         # row delegate are unchanged.
-        "f90478125276b8341057d4f4851f933773d6e8b1c6a51a5eda10e0b640dc712e",
+        "1b99162922504e366a8ba6ce8c6bf54c0870a767bbaf751aeb0e5a97825cad03",
     # Refreshed by the integrator for the model-driven centre: the panel now
     # draws the rows its model renders, so the caption, the two empty states
     # and the badge count come from the model rather than from an embedded JS

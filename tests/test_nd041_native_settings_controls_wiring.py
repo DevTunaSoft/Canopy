@@ -63,7 +63,7 @@ RENDERED_VISUAL_SHA256 = {
         # repeats the badge word and the sound row carries its bounded volume
         # detail. No colour, geometry, font, object name or component order
         # changed.
-        "4ca07a759f29a151ef4ad7061d240832ef6936fa00f8b49005f1fd5df9624010",
+        "d64a3f89a32fe448787d2e048d9f017f973ff3a06864275b2fdaa9d2b4e7c47b",
     # Pin refreshed by tools/qa/pin_refresh.py: dead-QML sweep removed four
     # unused ids and one write-only property; no colour, geometry, font,
     # elision or visible string moved
@@ -71,7 +71,7 @@ RENDERED_VISUAL_SHA256 = {
         # Same reconciliation, quick-controls half: the row's status line
         # names the missing observation and the composed accessible name is
         # joined with the em dash. Rendered text only.
-        "19a48af870650d946f77ec4c557202019258d1500a7fe1535f8d6ec993f50993",
+        "df461b312fc04a5929636d3a9af40ea643937e80da0379e3bbc2e1357cdc69de",
 }
 
 FORBIDDEN = (

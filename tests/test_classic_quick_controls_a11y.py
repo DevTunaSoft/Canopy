@@ -5,7 +5,8 @@ here as data. The gate is coupled to the file in the tree, never to a draft.
 
 Contract under test
 -------------------
-* the row delegate announces its title once (``<title> quick control``) and
+* the row delegate announces itself once through ``rowAccessibleName()``:
+  title, badge and status sentence, joined by one separator, and
   does not swallow, repeat or paraphrase the labels inside it;
 * the state badge announces ``<badge> — <title>`` and carries the bounded
   detail of the same state through ``Accessible.description``;
@@ -73,7 +74,10 @@ DOMAINS = ("network", "audio", "power", "session")
 DENIAL = "Unavailable — no host control interface"
 READ_ONLY_MARKER = "Read-only"
 
-ROW_NAME = 'quickControls.titleFor(modelData) + " quick control"'
+# The row is one announced node: the composer joins the title, the badge
+# word and the status sentence with the separator SettingsPanel.qml also uses.
+ROW_NAME = "quickControls.rowAccessibleName(modelData)"
+ROW_NAME_PARTS = ("titleFor", "stateLabel", "statusFor")
 BADGE_NAME = 'text + " — " + quickControls.titleFor(modelData)'
 BADGE_DESCRIPTION = "quickControls.stateDetailFor(modelData)"
 STATUS_TEXT = "quickControls.statusFor(modelData)"
@@ -278,13 +282,22 @@ def check_a11y(source_text: str) -> dict:
 
     # --- row ------------------------------------------------------------
     if compact(parsed["row_name"]) != compact(ROW_NAME):
-        raise AssertionError("row name is not the title plus its kind: %r"
+        raise AssertionError("row name is not the composed row announcement: %r"
                              % (parsed["row_name"],))
     if parsed["row_description"]:
         raise AssertionError("row carries a second sentence through description")
-    for leaked in ("statusFor", "stateLabel", "disclosureFor", "stateDetailFor"):
-        if leaked in parsed["row_name"]:
-            raise AssertionError("row aggregates its children (%s)" % leaked)
+    # The composition is the whole row: one node names the title, the badge
+    # word and the status sentence, in that order, and the text children are
+    # ignored (checked below) so none of it is announced twice. The control
+    # disclosure is still never part of it.
+    composer = function_body(source, "rowAccessibleName")
+    for part in ROW_NAME_PARTS:
+        if part not in composer:
+            raise AssertionError("row announcement omits %s" % part)
+    if 'parts.join(" — ")' not in composer:
+        raise AssertionError("row announcement does not use the shared separator")
+    if "disclosureFor" in composer or "stateDetailFor" in composer:
+        raise AssertionError("row announcement borrows the control's words")
 
     labels = parsed["labels_by_object"]
     badge = labels.get("canopyQuickState", "")
@@ -603,16 +616,16 @@ class QuickControlsA11yTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_a11y(hostile)
 
-    def test_status_text_in_the_row_name_is_rejected(self):
+    def test_a_second_status_statement_in_the_row_name_is_rejected(self):
+        # The composed name already carries the status sentence once. Restating
+        # it outside the composer is a second announcement of the same reading.
         hostile = mutate_once(
             self.text,
-            "                    Accessible.name: "
-            "quickControls.titleFor(modelData)\n"
-            '                            + " quick control"',
-            "                    Accessible.name: "
-            "quickControls.titleFor(modelData)\n"
-            '                            + " quick control"\n'
-            "                            + quickControls.statusFor(modelData)")
+            "                    Accessible.name:\n"
+            "                        quickControls.rowAccessibleName(modelData)",
+            "                    Accessible.name:\n"
+            "                        quickControls.rowAccessibleName(modelData)\n"
+            '                            + " " + quickControls.statusFor(modelData)')
         with self.assertRaises(AssertionError):
             check_a11y(hostile)
 

@@ -615,18 +615,23 @@ class DoubleOpenTests(unittest.TestCase):
 var opened = false;
 var claims = 0;
 var refreshes = 0;
+var hostRefreshes = 0;
 var selectionMessage = "";
 function refreshStore() { refreshes += 1; }
+function refreshHostStatus() { hostRefreshes += 1; }
 var settingsPanel = {
     claimOverlayFocus: function () { claims += 1; opened = true; }
 };
 %s
 openPanel();
 openPanel();
-out = {claims: claims, refreshes: refreshes, opened: opened};
+out = {claims: claims, refreshes: refreshes, hostRefreshes: hostRefreshes,
+       opened: opened};
 """ % self.open_panel
         result = run_node(script)
-        require_values(self, result, (("claims", 1), ("refreshes", 1)))
+        require_values(self, result,
+                       (("claims", 1), ("refreshes", 1),
+                        ("hostRefreshes", 1)))
         self.assertTrue(result["opened"])
 
     def test_the_bridge_still_has_exactly_one_open_call(self):
